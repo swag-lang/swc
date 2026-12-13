@@ -26,8 +26,8 @@ using Core, Pixel, Gui, Viewers
     host.finishAnimations()
     let section = unwrap window.lens.results.sections[0]
     Swag.require(section.entries[0].title == Format.toString(appStrings().lens_GoToLine, 50_000))
-    section.entries[0].run!()
-    window.lens.close()
+    window.lens.runChosen()
+    host.pumpPostedEvents()
 
     let view = assume cast(*PlainText.Panel, window.currentView)
     completeTextReads(ref host, view)
@@ -78,8 +78,8 @@ using Core, Pixel, Gui, Viewers
                                          Format.toString(appStrings().lens_GoToLine, 500_000),
                                          PlainText.texts().ui_Estimated)
     Swag.require(section.entries[0].title == estimatedTitle)
-    section.entries[0].run!()
-    window.lens.close()
+    window.lens.runChosen()
+    host.pumpPostedEvents()
 
     let view = assume cast(*PlainText.Panel, window.currentView)
     completeTextReads(ref host, view)

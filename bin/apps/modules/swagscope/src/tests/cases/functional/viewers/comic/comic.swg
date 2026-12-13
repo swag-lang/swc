@@ -207,7 +207,8 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     host.finishAnimations()
     let section = unwrap window.lens.results.sections[0]
     Swag.require(section.entries[0].title == Format.toString(appStrings().lens_GoToPage, 2))
-    section.entries[0].run!()
+    let arguments = CommandLine.argumentViews(section.entries[0].arguments.toSlice())
+    window.sendCommandEvent(section.entries[0].commandId(), arguments.toSlice())
     window.lens.close()
     host.finishAnimations()
     Swag.require(view.activePage == 1 or view.pendingPage == 1)

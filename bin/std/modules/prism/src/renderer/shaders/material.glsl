@@ -191,15 +191,26 @@ vec2 materialTexCoord(Surface s, int slot)
     return uv;
 }
 
+// A rendered view stores display-encoded RGB in a plain RGBA8 target.
+vec4 decodeViewColor(vec4 color, int slot)
+{
+    if ((uint(matEmissive.w) & (1u << uint(slot))) != 0u)
+    {
+        vec3 rgb = color.rgb;
+        color.rgb = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, vec3(2.4)), greaterThan(rgb, vec3(0.04045)));
+    }
+    return color;
+}
+
 // Returns the base color and opacity at `s` from the factors, maps and vertex color.
 vec4 evaluateBaseColor(Surface s)
 {
     vec4 color = matBaseColor;
 #ifdef HAS_BASE_COLOR_MAP
-    color *= materialTexture(baseColorMap, materialTexCoord(s, SlotBaseColor));
+    color *= decodeViewColor(materialTexture(baseColorMap, materialTexCoord(s, SlotBaseColor)), SlotBaseColor);
 #elif defined(FALLBACK_MATERIAL)
     if (MATERIAL_RECORD.maps[SlotBaseColor].x != 0u)
-        color *= materialTexture(baseColorMap, materialTexCoord(s, SlotBaseColor));
+        color *= decodeViewColor(materialTexture(baseColorMap, materialTexCoord(s, SlotBaseColor)), SlotBaseColor);
 #endif
 #ifdef HAS_OPACITY_MAP
     color.a *= materialTexture(opacityMap, materialTexCoord(s, SlotOpacity)).r;
@@ -334,7 +345,10 @@ MaterialInfo evaluateMaterial(Surface s)
 
     m.emissive = matEmissive.rgb;
 #ifdef HAS_EMISSIVE_MAP
-    m.emissive *= materialTexture(emissiveMap, materialTexCoord(s, SlotEmissive)).rgb;
+    m.emissive *= decodeViewColor(materialTexture(emissiveMap, materialTexCoord(s, SlotEmissive)), SlotEmissive).rgb;
+#elif defined(FALLBACK_MATERIAL)
+    if (MATERIAL_RECORD.maps[SlotEmissive].x != 0u)
+        m.emissive *= decodeViewColor(materialTexture(emissiveMap, materialTexCoord(s, SlotEmissive)), SlotEmissive).rgb;
 #endif
 
     m.clearcoatFactor    = 0.0;

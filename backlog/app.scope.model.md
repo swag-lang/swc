@@ -30,12 +30,14 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.002 — Navigate the camera with pointer, keyboard, and standard views
 
 - Evidence: the first slice only orbits around the scene bounds.
-- Progress: orbit navigation uses a left drag and the wheel. The free camera looks in place
-  on a left drag and translates while keys are held, with time-based acceleration and braking.
-  Translation scales with the scene radius. The reading line switches modes and restores the
-  opening camera. The options can restore the camera, playback and rendering defaults together.
-- Next: add pointer pan, zoom to the pointer, fit the selection, the six axis views and an
-  isometric view, and perspective and orthographic projection.
+- Progress: the mouse orbits and zooms at the pointer or looks in place in first person. A
+  middle drag pans. In either mode, held keys move the camera with time-based acceleration and
+  braking, and Shift plus the arrow keys rotates it around the active pivot with no translation
+  from earlier movement. The reading line, options and lens share the commands that choose a mode
+  and restore the opening camera.
+- Next: resolve the pointer against the rendered depth of animated and streamed geometry,
+  add fit to selection, the six axis views and an isometric view, and perspective and
+  orthographic projection.
 - Done when: every movement is reachable from the keyboard and the lens, navigation never loses
   the model, and opening a file starts with its authored or fitted camera.
 - Related: app.scope.model.001, app.scope.viewers.003

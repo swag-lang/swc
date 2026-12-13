@@ -4,6 +4,7 @@ using Core, Gui, Pixel
 
 namespace TabCommands
 {
+    const Select      = "scope.scene.tab.select"
     const New         = "scope.scene.tab.new"
     const NewGrid     = "scope.scene.tab.newGrid"
     const OpenFile    = "scope.scene.tab.openFile"
@@ -154,7 +155,8 @@ impl ViewerWindow
             with let entry = scenes.addEntry(name)
             {
                 .checked = index == workspace.active
-                .run     = func|workspace, index|() { workspace.selectScene(index) }
+                .id       = TabCommands.Select
+                .arguments.add(Format.toString("--tab=%", index + 1))
             }
         }
     }
@@ -195,6 +197,11 @@ impl ViewerWindow
         let size         = .themeMetrics().menuPopup_IconSize
         switch evt.id
         {
+        case TabCommands.Select:
+            name     = text.scene_SceneList
+            icon     = .theme().icon(.Grid, size)
+            disabled = workspace.scenes.count < 2
+
         case TabCommands.New, TabCommands.NewGrid, TabCommands.OpenFile, TabCommands.OpenFolder:
             disabled = workspace.scenes.count >= ViewerWorkspace.MaxScenes
             switch evt.id
@@ -332,7 +339,7 @@ impl ViewerWindow
         return true
     }
 
-    mtd runSceneCommand(id: WndId)->bool
+    mtd runSceneCommand(id: WndId, argument: string = "")->bool
     {
         let workspace = .workspace
         if not workspace
@@ -342,6 +349,13 @@ impl ViewerWindow
 
         switch id
         {
+        case TabCommands.Select:
+            let tab = catch StrConv.toU64(argument) { return true; }
+            if tab
+            {
+                workspace.selectScene(tab - 1)
+            }
+
         case TabCommands.New:
             workspace.newTab()
 

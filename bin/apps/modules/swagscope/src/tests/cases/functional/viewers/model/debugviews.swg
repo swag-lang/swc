@@ -114,7 +114,7 @@ func debugViewScene()->Prism.Scene
 // label, lens commands and binding.
 #test
 {
-    let switches: [?] Viewers.Model.ViewSwitch = [.EnvironmentBackground, .DebugDisplay, .Grid, .Bounds, .Normals, .Wireframe, .FrameRate, .Mode, .Log]
+    let switches: [?] Viewers.Model.ViewSwitch = [.EnvironmentBackground, .DebugDisplay, .Grid, .Bounds, .Normals, .Wireframe]
     var bindings: Array!{String}
     for option in switches
     {
@@ -138,108 +138,18 @@ func debugViewScene()->Prism.Scene
     }
 
     // The inspection switches start with the grid, whose steppers follow it in the options.
-    Swag.require(Viewers.Model.DisplaySwitches[0] == .FrameRate and Viewers.Model.DisplaySwitches.count == 7)
+    Swag.require(Viewers.Model.DisplaySwitches[0] == .Grid and Viewers.Model.DisplaySwitches.count == 4)
 }
 
-// The frame rate keeps CPU and GPU times on one line and exposes unavailable measurements.
+// Debug Display hides the inspection drawings and the grid while retaining their settings.
 #test
 {
-    Swag.require(Viewers.Model.frameRateText({frameMs: 16, cpuMs: 4, jobsMs: 2.5, gpuMs: 6, gpuTimed: true}) == "62.5 FPS | CPU 2.5 ms | GPU 6.0 ms")
-    Swag.require(Viewers.Model.frameRateText({}) == "-- FPS | CPU -- ms | GPU -- ms")
-    Swag.require(Viewers.Model.frameRateText({frameMs: 20, cpuMs: 4, jobsMs: 3}) == "50.0 FPS | CPU 3.0 ms | GPU -- ms")
-}
-
-// Debug Display hides inspection readings and the grid while retaining their settings.
-#test
-{
-    let overlay = Memory.new!{Prism.DebugDraw.Overlay}()
-    defer Memory.delete(overlay)
-    var views: Viewers.Model.DebugViews
-    views.attach(overlay)
-
     var settings: Viewers.Model.ViewerSettings
-    Swag.require(not settings.shows(.Grid) and settings.shows(.FrameRate))
-    Swag.require(not settings.shows(.Mode) and not settings.shows(.Log))
+    Swag.require(not settings.shows(.Grid))
     settings.setOn(.EnvironmentBackground, true)
     settings.setOn(.Grid, true)
-    settings.setOn(.Mode, true)
-    settings.setOn(.Log, true)
-
-    var context: Prism.OverlayContext
-    context.width  = 800
-    context.height = 600
-    let emitter: Prism.DebugDraw.IEmitter = ref views.display
-    var frame: Prism.DebugDraw.Frame
-    frame.reset({})
-    var writer = frame.writer()
     settings.setOn(.DebugDisplay, false)
-    views.show(settings)
-    views.display.setLayout({background: {0, 0, 0, 1}}, 12, "Orbit")
-    views.display.post(.BottomRight, "A message")
-    emitter.emit(ref context, ref writer)
-    Swag.require(frame.recordCount() == 0 and not settings.shows(.Grid) and settings.shows(.FrameRate))
-    Swag.require(not settings.shows(.Mode) and not settings.shows(.Log) and settings.shows(.EnvironmentBackground))
-
+    Swag.require(not settings.shows(.Grid) and settings.isOn(.Grid) and settings.shows(.EnvironmentBackground))
     settings.setOn(.DebugDisplay, true)
-    views.show(settings)
-    views.display.setLayout({background: {0, 0, 0, 1}}, 12, "Orbit")
-    emitter.emit(ref context, ref writer)
-    Swag.require(frame.recordCount() > 0 and settings.shows(.Grid))
-    Swag.require(views.display.modes and views.display.logs)
-}
-
-// Insets and text alignment follow all six anchors as the viewport changes.
-#test
-{
-    using Viewers.Model
-    let width: f32  = 800
-    let height: f32 = 600
-    let margin: f32 = 12
-    let anchors: [TextAnchorCount] TextAnchor = [.TopLeft, .TopCenter, .TopRight, .BottomLeft, .BottomCenter, .BottomRight]
-    let x: [3] f32 = [12, 400, 788]
-    let align: [3] Prism.DebugDraw.TextAlign = [.Left, .Center, .Right]
-    for anchor, index in anchors
-    {
-        let placed = textPlacement(anchor, width, height, margin, {})
-        let bottom = index >= 3
-        Swag.require(placed.point == Vector2{x[index % 3], bottom ? 588 : 12})
-        Swag.require(placed.style.align == align[index % 3] and placed.style.vertical == (bottom ? .Bottom : .Top))
-    }
-
-    Swag.require(textPlacement(.BottomRight, 200, 300, margin, {}).point == Vector2{188, 288})
-}
-
-// Only the newest lines remain, ordered away from the anchor and expiring independently.
-#test
-{
-    var log: Viewers.Model.DebugLog
-    log.post("lost\none\ntwo\nthree\nfour", 100, lifetime: 100)
-    log.post("five", 150, lifetime: 200)
-    var top, bottom: String
-    log.append(ref top, .TopCenter, 150)
-    log.append(ref bottom, .BottomCenter, 150)
-    Swag.require(top == "five\nfour\nthree\ntwo\none")
-    Swag.require(bottom == "one\ntwo\nthree\nfour\nfive")
-    bottom.clear()
-    log.append(ref bottom, .BottomCenter, 200)
-    Swag.require(bottom == "five")
-    bottom.clear()
-    log.append(ref bottom, .BottomCenter, 350)
-    Swag.require(bottom.isEmpty() and log.lines.isEmpty())
-
-    log.post("still here", 400, lifetime: 200)
-    log.post("a\nb\nc\nd", 400, lifetime: 20)
-    log.post("new", 420)
-    log.append(ref bottom, .BottomCenter, 420)
-    Swag.require(bottom == "still here\nnew")
-
-    log.refresh("compiling", 500)
-    log.refresh("textures", 510)
-    log.refresh("compiling", 520)
-    bottom.clear()
-    log.append(ref bottom, .BottomCenter, 520)
-    Swag.require(bottom == "still here\nnew\ncompiling\ntextures")
-    bottom.clear()
-    log.append(ref bottom, .BottomCenter, 510 + Viewers.Model.DebugLog.LifetimeMs)
-    Swag.require(bottom == "compiling")
+    Swag.require(settings.shows(.Grid))
 }

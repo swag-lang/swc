@@ -6,6 +6,9 @@ struct ActionLibFilter {}
 impl ActionLibFilter
 {
     newCmdId("Reset")
+    newCmdId("Date")
+    newCmdId("Application")
+    newCmdId("Tag")
     newCmdId("AllItems")
     newCmdId("Captures")
     newCmdId("ScreenCaptures")
@@ -35,6 +38,17 @@ impl IActionUI for ActionLibFilter
 
         switch cxt.id
         {
+        case .Date, .Application, .Tag:
+            let texts = appStrings()
+            switch cxt.id
+            {
+            case .Date:        evt.name = texts.lens_Dates
+            case .Application: evt.name = texts.act_Application
+            case .Tag:         evt.name = texts.act_Tags
+            }
+
+            evt.updatedFields |= .Name
+
         case .Reset:
             evt.updatedFields |= .Icon
             evt.icon          = cxt.wnd!.theme().icon(.Undo)
@@ -168,8 +182,25 @@ impl IActionUI for ActionLibFilter
     {
         let libWnd = assume cast(*LibraryWnd, cxt.wnd)
 
+        let argument = cxt.arguments.count == 1 ? cxt.arguments[0] : ""
         switch cxt.id
         {
+        case .Application: libWnd.setApplicationFilter(argument)
+        case .Tag:         libWnd.setTagFilter(argument)
+        case .Date:
+            if not argument.count
+            {
+                libWnd.applyDateFilter({})
+            }
+            else
+            {
+                for filter in libWnd.dateFilters where libraryDateArgument(deref filter) == argument
+                {
+                    libWnd.applyDateFilter(deref filter)
+                    break
+                }
+            }
+
         case .Reset:
             libWnd.contentFilter = .All
             libWnd.favoritesOnly = false
@@ -254,3 +285,6 @@ impl IActionUI for ActionLibFilter
         return true
     }
 }
+
+// Gives each year, month and day choice an invariant argument, independent of its row order.
+func libraryDateArgument(filter: LibraryDateFilter)->String => Format.toString("%-%-%", filter.year, filter.month, filter.day)

@@ -235,9 +235,9 @@ struct WaveformAction {}
 
 impl WaveformAction
 {
-    newCmdId("ToggleChannels")
-    newCmdId("InspectRange")
-    newCmdId("FullWaveform")
+    const ToggleChannels = "scope.sound.waveformChannels"
+    const InspectRange   = "scope.sound.waveformRange"
+    const FullWaveform   = "scope.sound.waveformFull"
 }
 
 // The portion of the recording mapped to the width of the waveform, in source seconds.
@@ -408,12 +408,7 @@ impl WaveformView
             }
         }
 
-        switch menu.doModal(at, autoDestroy: true, dispatchCommand: false)
-        {
-        case WaveformAction.ToggleChannels: .toggleChannels()
-        case WaveformAction.InspectRange:   .panel!.promptWaveformRange()
-        case WaveformAction.FullWaveform:   .clearInspection()
-        }
+        discard menu.doModal(at, autoDestroy: true)
     }
 
     private mtd channelLabel(channel: u32)->String
@@ -1806,17 +1801,41 @@ impl Panel
     // Gives the lens the transport and the sound of the recording.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        entries.addPositionCommand("scope.sound.goToLandmark", Sound.texts().cmd_NextLandmark, .GoTo, func|view = me|(position)
+        {
+            let index = catch StrConv.toU64(position) { return; }
+            if index and index <= view.landmarks.count
+            {
+                view.seekLandmark(index - 1)
+            }
+        }, list: false)
+
         let texts   = appStrings()
         let strings = Sound.texts()
         let ready   = .playButton.isEnabled()
 
+        entries.addPositionCommand("scope.sound.goToTime", strings.cmd_GoToTime, .GoTo, func|view = me|(position)
+        {
+            if not position.count
+            {
+                view.promptGoToTime()
+                return
+            }
+
+            let target = Viewer.parseTimeAddress(position, cast(f64, view.elapsed), cast(f64, view.duration))
+            if target >= 0
+            {
+                view.jumpTo(cast(f32, target))
+            }
+        }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G})
+
         // `:` and an instant, or a displacement in seconds, go there.
-        if entries.results.prefix == .Line
+        if entries.prefix == .Line
         {
             let target = ready ? Viewer.parseTimeAddress(entries.query.toString(), cast(f64, .elapsed), cast(f64, .duration)) : -1
             if target >= 0
             {
-                entries.add(Viewer.timeJumpText(target, entries.query.toString()), .GoTo, func|view = me, target|() { view.jumpTo(cast(f32, target)) })
+                entries.addOptionInvocation("scope.sound.goToTime", "position", entries.query, Viewer.timeJumpText(target, entries.query), .GoTo)
                 return
             }
         }
@@ -1826,7 +1845,7 @@ impl Panel
         entries.add(texts.cmd_SeekBackward, .SeekBackward, func|view = me|() { view.seekRelative(-SeekSeconds) }, disabled: not .backwardButton.isEnabled(), defaultKey: {modifiers: .None, key: .Left}, bindId: "scope.sound.seekBackward")
         entries.add(texts.cmd_SeekForward, .SeekForward, func|view = me|() { view.seekRelative(SeekSeconds) }, disabled: not .forwardButton.isEnabled(), defaultKey: {modifiers: .None, key: .Right}, bindId: "scope.sound.seekForward")
         entries.add(strings.cmd_GoToBeginning, .GoTo, func|view = me|() { view.goToBeginning() }, disabled: not .canGoToBeginning(), defaultKey: {key: .Home}, bindId: "scope.sound.goToBeginning")
-        entries.add(Sound.texts().cmd_GoToTime, .GoTo, func|view = me|() { view.promptGoToTime() }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G}, bindId: "scope.sound.goToTime")
+
         entries.add(strings.cmd_GoToSampleFrame, .GoTo, func|view = me|() { view.promptGoToSampleFrame() }, disabled: not .canGoToSampleFrame(), bindId: "scope.sound.goToSampleFrame")
         if .waveform.canSeparate
         {
@@ -1850,7 +1869,7 @@ impl Panel
         for ref mark, index in .landmarks
         {
             let title = Format.toString("% · % · %", mark.label, Viewer.timeText(mark.seconds), landmarkSourceText(mark.source))
-            entries.add(title, .GoTo, func|view = me, index|() { view.seekLandmark(index) })
+            entries.addOptionInvocation("scope.sound.goToLandmark", "position", Format.toString("%", index + 1), title, .GoTo)
         }
 
         entries.add(texts.cmd_Mute, .VolumeMute, func|view = me|() { view.setMuted(not view.muted) }, checked: .muted, disabled: not .muteButton.isEnabled(), defaultKey: {modifiers: .None, key: .M}, bindId: "scope.sound.mute")
@@ -2183,6 +2202,12 @@ impl Panel
 
 impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.sound.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
         if evt.kind == .LanguageChanged
@@ -2536,17 +2561,17 @@ impl Panel
                                                 let text = appStrings()
                                                 let size = themeRowIconSize(view.themeMetrics())
                                                 page.addAction(text.cmd_Stop,
-                                                               func|view|() { view.requestPlaybackStop() },
+                                                               func|view|() { view.sendCommandEvent("scope.sound.stop") },
                                                                disabled: not view.stopButton.isEnabled(),
                                                                icon: view.theme().icon(.Stop, size))
                                                 page.addToggle(text.cmd_Mute,
                                                                view.muted,
-                                                               func|view|(on) { view.setMuted(on) },
+                                                               func|view|(_) { view.sendCommandEvent("scope.sound.mute") },
                                                                disabled: not view.muteButton.isEnabled(),
                                                                icon: view.theme().icon(.VolumeMute, size))
                                                 page.addStepper(texts().ui_TipVolume,
                                                                 Viewer.zoomText(cast(u32, Math.round(view.volume * 100))),
-                                                                func|view|(step) { view.stepVolume(step) },
+                                                                func|view|(step) { view.sendCommandEvent(step > 0 ? "scope.sound.volumeUp" : "scope.sound.volumeDown") },
                                                                 view.canStepVolume(-1),
                                                                 view.canStepVolume(1))
                                                 view.services.playback.addOptionRows(page, view)

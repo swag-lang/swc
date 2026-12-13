@@ -51,6 +51,21 @@ struct Result!{T}
     }
 }
 
+// Returns argument tokens borrowing the strings in `arguments`.
+//
+// Keep the owned strings alive and unchanged while passing these tokens to [[Core.CommandLine.parse]].
+func argumentViews(arguments: [..] const String)->Array!{string}
+{
+    var result: #returntype
+    result.reserve(arguments.count)
+    for argument in arguments
+    {
+        result.add(argument.toString())
+    }
+
+    return result
+}
+
 // Returns whether `oneArg` is an option, that is, whether it starts with '-'.
 func isOption(oneArg: string, _: ParseOptions)->bool => oneArg.count != 0 and oneArg[0] == '-'
 

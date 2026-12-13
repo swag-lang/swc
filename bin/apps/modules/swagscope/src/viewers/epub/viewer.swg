@@ -1497,8 +1497,9 @@ private impl Panel
 
     internal mtd describeLens(entries: *Viewer.LensEntries)
     {
+        .steps.addPageJump(entries, "scope.epub.goToPage")
         // `:` and an ordinal address a page in Paged mode or a chapter in Flow mode.
-        if entries.results.prefix == .Line
+        if entries.prefix == .Line
         {
             let typed = Latin1.trim(entries.query.toString())
             for c in typed where not Latin1.isDigit(c)
@@ -1520,7 +1521,7 @@ private impl Panel
             }
 
             let title = .isPaged() ? Format.toString(appStrings().lens_GoToPage, number) : Format.toString(appStrings().lens_GoToChapter, number)
-            let entry = entries.add(title, .GoTo, func|view = me, number|() { view.selectStep(number - 1) })
+            let entry = entries.addOptionInvocation("scope.epub.goToPage", "page", typed, title, .GoTo)
             if entry
             {
                 entry.lead = Format.toString("%", number)
@@ -1551,7 +1552,6 @@ private impl Panel
                         bindId: "scope.epub.goToBookmark")
         }
 
-        .steps.addPageJump(entries, "scope.epub.goToPage")
         entries.add(texts().ui_Previous, .ChevronLeft, func|view = me|() { view.turn(-1) }, disabled: not .previousButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.epub.previous")
         entries.add(texts().ui_Next, .ChevronRight, func|view = me|() { view.turn(1) }, disabled: not .nextButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.epub.next")
         if .hasMediaOverlay()

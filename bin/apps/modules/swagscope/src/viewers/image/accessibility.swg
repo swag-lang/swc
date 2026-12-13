@@ -31,16 +31,17 @@ impl Panel
     mtd describePanActions(entries: *Viewer.LensEntries)
     {
         let local = texts()
-        let directions: [4] {delta: Math.Point, title: string, id: WndId, key: Input.Key, icon: ThemeIcons} = [
-            {{-1, 0}, local.ui_PanLeft,  "scope.image.panLeft",  .Left,  .ChevronLeft},
-            {{1, 0},  local.ui_PanRight, "scope.image.panRight", .Right, .ChevronRight},
-            {{0, -1}, local.ui_PanUp,    "scope.image.panUp",    .Up,    .ChevronUp},
-            {{0, 1},  local.ui_PanDown,  "scope.image.panDown",  .Down,  .ChevronDown}]
-
-        for ref direction in directions
+        const directions: [4] {delta: Math.Point, id: WndId, key: Input.Key, icon: ThemeIcons} = [
+            {{-1, 0}, "scope.image.panLeft",  .Left,  .ChevronLeft},
+            {{1, 0},  "scope.image.panRight", .Right, .ChevronRight},
+            {{0, -1}, "scope.image.panUp",    .Up,    .ChevronUp},
+            {{0, 1},  "scope.image.panDown",  .Down,  .ChevronDown}]
+        let titles = [local.ui_PanLeft, local.ui_PanRight, local.ui_PanUp, local.ui_PanDown]
+        for title, index in titles
         {
+            let direction = directions[index]
             let delta = direction.delta
-            entries.add(direction.title,
+            entries.add(title,
                         direction.icon,
                         func|view = me, delta|() { view.panPicture(delta) },
                         disabled: .picturePanTarget(delta) == .imageView.panOffset,

@@ -617,8 +617,9 @@ private impl Panel
 
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        .steps.addPageJump(entries, "scope.comic.goToPage")
         // `:` and a page number go to that page.
-        if entries.results.prefix == .Line
+        if entries.prefix == .Line
         {
             let typed = Latin1.trim(entries.query.toString())
             let page  = catch StrConv.toU64(typed) { return; }
@@ -632,7 +633,7 @@ private impl Panel
                 return
             }
 
-            let entry = entries.add(Format.toString(appStrings().lens_GoToPage, page), .GoTo, func|view = me, page|() { view.showPage(page - 1) })
+            let entry = entries.addOptionInvocation("scope.comic.goToPage", "page", typed, Format.toString(appStrings().lens_GoToPage, page), .GoTo)
             if entry
             {
                 entry.lead = Format.toString("%", page)
@@ -646,7 +647,6 @@ private impl Panel
         let forward = .rightToLeft ? Input.Key.Left : .Right
         entries.add(texts().ui_Previous, .ChevronLeft, func|view = me|() { view.turn(-1) }, disabled: not .previousButton.isEnabled(), shortcut: Input.formatKeyShortcut(.None, back), bindId: "scope.comic.previous")
         entries.add(texts().ui_Next, .ChevronRight, func|view = me|() { view.turn(1) }, disabled: not .nextButton.isEnabled(), shortcut: Input.formatKeyShortcut(.None, forward), bindId: "scope.comic.next")
-        .steps.addPageJump(entries, "scope.comic.goToPage")
         entries.add(texts().ui_First, .ChevronUp, func|view = me|() { view.showBoundary(-1) }, disabled: not .steps.canTurn(-1), defaultKey: {modifiers: .Control, key: .Home}, bindId: "scope.comic.first")
         entries.add(texts().ui_Last, .ChevronDown, func|view = me|() { view.showBoundary(1) }, disabled: not .steps.canTurn(1), defaultKey: {modifiers: .Control, key: .End}, bindId: "scope.comic.last")
         entries.add(texts().ui_RightToLeft, .Sort, func|view = me|() { view.toggleReadingDirection() }, checked: .rightToLeft, bindId: "scope.comic.rightToLeft")

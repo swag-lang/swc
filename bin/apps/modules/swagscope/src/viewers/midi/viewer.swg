@@ -175,18 +175,11 @@ private impl Panel
         menu.addItem("200 %", "scope.midi.zoom200", checked: percent == 200)
         menu.addSeparator()
         menu.addItem(texts().ui_Fit,
-                     "scope.midi.zoomFit",
+                     "scope.midi.fit",
                      .theme().icon(.FitView, themeRowIconSize(.themeMetrics())),
                      rightName: .keyShortcutName("scope.midi.fit", "F"),
                      checked: .roll.fit)
-        switch menu.doModal(.zoomLabel, autoDestroy: true) orelse ""
-        {
-        case "scope.midi.zoom25":  .roll.applyZoom(0.25)
-        case "scope.midi.zoom50":  .roll.applyZoom(0.5)
-        case "scope.midi.zoom100": .roll.applyZoom(1)
-        case "scope.midi.zoom200": .roll.applyZoom(2)
-        case "scope.midi.zoomFit": .roll.zoomToFit()
-        }
+        discard menu.doModal(.zoomLabel, autoDestroy: true)
     }
 
     // Reports whether the document is still being read in the background.
@@ -205,6 +198,12 @@ private impl Panel
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.midi.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
         if not .load.claim(evt)
@@ -243,6 +242,15 @@ impl Panel
     // Gives the lens the options and the zoom of the score; the zoom waits for the roll.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        .describeOptionCommands(entries)
+        const levels = [25, 50, 100, 200]
+        const ids = ["scope.midi.zoom25", "scope.midi.zoom50", "scope.midi.zoom100", "scope.midi.zoom200"]
+        for level, index in levels
+        {
+            entries.add(Viewer.zoomText(cast(u32, level)), .ZoomLevels, func|view = me, level|() { view.roll.applyZoom(cast(f32, level) / 100) },
+                        checked: .hasRoll() and .zoomPercent() == level, disabled: not .hasRoll(), bindId: ids[index])
+        }
+
         let missing = not .hasRoll()
         let strings = texts()
         entries.add(appStrings().cmd_Options, .Settings, func|view = me|() { view.showOptions() }, bindId: "scope.midi.options")
@@ -293,14 +301,14 @@ impl Panel
                          current,
                          func|view = me|(tracks)
                          {
-                             tracks.addChoice(texts().ui_AllTracks, view.roll.selectedTrack == Swag.U32.Max, func|view|() { view.roll.setTrack(Swag.U32.Max) })
+                             tracks.addChoice(texts().ui_AllTracks, view.roll.selectedTrack == Swag.U32.Max, func|view|() { view.sendCommandEvent(Configure, ["--track=all"]) })
                              for track, index in view.roll.document.tracks
                              {
                                  tracks.addChoice(track.name,
                                                   view.roll.selectedTrack == index,
                                                   func|view, index|()
                                                   {
-                                                      view.roll.setTrack(cast(u32, index))
+                                                      view.sendCommandEvent(Configure, [Format.toString("--track=%", index + 1).toString()])
                                                   },
                                                   detail: noteCountText(track.noteCount))
                              }
@@ -315,8 +323,8 @@ impl Panel
                          current,
                          func|view = me|(modes)
                          {
-                             modes.addChoice(texts().ui_ByTrack, view.roll.mode == .Tracks, func|view|() { view.roll.setMode(.Tracks) })
-                             modes.addChoice(texts().ui_ByPitch, view.roll.mode == .Pitches, func|view|() { view.roll.setMode(.Pitches) })
+                             modes.addChoice(texts().ui_ByTrack, view.roll.mode == .Tracks, func|view|() { view.sendCommandEvent(Configure, ["--mode=Tracks"]) })
+                             modes.addChoice(texts().ui_ByPitch, view.roll.mode == .Pitches, func|view|() { view.sendCommandEvent(Configure, ["--mode=Pitches"]) })
                          },
                          icon: .theme().icon(.Outline, themeRowIconSize(.themeMetrics())))
         }
@@ -327,7 +335,7 @@ impl Panel
                      {
                          for mode in [PitchLabelMode.Scientific, .MidiNumber]
                          {
-                             labels.addChoice(pitchLabelText(mode), mode == view.pitchLabelMode, func|view, mode|() { view.setPitchLabelMode(mode) }, detail: texts().ui_PitchReference)
+                             labels.addChoice(pitchLabelText(mode), mode == view.pitchLabelMode, func|view, mode|() { view.sendCommandEvent(Configure, [Viewer.enumOption("pitchLabels", mode).toString()]) }, detail: texts().ui_PitchReference)
                          }
                      },
                      icon: .theme().icon(.LineNumbers, themeRowIconSize(.themeMetrics())))
@@ -338,7 +346,7 @@ impl Panel
                      {
                          for index in 3_u32
                          {
-                             widths.addChoice(keyboardWidthText(index), index == view.keyboardWidthMode, func|view, index|() { view.setKeyboardWidthMode(index) })
+                             widths.addChoice(keyboardWidthText(index), index == view.keyboardWidthMode, func|view, index|() { view.sendCommandEvent(Configure, [Format.toString("--keyboardWidth=%", index).toString()]) })
                          }
                      },
                      icon: .theme().icon(.FitWidth, themeRowIconSize(.themeMetrics())))
@@ -349,10 +357,10 @@ impl Panel
                      {
                          choices.addChoice(texts().ui_Off,
                                            not view.scaleHighlight,
-                                           func|view|() { view.setScaleHighlight(false) })
+                                           func|view|() { view.sendCommandEvent(Configure, ["--scaleHighlight=false"]) })
                          choices.addChoice(texts().ui_On,
                                            view.scaleHighlight,
-                                           func|view|() { view.setScaleHighlight(true) },
+                                           func|view|() { view.sendCommandEvent(Configure, ["--scaleHighlight=true"]) },
                                            detail: texts().ui_ScaleHighlightDetail)
                      },
                      icon: .theme().icon(.Appearance, themeRowIconSize(.themeMetrics())))

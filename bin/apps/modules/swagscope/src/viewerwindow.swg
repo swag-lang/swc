@@ -953,15 +953,35 @@ impl IWnd for ViewerWindow
 
     mtd impl onComputeStateEvent(evt: *CommandStateEvent)
     {
-        if not .computeCommandState(evt)
+        if .computeCommandState(evt)
         {
-            evt.accepted = false
+            return
         }
+
+        var commands = .resolveViewerCommand(evt.id)
+        var state = commands.commandState(evt.id)
+        let accepted = state.accepted
+        if accepted
+        {
+            state.base   = evt.base
+            state.source = evt.source
+            deref evt = #move state
+        }
+
+        evt.accepted = accepted
     }
 
     mtd impl onCommandEvent(evt: *CommandEvent)
     {
-        evt.accepted = .runCommand(evt.id)
+        let arguments = CommandLine.argumentViews(evt.arguments.toSlice())
+        if .runWindowCommand(evt.id, arguments.toSlice())
+        {
+            evt.accepted = true
+            return
+        }
+
+        var commands = .resolveViewerCommand(evt.id)
+        evt.accepted = commands.runCommand(evt.id, arguments.toSlice())
     }
 }
 

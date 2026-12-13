@@ -616,8 +616,8 @@ internal func writeSampleFile()->String
     expect File.writeAllBytes(fileName, payload.toSlice())
 
     var host: Testing.HeadlessHost
-    host.setup(900, 600)
-    let view = hexTestViewer(ref host, fileName, 900, 560)
+    let window = picturedWindowAs(ref host, fileName, "hex", false)
+    let view = assume cast(*Hex.Panel, window.currentView)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
     Swag.require(Hex.texts().ui_CopyValue == "Copier la valeur inspectée")
@@ -646,8 +646,9 @@ internal func writeSampleFile()->String
     let copyF16 = Format.toString(Hex.texts().ui_CopyReading, "f16 LE")
     for ref entry in results.sections[0]!.entries where entry.title == copyF16
     {
-        Swag.require(not entry.disabled)
-        entry.run!()
+        Swag.require(not entry.disabled and entry.commandId() == "scope.hex.copyReading")
+        let arguments = CommandLine.argumentViews(entry.arguments.toSlice())
+        window.sendCommandEvent(entry.commandId(), arguments.toSlice())
         found = true
     }
 
@@ -663,7 +664,8 @@ internal func writeSampleFile()->String
         for ref entry in results.sections[0]!.entries where entry.title == title
         {
             Swag.require(not entry.disabled)
-            entry.run!()
+            let arguments = CommandLine.argumentViews(entry.arguments.toSlice())
+            window.sendCommandEvent(entry.commandId(), arguments.toSlice())
             found = true
         }
 
@@ -1777,7 +1779,8 @@ internal func writeSampleFile()->String
     host.finishAnimations()
     let section = unwrap window.lens.results.sections[0]
     Swag.require(Utf8.contains(section.entries[0].title.toString(), "000001F0"), section.entries[0].title.toString())
-    section.entries[0].run!()
+    let arguments = CommandLine.argumentViews(section.entries[0].arguments.toSlice())
+    window.sendCommandEvent(section.entries[0].commandId(), arguments.toSlice())
     window.lens.close()
     host.finishAnimations()
     Swag.require(view.grid.caret == 0x1F0)

@@ -98,17 +98,19 @@ impl OffsetOwnedEvent
 
     for expected in ["Event.Short", "Event.Command.With.An.Allocated.Identifier"]
     {
-        var id = String.from(expected)
-        host.root.postCommandEvent(id.toString())
+        var id       = String.from(expected)
+        var argument = String.from("The command argument owns these bytes")
+        host.root.postCommandEvent(id.toString(), ["--name", argument.toString()])
         id[0] = 'X'
+        argument[0] = 'X'
         host.pumpPostedEvents()
         Swag.require(retained.id == expected)
 
         var copied = retained
-        Swag.require(copied.id == expected)
+        Swag.require(copied.id == expected and copied.arguments.count == 2 and copied.arguments[0] == "--name" and copied.arguments[1] == "The command argument owns these bytes")
         Swag.require(copied.id.buffer != retained.id.buffer)
         var moved = #move copied
-        Swag.require(moved.id == expected)
+        Swag.require(moved.id == expected and moved.arguments.count == 2 and moved.arguments[1] == "The command argument owns these bytes")
 
         // Posting a copy snapshots a view that already belongs to that same event.
         let reposted = Event.create!{CommandEvent}()

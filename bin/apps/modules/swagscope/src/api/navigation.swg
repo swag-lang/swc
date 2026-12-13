@@ -293,7 +293,21 @@ impl PageSteps
     // Publishes direct navigation with the same wording as the counter.
     mtd addPageJump(entries: *LensEntries, id: string)
     {
-        entries.add(pageCommand(.unit), .GoTo, func|steps = me|() { steps.promptGoToPage() }, disabled: .totalSteps <= 1, bindId: id)
+        entries.addArgumentCommand(id, pageCommand(.unit), .GoTo, func|steps = me|(arguments)
+        {
+            if not arguments.count
+            {
+                steps.promptGoToPage()
+                return
+            }
+
+            var options: PageArguments
+            let result = catch CommandLine.parse(ref options, arguments) { return; }
+            if result.isSet.page
+            {
+                discard steps.goToTypedPage(options.page)
+            }
+        }, disabled: .totalSteps <= 1)
     }
 
     // Shows or hides the arrows and the position together. Returns whether their layout changed.
@@ -334,4 +348,9 @@ impl PageSteps
 
         return 0
     }
+}
+
+private struct PageArguments
+{
+    page: String
 }

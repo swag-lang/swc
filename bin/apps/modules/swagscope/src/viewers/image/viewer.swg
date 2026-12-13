@@ -1252,39 +1252,19 @@ impl Panel
 
     mtd createTransformMenu()->*MenuCtrl
     {
-        let texts = texts()
-        let menu  = MenuCtrl.createPopup(me, owner: me)
-        menu.addItem(texts.ui_RotateCounterClockwise,
-                     "scope.image.rotateLeft",
-                     .theme().icon(.Undo, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.image.rotateCounterClockwise", "Shift R"))
-        menu.addItem(texts.ui_RotateClockwise,
-                     "scope.image.rotateRight",
-                     .theme().icon(.Redo, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.image.rotateClockwise", "R"))
+        let menu = MenuCtrl.createPopup(me, owner: me)
+        menu.addItems(PictureCommands.Transforms[0 until 2])
         menu.addSeparator()
-        menu.addItem(texts.ui_MirrorHorizontal,
-                     "scope.image.mirrorHorizontal",
-                     .theme().icon(.MirrorHorizontal, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.image.mirrorHorizontal", "H"))
-        menu.addItem(texts.ui_MirrorVertical,
-                     "scope.image.mirrorVertical",
-                     .theme().icon(.MirrorVertical, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.image.mirrorVertical", "V"))
+        menu.addItems(PictureCommands.Transforms[2 until 4])
         menu.addSeparator()
-        menu.addItem(texts.ui_ResetTransform,
-                     "scope.image.reset",
-                     .theme().icon(.Update, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.image.resetTransform", "Ctrl R"))
+        menu.addItem(PictureCommands.Reset)
         if .imageView.hasPicture()
         {
             menu.addSeparator()
-            menu.addItem(texts.ui_CopyImage,
-                         "scope.image.copy",
-                         .theme().icon(.Copy, themeRowIconSize(.themeMetrics())),
-                         rightName: .keyShortcutName("scope.image.copyImage", "Ctrl C"))
+            menu.addItem(PictureCommands.Copy)
         }
 
+        menu.updateState()
         return menu
     }
 
@@ -1353,17 +1333,11 @@ impl Panel
         let lens  = appStrings()
         entries.add(texts.ui_TipPrevious, .ChevronLeft, func|view = me|() { view.navigate(-1) }, disabled: not .previousButton.isEnabled(), defaultKey: {modifiers: .None, key: .Left}, bindId: "scope.image.tipPrevious")
         entries.add(texts.ui_TipNext, .ChevronRight, func|view = me|() { view.navigate(1) }, disabled: not .nextButton.isEnabled(), defaultKey: {modifiers: .None, key: .Right}, bindId: "scope.image.tipNext")
-        entries.add(texts.ui_RotateCounterClockwise, .Undo, func|view = me|() { view.rotateCounterClockwise() }, defaultKey: {modifiers: .Shift, key: .R}, bindId: "scope.image.rotateCounterClockwise")
-        entries.add(texts.ui_RotateClockwise, .Redo, func|view = me|() { view.rotateClockwise() }, defaultKey: {modifiers: .None, key: .R}, bindId: "scope.image.rotateClockwise")
-        entries.add(texts.ui_MirrorHorizontal, .MirrorHorizontal, func|view = me|() { view.mirrorHorizontally() }, defaultKey: {modifiers: .None, key: .H}, bindId: "scope.image.mirrorHorizontal")
-        entries.add(texts.ui_MirrorVertical, .MirrorVertical, func|view = me|() { view.mirrorVertically() }, defaultKey: {modifiers: .None, key: .V}, bindId: "scope.image.mirrorVertical")
-        entries.add(texts.ui_ResetTransform, .Update, func|view = me|() { view.resetTransform() }, defaultKey: {modifiers: .Control, key: .R}, bindId: "scope.image.resetTransform")
-        if .imageView.hasPicture()
+        for id in PictureCommands.Transforms
         {
-            entries.add(texts.ui_CopyImage, .Copy, func|view = me|() { view.copyPicture() }, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.image.copyImage")
+            entries.addCommand(id, me)
         }
 
-        // The pixel the pointer read last, whose color the reader may want elsewhere.
         let color = .probedColorText()
         if color.count
         {
@@ -1373,7 +1347,11 @@ impl Panel
         // The picture zooms by factors, far past the shared bounds, so only actual size, the 100 %
         // of the readout, is the shared row; it reads as chosen while the picture shows at it.
         // The steps read as unavailable at the picture view's own limits.
-        entries.add(texts.ui_TipFit, .FitView, func|view = me|() { view.imageView.zoomToFit() }, checked: .imageView.isFitted, defaultKey: {modifiers: .None, key: .F}, bindId: "scope.image.tipFit")
+        entries.addCommand(PictureCommands.Fit, me)
+        for id in PictureCommands.ZoomPresets
+        {
+            entries.addCommand(id, me)
+        }
         entries.add(lens.cmd_ZoomIn, .ZoomIn, func|view = me|() { view.imageView.zoomIn() }, disabled: not .imageView.canZoomIn(), defaultKey: {modifiers: .Control, key: .OemPlus}, bindId: "scope.image.zoomIn")
         entries.add(lens.cmd_ZoomOut, .ZoomOut, func|view = me|() { view.imageView.zoomOut() }, disabled: not .imageView.canZoomOut(), defaultKey: {modifiers: .Control, key: .OemMinus}, bindId: "scope.image.zoomOut")
         entries.addZoom(.Reset, .zoomPercent(), func|view = me|() { view.imageView.actualSize() })
@@ -1411,15 +1389,7 @@ impl Panel
     {
         let menu   = .createTransformMenu()
         let anchor = .optionsButton.isLocallyVisible() ? .optionsButton : .transformButton
-        switch menu.doModal(anchor, autoDestroy: true) orelse ""
-        {
-        case "scope.image.rotateLeft":       .rotateCounterClockwise()
-        case "scope.image.rotateRight":      .rotateClockwise()
-        case "scope.image.mirrorHorizontal": .mirrorHorizontally()
-        case "scope.image.mirrorVertical":   .mirrorVertically()
-        case "scope.image.reset":            .resetTransform()
-        case "scope.image.copy":             .copyPicture()
-        }
+        discard menu.doModal(anchor, autoDestroy: true)
     }
 
     // Offers the zoom presets and the fit, with the level in use and the fit checked, as the lens
@@ -1427,26 +1397,11 @@ impl Panel
     // rather than staying around 100 % as a document's do.
     mtd showZoomMenu()
     {
-        let menu    = MenuCtrl.createPopup(me, owner: me)
-        let percent = .zoomPercent()
-        menu.addItem("25 %", "scope.image.zoom25", checked: percent == 25)
-        menu.addItem("50 %", "scope.image.zoom50", checked: percent == 50)
-        menu.addItem("100 %", "scope.image.zoom100", checked: percent == 100)
-        menu.addItem("200 %", "scope.image.zoom200", checked: percent == 200)
+        let menu = MenuCtrl.createPopup(me, owner: me)
+        menu.addItems(PictureCommands.ZoomPresets)
         menu.addSeparator()
-        menu.addItem(texts().ui_TipFit,
-                     "scope.image.zoomFit",
-                     .theme().icon(.FitView, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.image.tipFit", "F"),
-                     checked: .imageView.isFitted)
-        switch menu.doModal(.zoomLabel, autoDestroy: true) orelse ""
-        {
-        case "scope.image.zoom25":  .imageView.setZoom(0.25)
-        case "scope.image.zoom50":  .imageView.setZoom(0.5)
-        case "scope.image.zoom100": .imageView.actualSize()
-        case "scope.image.zoom200": .imageView.setZoom(2)
-        case "scope.image.zoomFit": .imageView.zoomToFit()
-        }
+        menu.addItem(PictureCommands.Fit)
+        discard menu.doModal(.zoomLabel, autoDestroy: true)
     }
 }
 
@@ -1641,28 +1596,28 @@ private impl IWnd for Panel
             .imageView.actualSize()
 
         case .F where evt.modifiers == .None:
-            .imageView.zoomToFit()
+            .sendCommandEvent(PictureCommands.Fit)
 
         case .R where evt.modifiers == .None:
-            .rotateClockwise()
+            .sendCommandEvent(PictureCommands.RotateRight)
 
         case .R where evt.modifiers == .Shift:
-            .rotateCounterClockwise()
+            .sendCommandEvent(PictureCommands.RotateLeft)
 
         case .R where evt.modifiers == .Control:
-            .resetTransform()
+            .sendCommandEvent(PictureCommands.Reset)
 
         case .C where evt.modifiers == .Control:
-            .copyPicture()
+            .sendCommandEvent(PictureCommands.Copy)
+
+        case .H where evt.modifiers == .None:
+            .sendCommandEvent(PictureCommands.MirrorHorizontal)
+
+        case .V where evt.modifiers == .None:
+            .sendCommandEvent(PictureCommands.MirrorVertical)
 
         case .C where evt.modifiers == (Input.KeyModifiers.Control | .Shift):
             .copyProbedColor()
-
-        case .H where evt.modifiers == .None:
-            .mirrorHorizontally()
-
-        case .V where evt.modifiers == .None:
-            .mirrorVertically()
 
         case .Space where .imageView.movie.isAnimated() and .imageView.movie.frameCount > 1:
             .imageView.setPaused(not .imageView.movie.isPaused)
@@ -1842,6 +1797,15 @@ private impl Panel
         {
             result.actions = host.createCommandGroup(commandWidth(result.themeMetrics()))
         }
+
+        result.registerAction!{PictureCommands}()
+        result.registerKeyShortcut(.Shift, .R, PictureCommands.RotateLeft)
+        result.registerKeyShortcut(.None, .R, PictureCommands.RotateRight)
+        result.registerKeyShortcut(.None, .H, PictureCommands.MirrorHorizontal)
+        result.registerKeyShortcut(.None, .V, PictureCommands.MirrorVertical)
+        result.registerKeyShortcut(.Control, .R, PictureCommands.Reset)
+        result.registerKeyShortcut(.Control, .C, PictureCommands.Copy)
+        result.registerKeyShortcut(.None, .F, PictureCommands.Fit)
 
         result.info = host.createInfoGroup(InfoWidth)
 

@@ -37,6 +37,7 @@ struct Texts
     ui_FilterPrevious:            string = "Previous values"
     ui_FilterNext:                string = "Next values"
     ui_FilterEmpty:               string = "No matching values."
+    cmd_GoToCell:                 string = "Go to Cell…"
     ui_GoToCell:                  string = "Go to Cell %"     // Lens row selecting the cell typed after a colon.
     ui_GoToSheetCell:             string = "Go to Cell % on %"
     ui_GoToDefinedName:           string = "Go to name % · %!%"

@@ -477,15 +477,17 @@ struct AttachmentLayout
     }
 }
 
-// A rectangle of a texture level a depth pass draws into, in texels from the first row.
+// A rectangle in a render target or a texture level, from the top left in pixels.
+//
+// [[Prism.CommandList.beginDepthPass]] accepts zero dimensions to extend to the edge.
 struct PassRegion
 {
     public
     {
         x:      u32     // First column.
         y:      u32     // First row.
-        width:  u32     // Columns, zero for the whole level.
-        height: u32     // Rows, zero for the whole level.
+        width:  u32     // Number of columns.
+        height: u32     // Number of rows.
     }
 }
 

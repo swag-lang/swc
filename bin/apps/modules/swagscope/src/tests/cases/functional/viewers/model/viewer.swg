@@ -2,6 +2,7 @@
 #global private
 
 using Core, Gui, Pixel
+using Viewers.Model
 
 private struct ModelFailureCapture
 {
@@ -45,12 +46,22 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     let window = openFramedViewerWindow(ref host, path, false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "model")
 
-    let view = assume cast(*Viewers.Model.ModelView, window.currentView)
+    let view = assume cast(*ModelView, window.currentView)
     Swag.require(window.readingLine.isLocallyVisible())
     Swag.require(view.optionsButton.isLocallyVisible() and view.optionsButton.parent == view.info)
-    Swag.require(view.fitButton.position.right() <= view.cameraButton.position.x)
-    Swag.require(view.cameraButton.position.right() <= view.gridButton.position.x)
-    Swag.require(view.gridButton.position.right() <= view.optionsButton.position.x)
+    let fit = unwrap view.info.childById(ModelCommands.Recenter)
+    let grid = unwrap view.info.childById(ModelCommands.Grid)
+    Swag.require(fit.position.right() <= view.cameraButton.position.x)
+    Swag.require(view.cameraButton.position.right() <= grid.position.x)
+    Swag.require(grid.position.right() <= view.optionsButton.position.x)
+    let middle = window.readingLine.surfaceRect().vertCenter()
+    for button in view.info.children
+    {
+        Swag.require(Math.abs(button.surfaceRect().vertCenter() - middle) <= 0.5)
+        let state = button.sendComputeCommandStateEvent(button.id)
+        Swag.require(state.accepted and state.icon.isValid() and not state.name.isEmpty())
+    }
+
     Swag.require(view.nodeCount == 2 and view.meshCount == 2 and view.triangleCount == 20)
     let daylight = Viewers.Model.renderSettings(ref view.settings, view.hasSceneLights, .Raster, .None)
     Swag.require(daylight.solarSky.enabled and daylight.solarSky.hour == 12 and daylight.environmentIntensity == 1)
@@ -76,54 +87,99 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     Swag.require(covered > 20, Format.toString("model viewer covers % sampled pixels", covered))
 
-    for 500
-    {
-        if view.framesShown > 4 and not view.timing.startsWith("--")
-        {
-            break
-        }
-
-        Threading.Thread.sleep(10_ms)
-        host.runFrames(1)
-    }
-
-    let timing = view.timing
-    Swag.require(timing.contains("FPS | CPU ") and not timing.startsWith("--") and not timing.contains("CPU --"))
-    if view.view!.frameStats().gpuTimed
-    {
-        Swag.require(not timing.contains("GPU --"))
-    }
-
     view.setSolarTime(18 * 60)
     view.restoreSceneLighting()
     view.stepExposure(-8)
     view.setQuality(.Low)
-    view.setSwitch(.Grid, true)
-
-    let fresh = openTestViewer(Viewers.Model.viewerPlugin(), ref host.root, path)
-    let other = assume cast(*Viewers.Model.ModelView, fresh.view)
-    Swag.require(other.settings.solarSky and other.settings.solarMinute == 12 * 60)
-    Swag.require(other.settings.exposureStops == 0 and other.settings.quality == .High and not other.settings.gridVisible)
-    Swag.require(not view.settings.solarSky and view.settings.solarMinute == 18 * 60 and view.settings.gridVisible)
+    host.clickWnd(grid)
+    Swag.require(view.settings.gridVisible and grid.sendComputeCommandStateEvent(grid.id).checked)
 
     let eye = view.camera.position()
-    view.turnCamera({80, 10})
+    let startPt = Math.Point{rect.horzCenter() + 38, rect.vertCenter() + 24}
+    let localPt = view.surfaceToLocal(startPt)
+    var screenPt = startPt
+    view.surface!.surfaceToScreen(ref screenPt)
+    let pivot = view.cursorPivot(localPt)
+    let aspect = rect.width / rect.height
+    let projected = view.camera.viewMatrix().multiplied(view.camera.projectionMatrix(aspect)).transformPoint(pivot)
+    host.drag(screenPt, screenPt + {80, 10})
     Swag.require((view.camera.position() - eye).length() > 0.1)
-    host.clickWnd(view.fitButton)
+    Swag.require((view.orbitPivot - pivot).length() < 1e-4)
+    let orbited = view.camera.viewMatrix().multiplied(view.camera.projectionMatrix(aspect)).transformPoint(pivot)
+    Swag.require(Math.abs(orbited.x - projected.x) < 1e-4 and Math.abs(orbited.y - projected.y) < 1e-4)
+    host.clickWnd(fit)
     Swag.require((view.camera.position() - eye).length() < 1e-5)
+
+    // Both inputs turn by six degrees about the same off-center point, even when the camera was coasting.
+    host.drag(screenPt, screenPt + {15, 15})
+    let mouseEye = view.camera.position()
+    view.resetCamera()
+    host.click(screenPt)
+    Swag.require((view.orbitPivot - pivot).length() < 1e-4)
+    host.moveMouse(screenPt + {85, 10})
+    view.flyVelocity = {0.6, 0, 0}
+    host.setModifierKeys(.Shift, true)
+    host.setKeyState(.Right, true)
+    host.setKeyState(.Up, true)
+    view.advanceNavigation(0.08)
+    host.setKeyState(.Right, false)
+    host.setKeyState(.Up, false)
+    host.setModifierKeys(.Shift, false)
+    Swag.require((view.camera.position() - mouseEye).length() < 1e-4)
+    Swag.require((view.orbitPivot - pivot).length() < 1e-4)
+    Swag.require(view.flyVelocity.lengthSquared() == 0)
+
+    view.resetCamera()
+    host.mouseWheel(screenPt, 1)
+    let zoomed = view.camera.viewMatrix().multiplied(view.camera.projectionMatrix(aspect)).transformPoint(pivot)
+    Swag.require((view.camera.position() - eye).length() > 0.1)
+    Swag.require(Math.abs(zoomed.x - projected.x) < 1e-4 and Math.abs(zoomed.y - projected.y) < 1e-4)
+    host.clickWnd(fit)
+    var choseMode = false
+    host.app.sigFrame += func|view, chose = ref choseMode|(_)
+    {
+        if deref chose
+        {
+            return
+        }
+
+        for parent in [view.topView(), cast(*Wnd, view.topWindow())]
+        {
+            for child in parent.children where child.isLocallyVisible()
+            {
+                if child is OptionSheet.View as sheet where child.owner == view
+                {
+                    deref chose = true
+                    Swag.require(sheet.activateRow(texts().ui_FlyCamera))
+                    sheet.close()
+                    return
+                }
+            }
+        }
+    }
+
     host.clickWnd(view.cameraButton)
-    Swag.require(view.cameraMode == .Fly and view.hasFocus())
-    view.turnCamera({80, 10})
+    host.app.sigFrame.clear()
+    Swag.require(choseMode and view.cameraMode == .Fly and view.sendComputeCommandStateEvent(ModelCommands.Look).checked)
+    Swag.require(view.hasFocus())
+    host.drag(screenPt, screenPt + {80, 10})
     Swag.require((view.camera.position() - eye).length() < 1e-5)
     Swag.require(view.frameCamera().depthRange().nearPlane < view.camera.depthRange().nearPlane)
+    let aiming = view.camera.yaw
+    let beforePan = view.orbitPivot
+    host.drag(screenPt, screenPt + {35, 18}, .Middle)
+    let pan = view.camera.position() - eye
+    Swag.require(view.camera.yaw.radians == aiming.radians and pan.length() > 0.1)
+    Swag.require((view.orbitPivot - beforePan - pan).length() < 1e-4)
 
-    // Holding a key gives the same displacement and deceleration at different frame cadences.
+    // Both pointer modes give the same keyboard motion, independently of frame cadence.
     let start = view.camera
     var stops: [2] Math.Vector3
     for cadence, index in [30, 120]
     {
-        view.stopNavigation()
+        view.setCameraMode(index == 0 ? .Orbit : .Fly)
         view.camera = start
+        view.orbitPivot = start.target
         host.setKeyState(.Z, true)
         for cadence
         {
@@ -138,16 +194,35 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
         }
 
         stops[index] = view.camera.position()
-        Swag.require((released - eye).length() > view.sceneRadius * 0.2)
+        Swag.require((released - start.position()).length() > view.sceneRadius * 0.2)
         Swag.require((stops[index] - released).length() > view.sceneRadius * 0.01)
     }
 
     Swag.require((stops[0] - stops[1]).length() < 1e-4)
+    view.resetCamera()
+    view.setFocus()
+    host.keyPress(.W)
+    Swag.require(not view.settings.wireframeVisible)
+    let fixed = view.orbitPivot
+    host.setModifierKeys(.Shift, true)
+    host.setKeyState(.Right, true)
+    view.advanceNavigation(0.1)
+    host.setKeyState(.Right, false)
+    host.setModifierKeys(.Shift, false)
+    Swag.require((view.camera.position() - eye).length() > 0.1)
+    Swag.require(view.orbitPivot == fixed)
+    Swag.require(Math.abs((view.camera.position() - fixed).length() - (eye - fixed).length()) < 1e-4)
     host.setKeyState(.W, true)
     view.advanceNavigation(0.1)
     host.setKeyState(.W, false)
     view.optionsButton.setFocus()
     Swag.require(view.flyVelocity.lengthSquared() == 0)
+
+    let fresh = openTestViewer(viewerPlugin(), ref host.root, path)
+    let other = assume cast(*ModelView, fresh.view)
+    Swag.require(other.settings.solarSky and other.settings.solarMinute == 12 * 60)
+    Swag.require(other.settings.exposureStops == 0 and other.settings.quality == .High and not other.settings.gridVisible)
+    Swag.require(not view.settings.solarSky and view.settings.solarMinute == 18 * 60 and view.settings.gridVisible)
 }
 
 // A file that is not a scene fails in the background, and the viewer keeps the reason.

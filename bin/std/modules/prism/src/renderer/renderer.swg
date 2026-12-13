@@ -2,6 +2,8 @@
 
 using Core, Core.Math, Assets
 
+private var g_ViewGeneration: u64 = 1
+
 // GPU copy of one scene primitive.
 private struct GpuPrimitive
 {
@@ -29,12 +31,13 @@ internal const NoLevel = Swag.U32.Max
 // What the passes read for one material.
 private struct GpuMaterial
 {
-    textures:    [TextureSlotCount] TextureHandle     // Texture of each slot, invalid for none.
-    samplers:    [TextureSlotCount] SamplerHandle     // Sampler of each slot's texture.
-    maps:        [TextureSlotCount] MaterialMap       // Table entries of each slot's texture and sampler.
-    key:         u64                                  // Shader key bits of the material.
-    transparent: bool                                 // Whether it is drawn by the transparent pass.
-    filtersLight: bool                                // A nonmetallic diffuse component can transmit direct light.
+    textures:     [TextureSlotCount] TextureHandle     // Texture of each slot, invalid for none.
+    samplers:     [TextureSlotCount] SamplerHandle     // Sampler of each slot's texture.
+    maps:         [TextureSlotCount] MaterialMap       // Table entries of each slot's texture and sampler.
+    key:          u64                                  // Shader key bits of the material.
+    viewTextures: u64                                  // Texture slot bits overridden by the current view.
+    transparent:  bool                                 // Whether it is drawn by the transparent pass.
+    filtersLight: bool                                 // A nonmetallic diffuse component can transmit direct light.
 }
 
 // Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.
@@ -58,7 +61,7 @@ private struct FadeDraw
 }
 
 // An environment the renderer baked, kept for when it is asked for again.
-private struct CachedEnvironment
+internal struct CachedEnvironment
 {
     key:         u64
     environment: maybe *Environment
@@ -79,7 +82,7 @@ struct CookOptions
     public
     {
         enabled:       bool = true                    // Whether anything is cooked, or read cooked, at all.
-        directory:     string = ""                    // Local tier; empty for `swag-prism/cache` under the temporary directory, which a test run does not use.
+        directory:     string = ""                    // Local tier; empty for `cache` under Prism's default cache root. Tests use no implicit local tier.
         shared:        string = ""                    // Shared tier, searched after the local one; empty for none.
         sharedAccess:  Cook.TierAccess = .ReadWrite   // Whether the shared tier is read, written, or both.
         copyShared:    bool = true                    // Whether a result found in the shared tier is copied to the local one, or read where it lies.
@@ -169,10 +172,17 @@ struct Renderer
 {
     public settings: RenderSettings             // Lighting, exposure, tone mapping and anti-aliasing of following frames.
 
+    using viewState:     RenderViewState
+    views:               Array!{RenderViewSlot}
+    activeView:          RenderViewHandle
+    sharedViewFrame:     bool     // A batch without overlays takes one slot in the frame ring.
+    pathFramePrepared:   bool     // The shared traced frame belongs to the path tracer.
+    tracedView:          RenderViewHandle     // View whose frame constants the traced scene holds.
+    compositionPipeline: PipelineHandle
+    targetTextures:      [..] const ViewTexture = []     // Material overrides of the current view.
+
     device:             IDevice
     pipelines:          PipelineCache
-    shadowBias:         Vector2                  // Constant and slope bias baked into the shadow pipelines.
-    shadowBiasValid:    bool
     toneMapPipeline:    PipelineHandle
     backgroundPipeline: PipelineHandle
     copyPipeline:       PipelineHandle
@@ -183,13 +193,6 @@ struct Renderer
     environment:        maybe *Environment       // Environment of following frames, one of `environments`; the studio when the first frame finds none.
     environments:       Array!{CachedEnvironment}
     frameEnvironment:   maybe *Environment       // Panorama or solar sky selected for the current frame.
-    solarEnvironment:   CachedEnvironment
-    solarHour:          f32
-    solarSun:           RenderLight
-    environmentRevision: u64                     // Changes when the solar panorama is replaced.
-    transmissionCopy:   TextureHandle            // Copy of the opaque scene that transmission refracts.
-    transmissionSize:   Vector2
-    transmissionLevels: Array!{Descriptor}       // Storage entry of each level of the transmission copy, with `downsamplePipeline`.
     primitives:         Array!{GpuPrimitive}     // Every primitive, mesh by mesh.
     meshFirst:          Array!{u32}              // First primitive of each mesh in `primitives`, then their count.
     materials:          Array!{GpuMaterial}      // Each scene material, then the default material.
@@ -208,34 +211,19 @@ struct Renderer
     drawRecords:        Array!{DrawRecord}       // Staging of `drawTable`, as last uploaded, kept between frames.
     multisample:        bool                     // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:        DeformationResources     // Skinning and morphing data of the primitives and of the frame.
-    graph:              RenderGraph
     frames:             FrameRing                // Frames the GPU may still run, whose slot the overlays index.
     overlayRecorders:   Array!{OverlayRecorder}  // Recorders of the passes the overlays declared.
     overlayOutput:      OverlayLatePasses        // Draws of the overlays into the output color, after the upscale.
     overlayScreen:      OverlayLatePasses        // Draws of the overlays into the display, after the output pass.
-    upscaler:           Upscaler                 // Upscale and sharpening of the frame to the output size (std.prism.034).
-    dynamicResolution:  DynamicResolution        // Render scale of the frames to come.
-    requestedScale:     f32                      // Scale [[Prism.Renderer.setRenderScale]] asked for; zero to follow the settings.
-    measuredFrame:      u64                      // Profiler frame whose time the render scale last took.
     lighting:           bool                     // Whether the device reads the light grid: frames shade punctual lights.
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
     retainShadowAtlas:  bool                     // A View owns the world and invalidates the atlas whenever it poses it.
     punctualOnly:       bool                    // The frame has only punctual lights and a black environment.
     thinShadows:        bool                    // The uploaded scene includes diffuse transmission.
-    shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
-    globalIllumination: GlobalIllumination       // Probe volume of the diffuse indirect light (std.prism.023).
     rayStructures:      RayTracingScene          // Acceleration structures of `rayScene`, on devices with ray queries.
     postProcessing:     bool                     // Whether the current frame runs `post`.
-    post:               PostProcess              // Bloom and metered exposure, created by the first frame that asks for them.
     rayScene:           RayScene                 // The uploaded scene for the traced passes, on devices with compute.
-    pathTracer:         PathTracer               // The path traced mode, created by its first frame.
-    emissiveLighting:   EmissiveLighting         // Light of the emissive triangles in the raster frame, created by its first frame.
-    frameProfiler:      FrameProfiler            // Measures the jobs and passes of each frame.
-    temporal:           TemporalState            // The previous frame, for the screen-space passes.
-    screenSpace:        ScreenSpaceLighting      // Screen-space lighting, where the device runs it.
-    contactShadows:     ScreenContactShadows     // Screen-space contact shadows of one scene directional light.
     screenSpaceFrame:   bool                     // Whether the current frame runs the screen-space passes.
-    tracedReflections:  TracedReflections        // Reflections traced through `rayStructures`, beside the screen-space ones.
     cookCache:          maybe *Cook.Cache        // Where cooked results are kept; null when nothing is.
     internal activity:  maybe *ViewActivityLog
     cooking:            CookChoices              // What is cooked into `cookCache`.
@@ -249,13 +237,10 @@ struct Renderer
     meshLevelError:     f32 = 1                  // Screen pixels the error of a drawn level of detail may cover.
     meshShadowError:    f32 = 1                  // Shadow texels the error of a caster's level of detail may cover.
     meshMemoryBudget:   u64 = 512 * 1024 * 1024  // Bytes of GPU memory the streamed geometry holds.
-    levelFades:         LevelFades               // Level each draw of a primitive with levels shows, and its crossfades.
     fadeDraws:          Array!{FadeDraw}         // Second draws of the crossfades of the frame, kept between frames.
     casterOffsets:      bool = true              // Whether casters move away from the light by the error of their level; off only to measure what it prevents.
     lodEye:             Vector3                  // Eye of the current frame, for the screen measures of its draws.
     lodPixels:          f32                      // Pixels a unit of length covers at a distance of one in the current frame.
-    drawnTriangles:     u64                      // Triangles of the camera's draws of the last frame.
-    shadowTriangles:    u64                      // Triangles of the casters of every shadow view of the last frame.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
@@ -333,7 +318,7 @@ impl Renderer
                                cookCache: cookCache,
                                cooking: cooking,
                                frames: FrameRing.create(2),
-                               frameProfiler: FrameProfiler.create()}
+                               viewState: RenderViewState.create()}
         owned = true
         result.lighting = device.features().storageBuffers
 
@@ -404,7 +389,7 @@ impl Renderer
             return ""
         }
 
-        return Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism", "cache")
+        return Path.combine(defaultCacheDirectory(), "cache")
     }
 
     // Opens the cook cache `options` describe; null when it has no tier.
@@ -437,16 +422,18 @@ impl Renderer
         // Resources of frames still running on the GPU are destroyed only once they complete.
         catch .frames.waitIdle(.device)
         .release()
-        .frameProfiler.release(.device)
-        .graph.release(.device)
-        .screenSpace.release(.device)
-        .upscaler.release(.device)
-        .contactShadows.release(.device)
-        .tracedReflections.release(.device)
+        .releaseViewState(ref .viewState)
+        for ref slot in .views where slot.state
+        {
+            .releaseViewState(slot.state)
+            Memory.delete(slot.state)
+        }
+
         .pipelines.release(.device)
         .device.destroyPipeline(.toneMapPipeline)
         .device.destroyPipeline(.backgroundPipeline)
         .device.destroyPipeline(.copyPipeline)
+        .device.destroyPipeline(.compositionPipeline)
         if .downsamplePipeline.id
         {
             .device.destroyPipeline(.downsamplePipeline)
@@ -458,21 +445,14 @@ impl Renderer
         .drawTable.release(.device)
         .device.destroyDescriptor(.filterSamplerEntry)
         .device.destroySampler(.clampSampler)
-        .destroyTransmissionCopy()
         .deformation.destroy(.device)
         .lightGrid.release(.device)
-        .shadows.release(.device)
-        .globalIllumination.release(.device)
-        .post.release(.device)
         .rayStructures.release(.device)
         .rayScene.release(.device)
-        .pathTracer.release(.device)
-        .emissiveLighting.release(.device)
         for cached in .environments
         {
             Memory.delete(cached.environment)
         }
-        Memory.delete(.solarEnvironment.environment)
 
         if .imageStreaming
         {
@@ -622,12 +602,12 @@ impl Renderer
     mtd release()
     {
         .thinShadows = false
-        for ref view in .shadows.views where view.filterTarget.isValid()
+        .viewState.resetGeometry(.device)
+        for slot in .views where slot.state
         {
-            view.releaseFilter(.device)
+            slot.state.resetScene(.device)
         }
 
-        .shadows.resetCascadeEye()
         if .imageStreaming
         {
             .imageStreaming.clear()
@@ -652,7 +632,6 @@ impl Renderer
 
         .meshLevels.clear()
         .meshLevelBytes = 0
-        .levelFades.clear()
 
         for entry in .colorEntries
         {
@@ -728,7 +707,14 @@ impl Renderer
     // budget of [[Prism.Renderer.setMeshUploadBudget]] ([[Prism.Renderer.meshStreamingStats]],
     // [[Prism.Renderer.setMeshPriority]]). Ray-traced passes only see the primitives resident at
     // upload.
-    mtd upload(scene: *const Scene) fail
+    mtd upload(scene: *const Scene)->void fail => try .upload(scene, [])
+
+    // Uploads the scene once for the supplied view settings, including their traced passes.
+    //
+    // Supply the settings of views that use path tracing, emissive lighting, traced reflections or
+    // probe lighting. Settings may otherwise vary between subsequent draws. The renderer copies
+    // the scene data and borrows the settings for this call.
+    mtd upload(scene: *const Scene, viewSettings: [..] const RenderSettings) fail
     {
         .release()
         defer #fail .release()
@@ -860,14 +846,33 @@ impl Renderer
 
         // Probe tracing walks the scene's GPU BVH. Path tracing and the other traced passes
         // can also use hardware acceleration structures.
-        let probes   = .settings.globalIllumination.enabled and GlobalIllumination.isSupported(.device)
-        let reflects = .settings.tracedReflections.enabled and TracedReflections.supports(.device.features())
-        let hardware = .settings.mode == .PathTraced or .settings.emissiveLights or reflects
-        let traced   = RayScene.isSupported(.device) and (hardware or probes)
+        let probesSupported      = GlobalIllumination.isSupported(.device)
+        let reflectionsSupported = TracedReflections.supports(features)
+        var hardware             = false
+        var proxyBound           = -1_f32
+        if RayScene.isSupported(.device)
+        {
+            for index in viewSettings.count + 1
+            {
+                let settings     = index == viewSettings.count ? .settings : viewSettings[index]
+                let usesHardware = settings.mode == .PathTraced or
+                                   settings.emissiveLights or
+                                   (settings.tracedReflections.enabled and reflectionsSupported)
+                hardware = hardware or usesHardware
+                if usesHardware or (settings.globalIllumination.enabled and probesSupported)
+                {
+                    let probes = settings.globalIllumination
+                    let bound  = Math.max(probes.proxyError, 0) * probes.probeSpacing
+                    proxyBound = proxyBound < 0 ? bound : Math.min(proxyBound, bound)
+                }
+            }
+        }
+
+        let traced = proxyBound >= 0
 
         // Primitives the importer left in their files stream in over the following frames; a
         // traced scene takes their proxy levels as they arrive.
-        .startMeshStreaming(scene, traced)
+        .startMeshStreaming(scene, proxyBound)
         if traced
         {
             try .rayScene.upload(.device, scene, me)
@@ -877,7 +882,6 @@ impl Renderer
             }
         }
 
-        // What the traced passes kept from the previous scene no longer applies.
         .pathTracer.restart()
         .emissiveLighting.restart()
 
@@ -984,14 +988,18 @@ impl Renderer
     // ready, within [[Prism.Renderer.setImageUploadBudget]].
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
+        discard try .device.targetDesc(target)
+        try .beginStreamingFrame()
+        try .renderView(world, camera, target, background, overlays)
+    }
+
+    private mtd renderView(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay) fail
+    {
         defer #fail
         {
             .shadows.retainedViews = 0
             .lightGrid.staging.clear()
         }
-
-        try .pumpImages()
-        try .pumpMeshes()
 
         try .prepareFrameEnvironment(world)
 
@@ -1073,18 +1081,7 @@ impl Renderer
         .cull(world, CullPlanes.from(frame.viewProjection), culling)
         profiler.endJob(culling)
 
-        // What the streamed images and primitives the camera may see need, for the next frame's
-        // plan, before the draws of primitives not resident yet are dropped.
-        .lodEye    = eye
-        .lodPixels = cast(f32, outputHeight) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
-        if .imageStreaming or .meshStreaming
-        {
-            let measuring  = profiler.beginJob("streaming demand")
-            let screenArea = cast(f32, outputWidth) * outputHeight
-            .measureImageDemand(world, screenArea)
-            .measureMeshDemand(world, .lodPixels, screenArea)
-            profiler.endJob(measuring)
-        }
+        .measureViewDemand(world, camera, outputWidth, outputHeight)
 
         let draws = profiler.beginJob("prepare draws")
         try .prepareDraws(world, eye, forward)
@@ -1103,7 +1100,10 @@ impl Renderer
         let mipBias = temporalUpscaling ? Math.log2(cast(f32, width) / outputWidth) : 0
         let streamingImages = .imageStreaming and .imageStreaming.images.count != 0
         let streamingMeshes = .meshStreaming and .meshStreaming.meshes.count != 0
-        let retainShadows = .retainShadowAtlas and not streamingImages and not streamingMeshes
+        let retainShadows   = .retainShadowAtlas and
+                              not .activeView.isValid() and
+                              not streamingImages and
+                              not streamingMeshes
         if not retainShadows or mipBias != .shadows.mipBias
         {
             .shadows.retainedViews = 0
@@ -1156,7 +1156,6 @@ impl Renderer
 
         // The traced scene of the frame, for the emissive lighting and the probes.
         let tracing  = profiler.beginJob("traced scene")
-        try .updateTracedScene()
         let emissive = not neutral and try .prepareEmissiveLighting(world, frame, toLight, width, height)
         let traces   = not neutral and try .prepareProbeTracing(world, frame, toLight, emissive)
         let reflects = screenSpace and try .prepareReflectionTracing(world, frame, toLight, emissive or traces, width, height)
@@ -1202,7 +1201,7 @@ impl Renderer
 
         // The frame takes the slot of the oldest frame in flight, once the GPU has finished it.
         let waiting = profiler.beginWait("frame wait")
-        let slot    = try .frames.begin(.device)
+        let slot    = try .beginViewFrame()
         profiler.endJob(waiting)
         profiler.beginFrame(.device, slot)
         let declaring = profiler.beginJob("declare passes")
@@ -1275,6 +1274,21 @@ impl Renderer
             .itemsPerList = me.settings.drawsPerList
             let sceneColor = .createTarget("scene color", sceneColorDesc, antiAliasing or upscaling)
             let display    = .importTarget("display", target)
+            var inputs:       Array!{GraphResource}
+            var inputTargets: Array!{TargetHandle}
+            for input in me.targetTextures where not inputTargets.contains(input.target)
+            {
+                inputTargets.add(input.target)
+                inputs.add(.importTarget("view texture", input.target))
+            }
+
+            func readViewTextures(graph: *RenderGraph, pass: GraphPass, inputs: [..] const GraphResource)
+            {
+                for input in inputs
+                {
+                    graph.read(pass, input)
+                }
+            }
 
             // Refresh the tiles that need drawing before the shading passes sample the atlas.
             var atlas: GraphResource
@@ -1300,6 +1314,7 @@ impl Renderer
                         var lightFrame = frame
                         lightFrame.viewProjection = view.viewProjection
                         let pass = .addPass("shadow transmission")
+                        readViewTextures(graph, pass, inputs.toSlice())
                         .write(pass, filter)
                         .splitPass(pass, cast(u32, view.filterKeys.count))
                         filterPasses.add(ShadowFilterPass{me, world, view, lightFrame, filter})
@@ -1311,6 +1326,7 @@ impl Renderer
                 {
                     pass.atlas = atlas
                     let shadow = .addPass("shadow")
+                    readViewTextures(graph, shadow, inputs.toSlice())
                     .use(shadow, atlas, .DepthTarget)
                     .splitPass(shadow, pass.itemCount())
                     recorders.add(pass)
@@ -1370,6 +1386,7 @@ impl Renderer
                 gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(width, height), true)
                 gbufferPass.gbuffer = gbuffer
                 let gbufferWrite = .addPass("g-buffer")
+                readViewTextures(graph, gbufferWrite, inputs.toSlice())
                 .write(gbufferWrite, gbuffer)
                 .splitPass(gbufferWrite, gbufferPass.itemCount())
                 recorders.add(ref gbufferPass)
@@ -1385,6 +1402,7 @@ impl Renderer
             {
                 depthPass.color = sceneColor
                 let prepass = .addPass("depth prepass")
+                readViewTextures(graph, prepass, inputs.toSlice())
                 .write(prepass, sceneColor)
                 .splitPass(prepass, depthPass.itemCount())
                 recorders.add(ref depthPass)
@@ -1435,6 +1453,7 @@ impl Renderer
 
             forwardPass.color = sceneColor
             let shaded = .addPass("forward")
+            readViewTextures(graph, shaded, inputs.toSlice())
             .read(shaded, sceneColor)
             if atlas.isValid()
             {
@@ -1524,6 +1543,7 @@ impl Renderer
             {
                 transparentPass.color = sceneColor
                 let blended = .addPass("transparent")
+                readViewTextures(graph, blended, inputs.toSlice())
                 .read(blended, sceneColor)
                 if transparentPass.transmission.isValid()
                 {
@@ -1636,24 +1656,176 @@ impl Renderer
 
         profiler.endJob(declaring)
 
-        .graph.profiler = profiler
-        try .graph.execute(.device, recorders.toSlice())
+        try .executeViewGraph(recorders.toSlice(), profiler)
         if emissive or reflects
         {
             .rayStructures.submitted()
         }
 
         .shadows.retainedViews = retainShadows ? shadowViews : 0
-        for ticket in .graph.submissions()
-        {
-            .frames.track(ticket)
-        }
-
         profiler.endFrame(.device, .graph.submissions())
         if screenSpace
         {
             .temporal.finish(world)
         }
+    }
+
+    // Creates a view that keeps its rendering history between calls to [[Prism.Renderer.renderViews]].
+    //
+    // The renderer owns the history until [[Prism.Renderer.destroyView]] or its own destruction.
+    // The view borrows a target and other inputs separately for each draw.
+    mtd createView()->RenderViewHandle
+    {
+        let state = Memory.new!{RenderViewState}()
+        deref state = RenderViewState.create()
+        state.levelFades.duration   = .levelFades.duration
+        state.levelFades.unit       = .levelFades.unit
+        state.levelFades.hysteresis = .levelFades.hysteresis
+        let generation = Atomic.add(ref g_ViewGeneration, 1)
+        for ref slot, index in .views where not slot.state
+        {
+            deref slot = {state, generation}
+            return {cast(u32, index + 1), generation}
+        }
+
+        .views.add(RenderViewSlot{state, generation})
+        return {cast(u32, .views.count), generation}
+    }
+
+    // Releases a view's rendering history. Its caller-owned targets remain available.
+    //
+    // Repeated destruction of the same handle has no effect.
+    mtd destroyView(view: RenderViewHandle)
+    {
+        if let state = .stateOf(view)
+        {
+            .releaseViewState(state)
+            Memory.delete(state)
+            let slot = ref .views[view.slot - 1]
+            slot.state = null
+        }
+    }
+
+    // Restarts a view's temporal effects and LOD transitions, for example after a camera cut.
+    //
+    // Fails when the handle is invalid or no longer live.
+    mtd resetView(view: RenderViewHandle) fail
+    {
+        let state = .stateOf(view)
+        if not state
+        {
+            fail Errors.BadParameterError{"the renderer does not own this view"}
+        }
+
+        state.restart()
+    }
+
+    // Renders several cameras of the same world in submission order, using one streaming budget.
+    //
+    // Each draw uses a distinct live view and a distinct target. Give a producer before its
+    // consumers when a raster view samples another view from this batch. For feedback, use a
+    // separate source containing a previous frame. Input slices are borrowed only during this
+    // call. An empty batch does nothing. If rendering fails after validation, earlier draws may
+    // already have been submitted.
+    mtd renderViews(world: *const RenderWorld, views: [..] const RenderView) fail
+    {
+        if not views.count
+        {
+            return
+        }
+
+        try .validateViews(views)
+        try .beginStreamingFrame(true)
+        let settings = .settings
+        defer
+        {
+            .settings        = settings
+            .sharedViewFrame = false
+        }
+
+        // Overlays may write directly into the frame slot. A shared overlay needs a separate
+        // slot for each draw, while views without overlays can use one slot for the whole batch.
+        .sharedViewFrame = true
+        for request in views where request.overlays.count
+        {
+            .sharedViewFrame = false
+            break
+        }
+
+        if .sharedViewFrame
+        {
+            discard try .frames.begin(.device)
+        }
+
+        for request in views
+        {
+            let state = unwrap .stateOf(request.view)
+            swap(ref .viewState, state)
+            .activeView = request.view
+            .settings   = request.settings
+            defer
+            {
+                .activeView       = {}
+                .frameEnvironment = null
+                swap(ref .viewState, state)
+            }
+
+            try .renderViewRequest(world, request)
+        }
+    }
+
+    // Clears a display target and draws sampled view outputs into its rectangles in order.
+    //
+    // Rectangles use top-left pixel coordinates. Later draws cover earlier ones where they
+    // overlap. Each source must be a sampled target distinct from the display target.
+    // The targets are borrowed for submission and can subsequently be used by the same device.
+    mtd composeViews(target: TargetHandle, views: [..] const ViewComposition, background: Vector4 = {}) fail
+    {
+        let desc = try .device.targetDesc(target)
+        for view in views
+        {
+            let region = view.region
+            let source = try .device.targetDesc(view.source)
+            if not source.sampled or
+               view.source.id == target.id or
+               not region.width or
+               not region.height or
+               cast(u64, region.x) + region.width > desc.width or
+               cast(u64, region.y) + region.height > desc.height
+            {
+                fail Errors.BadParameterError{"a view composition needs a distinct sampled source and a rectangle inside the destination"}
+            }
+        }
+
+        if views.count and not .compositionPipeline.isValid()
+        {
+            let blocks:   [1] string = ["Composition"]
+            let samplers: [1] string = ["viewColor"]
+            .compositionPipeline = try .device.createPipeline({shaders: {cast(string, #include("shaders/compose.vert")), cast(string, #include("shaders/compose.frag"))},
+                                                               uniformBlocks: blocks, samplers: samplers, cullMode: .None, depthTest: false, depthWrite: false})
+        }
+
+        var commands: CommandList
+        commands.beginPass(target, background)
+        if views.count
+        {
+            commands.setPipeline(.compositionPipeline)
+            let xScale = 2 / cast(f32, desc.width)
+            let yScale = 2 / cast(f32, desc.height)
+            for view in views
+            {
+                let region = view.region
+                commands.setUniforms(0,
+                                     Vector4{cast(f32, region.x) * xScale - 1, cast(f32, region.y) * yScale - 1,
+                                             cast(f32, region.width) * xScale, cast(f32, region.height) * yScale})
+                commands.setTexture(0, view.source)
+                commands.draw(6)
+            }
+        }
+
+        commands.endPass()
+        let lists: [1] *const CommandList = [ref commands]
+        .frames.track(try .device.submit({lists: lists}))
     }
 
     // Returns the profiler that measures the frames of the renderer.
@@ -1766,6 +1938,48 @@ impl Renderer
 
 internal impl Renderer
 {
+    mtd beginViewFrame()->u32 fail
+    {
+        if .sharedViewFrame
+        {
+            return .frames.slot()
+        }
+
+        return try .frames.begin(.device)
+    }
+
+    mtd executeViewGraph(recorders: [..] const IRenderPass, profiler: *FrameProfiler) fail
+    {
+        .graph.tickets.clear()
+        .graph.profiler = profiler
+        defer
+        {
+            .graph.profiler = null
+            for ticket in .graph.submissions()
+            {
+                .frames.track(ticket)
+            }
+        }
+
+        defer #fail .graph.release(.device)
+        try .graph.execute(.device, recorders)
+    }
+
+    mtd measureViewDemand(world: *const RenderWorld, camera: OrbitCamera, width, height: u32)
+    {
+        .lodEye    = camera.position()
+        .lodPixels = cast(f32, height) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
+        if .imageStreaming or .meshStreaming
+        {
+            let profiler   = ref .frameProfiler
+            let measuring  = profiler.beginJob("streaming demand")
+            let screenArea = cast(f32, width) * height
+            .measureImageDemand(world, screenArea)
+            .measureMeshDemand(world, .lodPixels, screenArea)
+            profiler.endJob(measuring)
+        }
+    }
+
     // Reports whether the device runs the upscalers, so that frames may render below the target's
     // size.
     mtd const supportsUpscaling()->bool => Upscaler.supports(.device.features())
@@ -1821,6 +2035,150 @@ internal impl Renderer
 
 private impl Renderer
 {
+    mtd const stateOf(view: RenderViewHandle)->maybe *RenderViewState
+    {
+        if not view.slot or view.slot > .views.count
+        {
+            return null
+        }
+
+        let slot = ref .views[view.slot - 1]
+        return slot.generation == view.generation ? slot.state : null
+    }
+
+    mtd releaseViewState(state: *RenderViewState)
+    {
+        if let environment = state.solarEnvironment.environment
+        {
+            .discardEnvironment(environment)
+        }
+
+        state.release(.device)
+    }
+
+    mtd const validateViews(views: [..] const RenderView) fail
+    {
+        var outputs: HashTable!{u32, u64}
+        var cameras: HashSet!{u32}
+        for request, index in views
+        {
+            if not .stateOf(request.view) or cameras.contains(request.view.slot)
+            {
+                fail Errors.BadParameterError{"each draw needs a distinct live view"}
+            }
+
+            if outputs.tryFind(request.target.id)
+            {
+                fail Errors.BadParameterError{"each view needs a distinct destination target"}
+            }
+
+            discard cameras.add(request.view.slot)
+            discard outputs.add(request.target.id, index)
+            discard try .device.targetDesc(request.target)
+        }
+
+        for request, index in views where request.textures.count
+        {
+            if not request.settings.neutralLighting and
+               request.settings.mode == .PathTraced and
+               .rayScene.uploaded
+            {
+                fail Errors.BadParameterError{"view textures are available in raster views"}
+            }
+
+            var bindings: HashSet!{u64}
+            for input in request.textures
+            {
+                if input.material + 1_u64 >= .materials.count or (input.slot != .BaseColor and input.slot != .Emissive)
+                {
+                    fail Errors.BadParameterError{"a view texture needs a scene material and its base color or emissive slot"}
+                }
+
+                let slot = (cast(u64, input.material) << 32) | cast(u32, input.slot)
+                if bindings.contains(slot)
+                {
+                    fail Errors.BadParameterError{"a view binds each material slot at most once"}
+                }
+
+                discard bindings.add(slot)
+                if let source = outputs.tryFind(input.target.id)
+                {
+                    if source.value >= index
+                    {
+                        fail Errors.BadParameterError{"a view can only sample an earlier output from the same batch"}
+                    }
+                }
+
+                let desc = try .device.targetDesc(input.target)
+                if not desc.sampled or desc.format != .Rgba8
+                {
+                    fail Errors.BadParameterError{"a view texture needs a sampled Rgba8 target"}
+                }
+            }
+        }
+    }
+
+    mtd renderViewRequest(world: *const RenderWorld, request: RenderView) fail
+    {
+        defer #fail .viewState.restart()
+        var bindings: Array!{{input: ViewTexture, entry: Descriptor}}
+        defer
+        {
+            .targetTextures = []
+            for binding in bindings
+            {
+                let material = binding.input.material
+                let slot     = cast(u32, binding.input.slot)
+                .materialTable[material].maps[slot] = .materials[material].maps[slot]
+                .materialTable[material].emissive.w = 0
+                .materials[material].viewTextures   = 0
+                .materialsDirty.mark(material)
+                .device.destroyDescriptor(binding.entry)
+            }
+        }
+
+        if request.textures.count and not .filterSamplerEntry.isValid()
+        {
+            .filterSamplerEntry = try .device.createSamplerDescriptor(.clampSampler)
+        }
+
+        for input in request.textures
+        {
+            let entry    = try .device.createTargetDescriptor(input.target)
+            let material = input.material
+            let slot     = cast(u32, input.slot)
+            bindings.add({input, entry})
+            .materials[material].viewTextures   |= 1_u64 << slot
+            .materialTable[material].emissive.w = cast(f32, .materials[material].viewTextures)
+            .materialTable[material].maps[slot] = {entry.index, .filterSamplerEntry.index}
+            .materialsDirty.mark(material)
+        }
+
+        .targetTextures = request.textures
+        try .renderView(world, request.camera, request.target, request.background, request.overlays)
+    }
+
+    mtd beginStreamingFrame(viewDemandOnly: bool = false) fail
+    {
+        if .imageStreaming
+        {
+            .imageStreaming.viewDemandOnly = viewDemandOnly
+        }
+
+        try .pumpImages()
+        try .pumpMeshes()
+        try .updateTracedScene()
+        if .imageStreaming
+        {
+            .imageStreaming.resetDemand()
+        }
+
+        if .meshStreaming
+        {
+            .meshStreaming.resetDemand()
+        }
+    }
+
     // Adds `material` of `scene` to the materials and to the material table.
     mtd addMaterial(scene: *const Scene, material: Material)
     {
@@ -1932,13 +2290,15 @@ private impl Renderer
     // A `deformed` draw skins and morphs its vertices first.
     mtd pipelineFor(gpu: *GpuPrimitive, pass: ShadingPass, mirrored: bool, deformed: bool)->u32 fail
     {
-        let slot = (cast(u64, pass) * 2 + (mirrored ? 1 : 0)) * 2 + (deformed ? 1 : 0)
-        if gpu.pipelines[slot] != PipelineCache.Missing
+        let slot     = (cast(u64, pass) * 2 + (mirrored ? 1 : 0)) * 2 + (deformed ? 1 : 0)
+        let textures = .materials[gpu.material].viewTextures
+        var bits     = gpu.key | textures
+        if textures & (1_u64 << cast(u32, TextureSlot.BaseColor))
         {
-            return gpu.pipelines[slot]
+            bits &= ~ShaderKey.SharedTransmissionColorBit
         }
 
-        var key = ShaderKey.forPass(gpu.key, pass, mirrored, .multisample)
+        var key = ShaderKey.forPass(bits, pass, mirrored, .multisample)
         if deformed
         {
             key.bits |= ShaderKey.DeformedBit
@@ -1957,6 +2317,21 @@ private impl Renderer
         if .thinShadows and (pass == .Opaque or pass == .Transparent)
         {
             key.bits |= ShaderKey.FilteredLightBit
+        }
+
+        // Shadow bias is baked into the graphics pipeline. A view keeps its shadow variants
+        // when another view uses a different bias.
+        if pass == .Shadow and .activeView.isValid()
+        {
+            let cache = ref .viewState.shadowPipelines
+            let index = cache.find(key)
+            return index != PipelineCache.Missing ? index : cache.add(key, try .compile(key))
+        }
+
+        let previous = gpu.pipelines[slot]
+        if previous != PipelineCache.Missing and .pipelines.key(previous).bits == key.bits
+        {
+            return previous
         }
 
         var index = .pipelines.find(key)
@@ -2138,11 +2513,12 @@ private impl Renderer
         // changes back to the previous settings before the next frame.
         .shadowBiasValid = false
         .shadows.retainedViews = 0
-        for key, index in .pipelines.keys where key.pass() == .Shadow
+        let cache = .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
+        for key, index in cache.keys where key.pass() == .Shadow
         {
             let pipeline = try .compile(key)
-            .device.destroyPipeline(.pipelines.pipelines[index])
-            .pipelines.pipelines[index] = pipeline
+            .device.destroyPipeline(cache.pipelines[index])
+            cache.pipelines[index] = pipeline
         }
 
         .shadowBias = bias
@@ -2278,36 +2654,28 @@ private impl Renderer
     mtd prepareGlobalIllumination(eye: Vector3, bounds: Bounds) fail
     {
         let wanted = .settings.globalIllumination.enabled and .lighting and GlobalIllumination.isSupported(.device)
-        let before = .globalIllumination.active
         if wanted
         {
             try .globalIllumination.prepare(.device, .settings.globalIllumination)
             .globalIllumination.beginFrame(.settings.globalIllumination, eye, bounds)
         }
-        else if before
+        else if .globalIllumination.active
         {
             .globalIllumination.release(.device)
-        }
-
-        if .globalIllumination.active != before
-        {
-            for ref primitive in .primitives
-            {
-                primitive.pipelines = Unresolved
-            }
         }
     }
 
     // Prepares the traced scene for a frame seen through `traced`, whose headlight shines toward
     // -`toLight`: its instances and lights, and on a device with ray queries its top level, which
     // the frame constants then name.
-    mtd prepareTracedFrame(world: *const RenderWorld, traced: TraceFrameData, toLight: Vector3) fail
+    internal mtd prepareTracedFrame(world: *const RenderWorld, traced: TraceFrameData, toLight: Vector3) fail
     {
         var headlight: TracedLight
         headlight.direction = -toLight
         headlight.kind      = cast(u32, LightKind.Directional)
         headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
         try .rayScene.prepareFrame(.device, world, traced, unwrap .frameEnvironment, .environmentSampling(), .clampSampler, headlight, .frameSun())
+        .pathFramePrepared = false
         if .rayStructures.isBuilt()
         {
             try .rayStructures.prepareFrame(.device, ref .rayScene)
@@ -2426,7 +2794,7 @@ private impl Renderer
             return
         }
 
-        .destroyTransmissionCopy()
+        .viewState.destroyTransmissionCopy(.device)
         let storage = .downsamplePipeline.id != 0
         .transmissionCopy = try .device.createTexture({width: width, height: height, format: .Rgba16Float, renderable: true, storage: storage}, [])
         .transmissionSize = {cast(f32, width), cast(f32, height)}
@@ -2443,19 +2811,6 @@ private impl Renderer
                 .transmissionLevels.add(try .device.createStorageTextureDescriptor(.transmissionCopy, level))
             }
         }
-    }
-
-    // Releases the transmission copy and the storage entries of its levels.
-    mtd destroyTransmissionCopy()
-    {
-        for level in .transmissionLevels
-        {
-            .device.destroyDescriptor(level)
-        }
-
-        .transmissionLevels.clear()
-        .device.destroyTexture(.transmissionCopy)
-        .transmissionCopy = {}
     }
 
     // Returns the texture of `slot` of material `material` and its sampler, invalid for none.
@@ -2536,15 +2891,8 @@ private impl Renderer
             }
         }
 
-        if multisample != .multisample or punctualOnly != .punctualOnly
-        {
-            .multisample = multisample
-            .punctualOnly = punctualOnly
-            for ref primitive in .primitives
-            {
-                primitive.pipelines = Unresolved
-            }
-        }
+        .multisample  = multisample
+        .punctualOnly = punctualOnly
 
         .drawKeys.clear()
         .transparentKeys.clear()

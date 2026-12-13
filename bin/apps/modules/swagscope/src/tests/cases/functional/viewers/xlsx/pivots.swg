@@ -87,7 +87,12 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     Swag.require(window.lens.results.sections.count == 1)
     host.keyPress(.Return)
     host.finishAnimations()
+    host.pumpPostedEvents()
     Swag.require(not window.lens.isOpen() and pivot.selected == 1)
+    window.sendCommandEvent(Xlsx.WorkbookCommands.PivotGroup, ["--sheet", "1", "--pivot=1", "--value=0"])
+    Swag.require(pivot.selected == 0)
+    window.sendCommandEvent(Xlsx.WorkbookCommands.PivotGroup, ["--sheet=1", "--pivot", "1", "--value", "1"])
+    Swag.require(pivot.selected == 1)
     Swag.require(sheet.cellAt({2, 0})!.text == "South" and sheet.cellAt({3, 0})!.text == "Complete")
     Swag.require(sheet.cellAt({4, 0})!.text == "South Total" and sheet.cellAt({5, 0})!.text == "Grand Total")
     Swag.require(sheet.cellAt({5, 1})!.number == 3 and

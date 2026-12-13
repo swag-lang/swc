@@ -1289,7 +1289,8 @@ internal func binaryCellText(line: *ListLine, column: Binary.Column)->String => 
     window.lens.open(Format.toString(":%{X}", FixtureTextAt).toString())
     host.finishAnimations()
     let section = unwrap window.lens.results.sections[0]
-    section.entries[0].run!()
+    let arguments = CommandLine.argumentViews(section.entries[0].arguments.toSlice())
+    window.sendCommandEvent(section.entries[0].commandId(), arguments.toSlice())
     window.lens.close()
     host.finishAnimations()
     Swag.require(view.list.selectedLine() != null)

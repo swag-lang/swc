@@ -175,7 +175,7 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
 
     var legacy = Model.ViewerSettings{solarSky: false, solarMinute: 0, exposureStops: -6, gridVisible: false,
-                                      frameRateVisible: false, wireframeVisible: true}
+                                      wireframeVisible: true}
     var fields: Serialization.Value
     var writer: Serialization.Serializer
     var tabWidth = 8_s32
@@ -183,7 +183,6 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     expect writer.beginSection(.Unordered)
     expect writer.serialize("ViewerWindow.model", ref legacy)
     expect writer.serialize("ViewerWindow.model.gridVisible", ref legacy.gridVisible)
-    expect writer.serialize("ViewerWindow.model.frameRateVisible", ref legacy.frameRateVisible)
     expect writer.serialize("ViewerWindow.textTabWidth", ref tabWidth)
     expect writer.endSection()
     expect writer.end()

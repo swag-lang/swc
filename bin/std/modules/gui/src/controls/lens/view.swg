@@ -304,14 +304,7 @@ impl IWnd for View
             let picture = .pictureAt(pos)
             if picture.row != Swag.U64.Max
             {
-                let section = .rows[picture.row].section
-                let run     = picture.index < section.pictures.count ? section.pictures[picture.index].run : section.linkRun
-                .close()
-                if run
-                {
-                    run()
-                }
-
+                .runPicture(.rows[picture.row].section, picture.index)
                 break
             }
 
@@ -926,7 +919,7 @@ impl View
         let generated = .shortcutSourceRows()
         for section in generated.sections
         {
-            for ref entry in section!.entries where not entry.bindId.isEmpty() and entry.run
+            for ref entry in section!.entries where not entry.bindId.isEmpty() and (entry.run or entry.commandId())
             {
                 var existing: maybe *ShortcutCommand
                 for ref command in commands where command.id == entry.bindId
@@ -981,7 +974,7 @@ impl View
         var replacesDefault = false
         for section in generated.sections
         {
-            for ref entry in section!.entries where not entry.bindId.isEmpty() and entry.run
+            for ref entry in section!.entries where not entry.bindId.isEmpty() and (entry.run or entry.commandId())
             {
                 let binding = shortcutOverride(overrides, entry.bindId)
                 if not binding
@@ -993,7 +986,15 @@ impl View
                 {
                     if not entry.disabled
                     {
-                        entry.run()
+                        if entry.run
+                        {
+                            entry.run()
+                        }
+                        else if let receiver = entry.target orelse .ownerOrParent()
+                        {
+                            let arguments = CommandLine.argumentViews(entry.arguments.toSlice())
+                            receiver.sendCommandEvent(entry.commandId(), arguments.toSlice())
+                        }
                     }
 
                     return true
@@ -1085,6 +1086,34 @@ impl View
         return .rows[.chosen].section
     }
 
+    private mtd runPicture(section: *Section, index: u64)
+    {
+        if index < section.pictures.count
+        {
+            let picture: Picture = section.pictures[index]
+            let owner = .ownerOrParent()
+            .close()
+            if picture.run
+            {
+                picture.run()
+            }
+            else if picture.id and owner
+            {
+                let arguments = CommandLine.argumentViews(picture.arguments.toSlice())
+                owner.postCommandEvent(picture.id, arguments.toSlice())
+            }
+
+            return
+        }
+
+        let run = section.linkRun
+        .close()
+        if run
+        {
+            run()
+        }
+    }
+
     // Closes the lens and runs the chosen row, as Enter does.
     //
     // Nothing runs when no row is chosen or the chosen row is disabled. With `keepOpen`, as
@@ -1096,13 +1125,7 @@ impl View
         let strip = .chosenStrip()
         if strip
         {
-            let run = .chosenPicture < strip.pictures.count ? strip.pictures[.chosenPicture].run : strip.linkRun
-            .close()
-            if run
-            {
-                run()
-            }
-
+            .runPicture(strip, .chosenPicture)
             return
         }
 
@@ -1112,12 +1135,16 @@ impl View
             return
         }
 
-        let run   = entry.run
-        let id    = entry.id
-        let owner = .ownerOrParent()
-        if id
+        let run      = entry.run
+        let id       = entry.commandId()
+        let command  = String.from(id orelse "")
+        let values = entry.arguments
+        let arguments = CommandLine.argumentViews(values.toSlice())
+        let receiver = entry.target
+        let target   = receiver orelse .ownerOrParent()
+        if entry.id and not entry.target and arguments.isEmpty()
         {
-            .remember(id)
+            .remember(command)
         }
 
         if not keepOpen
@@ -1127,9 +1154,13 @@ impl View
             {
                 run()
             }
-            else if id and owner
+            else if id and receiver
             {
-                owner.postCommandEvent(id)
+                receiver.sendCommandEvent(command, arguments.toSlice())
+            }
+            else if id and target
+            {
+                target.postCommandEvent(command, arguments.toSlice())
             }
 
             return
@@ -1139,9 +1170,9 @@ impl View
         {
             run()
         }
-        else if id and owner
+        else if id and target
         {
-            owner.sendCommandEvent(id)
+            target.sendCommandEvent(command, arguments.toSlice())
         }
 
         let chosen  = .chosen

@@ -1362,15 +1362,46 @@ impl Panel
         let strings = texts()
         let count   = .track!.cueCount()
 
+        entries.addPositionCommand("scope.subtitle.goToTime", strings.ui_GoToTime, .GoTo, func|view = me|(position)
+        {
+            if not position.count
+            {
+                view.promptGoToTime()
+                return
+            }
+
+            let current = view.currentCue < view.track!.cueCount() ? view.track.cueStartTime(view.currentCue) : 0
+            let target  = Viewer.parseTimeAddress(position, current, view.duration)
+            if target >= 0
+            {
+                view.revealTime(target)
+            }
+        }, disabled: not count)
+
+        entries.addPositionCommand("scope.subtitle.goToCue", strings.ui_GoToCue, .GoTo, func|view = me|(position)
+        {
+            if not position.count
+            {
+                view.promptGoToCue()
+                return
+            }
+
+            let number = catch StrConv.toU64(position) { return; }
+            if number
+            {
+                discard view.revealCue(number - 1)
+            }
+        }, disabled: not count)
+
         // `:` and an instant goes to the cue on screen then; a whole number is also a cue.
-        if entries.results.prefix == .Line
+        if entries.prefix == .Line
         {
             let query  = entries.query.toString()
             let now    = .currentCue < count ? .track.cueStartTime(.currentCue) : 0
             let target = count ? Viewer.parseTimeAddress(query, now, .duration) : -1
             if target >= 0
             {
-                entries.add(Viewer.timeJumpText(target, query), .GoTo, func|view = me, target|() { view.revealTime(target) })
+                entries.addOptionInvocation("scope.subtitle.goToTime", "position", entries.query, Viewer.timeJumpText(target, entries.query), .GoTo)
             }
 
             let cue = catch StrConv.toU64(Latin1.trim(query)) { return; }
@@ -1379,7 +1410,7 @@ impl Panel
                 return
             }
 
-            let entry = entries.add(Format.toString(strings.ui_GoToCueNumber, cue), .GoTo, func|view = me, cue|() { discard view.revealCue(cue - 1) })
+            let entry = entries.addOptionInvocation("scope.subtitle.goToCue", "position", Latin1.trim(query), Format.toString(strings.ui_GoToCueNumber, cue), .GoTo)
             if entry
             {
                 entry.lead = Format.toString("%", cue)
@@ -1399,8 +1430,7 @@ impl Panel
         entries.add(strings.ui_CopySelectedCues, .Copy, func|view = me|() { view.copySelectedCues() }, disabled: .selectedCueCount() < 2, defaultKey: {modifiers: .Control | .Shift, key: .C}, bindId: "scope.subtitle.copySelectedCues")
         entries.add(strings.ui_CopyNormalized, .Copy, func|view = me|() { view.copyNormalizedTranscript() }, disabled: not count, bindId: "scope.subtitle.copyNormalized")
         entries.add(strings.ui_ExportNormalized, .SaveAs, func|view = me|() { view.promptExportNormalizedTranscript() }, disabled: not count, bindId: "scope.subtitle.exportNormalized")
-        entries.add(strings.ui_GoToCue, .GoTo, func|view = me|() { view.promptGoToCue() }, bindId: "scope.subtitle.goToCue")
-        entries.add(strings.ui_GoToTime, .History, func|view = me|() { view.promptGoToTime() }, bindId: "scope.subtitle.goToTime")
+
         entries.add(.minimumCueDuration > 0 ? strings.ui_ClearDurationFilter : strings.ui_FilterDuration, .Filter, func|view = me|() { view.promptFilterDuration() }, bindId: "scope.subtitle.filterDuration")
         entries.add(strings.ui_PreviousCue, .ChevronLeft, func|view = me|() { discard view.navigateCue(false) }, defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.subtitle.previousCue")
         entries.add(strings.ui_NextCue, .ChevronRight, func|view = me|() { discard view.navigateCue(true) }, defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.subtitle.nextCue")

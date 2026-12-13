@@ -110,6 +110,12 @@ internal struct Bookmark
 }
 
 // Text view available for readable content independently of the format-specific viewers.
+private struct TextPosition
+{
+    valid, estimated: bool
+    offset, byteOffset, caretColumn, line, column: u64
+}
+
 struct Panel
 {
     using wnd: Wnd
@@ -845,19 +851,13 @@ impl Panel
         return target
     }
 
-    // Adds a typed line, line/column, byte offset, or percentage jump to the text lens.
-    // False leaves non-position queries to the existing whole-file text search.
-    mtd describeTypedPosition(results: *Lens.Results)->bool
+    // Resolves a line, line and column, byte offset, or percentage in the active decoder.
+    private mtd typedPosition(argument: string)->TextPosition
     {
-        if results.prefix != .Line
-        {
-            return false
-        }
-
-        let query = Latin1.trim(results.query.toString())
+        let query = Latin1.trim(argument)
         if not query.count
         {
-            return false
+            return {}
         }
 
         var separator = Swag.U64.Max
@@ -874,14 +874,13 @@ impl Panel
             }
         }
 
-        let strings = appStrings()
         if digits
         {
             let wantedText = separator == Swag.U64.Max ? query : query[0 until separator]
-            let wanted     = catch StrConv.toU64(wantedText) { return false }
+            let wanted     = catch StrConv.toU64(wantedText) { return {} }
             if not wanted
             {
-                return false
+                return {}
             }
 
             let sample    = .lines.estimateOffsetOfLine(.fileName, wanted, .encoding, .contentStart)
@@ -905,7 +904,7 @@ impl Panel
                 {
                     if sample == Swag.U64.Max
                     {
-                        return false
+                        return {}
                     }
 
                     start     = sample
@@ -916,7 +915,7 @@ impl Panel
                     let actualLine = .lines.lineAt(.fileName, start, .encoding, .contentStart)
                     if actualLine != wanted
                     {
-                        return false
+                        return {}
                     }
                 }
             }
@@ -925,36 +924,20 @@ impl Panel
             {
                 if start == Swag.U64.Max
                 {
-                    return false
+                    return {}
                 }
 
                 start = .alignOffset(start)
             }
 
-            var offset = start
             var column = 0_u64
             if separator != Swag.U64.Max
             {
-                let position = .offsetOfColumn(start, catch StrConv.toU64(query[separator + 1 to]) orelse 1)
-                offset = position.offset
-                column = position.column
+                column = .offsetOfColumn(start, catch StrConv.toU64(query[separator + 1 to]) orelse 1).column
             }
 
-            let section   = results.addSection(strings.lens_InFile)
-            let lineTitle = separator == Swag.U64.Max ? Format.toString(strings.lens_GoToLine, wanted) :
-                            Format.toString(strings.lens_GoToLineColumn, wanted, column)
-            let title      = estimated ? Format.toString("% · %", lineTitle, texts().ui_Estimated) : lineTitle
-            with let entry = section.addEntry(title)
-            {
-                .lead = separator == Swag.U64.Max ? Format.toString("%", wanted) : Format.toString("%:%", wanted, column)
-                let caretColumn = separator == Swag.U64.Max ? 0 : column - 1
-                .run = func|view = me, start, caretColumn, estimated, wanted|()
-                {
-                    discard view.revealLensDestination(start, "", caret: true, caretColumn: caretColumn, estimatedLine: estimated ? wanted : 0)
-                }
-            }
-
-            return true
+            return {valid: true, offset: start, caretColumn: column ? column - 1 : 0,
+                    line: wanted, column: column, estimated: estimated, byteOffset: 0}
         }
 
         let isOffset = Utf8.startsWith(query, "0x") or
@@ -964,21 +947,19 @@ impl Panel
                        query[query.count - 1] == '%'
         if not isOffset
         {
-            return false
+            return {}
         }
 
         let target = parseFileOffset(query, 0, .fileSize)
         if target == Swag.U64.Max
         {
-            return false
+            return {}
         }
 
         let offset      = .alignOffset(target)
-        let value       = Format.toString("0x%{X}", offset)
         let line        = .lines.lineAt(.fileName, offset, .encoding, .contentStart)
         var start       = offset
         var caretColumn = 0_u64
-        var hasLine     = false
         if line
         {
             let lineStart = .lines.offsetOfLine(.fileName, line, .encoding, .contentStart)
@@ -986,21 +967,72 @@ impl Panel
             {
                 start       = lineStart
                 caretColumn = .columnAtOffset(lineStart, offset) - 1
-                hasLine     = true
             }
         }
 
-        let section    = results.addSection(strings.lens_InFile)
-        with let entry = section.addEntry(Viewer.jumpRowText(strings.lens_GoToOffset, value, query))
+        return {valid: true, offset: start, caretColumn: caretColumn,
+                line: 0, column: 0, estimated: false, byteOffset: offset}
+    }
+
+    // Invokes the named position command in the active text viewer.
+    mtd goToPosition(argument: string)
+    {
+        let position = .typedPosition(argument)
+        if position.valid
         {
-            if hasLine
+            discard .revealLensDestination(position.offset, "", caret: true, caretColumn: position.caretColumn,
+                                           estimatedLine: position.estimated ? position.line : 0)
+        }
+    }
+
+    // False leaves non-position queries to the existing whole-file text search.
+    mtd describeTypedPosition(results: *Lens.Results)->bool
+    {
+        if results.prefix != .Line
+        {
+            return false
+        }
+
+        let query    = Latin1.trim(results.query.toString())
+        let position = .typedPosition(query)
+        if not position.valid
+        {
+            return false
+        }
+
+        let strings = appStrings()
+        let section = results.addSection(strings.lens_InFile)
+        var title: String
+        var lead:  String
+        if position.line
+        {
+            if position.column
             {
-                .run = func|view = me, start, caretColumn|() { discard view.revealLensDestination(start, "", caret: true, caretColumn: caretColumn) }
+                title = Format.toString(strings.lens_GoToLineColumn, position.line, position.column)
+                lead  = Format.toString("%:%", position.line, position.column)
             }
             else
             {
-                .run = func|view = me, offset|() { discard view.revealLensDestination(offset, "", caret: true) }
+                title = Format.toString(strings.lens_GoToLine, position.line)
+                lead  = Format.toString("%", position.line)
             }
+
+            if position.estimated
+            {
+                title = Format.toString("% · %", title, texts().ui_Estimated)
+            }
+        }
+        else
+        {
+            title = Viewer.jumpRowText(strings.lens_GoToOffset, Format.toString("0x%{X}", position.byteOffset), query)
+        }
+
+        with let entry = section.addEntry(title)
+        {
+            .id       = ViewerCommands.GoToLine
+            .target   = me
+            .arguments.add(Format.toString("--position=%", query))
+            .lead     = lead
         }
 
         return true
@@ -1669,6 +1701,26 @@ impl IWnd for Panel
         evt.accepted = evt.kind == .LanguageChanged
     }
 
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        if Utf8.startsWith(evt.id, "scope.text.")
+        {
+            evt.accepted = Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+            return
+        }
+
+        evt.accepted = evt.id == ViewerCommands.GoToLine and not evt.arguments.isEmpty()
+        if evt.accepted
+        {
+            let arguments = CommandLine.argumentViews(evt.arguments.toSlice())
+            let position  = CommandLine.isOption(arguments[0], {}) ? Viewer.positionArgument(arguments.toSlice()) : String.from(arguments[0])
+            if not position.isEmpty()
+            {
+                .goToPosition(position)
+            }
+        }
+    }
+
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
         if .handleLensHistoryKey(evt)
@@ -1685,7 +1737,7 @@ impl IWnd for Panel
         }
         else if isWrapKey(evt)
         {
-            .toggleWrap()
+            .sendCommandEvent("scope.text.wrap")
         }
         else
         {
@@ -1795,6 +1847,15 @@ impl Panel
     // Gives the lens the layout of the text, its encodings and its zoom.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        entries.addPositionCommand("scope.text.bookmark.goTo", texts().ui_NextBookmark, .GoTo, func|view = me|(position)
+        {
+            let index = catch StrConv.toU64(position) { return; }
+            if index and index <= view.bookmarks.count
+            {
+                discard view.navigateToBookmark(index - 1)
+            }
+        }, list: false)
+
         .describeLogLens(entries)
         let strings = texts()
         discard .refreshBookmarkStaleness()
@@ -1844,10 +1905,8 @@ impl Panel
             let name        = bookmark.label
             let line        = bookmark.line
             let stale       = bookmarkIsStale
-            let destination = entries.add(name,
-                                          .GoTo,
-                                          func|view = me, index|() { discard view.navigateToBookmark(index) },
-                                          disabled: stale)
+            let destination = entries.addOptionInvocation("scope.text.bookmark.goTo", "position", Format.toString("%", index + 1),
+                                                          name, .GoTo, disabled: stale)
             if destination
             {
                 destination.detail = stale ? strings.ui_BookmarkStale :
@@ -1865,7 +1924,7 @@ impl Panel
         entries.add(strings.ui_Numbers, .LineNumbers, func|view = me|() { view.toggleLineNumbers() }, checked: .lineNumbers, bindId: "scope.text.numbers")
         entries.add(strings.ui_Blanks, .Whitespace, func|view = me|() { view.toggleBlanks() }, checked: .blanks, bindId: "scope.text.blanks")
 
-        for width in Viewer.TabWidths where entries.query.count or entries.results.collectingShortcuts
+        for width in Viewer.TabWidths where entries.query.count or entries.collectingShortcuts
         {
             entries.add(Viewer.tabWidthRowText(strings.ui_TabWidth, width), .Whitespace, func|view = me, width|() { view.setTabWidth(width) }, checked: .tabWidth == width, bindId: Format.toString("scope.text.tabWidth.%", width))
         }
@@ -1889,7 +1948,7 @@ impl Panel
 
     mtd describeOptions(page: *OptionSheet.Page)
     {
-        describeReadingOptions(me, page)
+        describeReadingOptions(me, page, "scope.text")
         let icon = .theme().icon(.Appearance, themeRowIconSize(.themeMetrics()))
         page.addToggle(texts().ui_Monospace, .monospace, func|view = me|(enabled) { view.setMonospace(enabled) }, icon: icon)
     }
@@ -1966,7 +2025,7 @@ impl Panel
                 return true
 
             case KeyEvent as keyEvt where isWrapKey(keyEvt):
-                view.toggleWrap()
+                view.sendCommandEvent("scope.text.wrap")
                 return true
 
             case KeyEvent as keyEvt where keyEvt.kind == .Pressed and
@@ -2132,7 +2191,7 @@ impl Panel
 // Both readers list the same formats and mark the decoder currently in use.
 func describeEncodingCommands!{T}(view: *T, entries: *Viewer.LensEntries, bindPrefix: string)
 {
-    for encoding in Encodings where entries.query.count or entries.results.collectingShortcuts
+    for encoding in Encodings where entries.query.count or entries.collectingShortcuts
     {
         let name = Format.toString("% · %", texts().ui_Encoding, Viewer.encodingName(encoding))
         entries.add(name,
@@ -2144,30 +2203,30 @@ func describeEncodingCommands!{T}(view: *T, entries: *Viewer.LensEntries, bindPr
 }
 
 // Builds the reading options shared by the basic text and source-code viewers.
-func describeReadingOptions!{T}(view: *T, page: *OptionSheet.Page)
+func describeReadingOptions!{T}(view: *T, page: *OptionSheet.Page, bindPrefix: string)
 {
     let strings = texts()
     let theme   = view.theme()
     let size    = themeRowIconSize(view.themeMetrics())
-    page.addToggle(strings.ui_Wrap, view.wrapping, func|view|(_) { view.toggleWrap() }, icon: theme.icon(.Wrap, size))
-    page.addToggle(strings.ui_Numbers, view.lineNumbers, func|view|(_) { view.toggleLineNumbers() }, icon: theme.icon(.LineNumbers, size))
-    page.addToggle(strings.ui_Blanks, view.blanks, func|view|(_) { view.toggleBlanks() }, icon: theme.icon(.Whitespace, size))
+    page.addToggle(strings.ui_Wrap, view.wrapping, func|view, bindPrefix|(_) { view.sendCommandEvent(Format.toString("%.wrap", bindPrefix)) }, icon: theme.icon(.Wrap, size))
+    page.addToggle(strings.ui_Numbers, view.lineNumbers, func|view, bindPrefix|(_) { view.sendCommandEvent(Format.toString("%.numbers", bindPrefix)) }, icon: theme.icon(.LineNumbers, size))
+    page.addToggle(strings.ui_Blanks, view.blanks, func|view, bindPrefix|(_) { view.sendCommandEvent(Format.toString("%.blanks", bindPrefix)) }, icon: theme.icon(.Whitespace, size))
 
-    let tabWidths = func|view|(widths: *OptionSheet.Page)
+    let tabWidths = func|view, bindPrefix|(widths: *OptionSheet.Page)
     {
         for width in Viewer.TabWidths
         {
-            widths.addChoice(Format.toString("%", width), width == view.tabWidth, func|view, width|() { view.setTabWidth(width) })
+            widths.addChoice(Format.toString("%", width), width == view.tabWidth, func|view, bindPrefix, width|() { view.sendCommandEvent(Format.toString("%.tabWidth.%", bindPrefix, width)) })
         }
     }
 
     page.addLink(strings.ui_TabWidth, Format.toString("%", view.tabWidth), tabWidths, icon: theme.icon(.Whitespace, size))
 
-    let encodings = func|view|(choices: *OptionSheet.Page)
+    let encodings = func|view, bindPrefix|(choices: *OptionSheet.Page)
     {
         for encoding in Encodings
         {
-            choices.addChoice(Viewer.encodingName(encoding), encoding == view.encoding, func|view, encoding|() { view.applyEncoding(encoding) })
+            choices.addChoice(Viewer.encodingName(encoding), encoding == view.encoding, func|view, bindPrefix, encoding|() { view.sendCommandEvent(Format.toString("%.encoding.%", bindPrefix, encoding)) })
         }
     }
 

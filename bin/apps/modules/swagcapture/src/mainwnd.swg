@@ -3215,7 +3215,7 @@ impl MainWnd
 
         let view = .recentWnd.recentView
         var section: maybe *Lens.Section
-        for item, index in view.items
+        for item in view.items
         {
             if section and section.pictures.count == MaxLensRecents
             {
@@ -3235,7 +3235,8 @@ impl MainWnd
 
             with let picture = section.addPicture(name)
             {
-                .run   = func|main = me, index|() { main.openRecent(index) }
+                .id       = ActionFile.OpenRecent
+                .arguments.add(item.file)
                 .paint = func|preview = item.preview|(painter, rect) { paintLensRecent(painter, rect, preview) }
             }
         }
@@ -3243,6 +3244,21 @@ impl MainWnd
         if section
         {
             section.setLink(appStrings().lens_LibraryLink, func|main = me|() { main.postCommandEvent(ActionGlobal.ShowLibrary) })
+        }
+    }
+
+    // Resolves the selected capture by path, which remains valid after the strip is reordered.
+    mtd openRecentFile(file: string)
+    {
+        if .recentWnd == null or not file.count
+        {
+            return
+        }
+
+        for item, index in .recentWnd.recentView.items where item!.file == file
+        {
+            .openRecent(index)
+            return
         }
     }
 

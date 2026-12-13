@@ -228,6 +228,14 @@ files, the library, options, the theme and the language, and About.
 - Register every former menu or toolbar action in the lens. Keep repeated task actions in direct
   controls, selection actions in the mini-bar, and secondary readings in the sheet. Share command
   identifiers and state so these routes cannot diverge. Nothing is deleted on the way.
+- Treat every discrete app operation as a virtual-console action with a stable GUI identifier.
+  Register or handle its state and execution on the relevant window or active viewer. The lens,
+  buttons, menus, shortcuts and resident controls dispatch the command by identifier. Verify that
+  it can run with the lens closed, through the same route later adapters can use.
+- Give contextual results the command identifier and the argument that names their file, filter
+  or position. The handler validates the argument against the active target. A translated label,
+  a transient row index, or a callback that calls the operation directly gives callers no stable
+  invocation. See [Command identity and execution](../../../backlog/design/silence/README.md#command-identity-and-execution).
 
 ## Word The Commands
 

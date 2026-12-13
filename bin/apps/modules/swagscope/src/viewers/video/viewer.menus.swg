@@ -10,10 +10,10 @@ struct FrameAction {}
 
 impl FrameAction
 {
-    newCmdId("Copy")
-    newCmdId("Save")
-    newCmdId("Time")
-    newCmdId("Inspect")
+    const Copy    = "scope.video.copyFrame"
+    const Save    = "scope.video.saveFrame"
+    const Time    = "scope.video.copyTime"
+    const Inspect = "scope.video.inspectFrame"
 }
 
 impl Panel
@@ -40,13 +40,7 @@ impl Panel
     {
         let time = Viewer.timeText(.currentSeconds())
         let menu = .createFrameMenu(time)
-        switch menu.doModal(surfacePos, autoDestroy: true, dispatchCommand: false)
-        {
-        case FrameAction.Copy:    .copyFrame()
-        case FrameAction.Save:    .promptSaveFrame()
-        case FrameAction.Inspect: .inspectDisplayedFrame()
-        case FrameAction.Time:    Clipboard.setString(time)
-        }
+        discard menu.doModal(surfacePos, autoDestroy: true)
     }
 
     // Describes the last picture published to the display, independently of the transport clock.
@@ -591,7 +585,7 @@ impl Panel
     {
         for rate in Viewer.PlaybackRates
         {
-            page.addChoice(Viewer.playbackRateText(rate), rate == .playbackRate, func|view = me, rate|() { view.setPlaybackRate(rate) })
+            page.addChoice(Viewer.playbackRateText(rate), rate == .playbackRate, func|view = me, rate|() { view.sendCommandEvent(FilmCommands.Speed, [Format.toString("--rate=%{f2}", rate).toString()]) })
         }
     }
 
@@ -604,7 +598,7 @@ impl Panel
                            index == .audioTrackIndex,
                            func|view = me, index|()
                            {
-                               catch view.selectAudioTrack(index) as e { view.services.failed(view, Viewer.failureText(e)) }
+                               view.sendCommandEvent(FilmCommands.Audio, [Format.toString("--track=%", index + 1).toString()])
                            },
                            detail: audioDetailsText(sound),
                            note: audioTrackLanguage(sound))
@@ -629,14 +623,14 @@ impl Panel
         let strings = texts()
         page.addAction(strings.cmd_LoadSubtitles, func|view = me|() { view.promptSubtitle() }, disabled: .subtitleLoad.started, closesSheet: true, icon: .theme().icon(.OpenFile, themeRowIconSize(.themeMetrics())))
         page.addHeading(strings.ui_SubtitleTrack)
-        page.addChoice(strings.ui_SubtitleOff, .subtitleSource == .Off, func|view = me|() { view.selectSubtitle(.Off) })
+        page.addChoice(strings.ui_SubtitleOff, .subtitleSource == .Off, func|view = me|() { view.sendCommandEvent(FilmCommands.Subtitle, ["--source=Off"]) })
         for index in .video.subtitleTrackCount()
         {
             let track = unwrap .video.subtitleTrack(index)
             let on    = .subtitleSource == .Embedded and .subtitleTrackIndex == index
             page.addChoice(subtitleTrackTitle(index, track),
                            on,
-                           func|view = me, index|() { view.selectSubtitle(.Embedded, index) },
+                           func|view = me, index|() { view.sendCommandEvent(FilmCommands.Subtitle, ["--source=Embedded", Format.toString("--track=%", index + 1).toString()]) },
                            detail: strings.ui_SubtitleEmbedded,
                            note: subtitleTrackLanguage(track))
         }
@@ -648,7 +642,7 @@ impl Panel
                            on,
                            func|view = me, index|()
                            {
-                               view.selectSubtitle(.Sidecar, cast(u32, index))
+                               view.sendCommandEvent(FilmCommands.Subtitle, ["--source=Sidecar", Format.toString("--track=%", index + 1).toString()])
                            },
                            detail: strings.ui_SubtitleSidecar,
                            note: subtitleTrackLanguage(track))

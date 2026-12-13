@@ -588,9 +588,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   so another driver or shader never reads a stale result; a file of another version or key, or a
   damaged one, is baked again and replaced through a temporary file renamed over it. A cached
   environment costs a file read and an upload on the renderer's thread, bit-identical to the bake
-  (Vulkan tests compare every texel). `Prism.RendererOptions` puts the cache under
-  `swag-prism/cache` in the temporary directory, beside the device's SPIR-V and pipeline
-  caches; a test run keeps none unless it names a directory. The renderer bakes the studio at the
+  (Vulkan tests compare every texel). The renderer puts cooked content in `cache` under
+  Prism's default cache root, beside the device's SPIR-V and pipeline caches. Windows uses
+  `%LOCALAPPDATA%/Swag/Prism`; when local application data is unavailable, the root is
+  `swag-prism` under the temporary directory. Tests use no implicit cooked-content cache.
+  The renderer bakes the studio at the
   first frame without an environment, not in `Renderer.create`. Measured on lavapipe with
   DamagedHelmet at 640 by 360 under Cannon_Exterior (`prismbench -environment`, quiet machine,
   three runs each): device open and renderer 0.25 s, environment 1.05 to 1.3 s before; 0.23 to
@@ -2116,8 +2118,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   (`TextureBlocks.encodeBc7`, mode 6 with a principal-axis fit refined by least squares,
   p-bits forced for opaque and transparent blocks so alpha stays exact, rows in parallel;
   `CompressedTextureSource.encode`): a 67x33 gradient within 36 dB. PNG and JPEG streamed by a
-  renderer with a cache directory (`RendererOptions.cacheDirectory`, now
-  `swag-prism/cache` under the temporary directory) are cooked once (`src/renderer/texturecook.swg`):
+  renderer with a cache directory are cooked once (`src/renderer/texturecook.swg`):
   the whole file is decoded on a loader worker, its chain built by 2x2 boxes (in linear light
   for images only read as color), encoded to BC7 where the device samples it and RGBA8
   otherwise, written smallest level first as one texture resource of a pack
@@ -2192,8 +2193,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   loader (`Cache.requestLookup`): known sources are keyed from the source index, others hashed
   on the loader workers, then the key is found in the tiers or cooked; a damaged pack is removed
   and cooked again. `Prism.CookOptions` (`RendererOptions.cook`) replaces `cacheDirectory` and
-  `diskCache`: `enabled`, `directory` (default `swag-prism/cache` under the temporary directory,
-  none in tests), `shared` with `sharedAccess` and `copyShared`, `localBudget` (4 GiB, LRU),
+  `diskCache`: `enabled`, `directory` (default `cache` under Prism's cache root, none in tests),
+  `shared` with `sharedAccess` and `copyShared`, `localBudget` (4 GiB, LRU),
   `sharedTimeout`, `racyWindow`, `onDemand` (cook what no tier holds, or stream the source
   as it is), and `textures`, `meshes`, `environments`. `Renderer.cookStats` reports the cache;
   `prismbench` takes `-cache-directory`, `-shared-cache` and `-cook-on-demand` and prints the

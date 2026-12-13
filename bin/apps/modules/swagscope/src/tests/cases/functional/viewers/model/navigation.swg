@@ -94,24 +94,6 @@ func changedPoints(view: *Viewers.Model.ModelView, before, after: Image)->u32
     return result
 }
 
-// Returns how many points of the grid over `view` show the model rather than the view ground.
-func coveredPoints(view: *Viewers.Model.ModelView, frame: Image)->u32
-{
-    var result: u32
-    let rect   = view.surfaceRect()
-    let ground = frame.pixelColor(cast(s32, rect.x + 4), cast(s32, rect.y + 4)).argb
-    for index in GridSize * GridSize
-    {
-        let point = gridPoint(view, index)
-        if frame.pixelColor(point.x, point.y).argb != ground
-        {
-            result += 1
-        }
-    }
-
-    return result
-}
-
 // Dragging turns the camera around the scene by the distance travelled, and the window asks for
 // and shows a frame from the new point of view.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -124,7 +106,7 @@ func coveredPoints(view: *Viewers.Model.ModelView, frame: Image)->u32
     let center = screenCenter(view)
 
     host.drag(center, {center.x + 50, center.y - 20})
-    Swag.require(not view.dragging)
+    Swag.require(view.gesture == .None)
     Swag.require(Math.isEqualEpsilon(view.camera.yaw.toDegrees(), yaw - 20, 0.01))
     Swag.require(Math.isEqualEpsilon(view.camera.pitch.toDegrees(), pitch - 8, 0.01))
 
@@ -148,7 +130,7 @@ func coveredPoints(view: *Viewers.Model.ModelView, frame: Image)->u32
     host.mouseWheel(center, 1)
     Swag.require(Math.isEqualEpsilon(view.camera.distance, distance * 0.85, distance * 0.0001))
     let closer = awaitRequestedFrame(ref host, window, view)
-    Swag.require(coveredPoints(view, closer) > coveredPoints(view, first))
+    Swag.require(changedPoints(view, first, closer) > 20)
 
     host.mouseWheel(center, -1)
     host.mouseWheel(center, -1)

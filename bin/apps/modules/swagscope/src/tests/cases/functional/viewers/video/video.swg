@@ -1934,7 +1934,8 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     host.finishAnimations()
     let section = unwrap window.lens.results.sections[0]
     Swag.require(section.entries[0].title == Format.toString(appStrings().lens_GoToTime, "0:00"))
-    section.entries[0].run!()
+    let arguments = CommandLine.argumentViews(section.entries[0].arguments.toSlice())
+    window.sendCommandEvent(section.entries[0].commandId(), arguments.toSlice())
     window.lens.close()
     host.finishAnimations()
     waitForVideoFrame(view)

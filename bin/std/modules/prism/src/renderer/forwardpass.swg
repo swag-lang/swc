@@ -41,7 +41,7 @@ struct MaterialMap
 struct MaterialRecord
 {
     baseColor:           Vector4     // Linear base color and opacity.
-    emissive:            Vector4     // Emitted radiance, the emissive strength applied.
+    emissive:            Vector4     // Emitted radiance in RGB, mask of display-encoded view maps in W.
     surface:             Vector4     // Metallic, roughness, normal scale, occlusion strength.
     dielectric:          Vector4     // Index of refraction, specular factor, alpha cutoff, transmission.
     specularColor:       Vector4     // Color of the dielectric specular reflection at normal incidence.
@@ -139,6 +139,7 @@ struct Vertex
 // their records and maps through the bindless tables.
 func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList)
 {
+    let pipelines = pass == .Shadow and renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline  = Swag.U32.Max
     var primitive  = Swag.U32.Max
     var boundLevel = NoLevel
@@ -158,7 +159,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
 
         if drawn != pipeline
         {
-            commands.setPipeline(renderer.pipelines.handle(drawn))
+            commands.setPipeline(pipelines.handle(drawn))
             pipeline = drawn
         }
 

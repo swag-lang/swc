@@ -14,6 +14,9 @@ namespace ViewerCommands
     const CancelSha256      = "scope.information.cancelSha256"
     const CopySha256        = "scope.information.copySha256"
     const Open              = "scope.open"
+    const OpenSibling       = "scope.file.openSibling"
+    const ChooseViewer      = "scope.viewer.choose"
+    const RevealOffset      = "scope.viewer.revealOffset"
     const Explore           = "scope.explore"
     const ReturnToExplorer  = "scope.explore.return"
     const Close             = "scope.close"
@@ -36,6 +39,7 @@ namespace ViewerCommands
     const FindNext          = "scope.findNext"
     const FindPrevious      = "scope.findPrevious"
     const SearchResults     = "scope.search.results"
+    const SearchMatch       = "scope.search.match"
     const SearchProjection  = "scope.search.projection"
     const SearchMode        = "scope.search.mode.search"
     const FilterMode        = "scope.search.mode.filter"
@@ -172,7 +176,7 @@ impl ViewerWindow
             })
             .addRestSource(func|window = me|(results) { window.describeViewerChoices(results) })
             .addRestSource(func|window = me|(results) { window.describeViewerCommands(results) })
-            .addSource(.None, func|window = me|(results) { window.describeViewerChoices(results) })
+            .addSource(.Action, func|window = me|(results) { window.describeViewerChoices(results) })
             .addSource(.Action, func|window = me|(results) { window.describeViewerCommands(results) })
             .addSource(.File, func|window = me|(results) { window.describeFiles(results) })
             .addSource(.Line, func|window = me|(results) { window.describeFileLines(results) })
@@ -218,7 +222,7 @@ impl ViewerWindow
             .addCommands(func()->string => appStrings().explore_ThumbnailFraming, ViewerCommands.ThumbnailCrops, inMenu: false)
             .addCommands(func()->string => appStrings().lens_Artwork, ViewerCommands.Artwork, inMenu: false)
             .addCommands(func()->string => appStrings().lens_Find, [ViewerCommands.GoToLine, ViewerCommands.Find, ViewerCommands.FindNext,
-                                                                    ViewerCommands.FindPrevious, ViewerCommands.SearchResults, ViewerCommands.SearchProjection])
+                                                                    ViewerCommands.FindPrevious, ViewerCommands.SearchResults, ViewerCommands.SearchProjection, ViewerCommands.SearchMatch])
             .addCommands(func()->string => appStrings().lens_Find,
                          [ViewerCommands.SearchMode, ViewerCommands.FilterMode, ViewerCommands.MatchCase,
                           ViewerCommands.WholeWord, ViewerCommands.RegularExpression],
@@ -301,7 +305,7 @@ impl ViewerWindow
             {
                 let choices = .index.choices(explorer.listing.path)
                 var viewers: maybe *Lens.Section
-                for choice, index in choices
+                for choice in choices
                 {
                     let plugin = ref .index.plugins[choice.pluginIndex]
                     let name   = plugin.displayName()
@@ -317,11 +321,11 @@ impl ViewerWindow
                         viewers.inline = true
                     }
 
-                    let chosen     = cast(u32, index)
                     with let entry = viewers.addEntry(name, #move found)
                     {
-                        .checked = choice.key == "archive"
-                        .run     = func|window = me, chosen|() { window.chooseViewerFromMenu(chosen) }
+                        .checked  = choice.key == "archive"
+                        .id       = ViewerCommands.ChooseViewer
+                        .arguments.add(Format.toString("--viewer=%", choice.key))
                     }
                 }
             }
@@ -350,11 +354,11 @@ impl ViewerWindow
                 section.inline = true
             }
 
-            let chosen     = cast(u32, index)
             with let entry = section.addEntry(name, #move found)
             {
-                .checked = chosen == me.activeChoiceIndex
-                .run     = func|window = me, chosen|() { window.selectViewer(chosen) }
+                .checked  = index == me.activeChoiceIndex
+                .id       = ViewerCommands.ChooseViewer
+                .arguments.add(Format.toString("--viewer=%", choice.key))
             }
         }
     }
@@ -410,7 +414,18 @@ impl ViewerWindow
 
         for index in .index.plugins.count where selected == Format.toString("scope.viewer.choice.%", index)
         {
-            .chooseViewerFromMenu(cast(u32, index))
+            if .isExploring() and .explorer and .explorer.listing.isArchive
+            {
+                let choices = .index.choices(.explorer.listing.path)
+                if index < choices.count
+                {
+                    .sendCommandEvent(ViewerCommands.ChooseViewer, choices[index].key)
+                }
+            }
+            else if index < .choices.count
+            {
+                .sendCommandEvent(ViewerCommands.ChooseViewer, .choices[index].key)
+            }
             return
         }
     }
@@ -434,28 +449,63 @@ impl ViewerWindow
         .selectViewer(index)
     }
 
-    // Answers the lens with the rows of the viewer on screen, under its name.
-    private mtd describeViewerCommands(results: *Lens.Results)
+    private mtd chooseViewerByKey(key: string)
     {
-        if not .acceptsViewCommands()
+        if .isExploring() and .explorer and .explorer.listing.isArchive
         {
+            let choices = .index.choices(.explorer.listing.path)
+            for choice, index in choices where choice.key == key
+            {
+                .chooseViewerFromMenu(cast(u32, index))
+                return
+            }
+
             return
         }
 
-        if .activeChoiceIndex >= .instances.count or .activeChoiceIndex >= .choices.count
+        for choice, index in .choices where choice.key == key
         {
+            .selectViewer(cast(u32, index))
             return
+        }
+    }
+
+    private mtd activeViewerCommands()->maybe *ViewerSession
+    {
+        if not .acceptsViewCommands() or .activeChoiceIndex >= .instances.count or .activeChoiceIndex >= .choices.count
+        {
+            return null
         }
 
         let instance = ref .instances[.activeChoiceIndex]
-        if not instance.view or not instance.lensSource
+        return instance.view and instance.lensSource ? instance : null
+    }
+
+    // Answers the lens with the rows of the viewer on screen, under its name.
+    private mtd describeViewerCommands(results: *Lens.Results)
+    {
+        if let instance = .activeViewerCommands()
         {
-            return
+            let plugin  = ref .index.plugins[.choices[.activeChoiceIndex].pluginIndex]
+            var entries = Viewer.LensEntries.create(results, plugin.displayName(), .theme())
+            entries.commandTarget = me
+            instance.lensSource!(ref entries)
+        }
+    }
+
+    // Resolves the active viewer's named actions through normal GUI command routing.
+    mtd resolveViewerCommand(id: WndId)->Viewer.LensEntries
+    {
+        var entries = Viewer.LensEntries.resolve(id, .theme())
+        if Utf8.startsWith(id, "scope.")
+        {
+            if let instance = .activeViewerCommands()
+            {
+                instance.lensSource!(ref entries)
+            }
         }
 
-        let plugin  = ref .index.plugins[.choices[.activeChoiceIndex].pluginIndex]
-        var entries = Viewer.LensEntries.create(results, plugin.displayName(), .theme())
-        instance.lensSource(ref entries)
+        return entries
     }
 
     // Answers the lens with the lines of the open document that hold the query, under "In This
@@ -564,7 +614,8 @@ impl ViewerWindow
                 with let entry = section.addEntry(Format.toString(texts.lens_GoToLine, wanted))
                 {
                     .lead = Format.toString("%", wanted)
-                    .run  = func|window = me, start|() { window.revealLensOffset(start, 0) }
+                    .id       = ViewerCommands.RevealOffset
+                    .arguments.add(Format.toString("--offset=%", start))
                 }
 
                 return
@@ -591,7 +642,8 @@ impl ViewerWindow
             with let entry = section.addEntry(Format.toString(texts.lens_GoToLineColumn, wanted, reached))
             {
                 .lead = Format.toString("%:%", wanted, reached)
-                .run  = func|window = me, offset|() { window.revealLensOffset(offset, 0) }
+                .id       = ViewerCommands.RevealOffset
+                .arguments.add(Format.toString("--offset=%", offset))
             }
 
             return
@@ -637,7 +689,9 @@ impl ViewerWindow
                 {
                     .lead      = Format.toString("%", line + 1)
                     .monoTitle = key == "code"
-                    .run       = func|window = me, hit, length|() { window.revealLensOffset(hit, length) }
+                    .id         = ViewerCommands.RevealOffset
+                    .arguments.add(Format.toString("--offset=%", hit))
+                    .arguments.add(Format.toString("--length=%", length))
                 }
             }
 
@@ -675,7 +729,7 @@ impl ViewerWindow
             return
         }
 
-        let text         = cast(string, bytes.toSlice()[offset until Math.min(offset + length, bytes.count)])
+        let text         = cast(string, bytes.toSlice()[offset until offset + Math.min(length, bytes.count - offset)])
         let sourceOffset = .lensContentStart + Viewer.sourceByteCount(cast(string, bytes.toSlice()[until offset]), .lensEncoding)
         if .activeChoiceIndex < .choices.count and
            .choices[.activeChoiceIndex].key == Viewers.PlainText.ViewerKey and
@@ -793,23 +847,14 @@ impl ViewerWindow
                 section = results.addSection(texts.ui_FolderHistory)
             }
 
-            let file       = one.file.toString()
             with let entry = section.addEntry(name, #move found)
             {
                 .glyph      = me.theme().icon(.Folder, me.themeMetrics().menuPopup_IconSize)
                 .detail     = folder
                 .monoDetail = true
-                .run        = func|window = me, folder, file|()
-                {
-                    if window.isExploring()
-                    {
-                        window.openExplorer(folder)
-                    }
-                    else
-                    {
-                        window.openFile(file)
-                    }
-                }
+                let exploring = me.isExploring()
+                .id       = exploring ? ViewerCommands.Explore : ViewerCommands.Open
+                .arguments.add(Format.toString("--path=%", exploring ? folder : one.file.toString()))
             }
         }
     }
@@ -848,7 +893,8 @@ impl ViewerWindow
             {
                 .detail     = Path.directoryName(file) orelse ""
                 .monoDetail = true
-                .run        = func|window = me, file, remember|() { window.openFile(file, remember) }
+                .id         = remember ? ViewerCommands.Open : ViewerCommands.OpenSibling
+                .arguments.add(Format.toString("--path=%", file))
                 if me.index.namePlugin(file, ref pluginIndex)
                 {
                     .glyph = me.pluginIcon(ref me.index.plugins[pluginIndex], me.themeMetrics().menuPopup_IconSize)
@@ -966,9 +1012,19 @@ impl ViewerWindow
             name = texts.cmd_Quit
             icon = .commandGlyph(.Quit)
 
-        case ViewerCommands.Open:
+        case ViewerCommands.Open, ViewerCommands.OpenSibling:
             name = texts.cmd_Open
             icon = .commandGlyph(.OpenFile)
+
+        case ViewerCommands.ChooseViewer:
+            name     = texts.lens_ViewAs
+            icon     = .commandGlyph(.Duplicate)
+            disabled = not hasFile and not (exploring and .explorer and .explorer.listing.isArchive)
+
+        case ViewerCommands.RevealOffset:
+            name     = texts.cmd_GoToLine
+            icon     = .commandGlyph(.GoTo)
+            disabled = not search or compare
 
         case ViewerCommands.Explore:
             name = texts.cmd_Explore
@@ -1083,6 +1139,11 @@ impl ViewerWindow
             checked = .searchResults.isLocallyVisible() and not .searchResults.projected
             hidden  = not checked and not .canOpenSearchResults()
             toggle  = true
+
+        case ViewerCommands.SearchMatch:
+            name     = texts.cmd_GoToSearchMatch
+            icon     = .commandGlyph(.GoTo)
+            disabled = not .canOpenSearchResults()
 
         case ViewerCommands.SearchProjection:
             name    = texts.cmd_SearchProjection
@@ -1482,14 +1543,14 @@ impl ViewerWindow
     }
 
     // Runs a window command against the current selection.
-    mtd runCommand(id: WndId)->bool
+    mtd runCommand(id: WndId, argument: string = "")->bool
     {
         if not .acceptsViewCommands() and .needsSelectedCell(id)
         {
             return true
         }
 
-        if .runSceneCommand(id) or .runComparisonCommand(id) or .runMediaCommand(id)
+        if .runSceneCommand(id, argument) or .runComparisonCommand(id) or .runMediaCommand(id)
         {
             return true
         }
@@ -1554,10 +1615,39 @@ impl ViewerWindow
             .postQuitEvent()
 
         case ViewerCommands.Open:
-            .chooseFile()
+            if argument.count
+            {
+                .openFile(argument)
+            }
+            else
+            {
+                .chooseFile()
+            }
+
+        case ViewerCommands.OpenSibling:
+            if argument.count
+            {
+                .openFile(argument, remember: false)
+            }
+
+        case ViewerCommands.ChooseViewer:
+            .chooseViewerByKey(argument)
+
+        case ViewerCommands.RevealOffset:
+            let parts = Tokenize.split(argument, cast(u8, ':'), removeEmpty: false)
+            if parts.count == 2
+            {
+                let offset = catch StrConv.toU64(parts[0]) { return true; }
+                let length = catch StrConv.toU64(parts[1]) { return true; }
+                .revealLensOffset(offset, length)
+            }
 
         case ViewerCommands.Explore:
-            if .acceptsViewCommands()
+            if argument.count
+            {
+                .openExplorer(argument)
+            }
+            else if .acceptsViewCommands()
             {
                 .exploreFolder()
             }
@@ -1645,7 +1735,18 @@ impl ViewerWindow
                 return false
             }
 
-            .lens.open(":")
+            if not argument.count
+            {
+                .lens.open(":")
+            }
+            else if let comparison = .lineComparison()
+            {
+                comparison.goToLine(argument)
+            }
+            else if .currentView is Viewers.PlainText.Panel as text
+            {
+                text.sendCommandEvent(id, argument)
+            }
 
         case ViewerCommands.FindNext:
             .findNext()
@@ -1662,6 +1763,12 @@ impl ViewerWindow
 
         case ViewerCommands.SearchResults:
             .toggleSearchResults()
+
+        case ViewerCommands.SearchMatch:
+            if .canOpenSearchResults() and not .searchResults.isLocallyVisible()
+            {
+                .toggleSearchResults()
+            }
 
         case ViewerCommands.SearchProjection:
             .toggleSearchProjection()
@@ -2003,5 +2110,82 @@ func sortCommandName(column: u32)->string
     case 3:  return texts.cmd_SortModified
     case 5, 6, 7, 8, 9: return explorerColumnTitle(ExplorerColumnValues[column])
     default: return texts.cmd_SortName
+    }
+}
+
+private struct PathOptions { path: String }
+private struct ViewerOptions { viewer: String }
+private struct OffsetOptions { offset, length: u64 }
+private struct TabOptions { tab: u64 }
+private struct SearchMatchOptions { match: u64 }
+
+impl ViewerWindow
+{
+    mtd runWindowCommand(id: WndId, arguments: [..] const string)->bool
+    {
+        if not arguments.count
+        {
+            return .runCommand(id)
+        }
+
+        if arguments.count == 1 and not CommandLine.isOption(arguments[0], {})
+        {
+            return .runCommand(id, arguments[0])
+        }
+
+        switch id
+        {
+        case ViewerCommands.Open, ViewerCommands.OpenSibling, ViewerCommands.Explore:
+            var options: PathOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            if not options.path.isEmpty()
+            {
+                discard .runCommand(id, options.path)
+            }
+
+        case ViewerCommands.ChooseViewer:
+            var options: ViewerOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            if not options.viewer.isEmpty()
+            {
+                discard .runCommand(id, options.viewer)
+            }
+
+        case ViewerCommands.GoToLine:
+            let position = Viewer.positionArgument(arguments)
+            if not position.isEmpty()
+            {
+                discard .runCommand(id, position)
+            }
+
+        case ViewerCommands.RevealOffset:
+            var options: OffsetOptions
+            let result = catch CommandLine.parse(ref options, arguments) { return true; }
+            if result.isSet.offset and .acceptsViewCommands()
+            {
+                .revealLensOffset(options.offset, options.length)
+            }
+
+        case ViewerCommands.SearchMatch:
+            var options: SearchMatchOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            if options.match and .canOpenSearchResults()
+            {
+                .searchResults.revealMatch(options.match - 1)
+            }
+
+        case TabCommands.Select:
+            var options: TabOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            if options.tab
+            {
+                .workspace?.selectScene(options.tab - 1)
+            }
+
+        default:
+            return false
+        }
+
+        return true
     }
 }

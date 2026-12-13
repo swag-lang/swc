@@ -24,7 +24,11 @@ struct VulkanDeviceOptions
     public
     {
         validation:      bool              // Whether to run under the Khronos validation layer, which must be installed.
-        cacheDirectory:  string = ""       // Directory of the pipeline cache, whose `shaders` directory is the local tier of cooked shaders; empty for a `swag-prism` directory under the temporary directory.
+        // Directory of the pipeline cache and its `shaders` subdirectory of cooked shaders.
+        //
+        // Empty selects `%LOCALAPPDATA%/Swag/Prism` on Windows, or `swag-prism` under the
+        // temporary directory when local application data is unavailable.
+        cacheDirectory:  string = ""
         bakedShaders:    string = ""       // Shaders baked with the program, a read-only cook tier; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
         sharedShaders:   string = ""       // Shared tier of cooked shaders, read and written, such as a directory on a network volume; empty for none.
         compileShaders:  bool   = true     // Whether a shader that no tier holds is compiled with shaderc, when the library is installed.
@@ -182,7 +186,7 @@ impl VulkanDevice
         defer #fail VulkanDevice.close(result)
         result.options          = options
         result.parallelCommands = ParallelEncodeCommands
-        result.cacheDirectory   = options.cacheDirectory.count ? String.from(options.cacheDirectory) : Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism")
+        result.cacheDirectory   = options.cacheDirectory.count ? String.from(options.cacheDirectory) : defaultCacheDirectory()
         try result.createInstance()
         try result.pickPhysicalDevice()
         try result.createDevice()

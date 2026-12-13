@@ -675,14 +675,43 @@ impl Panel
     // Gives the lens the commands, the options and the zoom of the byte view.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        entries.addPositionCommand("scope.hex.copyReading", texts().ui_CopyValue, .Copy, func|view = me|(position)
+        {
+            let index = catch StrConv.toU64(position) { return; }
+            if index and index <= view.inspectorView.readings.count
+            {
+                let reading = view.inspectorView.readings[index - 1]
+                if not reading.value.isEmpty()
+                {
+                    Clipboard.setString(reading.value)
+                }
+            }
+        }, list: false)
+
+        entries.addPositionCommand("scope.hex.goTo", texts().ui_GoTo, .GoTo, func|view = me|(position)
+        {
+            if not position.count
+            {
+                view.grid.promptGoToOffset()
+                return
+            }
+
+            let offset = parseFileOffset(position, view.grid.caret, view.grid.doc.fileSize, view.baseAddress, view.bookmarkOffset, true)
+            if offset != Swag.U64.Max
+            {
+                discard view.navigateTo(offset, 0)
+            }
+        }, disabled: not .grid.doc.fileSize, defaultKey: {modifiers: .Control, key: .G})
+
         // `:` and an offset, in the grammar of Go to Offset, go there.
-        if entries.results.prefix == .Line
+        if entries.prefix == .Line
         {
             let target = parseFileOffset(entries.query.toString(), .grid.caret, .grid.doc.fileSize, .baseAddress, .bookmarkOffset, true)
             if target != Swag.U64.Max
             {
                 let value = formatDigits(target, .grid.offsetDigits)
-                entries.add(Viewer.jumpRowText(appStrings().lens_GoToOffset, value.toString(), entries.query.toString()), .GoTo, func|view = me, target|() { discard view.navigateTo(target, 0) })
+                entries.addOptionInvocation("scope.hex.goTo", "position", entries.query,
+                                            Viewer.jumpRowText(appStrings().lens_GoToOffset, value, entries.query), .GoTo)
             }
 
             return
@@ -693,7 +722,6 @@ impl Panel
         let hasSelection = .grid.hasSelection()
         let bounded      = .grid.selectionLength() > CopyLimit
         let limit        = displaySize(CopyLimit)
-        entries.add(strings.ui_GoTo, .GoTo, func|view = me|() { view.grid.promptGoToOffset() }, disabled: not .grid.doc.fileSize, defaultKey: {modifiers: .Control, key: .G}, bindId: "scope.hex.goTo")
         entries.add(strings.ui_SetBaseAddress, .Settings, func|view = me|() { view.promptBaseAddress() }, bindId: "scope.hex.setBaseAddress")
         let canGoBack    = .navigationIndex != Swag.U64.Max and .navigationIndex > 0
         let canGoForward = .navigationIndex != Swag.U64.Max and .navigationIndex + 1 < .navigationHistory.count
@@ -704,11 +732,10 @@ impl Panel
         entries.add(bounded ? Format.toString(strings.ui_CopyDumpMax, limit) : String.from(strings.ui_CopyDump), .Copy, func|view = me|() { view.grid.copySelection(.Dump) }, disabled: not hasSelection, bindId: "scope.hex.copyDump")
         entries.add(Format.toString(strings.ui_CopyOffset, offsetHex(.grid.caret)), .Copy, func|view = me|() { Clipboard.setString(offsetHex(view.grid.caret)) }, disabled: not .grid.doc.fileSize, bindId: "scope.hex.copyOffset")
         entries.add(strings.ui_CopyValue, .Copy, func|view = me|() { Clipboard.setString(view.inspectorView.headline) }, disabled: .inspectorView.headline.isEmpty(), bindId: "scope.hex.copyValue")
-        for reading in .inspectorView.readings
+        for reading, index in .inspectorView.readings
         {
             let title = Format.toString(strings.ui_CopyReading, reading.label)
-            let value = reading.value.toString()
-            entries.add(title, .Copy, func|value|() { Clipboard.setString(value) }, disabled: reading.value.isEmpty())
+            entries.addOptionInvocation("scope.hex.copyReading", "position", Format.toString("%", index + 1), title, .Copy, disabled: reading.value.isEmpty())
         }
 
         entries.add(strings.ui_SelectAll, .SelectAll, func|view = me|() { view.grid.selectAll() }, disabled: not .grid.doc.fileSize, defaultKey: {modifiers: .Control, key: .A}, bindId: "scope.hex.selectAll")

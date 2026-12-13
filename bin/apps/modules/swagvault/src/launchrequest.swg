@@ -1,6 +1,7 @@
 using Core, Gui
 
 const OpenVaultMessage = 2_u32
+const McpVaultMessage  = 3_u32
 
 // Resolves the file in the caller's working directory before handing it to another process.
 func vaultLaunchFile(arguments: [..] const string)->String
@@ -28,8 +29,22 @@ func vaultLaunchFile(arguments: [..] const string)->String
     return {}
 }
 
-// Each launch owns a separate memory block until the window has copied the path.
-// A byte count covers UTF-8 encodings of the longest supported native paths.
+enum VaultRequestKind: u32
+{
+    Open
+    ListMounts
+    Mount
+    Unmount
+    Operation
+    ListCommands
+    RunCommand
+}
+
+private const VaultRequestKinds = [VaultRequestKind.Open, .ListMounts, .Mount, .Unmount, .Operation, .ListCommands, .RunCommand]
+
+// The mapping keeps the original launch layout so a file can reach a running Vault across
+// versions. The separate MCP message prefixes its payload with the request kind and writes its
+// reply into the same mapping before the sender releases it.
 struct LaunchRequest
 {
     size:     u32
@@ -39,52 +54,108 @@ struct LaunchRequest
 
 impl LaunchRequest
 {
-    mtd send(surfaceId: string, token: u64, path: string)->bool
+    mtd send(surfaceId: string, token: u64, kind: VaultRequestKind, payload: string)->String fail
     {
-        if path.count > .bytes.count
+        let launch = kind == .Open
+        let message = launch ? OpenVaultMessage : McpVaultMessage
+        let offset = launch ? 0_u64 : #sizeof(u32)
+        if payload.count > .bytes.count - offset
         {
-            return false
+            fail Core.Errors.BadParameterError{"Vault request payload exceeds 128 KiB"}
         }
 
-        Memory.copy(.bytes.buffer, path.buffer, path.count)
-        Atomic.exchange(ref .size, cast(u32, path.count))
+        if not launch
+        {
+            let code = cast(u32, kind)
+            Memory.copy(.bytes.buffer, ref code, offset)
+        }
 
-        // The session lock can become visible before the first window has been created.
+        if payload.count != 0
+        {
+            Memory.copy(.bytes.buffer + offset, payload.buffer, payload.count)
+        }
+
+        Atomic.exchange(ref .size, cast(u32, offset + payload.count))
+
+        // The session lock can become visible before its native window is ready.
         var delivered = false
         for 250
         {
             if not delivered
             {
-                delivered = Surface.sendCustomMessage(surfaceId, OpenVaultMessage, token)
+                delivered = Surface.sendCustomMessage(surfaceId, message, token)
             }
 
-            if Atomic.get(ref .accepted) != 0
+            if Atomic.get(ref .accepted) != 0 and .size <= .bytes.count
             {
-                return true
+                if launch
+                {
+                    return String.from(#raw """{"status":"queued"}""")
+                }
+
+                return String.from(cast(string, .bytes[until .size]))
             }
 
             Threading.Thread.sleep(20_ms)
         }
 
-        return false
+        return {}
     }
 
-    mtd receive()->String
+    mtd receive(window: *MainWindow, launch: bool)
     {
         let size = Atomic.get(ref .size)
         if size == 0 or size > .bytes.count or Atomic.get(ref .accepted) != 0
         {
-            return {}
+            return
         }
 
-        let path = cast(string, .bytes[until size])
-        if not Path.isValidPathName(path) or not Path.isRooted(path)
+        if launch
         {
-            return {}
+            let path = String.from(cast(string, .bytes[until size]))
+            let reply = window.runVaultRequest(.Open, path)
+            if not reply.isEmpty()
+            {
+                Atomic.exchange(ref .accepted, 1)
+            }
+
+            return
         }
 
-        let result = String.from(path)
+        const HeaderSize = #sizeof(u32)
+        if size < HeaderSize
+        {
+            return
+        }
+
+        var code: u32
+        Memory.copy(ref code, .bytes.buffer, HeaderSize)
+        if code == cast(u32, VaultRequestKind.Open) or code >= VaultRequestKinds.count
+        {
+            return
+        }
+
+        let payload = String.from(cast(string, .bytes[HeaderSize until size]))
+        var reply = window.runVaultRequest(VaultRequestKinds[code], payload)
+        if reply.count > .bytes.count
+        {
+            reply = #raw """{"status":"response_too_large"}"""
+        }
+
+        if not reply.isEmpty()
+        {
+            Memory.copy(.bytes.buffer, unwrap reply.buffer, reply.count)
+        }
+        .size = cast(u32, reply.count)
         Atomic.exchange(ref .accepted, 1)
-        return result
     }
 }
+
+func forwardVaultLaunch(surfaceId, path: string)->bool fail
+{
+    let response = try forwardVaultRequest(surfaceId, .Open, path)
+    return not response.isEmpty()
+}
+
+func vaultSurfaceId()->String
+    => Format.toString("%.%", SurfaceId, Hash.hash64(Env.getSpecialDirectory(.UserAppData)))

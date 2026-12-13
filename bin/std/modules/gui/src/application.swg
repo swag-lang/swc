@@ -2487,6 +2487,48 @@ impl Application
     // Whether the native pointer is hidden until it moves.
     mtd isCursorHidden()->bool => .cursorHidden
 
+    // Starts a GUI session whose frames are driven by an external loop.
+    //
+    // Call after creating the main surface, then use [[Gui.Application.runHostedFrame]].
+    mtd beginHostedRun()
+    {
+        .mustQuit = false
+        .quitCode = 0
+        .sendStartupFrames()
+    }
+
+    // Processes a frame and returns whether the hosted GUI session is still open.
+    //
+    // Closing the main surface or requesting quit destroys the remaining surfaces before this
+    // returns false. The host may create a new main surface and start another session.
+    mtd runHostedFrame()->bool
+    {
+        .runFrame()
+        if .mainSurface and not .mustQuit
+        {
+            return true
+        }
+
+        for surface in .surfaces
+        {
+            surface.destroy()
+        }
+
+        .sendDestroyEvents()
+        .sendPostedEvents()
+        .deletePointers()
+        return false
+    }
+
+    private mtd sendStartupFrames()
+    {
+        for surface in .surfaces
+        {
+            var evt = FrameEvent{firstFrame: true}
+            surface.wnd.view.sendEvent(ref evt)
+        }
+    }
+
     // Processes frames until a quit event is received and returns its exit code.
     //
     // A nonzero [[Gui.Application.maxRunFrame]] also ends the loop after that many frames, with
@@ -2503,13 +2545,7 @@ impl Application
 
         .frameTrace.setup()
 
-        for s in .surfaces
-        {
-            var evt = FrameEvent{}
-            evt.firstFrame = true
-            s.wnd.view.sendEvent(ref evt)
-        }
-
+        .sendStartupFrames()
         while not .mustQuit
         {
             .runFrame()

@@ -11,6 +11,12 @@ const ApplicationId     = "swagvault"
 
 #main
 {
+    if Env.hasArgument("--mcp")
+    {
+        try runVaultMcp()
+        return
+    }
+
     if isMountHostInvocation()
     {
         Env.exit(runMountHost())
@@ -48,7 +54,7 @@ const ApplicationId     = "swagvault"
     var instance: Env.SessionInstance
 
     // A sandboxed smoke has its own state and must never wake the user's running window.
-    let surfaceId = Format.toString("%.%", SurfaceId, Hash.hash64(Env.getSpecialDirectory(.UserAppData)))
+    let surfaceId = vaultSurfaceId()
     if not try instance.acquire(ApplicationId)
     {
         // The first instance may still be constructing its surface after acquiring presence.

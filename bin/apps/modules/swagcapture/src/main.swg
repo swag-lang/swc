@@ -25,11 +25,16 @@ const OpenImageMessage = 1_u32
 
 #main
 {
-    let arguments = Env.arguments()
-    if arguments.count > 1 and (arguments[1] == "capture" or arguments[1] == "--help")
+    if Env.hasArgument("--mcp")
     {
-        let first = arguments[1] == "capture" ? 2 : 1
-        Env.exit(runCaptureCommand(arguments[first to]))
+        try runCaptureMcp()
+        return
+    }
+
+    if Env.hasArgument("--help")
+    {
+        Console.println("Swag Capture\n  swagcapture [FILE]\n  swagcapture --mcp")
+        return
     }
 
     // The first media file named on the command line opens in the editor, in the running instance
@@ -50,23 +55,7 @@ const OpenImageMessage = 1_u32
         }
     }
 
-    try Library.init()
-
-    // Settings use a role-based file name so a product rename does not change their identity.
-    g_App.setStatePath(Library.getStatePath())
-
-    let appIcon = expect Png.decode(AppIcon)
-    g_App.setAppIcon(appIcon)
-    registerAppStrings(ref g_App.resources)
-
-    let surface = try g_App.createSurface(0, 0, 10, 10, SurfaceFlags.StandardWindow, surfaceId: SurfaceId)
-    g_App.theme.setDark()
-    g_App.notifyThemeChanged()
-    let mainWnd = MainWnd.create(surface.wnd)
-
-    // An explicit file opens the editor. A normal launch opens the capture workspace.
-    mainWnd.restoreState()
-
+    let mainWnd = try createCaptureWorkspace()
     Env.registerApplication(ApplicationId, ProductName)
     Env.associateFileExtension(".png", ApplicationId, Env.executablePath())
     Env.associateFileExtension(".jpg", ApplicationId, Env.executablePath())
@@ -82,4 +71,29 @@ const OpenImageMessage = 1_u32
     }
 
     g_App.run()
+}
+
+
+func createCaptureWorkspace(automation = false)->*MainWnd fail
+{
+    try Library.init()
+
+    // Settings use a role-based file name so a product rename does not change their identity.
+    if not automation
+    {
+        g_App.setStatePath(Library.getStatePath())
+    }
+
+    let appIcon = expect Png.decode(AppIcon)
+    g_App.setAppIcon(appIcon)
+    registerAppStrings(ref g_App.resources)
+
+    let surface = try g_App.createSurface(0, 0, 10, 10, SurfaceFlags.StandardWindow, surfaceId: automation ? null : SurfaceId)
+    g_App.theme.setDark()
+    g_App.notifyThemeChanged()
+    let mainWnd = MainWnd.create(surface.wnd)
+
+    // An explicit file opens the editor. A normal launch opens the capture workspace.
+    mainWnd.restoreState()
+    return mainWnd
 }

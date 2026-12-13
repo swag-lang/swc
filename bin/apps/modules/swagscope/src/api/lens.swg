@@ -18,6 +18,7 @@ struct LensEntries
         {
             prefix: Lens.Prefix    // Search category, or Actions when resolving a named command.
             collectingShortcuts: bool    // Whether to include actions normally shown after a query.
+            collectingCommands:  bool    // Whether the caller can supply arguments to named commands.
         }
 
         // What the reader typed, without its prefix: the query of `results`.
@@ -31,6 +32,8 @@ struct LensEntries
     resolved:      Lens.Entry
     invoke:        maybe func||([..] const string)
     positionInvoke: maybe func||(string)
+    argumentHelp:   String
+    argumentRequired: bool
     theme:        *Theme
     section:      maybe *Lens.Section
     labelAnswers: bool     // Whether the query names the viewer, which brings every row.
@@ -50,6 +53,7 @@ impl LensEntries
                            query: results.query,
                            prefix: results.prefix,
                            collectingShortcuts: results.collectingShortcuts,
+                           collectingCommands: results.collectingCommands,
                            theme: theme,
                            labelAnswers: Lens.match(results.folded, label).matched}
     }
@@ -77,6 +81,8 @@ impl LensEntries
         state.name          = .resolved.title
         state.icon          = .theme.icon(.resolvedIcon, .theme.metrics.menuPopup_IconSize)
         state.disabled      = .resolved.disabled
+        state.argumentHelp  = .argumentHelp
+        state.argumentRequired = .argumentRequired
         if .resolved.checked or .resolved.checkable
         {
             state.updatedFields.add(.Checked)
@@ -211,11 +217,13 @@ impl LensEntries
 
     // Registers a command that accepts a value from a caller or a contextual result.
     // The handler interprets an empty argument as an invocation from the command catalog.
-    internal mtd addArgumentCommand(id: WndId, title: string, icon: ThemeIcons, run: func||([..] const string), disabled = false, defaultKey: KeyShortcut = {}, list = true)
+    internal mtd addArgumentCommand(id: WndId, title: string, icon: ThemeIcons, run: func||([..] const string), disabled = false, defaultKey: KeyShortcut = {}, list = true, argumentHelp: string = "")
     {
         if .describeArgumentCommand(id, title, icon, disabled, defaultKey, list)
         {
             .invoke = run
+            .argumentHelp = argumentHelp
+            .argumentRequired = not list
         }
     }
 
@@ -224,6 +232,7 @@ impl LensEntries
         if .describeArgumentCommand(id, title, icon, disabled, defaultKey, list)
         {
             .positionInvoke = run
+            .argumentHelp = "Use --position with the position format of the current viewer."
         }
     }
 
@@ -244,7 +253,7 @@ impl LensEntries
             return true
         }
 
-        if list and .prefix != .Line
+        if (list or .collectingCommands) and .prefix != .Line
         {
             if let entry = .matchEntry(title, answered: false)
             {

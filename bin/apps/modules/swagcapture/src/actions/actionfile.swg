@@ -146,6 +146,9 @@ impl IActionUI for ActionFile
             evt.icon = main.theme().icon(.OpenFile)
 
         case .OpenRecent:
+            evt.help = "Open a file from the recent list."
+            evt.argumentHelp = "The absolute path of a recent file."
+            evt.argumentRequired = true
             evt.updatedFields |= .Name | .Icon | .Disabled
             evt.name          = appStrings().lens_Recent
             evt.icon          = main.theme().icon(.OpenFile)

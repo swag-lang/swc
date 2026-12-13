@@ -67,13 +67,16 @@ internal func deleteNative(fullName: string) fail
     }
 }
 
-internal func moveNative(newName, oldName: string) fail
+internal func moveNative(newName, oldName: string, replace = true) fail
 {
     let source      = try Path.nativePath(oldName)
     let destination = try Path.nativePath(newName)
     for
     {
-        if Linux.renameat(Linux.AT_FDCWD, source.storage(), Linux.AT_FDCWD, destination.storage()) == 0
+        let code = replace ?
+                   Linux.renameat(Linux.AT_FDCWD, source.storage(), Linux.AT_FDCWD, destination.storage()) :
+                   Linux.renameat2(Linux.AT_FDCWD, source.storage(), Linux.AT_FDCWD, destination.storage(), Linux.RENAME_NOREPLACE)
+        if code == 0
         {
             return
         }

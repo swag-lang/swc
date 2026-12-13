@@ -70,13 +70,20 @@ impl Panel
         let local = texts()
         .addSheetCommands(entries)
         entries.addArgumentCommand(WorkbookCommands.Filter, local.ui_ApplyFilter, .Filter, func|view = me|(args) { view.runFilterCommand(args) }, disabled: not .grid)
-        entries.addArgumentCommand(WorkbookCommands.Cell, local.cmd_GoToCell, .GoTo, func|view = me|(args) { view.goToCellCommand(args) }, disabled: .visible.isEmpty())
-        entries.addArgumentCommand(WorkbookCommands.Pivot, local.ui_PivotTable, .GoTo, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.Pivot, args) }, list: false)
-        entries.addArgumentCommand(WorkbookCommands.PivotGroup, local.ui_AllPivotGroups, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotGroup, args) }, list: false)
-        entries.addArgumentCommand(WorkbookCommands.PivotColumn, local.ui_AllPivotColumns, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotColumn, args) }, list: false)
-        entries.addArgumentCommand(WorkbookCommands.PivotStatus, local.ui_ChoosePivotValues, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotStatus, args) }, disabled: .pivotLoad.started, list: false)
-        entries.addArgumentCommand(WorkbookCommands.PivotValues, local.ui_ChoosePivotValues, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotValues, args) }, disabled: .pivotLoad.started, list: false)
-        entries.addArgumentCommand(WorkbookCommands.PivotPage, local.ui_ApplyFilter, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotPage, args) }, disabled: .pivotLoad.started, list: false)
+        entries.addArgumentCommand(WorkbookCommands.Cell, local.cmd_GoToCell, .GoTo, func|view = me|(args) { view.goToCellCommand(args) }, disabled: .visible.isEmpty(),
+                                   argumentHelp: "Use --address with a cell address, sheet-qualified address, or defined name.")
+        entries.addArgumentCommand(WorkbookCommands.Pivot, local.ui_PivotTable, .GoTo, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.Pivot, args) }, list: false,
+                                   argumentHelp: "Use --pivot with a one-based pivot number and optional one-based --sheet. An omitted sheet uses the current one.")
+        entries.addArgumentCommand(WorkbookCommands.PivotGroup, local.ui_AllPivotGroups, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotGroup, args) }, list: false,
+                                   argumentHelp: "Use --pivot and optional --sheet with one-based numbers, and --value with a zero-based group or all.")
+        entries.addArgumentCommand(WorkbookCommands.PivotColumn, local.ui_AllPivotColumns, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotColumn, args) }, list: false,
+                                   argumentHelp: "Use --pivot and optional --sheet with one-based numbers, and --value with a zero-based column or all.")
+        entries.addArgumentCommand(WorkbookCommands.PivotStatus, local.ui_ChoosePivotValues, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotStatus, args) }, disabled: .pivotLoad.started, list: false,
+                                   argumentHelp: "Use --pivot and optional --sheet with one-based numbers, and --value with a zero-based status or all.")
+        entries.addArgumentCommand(WorkbookCommands.PivotValues, local.ui_ChoosePivotValues, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotValues, args) }, disabled: .pivotLoad.started, list: false,
+                                   argumentHelp: "Use --pivot and optional --sheet with one-based numbers to open the pivot value chooser.")
+        entries.addArgumentCommand(WorkbookCommands.PivotPage, local.ui_ApplyFilter, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotPage, args) }, disabled: .pivotLoad.started, list: false,
+                                   argumentHelp: "Use --pivot and optional --sheet with one-based numbers. Pass --choices followed by zero-based saved value indices in separate tokens, or use --restore.")
     }
 
     mtd addSheetCommands(entries: *Viewer.LensEntries)

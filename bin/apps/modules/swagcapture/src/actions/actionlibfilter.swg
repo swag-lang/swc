@@ -58,9 +58,15 @@ impl IActionUI for ActionLibFilter
             let texts = appStrings()
             switch cxt.id
             {
-            case .Date:        evt.name = texts.lens_Dates
-            case .Application: evt.name = texts.act_Application
-            case .Tag:         evt.name = texts.act_Tags
+            case .Date:
+                evt.name = texts.lens_Dates
+                evt.argumentHelp = "Use --date with a date filter identifier from the examples. Omit it to clear the filter."
+            case .Application:
+                evt.name = texts.act_Application
+                evt.argumentHelp = "Use --name with an application name. Omit it to clear the filter."
+            case .Tag:
+                evt.name = texts.act_Tags
+                evt.argumentHelp = "Use --name with a tag. Omit it to clear the filter."
             }
 
             evt.updatedFields |= .Name

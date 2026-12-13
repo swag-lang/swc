@@ -1684,6 +1684,12 @@ impl LibraryWnd
         .describeCommands(results, query, texts.ui_BarFilter, RatingFilterIds)
         .describeCommands(results, query, texts.ui_BarFilter, LinkFilterIds)
         .describeCommands(results, query, texts.ui_BarFilter, [ActionLibFilter.Reset])
+        if results.collectingCommands
+        {
+            .describeCommands(results, query, texts.act_Library,
+                              [ActionLibFolder.Open, ActionLibFilter.Date, ActionLibFilter.Application, ActionLibFilter.Tag])
+        }
+
         .describeFolderCommands(results, query)
         .describeFolders(results, query)
         .describeDates(results, query)

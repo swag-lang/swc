@@ -181,6 +181,9 @@ impl ViewerWindow
             .addSource(.File, func|window = me|(results) { window.describeFiles(results) })
             .addSource(.Line, func|window = me|(results) { window.describeFileLines(results) })
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.Open, func()->string => appStrings().search_Open)
+            .addCommands(func()->string => appStrings().lens_File,
+                         [ViewerCommands.OpenSibling, ViewerCommands.ChooseViewer, ViewerCommands.RevealOffset],
+                         inLens: false, inMenu: false)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.Explore, func()->string => appStrings().search_Browse)
             .addCommands(func()->string => appStrings().lens_File, [ViewerCommands.Close, ViewerCommands.ReturnToExplorer, ViewerCommands.Reload, ViewerCommands.Print])
             .addCommands(func()->string => appStrings().lens_File, [ViewerCommands.PreviousFile, ViewerCommands.NextFile], menuSection: 1)
@@ -1030,20 +1033,27 @@ impl ViewerWindow
             icon = .commandGlyph(.Quit)
 
         case ViewerCommands.Open, ViewerCommands.OpenSibling:
+            evt.argumentHelp = "Use --path with a file path. With no arguments, scope.open opens the file picker."
+            evt.argumentRequired = evt.id == ViewerCommands.OpenSibling
             name = texts.cmd_Open
             icon = .commandGlyph(.OpenFile)
 
         case ViewerCommands.ChooseViewer:
+            evt.argumentHelp = "Use --viewer with one of the viewer keys shown for the current file."
+            evt.argumentRequired = true
             name     = texts.lens_ViewAs
             icon     = .commandGlyph(.Duplicate)
             disabled = not hasFile and not (exploring and .explorer and .explorer.listing.isArchive)
 
         case ViewerCommands.RevealOffset:
+            evt.argumentHelp = "Use --offset and optional --length in bytes in the active file."
+            evt.argumentRequired = true
             name     = texts.cmd_GoToLine
             icon     = .commandGlyph(.GoTo)
             disabled = not search or compare
 
         case ViewerCommands.Explore:
+            evt.argumentHelp = "Use --path with an existing folder. With no arguments, Scope opens the current file's folder or the folder picker."
             name = texts.cmd_Explore
             icon = .commandGlyph(.Folder)
 
@@ -1134,6 +1144,7 @@ impl ViewerWindow
             hidden = not search and not exploring
 
         case ViewerCommands.GoToLine:
+            evt.argumentHelp = "Use --position with line or line:column, both starting at one. With no arguments, Scope opens the line-search lens."
             name   = texts.cmd_GoToLine
             icon   = .commandGlyph(.GoTo)
             hidden = not .canGoToLine()
@@ -1158,6 +1169,8 @@ impl ViewerWindow
             toggle  = true
 
         case ViewerCommands.SearchMatch:
+            evt.argumentHelp = "Use --match with the one-based match number in the current search results."
+            evt.argumentRequired = true
             name     = texts.cmd_GoToSearchMatch
             icon     = .commandGlyph(.GoTo)
             disabled = not .canOpenSearchResults()

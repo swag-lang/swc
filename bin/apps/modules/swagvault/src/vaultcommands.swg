@@ -87,6 +87,7 @@ impl MainWindow
             .addSource(.File, func|window = me|(results) { window.describeVaults(results) })
             .addCommand(func()->string => appStrings().lens_File, VaultCommands.NewVault, func()->string => appStrings().search_Create)
             .addCommand(func()->string => appStrings().lens_File, VaultCommands.OpenFile, func()->string => appStrings().search_Open)
+            .addCommand(func()->string => appStrings().lens_Vault, VaultCommands.SelectVault, inLens: false, inMenu: false)
             .addCommands(func()->string => appStrings().lens_File, [VaultCommands.Vaults, VaultCommands.Options, VaultCommands.ShowWindow,
                                                                     VaultCommands.UnmountAll, VaultCommands.Quit, VaultCommands.Resident, VaultCommands.SessionStartup])
             for ids in VaultCommandGroups
@@ -266,11 +267,16 @@ impl MainWindow
             disabled = (not .canOpenVaultFile() or .resident.batch)
 
         case VaultCommands.OpenFile:
+            evt.help = "Open a container using Vault's normal access workflow."
+            evt.argumentHelp = "An absolute container path. With an empty argument, Vault opens the file picker."
             name     = texts.ui_OpenFile
             icon     = .OpenFile
             disabled = (not .canOpenVaultFile() or .resident.batch)
 
         case VaultCommands.SelectVault:
+            evt.help = "Select a known container in the Vault window."
+            evt.argumentHelp = "The absolute path of a container already listed in Vault."
+            evt.argumentRequired = true
             name     = texts.lens_Vaults
             icon     = .Folder
             disabled = not .canOpenVaultFile() or .resident.batch

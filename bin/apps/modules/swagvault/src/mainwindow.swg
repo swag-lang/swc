@@ -279,6 +279,7 @@ struct MainWindow
     // Not `undefined`: the model owns the drive list, and an owning array has to be constructed
     // before the window can put anything in it.
     mountedDrives: MountedDrives
+    mcpOperation: VaultMcpOperation
 
     fileDlgState: FileDlgState     // Session browse state; serialized only when privacy mode is off.
     privacyMode:  bool = true
@@ -1171,16 +1172,9 @@ impl IWnd for MainWindow
         {
             .resident.activate()
         }
-        else if evt.kind == .CustomMessage and evt.messageId == OpenVaultMessage and not .shuttingDown
+        else if evt.kind == .CustomMessage and (evt.messageId == OpenVaultMessage or evt.messageId == McpVaultMessage) and not .shuttingDown
         {
-            let path = receiveVaultLaunch(evt.param)
-            if path.isEmpty()
-            {
-                return
-            }
-
-            .queueAutomaticMount(path)
-            .resident.activate()
+            receiveVaultRequest(me, evt.param, launch: evt.messageId == OpenVaultMessage)
         }
     }
 

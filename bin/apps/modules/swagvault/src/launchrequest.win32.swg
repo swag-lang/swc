@@ -7,7 +7,7 @@ private func launchRequestName(token: u64)->Array!{u16}
     return Utf16.toZeroTerminated(Format.toString("Local\\Swag.Vault.Launch.%", token))
 }
 
-func forwardVaultLaunch(surfaceId, path: string)->bool fail
+func forwardVaultRequest(surfaceId: string, kind: VaultRequestKind, payload: string)->String fail
 {
     let token         = Guid64.random().value
     let name          = launchRequestName(token)
@@ -16,20 +16,26 @@ func forwardVaultLaunch(surfaceId, path: string)->bool fail
     defer CloseHandle(handle)
     if alreadyExists
     {
-        return false
+        return {}
     }
 
     let view = try MapViewOfFile(handle, FILE_MAP_WRITE, 0, 0, #sizeof(LaunchRequest))
     defer discard catch UnmapViewOfFile(view)
-    return (assume cast(*LaunchRequest, view)).send(surfaceId, token, path)
+    return try (assume cast(*LaunchRequest, view)).send(surfaceId, token, kind, payload)
 }
 
-func receiveVaultLaunch(token: u64)->String
+func receiveVaultRequest(window: *MainWindow, token: u64, launch: bool)
 {
     let name   = launchRequestName(token)
-    let handle = catch OpenFileMappingW(FILE_MAP_WRITE, FALSE, name.buffer) { return {} }
+    let handle = catch OpenFileMappingW(FILE_MAP_WRITE, FALSE, name.buffer)
+    {
+        return
+    }
     defer CloseHandle(handle)
-    let view = catch MapViewOfFile(handle, FILE_MAP_WRITE, 0, 0, #sizeof(LaunchRequest)) { return {} }
+    let view = catch MapViewOfFile(handle, FILE_MAP_WRITE, 0, 0, #sizeof(LaunchRequest))
+    {
+        return
+    }
     defer discard catch UnmapViewOfFile(view)
-    return (assume cast(*LaunchRequest, view)).receive()
+    (assume cast(*LaunchRequest, view)).receive(window, launch)
 }

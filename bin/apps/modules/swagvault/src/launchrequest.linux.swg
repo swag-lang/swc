@@ -7,7 +7,7 @@ private func launchRequestName(token: u64)->String
     return Format.toString("/swag.vault.launch.%.%", Linux.getuid(), token)
 }
 
-func forwardVaultLaunch(surfaceId, path: string)->bool fail
+func forwardVaultRequest(surfaceId: string, kind: VaultRequestKind, payload: string)->String fail
 {
     func sharedMemoryError()->Swag.SystemError
     {
@@ -41,16 +41,16 @@ func forwardVaultLaunch(surfaceId, path: string)->bool fail
     }
 
     defer discard Linux.munmap(view, #sizeof(LaunchRequest))
-    return (assume cast(*LaunchRequest, view)).send(surfaceId, token, path)
+    return try (assume cast(*LaunchRequest, view)).send(surfaceId, token, kind, payload)
 }
 
-func receiveVaultLaunch(token: u64)->String
+func receiveVaultRequest(window: *MainWindow, token: u64, launch: bool)
 {
     let name = launchRequestName(token)
     let fd   = Linux.shm_open(name.storage(), Linux.O_RDWR | Linux.O_CLOEXEC, 0)
     if fd < 0
     {
-        return {}
+        return
     }
 
     defer discard Linux.close(fd)
@@ -61,16 +61,16 @@ func receiveVaultLaunch(token: u64)->String
        (info.st_mode & 0x3F) != 0 or
        info.st_size != #sizeof(LaunchRequest)
     {
-        return {}
+        return
     }
 
     let view = Linux.mmap(null, #sizeof(LaunchRequest), Linux.PROT_READ | Linux.PROT_WRITE, Linux.MAP_SHARED, fd, 0)
     if not view or cast(s64, view) == -1
     {
-        return {}
+        return
     }
 
     defer discard Linux.munmap(view, #sizeof(LaunchRequest))
     discard Linux.shm_unlink(name.storage())
-    return (assume cast(*LaunchRequest, view)).receive()
+    (assume cast(*LaunchRequest, view)).receive(window, launch)
 }

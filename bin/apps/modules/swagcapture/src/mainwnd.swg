@@ -3147,6 +3147,7 @@ impl MainWnd
             .addCommands(func()->string => appStrings().ui_MenuCapture, CaptureDelayIds, menuGroup: func()->string => appStrings().act_DelayBefore)
             .addCommands(func()->string => appStrings().ui_MenuCapture, CaptureOptionIds, menuGroup: func()->string => appStrings().ui_MenuCaptureSetup)
             .addCommands(func()->string => appStrings().ui_MenuFile, FileStartIds)
+            .addCommand(func()->string => appStrings().ui_MenuFile, ActionFile.OpenRecent, inLens: false, inMenu: false)
             .addCommand(func()->string => appStrings().ui_MenuFile, ActionFile.SaveAsImage, func()->string => appStrings().search_Export, menuSection: 1)
             .addCommand(func()->string => appStrings().ui_MenuFile, ActionFile.CancelCutExport, inMenu: false)
             .addCommands(func()->string => appStrings().ui_MenuFile, [ActionFile.SaveAsLinkedImage, ActionFile.Print], menuSection: 1)

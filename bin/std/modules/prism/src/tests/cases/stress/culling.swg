@@ -67,6 +67,42 @@ func gridScene()->Scene
         Swag.require(renderer.drawItems[index].instance == item.instance)
     }
 
+    // Retained tiles keep their previous casters while the other views share the worker pool.
+    var shadows: ShadowMaps
+    shadows.views.resize(3)
+    shadows.viewCount         = shadows.views.count
+    shadows.views[0].planes   = planes
+    shadows.views[1].retained = true
+    const RetainedItem = DrawItem{123, 456}
+    shadows.views[1].items.add(RetainedItem)
+    shadows.views[2].planes = planes
+    shadows.cull(ref world)
+    let retained = ref shadows.views[1].items
+    Swag.require(retained.count == 1 and
+                 retained[0].instance == RetainedItem.instance and
+                 retained[0].primitive == RetainedItem.primitive)
+    for index in [0, 2]
+    {
+        let items = ref shadows.views[index].items
+        Swag.require(items.count == sequential.count)
+        for item, draw in sequential
+        {
+            Swag.require(items[draw].instance == item.instance and items[draw].primitive == item.primitive)
+        }
+    }
+
+    // Reusing the batches for a single dirty tile replaces its casters in order.
+    shadows.views[0].retained = true
+    shadows.views[2].planes   = {}
+    shadows.cull(ref world)
+    Swag.require(shadows.views[0].items.count == sequential.count)
+    let visible = ref shadows.views[2].items
+    Swag.require(visible.count == world.instanceCount())
+    for item, slot in visible
+    {
+        Swag.require(item.instance == slot and item.primitive == 0)
+    }
+
     var moved: [64] u32
     for index in 64
     {

@@ -89,10 +89,12 @@ internal enum Containment
     Inside      // Inside every plane.
 }
 
-// The six inward planes of a view frustum, laid out for the box test.
+// The six inward planes of a view frustum, one plane per SIMD lane. The last two lanes are zero.
 internal struct CullPlanes
 {
-    planes: [6] Plane3
+    x, y, z:          Simd.F32x8
+    distance:         Simd.F32x8
+    absX, absY, absZ:  Simd.F32x8
 }
 
 internal impl CullPlanes
@@ -101,7 +103,20 @@ internal impl CullPlanes
     func from(viewProjection: Matrix4x4)->CullPlanes
     {
         let frustum = Frustum3.fromMatrix(viewProjection)
-        return {[frustum.left, frustum.right, frustum.bottom, frustum.top, frustum.near, frustum.far]}
+        let planes  = [frustum.left, frustum.right, frustum.bottom, frustum.top, frustum.near, frustum.far]
+        var x, y, z, distance: [8] f32
+        for plane, index in planes
+        {
+            x[index]        = plane.normal.x
+            y[index]        = plane.normal.y
+            z[index]        = plane.normal.z
+            distance[index] = plane.distance
+        }
+
+        let nx = cast(Simd.F32x8, x)
+        let ny = cast(Simd.F32x8, y)
+        let nz = cast(Simd.F32x8, z)
+        return {nx, ny, nz, cast(Simd.F32x8, distance), Math.abs(nx), Math.abs(ny), Math.abs(nz)}
     }
 
     // Returns how `box` lies against the planes. An empty box is outside.
@@ -113,24 +128,15 @@ internal impl CullPlanes
             return .Outside
         }
 
-        var result = Containment.Inside
-        for plane in .planes
+        let zero   = Simd.splatWide(0_f32)
+        let reach  = .absX * box.extent.x + .absY * box.extent.y + .absZ * box.extent.z
+        let offset = .x * box.center.x + .y * box.center.y + .z * box.center.z - .distance
+        if Simd.anyTrue(offset + reach < zero)
         {
-            let n      = plane.normal
-            let reach  = Math.abs(n.x) * box.extent.x + Math.abs(n.y) * box.extent.y + Math.abs(n.z) * box.extent.z
-            let offset = n.dot(box.center) - plane.distance
-            if offset + reach < 0
-            {
-                return .Outside
-            }
-
-            if offset - reach < 0
-            {
-                result = .Partial
-            }
+            return .Outside
         }
 
-        return result
+        return Simd.anyTrue(offset - reach < zero) ? .Partial : .Inside
     }
 }
 
@@ -550,6 +556,9 @@ internal impl RenderWorld
         case .Light:    .lights.remove(item.light())
         }
     }
+
+    // Minimum number of instance slots in a culling batch that can repay a parallel job.
+    const CullBatch = 16384_u64
 
     // Appends to `items` the primitives of the instances in slots `first` until `end` that may be
     // seen through `planes`.

@@ -166,15 +166,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 - Evidence: CPU-issued draws and whole-mesh culling stop scaling at millions of triangles or
   many thousands of objects, which a 3D viewer meets with scans and CAD exports.
-- Next: keep scene data in GPU buffers, cull with a compute pass (frustum, then occlusion
-  against a hierarchical depth pyramid), and issue indirect draws. Split meshes into meshlets
-  grouped in a level-of-detail hierarchy. The screen-space lighting already builds a min-max depth
-  pyramid each frame (std.prism.023) that the occlusion test can read, and McGuire's Sponza in the
-  test fixtures (381 meshes, 262 267 triangles) is the first scene to measure the CPU frame cost
-  against. Beyond the meshlets, follow the virtualized geometry of current engines: a visibility
-  buffer (triangle and instance per pixel) resolved by one material pass per material, mesh
-  shaders where the device has them, and a compute rasterizer for clusters whose triangles are
-  smaller than a few pixels.
+- Next: build parent clusters that simplify across internal region boundaries while retaining
+  the group's outer edges. Prism can already choose between whole-primitive LODs and the
+  visible pages of a dense static primitive. Its independent regional LOD chains lock shared
+  positions, which limits coarse reduction, and the camera still frustum-culls and submits
+  regions on the CPU. The checked-in Sponza has many small primitives and exercises the
+  classic path. Use the close chessboard view of Vitrine to exercise regional selection in
+  a scene with large textured primitives. Shared chunk reads reduce cache overhead, while
+  the pack still includes both classic and regional geometry. Measure ancestor error and
+  page residency under camera motion before
+  moving selection, depth-pyramid occlusion (std.prism.023), and indirect draw generation to
+  compute. Extend page selection to shadow views. Measure the visibility-buffer resolve, mesh
+  shaders where available, and compute rasterization for subpixel triangles against the
+  current forward passes (std.prism.028).
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
 - Related: std.prism.009, std.prism.010

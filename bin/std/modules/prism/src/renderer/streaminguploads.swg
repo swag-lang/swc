@@ -151,6 +151,16 @@ internal impl Renderer
             }
 
             meshes.ready.resize(kept)
+            if meshes.hasRegions
+            {
+                catch .pumpMeshRegions(meshes, blockedBase ? 0 : meshes.pageBudget, ref meshUploaded) as error
+                {
+                    if not (error is GpuMemoryBudgetError)
+                    {
+                        fail error
+                    }
+                }
+            }
         }
 
         if images

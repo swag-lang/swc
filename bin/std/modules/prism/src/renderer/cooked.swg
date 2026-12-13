@@ -8,6 +8,7 @@ enum CookedSection: u32
     MeshBuffers = 2     // Levels of detail of one primitive, coarsest first, as vertex streams and indices.
     Environment = 3     // Cubes and harmonics of one baked environment.
     BrdfTable   = 4     // The split-sum BRDF table of an environment baker.
+    MeshRegions = 5     // Levels of detail for the independent regions of a dense primitive.
 }
 
 // Version of the layout of the sections Prism writes in its packs; raise it whenever the content

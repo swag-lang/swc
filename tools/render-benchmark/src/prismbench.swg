@@ -322,6 +322,8 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
     watch.restart()
     let view = try Prism.View.open(shaderFallbacks: false)
     defer Prism.View.close(view)
+    // Keep timing readouts out of images compared against a reference.
+    view.setHud({visible: false})
     view.setRenderSettings(renderSettings(options))
     let opened = watch.elapsedMicroseconds()
 

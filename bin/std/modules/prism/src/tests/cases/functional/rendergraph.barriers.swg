@@ -142,12 +142,16 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     Swag.require(second[0].fromQueue == .Compute and second[0].toQueue == .Graphics)
     Swag.require(second[0].afterStages == (.Vertex | .Fragment))
 
-    // The compute list ends with the release half of the transfer.
+    // Both releases follow the compute work, in the same order as the acquires.
     Swag.require(device.submissions.count == 3)
-    let released = device.submissions[0].barriers.back().barrier
-    Swag.require(device.submissions[0].queue == .Compute and
-                 released.isQueueTransfer() and
-                 released.toQueue == .Graphics)
+    let simulated = ref device.submissions[0]
+    Swag.require(simulated.queue == .Compute and simulated.barriers.count == 4)
+    for index in 2
+    {
+        let released = simulated.barriers[index + 2].barrier
+        Swag.require(released.isQueueTransfer() and released.toQueue == .Graphics)
+        Swag.require(released.buffer.id == second[index].buffer.id)
+    }
 
     // Both buffers cross queues. The graphics submission waits once and runs both lists.
     Swag.require(device.batches.count == 2)

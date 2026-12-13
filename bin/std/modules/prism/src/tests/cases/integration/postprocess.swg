@@ -188,7 +188,10 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     var renderer = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
-    let display = expect gpu.createTarget({width: 64, height: 64})
+
+    // A 65x65 exposure source gives a full tile and clipped centers on both edges.
+    const Size = 131
+    let display = expect gpu.createTarget({width: Size, height: Size})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph
     defer graph.release(gpu)
@@ -223,33 +226,33 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     // A uniform frame meters to the EV100 of its luminance, within half a bin.
     let uniform = PaintPass{pipeline: pipeline, uniforms: {inside: {0.5, 0.5, 0.5, 1}, outside: {0.5, 0.5, 0.5, 1}}}
-    showPainted(gpu, ref renderer, ref graph, display, uniform, settings)
+    showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
     let scale = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
     Swag.require(Math.abs(Exposure{scale}.ev100() - Math.log2(4_f32)) < 0.26)
     Swag.require(Math.abs(cast(s32, (expect gpu.readTarget(display)).pixelColor(10, 10).r) - srgbCode(0.5 * scale)) <= 2)
 
     // Half the frame a hundred times brighter: the average of the middle percentiles lies between.
-    let split = PaintPass{pipeline: pipeline, uniforms: {inside: {2, 2, 2, 1}, outside: {0.02, 0.02, 0.02, 1}, rect: {32, 0, 64, 64}}}
-    showPainted(gpu, ref renderer, ref graph, display, split, settings)
+    let split = PaintPass{pipeline: pipeline, uniforms: {inside: {2, 2, 2, 1}, outside: {0.02, 0.02, 0.02, 1}, rect: {66, 0, Size, Size}}}
+    showPainted(gpu, ref renderer, ref graph, display, split, settings, Size)
     let splitScale = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
     let ev         = Exposure{splitScale}.ev100()
     Swag.require(ev > Math.log2(0.16_f32) + 1 and ev < Math.log2(16_f32) - 1)
     let shown = expect gpu.readTarget(display)
     Swag.require(Math.abs(cast(s32, shown.pixelColor(4, 10).r) - srgbCode(0.02 * splitScale)) <= 2)
-    Swag.require(Math.abs(cast(s32, shown.pixelColor(60, 10).r) - srgbCode(2 * splitScale)) <= 2)
+    Swag.require(Math.abs(cast(s32, shown.pixelColor(128, 128).r) - srgbCode(2 * splitScale)) <= 2)
 
     // Local exposure lifts the dark half and protects the bright half without changing the
     // global meter shared by the frame.
     settings.autoExposure.localStrength = 0.25
-    showPainted(gpu, ref renderer, ref graph, display, split, settings)
+    showPainted(gpu, ref renderer, ref graph, display, split, settings, Size)
     let locallyExposed = expect gpu.readTarget(display)
     Swag.require(locallyExposed.pixelColor(4, 10).r > shown.pixelColor(4, 10).r)
-    Swag.require(locallyExposed.pixelColor(60, 10).r < shown.pixelColor(60, 10).r)
+    Swag.require(locallyExposed.pixelColor(128, 128).r < shown.pixelColor(128, 128).r)
     let localState = readFloats(gpu, renderer.post.exposure, 0, 4)
     Swag.require(Math.abs(localState[1] - splitScale) < 0.0001)
 
     renderer.post.resetExposure()
-    showPainted(gpu, ref renderer, ref graph, display, split, settings)
+    showPainted(gpu, ref renderer, ref graph, display, split, settings, Size)
     let remetered = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
     Swag.require(Math.abs(remetered - splitScale) < 0.0001)
 }

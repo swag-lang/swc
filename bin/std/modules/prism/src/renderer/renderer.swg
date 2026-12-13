@@ -1506,8 +1506,8 @@ impl Renderer
         var overlappingBack  = transparentPass
         var overlappingFront = transparentPass
         var paneDepthPass: TransmissionDepthPass
-        var alphaClearPass: AlphaClearPass
-        var alphaResolvePass: AlphaResolvePass
+        var alphaClearPasses:   [4] AlphaClearPass
+        var alphaResolvePasses: [4] AlphaResolvePass
         var paneKeys, blendKeys: Array!{u64}
         var blendOcclusion: TransparentVisibilityPass
         var glassReflections: GlassReflectionPass
@@ -1902,6 +1902,10 @@ impl Renderer
             behindGlass.reflections = {}
             transparentPass.keys = transparent[transmission.backgroundDraws until transparent.count]
 
+            let orderedAlpha = not me.settings.neutralLighting and me.settings.samples == 1 and
+                               me.alphaClearPipeline.isValid() and AlphaResources.supports(me.device.features(), width, height)
+            var alphaStages: [4] bool
+
             // The two groups of overlapping alpha fragments shade on either side of the
             // nearest pane. A pixel with no pane keeps its alpha fragments in the final pass.
             if transmits and me.settings.samples == 1 and me.device.features().sampledDepth and
@@ -1915,27 +1919,50 @@ impl Renderer
                 recorders.add(ref paneDepthPass)
 
                 overlappingBack = behindGlass
-                overlappingBack.keys = blendKeys.toSlice()
+                if orderedAlpha
+                {
+                    // Draws wholly behind the panes enter the same ordered layers as the
+                    // clipped fragments. They also fill the copy outside the pane silhouettes.
+                    let overlappingCount = blendKeys.count
+                    blendKeys.add(behindGlass.keys)
+                    let prepared = try me.prepareAlphaCapture(blendKeys.toSlice())
+                    blendKeys.resize(overlappingCount)
+                    if prepared
+                    {
+                        overlappingBack.unclipped = behindGlass.keys
+                        behindGlass.keys = []
+                        alphaStages[1] = true
+                        alphaStages[3] = true
+                    }
+                }
+
+                overlappingFront = behindGlass
+                overlappingFront.keys = blendKeys.toSlice()
+                overlappingFront.paneDepth = paneDepth
+                overlappingBack.keys = overlappingFront.keys
                 overlappingBack.paneDepth = paneDepth
                 overlappingBack.behindPane = true
-                overlappingFront = overlappingBack
-                overlappingFront.behindPane = false
                 transparentPass.keys = paneKeys.toSlice()
             }
 
-            if not transmits and not me.settings.neutralLighting and me.settings.samples == 1 and
-               try me.prepareAlphaCapture(transparentPass.keys, width, height)
+            if orderedAlpha
             {
-                let capture = AlphaResources.declare(graph, width, height)
-                let clear = .addPass("alpha clear", .Compute)
-                .write(clear, capture.layers)
-                alphaClearPass = {me.alphaClearPipeline, capture.layers, width * height}
-                recorders.add(ref alphaClearPass)
-                transparentPass.capture = capture
+                if transmits
+                {
+                    alphaStages[0] = try me.prepareAlphaCapture(behindGlass.keys)
+                }
+                else
+                {
+                    alphaStages[2] = try me.prepareAlphaCapture(transparentPass.keys)
+                }
             }
 
             let stages = [ref behindGlass, ref overlappingBack, ref transparentPass, ref overlappingFront]
             let stageNames = ["transparent behind glass", "alpha behind pane", "transparent", "alpha in front of pane"]
+            let clearNames = ["alpha clear behind glass", "alpha clear behind pane", "alpha clear", "alpha clear in front of pane"]
+            let captureNames = ["alpha capture behind glass", "alpha capture behind pane", "alpha capture", "alpha capture in front of pane"]
+            let resolveNames = ["alpha resolve behind glass", "alpha resolve behind pane", "alpha resolve", "alpha resolve in front of pane"]
+            var capture: AlphaResources
             for stage, index in stages
             {
                 if index == 2 and transmits
@@ -1960,9 +1987,22 @@ impl Renderer
                 }
 
                 stage.color = sceneColor
-                let capture = stage.capture
-                let capturesAlpha = capture.layers.isValid()
-                let blended = .addPass(capturesAlpha ? "alpha capture" : stageNames[index])
+                let capturesAlpha = alphaStages[index]
+                if capturesAlpha
+                {
+                    if not capture.layers.isValid()
+                    {
+                        capture = AlphaResources.declare(graph, width, height)
+                    }
+
+                    let clear = .addPass(clearNames[index], .Compute)
+                    .write(clear, capture.layers)
+                    alphaClearPasses[index] = {me.alphaClearPipeline, capture.layers, width * height}
+                    recorders.add(ref alphaClearPasses[index])
+                    stage.capture = capture
+                }
+
+                let blended = .addPass(capturesAlpha ? captureNames[index] : stageNames[index])
                 if capturesAlpha
                 {
                     .use(blended, sceneColor, .DepthRead)
@@ -2028,14 +2068,14 @@ impl Renderer
 
                 if capturesAlpha
                 {
-                    let resolve = .addPass("alpha resolve")
+                    let resolve = .addPass(resolveNames[index])
                     .read(resolve, capture.layers)
                     .read(resolve, capture.weights)
                     .read(resolve, capture.opticalDepth)
                     .read(resolve, sceneColor)
                     .write(resolve, sceneColor)
-                    alphaResolvePass = {me.alphaResolvePipeline, me.defaultEntry, capture, sceneColor, width}
-                    recorders.add(ref alphaResolvePass)
+                    alphaResolvePasses[index] = {me.alphaResolvePipeline, me.defaultEntry, capture, sceneColor, width}
+                    recorders.add(ref alphaResolvePasses[index])
                 }
             }
 
@@ -3648,9 +3688,9 @@ private impl Renderer
     }
 
     // Keep sorted draws until every capture pipeline is ready for this view.
-    mtd prepareAlphaCapture(keys: [..] const u64, width, height: u32)->bool fail
+    mtd prepareAlphaCapture(keys: [..] const u64)->bool fail
     {
-        if not keys.count or not .alphaClearPipeline.isValid() or not AlphaResources.supports(.device.features(), width, height)
+        if not keys.count
         {
             return false
         }

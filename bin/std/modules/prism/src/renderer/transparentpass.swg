@@ -103,6 +103,7 @@ struct TransparentPass
     paneDepth:    GraphResource     // Nearest transmissive depth for splitting overlapping alpha draws.
     behindPane:   bool
     capture:      AlphaResources
+    unclipped:    [..] const u64 = []  // Draws wholly behind the panes fill the entire transmission source.
 }
 
 impl TransparentPass
@@ -162,6 +163,12 @@ impl IRenderPass for TransparentPass
 
         let keys = .capture.layers.isValid() ? .keys : .keys[items.first until items.first + items.count]
         recordDraws(renderer, .world, keys, .Transparent, commands)
+        if .unclipped.count
+        {
+            frame.transmissionDepth[2] = 0
+            commands.setUniforms(ForwardPass.FrameBinding, frame)
+            recordDraws(renderer, .world, .unclipped, .Transparent, commands)
+        }
         commands.endPass()
     }
 }

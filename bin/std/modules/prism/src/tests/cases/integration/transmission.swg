@@ -363,6 +363,92 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     Swag.require(covered.pixelColor(83, 64) == right)
 }
 
+// Two pairs cross on opposite sides of a tinted pane. The rear pair is tinted after it
+// composites, while the nearer pair composites over the tint. A cutout removes the tint.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().fragmentInt64Atomics or not gpu.features().r16FloatBlend
+    {
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    renderer.settings.samples = 1
+    let angle = Angle.fromDegrees(22).radians
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {1, 0, 0, 0.5}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {0, 0, 1, 0.5}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {0, 1, 0, 0.5}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {0, 0, 0, 0.5}})
+    scene.materials.add(Prism.Material{baseColor: {0.5, 1, 1, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1})
+    addSquare(ref scene, 4, -2, 0)
+    addSquare(ref scene, 1, -0.22, 1, angle)
+    addSquare(ref scene, 1, -0.22, 2, -angle)
+    addSquare(ref scene, 1, 0.22, 3, angle)
+    addSquare(ref scene, 1, 0.22, 4, -angle)
+    addSquare(ref scene, 0.9, 0, 5)
+
+    let image = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    let left  = image.pixelColor(45, 64)
+    let right = image.pixelColor(83, 64)
+    Swag.require(Math.abs(cast(s32, left.r) - 49) <= 2 and Math.abs(cast(s32, right.r) - 34) <= 2)
+    Swag.require(Math.abs(cast(s32, left.g) - 137) <= 2 and Math.abs(cast(s32, right.g) - 99) <= 2)
+    Swag.require(Math.abs(cast(s32, left.b) - 49) <= 2 and Math.abs(cast(s32, right.b) - 71) <= 2)
+
+    swap(ref scene.roots[1], ref scene.roots[5])
+    swap(ref scene.roots[2], ref scene.roots[4])
+    let reordered = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    Swag.require(reordered.pixelColor(45, 64) == left and reordered.pixelColor(83, 64) == right)
+
+    scene.materials[5].alphaMode = .Mask
+    scene.materials[5].baseColor.w = 0
+    let cutout = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    scene.roots.removeAtOrdered(1)
+    let withoutPane = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    Swag.require(cutout.pixelColor(45, 64) == withoutPane.pixelColor(45, 64))
+    Swag.require(cutout.pixelColor(83, 64) == withoutPane.pixelColor(83, 64))
+}
+
+// A refracted ray can leave the pane silhouette. The transmission copy keeps wholly
+// rearward alpha draws there, even when other draws are split on the pane depth.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().fragmentInt64Atomics or not gpu.features().r16FloatBlend
+    {
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    renderer.settings.samples = 1
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {1, 0, 0, 0.5}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {0, 0, 0, 0.5}})
+    var glass = Prism.Material{metallic: 0, roughness: 0, transmission: 1}
+    glass.volume.thickness = 0.9
+    scene.materials.add(glass)
+    addSquare(ref scene, 4, -2, 0)
+    addSquare(ref scene, 0.16, -1, 1, translation: {-0.45, 0, 0})
+    addSquare(ref scene, 0.28, 0, 3, Angle.fromDegrees(35).radians)
+    let separated = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    let refracted = separated.pixelColor(55, 64)
+    Swag.require(refracted.r > 100)
+
+    addSquare(ref scene, 0.15, 0.04, 2, translation: {0.12, 0, 0})
+    let overlapping = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    Swag.require(overlapping.pixelColor(55, 64) == refracted)
+}
+
 // An oblique, nonuniformly scaled volume gives its dispersed rays different path lengths.
 // With spectrally neutral absorption, the longer paths through the slab transmit less light.
 #[Swag.TestTag("integration.renderer.vulkan")]

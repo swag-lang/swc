@@ -3060,10 +3060,29 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   oblique alpha work took 55 to 61 ms. These timings include clear, shading, accumulation and
   resolve. Commercial Refrigerator, A Beautiful Game, Stained Glass Lamp and the three Vitrine
   orbit angles gave identical images in the existing mixed path.
-- Next: use ordered alpha within the two mixed passes around the nearest pane and test the
-  result through multiple panes in a moving view. Measure on a hardware GPU. Track viewport
-  and multisample cost before expanding coverage. The current capture records as one pass so
-  its tail attachments clear once.
+- Mixed single-sample views reuse the same alpha storage before and after the nearest pane.
+  The rear resolve feeds the transmission mip chain. Wholly rearward draws join the rear
+  ordered layers and also fill the source outside the pane silhouettes. The front resolve
+  composites over the glass. Empty pixels skip the resolve and the tail is read only after
+  both ordered layers are occupied. Integration tests check intersecting pairs on both sides,
+  pane cutouts, and a ray sampling a rear card just outside the pane silhouette.
+- The synthetic crossing with two panes changed up to 15,422 pixels of 65,536 on reversed
+  submission before ordered alpha, and zero after at 0 and ±15 degrees. On a separate
+  one-pane emissive crossing, the central patch at 0 degrees has mean absolute linear RGB
+  error 0.021 against Cycles, down from 0.075. Babylon.js 9.39 with four OIT peel passes shows
+  the front crossing while the rear cards are weaker through the pane.
+- At 768x480 in Vitrine under the shared HDR, the sum of the median alpha pass times goes
+  from 3.3–3.8 ms to 7.2–8.5 ms on software Vulkan. At the front angle, opaque forward
+  shading goes from 112.70 to 112.76 ms and the G-buffer goes from 119.20 to 120.05 ms.
+  Changes are localized to the overlapping films. Commercial Refrigerator, A Beautiful
+  Game and Stained Glass Lamp have identical pixels to their previous captures.
+- A geometry count at 640x400 finds two visible refractive depths in 9,346, 34,604 and
+  44,727 Vitrine pixels at yaw -28, 0 and 28 degrees. At 16x16, those pixels occupy 70,
+  176 and 215 of 1,000 tiles. With the public assets in their authored poses, Stained Glass
+  Lamp has 12–16 such tiles, and Commercial Refrigerator and A Beautiful Game have zero
+  from the three sampled views. The count tests against opaque triangles and omits alpha masks.
+- Next: distinguish layers between multiple refractive panes and measure on a hardware GPU.
+  Track viewport and multisample cost before expanding coverage.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Related: std.prism.009, std.prism.020, std.prism.022

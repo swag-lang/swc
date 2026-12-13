@@ -94,8 +94,10 @@ chrome where specified in the charter.
 - Evidence: a folder tile shows its glyph alone in an empty 4:3 picture. Model thumbnails pass
   through the attention or entropy crop of `ThumbnailFraming`, which cuts the cube of
   `bin/std/modules/prism/src/tests/fixtures/glb/cube.glb` at its foot.
-- Next: compose a folder tile from up to four cached previews of its first children, and frame a
-  model render on its bounding box with fixed air under the whole-image fit.
-- Done when: a folder with previews shows its mosaic, an empty folder keeps its glyph, and every
+- Next: draw a folder tile as a folder silhouette holding one to four cached previews of its
+  first children, with "+N" beyond four, and frame a model render on its bounding box with fixed
+  air under the whole-image fit.
+- Done when: folders of photos, films, music, documents, code, models and subfolders read as
+  folders before their contents in a Scope golden, an empty folder shows "empty", and every
   model in the prism `glb` fixtures folder shows its whole render in a Scope golden.
 - Related: design.silence.020

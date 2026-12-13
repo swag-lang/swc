@@ -27,6 +27,17 @@ def geometry(name):
         # Overlap the outer walls so a ray cannot pass through a shared edge.
         divider = ((0, 1, 0), (0, 1.125, 0), (0, 0, 1.125), 0)
         return room(2, 0, 0) + [front, divider], [white]
+    if name == "sky-aperture":
+        floor, _, back, left, right = room(1, 0, 0)
+        front = ((0, 1, 1), (0, 1, 0), (1, 0, 0), 0)
+        # Leave a square skylight from -0.5 to 0.5 along X and Z.
+        ceiling = [
+            ((0, 2, -0.75), (0, 0, 0.25), (1, 0, 0), 0),
+            ((0, 2, 0.75), (0, 0, 0.25), (1, 0, 0), 0),
+            ((-0.75, 2, 0), (0, 0, 0.5), (0.25, 0, 0), 0),
+            ((0.75, 2, 0), (0, 0, 0.5), (0.25, 0, 0), 0),
+        ]
+        return [floor, back, left, right, front, *ceiling], [white]
     raise ValueError(f"unknown generated GI scene: {name}")
 
 

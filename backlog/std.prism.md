@@ -3167,10 +3167,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   On its noon arcade view at 640x360, 32 spp and 120 steady frames, this change keeps indirect
   relative error at 1.058 versus 1.057 on the synchronized `HEAD`; the reference noise is 0.225.
   There is still no per-pixel final gather or comparison across the Sponza views.
+- Evidence: in `color-bleed`, the steady indirect energy is within 6 % of the reference at one
+  meter spacing, while the error in the change when the lamp moves is 0.629. Halving the spacing
+  at the same ray budget and probe count brings this response error down to 0.300, at the cost of
+  halving the volume's reach on each axis. A single energy ratio hides this spatial error.
 - Next: add a final gather with adaptive screen-space probes placed every 8 to 16 pixels, traced
   through the screen first and the traced scene beyond, importance-sampled from the previous
-  frame's radiance, and interpolated per pixel with ReSTIR GI resampling of their hits. Score it
-  against probes plus screen on Sponza.
+  frame's radiance, and interpolated per pixel with ReSTIR GI resampling of their hits. Measure
+  the response in `color-bleed`, leakage in `thin-divider`, and daylight in `sky-aperture`, then
+  score it against probes plus screen on Sponza.
 - Done when: Sponza's indirect light is closer to the path-traced reference than probes plus
   screen in every view, without the arcades' dark bias, at a cost a mid-range GPU affords.
 - Related: std.prism.023, std.prism.031, std.prism.038

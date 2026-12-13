@@ -166,6 +166,29 @@
         ]
       },
       {
+        "name": "sky-aperture",
+        "generated": "sky-aperture",
+        "description": "A matte room open only at a skylight. The sky lights the room through the opening, and the sun adds a patch of direct light and another source of bounced light.",
+        "radius": 4,
+        "rigs": [
+          {
+            "name": "overcast",
+            "sky": {"radiance": [1, 1, 1]},
+            "exposure": {"ev100": 0}
+          },
+          {
+            "name": "sunlit",
+            "sky": {"radiance": [1, 1, 1]},
+            "sun": {"azimuth": -26, "elevation": 75, "illuminance": 4, "color": [1, 0.91, 0.8]},
+            "exposure": {"ev100": 0}
+          }
+        ],
+        "cameras": [
+          {"name": "interior", "eye": [0, 1.4, 0.85], "target": [0, 0.52, -0.58], "verticalFov": 54}
+        ],
+        "responses": [["overcast", "sunlit"]]
+      },
+      {
         "name": "sponza",
         "scene": "Sponza/glTF",
         "description": "Crytek Sponza, Khronos variant: a court open to the sky between two floors of arcades. Under a high sun only a strip of the court floor is lit, and the arcades and galleries see bounced light and sky.",

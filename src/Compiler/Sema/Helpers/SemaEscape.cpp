@@ -7054,6 +7054,13 @@ namespace SemaEscape
             return before != edge.caller->returnFieldBorrows().size();
         };
 
+        auto propagateStoredPair = [](const SemaEscapeSummaryEdge& edge, const bool indirect) {
+            const uint64_t before = storedBorrowPairs(*edge.caller, indirect);
+            edge.caller->addStoresIntoParam(edge.callerIntoParamIndex, edge.callerParamIndex, indirect);
+            // Parameter pairs outside the packed summary leave it unchanged.
+            return storedBorrowPairs(*edge.caller, indirect) != before;
+        };
+
         // Resolve return routes first: discovering later that an intermediate result
         // is an owned payload must not leave an already-published free of its owner.
         for (const bool returnPhase : {true, false})
@@ -7087,9 +7094,8 @@ namespace SemaEscape
                                 changed = true;
                             }
                         }
-                        else if (!SymbolFunction::hasStoresIntoPair(edge.caller->storesIntoParamPairs(), edge.callerIntoParamIndex, edge.callerParamIndex))
+                        else if (propagateStoredPair(edge, false))
                         {
-                            edge.caller->addStoresIntoParam(edge.callerIntoParamIndex, edge.callerParamIndex);
                             changed = true;
                         }
 
@@ -7212,9 +7218,8 @@ namespace SemaEscape
 
                         case SemaEscapeSummaryEdgeKind::PairToPair:
                             if (SymbolFunction::hasStoresIntoPair(storedBorrowPairs(*edge.callee, edge.calleeIndirect), edge.calleeIntoParamIndex, edge.calleeParamIndex) &&
-                                !SymbolFunction::hasStoresIntoPair(storedBorrowPairs(*edge.caller, edge.callerIndirect), edge.callerIntoParamIndex, edge.callerParamIndex))
+                                propagateStoredPair(edge, edge.callerIndirect))
                             {
-                                edge.caller->addStoresIntoParam(edge.callerIntoParamIndex, edge.callerParamIndex, edge.callerIndirect);
                                 changed = true;
                             }
                             break;
@@ -7223,9 +7228,8 @@ namespace SemaEscape
                         // the final return summary says it returns the receiver's storage.
                         case SemaEscapeSummaryEdgeKind::ReturnToPair:
                             if (!edge.calleeIndirect && summaryGuardsMatch(edge, true) && (edge.callee->returnsStorageParamsMask() & calleeBit) &&
-                                !SymbolFunction::hasStoresIntoPair(storedBorrowPairs(*edge.caller, edge.callerIndirect), edge.callerIntoParamIndex, edge.callerParamIndex))
+                                propagateStoredPair(edge, edge.callerIndirect))
                             {
-                                edge.caller->addStoresIntoParam(edge.callerIntoParamIndex, edge.callerParamIndex, edge.callerIndirect);
                                 changed = true;
                             }
                             break;

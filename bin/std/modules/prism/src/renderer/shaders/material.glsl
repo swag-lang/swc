@@ -645,13 +645,17 @@ vec3 transmissionSample(vec3 position, vec3 ray, vec3 v, float roughness, float 
         vec2 inside = clamp(edge + 0.5, 0.0, 1.0);
         coverage = inside.x * inside.y;
 
-        // A projected exit can land on a camera-visible object in front of this pane.
+        // A projected exit can overlap a camera-visible foreground object. Check every
+        // contributing depth in the bilinear footprint before using the shifted lookup.
         // The view straight through the pane is the available sample with valid visibility.
         if (coverage > 0.0 && transmissionDepth.x != 0u && dot(ray, ray) > 0.0)
         {
-            ivec2 pixel = clamp(ivec2(uv * viewport.xy), ivec2(0), ivec2(viewport.xy) - 1);
-            float opaque = texelFetch(prismTexture2D(none, transmissionDepth.x, transmissionDepth.y), pixel, 0).r;
-            if (opaque + 1e-6 < gl_FragCoord.z)
+            vec4 opaque = textureGather(prismTexture2D(none, transmissionDepth.x, transmissionDepth.y), uv);
+            vec2 f = fract(uv * viewport.xy - 0.5);
+            // Gather order is bottom left, bottom right, top right, top left.
+            vec4 weights = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+            vec4 foreground = vec4(lessThan(opaque + 1e-6, vec4(gl_FragCoord.z)));
+            if (dot(weights, foreground) > 0.0)
             {
                 uv = gl_FragCoord.xy / viewport.xy;
                 coverage = 1.0;

@@ -215,15 +215,18 @@ impl IRenderPass for TransparentPass
             frame.glassTextures[1] = renderer.defaultEntry.index
         }
 
+        if .opaqueDepth.isValid() or .paneDepth.isValid()
+        {
+            frame.transmissionDepth[1] = .opaqueDepth.isValid() ? renderer.screenSpace.nearest.index : renderer.defaultEntry.index
+        }
+
         if .opaqueDepth.isValid()
         {
             frame.transmissionDepth[0] = graph.depthDescriptor(.opaqueDepth).index
-            frame.transmissionDepth[1] = renderer.defaultEntry.index
         }
 
         if .paneDepth.isValid()
         {
-            frame.transmissionDepth[1] = renderer.defaultEntry.index
             frame.transmissionDepth[2] = graph.textureDescriptor(.paneDepth).index
             frame.transmissionDepth[3] = cast(u32, .paneClip)
         }

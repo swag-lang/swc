@@ -768,6 +768,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The Vulkan regression moves a red card from in front of a clear pane to behind its exit point.
   The card's screen-space duplicate disappears in the first position and its refracted image is
   visible in the second. The existing G-buffer supplies depth without another pass or ray.
+  The lookup also checks the four contributing texels of the bilinear footprint. A foreground
+  tap uses the view through the entry point, with the existing clamped G-buffer sampler.
+  The native control removes a 13-code fringe at the silhouette, while the card moved behind
+  the pane stays visible. Reversing submission gives identical images at yaw -12, 0 and
+  12 degrees. At 512x512 on software Vulkan, three median transparent pass samples range
+  from 4.94 to 5.16 ms before the fix and from 4.89 to 5.19 ms after it. In the three views
+  each of Commercial Refrigerator, A Beautiful Game, Stained Glass Lamp and Vitrine, at most
+  0.34 percent of pixels change by more than two display codes.
 - Traced reflections carry light through a smooth, fully transmitting thin pane along the original
   ray. The traversal retains the nearest eligible pane before the shaded hit and applies its base
   color and dielectric Fresnel without another ray. A Vulkan regression compares a green pane with

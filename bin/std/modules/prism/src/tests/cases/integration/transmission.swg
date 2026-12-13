@@ -676,14 +676,21 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     addSquare(ref scene, 1.6, 0, 1, Angle.fromDegrees(65).radians)
 
     const Size = 128
-    let wall = (expect drawnFromFront(gpu, ref renderer, ref scene, Size, Size)).pixelColor(64, 64)
+    let wall = expect drawnFromFront(gpu, ref renderer, ref scene, Size, Size)
     addSquare(ref scene, 0.10, 0, 2, translation: {-0.28, 0, 1.2})
     let withCard = expect drawnFromFront(gpu, ref renderer, ref scene, Size, Size)
-    let throughGlass = withCard.pixelColor(64, 64)
     let card = withCard.pixelColor(40, 64)
-    Swag.require(card.r > 200 and card.g < 5 and wall.g > 100)
-    Swag.require(Math.abs(cast(s32, throughGlass.g) - cast(s32, wall.g)) <= 2,
-                 "the foreground card is duplicated by screen-space transmission")
+    Swag.require(card.r > 200 and card.g < 5 and wall.pixelColor(64, 64).g > 100)
+    var fringe: s32
+    for x in 54 until 92
+    {
+        let expected = cast(s32, wall.pixelColor(x, 64).g)
+        let actual   = cast(s32, withCard.pixelColor(x, 64).g)
+        fringe       = Math.max(fringe, Math.abs(actual - expected))
+    }
+
+    Console.printf("foreground refraction fringe: %\n", fringe)
+    Swag.require(fringe <= 2, "the glass filter pulls in the colour of the foreground card")
 
     scene.nodes[2].translation = {-0.67, 0, -1.35}
     let behindGlass = (expect drawnFromFront(gpu, ref renderer, ref scene, Size, Size)).pixelColor(64, 64)

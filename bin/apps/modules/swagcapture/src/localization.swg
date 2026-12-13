@@ -287,6 +287,7 @@ struct AppStrings
     act_RecordActiveWindow:       string = "Record Active Window"        // Records the foreground window as an MP4.
     act_RecordMonitor:            string = "Record Screen %"             // Records one numbered screen.
     act_RecordMonitorSize:        string = "Record Screen % · % × %"     // Records one screen, with its size.
+    act_RecordingScreenChoice:   string = "Choose Recording Screen…"
     act_StopRecording:            string = "Stop Recording"              // The same command while a recording runs.
     lens_Timeline:                string = "Timeline"                    // Section of the lens holding the commands of an animation.
     act_PlayAnimation:            string = "Play"                        // Plays an animation in the editor.

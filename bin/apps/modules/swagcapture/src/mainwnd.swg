@@ -2390,6 +2390,7 @@ impl MainWnd
         .registerAction!{ActionCaptureDelay}()
         .registerAction!{ActionPixSel}()
         .registerAction!{ActionCapture}()
+        .registerAction!{ActionRecording}()
         .registerAction!{ActionAlign}()
         .registerAction!{ActionGroup}()
         .registerAction!{ActionToolMode}()
@@ -3099,6 +3100,15 @@ impl MainWnd
             .addRestSource(func|main = me|(results) { main.describeRecentCaptures(results) })
             .addSource(.None, func|main = me|(results) { main.describeRecentCaptures(results) })
             .addSource(.Action, func|main = me|(results) { main.quickWnd.describePresetCommands(results) })
+            .addSource(.Action, func|main = me|(results)
+            {
+                let recorder = g_Recorder
+                if recorder and recorder.state == .Preparing
+                {
+                    describeRecordingOptions(results, main, .Video, ref main.captureOptions)
+                    describeRecordingScreens(results, main, recorder)
+                }
+            })
             .addSource(.None, func|main = me|(results)
             {
                 if main.libraryMode
@@ -3130,6 +3140,7 @@ impl MainWnd
 
             .addCommand(func()->string => appStrings().ui_MenuCapture, ActionCapture.Record, menuSection: 2)
             .addCommand(func()->string => appStrings().ui_MenuCapture, ActionCapture.CancelRecording, inMenu: false)
+            .addCommands(func()->string => appStrings().ui_MenuCapture, ActionRecording.Ids, inMenu: false)
             .addCommands(func()->string => appStrings().ui_MenuCapture, CaptureDelayIds, menuGroup: func()->string => appStrings().act_DelayBefore)
             .addCommands(func()->string => appStrings().ui_MenuCapture, CaptureOptionIds, menuGroup: func()->string => appStrings().ui_MenuCaptureSetup)
             .addCommands(func()->string => appStrings().ui_MenuFile, FileStartIds)

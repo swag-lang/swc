@@ -37,6 +37,7 @@ struct RecordHud
     shownTargetPause:  bool
     hasShownState:     bool
     hasCommands:       bool     // The commands exist; the window is resized before they do.
+    recordingControls: RecordingControls
     prepOptions:       Array!{*IconButton}     // Choices shown only before a video starts.
     qualityButton:     maybe *IconButton       // Video quality, chosen before a video starts.
 }
@@ -279,6 +280,7 @@ impl RecordHud
             .recorder        = recorder
             .toolTip         = g_CaptureWindow.title
             .backgroundStyle = .Surface
+            .registerAction!{ActionRecording}()
             .createCommands()
             .createReadout()
             if recorder.state == .Preparing
@@ -369,13 +371,16 @@ impl RecordHud
             .setTextPosition(.Right)
             .setArrowPosition(.RightDownward)
             .setText(recorder.captureLabel())
-            .sigPressed += func|hud = me|(_) { hud.chooseScreen() }
+            .sigPressed += func|hud = me|(_) { hud.sendCommandEvent(ActionRecording.ScreenMenu) }
         }
     }
 
-    private mtd chooseScreen()
+    mtd chooseScreen()
     {
-        discard RecordScreenChoices.open(me, unwrap .screenButton)
+        if let button = .screenButton
+        {
+            discard RecordScreenChoices.open(me, button)
+        }
     }
 
     mtd refreshScreenChoice()
@@ -398,10 +403,10 @@ impl RecordHud
         }
 
         .cancelButton = command(me, .theme().icon(.WndClose), appStrings().tip_CancelRecording)
-        .cancelButton.sigPressed += func|hud = me|(_) { hud.recorder.cancel() }
+        .cancelButton.sigPressed += func|hud = me|(_) { hud.sendCommandEvent(ActionCapture.CancelRecording) }
 
         .stopButton = command(me, .theme().icon(.Stop), appStrings().tip_StopRecording)
-        .stopButton.sigPressed += func|hud = me|(_) { hud.recorder.stop() }
+        .stopButton.sigPressed += func|hud = me|(_) { hud.sendCommandEvent(ActionRecording.Stop) }
 
         // A pill waiting for its video offers one action, in words, as the bar of an animation
         // does; the commands of a running recording come with the pill that replaces it.
@@ -409,27 +414,12 @@ impl RecordHud
         {
             with .recordButton = createRecordButton(me)
             {
-                .sigPressed += func|hud = me|(_) { hud.recorder.recordRequested = true }
+                .sigPressed += func|hud = me|(_) { hud.sendCommandEvent(ActionRecording.Start) }
             }
         }
 
         .pauseButton = command(me, .theme().icon(.Pause), appStrings().tip_PauseRecording)
-        .pauseButton.sigPressed += func|hud = me|(_)
-        {
-            if hud.recorder.pausedForTarget
-            {
-                return
-            }
-
-            if hud.recorder.state == .Paused
-            {
-                hud.recorder.resume()
-            }
-            else
-            {
-                hud.recorder.pause()
-            }
-        }
+        .pauseButton.sigPressed += func|hud = me|(_) { hud.sendCommandEvent(ActionRecording.Pause) }
     }
 
     // The readout is composed from the same labels, progress and separator as other GUI views.
@@ -566,6 +556,11 @@ impl RecordHud
         }
     }
 
+    mtd syncRecordingOptions()
+    {
+        .recordingControls.sync(ref .recorder.main.captureOptions)
+    }
+
     // Keeps capture inputs beside the live target until the recording is started.
     private mtd createPrepOptions(soundCaptureAvailable: bool)
     {
@@ -573,32 +568,36 @@ impl RecordHud
         let texts       = appStrings()
         with let cursor = createRecordOption(me, .recorder.main.icon(.Select), texts.ui_AimCursor, options.captureCursor)
         {
-            .sigCheckedChanged += func|options, cursor|(_) { options.captureCursor = cursor.isChecked }
+            bindRecordingToggle(cursor, me, "cursor")
         }
 
+        .recordingControls.cursor = cursor
         .prepOptions.add(cursor)
 
         with let countdown = createRecordOption(me, .theme().icon(.HourGlass), texts.ui_AimCountdown, options.recordCountdown)
         {
-            .sigCheckedChanged += func|options, countdown|(_) { options.recordCountdown = countdown.isChecked }
+            bindRecordingToggle(countdown, me, "countdown")
         }
 
+        .recordingControls.countdown = countdown
         .prepOptions.add(countdown)
 
         if soundCaptureAvailable
         {
             with let microphone = createRecordOption(me, .theme().icon(.AudioTracks), texts.ui_AimMicrophone, options.recordMicrophone)
             {
-                .sigCheckedChanged += func|options, microphone|(_) { options.recordMicrophone = microphone.isChecked }
+                bindRecordingToggle(microphone, me, "microphone")
             }
 
+            .recordingControls.microphone = microphone
             .prepOptions.add(microphone)
 
             with let system = createRecordOption(me, .theme().icon(.Volume), texts.ui_AimSystemSound, options.recordSystemSound)
             {
-                .sigCheckedChanged += func|options, system|(_) { options.recordSystemSound = system.isChecked }
+                bindRecordingToggle(system, me, "systemSound")
             }
 
+            .recordingControls.systemSound = system
             .prepOptions.add(system)
         }
         else
@@ -606,7 +605,8 @@ impl RecordHud
             .prepOptions.add(createRecordOption(me, .theme().icon(.Volume), texts.ui_AimSoundUnavailable, false, enabled: false))
         }
 
-        .qualityButton = createQualityOption(me, options)
+        .qualityButton             = createQualityOption(me, me, options)
+        .recordingControls.quality = .qualityButton
     }
 }
 
@@ -702,13 +702,14 @@ impl RecordScreenChoices
         let recorder = .hud.recorder
         if id == AllScreensChoiceId
         {
-            recorder.selectScreen(Swag.U64.Max)
+            .hud.sendCommandEvent(ActionRecording.SelectScreen, ["--all"])
             return
         }
 
         for index in recorder.main.monitors.count where id == Format.toString("record.screen.%", index)
         {
-            recorder.selectScreen(index)
+            let option = Format.toString("--screen=%", index + 1)
+            .hud.sendCommandEvent(ActionRecording.SelectScreen, [option.toString()])
         }
     }
 

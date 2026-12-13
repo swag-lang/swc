@@ -164,6 +164,7 @@ act_Callout            Bulle
 act_CaptureActiveWindow Capturer la fenêtre active
 act_CaptureArea        Capturer une zone
 act_RecordAnimation    Enregistrer une animation
+act_RecordingScreenChoice Choisir l’écran à enregistrer…
 act_StopRecording      Arrêter l'enregistrement
 act_CancelRecording    Annuler l'enregistrement
 lens_Timeline          Chronologie

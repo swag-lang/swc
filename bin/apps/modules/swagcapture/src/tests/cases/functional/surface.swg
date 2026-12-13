@@ -1568,6 +1568,15 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->maybe *ColorPopover
 
     host.clickWnd(unwrap markerButton)
     Swag.require(editor.editMode == .Marker)
+    let lens = unwrap editor.lens
+    lens.open(Format.toString(">%", appStrings().tip_InpArrow))
+    let row = unwrap lens.chosenEntry()
+    Swag.require(row.id == ActionInPlace.Tool and not row.run)
+    lens.close()
+    editor.sendCommandEvent(ActionInPlace.Tool, ["--tool", "Arrow"])
+    Swag.require(editor.editMode == .Arrow)
+    editor.sendCommandEvent(ActionInPlace.Tool, ["--tool=Marker"])
+    Swag.require(editor.editMode == .Marker)
     let forms = editor.capture!.forms.count
     Swag.require(forms > 0)
 

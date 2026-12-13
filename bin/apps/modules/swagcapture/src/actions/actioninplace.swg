@@ -1,0 +1,123 @@
+using Core, Gui
+
+// Commands of the in-place editor that prepares a capture before sending it elsewhere.
+struct ActionInPlace {}
+
+impl ActionInPlace
+{
+    newCmdId("Lens")
+    newCmdId("Tool")
+    newCmdId("Kind")
+    newCmdId("Pin")
+    newCmdId("Editor")
+    newCmdId("Save")
+    newCmdId("Copy")
+    newCmdId("Record")
+    newCmdId("Cancel")
+    newCmdId("FollowTarget")
+
+    const OutputIds = [Pin, Editor, Save, Copy, Record, FollowTarget, Cancel]
+}
+
+private struct InPlaceToolOptions { tool: InPlaceEditMode }
+private struct InPlaceKindOptions { kind: CaptureMedia }
+private struct InPlaceTargetOptions { follow: bool }
+
+impl IActionUI for ActionInPlace
+{
+    acceptOwnCmdIds()
+
+    mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
+    {
+        let editor    = assume cast(*InPlaceEditWnd, cxt.wnd)
+        let texts     = appStrings()
+        let recording = g_CaptureMedia != .Picture
+        var icon: ThemeIcons
+        switch cxt.id
+        {
+        case .Tool:
+            evt.name   = texts.lens_Tools
+            icon       = .Edit
+            evt.hidden = recording
+        case .Kind:
+            evt.name = kindName(g_CaptureMedia)
+            icon     = .Options
+        case .Pin:
+            evt.name   = texts.act_Pin
+            icon       = .Link
+            evt.hidden = recording
+        case .Editor:
+            evt.name   = texts.act_InpEditor
+            icon       = .Edit
+            evt.hidden = recording
+        case .Save:
+            evt.name   = texts.act_InpSave
+            icon       = .SaveAs
+            evt.hidden = recording
+        case .Copy:
+            evt.name   = texts.act_InpCopy
+            icon       = ThemeIcons.Copy
+            evt.hidden = recording
+        case .Record:
+            evt.name   = texts.ui_AimRecord
+            icon       = .Play
+            evt.hidden = not recording
+        case .FollowTarget:
+            evt.name    = captureTargetLabel()
+            icon        = .Link
+            evt.hidden  = not recording or g_CaptureWindow.nativeWindow == 0
+            evt.checked = g_CaptureAnchored
+            evt.updatedFields.add(.Checked)
+        case .Cancel:
+            evt.name = texts.tip_InpClose
+            icon     = .WndClose
+        default:
+            return false
+        }
+
+        evt.icon      = editor.theme().icon(icon)
+        evt.disabled = evt.hidden
+        evt.updatedFields |= .Name | .Icon | .Disabled | .Hidden
+        return true
+    }
+
+    mtd impl execute(cxt: ActionContext)->bool
+    {
+        let editor    = assume cast(*InPlaceEditWnd, cxt.wnd)
+        let recording = g_CaptureMedia != .Picture
+        switch cxt.id
+        {
+        case .Lens: editor.lens?.open()
+        case .Tool where not recording:
+            var options: InPlaceToolOptions
+            let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            if parsed.isSet.tool
+            {
+                editor.editMode = options.tool
+                editor.updateEditMode()
+            }
+
+        case .Kind:
+            var options: InPlaceKindOptions
+            let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            if parsed.isSet.kind and Slice.contains(KindMedia, options.kind)
+            {
+                editor.setMedia(options.kind)
+            }
+
+        case .FollowTarget where recording and g_CaptureWindow.nativeWindow != 0:
+            var options: InPlaceTargetOptions
+            let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            editor.followTarget(parsed.isSet.follow ? options.follow : not g_CaptureAnchored)
+
+        case .Pin where not recording:    editor.pin()
+        case .Editor where not recording: editor.toEditor()
+        case .Save where not recording:   editor.save()
+        case .Copy where not recording:   editor.copy()
+        case .Record where recording:     editor.record()
+        case .Cancel:                     InPlaceEditWnd.exitWithResult(false)
+        }
+
+        return true
+    }
+}

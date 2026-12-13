@@ -27,6 +27,7 @@ using Core, Gui, Viewers
             {
                 let id = entry.commandId() orelse ""
                 Swag.require(id.count and not entry.run, entry.title)
+                Swag.require(window.sendComputeCommandStateEvent(id).accepted, id)
                 if not entry.bindId.isEmpty()
                 {
                     Swag.require(id.count and entry.bindId == id and not entry.run, entry.title)

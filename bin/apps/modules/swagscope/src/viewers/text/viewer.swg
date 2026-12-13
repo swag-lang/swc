@@ -1950,7 +1950,7 @@ impl Panel
     {
         describeReadingOptions(me, page, "scope.text")
         let icon = .theme().icon(.Appearance, themeRowIconSize(.themeMetrics()))
-        page.addToggle(texts().ui_Monospace, .monospace, func|view = me|(enabled) { view.setMonospace(enabled) }, icon: icon)
+        page.addToggle(texts().ui_Monospace, .monospace, func|view = me|(_) { view.sendCommandEvent("scope.text.monospace") }, icon: icon)
     }
 
     // Creates the options and the zoom of the text on the line of readings.

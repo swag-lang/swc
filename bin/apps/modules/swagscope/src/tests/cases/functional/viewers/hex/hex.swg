@@ -128,6 +128,10 @@ internal func writeSampleFile()->String
     host.thenActivateOptionRow(Hex.texts().ui_FormatFloat)
     view.showOptions()
     Swag.require(host.autoHandled and grid.grouping == .Float32)
+    view.sendCommandEvent(Hex.ConfigureReading, ["--row-width=16", "--value-width", "32", "--format", "Signed", "--big-endian"])
+    Swag.require(view.rowWidthIndex == 2 and view.bigEndian and grid.grouping == .Signed32)
+    view.sendCommandEvent(Hex.ConfigureReading, ["--row-width", "8", "--value-width", "16", "--format", "Float"])
+    Swag.require(view.rowWidthIndex == 2 and grid.grouping == .Signed32)
     view.setValueWidth(0)
 }
 
@@ -932,6 +936,9 @@ internal func writeSampleFile()->String
     }
 
     Swag.require(copied == 1 and Clipboard.getString() == "SHA-256 [0x0000000000000001, 0x0000000000000004) ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+
+    view.sendCommandEvent(Hex.ConfigureAnalysis, ["--crc32=false", "--crc64"])
+    Swag.require(not view.analysisView.algorithms.crc32 and view.analysisView.algorithms.crc64 and view.analysisView.algorithms.sha256)
 
     // The panel toggles remain open for multiple choices and control the next streamed run.
     host.activateOptionRowWhenShown(Hex.texts().ui_AnalysisSha256)

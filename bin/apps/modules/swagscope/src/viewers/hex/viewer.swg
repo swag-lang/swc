@@ -351,6 +351,12 @@ struct Panel
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.hex.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
         if evt.timer != .analysisTimer
@@ -675,6 +681,7 @@ impl Panel
     // Gives the lens the commands, the options and the zoom of the byte view.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        .describeReadingCommands(entries)
         entries.addPositionCommand("scope.hex.copyReading", texts().ui_CopyValue, .Copy, func|view = me|(position)
         {
             let index = catch StrConv.toU64(position) { return; }
@@ -818,7 +825,7 @@ impl Panel
                      {
                          for index in RowWidthCount
                          {
-                             rows.addChoice(rowWidthName(index), index == view.rowWidthIndex, func|view, index|() { view.setRowWidth(index) })
+                             rows.addChoice(rowWidthName(index), index == view.rowWidthIndex, func|view, index|() { view.sendCommandEvent(ConfigureReading, [rowWidthOption(index).toString()]) })
                          }
                      },
                      icon: .theme().icon(.FitWidth, themeRowIconSize(.themeMetrics())))
@@ -829,7 +836,7 @@ impl Panel
                      {
                          for index in 4_u32
                          {
-                             widths.addChoice(valueWidthName(index), index == view.valueWidthIndex, func|view, index|() { view.setValueWidth(index) })
+                             widths.addChoice(valueWidthName(index), index == view.valueWidthIndex, func|view, index|() { view.sendCommandEvent(ConfigureReading, [valueWidthOption(index).toString()]) })
                          }
                      },
                      icon: .theme().icon(.ActualSize, themeRowIconSize(.themeMetrics())))
@@ -840,7 +847,7 @@ impl Panel
                      {
                          for index in view.formatCount()
                          {
-                             formats.addChoice(formatName(index), index == view.formatIndex, func|view, index|() { view.setFormat(index) })
+                             formats.addChoice(formatName(index), index == view.formatIndex, func|view, index|() { view.sendCommandEvent(ConfigureReading, [numberFormatOption(index).toString()]) })
                          }
                      },
                      icon: .theme().icon(.FileCode, themeRowIconSize(.themeMetrics())))
@@ -849,8 +856,8 @@ impl Panel
                      .bigEndian ? strings.ui_EndianBig : strings.ui_EndianLittle,
                      func|view = me|(orders)
                      {
-                         orders.addChoice(texts().ui_EndianLittle, not view.bigEndian, func|view|() { view.setBigEndian(false) })
-                         orders.addChoice(texts().ui_EndianBig, view.bigEndian, func|view|() { view.setBigEndian(true) })
+                         orders.addChoice(texts().ui_EndianLittle, not view.bigEndian, func|view|() { view.sendCommandEvent(ConfigureReading, ["--bigEndian=false"]) })
+                         orders.addChoice(texts().ui_EndianBig, view.bigEndian, func|view|() { view.sendCommandEvent(ConfigureReading, ["--bigEndian=true"]) })
                      },
                      icon: .theme().icon(.Sort, themeRowIconSize(.themeMetrics())))
     }
@@ -1418,7 +1425,7 @@ impl Panel
             }
         }
 
-        with .analysisView = AnalysisView.create(sidePanel.content)
+        with .analysisView = AnalysisView.create(sidePanel.content, me)
         {
             .sigAnalyze += func|view = me|(_)
             {

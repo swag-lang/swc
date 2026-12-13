@@ -100,7 +100,7 @@ impl Panel
         sheet.doModal(Math.Point{rect.horzCenter(), rect.y}, autoDestroy: true)
         if chosen < .document.rows.count
         {
-            .revealLine(.lineOfRow(chosen))
+            .sendCommandEvent("scope.table.goToRow", [Format.toString("--position=%", .lineOfRow(chosen) + 1).toString()])
         }
     }
 

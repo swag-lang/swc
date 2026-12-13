@@ -1513,6 +1513,7 @@ private impl Panel
         let ready      = .playButton.isEnabled()
         let frameReady = .canGoToFrame()
         .describeTrackCommands(entries)
+        .describeSubtitleStyleCommands(entries)
 
 
         // `:` and an instant, or a displacement in seconds, go there.

@@ -1190,25 +1190,25 @@ impl Panel
                                                     if movie.isAnimated() and not view.playButton.isLocallyVisible()
                                                     {
                                                         page.addAction(movie.isPaused ? appStrings().cmd_Play : appStrings().cmd_Pause,
-                                                                       func|view|() { view.toggleAnimation() },
+                                                                       func|view|() { view.sendCommandEvent("scope.image.playPause") },
                                                                        icon: view.theme().icon(movie.isPaused ? .Play : .Pause, themeRowIconSize(view.themeMetrics())))
                                                     }
 
                                                     page.addStepper(movie.isAnimated() ? strings.ui_Frame : strings.ui_Image,
                                                                     Viewer.pageText(cast(u64, index), cast(u64, movie.frameCount)),
-                                                                    func|view|(step) { view.turnPage(step) },
+                                                                    func|view|(step) { view.sendCommandEvent(step < 0 ? "scope.image.previousPage" : "scope.image.nextPage") },
                                                                     index > 0,
                                                                     index + 1 < movie.frameCount)
                                                 }
 
                                                 if not view.previousButton.isLocallyVisible() and movie.frameCount <= 1
                                                 {
-                                                    page.addAction(strings.ui_TipPrevious, func|view|() { view.navigate(-1) }, disabled: not view.previousButton.isEnabled(), closesSheet: true)
-                                                    page.addAction(strings.ui_TipNext, func|view|() { view.navigate(1) }, disabled: not view.nextButton.isEnabled(), closesSheet: true)
+                                                    page.addAction(strings.ui_TipPrevious, func|view|() { view.sendCommandEvent("scope.image.tipPrevious") }, disabled: not view.previousButton.isEnabled(), closesSheet: true)
+                                                    page.addAction(strings.ui_TipNext, func|view|() { view.sendCommandEvent("scope.image.tipNext") }, disabled: not view.nextButton.isEnabled(), closesSheet: true)
                                                 }
 
                                                 page.addAction(strings.ui_TipTransform,
-                                                               func|view|() { view.showTransformMenu() },
+                                                               func|view|() { view.sendCommandEvent("scope.image.transform") },
                                                                closesSheet: true,
                                                                icon: view.theme().icon(.Redo, themeRowIconSize(view.themeMetrics())))
                                                 view.services.playback.addOptionRows(page, view, showSlideDuration: true)
@@ -1333,6 +1333,7 @@ impl Panel
         let lens  = appStrings()
         entries.add(texts.ui_TipPrevious, .ChevronLeft, func|view = me|() { view.navigate(-1) }, disabled: not .previousButton.isEnabled(), defaultKey: {modifiers: .None, key: .Left}, bindId: "scope.image.tipPrevious")
         entries.add(texts.ui_TipNext, .ChevronRight, func|view = me|() { view.navigate(1) }, disabled: not .nextButton.isEnabled(), defaultKey: {modifiers: .None, key: .Right}, bindId: "scope.image.tipNext")
+        entries.add(texts.ui_TipTransform, .Redo, func|view = me|() { view.showTransformMenu() }, bindId: "scope.image.transform")
         for id in PictureCommands.Transforms
         {
             entries.addCommand(id, me)
@@ -1407,6 +1408,12 @@ impl Panel
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.image.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
         if evt.kind == .LanguageChanged

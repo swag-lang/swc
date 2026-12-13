@@ -194,9 +194,10 @@ immediately, and coalesce elapsed-time updates independently of painting.
   Video Inspect Frame shares its no-frame disabled state across the named action and popup.
   Image Previous and Next actions follow the same host-navigation availability state as their buttons.
 - The GUI command route accepts command-line tokens through `Core.CommandLine.parse`.
-  Workbook pivots, search matches, viewer destinations, MIDI options, and film track and
-  speed choices use that route. The remaining direct handlers are control-specific actions
-  and settings, including some model and subtitle appearance choices.
+  Workbook pivots, search matches, viewer destinations, model rendering and animation settings,
+  hexadecimal reading and analysis options, MIDI options, and film track, speed and subtitle
+  appearance choices use that route. A test browses each bundled viewer and checks that every
+  listed action has an identifier resolvable by the active viewer window.
 - Next: connect the remaining direct control and option handlers to their named actions.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
   compact controls, menus, and key handlers share its applicability and presentation.

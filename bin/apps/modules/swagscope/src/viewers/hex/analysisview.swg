@@ -151,6 +151,7 @@ struct AnalysisView
 
     late
     {
+        commandTarget:    *Wnd
         titleLabel:       *Label
         algorithmsButton: *IconButton
         analyzeButton:    *IconButton
@@ -204,14 +205,14 @@ private impl AnalysisView
 
     mtd describeAlgorithms(page: *OptionSheet.Page)
     {
-        page.addToggle(texts().ui_AnalysisCrc32, .algorithms.crc32, func|view = me|(on) { view.algorithms.crc32 = on })
-        page.addToggle(texts().ui_AnalysisCrc64, .algorithms.crc64, func|view = me|(on) { view.algorithms.crc64 = on })
-        page.addToggle(texts().ui_AnalysisMd5, .algorithms.md5, func|view = me|(on) { view.algorithms.md5 = on })
-        page.addToggle(texts().ui_AnalysisSha1, .algorithms.sha1, func|view = me|(on) { view.algorithms.sha1 = on })
-        page.addToggle(texts().ui_AnalysisSha256, .algorithms.sha256, func|view = me|(on) { view.algorithms.sha256 = on })
-        page.addToggle(texts().ui_AnalysisSha512, .algorithms.sha512, func|view = me|(on) { view.algorithms.sha512 = on })
-        page.addToggle(texts().ui_AnalysisBlake2s, .algorithms.blake2s, func|view = me|(on) { view.algorithms.blake2s = on })
-        page.addToggle(texts().ui_AnalysisBlake2b, .algorithms.blake2b, func|view = me|(on) { view.algorithms.blake2b = on })
+        page.addToggle(texts().ui_AnalysisCrc32, .algorithms.crc32, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--crc32=true" : "--crc32=false"]) })
+        page.addToggle(texts().ui_AnalysisCrc64, .algorithms.crc64, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--crc64=true" : "--crc64=false"]) })
+        page.addToggle(texts().ui_AnalysisMd5, .algorithms.md5, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--md5=true" : "--md5=false"]) })
+        page.addToggle(texts().ui_AnalysisSha1, .algorithms.sha1, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--sha1=true" : "--sha1=false"]) })
+        page.addToggle(texts().ui_AnalysisSha256, .algorithms.sha256, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--sha256=true" : "--sha256=false"]) })
+        page.addToggle(texts().ui_AnalysisSha512, .algorithms.sha512, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--sha512=true" : "--sha512=false"]) })
+        page.addToggle(texts().ui_AnalysisBlake2s, .algorithms.blake2s, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--blake2s=true" : "--blake2s=false"]) })
+        page.addToggle(texts().ui_AnalysisBlake2b, .algorithms.blake2b, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--blake2b=true" : "--blake2b=false"]) })
     }
 
     internal mtd showAlgorithmOptions()
@@ -600,10 +601,11 @@ impl AnalysisView
     }
 
     // Builds the analysis panel: header, scope, byte histogram, entropy samples, and navigable findings.
-    func create(parent: *Wnd)->*AnalysisView
+    func create(parent, commandTarget: *Wnd)->*AnalysisView
     {
         with let result = Wnd.create!{AnalysisView}(parent)
         {
+            .commandTarget   = commandTarget
             .dockStyle       = .Center
             .backgroundStyle = .Transparent
             .padding         = {12, 8, 12, 8}

@@ -268,14 +268,14 @@ private struct RenderViewChoice
 private const RenderViews: [?] RenderViewChoice = [
     {.None,             .D1, "scope.model.naturalLighting"},
     {.None,             .D0, "scope.model.neutralLighting", true},
-    {.AmbientOcclusion},
-    {.IndirectDiffuse},
-    {.Reflections},
-    {.ReflectionHits},
-    {.Normals},
-    {.BentNormals},
-    {.Roughness},
-    {.MotionVectors}]
+    {.AmbientOcclusion, .None, "scope.model.renderView.ambientOcclusion"},
+    {.IndirectDiffuse, .None, "scope.model.renderView.indirectDiffuse"},
+    {.Reflections, .None, "scope.model.renderView.reflections"},
+    {.ReflectionHits, .None, "scope.model.renderView.reflectionHits"},
+    {.Normals, .None, "scope.model.renderView.normals"},
+    {.BentNormals, .None, "scope.model.renderView.bentNormals"},
+    {.Roughness, .None, "scope.model.renderView.roughness"},
+    {.MotionVectors, .None, "scope.model.renderView.motionVectors"}]
 
 private func renderViewNumpadKey(key: Input.Key)->Input.Key
 {
@@ -1334,7 +1334,10 @@ impl ModelView
             let available = .canShowRenderView(view)
             page.addChoice(view == .None ? texts().ui_Shaded : renderViewLabel(view),
                            selected == view,
-                           func|owner = me, view|() { owner.setRenderView(view, owner.showsNeutralLighting() and view == .None) },
+                           func|owner = me, id = entry.id, view|()
+                           {
+                               owner.sendCommandEvent(view == .None and owner.showsNeutralLighting() ? "scope.model.neutralLighting" : id)
+                           },
                            detail: available ? null : texts().ui_GraphicsUnavailable,
                            disabled: not available)
         }
@@ -1371,7 +1374,7 @@ impl ModelView
                 let fallback = Input.formatKeyShortcut(.None, choice.key)
                 if .keyShortcutName(choice.id, fallback) == fallback
                 {
-                    .setRenderView(choice.view, choice.neutral)
+                    .sendCommandEvent(choice.id)
                     return true
                 }
             }
@@ -1389,7 +1392,7 @@ impl ModelView
             let detail = mode == .Raster ? strings.ui_RasterDetail : (available ? strings.ui_PathTracedDetail : strings.ui_GraphicsUnavailable)
             page.addChoice(renderEngineLabel(mode),
                            .renderMode() == mode,
-                           func|view = me, mode|() { view.setRenderMode(mode) },
+                           func|view = me, mode|() { view.sendCommandEvent(mode == .Raster ? "scope.model.useRaster" : "scope.model.usePathTracing") },
                            detail: detail,
                            disabled: mode == .PathTraced and not available)
         }
@@ -1425,7 +1428,7 @@ impl ModelView
             {
                 page.addChoice(.qualityLabel(quality),
                                quality == .settings.quality,
-                               func|view = me, quality|() { view.setQuality(quality) })
+                               func|view = me, quality|() { view.sendCommandEvent(ModelTuning, [Viewer.enumOption("quality", quality).toString()]) })
             }
         }
     }
@@ -1463,7 +1466,7 @@ impl ModelView
 
             page.addChoice(renderDebugLabel(mode),
                            .settings.renderDebugView == mode,
-                           func|view = me, mode|() { view.setRenderDebugView(mode) },
+                           func|view = me, mode|() { view.sendCommandEvent(ModelTuning, [Viewer.enumOption("debugView", mode).toString()]) },
                            detail: detail)
         }
     }
@@ -1531,7 +1534,15 @@ impl ModelView
             }
 
             page.addChoice(lightingLabel(mode), mode == .lightingMode(),
-                           func|view = me, mode|() { view.setLightingMode(mode) }, detail: detail)
+                           func|view = me, mode|()
+                           {
+                               switch #complete mode
+                               {
+                               case .Daylight: view.sendCommandEvent("scope.model.enableSolarSky")
+                               case .Scene:    view.sendCommandEvent("scope.model.restoreSceneLighting")
+                               case .Neutral:  view.sendCommandEvent("scope.model.neutralLighting")
+                               }
+                           }, detail: detail)
         }
     }
 
@@ -1552,18 +1563,18 @@ impl ModelView
         if mode == .Daylight
         {
             page.addStepper(strings.ui_SolarTime, solarTimeText(minute),
-                            func|view = me|(step) { view.stepSolarTime(step) }, minute > SolarTimeStart, minute < SolarTimeEnd)
+                            func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.earlierSolarTime" : "scope.model.laterSolarTime") }, minute > SolarTimeStart, minute < SolarTimeEnd)
         }
 
         page.addStepper(strings.ui_Exposure,
                         exposureText(stops),
-                        func|view = me|(step) { view.stepExposure(step) },
+                        func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.exposureDown" : "scope.model.exposureUp") },
                         stops > -ExposureMax,
                         stops < ExposureMax)
         if mode == .Scene
         {
             .addSwitchRow(page, .EnvironmentBackground)
-            page.addStepper(strings.ui_EnvironmentRotation, Format.toString(strings.ui_Degrees, rotation), func|view = me|(step) { view.stepEnvironmentRotation(step) })
+            page.addStepper(strings.ui_EnvironmentRotation, Format.toString(strings.ui_Degrees, rotation), func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.environmentRight" : "scope.model.environmentLeft") })
         }
     }
 
@@ -1574,10 +1585,10 @@ impl ModelView
         let cellStep  = cast(s32, nearestStep(CellSizes, .settings.gridCellSize))
         let majorStep = cast(s32, nearestStep(MajorSteps, .settings.gridMajorEvery))
         .addSwitchRows(page, .Grid)
-        page.addStepper(strings.ui_GridCellSize, .gridCellText(), func|view = me|(step) { view.stepGridCellSize(step) }, cellStep > 0, cellStep + 1 < CellSizes.count)
+        page.addStepper(strings.ui_GridCellSize, .gridCellText(), func|view = me|(step) { view.sendCommandEvent(ModelTuning, [Format.toString("--gridCellStep=%", step).toString()]) }, cellStep > 0, cellStep + 1 < CellSizes.count)
         page.addStepper(strings.ui_GridMajorEvery,
                         Format.toString("%", .settings.gridMajorEvery),
-                        func|view = me|(step) { view.stepGridMajor(step) },
+                        func|view = me|(step) { view.sendCommandEvent(ModelTuning, [Format.toString("--gridMajorStep=%", step).toString()]) },
                         majorStep > 0,
                         majorStep + 1 < MajorSteps.count)
     }
@@ -1655,6 +1666,7 @@ impl ModelView
     // command that flips it, a stepper as one command each way.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        .describeTuningCommands(entries)
         let strings = texts()
         let stops   = .settings.exposureStops
         for id in [ModelCommands.Options, ModelCommands.Reset, ModelCommands.Recenter, ModelCommands.Navigation]
@@ -1719,6 +1731,12 @@ impl ModelView
 
 impl IWnd for ModelView
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.model.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         if .texture.isValid()
@@ -1977,7 +1995,7 @@ impl ModelView
         }
 
         let strings = texts()
-        page.addToggle(strings.ui_Play, not .player.paused, func|view = me|(on) { view.setAnimationPlaying(on) })
+        page.addToggle(strings.ui_Play, not .player.paused, func|view = me|(on) { view.sendCommandEvent(ModelTuning, [on ? "--playing=true" : "--playing=false"]) })
         page.addLink(strings.ui_Clip, .clipLabel(.player.clip), func|view = me|(clips) { view.describeClips(clips) })
     }
 
@@ -1987,7 +2005,7 @@ impl ModelView
         for index in .clipNames.count
         {
             let clip = cast(u32, index)
-            page.addChoice(.clipLabel(clip), clip == .player.clip, func|view = me, clip|() { view.selectClip(clip) })
+            page.addChoice(.clipLabel(clip), clip == .player.clip, func|view = me, clip|() { view.sendCommandEvent(ModelTuning, [Format.toString("--clip=%", clip + 1).toString()]) })
         }
     }
 
@@ -2033,5 +2051,110 @@ func createViewer(host: Viewer.Host)
     } as e
     {
         host.reject(Viewer.failureText(e))
+    }
+}
+
+private const ModelTuning = "scope.model.configure"
+
+private struct ModelTuningOptions
+{
+    quality:       Prism.RenderQuality
+    debugView:     Prism.ProbeDebugView
+    playing:       bool
+    clip:          u32
+    gridCellStep:  s32
+    gridMajorStep: s32
+}
+
+private impl ModelView
+{
+    mtd tune(arguments: [..] const string)
+    {
+        var options: ModelTuningOptions
+        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        if (parsed.isSet.clip and (not options.clip or options.clip > .clipNames.count)) or
+           (parsed.isSet.playing and .clipNames.isEmpty()) or
+           (options.gridCellStep < -1 or options.gridCellStep > 1) or
+           (options.gridMajorStep < -1 or options.gridMajorStep > 1)
+        {
+            return
+        }
+
+        if .renderMode() == .Raster
+        {
+            if parsed.isSet.quality
+            {
+                .setQuality(options.quality)
+            }
+
+            if parsed.isSet.debugView
+            {
+                .setRenderDebugView(options.debugView)
+            }
+
+            if options.gridCellStep
+            {
+                .stepGridCellSize(options.gridCellStep)
+            }
+
+            if options.gridMajorStep
+            {
+                .stepGridMajor(options.gridMajorStep)
+            }
+        }
+
+        if parsed.isSet.clip
+        {
+            .selectClip(options.clip - 1)
+        }
+
+        if parsed.isSet.playing
+        {
+            .setAnimationPlaying(options.playing)
+        }
+    }
+
+    mtd describeTuningCommands(entries: *Viewer.LensEntries)
+    {
+        let local = texts()
+        entries.addArgumentCommand(ModelTuning, appStrings().cmd_Options, .Settings, func|view = me|(args) { view.tune(args) }, list: false)
+        if entries.query.isEmpty() and entries.prefix == .None
+        {
+            return
+        }
+
+        if .renderMode() == .Raster
+        {
+            for quality in RenderQualities
+            {
+                let title = Format.toString("% · %", local.ui_RenderQuality, .qualityLabel(quality))
+                let option = Viewer.enumOption("quality", quality)
+                entries.addInvocation(ModelTuning, [option.toString()], title, .Options, checked: .settings.quality == quality)
+            }
+
+            for mode in RenderDebugViews
+            {
+                let title = Format.toString("% · %", local.ui_RenderDiagnostics, renderDebugLabel(mode))
+                let option = Viewer.enumOption("debugView", mode)
+                entries.addInvocation(ModelTuning, [option.toString()], title, .Information, checked: .settings.renderDebugView == mode)
+            }
+
+            entries.addInvocation(ModelTuning, ["--gridCellStep=-1"], Format.toString("% −", local.ui_GridCellSize), .Minus)
+            entries.addInvocation(ModelTuning, ["--gridCellStep=1"], Format.toString("% +", local.ui_GridCellSize), .Plus)
+            entries.addInvocation(ModelTuning, ["--gridMajorStep=-1"], Format.toString("% −", local.ui_GridMajorEvery), .Minus)
+            entries.addInvocation(ModelTuning, ["--gridMajorStep=1"], Format.toString("% +", local.ui_GridMajorEvery), .Plus)
+        }
+
+        if not .clipNames.isEmpty()
+        {
+            let play = .player.paused
+            entries.addInvocation(ModelTuning, [play ? "--playing=true" : "--playing=false"],
+                                  play ? appStrings().cmd_Play : appStrings().cmd_Pause, play ? .Play : .Pause)
+            for index in .clipNames.count
+            {
+                let title = Format.toString("% · %", local.ui_Clip, .clipLabel(cast(u32, index)))
+                entries.addOptionInvocation(ModelTuning, "clip", Format.toString("%", index + 1), title, .Play, checked: .player.clip == index)
+            }
+        }
     }
 }

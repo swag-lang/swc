@@ -621,7 +621,7 @@ impl Panel
     mtd describeSubtitles(page: *OptionSheet.Page)
     {
         let strings = texts()
-        page.addAction(strings.cmd_LoadSubtitles, func|view = me|() { view.promptSubtitle() }, disabled: .subtitleLoad.started, closesSheet: true, icon: .theme().icon(.OpenFile, themeRowIconSize(.themeMetrics())))
+        page.addAction(strings.cmd_LoadSubtitles, func|view = me|() { view.sendCommandEvent("scope.video.loadSubtitles") }, disabled: .subtitleLoad.started, closesSheet: true, icon: .theme().icon(.OpenFile, themeRowIconSize(.themeMetrics())))
         page.addHeading(strings.ui_SubtitleTrack)
         page.addChoice(strings.ui_SubtitleOff, .subtitleSource == .Off, func|view = me|() { view.sendCommandEvent(FilmCommands.Subtitle, ["--source=Off"]) })
         for index in .video.subtitleTrackCount()
@@ -653,15 +653,14 @@ impl Panel
                         Format.toString("%{f2} s", .subtitleDelay),
                         func|view = me|(step)
                         {
-                            view.subtitleDelay       = Math.clamp(view.subtitleDelay + step * 0.05, -MaxSubtitleDelay, MaxSubtitleDelay)
-                            view.subtitleLastSeconds = -1
-                            view.refreshSubtitle()
+                            let delay = Math.clamp(view.subtitleDelay + step * 0.05, -MaxSubtitleDelay, MaxSubtitleDelay)
+                            view.sendCommandEvent(FilmCommands.SubtitleStyle, [Format.toString("--delay=%{f2}", delay).toString()])
                         },
                         canDecrease: .subtitleDelay > -MaxSubtitleDelay,
                         canIncrease: .subtitleDelay < MaxSubtitleDelay)
         if .subtitleDelay != 0
         {
-            page.addAction(strings.ui_SubtitleDelayReset, func|view = me|() { view.subtitleDelay = 0; view.subtitleLastSeconds = -1; view.refreshSubtitle() }, icon: .theme().icon(.Update, themeRowIconSize(.themeMetrics())))
+            page.addAction(strings.ui_SubtitleDelayReset, func|view = me|() { view.sendCommandEvent(FilmCommands.SubtitleStyle, ["--delay=0"]) }, icon: .theme().icon(.Update, themeRowIconSize(.themeMetrics())))
         }
 
         page.addLink(strings.ui_SubtitleAppearance, "", func|view = me|(appearance) { view.describeSubtitleAppearance(appearance) }, .theme().icon(.Appearance, themeRowIconSize(.themeMetrics())))
@@ -678,7 +677,7 @@ impl Panel
                      {
                          for font in [SubtitleFont.Sans, .Monospace]
                          {
-                             fonts.addChoice(subtitleFontText(font), g_SubtitleSettings.font == font, func|view, font|() { g_SubtitleSettings.font = font; view.subtitleSettingsChanged() })
+                             fonts.addChoice(subtitleFontText(font), g_SubtitleSettings.font == font, func|view, font|() { view.sendCommandEvent(FilmCommands.SubtitleStyle, [Viewer.enumOption("font", font).toString()]) })
                          }
                      },
                      icon: .theme().icon(.Edit, themeRowIconSize(.themeMetrics())))
@@ -689,7 +688,7 @@ impl Panel
                      {
                          for size in [SubtitleSize.Small, .Normal, .Large, .VeryLarge]
                          {
-                             sizes.addChoice(subtitleSizeText(size), g_SubtitleSettings.size == size, func|view, size|() { g_SubtitleSettings.size = size; view.subtitleSettingsChanged() })
+                             sizes.addChoice(subtitleSizeText(size), g_SubtitleSettings.size == size, func|view, size|() { view.sendCommandEvent(FilmCommands.SubtitleStyle, [Viewer.enumOption("size", size).toString()]) })
                          }
                      },
                      icon: .theme().icon(.ZoomIn, themeRowIconSize(.themeMetrics())))
@@ -700,7 +699,7 @@ impl Panel
                      {
                          for effect in [SubtitleEffect.Outline, .Shadow, .Background, .None]
                          {
-                             effects.addChoice(subtitleEffectText(effect), g_SubtitleSettings.effect == effect, func|view, effect|() { g_SubtitleSettings.effect = effect; view.subtitleSettingsChanged() })
+                             effects.addChoice(subtitleEffectText(effect), g_SubtitleSettings.effect == effect, func|view, effect|() { view.sendCommandEvent(FilmCommands.SubtitleStyle, [Viewer.enumOption("effect", effect).toString()]) })
                          }
                      },
                      icon: .theme().icon(.Appearance, themeRowIconSize(.themeMetrics())))
@@ -711,7 +710,7 @@ impl Panel
                      {
                          for position in [SubtitlePosition.Bottom, .Center, .Top]
                          {
-                             positions.addChoice(subtitlePositionText(position), g_SubtitleSettings.position == position, func|view, position|() { g_SubtitleSettings.position = position; view.subtitleSettingsChanged() })
+                             positions.addChoice(subtitlePositionText(position), g_SubtitleSettings.position == position, func|view, position|() { view.sendCommandEvent(FilmCommands.SubtitleStyle, [Viewer.enumOption("position", position).toString()]) })
                          }
                      },
                      icon: .theme().icon(.GoTo, themeRowIconSize(.themeMetrics())))
@@ -722,7 +721,7 @@ impl Panel
                      {
                          for color in [SubtitleColor.White, .Yellow]
                          {
-                             colors.addChoice(subtitleColorText(color), g_SubtitleSettings.color == color, func|view, color|() { g_SubtitleSettings.color = color; view.subtitleSettingsChanged() })
+                             colors.addChoice(subtitleColorText(color), g_SubtitleSettings.color == color, func|view, color|() { view.sendCommandEvent(FilmCommands.SubtitleStyle, [Viewer.enumOption("color", color).toString()]) })
                          }
                      },
                      icon: .theme().icon(.Picker, themeRowIconSize(.themeMetrics())))

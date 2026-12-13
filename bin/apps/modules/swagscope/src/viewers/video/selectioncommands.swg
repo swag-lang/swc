@@ -8,11 +8,22 @@ namespace FilmCommands
     const Speed    = "scope.video.setSpeed"
     const Audio    = "scope.video.selectAudioTrack"
     const Subtitle = "scope.video.selectSubtitle"
+    const SubtitleStyle = "scope.video.subtitleStyle"
 }
 
 private struct SpeedOptions { rate: f64 }
 private struct AudioOptions { track: u32 }
 private struct SubtitleOptions { source: SubtitleSource; track: u32 }
+
+private struct SubtitleStyleOptions
+{
+    font: SubtitleFont
+    size: SubtitleSize
+    effect: SubtitleEffect
+    position: SubtitlePosition
+    color: SubtitleColor
+    delay: f64
+}
 
 impl Panel
 {
@@ -62,6 +73,102 @@ impl Panel
             {
                 .selectSubtitle(.Sidecar, index)
             }
+        }
+    }
+
+    mtd setNamedSubtitleStyle(arguments: [..] const string)
+    {
+        var options: SubtitleStyleOptions
+        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        if parsed.isSet.delay and (not Math.isFinite(options.delay) or Math.abs(options.delay) > MaxSubtitleDelay)
+        {
+            return
+        }
+
+        let style = ref g_SubtitleSettings
+        if parsed.isSet.font
+        {
+            style.font = options.font
+        }
+
+        if parsed.isSet.size
+        {
+            style.size = options.size
+        }
+
+        if parsed.isSet.effect
+        {
+            style.effect = options.effect
+        }
+
+        if parsed.isSet.position
+        {
+            style.position = options.position
+        }
+
+        if parsed.isSet.color
+        {
+            style.color = options.color
+        }
+
+        if parsed.isSet.delay
+        {
+            .subtitleDelay = options.delay
+            .subtitleLastSeconds = -1
+        }
+
+        .subtitleSettingsChanged()
+        .refreshSubtitle()
+    }
+
+    mtd describeSubtitleStyleCommands(entries: *Viewer.LensEntries)
+    {
+        let local = texts()
+        entries.addArgumentCommand(FilmCommands.SubtitleStyle, local.ui_SubtitleAppearance, .Appearance, func|view = me|(args) { view.setNamedSubtitleStyle(args) }, list: false)
+        if entries.prefix == .Line or (entries.prefix == .None and entries.query.isEmpty())
+        {
+            return
+        }
+
+        let style = ref g_SubtitleSettings
+        for value in [SubtitleFont.Sans, .Monospace]
+        {
+            let option = Viewer.enumOption("font", value)
+            let title  = Format.toString("% · %", local.ui_SubtitleFont, subtitleFontText(value))
+            entries.addInvocation(FilmCommands.SubtitleStyle, [option.toString()], title, .Edit, checked: style.font == value)
+        }
+
+        for value in [SubtitleSize.Small, .Normal, .Large, .VeryLarge]
+        {
+            let option = Viewer.enumOption("size", value)
+            let title  = Format.toString("% · %", local.ui_SubtitleSize, subtitleSizeText(value))
+            entries.addInvocation(FilmCommands.SubtitleStyle, [option.toString()], title, .ZoomIn, checked: style.size == value)
+        }
+
+        for value in [SubtitleEffect.Outline, .Shadow, .Background, .None]
+        {
+            let option = Viewer.enumOption("effect", value)
+            let title  = Format.toString("% · %", local.ui_SubtitleEffect, subtitleEffectText(value))
+            entries.addInvocation(FilmCommands.SubtitleStyle, [option.toString()], title, .Appearance, checked: style.effect == value)
+        }
+
+        for value in [SubtitlePosition.Bottom, .Center, .Top]
+        {
+            let option = Viewer.enumOption("position", value)
+            let title  = Format.toString("% · %", local.ui_SubtitlePosition, subtitlePositionText(value))
+            entries.addInvocation(FilmCommands.SubtitleStyle, [option.toString()], title, .GoTo, checked: style.position == value)
+        }
+
+        for value in [SubtitleColor.White, .Yellow]
+        {
+            let option = Viewer.enumOption("color", value)
+            let title  = Format.toString("% · %", local.ui_SubtitleColor, subtitleColorText(value))
+            entries.addInvocation(FilmCommands.SubtitleStyle, [option.toString()], title, .Picker, checked: style.color == value)
+        }
+
+        if .subtitleDelay != 0
+        {
+            entries.addInvocation(FilmCommands.SubtitleStyle, ["--delay=0"], local.ui_SubtitleDelayReset, .Update)
         }
     }
 

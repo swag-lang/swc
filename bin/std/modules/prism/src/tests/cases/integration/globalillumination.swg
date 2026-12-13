@@ -497,6 +497,65 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     Swag.require(device.stats().stateMismatches == 0)
 }
 
+// A double-sided partition lies exactly on a plane of the probe grid. A point light is on the
+// other side. The probes must move off the partition before collecting light from either room.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    var scene: Scene
+    var mesh: Mesh
+    mesh.primitives.add(giQuad({0, 0, 0}, {2, 0, 0}, {0, 0, 1}, 0))
+    mesh.primitives.add(giQuad({0, 2, 0}, {0, 0, 1}, {2, 0, 0}, 0))
+    mesh.primitives.add(giQuad({0, 1, -1}, {0, 1, 0}, {2, 0, 0}, 0))
+    mesh.primitives.add(giQuad({0, 1, 1}, {2, 0, 0}, {0, 1, 0}, 0))
+    mesh.primitives.add(giQuad({-2, 1, 0}, {0, 0, 1}, {0, 1, 0}, 0))
+    mesh.primitives.add(giQuad({2, 1, 0}, {0, 1, 0}, {0, 0, 1}, 0))
+    mesh.primitives.add(giQuad({0, 1, 0}, {0, 0, 1.125}, {0, 1.125, 0}, 0))
+    scene.meshes.add(#move mesh)
+    scene.materials.add(Material{baseColor: {0.72, 0.72, 0.72, 1}, metallic: 0, roughness: 1, doubleSided: true})
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+
+    var renderer = expect giRenderer(gpu, [8, 6, 8], 1)
+    renderer.settings.shadows.enabled = true
+    renderer.settings.exposure.scale = 0.21
+    expect renderer.upload(scene)
+    var world: RenderWorld
+    world.extract(scene)
+    discard world.addLight(Light{kind: .Point, intensity: 20}, Matrix4x4.createTranslation({-1.05, 1.5, 0}))
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+
+    var camera: OrbitCamera
+    camera.target      = {0.58, 0.85, -0.5}
+    camera.distance    = 1.56
+    camera.yaw         = Angle.fromDegrees(34)
+    camera.pitch       = Angle.fromDegrees(7)
+    camera.verticalFov = Angle.fromDegrees(43)
+    camera.sceneRadius = 5
+    for 32
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let center = cast(s32, GiSize / 2)
+    let isolated = giLinear(expect gpu.readTarget(target), center, center)
+    camera.target.x = -camera.target.x
+    camera.yaw = Angle.fromDegrees(-34)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let lit = giLinear(expect gpu.readTarget(target), center, center)
+    Console.printf("coplanar probe partition: isolated %, lit %\n", isolated, lit)
+    Swag.require(lit > 0.1 and isolated < 0.005, "a probe centered on a thin wall leaks light into the isolated room")
+}
+
 // A morphed panel slides out of the lit room. Its bind positions span the room and would
 // still block the ceiling light in the persistent probe volume.
 #[Swag.TestTag("integration.renderer.vulkan")]

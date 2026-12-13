@@ -26,11 +26,18 @@ uint classifyProbe(uint slot, uint fixedRays, float spacing, uint previousState,
     vec3  nearestFrontRay  = vec3(0.0);
     vec3  nearestBackRay   = vec3(0.0);
     vec3  farthestFrontRay = vec3(0.0);
+    vec3  contacts = vec3(0.0);
     bool  nearCell = false;
     for (uint ray = 0u; ray < fixedRays; ray++)
     {
         float distance  = probeRayResult(slot, ray).w;
         vec3  direction = probeFixedRayDirection(ray);
+        if (distance == 0.0)
+        {
+            contacts += probeRaySurface(slot, ray).yzw;
+            nearCell = true;
+            continue;
+        }
         if (distance < 0.0)
         {
             // Back faces were stored at a fifth of their distance.
@@ -63,7 +70,11 @@ uint classifyProbe(uint slot, uint fixedRays, float spacing, uint previousState,
     }
 
     bool inside = float(backfaces) > BackfaceFraction * float(fixedRays);
-    if (inside && nearestBack < 1e30)
+    if (dot(contacts, contacts) > 0.0)
+    {
+        offset += normalize(contacts) * (0.1 * spacing);
+    }
+    else if (inside && nearestBack < 1e30)
     {
         offset += nearestBackRay * (nearestBack + 0.1 * spacing);
     }

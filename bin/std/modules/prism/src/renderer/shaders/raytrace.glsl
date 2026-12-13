@@ -585,8 +585,9 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement)
     vec4 emission = traceMaterialEmission(s.material);
     uint flags = floatBitsToUint(emission.w);
 #ifdef PROBE_TRACES
-    // Fixed placement rays and rejected back faces only report signed geometric distance.
+    // Placement needs the authored normal to move origins in contact with a surface.
     s.backface = !s.front && (flags & TraceMaterialDoubleSided) == 0u;
+    s.geometric = geometric;
     if (placement || s.backface)
         return s;
 #endif

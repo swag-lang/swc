@@ -7,6 +7,7 @@
 // probe volume for every further bounce (its irradiance for the diffuse part, its radiance toward
 // the mirror direction for the specular part), the environment where no probe covers the point.
 // The back of a one-sided surface is black, and a miss brings the environment.
+// Radiance alpha stores the fraction left uncovered by the screen's geometry and lighting.
 //
 // Push constants are those of the traced scene: the pass tables hold the view record, the depth
 // and the normals of the G-buffer and the parameters; the pass values hold the storage views of
@@ -112,6 +113,7 @@ void main()
         }
     }
 
+    float screenConfidence = covered ? specularHistoryConfidence(view.camera.xyz - s.position, l, s.roughness, s.unlit ? 0.0 : s.metallic) : 0.0;
     imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(s.position, 1.0));
-    imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(min(radiance, vec3(HalfMax)), covered ? 0.0 : 1.0));
+    imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(min(radiance, vec3(HalfMax)), 1.0 - screenConfidence));
 }

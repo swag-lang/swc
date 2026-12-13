@@ -152,7 +152,7 @@ void main()
 
         // The probe portion comes from the current hit. Only the part the probes cannot
         // supply needs a matching surface and lit color in the previous view.
-        float currentFade = borderFade(ray.xy, 0.05);
+        float currentFade = borderFade(ray.xy, 0.05) * (ray.w - 1.0);
         if (currentFade <= 0.0)
             continue;
 

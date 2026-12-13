@@ -366,6 +366,29 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     let front = renderFrames(gpu, ref renderer, ref world, camera, 120, 80, 5)
     let frontRed = meanRed(front, sample)
     Swag.require(frontRed > 50 and backRed < 5, "the floor mirror shows a panel from its back")
+
+    // The light now makes a narrow highlight pointing from the panel toward the camera. The
+    // panel still faces the mirror, but that highlight cannot leave it in the mirror's direction.
+    scene.materials[1] = Prism.Material{metallic: 1, roughness: 0.22, baseColor: {1, 0.05, 0.05, 1}}
+    expect renderer.upload(ref scene)
+    world.extract(ref scene)
+    let panelPoint = scene.nodes[1].translation
+    let tilt       = Angle.fromDegrees(65).radians
+    let normal     = Vector3{0, Math.cos(tilt), Math.sin(tilt)}
+    let toCamera   = (eye - panelPoint).normalized()
+    let direction  = normal * (2 * normal.dot(toCamera)) - toCamera
+    let lightPose  = Matrix4x4.createLookAt({}, -direction, {0, 1, 0}).inverted()
+    discard world.addLight(Prism.Light{kind: .Directional, intensity: 6}, lightPose)
+    renderer.settings.screenSpace.debugView = .None
+    let seen    = renderFrames(gpu, ref renderer, ref world, camera, 120, 80, 5)
+    let lit     = pixelOf(camera, panelPoint, 120, 80)
+    let seenRed = meanRed(seen, lit)
+    renderer.settings.screenSpace.debugView = .Reflections
+    let reflection = renderFrames(gpu, ref renderer, ref world, camera, 120, 80, 5)
+    let reflectedRed = meanRed(reflection, sample)
+    Console.printf("metallic panel red from the camera %, from the mirror %\n", seenRed, reflectedRed)
+    Swag.require(seenRed > 120 and reflectedRed < seenRed * 0.2,
+                 "the mirror borrows a metallic highlight that only faces the camera")
 }
 
 // An object that moves right between two frames has motion toward +X in the G-buffer, and the

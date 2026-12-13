@@ -220,11 +220,12 @@ vec2 encodeOctahedral(vec3 n)
     return folded * 0.5 + 0.5;
 }
 
-// One texel of the G-buffer: the shading normal in world space and the perceptual roughness.
+// One texel of the G-buffer: the world-space shading normal, perceptual roughness and metallicity.
 struct GBufferSample
 {
     vec3  normal;
     float roughness;
+    float metallic;
 };
 
 GBufferSample readGBuffer(uint normalsIndex, ivec2 p)
@@ -233,7 +234,22 @@ GBufferSample readGBuffer(uint normalsIndex, ivec2 p)
     GBufferSample result;
     result.normal    = decodeOctahedral(texel.xy);
     result.roughness = texel.z;
+    result.metallic  = texel.w;
     return result;
+}
+
+// For metallic hits, estimate the overlap of the two reflected lobes by evaluating the
+// GGX distribution at half the angle between the camera and the ray's outgoing direction.
+float specularHistoryConfidence(vec3 toCamera, vec3 rayDirection, float roughness, float metallic)
+{
+    if (metallic == 0.0)
+        return 1.0;
+
+    float sinHalf2 = 0.5 * (1.0 + clamp(dot(normalize(toCamera), rayDirection), -1.0, 1.0));
+    float alpha = max(roughness * roughness, 0.005);
+    float alpha2 = alpha * alpha;
+    float overlap = alpha2 / (alpha2 + (1.0 - alpha2) * sinHalf2);
+    return mix(1.0, overlap * overlap, metallic);
 }
 
 // Returns the offset, within its block of `scale` by `scale` pixels, of the pixel a texel of a
@@ -388,8 +404,10 @@ vec3 sampleCosine(vec2 u)
 
 struct TraceResult
 {
-    bool hit;
-    vec3 position;     // Texture coordinates and stored depth where the ray stopped.
+    bool  hit;
+    vec3  position;     // Texture coordinates and stored depth where the ray stopped.
+    float roughness;
+    float metallic;
 };
 
 // Returns the parameter along `direction` where the ray from `origin` leaves the cell `cell` of a
@@ -409,6 +427,8 @@ TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthInd
     TraceResult result;
     result.hit      = false;
     result.position = origin;
+    result.roughness = 1.0;
+    result.metallic  = 0.0;
 
     vec3 direction = end - origin;
     vec2 size      = view.viewport.xy;
@@ -474,10 +494,16 @@ TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthInd
             {
                 // The history shows the camera-facing side of this surface. A ray reaching
                 // its back cannot reuse that light; keep marching within the same step budget.
-                if (normalsIndex == 0u || dot(readGBuffer(normalsIndex, texel).normal, worldDirection) < 0.0)
+                GBufferSample surface = GBufferSample(vec3(0.0), 1.0, 0.0);
+                if (normalsIndex != 0u)
+                    surface = readGBuffer(normalsIndex, texel);
+
+                if (normalsIndex == 0u || dot(surface.normal, worldDirection) < 0.0)
                 {
-                    result.hit      = true;
-                    result.position = position;
+                    result.hit       = true;
+                    result.position  = position;
+                    result.roughness = surface.roughness;
+                    result.metallic  = surface.metallic;
                     return result;
                 }
             }

@@ -959,6 +959,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the panel's back. On ChronographWatch, the count of pixels with every display channel above 240
   after 32 frames falls from 6,341 to 5,918 with screen reflections alone. Reusing the camera's
   outgoing specular radiance in a different direction remains the larger error.
+- Metallic screen hits weight the stored radiance by the overlap of the ray and camera lobes.
+  The G-buffer's existing two alpha bits carry metallicity, and the hybrid path uses the same
+  weight to fill the uncovered lobe with traced radiance. A directional light makes the Vulkan
+  mirror fixture's metal panel read 255 from the camera. Its false reflected red falls from
+  214 to 25 while the same unlit panel remains visible in reflection. The ChronographWatch count
+  after 32 frames falls further to 5,048 with screen reflections alone. The hybrid frame recovers
+  much of the gold on the upper strap; the clasp still clips under the benchmark HDR environment.
 
 - Probe rays evaluate diffuse transmission on thin materials. A backlit cloth sends tinted
   radiance into the room, and a shadow ray can transmit light through the nearest sheet

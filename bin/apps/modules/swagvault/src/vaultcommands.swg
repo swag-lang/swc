@@ -452,6 +452,7 @@ impl MainWindow
             checked = .autoUnmount.onIdle
 
         case VaultCommands.IdleTimeout:
+            evt.argumentHelp = "Use --minutes with 5, 15, 30 or 60."
             name     = texts.ui_IdleTimeout
             icon     = .HourGlass
             disabled = not .autoUnmount.onIdle

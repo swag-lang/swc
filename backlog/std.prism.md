@@ -763,6 +763,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   from 0.0495 to 0.0449 on the plain GLB and from 0.0495 to 0.0456 on the KTX-BasisU variant. The
   vase, hurricane candle holder and commercial refrigerator have the same scores.
   [ChronographWatch GLB and reference image](../tools/render-benchmark/README.md#modern-material-references)
+- Evidence: a depth-scaled Snell/GGX cone makes a near and a far stripe pattern distinguishable
+  through the same frosted pane. The far pattern's display contrast is 49 codes with one filtered
+  sample and 56 with two GGX quantiles, against 58 in Cycles and 26 with Prism's current fixed
+  footprint. Babylon.js gives 174 at both distances. The prototype makes the refrigerator's
+  bottles too sharp: its FLIP against the Sample Viewer rises from 0.0375 to 0.0411, and its mean
+  luma error in the door region against Cycles rises from 25.4 to 29.6 codes. Keep the existing
+  filter until the cone accounts for more than the nearest depth at its center.
 - Evidence: generated tangents are not the cause of CompareAnisotropy's cap. The importer now
   generates missing tangents with MikkTSpace (`Primitive.generateTangents`, `src/scene/mikktspace.swg`)
   instead of the renderer's per-vertex average. In devmode its corners match the Sample Viewer's

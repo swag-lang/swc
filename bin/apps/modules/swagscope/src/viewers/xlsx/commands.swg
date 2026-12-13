@@ -13,12 +13,22 @@ namespace WorkbookCommands
     const PivotColumn  = "scope.xlsx.pivotColumn"
     const PivotStatus  = "scope.xlsx.pivotStatus"
     const PivotValues  = "scope.xlsx.choosePivotValues"
+    const Filter       = "scope.xlsx.filter"
     const PivotPage    = "scope.xlsx.pivotPage"
 }
 
 private struct SheetOptions
 {
     sheet: u64
+}
+
+private struct FilterOptions
+{
+    address: String
+    value:   String
+    choices: Array!{u32}
+    clear:   bool
+    select:  bool
 }
 
 private struct CellOptions
@@ -59,6 +69,7 @@ impl Panel
     {
         let local = texts()
         .addSheetCommands(entries)
+        entries.addArgumentCommand(WorkbookCommands.Filter, local.ui_ApplyFilter, .Filter, func|view = me|(args) { view.runFilterCommand(args) }, disabled: not .grid)
         entries.addArgumentCommand(WorkbookCommands.Cell, local.cmd_GoToCell, .GoTo, func|view = me|(args) { view.goToCellCommand(args) }, disabled: .visible.isEmpty())
         entries.addArgumentCommand(WorkbookCommands.Pivot, local.ui_PivotTable, .GoTo, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.Pivot, args) }, list: false)
         entries.addArgumentCommand(WorkbookCommands.PivotGroup, local.ui_AllPivotGroups, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotGroup, args) }, list: false)
@@ -120,6 +131,79 @@ impl Panel
 
         .showSheet(target.sheet)
         .revealCell(target.address)
+    }
+
+    mtd runFilterCommand(arguments: [..] const string)
+    {
+        let grid = .grid
+        if not grid
+        {
+            return
+        }
+
+        let sheet = unwrap grid.sheet
+        var options: FilterOptions
+        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let address = parsed.isSet.address ? catch Address.parse(options.address) { return; } : grid.selected
+        let filter = sheet.filterAt(address)
+        if not filter
+        {
+            let pivot = sheet.pivotFilterAt(address)
+            if pivot != Swag.U64.Max and not parsed.isSet.value and not parsed.isSet.choices and not options.clear and not options.select
+            {
+                grid.editPivotFilter(pivot, address)
+            }
+
+            return
+        }
+
+        if not parsed.isSet.value and not parsed.isSet.choices and not options.clear and not options.select
+        {
+            grid.editColumnFilter(address)
+            return
+        }
+
+        if filter.usesSavedVisibility(address.column)
+        {
+            return
+        }
+
+        if options.clear and not parsed.isSet.value and not options.select and not parsed.isSet.choices
+        {
+            grid.setColumnFilter(address, "")
+        }
+        else if options.select and not options.clear and not parsed.isSet.value
+        {
+            let available = filter.valueChoices(sheet, address.column)
+            var values: Array!{string}
+            for choice in options.choices
+            {
+                if choice >= available.count
+                {
+                    return
+                }
+
+                values.add(available[choice].value)
+            }
+
+            filter.setValues(address.column, values.toSlice())
+            grid.refreshFilter(address)
+        }
+        else if parsed.isSet.value and not options.clear and not options.select and not parsed.isSet.choices
+        {
+            let kind = filter.editKind(address.column)
+            if kind == .Value
+            {
+                grid.setColumnFilter(address, options.value)
+            }
+            else
+            {
+                catch grid.setAdvancedFilter(address, kind, options.value)
+                {
+                    MessageDlg.ok(unwrap grid.surface, texts().ui_InvalidFilter)
+                }
+            }
+        }
     }
 
     mtd runPivotCommand(id: WndId, arguments: [..] const string)
@@ -201,13 +285,28 @@ func addPivotInvocation(entries: *Viewer.LensEntries, id: WndId, sheet, pivot: u
     return entries.addInvocation(id, args.toSlice(), title, icon, checked: checked, disabled: disabled)
 }
 
-impl Grid
+func filterArguments(address: Address)->Array!{String}
 {
-    mtd postPivotCommand(id: WndId, index: u64, value: u32)
+    var arguments: #returntype
+    arguments.add(Format.toString("--address=%", address.label()))
+    return arguments
+}
+
+func addChoiceArguments(arguments: *Array!{String}, choices: [..] const u32)
+{
+    if choices.count
     {
-        let token = value == Swag.U32.Max ? String.from("all") : Format.toString("%", value)
-        let options = pivotArguments(index, token)
-        let arguments = CommandLine.argumentViews(options.toSlice())
-        .postCommandEvent(id, arguments.toSlice())
+        arguments.add("--choices")
+        for choice in choices
+        {
+            arguments.add(Format.toString("%", choice))
+        }
     }
+}
+
+func addPivotMenuChoice(menu: *MenuCtrl, label: string, id: WndId, pivot: u64, value: string, checked: bool)
+{
+    let options = pivotArguments(pivot, value)
+    let arguments = CommandLine.argumentViews(options.toSlice())
+    menu.addRadioItem(label, id, checked: checked).setArguments(arguments.toSlice())
 }

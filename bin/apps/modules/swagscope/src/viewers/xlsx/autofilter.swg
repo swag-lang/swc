@@ -679,18 +679,9 @@ impl Grid
 
     mtd editHeaderFilter(address: Address)
     {
-        let sheet = unwrap .sheet
-        if sheet.filterAt(address)
-        {
-            .editColumnFilter(address)
-            return
-        }
-
-        let index = sheet.pivotFilterAt(address)
-        if index != Swag.U64.Max
-        {
-            .editPivotFilter(index, address)
-        }
+        let arguments = filterArguments(address)
+        let tokens = CommandLine.argumentViews(arguments.toSlice())
+        .sendCommandEvent(WorkbookCommands.Filter, tokens.toSlice())
     }
 
     mtd createPivotFilterMenu(index: u64)->*MenuCtrl
@@ -699,26 +690,26 @@ impl Grid
         let pivot = ref sheet.pivots[index]
         let menu  = MenuCtrl.createPopup(me, owner: me)
         menu.addLabel(pivot.rows[0])
-        menu.addRadioItem(texts().ui_AllPivotGroups, Format.toString("%", Swag.U32.Max), checked: pivot.selected == Swag.U32.Max)
+        addPivotMenuChoice(menu, texts().ui_AllPivotGroups, WorkbookCommands.PivotGroup, index, "all", pivot.selected == Swag.U32.Max)
         for _, group in pivot.groups
         {
             let label = pivot.groupLabel(sheet, cast(u32, group))
             if label.count
             {
-                menu.addRadioItem(label, Format.toString("%", group), checked: pivot.selected == group)
+                addPivotMenuChoice(menu, label, WorkbookCommands.PivotGroup, index, Format.toString("%", group), pivot.selected == group)
             }
         }
 
         if not pivot.cache.page and not pivot.cache.choices.isEmpty()
         {
             menu.addSeparator()
-            menu.addPopup(pivot.cache.fieldName, .createPivotCacheMenu(pivot), icon: .theme().icon(.Filter, themeRowIconSize(.themeMetrics())))
+            menu.addPopup(pivot.cache.fieldName, .createPivotCacheMenu(index, pivot), icon: .theme().icon(.Filter, themeRowIconSize(.themeMetrics())))
         }
 
         return menu
     }
 
-    private mtd createPivotCacheMenu(pivot: *const SavedPivot)->*MenuCtrl
+    private mtd createPivotCacheMenu(pivotIndex: u64, pivot: *const SavedPivot)->*MenuCtrl
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         if pivot.cache.page
@@ -728,19 +719,21 @@ impl Grid
 
         let all      = pivot.cache.page ? texts().ui_RestorePivotPage : texts().ui_AllPivotGroups
         let restored = pivot.cache.page ? not pivot.pageEdited : pivot.status == Swag.U32.Max
-        menu.addRadioItem(all, Format.toString("s%", Swag.U32.Max), checked: restored)
+        addPivotMenuChoice(menu, all, WorkbookCommands.PivotStatus, pivotIndex, "all", restored)
         for ref choice, index in pivot.cache.choices
         {
             let label   = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
             let checked = pivot.cache.page ? pivot.pageEdited and pivot.pageChoices.count == 1 and pivot.pageChoices[0] == index :
                           pivot.status == index
-            menu.addRadioItem(label, Format.toString("s%", index), checked: checked)
+            addPivotMenuChoice(menu, label, WorkbookCommands.PivotStatus, pivotIndex, Format.toString("%", index), checked)
         }
 
         if pivot.cache.page
         {
             menu.addSeparator()
-            menu.addItem(Format.toString("%…", texts().ui_ChoosePivotValues), "pivot.page.values")
+            let options = pivotArguments(pivotIndex)
+            let tokens = CommandLine.argumentViews(options.toSlice())
+            menu.addItem(Format.toString("%…", texts().ui_ChoosePivotValues), WorkbookCommands.PivotValues).setArguments(tokens.toSlice())
         }
 
         return menu
@@ -753,21 +746,20 @@ impl Grid
         let axis  = ref pivot.columns
         let menu  = MenuCtrl.createPopup(me, owner: me)
         menu.addLabel(axis.field)
-        menu.addRadioItem(texts().ui_AllPivotColumns, Format.toString("%", Swag.U32.Max), checked: axis.selected == Swag.U32.Max)
+        addPivotMenuChoice(menu, texts().ui_AllPivotColumns, WorkbookCommands.PivotColumn, index, "all", axis.selected == Swag.U32.Max)
         for column in axis.first until axis.last + 1
         {
             if let cell = sheet.cellAt({pivot.filterHeader.row, column})
             {
-                menu.addRadioItem(cell.text.count ? cell.text : texts().ui_FilterBlank,
-                                  Format.toString("%", column),
-                                  checked: axis.selected == column)
+                addPivotMenuChoice(menu, cell.text.count ? cell.text : texts().ui_FilterBlank,
+                                   WorkbookCommands.PivotColumn, index, Format.toString("%", column), axis.selected == column)
             }
         }
 
         return menu
     }
 
-    private mtd editPivotFilter(index: u64, header: Address)
+    mtd editPivotFilter(index: u64, header: Address)
     {
         let pivot  = ref .sheet!.pivots[index]
         let column = header.row == pivot.columns.header.row and
@@ -778,30 +770,8 @@ impl Grid
                    header.column == pivot.cache.pageCell.column
         let button = .filterButtonRect(header)
         let below  = .localToSurface(Math.Point{button.x, button.bottom() + 1})
-        let menu   = column ? .createPivotColumnsMenu(index) : page ? .createPivotCacheMenu(pivot) : .createPivotFilterMenu(index)
-        let result = menu.doModal(below, autoDestroy: true, dispatchCommand: false)
-        if result
-        {
-            if column
-            {
-                let item = catch StrConv.toU32(result) { return; }
-                .postPivotCommand(WorkbookCommands.PivotColumn, index, item)
-            }
-            else if result == "pivot.page.values"
-            {
-                .postPivotCommand(WorkbookCommands.PivotValues, index, Swag.U32.Max)
-            }
-            else if Utf8.startsWith(result, "s")
-            {
-                let status = catch StrConv.toU32(result[1 to]) { return; }
-                .sigPivotStatus.call(me, index, status)
-            }
-            else
-            {
-                let group = catch StrConv.toU32(result) { return; }
-                .postPivotCommand(WorkbookCommands.PivotGroup, index, group)
-            }
-        }
+        let menu   = column ? .createPivotColumnsMenu(index) : page ? .createPivotCacheMenu(index, pivot) : .createPivotFilterMenu(index)
+        discard menu.doModal(below, autoDestroy: true)
     }
 
     mtd applyPivotGroup(index: u64, group: u32)
@@ -913,16 +883,10 @@ impl Grid
                                                                 confirmButtonText: texts().ui_ApplyFilter})
         if dialog.doModal() == Dialog.BtnOk
         {
-            if kind == .Value
-            {
-                .setColumnFilter(header, dialog.text())
-                return
-            }
-
-            catch .setAdvancedFilter(header, kind, dialog.text())
-            {
-                MessageDlg.ok(.surface, texts().ui_InvalidFilter)
-            }
+            var arguments = filterArguments(header)
+            arguments.add(Format.toString("--value=%", dialog.text()))
+            let tokens = CommandLine.argumentViews(arguments.toSlice())
+            .sendCommandEvent(WorkbookCommands.Filter, tokens.toSlice())
         }
     }
 }

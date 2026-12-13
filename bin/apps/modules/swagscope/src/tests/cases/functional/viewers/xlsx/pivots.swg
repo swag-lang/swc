@@ -119,13 +119,16 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
         if let menu = host.capturedPopupMenu()
         {
             deref choseGroup = true
-            Swag.require(menu.items.count == 4 and menu.items[3]!.id == "1" and menu.items[3]!.checked)
-            Swag.require(host.clickPopupMenuItem("0"))
+            Swag.require(menu.items.count == 4 and menu.items[3]!.id == Xlsx.WorkbookCommands.PivotGroup and menu.items[3]!.checked)
+            host.keyPress(.Home)
+            host.keyPress(.Down)
+            host.keyPress(.Return)
         }
     }
 
     host.click(grid.localToSurface(button.center()))
     host.app.sigFrame.clear()
+    host.pumpPostedEvents()
     Swag.require(choseGroup and pivot.selected == 0)
     Swag.require(sheet.cellAt({2, 0})!.text == "North" and sheet.cellAt({3, 1})!.number == 2)
     Swag.require(not sheet.cellAt({3, 2})!.text.count)
@@ -301,7 +304,7 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     Swag.require(sheet.cellAt({0, 1})!.text == "12-Nov" and sheet.cellAt({3, 0})!.text == "West")
     Swag.require(sheet.cellAt({4, 1})!.text == "22" and sheet.rowCount == 6 and grid.rowOffsets.count == 7)
 
-    panel.requestPivotPage(0, 0, [0_u32, 1, 1], true)
+    window.sendCommandEvent(Xlsx.WorkbookCommands.PivotPage, ["--pivot=1", "--choices", "0", "1", "1"])
     Swag.require(pivot.pageChoices.count == 2 and sheet.cellAt({0, 1})!.text == "(Multiple Items)")
     Swag.require(sheet.cellAt({4, 1})!.text == "27" and
                  sheet.cellAt({6, 1})!.text == "37" and

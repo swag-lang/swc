@@ -191,16 +191,23 @@ impl Grid
         dialog.addButton(texts().ui_ApplyFilter, Dialog.BtnOk, true)
         let picker = FilterValuePicker.create(dialog, #move choices)
         let action = dialog.doModal()
+        var options = pivotArguments(index)
         if action == ClearFilterAction
         {
-            let empty: [..] const u32 = []
-            .sigPivotPage.call(me, index, empty, false)
+            options.add("--restore")
         }
         else if action == Dialog.BtnOk
         {
             let selected = picker.selectedIndices()
-            .sigPivotPage.call(me, index, selected.toSlice(), true)
+            addChoiceArguments(ref options, selected.toSlice())
         }
+        else
+        {
+            return
+        }
+
+        let arguments = CommandLine.argumentViews(options.toSlice())
+        .postCommandEvent(WorkbookCommands.PivotPage, arguments.toSlice())
     }
 
     mtd editFilterValues(header: Address, filter: *WorksheetFilter)
@@ -212,15 +219,23 @@ impl Grid
         dialog.addButton(texts().ui_ApplyFilter, Dialog.BtnOk, true)
         let picker = FilterValuePicker.create(dialog, filter.valueChoices(sheet, header.column))
         let action = dialog.doModal()
+        var options = filterArguments(header)
         if action == ClearFilterAction
         {
-            .setColumnFilter(header, "")
+            options.add("--clear")
         }
         else if action == Dialog.BtnOk
         {
-            let chosen = picker.selections()
-            filter.setValues(header.column, chosen.toSlice())
-            .refreshFilter(header)
+            options.add("--select")
+            let selected = picker.selectedIndices()
+            addChoiceArguments(ref options, selected.toSlice())
         }
+        else
+        {
+            return
+        }
+
+        let arguments = CommandLine.argumentViews(options.toSlice())
+        .sendCommandEvent(WorkbookCommands.Filter, arguments.toSlice())
     }
 }

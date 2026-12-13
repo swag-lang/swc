@@ -310,31 +310,6 @@ private impl Panel
                 view.revealCell(target.address)
             }
 
-            .grid.sigPivotStatus += func|view = me|(_, index, status)
-            {
-                view.grid?.postPivotCommand(WorkbookCommands.PivotStatus, index, status)
-            }
-
-            .grid.sigPivotPage += func|view = me|(_, index, choices, edited)
-            {
-                var options = pivotArguments(index, sheet: view.sheet + 1)
-                if not edited
-                {
-                    options.add("--restore")
-                }
-                else if choices.count
-                {
-                    options.add("--choices")
-                    for choice in choices
-                    {
-                        options.add(Format.toString("%", choice))
-                    }
-                }
-
-                let arguments = CommandLine.argumentViews(options.toSlice())
-                view.postCommandEvent(WorkbookCommands.PivotPage, arguments.toSlice())
-            }
-
             .grid.sigFilterChanged += func|view = me|(_)
             {
                 view.services.searchChanged(view)

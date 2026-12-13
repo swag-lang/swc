@@ -211,6 +211,11 @@ skybox.material.reflectionTexture.rotationY = environment.rotationY;
 
 For Cycles use the HDR as the world environment at zero mapping rotation and convert
 the camera from glTF coordinates `(x, y, z)` to Blender coordinates `(x, -z, y)`.
+The Vitrine panes are single surfaces with glTF thickness values. The Blender importer
+attaches volume absorption to those open meshes. In a Cycles control, closed shells at
+the declared thicknesses of 12 and 18 mm transmit much more of the display. Use the
+original Vitrine for transparency ordering and A Beautiful Game for attenuation through
+closed glass.
 
 Check the films behind the frontage, the lamp through both panes, the refrigerator door,
 and the vase from each angle. The orbit checks whether the composition follows the
@@ -418,7 +423,16 @@ With `-gi` as well, each streamed primitive is traced by the probes through its 
 error `-gi-proxy-error` sets as a fraction of the finest probe spacing; the line reports `proxies`,
 `proxy_bytes`, `traced_triangles`, `traced_bytes`, the batched `traced_updates` with their CPU time
 `traced_update_us`, and `proxies_traced_us`, when the probes traced every primitive.
-For a cold texture comparison, use a fresh `-cache-directory` with `-load Streamed` and
+For a cold texture comparison, use `-load Streamed` and a fresh `-cache-directory` for every
+run. Reuse a warmed `-shader-cache` to separate texture cooking from shader compilation.
+Prism selects the cooked format from material use. Opaque color-only textures can use BC1
+when their mips meet the error limit. Normal-only textures use BC5 and a BC4 plane for Z when
+the device samples both formats. Compare `full_detail_us`, `resident` and `peak_resident` for
+time and resident texture payload bytes, including both normal planes. The loading line
+reports `resident_bc1`, `resident_bc5` and `resident_bc7` as counts of streamed images.
+Check that the run had no cook hits or shader compiles before using its timing.
+
+To measure the Vulkan BC7 prototype, use a fresh `-cache-directory` with `-load Streamed` and
 `-vulkan-bc7 true`. The prototype encodes BC7 base levels in mode 6 on a separate Vulkan
 cooking device. The CPU encodes the remaining levels and handles any Vulkan fallback.
 An existing CPU pack is reused first, and successful Vulkan results have a separate cache key.

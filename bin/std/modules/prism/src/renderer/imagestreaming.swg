@@ -19,8 +19,21 @@ struct ImageStreamingStats
         changes:        u64     // Changes of resident levels since the upload: raises and drops.
         evicted:        u64     // Levels dropped since the upload to stay within the memory budget.
         resident:       u64     // Bytes of GPU memory the textures of the streamed images hold.
+        bc1:            u32     // Streamed images resident as BC1.
+        bc5:            u32     // Streamed images resident as BC5.
+        bc7:            u32     // Streamed images resident as BC7.
         loader:         Streaming.LoaderStats     // Counters of the loader that reads and decodes them.
     }
+}
+
+// How the scene's materials use one source image.
+internal struct ImageUsage
+{
+    color:     bool
+    data:      bool
+    nonRed:    bool
+    alpha:     bool     // A color read can contribute to surface coverage.
+    nonNormal: bool     // A data read needs something other than a tangent-space normal.
 }
 
 // Where a streamed image stands.
@@ -55,6 +68,7 @@ internal struct StreamedLevels
     width:  u32     // Width of the largest level.
     height: u32     // Height of the largest level.
     levels: u32     // Levels held; zero for one image whose chain the device builds.
+    normalZ: bool   // Each BC5 level is followed by the BC4 plane of its filtered Z.
 }
 
 // One texture and its descriptor, staged before replacing an image's current copies.
@@ -62,6 +76,7 @@ internal struct ImageReplacement
 {
     texture: TextureHandle
     entry:   Descriptor
+    normalZ: NormalZBinding
 }
 
 // The neutral texel an image reads before its first level is resident.
@@ -81,6 +96,7 @@ internal struct LevelIndex
     height:     u32     // Height of level zero, in texels.
     levelCount: u32
     vkFormat:   u32     // Vulkan format of the stored levels; zero for universal texels.
+    normalZ:    bool     // The stored mip payload includes a BC4 plane of Z.
     ranges:     Array!{Pixel.Ktx2LevelRange}
 }
 
@@ -100,6 +116,13 @@ internal impl LevelIndex
     mtd const range(level: u32)->Pixel.Ktx2LevelRange => .ranges[level]
     mtd const levelWidth(level: u32)->u32  => Math.max(.width >> level, 1)
     mtd const levelHeight(level: u32)->u32 => Math.max(.height >> level, 1)
+}
+
+// The second GPU plane and its descriptor for a cooked BC5 normal.
+internal struct NormalZBinding
+{
+    texture: TextureHandle
+    entry:   Descriptor
 }
 
 // One image of the scene the renderer streams.
@@ -126,11 +149,13 @@ internal struct StreamedImage
     cook:      TextureCook                      // How an image without levels is cooked; disabled for a KTX2 file.
     cookPath:  String                           // File of its cooked pack, once a lookup found it.
     looking:   bool                             // Whether `head` is the lookup of its cooked pack.
+    packFormat: TextureFormat     // Format recorded in the validated pack descriptor.
     pack:      maybe *Streaming.Pack.Source     // The cooked pack its levels are read from.
 
     // Residency within the memory budget (imageresidency.swg).
     format:        TextureFormat     // Format of the resident levels, linear; meaningful once `formatKnown`.
     formatKnown:   bool
+    normalZ:       NormalZBinding
     wholeWidth:    u32     // Size of an image read whole, once resident.
     wholeHeight:   u32
     demand:        f32 = UnseenDemand     // Log2 of the most screen pixels one texture unit covered in the last frame.
@@ -262,7 +287,7 @@ internal impl ImageStreaming
     }
 
     // Starts streaming `file` as image `index`.
-    mtd add(index: u32, file: ImageFile, colorUse, dataUse, greenUse: bool, active: bool = true, backing: maybe Streaming.ISource = null)
+    mtd add(index: u32, file: ImageFile, usage: ImageUsage, active: bool = true, backing: maybe Streaming.ISource = null)
     {
         if .images.count <= index
         {
@@ -276,25 +301,41 @@ internal impl ImageStreaming
         image.offset   = file.offset
         image.size     = file.size
         image.ktx2     = (file.ktx2 or Utf8.endsWith(file.path, ".ktx2", .Latin1NoCase)) and file.size > Pixel.Ktx2Levels.HeaderSize
-        image.colorUse = colorUse
-        image.dataUse  = dataUse
-        image.greenUse = greenUse
+        image.colorUse = usage.color
+        image.dataUse  = usage.data
+        image.greenUse = usage.nonRed
         if not image.ktx2 and not backing
         {
-            let bc7    = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7))) != 0
-            let srgb   = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7Srgb))) != 0
-            let bc4    = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc4))) != 0
+            let bc7  = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7))) != 0
+            let srgb = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7Srgb))) != 0
+            let bc4  = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc4))) != 0
             var format = TextureFormat.Rgba8
-            if bc4 and dataUse and not colorUse and not greenUse
+            if bc4 and usage.data and not usage.color and not usage.nonRed
             {
                 format = .Bc4
             }
-            else if bc7 and (srgb or not colorUse)
+            else if bc7 and (srgb or not usage.color)
             {
                 format = .Bc7
             }
 
-            image.cook = TextureCook.create(.cache != null, format, linearLight: colorUse and not dataUse)
+            var candidate = TextureFormat.Rgba8
+            if usage.color and not usage.data and not usage.alpha
+            {
+                candidate = .Bc1
+            }
+            else if usage.data and not usage.color and not usage.nonNormal
+            {
+                candidate = .Bc5
+            }
+
+            let sampled = usage.color ? candidate.srgbVariant() : candidate
+            image.cook = TextureCook.create(.cache != null, format, linearLight: usage.color and not usage.data)
+            let canSample = (.sampled & (1_u64 << cast(u64, sampled))) != 0
+            if canSample and (candidate != .Bc5 or bc4)
+            {
+                image.cook.candidate = candidate
+            }
         }
 
         if active
@@ -356,8 +397,8 @@ internal impl ImageStreaming
                 reportViewActivity(activity, .Textures)
                 reportViewCook(activity, .Textures, .Started)
                 defer #fail reportViewCook(activity, .Textures, .Failed)
-                defer #nofail reportViewCook(activity, .Textures, .Finished)
-                try decodeCooked(context, cook, unwrap streaming.cache, encoder)
+                let format = try decodeCooked(context, cook, unwrap streaming.cache, encoder)
+                reportViewCook(activity, .Textures, .Finished, format)
             }
         }
 
@@ -605,6 +646,17 @@ internal impl ImageStreaming
             if image.stage == .Complete
             {
                 result.complete += 1
+            }
+
+            if image.residentBytes
+            {
+                switch image.format
+                {
+                case .Bc1: result.bc1 += 1
+                case .Bc5: result.bc5 += 1
+                case .Bc7: result.bc7 += 1
+                default:   break
+                }
             }
 
             if image.stage == .Failed
@@ -862,9 +914,9 @@ internal impl Renderer
     // Starts streaming the images the importer left in their files and gives each a one-texel
     // neutral texture. The materials can read the placeholder from their first frame without
     // changing shader key when the image arrives.
-    mtd startStreaming(scene: *const Scene, colorUse, dataUse, greenUse: [..] const bool, imageFirst: u32 = 0, materialFirst: u32 = 0, primitiveFirst: u32 = 0, backing: maybe Streaming.ISource = null) fail
+    mtd startStreaming(scene: *const Scene, uses: [..] const ImageUsage, imageFirst: u32 = 0, materialFirst: u32 = 0, primitiveFirst: u32 = 0, backing: maybe Streaming.ISource = null) fail
     {
-        for file, index in scene.imageFiles where not file.path.isEmpty() and (colorUse[index] or dataUse[index])
+        for file, index in scene.imageFiles where not file.path.isEmpty() and (uses[index].color or uses[index].data)
         {
             if not .imageStreaming
             {
@@ -872,7 +924,7 @@ internal impl Renderer
                 .imageStreaming.activity = .activity
             }
 
-            .imageStreaming.add(imageFirst + cast(u32, index), file, colorUse[index], dataUse[index], greenUse[index], .streamOnUpload, backing)
+            .imageStreaming.add(imageFirst + cast(u32, index), file, uses[index], .streamOnUpload, backing)
         }
 
         let streaming = .imageStreaming
@@ -1022,7 +1074,7 @@ internal impl Renderer
 
             var head: StreamedLevels
             Memory.copy(ref head, part.buffer, #sizeof(StreamedLevels))
-            if heads.count and head.format != heads[0].format
+            if heads.count and (head.format != heads[0].format or head.normalZ != heads[0].normalZ)
             {
                 fail Errors.InvalidFormatError{"the levels of a streamed image decoded to different formats"}
             }
@@ -1032,15 +1084,13 @@ internal impl Renderer
         }
 
         let top = heads[0]
-        var replacements: [2] ImageReplacement
-        defer #fail
+        if top.normalZ and (top.format != .Bc5 or not top.levels or image.colorUse or not image.dataUse)
         {
-            for replacement in replacements
-            {
-                .device.destroyDescriptor(replacement.entry)
-                .device.destroyTexture(replacement.texture)
-            }
+            fail Errors.InvalidFormatError{"a streamed normal image has incompatible planes"}
         }
+
+        var replacements: [2] ImageReplacement
+        defer #fail .releaseImageReplacements(replacements)
 
         for pass in 2
         {
@@ -1063,6 +1113,11 @@ internal impl Renderer
                 let old  = color ? .colorTextures[index] : .dataTextures[index]
                 let held = image.resident < image.levels.levelCount ? image.levels.levelCount - image.resident : 0
                 replacement.texture = try .device.createTexture({width: top.width, height: top.height, format: format, levels: delivered + held}, [])
+                if top.normalZ
+                {
+                    replacement.normalZ.texture = try .device.createTexture({width: top.width, height: top.height, format: .Bc4, levels: delivered + held}, [])
+                }
+
                 var level = 0_u32
                 for part, i in parts
                 {
@@ -1070,14 +1125,24 @@ internal impl Renderer
                     var offset = cast(u64, #sizeof(StreamedLevels))
                     for local in head.levels
                     {
-                        let size = format.byteCount(Math.max(head.width >> local, 1), Math.max(head.height >> local, 1))
-                        if offset + size > part.count or Math.max(top.width >> level, 1) != Math.max(head.width >> local, 1)
+                        let width  = Math.max(head.width >> local, 1)
+                        let height = Math.max(head.height >> local, 1)
+                        let size   = format.byteCount(width, height)
+                        let blue   = top.normalZ ? TextureFormat.Bc4.byteCount(width, height) : 0
+                        if offset + size + blue > part.count or Math.max(top.width >> level, 1) != width or
+                           Math.max(top.height >> level, 1) != height
                         {
                             fail Errors.InvalidFormatError{"a streamed image delivered levels that do not match its texture"}
                         }
 
                         try .device.writeTexture({replacement.texture, level, 0, 0}, Swag.makeSlice(part.buffer + offset, size))
                         offset += size
+                        if blue
+                        {
+                            try .device.writeTexture({replacement.normalZ.texture, level, 0, 0}, Swag.makeSlice(part.buffer + offset, blue))
+                            offset += blue
+                        }
+
                         level  += 1
                     }
                 }
@@ -1085,10 +1150,18 @@ internal impl Renderer
                 if held
                 {
                     try .device.copyTextureLevels(old, 0, replacement.texture, delivered, held)
+                    if top.normalZ
+                    {
+                        try .device.copyTextureLevels(image.normalZ.texture, 0, replacement.normalZ.texture, delivered, held)
+                    }
                 }
             }
 
             replacement.entry = try .device.createTextureDescriptor(replacement.texture)
+            if top.normalZ
+            {
+                replacement.normalZ.entry = try .device.createTextureDescriptor(replacement.normalZ.texture)
+            }
         }
 
         .swapImageTextures(index, replacements)
@@ -1116,6 +1189,7 @@ internal impl Renderer
             let entry    = replacements[pass].entry.index
             .materials[material].maps[slot].texture     = entry
             .materialTable[material].maps[slot].texture = entry
+            .materialTable[material].textures[slot].row1.w = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
             .materialsDirty.mark(material)
             if .rayScene.uploaded
             {
@@ -1135,6 +1209,28 @@ internal impl Renderer
             .releaseImageTexture(.dataTextures[index], .dataEntries[index])
             .dataTextures[index] = replacements[1].texture
             .dataEntries[index]  = replacements[1].entry
+            let image = ref streaming.images[index]
+            .releaseNormalZ(image.normalZ)
+            image.normalZ = replacements[1].normalZ
+        }
+    }
+
+    mtd releaseImageReplacements(replacements: [..] const ImageReplacement)
+    {
+        for replacement in replacements
+        {
+            .releaseNormalZ(replacement.normalZ)
+            .device.destroyDescriptor(replacement.entry)
+            .device.destroyTexture(replacement.texture)
+        }
+    }
+
+    mtd releaseNormalZ(plane: NormalZBinding)
+    {
+        if plane.texture.isValid()
+        {
+            .device.destroyDescriptor(plane.entry)
+            .device.destroyTexture(plane.texture)
         }
     }
 

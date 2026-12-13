@@ -178,8 +178,14 @@ internal impl ImageStreaming
             return image.format
         }
 
+        if image.pack
+        {
+            return image.packFormat
+        }
+
         // Vulkan formats 131 to 184 are the BC, ETC2, EAC and ASTC block formats.
         let stored = image.levels.vkFormat
+
         if stored == TextureCook.VkFormatBc4
         {
             return .Bc4
@@ -211,7 +217,7 @@ internal impl ImageStreaming
         var result = 0_u64
         for level in first until end
         {
-            result += format.byteCount(image.levels.levelWidth(level), image.levels.levelHeight(level))
+            result += streamedLevelBytes(format, image.levels.levelWidth(level), image.levels.levelHeight(level), image.levels.normalZ)
         }
 
         return result * copiesOf(image)
@@ -227,7 +233,7 @@ internal impl ImageStreaming
         }
         else if image.formatKnown
         {
-            bytes = .wholeBytes(image, image.wholeWidth, image.wholeHeight, image.format)
+            bytes = .wholeBytes(image, image.wholeWidth, image.wholeHeight, image.format, image.normalZ.texture.isValid())
         }
 
         .residentBytes      = .residentBytes - image.residentBytes + bytes
@@ -235,14 +241,14 @@ internal impl ImageStreaming
     }
 
     // A whole image holds the full mip chain the device builds.
-    mtd const wholeBytes(image: *const StreamedImage, width, height: u32, format: TextureFormat)->u64
+    mtd const wholeBytes(image: *const StreamedImage, width, height: u32, format: TextureFormat, normalZ: bool)->u64
     {
         var w     = width
         var h     = height
-        var bytes = format.byteCount(1, 1)
+        var bytes = streamedLevelBytes(format, 1, 1, normalZ)
         while w > 1 or h > 1
         {
-            bytes += format.byteCount(w, h)
+            bytes += streamedLevelBytes(format, w, h, normalZ)
             w = Math.max(w >> 1, 1)
             h = Math.max(h >> 1, 1)
         }
@@ -259,7 +265,7 @@ internal impl ImageStreaming
 
         var head: StreamedLevels
         Memory.copy(ref head, data.buffer, #sizeof(StreamedLevels))
-        return .wholeBytes(image, head.width, head.height, head.format)
+        return .wholeBytes(image, head.width, head.height, head.format, head.normalZ)
     }
 
     // Plans the finest level each image keeps within `budget` bytes of GPU memory. The bytes no
@@ -715,6 +721,13 @@ internal func largestScale(transform: Matrix4x4)->f32
 // Returns the textures of an image: one for its color use, one for its data use.
 internal func copiesOf(image: *const StreamedImage)->u64 => (image.colorUse ? 1_u64 : 0) + (image.dataUse ? 1_u64 : 0)
 
+// Counts the primary plane and the optional BC4 plane of a streamed mip.
+internal func streamedLevelBytes(format: TextureFormat, width, height: u32, normalZ: bool)->u64
+{
+    let primary = format.byteCount(width, height)
+    return primary + (normalZ ? TextureFormat.Bc4.byteCount(width, height) : 0)
+}
+
 // Bytes transferred from the CPU, once for each color space the image is read in.
 internal func uploadBytesOf(image: *const StreamedImage, data: [..] const u8)->u64
 {
@@ -842,14 +855,7 @@ internal impl Renderer
         let first = image.dropTo
         let count = image.levels.levelCount - first
         var replacements: [2] ImageReplacement
-        defer #fail
-        {
-            for replacement in replacements
-            {
-                .device.destroyDescriptor(replacement.entry)
-                .device.destroyTexture(replacement.texture)
-            }
-        }
+        defer #fail .releaseImageReplacements(replacements)
 
         for pass in 2
         {
@@ -865,6 +871,12 @@ internal impl Renderer
             replacement.texture = try .device.createTexture({width: image.levels.levelWidth(first), height: image.levels.levelHeight(first), format: format, levels: count}, [])
             try .device.copyTextureLevels(old, first - image.resident, replacement.texture, 0, count)
             replacement.entry = try .device.createTextureDescriptor(replacement.texture)
+            if not color and image.normalZ.texture.isValid()
+            {
+                replacement.normalZ.texture = try .device.createTexture({width: image.levels.levelWidth(first), height: image.levels.levelHeight(first), format: .Bc4, levels: count}, [])
+                try .device.copyTextureLevels(image.normalZ.texture, first - image.resident, replacement.normalZ.texture, 0, count)
+                replacement.normalZ.entry = try .device.createTextureDescriptor(replacement.normalZ.texture)
+            }
         }
 
         .swapImageTextures(index, replacements)

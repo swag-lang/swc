@@ -231,6 +231,17 @@ float materialAlphaCutoff()
     return matDielectric.z;
 }
 
+// The companion carries the filtered Z and uses the same sampling state as the BC5 plane.
+vec3 decodeNormalMap(vec3 mapped, vec2 uv, int slot)
+{
+    uint normalZ = uint(matTextures[slot * 2 + 1].w);
+    if (normalZ != 0u && (uint(matEmissive.w) & (1u << uint(slot))) == 0u)
+    {
+        mapped.b = materialTexture(prismTexture2D(none, normalZ, MATERIAL_RECORD.maps[slot].y), uv).r;
+    }
+    return mapped;
+}
+
 // Returns the normal a tangent-space map tilts the frame `t`, `b`, `ng` to.
 vec3 tiltNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng, out float slopeVariance)
 {
@@ -293,7 +304,11 @@ MaterialInfo evaluateMaterial(Surface s)
     float normalVariance = 0.0;
 #ifdef HAS_NORMAL_MAP
     if (hasFrame)
-        m.n = tiltNormal(materialTexture(normalMap, materialTexCoord(s, SlotNormal)).rgb, matSurface.z, m.t, m.b, m.ng, normalVariance);
+    {
+        vec2 uv = materialTexCoord(s, SlotNormal);
+        vec3 mapped = decodeNormalMap(materialTexture(normalMap, uv).rgb, uv, SlotNormal);
+        m.n = tiltNormal(mapped, matSurface.z, m.t, m.b, m.ng, normalVariance);
+    }
 #endif
 
     // Metallic-roughness core and the dielectric layer.
@@ -367,7 +382,11 @@ MaterialInfo evaluateMaterial(Surface s)
 #endif
 #ifdef HAS_CLEARCOAT_NORMAL_MAP
     if (hasFrame)
-        m.clearcoatNormal = tiltNormal(materialTexture(clearcoatNormalMap, materialTexCoord(s, SlotClearcoatNormal)).rgb, matClearcoat.z, m.t, m.b, m.ng, coatVariance);
+    {
+        vec2 uv = materialTexCoord(s, SlotClearcoatNormal);
+        vec3 mapped = decodeNormalMap(materialTexture(clearcoatNormalMap, uv).rgb, uv, SlotClearcoatNormal);
+        m.clearcoatNormal = tiltNormal(mapped, matClearcoat.z, m.t, m.b, m.ng, coatVariance);
+    }
 #endif
     m.clearcoatRoughness = clamp(m.clearcoatRoughness, 0.0, 1.0);
     m.clearcoatRoughness = filteredRoughness(m.clearcoatNormal, m.clearcoatRoughness, coatVariance);

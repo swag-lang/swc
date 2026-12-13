@@ -2279,20 +2279,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   read submitted to a `Pack.Source` holds its chunks unwritten until `unpackChunks`, which matches
   the levels and fails a damaged chunk); `pixel` `image.blocks.bc7encode.swg` (two-gradient opaque
   blocks choose mode 1 or 3, crossed colour and alpha ramps choose 5 or 7, each above 40 dB).
-- Stage 4 remaining: select cheaper encodings by the channels every material uses. On Sponza
-  level zero, a Pillow prototype took 1.2 s to encode 64 images as BC1, BC3 or BC5 against
-  4.6 s for Pixel BC7 with four workers. BC1's median RGB PSNR for opaque color fell from
-  47 to 34 dB, and for packed occlusion, roughness and metal from 47 to 34 dB. BC3 kept the
-  BC7 block size and lost color detail. BC5 also has the same block size. Reconstructing Z
-  doubled the median per-image mean normal error to about two degrees and loses the shorter
-  vector length that the raster shader uses to widen specular lobes at coarse mips.
-  Keep BC7 for packed data, color and normals unless a role-specific encoder passes the
-  material tests. A high-quality stb_dxt BC1 trial on Sponza level zero reached 40 dB on 5 of
-  21 opaque color textures and 8 of 20 packed data textures. Median RGB PSNR was 36.3 dB and
-  38.8 dB respectively. Qualify per-texture overrides in material renders across mips, including
-  the roughness response and mask coverage. BC4 is selected for textures every material reads
-  through the red channel. Pre-encoded KTX2 can already stream BC, ASTC or ETC2, or transcode
-  Basis Universal. Direct PNG and JPEG cooking on ASTC and ETC2 devices still falls back to RGBA8.
+- Stage 4 remaining: qualify role-specific encoders on more scenes. Sponza's opaque color
+  textures have a wide spread in BC1 error. The cooker accepts BC1 only when every mip meets
+  its RGB error limit. Benchmark first-load cost on detailed color corpora, where the trial
+  still costs time if most candidates fall back to BC7. Packed occlusion, roughness and metal
+  stay BC7 because the channels need independent detail. BC4 is selected for images every
+  material reads through the red channel.
+- Stage 4 normal maps: Prism cooks normal-only images to BC5 XY and a BC4 Z plane on devices
+  that sample both. It filters the original XYZ before packing and samples both planes with the
+  same mip bias. The raster shader recovers the length of the filtered mean for specular
+  antialiasing. On Sponza the pair cut cold full-detail time from 8.04 s to 5.79 s and
+  improved PSNR against uncompressed normals in both views. The extra plane added 13.33 MiB
+  of resident texture payload. Evaluate normal residency on scenes with tight texture budgets. Pre-encoded KTX2 can stream BC,
+  ASTC or ETC2, or transcode Basis Universal. Direct PNG and JPEG cooking on ASTC and ETC2
+  devices still falls back to RGBA8.
 - Stage 4 GPU option: the opt-in Vulkan mode 6 base-level cooker reads its blocks back on a
   loader worker and falls back to CPU encoding. An isolated Sponza prototype encoded all 704
   mips with one queue submission per texture and matched separate dispatches byte for byte.
@@ -2975,8 +2975,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Measured at one sample per pixel, the original Bistro has up to 223 alpha fragments in the
   oblique street view and 234 in the front view at 640x360. The Stained Glass Lamp has up to six
   refractive fragments at 640x400. A bounded compositor needs an overflow strategy for the dense
-  cases. In a separate two-plane test, reversing the roots flips the color of the full
-  intersection in the center-sorted path; the physical front surface switches at the crossing.
+  cases. In a separate two-plane alpha test, reversing the roots changes 14,020 pixels at
+  256x256 in the center-sorted path. The physical front surface switches at the crossing.
 
 - Evidence: blending needs the surfaces behind a fragment to be drawn first, so transparent
   surfaces cannot share the opaque path. The glTF material extensions (clearcoat, sheen,
@@ -3017,6 +3017,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   test checks a crossing on both sides, reversed draw order, and a masked-out pane. Multiple
   refractive layers, alpha against alpha, and multisampled mixed coverage still need a layered
   technique.
+- The Vitrine stand uses two single-surface panes with glTF volume thickness. Blender's
+  import binds color absorption to the volume of each mesh. A control render in Cycles
+  at the same camera and daylight closed the panes at their declared 12 and 18 mm
+  thicknesses. A patch through the side pane went from RGB (14, 51, 55) to (83, 106, 116)
+  after PBR Neutral tone mapping. Closed-volume attenuation should be compared on A Beautiful
+  Game while the Vitrine keeps its original geometry for ordering.
 - Transmission reads the captured HDR color at the view's exposure and converts it back to
   scene radiance before shading the glass. With exposure set to 0.5, a half-opacity red card
   behind a pane transmitting half its red gives the expected display value 99; the green card

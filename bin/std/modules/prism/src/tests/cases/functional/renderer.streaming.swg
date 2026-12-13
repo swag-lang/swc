@@ -96,6 +96,140 @@ const LevelBytes = 262_144_u64
     }
 }
 
+// Cold cooks and cached packs agree about BC1, BC5, and the BC7 fallback. A reused
+// normal map keeps its third channel when another material input also needs the image.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    var scene = texturedSquares(6, {})
+    for index in 6
+    {
+        var image = Pixel.Image.create(137, 133, .RGBA8)
+        let pixels = image.pixels.storage()
+        for texel in 137 * 133
+        {
+            let at = texel * 4
+            if index == 1
+            {
+                const Colors: [4, 3] u8 = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]]
+                for channel in 3
+                {
+                    pixels[at + channel] = Colors[texel % 4, channel]
+                }
+            }
+            else
+            {
+                pixels[at]     = index >= 2 ? 181 : 0
+                pixels[at + 1] = index >= 2 ? 128 : 0
+                pixels[at + 2] = index == 5 ? 13 : 255
+            }
+
+            pixels[at + 3] = 255
+        }
+
+        let path = Path.combine(directory, Format.toString("format%.png", index))
+        discard expect File.writeAllBytes(path, expect image.encode("format.png"))
+        addImageFile(ref scene, path)
+    }
+
+    for index in 2 until 4
+    {
+        scene.materials[index].setTexture(.BaseColor, {})
+        scene.materials[index].setTexture(.Normal, {texture: cast(u32, index)})
+    }
+    scene.materials[3].setTexture(.MetallicRoughness, {texture: 3})
+    scene.materials[4].alphaMode = .Mask
+    scene.materials[5].setTexture(.BaseColor, {})
+    scene.materials[5].setTexture(.Normal, {texture: 5})
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    const Expected: [6] TextureFormat = [.Bc1, .Bc7, .Bc5, .Bc7, .Bc7, .Bc5]
+    const Normal = cast(u32, TextureSlot.Normal)
+    for pass in 2
+    {
+        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+        expect renderer.upload(ref scene)
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 6)
+        for format, index in Expected
+        {
+            let texture = streamed(ref renderer, cast(u32, index))
+            Swag.require(texture.format == format)
+            Swag.require((texture.pack != null) == (pass != 0))
+        }
+
+        let stats = renderer.imageStreamingStats()
+        Swag.require(stats.bc1 == 1 and stats.bc5 == 2 and stats.bc7 == 3)
+        for index in 6 where Expected[index] == .Bc5
+        {
+            let image = streamed(ref renderer, cast(u32, index))
+            let blue  = device.texture(image.normalZ.texture.id)
+            let xy    = device.texture(renderer.dataTextures[index].id)
+            Swag.require(blue.format == .Bc4 and xy.format == .Bc5 and blue.levels == xy.levels)
+            Swag.require(renderer.materialTable[index].textures[Normal].row1.w == cast(f32, image.normalZ.entry.index))
+            var bytes = 0_u64
+            for level in blue.levels
+            {
+                bytes += streamedLevelBytes(.Bc5, Math.max(xy.width >> level, 1), Math.max(xy.height >> level, 1), true)
+            }
+
+            Swag.require(image.residentBytes == bytes)
+        }
+
+        Swag.require(renderer.materialTable[3].textures[Normal].row1.w == 0)
+        if pass
+        {
+            let normal = streamed(ref renderer, 2)
+            let previous = normal.normalZ.texture
+            normal.dropTo = normal.tailFirst
+            expect renderer.lowerResidency(unwrap renderer.imageStreaming, 2, normal)
+            Swag.require(normal.resident == 1 and normal.normalZ.texture.id != previous.id)
+            Swag.require(device.texture(normal.normalZ.texture.id).width == 68)
+            Swag.require(renderer.materialTable[2].textures[Normal].row1.w == cast(f32, normal.normalZ.entry.index))
+            drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 6)
+            Swag.require(device.texture(normal.normalZ.texture.id).width == 137)
+
+            let resident = renderer.imageStreamingStats().resident
+            let normalBytes = normal.residentBytes
+            renderer.setImageStreamingActive(2, false)
+            Swag.require(not normal.normalZ.texture.isValid())
+            Swag.require(renderer.materialTable[2].textures[Normal].row1.w == 0)
+            Swag.require(renderer.imageStreamingStats().resident == resident - normalBytes)
+
+            renderer.setImageStreamingActive(2, true)
+            drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 6)
+            Swag.require(device.texture(normal.normalZ.texture.id).width == 137)
+            Swag.require(renderer.materialTable[2].textures[Normal].row1.w == cast(f32, normal.normalZ.entry.index))
+        }
+    }
+}
+
+// Opposing unit normals shorten the filtered mean. The Z plane keeps that shorter
+// normal at the next mip, even though its filtered X and Y are neutral.
+#test
+{
+    var image = Pixel.Image.create(2, 2, .RGBA8)
+    let pixels: [16] u8 = [51, 128, 230, 255, 204, 128, 230, 255,
+                           51, 128, 230, 255, 204, 128, 230, 255]
+    Memory.copy(image.pixels.storage(), pixels.buffer, pixels.count)
+
+    var cook = TextureCook.create(true, .Bc7, linearLight: false)
+    cook.candidate = .Bc5
+    let cooked = expect cook.cook(image)
+    Swag.require(cooked.format == .Bc5 and cooked.levels.count == 2)
+    let last = cooked.levels[1].toSlice()
+    Swag.require(last.count == 24)
+    Swag.require(last[0] == 128 and last[8] == 128 and last[16] == 230 and last[17] == 230)
+}
+
 // A failed Vulkan initialization leaves a normal CPU pack that a CPU renderer can read.
 #test
 {

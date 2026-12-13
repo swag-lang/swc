@@ -9,7 +9,7 @@ using Core, Core.Math
 func encodeBlocks!{FORMAT: CompressedTextureFormat}(image: *const Image, output: [..] u8)
 {
     const RunBlocks  = 64_u64
-    const BlockBytes = FORMAT == .BC4 ? 8_u64 : 16_u64
+    const BlockBytes = (FORMAT == .BC1 or FORMAT == .BC4) ? 8_u64 : 16_u64
     let width   = cast(u64, image.width)
     let height  = cast(u64, image.height)
     let columns = (width + 3) / 4
@@ -36,9 +36,18 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat}(image: *const Image, output:
             }
 
             let target = blocks.buffer + block * BlockBytes
-            #static if FORMAT == .BC4
+            #static if FORMAT == .BC1
             {
-                encodeBc4Block(texels, target)
+                encodeBc1Block(texels, target)
+            }
+            else if FORMAT == .BC4
+            {
+                encodeBc4Block!{0}(texels, target)
+            }
+            else if FORMAT == .BC5
+            {
+                encodeBc4Block!{0}(texels, target)
+                encodeBc4Block!{8}(texels, target + 8)
             }
             else
             {

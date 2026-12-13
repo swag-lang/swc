@@ -172,10 +172,10 @@ func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
     }
 }
 
-// Only BC7 is encoded.
+// An unsupported output format fails before encoding.
 #test
 {
     var error: Swag.Error
-    discard catch CompressedTextureSource.encode(gradientImage(4, 4), .BC1) into error
+    discard catch CompressedTextureSource.encode(gradientImage(4, 4), .BC3) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }

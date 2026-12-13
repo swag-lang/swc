@@ -237,7 +237,8 @@ func profiledCube()->Prism.Scene
     let pose = expect Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.camera.get"}""")
     Swag.require(Utf8.contains(pose, "verticalFovDegrees"))
     let cooks = expect Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.cookStats"}""")
-    Swag.require(Utf8.contains(cooks, "textures") and view.takeActivity().has(.Upload))
+    Swag.require(Utf8.contains(cooks, "textures") and Utf8.contains(cooks, "bc1") and Utf8.contains(cooks, "bc5"))
+    Swag.require(view.takeActivity().has(.Upload))
 
     catch catalog.run("main", Prism.ViewCommands.Pick.name, ["--x=32"]) into invalid
     Swag.require(invalid.value() != null)

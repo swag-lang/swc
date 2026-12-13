@@ -748,6 +748,22 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   of the outline still missing. The raster path uses the prefiltered environment for projected
   exits outside the opaque scene copy. Separate the exit Fresnel and subsequent internal paths
   in the bulb reference before adding rays to the real-time path.
+- Evidence: the amber beads of the intact Stained Glass Lamp are lit mainly by transmission.
+  With the aligned Cannon Exterior panorama at 640x400, yaw -30, pitch 15 and vertical FOV
+  45, the Cycles light passes attribute 82 percent of the linear luminance on the 1,118-pixel
+  bead mask to transmission and 10 percent to glossy reflection. PBR Neutral display-linear
+  mean luminance is 0.047 in Prism and 0.100 in Cycles. Reducing the Cycles transmission-bounce
+  limit to one, two or four leaves 82, 86 or 98 percent of the reference luminance, respectively.
+- A geometric trace of those pixel centers on the original asset finds 387 rays that leave the
+  beads for the sky directly and 71 that do so after one internal reflection. For the direct
+  exits, sampling the HDR along the exit direction yields mean linear luminance 0.124 after
+  tint and both Fresnel terms. Sampling along the camera direction with the same weights
+  gives 0.029, and Cycles gives 0.130 for the same pixels. The rest hit other geometry after
+  exiting or need another intersection test. The bead draw's projected world bounds cover
+  11,842 pixels in this view. The mirror grid's quarter-rate footprint has even one eligible
+  sky-exit neighbor for only 245 of the 458 sky-exit pixels, before depth rejection.
+  Prototype full-resolution exit queries within a fixed budget for small visible volumes.
+  Compare two interfaces and one internal reflection against the same probe-lit scenes.
 - Progress: the glass reflection pass stores and dispatches only the workgroups covered by
   the projected glass bounds. It keeps the same camera rays and forward filter, including at the
   viewport edge. The mirror panel, the panel moved to the edge of the view and AnisotropyBarnLamp

@@ -113,25 +113,21 @@ func assertInformationParity(name: string)
 {
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
+    let folder = Testing.tempFilePath("scope-movie-information-", "")
+    expect Directory.create(folder)
+    defer discard catch Directory.delete(folder, recurse: true)
+    let file = Path.combine(folder, "Glint (2024).mp4")
+    expect File.duplicate(file, scopeTestFixturePath("mp4/glint-aac-mjpeg.mp4"))
+
     var host: Testing.HeadlessHost
     host.setup(960, 680)
+    defer host.shutdown()
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = true
     window.onlineMusic  = true
-    let file     = Path.combine(testSourceRoot(#curlocation), "fixtures", "mp4/glint-aac-mjpeg.mp4")
-    let key      = expect ThumbnailCache.key(file, settings: ThumbnailSettings.capture(window))
-    let previous = ThumbnailCache.read(key)
-    defer
-    {
-        if previous.isValid()
-        {
-            expect ThumbnailCache.write(key, ref previous)
-        }
-        else
-        {
-            discard catch File.delete(key)
-        }
-    }
+    let settings = ThumbnailSettings.capture(window)
+    let key      = expect ThumbnailCache.key(file, settings: ThumbnailSettings.cacheIdentity(settings, file))
+    defer discard catch File.delete(key)
 
     var artwork = Image.create(32, 48, .RGB8)
     let movie   = OnlineMovie{title: "Glint", overview: "A cached film synopsis"}
@@ -273,7 +269,8 @@ func assertInformationParity(name: string)
     window.onlineMovies = false
     window.onlineMusic  = true
     let file     = scopeTestFixturePath("mp3/sample.mp3")
-    let key      = expect ThumbnailCache.key(file, settings: ThumbnailSettings.capture(window))
+    let settings = ThumbnailSettings.capture(window)
+    let key      = expect ThumbnailCache.key(file, settings: ThumbnailSettings.cacheIdentity(settings, file))
     let previous = ThumbnailCache.read(key)
     defer
     {

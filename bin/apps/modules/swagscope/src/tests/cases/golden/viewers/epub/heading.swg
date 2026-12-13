@@ -15,5 +15,5 @@ using Core, Gui, Viewers
     Swag.require(panel.view != null and panel.view.navigateToFragment("#pgepubid00015"))
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.epub.heading.encre")
+    assertScopeImageGolden(ref image, "viewer.epub.heading.encre")
 }

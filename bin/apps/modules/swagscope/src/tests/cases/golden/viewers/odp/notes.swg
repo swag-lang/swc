@@ -16,5 +16,5 @@ using Core, Gui, Viewers
     host.notify(.LanguageChanged)
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.odp.notes.empty.fr.paper")
+    assertScopeImageGolden(ref image, "viewer.odp.notes.empty.fr.paper")
 }

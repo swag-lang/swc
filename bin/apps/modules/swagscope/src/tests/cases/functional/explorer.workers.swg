@@ -253,7 +253,8 @@ using Core, Gui, Pixel
     {
         let file = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("parallel-thumbnail-%.txt", index))
         discard expect File.writeAllText(file, "cached preview")
-        let key = expect ThumbnailCache.key(file, settings: ThumbnailSettings.capture(window))
+        let settings = ThumbnailSettings.capture(window)
+        let key      = expect ThumbnailCache.key(file, settings: ThumbnailSettings.cacheIdentity(settings, file))
         expect ThumbnailCache.write(key, ref image)
         files.add(file)
         keys.add(key)

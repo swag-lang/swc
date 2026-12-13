@@ -20,5 +20,5 @@ using Core, Gui, Viewers
     expect host.app.setLanguage("fr")
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.epub.history.return.fr.paper")
+    assertScopeImageGolden(ref image, "viewer.epub.history.return.fr.paper")
 }

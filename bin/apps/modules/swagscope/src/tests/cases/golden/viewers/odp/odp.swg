@@ -13,7 +13,7 @@ using Core, Gui, Viewers
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.odp.canvas.encre")
+    assertScopeImageGolden(ref image, "viewer.odp.canvas.encre")
 }
 
 // Impress's embedded photo keeps its aspect and its position in Papier.
@@ -26,7 +26,7 @@ using Core, Gui, Viewers
     panel.turn(1)
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.odp.photo.paper")
+    assertScopeImageGolden(ref image, "viewer.odp.photo.paper")
 }
 
 // French presentation controls and slide text fit the minimum window in Papier.
@@ -43,5 +43,5 @@ using Core, Gui, Viewers
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.odp.text.fr.paper")
+    assertScopeImageGolden(ref image, "viewer.odp.text.fr.paper")
 }

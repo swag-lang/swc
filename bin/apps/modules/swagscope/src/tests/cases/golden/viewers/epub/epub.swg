@@ -7,7 +7,7 @@ using Core, Gui, Pixel, Viewers
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestFixturePath("epub/sample.epub"), true, "sample.epub.chapter")
+    picturedViewer(scopeTestFixturePath("epub/sample.epub"), true, "viewer.epub.chapter")
 }
 
 // The book's authored hierarchy remains readable beside a chapter in Encre.
@@ -23,5 +23,5 @@ using Core, Gui, Pixel, Viewers
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.epub.contents.encre")
+    assertScopeImageGolden(ref image, "viewer.epub.contents.encre")
 }

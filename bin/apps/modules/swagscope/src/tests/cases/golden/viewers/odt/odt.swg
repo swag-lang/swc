@@ -13,14 +13,14 @@ using Core, Gui, Viewers
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.odt.reading.encre")
+    assertScopeImageGolden(ref image, "viewer.odt.reading.encre")
 }
 
 // An embedded Writer photo keeps its reading position on Papier.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestFixturePath("odt/image.odt"), true, "sample.odt.picture.paper", 960, 660)
+    picturedViewer(scopeTestFixturePath("odt/image.odt"), true, "viewer.odt.picture.paper", 960, 660)
 }
 
 // French details fit the minimum reading window while a bookmarked section is visible.
@@ -37,5 +37,5 @@ using Core, Gui, Viewers
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.odt.narrow.fr.paper")
+    assertScopeImageGolden(ref image, "viewer.odt.narrow.fr.paper")
 }

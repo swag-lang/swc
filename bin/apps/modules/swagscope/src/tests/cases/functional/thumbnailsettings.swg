@@ -69,16 +69,16 @@ using Core, Gui, Pixel, Viewers
     explorer.navigate(unwrap Path.directoryName(source))
     completeExplorer(ref host, explorer)
     explorer.refreshPreviewSettings()
-    let original = expect ThumbnailCache.key(source, settings: explorer.previewSettings)
+    let original = expect ThumbnailCache.key(source, settings: ThumbnailSettings.cacheIdentity(explorer.previewSettings, source))
     explorer.forceRefresh()
     completeExplorer(ref host, explorer)
     explorer.refreshPreviewSettings()
-    let refreshed = expect ThumbnailCache.key(source, settings: explorer.previewSettings)
+    let refreshed = expect ThumbnailCache.key(source, settings: ThumbnailSettings.cacheIdentity(explorer.previewSettings, source))
     Swag.require(refreshed != original)
     explorer.forceRefresh()
     completeExplorer(ref host, explorer)
     explorer.refreshPreviewSettings()
-    Swag.require((expect ThumbnailCache.key(source, settings: explorer.previewSettings)) != refreshed)
+    Swag.require((expect ThumbnailCache.key(source, settings: ThumbnailSettings.cacheIdentity(explorer.previewSettings, source))) != refreshed)
 }
 
 // Appearance and temporary file-viewer choices leave default previews intact.
@@ -95,7 +95,7 @@ using Core, Gui, Pixel, Viewers
     MarkdownText.g_ViewerSettings = {themeIndex: 1, widthIndex: 2, zoomPercent: 125}
     explorer.refreshPreviewSettings()
     let originalSettings = String.from(explorer.previewSettings)
-    let originalKey      = expect ThumbnailCache.key(source, settings: originalSettings)
+    let originalKey      = expect ThumbnailCache.key(source, settings: ThumbnailSettings.cacheIdentity(originalSettings, source))
     var image            = Image.create(8, 8, .RGB8)
     explorer.entries.add({name: "md/comprehensive.md", path: source, attempted: true,
                           texture: host.app.renderer.addImage(ref image)})
@@ -106,14 +106,14 @@ using Core, Gui, Pixel, Viewers
     Swag.require(explorer.generation == generation and explorer.cached.count == 1)
     Swag.require(explorer.entries[0].attempted and explorer.entries[0].texture.isValid())
     Swag.require(explorer.previewSettings == originalSettings)
-    Swag.require(originalKey == (expect ThumbnailCache.key(source, settings: explorer.previewSettings)))
+    Swag.require(originalKey == (expect ThumbnailCache.key(source, settings: ThumbnailSettings.cacheIdentity(explorer.previewSettings, source))))
     Swag.require(ThumbnailSettings.capture(window) == explorer.previewSettings)
 
     window.setFileViewer(source, "markdown", "text")
     explorer.refreshPreviewSettings()
     Swag.require(explorer.generation == generation and explorer.cached.count == 1)
     Swag.require(explorer.entries[0].attempted and explorer.entries[0].texture.isValid())
-    Swag.require(originalKey == (expect ThumbnailCache.key(source, settings: explorer.previewSettings)))
+    Swag.require(originalKey == (expect ThumbnailCache.key(source, settings: ThumbnailSettings.cacheIdentity(explorer.previewSettings, source))))
 }
 
 // Both user corrections survive the same application-state save and restore as the real window.

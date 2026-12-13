@@ -19,7 +19,7 @@ using Core, Gui, Pixel
     let surface = expect app.createSurface(40, 40, 1100, 790, surfaceId: "scope-explorer-journey")
     surface.setTitle(ProductName)
     let window = ViewerWindow.create(surface.wnd, createViewerPluginRegistry())
-    window.onlineMovies = false
+    window.onlineMovies = true
     window.onlineMusic  = false
     expect library.seedPosters(window, films)
     surface.show()

@@ -39,7 +39,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(view.nextButton.surfaceRect().bottom() <= view.zoomLabel.surfaceRect().y)
 
     var image = host.render(ref host.root)
-    assertScopeImageGolden(ref image, "sample.pdf.info-bar")
+    assertScopeImageGolden(ref image, "viewer.pdf.info-bar")
 }
 
 // A document is paper standing on the ground of the window; its outline opens only on demand.
@@ -78,7 +78,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 
     Swag.require(not window.currentSidePanelHost!.isLocallyVisible())
     var image = host.render(window)
-    assertScopeImageGolden(ref image, "sample.pdf.page.paper")
+    assertScopeImageGolden(ref image, "viewer.pdf.page.paper")
 }
 
 // The page gallery shares the document canvas. Both the scanned sheet and the text page
@@ -98,7 +98,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     view.openPages()
     settlePdfGallery(ref host, view)
     let image = host.renderSettled(ref host.surfaceWnd)
-    assertScopeImageGolden(ref image, "sample.pdf.pages.encre")
+    assertScopeImageGolden(ref image, "viewer.pdf.pages.encre")
 }
 
 // A compact document with authored bookmarks opens directly to its searchable outline.
@@ -115,5 +115,5 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     completeQueuedViewerFile(ref host, window)
     window.sendCommandEvent(ViewerCommands.Outline)
     let image = host.renderSettled(ref host.surfaceWnd)
-    assertScopeImageGolden(ref image, "sample.pdf.bookmarks.paper")
+    assertScopeImageGolden(ref image, "viewer.pdf.bookmarks.paper")
 }

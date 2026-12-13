@@ -23,9 +23,9 @@ func bakerKey(seed: u64)->Cook.Key
 
     scope
     {
-        let aPath = directory.file("a")
+        let aPath   = directory.file("a")
         let nasPath = directory.file("nas")
-        let tiers: [2] Cook.Tier = [{path: aPath}, {path: nasPath, shared: true}]
+        let tiers:    [2] Cook.Tier = [{path: aPath}, {path: nasPath, shared: true}]
         var machineA: Cook.Cache
         machineA.open({tiers: tiers})
         Swag.require(not machineA.lookup(Baker, key).isHit())
@@ -36,9 +36,9 @@ func bakerKey(seed: u64)->Cook.Key
     // Dropping the cache waited for the write to the shared tier.
     Swag.require(File.exists(Path.combine(directory.file("nas"), name)))
 
-    let bPath = directory.file("b")
+    let bPath   = directory.file("b")
     let nasPath = directory.file("nas")
-    let tiers: [2] Cook.Tier = [{path: bPath}, {path: nasPath, shared: true}]
+    let tiers:    [2] Cook.Tier = [{path: bPath}, {path: nasPath, shared: true}]
     var machineB: Cook.Cache
     machineB.open({tiers: tiers})
     let found = machineB.lookup(Baker, key)
@@ -52,7 +52,7 @@ func bakerKey(seed: u64)->Cook.Key
     // Without copies, a shared result is read where it is.
     let cPath = directory.file("c")
     let readTiers: [2] Cook.Tier = [{path: cPath}, {path: nasPath, shared: true}]
-    var reader: Cook.Cache
+    var reader:    Cook.Cache
     reader.open({tiers: readTiers, copyShared: false})
     let shared = reader.lookup(Baker, key)
     Swag.require(shared.tier == 1 and shared.path == Path.combine(directory.file("nas"), name))
@@ -68,12 +68,12 @@ func bakerKey(seed: u64)->Cook.Key
     expect Directory.create(nas, true)
 
     let damagedKey = bakerKey(2)
-    var damaged    = cookPack(Baker, damagedKey, cookNoise(10_000, 2).toSlice())
+    var damaged    = cookPack(Baker, damagedKey, testNoiseBytes(10_000, 2).toSlice())
     damaged[damaged.count - 100] ^= 0x40
     discard expect File.writeAllBytes(Path.combine(nas, Cook.Cache.fileName(Baker, damagedKey)), damaged.toSlice())
 
     let cutKey = bakerKey(3)
-    let cut    = cookPack(Baker, cutKey, cookNoise(10_000, 3).toSlice())
+    let cut    = cookPack(Baker, cutKey, testNoiseBytes(10_000, 3).toSlice())
     discard expect File.writeAllBytes(Path.combine(nas, Cook.Cache.fileName(Baker, cutKey)), cut.toSlice()[0 until cut.count - 10])
 
     // A pack of another key under this name.
@@ -116,9 +116,9 @@ func bakerKey(seed: u64)->Cook.Key
 {
     let directory = CookDirectory.create("cookconcurrent")
     let key       = bakerKey(8)
-    let pack      = cookPack(Baker, key, cookNoise(200_000, 8).toSlice())
+    let pack      = cookPack(Baker, key, testNoiseBytes(200_000, 8).toSlice())
     let localPath = directory.file("local")
-    let nasPath = directory.file("nas")
+    let nasPath   = directory.file("nas")
     let tiers: [2] Cook.Tier = [{path: localPath}, {path: nasPath, shared: true}]
 
     const Publishers = 8
@@ -163,17 +163,17 @@ func bakerKey(seed: u64)->Cook.Key
 #test
 {
     let directory = CookDirectory.create("cookevict")
-    var keys: [5] Cook.Key
+    var keys:  [5] Cook.Key
     var packs: Array!{Array!{u8}}
     for i in 5
     {
         keys[i] = bakerKey(100 + i)
-        packs.add(cookPack(Baker, keys[i], cookNoise(1000, cast(u32, i)).toSlice()))
+        packs.add(cookPack(Baker, keys[i], testNoiseBytes(1000, cast(u32, i)).toSlice()))
     }
 
-    let size  = packs[0].count
+    let size      = packs[0].count
     let localPath = directory.file("local")
-    let nasPath = directory.file("nas")
+    let nasPath   = directory.file("nas")
     let tiers: [2] Cook.Tier = [{path: localPath}, {path: nasPath, shared: true}]
     var cache: Cook.Cache
     cache.open({tiers: tiers, localBudget: size * 7 / 2})

@@ -557,8 +557,11 @@ internal impl RenderWorld
         }
     }
 
-    // Minimum number of instance slots in a culling batch that can repay a parallel job.
+    // Target number of instance slots per culling batch when the pool has enough work.
     const CullBatch = 16384_u64
+
+    // Smallest range worth scheduling when a view would leave workers idle.
+    const MinCullBatch = CullBatch / 2
 
     // Appends to `items` the primitives of the instances in slots `first` until `end` that may be
     // seen through `planes`.

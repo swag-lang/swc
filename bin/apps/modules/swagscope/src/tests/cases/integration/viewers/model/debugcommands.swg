@@ -44,6 +44,12 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     Swag.require(strings.ui_DebugDisplay == "Affichage de débogage")
     Swag.require(Viewers.Model.frameRateText({frameMs: 16}) == "62.5 i/s | CPU -- ms | GPU -- ms")
     discard host.render(window)
+    let middle = window.readingLine.surfaceRect().vertCenter()
+    for button in view.info.children
+    {
+        Swag.require(button.surfaceRect().width > 0 and Math.abs(button.surfaceRect().vertCenter() - middle) <= 0.5)
+    }
+
     Swag.require(not view.stale)
     Swag.require(not runModelLensRow(ref host, view, strings.cmd_ShowBounds))
     Swag.require(view.settings.boundsVisible and view.stale)
@@ -90,7 +96,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     Swag.require(rows[3].label.text == strings.ui_Performance and
                  rows[3].value.text == strings.ui_QualityHigh)
     Swag.require(rows[4].label.text == strings.ui_Debug and rows[4].value.text == Format.toString(strings.ui_SwitchesOn, 2))
-    Swag.require(rows[5].label.text == strings.ui_Camera and rows[5].value.text == strings.mode_Orbit)
+    Swag.require(rows[5].label.text == strings.ui_Camera and rows[5].value.text == strings.ui_CursorOrbit)
     Swag.require(rows[6].kind == .Action and rows[6].label.text == strings.cmd_ResetModelOptions)
 
     var mode: OptionSheet.Page
@@ -259,7 +265,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
         Swag.require(view.renderMode() == .Raster)
     }
 
-    view.turnCamera({100, 25})
+    view.rotateAroundPivot(Math.Angle.fromDegrees(25), Math.Angle.fromDegrees(8))
     discard runModelLensRow(ref host, view, strings.cmd_ResetModelOptions)
     Swag.require(view.cameraMode == .Orbit and view.settings.solarSky and view.settings.solarMinute == 720)
     Swag.require(view.settings.exposureStops == 0 and not view.settings.environmentBackground and view.settings.quality == .High)
@@ -296,7 +302,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     Swag.require(view.gridSettings().visible and view.grid!.get().visible)
     host.keyPress(.B)
     host.keyPress(.N)
-    host.keyPress(.W)
+    discard runModelLensRow(ref host, view, Viewers.Model.texts().cmd_ShowWireframe)
     Swag.require(view.settings.boundsVisible and view.settings.normalsVisible and view.settings.wireframeVisible)
     host.keyPress(.F)
     Swag.require(not view.settings.frameRateVisible)

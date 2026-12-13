@@ -52,22 +52,15 @@ impl LensEntries
     #[Swag.Discardable]
     mtd add(title: string, icon: ThemeIcons, run: func||(), checked = false, disabled = false, shortcut: string = "", defaultKey: KeyShortcut = {}, bindId: WndId = "", answered = false)->maybe *Lens.Entry
     {
-        // The row takes the answer of its title along, so the lens does not match it again.
-        var found = Lens.match(.results.folded, title)
-        if not answered and not .labelAnswers and not found.matched
+        let entry = .matchEntry(title, answered)
+        if not entry
         {
             return null
         }
 
-        if not .section
+        with entry
         {
-            .section = .results.addSection(.label)
-        }
-
-        let glyph      = .theme.icon(icon, .theme.metrics.menuPopup_IconSize)
-        with let entry = .section.addEntry(title, #move found)
-        {
-            .glyph      = glyph
+            .glyph      = me.theme.icon(icon, me.theme.metrics.menuPopup_IconSize)
             .run        = run
             .checked    = checked
             .disabled   = disabled
@@ -87,6 +80,57 @@ impl LensEntries
         }
 
         return entry
+    }
+
+    // Presents a viewer command with the same state and routing as a command on a menu or button.
+    internal mtd addCommand(id: WndId, target: *Wnd)
+    {
+        let state = target.sendComputeCommandStateEvent(id)
+        if state.hidden
+        {
+            return
+        }
+
+        let title = state.updatedFields.has(.LongName) ? state.longName : state.name
+        if title.isEmpty()
+        {
+            return
+        }
+
+        if let entry = .matchEntry(title, answered: false)
+        {
+            entry.glyph = state.icon
+            entry.run = func|target, id|() { target.sendCommandEvent(id) }
+            entry.checked = state.checked
+            entry.checkable = state.updatedFields.has(.Checked)
+            entry.disabled = state.disabled
+            entry.critical = state.renderingHint.has(.Critical)
+            entry.bindId = id
+            entry.detail = state.disabled and not state.reason.isEmpty() ? state.reason : state.shortcut
+            entry.monoDetail = not state.disabled or state.reason.isEmpty()
+            for shortcut in target.keyShortcuts where shortcut.id == id
+            {
+                entry.defaultKey = shortcut
+                break
+            }
+        }
+    }
+
+    private mtd matchEntry(title: string, answered: bool)->maybe *Lens.Entry
+    {
+        // The row takes the answer of its title along, so the lens does not match it again.
+        var found = Lens.match(.results.folded, title)
+        if not answered and not .labelAnswers and not found.matched
+        {
+            return null
+        }
+
+        if not .section
+        {
+            .section = .results.addSection(.label)
+        }
+
+        return .section.addEntry(title, #move found)
     }
 
     // Adds one of the zoom commands every reading viewer shares, at the zoom `percent` in force,

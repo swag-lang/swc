@@ -20,12 +20,15 @@ ui_DaylightDetail Ciel physique et soleil à l’heure choisie.
 ui_SceneLighting  Éclairage de la scène
 ui_SceneLightingDetail Lumières de la scène, ou éclairage studio si elle n’en contient pas.
 ui_NeutralLightingDetail Éclairage uniforme pour inspecter la géométrie. Utilise la rastérisation.
-ui_Camera         Caméra
-ui_FlyCamera      Caméra libre
-ui_OrbitCameraDetail Glisser pour tourner autour du modèle. La molette règle le zoom.
-ui_FlyCameraDetail Glisser pour regarder. Se déplacer avec ZQSD, WASD ou les flèches. Espace monte, C descend, Maj accélère.
-cmd_UseOrbitCamera Passer à la caméra orbitale
-cmd_UseFlyCamera   Passer à la caméra libre
+ui_Camera         Navigation à la souris
+ui_CursorOrbit    Orbite au pointeur
+ui_FlyCamera      Première personne
+ui_OrbitCameraDetail Glisser pour orbiter, molette pour zoomer au pointeur.
+ui_FlyCameraDetail Glisser pour regarder, molette pour avancer ou reculer.
+ui_KeyboardNavigation ZQSD ou flèches · Maj + flèches pour orbiter
+cmd_MouseNavigation Navigation à la souris…
+ui_MouseNavigationHint Navigation à la souris · %
+ui_EnableDebugForGrid Activer l’affichage de débogage pour voir la grille
 cmd_ResetCamera    Recentrer la caméra
 cmd_ResetModelOptions Réinitialiser la vue
 ui_Degrees        %°
@@ -105,7 +108,6 @@ ui_DebugLog Journal de débogage
 cmd_ShowDebugLog Afficher le journal de débogage
 cmd_HideDebugLog Masquer le journal de débogage
 hud_FrameRate % i/s | CPU % ms | GPU % ms
-mode_Orbit Orbite
 mode_Wireframe Fil de fer
 mode_Bounds Volumes
 mode_Paused Pause

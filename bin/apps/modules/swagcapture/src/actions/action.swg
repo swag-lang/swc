@@ -8,6 +8,32 @@ func acceptOwnCmdIds() { #ast("mtd impl accept(cxt: ActionContext)->bool { retur
 // Returns the main window every command of this application runs against.
 func mainWndOf(cxt: ActionContext)->*MainWnd => assume cast(*MainWnd, cxt.wnd)
 
+// Library commands use the same target from a menu, the lens, or the main window.
+func libraryWndOf(cxt: ActionContext)->maybe *LibraryWnd
+{
+    if cxt.wnd is LibraryWnd as library
+    {
+        return library
+    }
+
+    if cxt.wnd is MainWnd as window where window.libraryMode
+    {
+        return window.libWnd
+    }
+
+    return null
+}
+
+func registerLibraryActions(target: *Wnd)
+{
+    target.registerAction!{ActionLibSort}()
+    target.registerAction!{ActionLibFilter}()
+    target.registerAction!{ActionLibFolder}()
+    target.registerAction!{ActionLibSel}()
+    target.registerAction!{ActionLibTrash}()
+    target.registerAction!{ActionLibView}()
+}
+
 // The library exposes file actions on metadata. Canvas commands need the open editor document.
 func editorCaptureOf(main: *MainWnd)->maybe *Capture => main.libraryMode ? null : main.getCapture()
 

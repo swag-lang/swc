@@ -406,12 +406,7 @@ impl LibraryWnd
     // Registers the command families of the library and its keyboard navigation.
     mtd registerActions()
     {
-        .registerAction!{ActionLibSort}()
-        .registerAction!{ActionLibFilter}()
-        .registerAction!{ActionLibFolder}()
-        .registerAction!{ActionLibSel}()
-        .registerAction!{ActionLibTrash}()
-        .registerAction!{ActionLibView}()
+        registerLibraryActions(me)
 
         .registerKeyShortcut(.None, .Left, ActionLibSel.Left)
         .registerKeyShortcut(.None, .Right, ActionLibSel.Right)
@@ -623,14 +618,14 @@ impl LibraryWnd
         // How the library is shown — thumbnail size, order, and what is painted over each
         // thumbnail — is one sheet, because none of it changes what the library holds.
         .viewBtn = .createMenuButton(.commandBar, appStrings().ui_BarView)
-        .viewBtn.sigPressed += func|libWnd = me|(btn) { libWnd.showViewOptions(btn) }
+        .viewBtn.sigPressed += func|libWnd = me|(_) { libWnd.sendCommandEvent(ActionLibView.Menu) }
 
         .filterBtn = .createMenuButton(.commandBar, appStrings().ui_BarFilter)
-        .filterBtn.sigPressed += func|libWnd = me|(btn) { libWnd.showFilterOptions(btn) }
+        .filterBtn.sigPressed += func|libWnd = me|(_) { libWnd.sendCommandEvent(ActionLibFilter.Menu) }
 
         .folderBtn            = .createMenuButton(.commandBar, appStrings().ui_BarFolders)
         .folderBtn.toolTip    = appStrings().tip_LibraryFolders
-        .folderBtn.sigPressed += func|libWnd = me|(btn) { libWnd.showFolderMenu(btn) }
+        .folderBtn.sigPressed += func|libWnd = me|(_) { libWnd.sendCommandEvent(ActionLibFolder.Menu) }
     }
 
     // Use the space below the tabs so the loading mark never moves a menu or covers a capture.
@@ -775,7 +770,7 @@ impl LibraryWnd
         let index = .folderTabs.selectedIndex
         if index < .tabFolders.count
         {
-            .sendCommandEvent(ActionLibFolder.Open, .tabFolders[index])
+            .sendCommandEvent(ActionLibFolder.Open, ["--path", .tabFolders[index].toString()])
         }
     }
 
@@ -816,7 +811,7 @@ impl LibraryWnd
                 .sigPressed += func|libWnd = me, name|(_)
                 {
                     let chosen = Utf8.compare(libWnd.tagFilter.toSlice(), name, .Latin1NoCase) == 0
-                    libWnd.sendCommandEvent(ActionLibFilter.Tag, chosen ? "" : name)
+                    libWnd.sendCommandEvent(ActionLibFilter.Tag, [Format.toString("--name=%", chosen ? "" : name).toString()])
                 }
             }
         }
@@ -1678,6 +1673,9 @@ impl LibraryWnd
             .describeActions(results, query)
         }
 
+        .describeCommands(results, query, texts.ui_BarView, [ActionLibView.Menu])
+        .describeCommands(results, query, texts.ui_BarFilter, [ActionLibFilter.Menu])
+        .describeCommands(results, query, texts.ui_BarFolders, [ActionLibFolder.Menu])
         .describeCommands(results, query, texts.ui_BarView, ThumbnailSizeIds)
         .describeCommands(results, query, texts.ui_BarView, SortIds)
         .describeCommands(results, query, texts.ui_BarView, OverlayIds)
@@ -1903,7 +1901,7 @@ impl LibraryWnd
                 .glyph = me.theme().icon(.Folder)
                 .id       = ActionLibFolder.Open
                 .target   = me
-                .arguments.add(folder)
+                .arguments.add(Format.toString("--path=%", folder))
 
                 if folder == me.currentFolder()
                 {
@@ -1945,7 +1943,7 @@ impl LibraryWnd
                 .lead = Format.toString("%", filter.count)
                 .id       = ActionLibFilter.Date
                 .target   = me
-                .arguments.add(libraryDateArgument(filter))
+                .arguments.add(Format.toString("--date=%", libraryDateArgument(filter)))
                 if filter.year == me.view.filterYear and
                    filter.month == me.view.filterMonth and
                    filter.day == me.view.filterDay
@@ -1972,7 +1970,7 @@ impl LibraryWnd
                 .lead     = Format.toString("%", value.count)
                 .id       = application ? ActionLibFilter.Application : ActionLibFilter.Tag
                 .target   = me
-                .arguments.add(value.name)
+                .arguments.add(Format.toString("--name=%", value.name))
 
                 let active = application ? me.applicationFilter.toString() : me.tagFilter.toString()
                 if Utf8.compare(value.name.toSlice(), active, .Latin1NoCase) == 0
@@ -2041,7 +2039,7 @@ impl LibraryWnd
                          for one, index in libWnd.applicationChoices
                          {
                              let on = Utf8.compare(one.toSlice(), libWnd.applicationFilter, .Latin1NoCase) == 0
-                             choices.addChoice(one.toString(), on, func|libWnd, index|() { libWnd.sendCommandEvent(ActionLibFilter.Application, libWnd.applicationChoices[index]) })
+                             choices.addChoice(one.toString(), on, func|libWnd, index|() { libWnd.sendCommandEvent(ActionLibFilter.Application, [Format.toString("--name=%", libWnd.applicationChoices[index]).toString()]) })
                          }
                      },
                      icon: .theme().icon(.OpenExternal))
@@ -2056,7 +2054,7 @@ impl LibraryWnd
                          for one, index in libWnd.tagChoices
                          {
                              let on = Utf8.compare(one.toSlice(), libWnd.tagFilter, .Latin1NoCase) == 0
-                             choices.addChoice(one.toString(), on, func|libWnd, index|() { libWnd.sendCommandEvent(ActionLibFilter.Tag, libWnd.tagChoices[index]) })
+                             choices.addChoice(one.toString(), on, func|libWnd, index|() { libWnd.sendCommandEvent(ActionLibFilter.Tag, [Format.toString("--name=%", libWnd.tagChoices[index]).toString()]) })
                          }
                      },
                      icon: .theme().icon(.Edit))

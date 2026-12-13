@@ -373,6 +373,8 @@ tip_ResumeRecording    Reprendre
 tip_StopRecording      Arrêter et garder
 tip_CancelRecording    Annuler l'enregistrement
 tip_SelectionActions   Autres actions sur la sélection
+act_SizeMenu           Options de taille de l’image
+act_ZoomMenu           Options de zoom
 tip_CaptureModes       Choisir quoi capturer
 tip_LibraryFolders     Parcourir un dossier ou choisir où Swag Capture stocke les captures
 tip_SmallRecent        Petites vignettes récentes

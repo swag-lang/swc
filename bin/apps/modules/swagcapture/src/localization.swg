@@ -486,6 +486,8 @@ struct AppStrings
     act_AlignMiddle:              string = "Middle"
     act_AlignBottom:              string = "Bottom"
     tip_SelectionActions:         string = "More selection actions"
+    act_SizeMenu:                 string = "Image Size Options"
+    act_ZoomMenu:                 string = "Zoom Options"
     tip_CaptureModes:             string = "Choose what to capture"
     tip_LibraryFolders:           string = "Browse a folder or choose where Swag Capture stores captures"
     tip_SmallRecent:              string = "Small Recent View"

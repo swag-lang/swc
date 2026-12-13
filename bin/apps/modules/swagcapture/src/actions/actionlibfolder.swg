@@ -1,10 +1,11 @@
-using Gui
+using Core, Gui
 
 // Opens library folders and chooses the folder where captures are kept.
 struct ActionLibFolder {}
 
 impl ActionLibFolder
 {
+    const Menu       = "capture.library.folderMenu"
     const Root       = "capture.library.root"
     const Browse     = "capture.library.browse"
     const Choose     = "capture.library.choose"
@@ -12,21 +13,29 @@ impl ActionLibFolder
     const Open       = "capture.library.openFolder"
 }
 
+private struct LibraryFolderOptions
+{
+    path: String
+}
+
 impl IActionUI for ActionLibFolder
 {
-    mtd impl accept(cxt: ActionContext)->bool => cxt.id == .Root or
-                                                 cxt.id == .Browse or
-                                                 cxt.id == .Choose or
-                                                 cxt.id == .UseDefault or
-                                                 cxt.id == .Open
+    mtd impl accept(cxt: ActionContext)->bool
+    {
+        return libraryWndOf(cxt) and Slice.contains([Menu, Root, Browse, Choose, UseDefault, Open], cxt.id)
+    }
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {
-        let library = assume cast(*LibraryWnd, cxt.wnd)
+        let library = unwrap libraryWndOf(cxt)
         let texts   = appStrings()
         let theme   = library.theme()
         switch cxt.id
         {
+        case .Menu:
+            evt.name = texts.ui_BarFolders
+            evt.icon = library.commandFolderIcon()
+
         case .Root, .Open:
             evt.name = texts.act_OpenLibraryFolder
             evt.icon = library.commandFolderIcon()
@@ -50,10 +59,12 @@ impl IActionUI for ActionLibFolder
 
     mtd impl execute(cxt: ActionContext)->bool
     {
-        let library = assume cast(*LibraryWnd, cxt.wnd)
-        let argument = cxt.arguments.count == 1 ? cxt.arguments[0] : ""
+        let library = unwrap libraryWndOf(cxt)
         switch cxt.id
         {
+        case .Menu:
+            library.showFolderMenu(library.folderBtn)
+
         case .Root:
             library.navigateFolder(Library.getFolder())
 
@@ -67,9 +78,19 @@ impl IActionUI for ActionLibFolder
             library.setLibraryFolder("")
 
         case .Open:
-            if argument.count and Directory.exists(argument)
+            var options: LibraryFolderOptions
+            if cxt.arguments.count == 1 and not CommandLine.isOption(cxt.arguments[0], {})
             {
-                library.navigateFolder(argument)
+                options.path = cxt.arguments[0]
+            }
+            else
+            {
+                discard catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            }
+
+            if not options.path.isEmpty() and Directory.exists(options.path)
+            {
+                library.navigateFolder(options.path)
             }
         }
 

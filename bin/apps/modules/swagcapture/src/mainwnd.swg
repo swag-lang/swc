@@ -2397,6 +2397,8 @@ impl MainWnd
         .registerAction!{ActionCopyPaste}()
         .registerAction!{ActionFile}()
         .registerAction!{ActionZoom}()
+        .registerAction!{ActionMenus}()
+        registerLibraryActions(me)
         .registerAction!{ActionImage}()
         .registerAction!{ActionSelection}()
         .registerAction!{ActionFlatten}()
@@ -2845,14 +2847,14 @@ impl MainWnd
         {
             .style.setFont(.theme().createDefaultFontFs(.themeMetrics().hintLine_FontSize), .Regular)
             .setArrowPosition(.RightUpward)
-            .sigPressed += func|main = me|(button) { main.showSizeMenu(button) }
+            .sigPressed += func|main = me|(_) { main.sendCommandEvent(ActionMenus.Size) }
         }
 
         with .zoomReading = IconButton.createQuiet(.editArea)
         {
             .style.setFont(.theme().createDefaultFontFs(.themeMetrics().hintLine_FontSize), .Regular)
             .setArrowPosition(.RightUpward)
-            .sigPressed += func|main = me|(button) { main.showZoomMenu(button) }
+            .sigPressed += func|main = me|(_) { main.sendCommandEvent(ActionMenus.Zoom) }
         }
 
         .hintLine.setReading(null)
@@ -3122,6 +3124,7 @@ impl MainWnd
                     }
                 }
             })
+            .addCommand(func()->string => appStrings().ui_MenuCapture, ActionMenus.Capture, inMenu: false)
             .addCommand(func()->string => appStrings().ui_MenuCapture, ActionCapture.Area, func()->string => appStrings().search_Capture)
             .addCommand(func()->string => appStrings().ui_MenuCapture, ActionCapture.DoIt, inMenu: false)
             .addCommands(func()->string => appStrings().ui_MenuCapture, CaptureModeIds)
@@ -3167,6 +3170,7 @@ impl MainWnd
             .addCommands(func()->string => appStrings().ui_MenuView, ViewPanelIds)
             .addCommand(func()->string => appStrings().act_Library, ActionGlobal.ShowLibrary, func()->string => appStrings().search_Library, menuFamily: func()->string => appStrings().ui_MenuView)
             .addCommands(func()->string => appStrings().ui_MenuView, ViewZoomIds, menuSection: 1)
+            .addCommands(func()->string => appStrings().ui_MenuView, [ActionMenus.Size, ActionMenus.Zoom], inMenu: false)
             .addCommands(func()->string => appStrings().lens_Recent, RecentSizeIds, inMenu: false)
             .addCommand(func()->string => appStrings().ui_MenuView, ActionView.Clip, inMenu: false)
             .addCommand(func()->string => strings().lens_Application, ActionOptions.Options)

@@ -18,11 +18,11 @@ impl ActionLibSort
 
 impl IActionUI for ActionLibSort
 {
-    acceptOwnCmdIds()
+    mtd impl accept(cxt: ActionContext)->bool => Utf8.startsWith(cxt.id, "ActionLibSort.") and libraryWndOf(cxt) != null
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {
-        let libWnd = assume cast(*LibraryWnd, cxt.wnd)
+        let libWnd = unwrap libraryWndOf(cxt)
 
         switch cxt.id
         {
@@ -123,7 +123,7 @@ impl IActionUI for ActionLibSort
 
     mtd impl execute(cxt: ActionContext)->bool
     {
-        let libWnd = assume cast(*LibraryWnd, cxt.wnd)
+        let libWnd = unwrap libraryWndOf(cxt)
 
         switch cxt.id
         {

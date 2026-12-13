@@ -5,17 +5,26 @@ struct ActionLibView {}
 
 impl ActionLibView
 {
+    newCmdId("Menu")
     newCmdId("Ratings")
     newCmdId("LinkMarkers")
 }
 
 impl IActionUI for ActionLibView
 {
-    acceptOwnCmdIds()
+    mtd impl accept(cxt: ActionContext)->bool => Utf8.startsWith(cxt.id, "ActionLibView.") and libraryWndOf(cxt) != null
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {
-        let libWnd = assume cast(*LibraryWnd, cxt.wnd)
+        let libWnd = unwrap libraryWndOf(cxt)
+
+        if cxt.id == .Menu
+        {
+            evt.name = appStrings().ui_BarView
+            evt.icon = libWnd.theme().icon(.Appearance)
+            evt.updatedFields |= .Name | .Icon
+            return true
+        }
 
         evt.updatedFields |= .Name | .Checked
         switch cxt.id
@@ -38,10 +47,14 @@ impl IActionUI for ActionLibView
 
     mtd impl execute(cxt: ActionContext)->bool
     {
-        let libWnd = assume cast(*LibraryWnd, cxt.wnd)
+        let libWnd = unwrap libraryWndOf(cxt)
 
         switch cxt.id
         {
+        case .Menu:
+            libWnd.showViewOptions(libWnd.viewBtn)
+            return true
+
         case .Ratings:     libWnd.showRatingOverlay = not libWnd.showRatingOverlay
         case .LinkMarkers: libWnd.showLinkOverlay = not libWnd.showLinkOverlay
         }

@@ -763,6 +763,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   from 0.0495 to 0.0449 on the plain GLB and from 0.0495 to 0.0456 on the KTX-BasisU variant. The
   vase, hurricane candle holder and commercial refrigerator have the same scores.
   [ChronographWatch GLB and reference image](../tools/render-benchmark/README.md#modern-material-references)
+- On Mesa lavapipe 25.0.7 the watch clasp's anisotropic base-color fetch returns a non-finite
+  value over 1,078 pixels. Those pixels render white even with the environment intensity at zero.
+  The same executable and GLB on lavapipe 26.1.6 give black at zero intensity and a finite silver
+  reflection with the benchmark environment. Babylon.js 9.39 shows a silver clasp and reads
+  the same baked occlusion there. The Khronos Sample Viewer shows a darker clasp. Use the
+  updated driver for these comparisons.
 - Evidence: a depth-scaled Snell/GGX cone makes a near and a far stripe pattern distinguishable
   through the same frosted pane. The far pattern's display contrast is 49 codes with one filtered
   sample and 56 with two GGX quantiles, against 58 in Cycles and 26 with Prism's current fixed
@@ -968,6 +974,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Related: std.prism.019, std.prism.023, std.prism.028
 
 ### std.prism.023 — Light scenes with real-time global illumination
+
+- Ground-truth ambient occlusion evaluates the directional limit of a mirror lobe against the
+  open cone around the bent normal. Finite lobes use their actual area to normalize the
+  overlap. In the Vulkan white furnace, enabling ambient occlusion on an open mirror used
+  to reduce a pixel from 188 to zero. The test now retains 188 at both zero and 0.05 roughness.
+  The change uses the same depth input, reflection budget and rendering passes.
 
 - Screen-space reflection rays reject the camera-facing color of a surface whose normal faces
   away from the ray. The depth walk can still find a later hit within its original step budget.

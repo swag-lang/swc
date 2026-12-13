@@ -825,6 +825,11 @@ float specularOcclusion(vec3 bentNormal, float visibility, vec3 r, float alphaRo
     float cosVisible  = sqrt(clamp(1.0 - visibility, 0.0, 1.0));
     float cosSpecular = exp2(-3.32193 * alphaRoughness * alphaRoughness);
     float cosDistance = clamp(dot(bentNormal, r), -1.0, 1.0);
+    float specularArea = 1.0 - cosSpecular;
+    // A mirror lobe is a single direction. Dividing its zero area loses even a visible ray.
+    if (specularArea == 0.0)
+        return visibility > 0.0 ? step(cosVisible, cosDistance) : 0.0;
+
     float r0    = acos(cosVisible);
     float r1    = acos(cosSpecular);
     float d     = acos(cosDistance);
@@ -841,7 +846,7 @@ float specularOcclusion(vec3 bentNormal, float visibility, vec3 r, float alphaRo
         area = x * x * (3.0 - 2.0 * x) * inner;
     }
 
-    return clamp(area / max(1.0 - cosSpecular, 1e-4), 0.0, 1.0);
+    return clamp(area / specularArea, 0.0, 1.0);
 }
 
 // Prefiltered radiance reflected around a normal bent toward the anisotropy direction, the

@@ -9,14 +9,14 @@ using Swag, Core, Core.Errors
 
 private
 {
-    const MaxPaletteColors = 256_u32
+    internal const MaxPaletteColors = 256_u32
 
     struct PaletteColor
     {
         r, g, b: u8
     }
 
-    struct PaletteData
+    internal struct PaletteData
     {
         colors:           [256] PaletteColor
         count:            u32
@@ -26,13 +26,13 @@ private
         indexes:          Array!{u8}
     }
 
-    struct HistogramCell!{T}
+    internal struct HistogramCell!{T}
     {
         count: T
         red, green, blue: T
     }
 
-    struct ColorBox
+    internal struct ColorBox
     {
         minRed, maxRed, minGreen, maxGreen, minBlue, maxBlue: s32
         pixels: u64

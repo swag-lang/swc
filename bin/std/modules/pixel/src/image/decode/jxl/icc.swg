@@ -6,10 +6,10 @@
 
 using Swag, Core, Core.Errors
 
-const MaxProfileBytes = 64_u32 * 1024 * 1024
+internal const MaxProfileBytes = 64_u32 * 1024 * 1024
 const IccTagNames:         [17] u32 = [0x63707274, 0x77747074, 0x626B7074, 0x7258595A, 0x6758595A, 0x6258595A, 0x6B58595A, 0x72545243, 0x67545243, 0x62545243, 0x6B545243, 0x63686164, 0x64657363, 0x6368726D, 0x646D6E64, 0x646D6464, 0x6C756D69]
 const IccTypeNames:        [8] u32  = [0x58595A20, 0x64657363, 0x74657874, 0x6D6C7563, 0x70617261, 0x63757276, 0x73663332, 0x67626420]
-const IccHeaderPrediction: [128] u8 = [
+internal const IccHeaderPrediction: [128] u8 = [
     0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 109, 110, 116, 114,
     82, 71, 66, 32, 88, 89, 90, 32, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 97, 99, 115, 112, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -210,14 +210,14 @@ func appendIccData(output: *Array!{u8}, source: [..] const u8, width, order: u32
     }
 }
 
-func prepareIccHeader(size: u32)->[128] u8
+internal func prepareIccHeader(size: u32)->[128] u8
 {
     var prediction = IccHeaderPrediction
     cast([*] u32, prediction.buffer)[0] = Math.nativeToBigEndian(size)
     return prediction
 }
 
-func updateIccHeader(prediction: *[128] u8, header: [*] const u8, i: u64)
+internal func updateIccHeader(prediction: *[128] u8, header: [*] const u8, i: u64)
 {
     switch i
     {
@@ -393,7 +393,7 @@ func iccByteClass(byte: u8, primary: bool)->u32
     return byte == 255 ? 6 : (byte > 240 ? 5 : 7)
 }
 
-func readIcc(input: *BitInput, decodeMetadata: bool)->Array!{u8} fail
+internal func readIcc(input: *BitInput, decodeMetadata: bool)->Array!{u8} fail
 {
     let size = try readProfileLength(input)
     if not size or size > MaxProfileBytes

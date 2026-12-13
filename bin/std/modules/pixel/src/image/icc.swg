@@ -7,7 +7,7 @@
 
 using Swag, Core, Core.Errors
 
-private const MaxProfileBytes = 64_u64 * 1024 * 1024
+internal const MaxProfileBytes = 64_u64 * 1024 * 1024
 
 internal enum ProfileSpace: u8
 {

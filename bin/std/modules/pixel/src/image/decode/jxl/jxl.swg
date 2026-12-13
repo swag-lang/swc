@@ -6,9 +6,9 @@
 
 using Swag, Core, Core.Errors
 
-const Format: ImageFormat = {"JPEG XL", ".jxl"}
+internal const Format: ImageFormat = {"JPEG XL", ".jxl"}
 
-struct BitInput
+internal struct BitInput
 {
     source: [..] const u8
     offset: u64
@@ -299,7 +299,7 @@ func readFrameHeader(input: *BitInput, alpha: bool)->u32 fail
     return groupSide
 }
 
-func groupLanes(pixels, groups: u64)->u32
+internal func groupLanes(pixels, groups: u64)->u32
 {
     let allocator = Swag.getContext().allocator
     let standard: typeinfo = Swag.Allocator

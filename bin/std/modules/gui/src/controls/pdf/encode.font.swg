@@ -2,10 +2,10 @@
 
 using Core, Core.Math
 
-private const InvalidCidFont = Swag.U64.Max
+internal const InvalidCidFont = Swag.U64.Max
 private const HexDigits      = "0123456789ABCDEF"
 
-private func appendHexByte(result: *String, byte: u8)
+internal func appendHexByte(result: *String, byte: u8)
 {
     deref result += HexDigits[byte >> 4]
     deref result += HexDigits[byte & 15]
@@ -56,14 +56,14 @@ private func needsCompositeEncoding(text: string)->bool
 }
 
 // Single-face quadratic SFNTs can use the standard or the older Apple signature.
-private func isSingleTrueTypeProgram(bytes: [..] const u8)->bool
+internal func isSingleTrueTypeProgram(bytes: [..] const u8)->bool
 {
     let signature = bytes[0 until 4]
     return Slice.equals(signature, [0_u8, 1, 0, 0]) or Slice.equals(signature, cast([..] const u8, "true"))
 }
 
 // Keep source codes only when the written font can reproduce their intended glyph addresses.
-private func cidFontSlot(page: *const Page, item: *const Item, fonts: *Array!{CidFontUse})->u64
+internal func cidFontSlot(page: *const Page, item: *const Item, fonts: *Array!{CidFontUse})->u64
 {
     if item.fontIndex >= page.fonts.count or
        item.textCodes.isEmpty() or
@@ -129,7 +129,7 @@ private func appendCidRunData!{Mapped: bool}(result: *String, item: *const Item,
     deref result += ">] TJ\n"
 }
 
-private func appendCidRun(result: *String, item: *const Item, font: *const FontResource)
+internal func appendCidRun(result: *String, item: *const Item, font: *const FontResource)
 {
     if font.cidMap.isActive()
     {

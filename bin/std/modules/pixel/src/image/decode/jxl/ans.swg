@@ -6,11 +6,11 @@
 
 using Swag, Core, Core.Errors
 
-const AnsPrecision = 12_u32
-const AnsRange     = 1_u32 << AnsPrecision
-const AnsMarker    = 0x13_0000_u32
+internal const AnsPrecision = 12_u32
+internal const AnsRange     = 1_u32 << AnsPrecision
+internal const AnsMarker    = 0x13_0000_u32
 
-struct AnsTable
+internal struct AnsTable
 {
     // The slot packs symbol, offset, and frequency minus one in 8, 12, and 12 bits.
     slots: Array!{u32}
@@ -271,7 +271,7 @@ func makeAnsTable(counts: *const ([256] u32), alphabet: u32)->AnsTable fail
     return #move result
 }
 
-func readAnsTable(input: *BitInput, alphabet: u32)->AnsTable fail
+internal func readAnsTable(input: *BitInput, alphabet: u32)->AnsTable fail
 {
     var counts: [256] u32
     try readAnsCounts(input, ref counts, alphabet)

@@ -21,7 +21,7 @@ private
 }
 
 // Replicates a row's luma samples across the three channels of the BGR image.
-private func expandGrayRow(output: [*] u8, input: [*] const u8, width: s32)
+internal func expandGrayRow(output: [*] u8, input: [*] const u8, width: s32)
 {
     const Triplets0 = cast(Math.Simd.U8x16, [0_u8, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5])
     const Triplets1 = cast(Math.Simd.U8x16, [5_u8, 5, 6, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10])
@@ -85,7 +85,7 @@ private
 
     // Work with undoubled chroma centered at zero. Split off whole multiples of 65536 so
     // the red and blue factors fit a signed 16-bit multiply. Sum the green terms before rounding.
-    func chromaBias8Samples(cb, cr: Math.Simd.U8x16)->ChromaBias
+    internal func chromaBias8Samples(cb, cr: Math.Simd.U8x16)->ChromaBias
     {
         using Math.Simd
 
@@ -139,7 +139,7 @@ private
     //
     // The saturating narrowing is the clamp the conversion needs: a corrected sample outside the
     // byte range lands on its nearest end.
-    func storeColorSamples!{Rgb: bool}(destination: [*] u8, luma: Math.Simd.U8x16, bias: ChromaBias)
+    internal func storeColorSamples!{Rgb: bool}(destination: [*] u8, luma: Math.Simd.U8x16, bias: ChromaBias)
     {
         let y     = cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(luma))
         let first = Rgb ? bias.rc : bias.bc

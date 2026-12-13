@@ -8,7 +8,7 @@ using Swag, Core, Core.Errors
 
 const SqueezePlaneLimit = 64
 
-struct SqueezeStep
+internal struct SqueezeStep
 {
     first, count:         u32
     horizontal, adjacent: bool
@@ -21,7 +21,7 @@ struct SqueezePlane
     samples:       Array!{s32}
 }
 
-func readSqueezes(input: *BitInput, width, height, channels: u32)->Array!{SqueezeStep} fail
+internal func readSqueezes(input: *BitInput, width, height, channels: u32)->Array!{SqueezeStep} fail
 {
     const StepTiers:  [4] Tier = [{0, 0}, {4, 1}, {6, 9}, {8, 41}]
     const RangeTiers: [4] Tier = [{0, 1}, {0, 2}, {0, 3}, {4, 4}]
@@ -222,7 +222,7 @@ func restoreSqueezed(mean: *SqueezePlane, detail: *const SqueezePlane, horizonta
     mean.verticalShift   -= cast(u32, not horizontal)
 }
 
-func readSqueezed(input: *BitInput, plan: *const ResidualPlan, image: *Image, transforms: *const GroupTransforms, width, height: u32, layout: SampleLayout) fail
+internal func readSqueezed(input: *BitInput, plan: *const ResidualPlan, image: *Image, transforms: *const GroupTransforms, width, height: u32, layout: SampleLayout) fail
 {
     let steps = transforms.squeezes.toSlice()
     var planes: Array!{SqueezePlane}

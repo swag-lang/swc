@@ -12,7 +12,7 @@ private
     const TypeFcTl: [4] u8 = ['f', 'c', 'T', 'L']
     const TypeFdAt: [4] u8 = ['f', 'd', 'A', 'T']
 
-    struct FrameRectangle
+    internal struct FrameRectangle
     {
         x:      s32
         y:      s32

@@ -6,7 +6,7 @@ private const CatalogObject = 1_u32
 private const PagesObject   = 2_u32
 private const InfoObject    = 3_u32
 
-private const MinBorrowedStreamSize = 65536
+internal const MinBorrowedStreamSize = 65536
 
 private struct ImageObject
 {
@@ -35,7 +35,7 @@ private struct ImageSources
     borrowStreams: bool
 }
 
-private struct PageObjects
+internal struct PageObjects
 {
     page:    u32
     content: u32
@@ -66,7 +66,7 @@ private struct PendingStream
     owned:        Array!{u8}
 }
 
-private struct CidFontUse
+internal struct CidFontUse
 {
     resource: *const FontResource
     object:   u32
@@ -78,7 +78,7 @@ private struct WrittenFontProgram
     resource: *const FontResource
 }
 
-private struct Writer
+internal struct Writer
 {
     fontPrograms:       HashTable!{String, WrittenFontProgram}
     shareFontPrograms:  bool
@@ -240,7 +240,7 @@ private impl Writer
     }
 }
 
-private func appendPdfNumber(result: *String, value: f32)
+internal func appendPdfNumber(result: *String, value: f32)
 {
     let magnitude = Math.abs(value)
     if not (magnitude < 1e9)
@@ -312,14 +312,14 @@ private func appendPdfNumber(result: *String, value: f32)
     result.append(Swag.makeString(ref digits[start], end - start))
 }
 
-private func pdfNumber(value: f32)->String
+internal func pdfNumber(value: f32)->String
 {
     var result: #returntype
     appendPdfNumber(ref result, value)
     return result
 }
 
-private func appendPdfPoint(result: *String, point: Vector2, suffix: string)
+internal func appendPdfPoint(result: *String, point: Vector2, suffix: string)
 {
     appendPdfNumber(result, point.x)
     deref result += ' '
@@ -333,7 +333,7 @@ private func appendPdfMatrix(result: *String, transform: Transform2)
     appendPdfPoint(result, {-transform.m21, transform.m22}, " ")
 }
 
-private func windows1252Byte(c: rune)->s32
+internal func windows1252Byte(c: rune)->s32
 {
     if c <= 0x7F or (c >= 0xA0 and c <= 0xFF)
     {
@@ -2533,7 +2533,7 @@ private func allocatePageObjects(page: *const Page, nextObject: *u32, sources: m
     return objects
 }
 
-private func appendPdfUnicodeString(result: *String, text: string) fail
+internal func appendPdfUnicodeString(result: *String, text: string) fail
 {
     let bytes = #move try Text.encode(text, .Utf16Be, includeBom: true)
     deref result += '<'

@@ -6,10 +6,10 @@
 
 using Swag, Core, Core.Errors
 
-const ChannelTiers:    [4] Tier = [{3, 0}, {6, 8}, {10, 72}, {13, 1096}]
+internal const ChannelTiers:    [4] Tier = [{3, 0}, {6, 8}, {10, 72}, {13, 1096}]
 const RctTiers:        [4] Tier = [{0, 6}, {2, 0}, {4, 2}, {6, 10}]
 const PaletteChannels: [4] Tier = [{0, 1}, {0, 3}, {0, 4}, {13, 1}]
-const PaletteSizes:    [4] Tier = [{8, 0}, {10, 256}, {12, 1280}, {16, 5376}]
+internal const PaletteSizes:    [4] Tier = [{8, 0}, {10, 256}, {12, 1280}, {16, 5376}]
 const DeltaSizes:      [4] Tier = [{0, 0}, {8, 1}, {10, 257}, {16, 1281}]
 
 enum TransformKind
@@ -19,7 +19,7 @@ enum TransformKind
     Palette
 }
 
-struct ModularTransform
+internal struct ModularTransform
 {
     kind: TransformKind
     first, count, value: u32
@@ -28,7 +28,7 @@ struct ModularTransform
 
 const MaximumColorTransforms = 16
 
-struct GroupTransforms
+internal struct GroupTransforms
 {
     palette:    ModularTransform
     colors:     [MaximumColorTransforms] ModularTransform
@@ -38,7 +38,7 @@ struct GroupTransforms
     squeezes:   Array!{SqueezeStep}
 }
 
-func readGroupHeader(input: *BitInput, channels: u32, width = 0_u32, height = 0_u32)->GroupTransforms fail
+internal func readGroupHeader(input: *BitInput, channels: u32, width = 0_u32, height = 0_u32)->GroupTransforms fail
 {
     const CountTiers: [4] Tier = [{0, 0}, {0, 1}, {4, 2}, {8, 18}]
     let sharesTree = try input.read(1) != 0
@@ -109,7 +109,7 @@ func readGroupHeader(input: *BitInput, channels: u32, width = 0_u32, height = 0_
     return result
 }
 
-func selectGroupTree(input: *BitInput, shared: *const ResidualPlan, local: *ResidualPlan, usesShared, large: bool)->*const ResidualPlan fail
+internal func selectGroupTree(input: *BitInput, shared: *const ResidualPlan, local: *ResidualPlan, usesShared, large: bool)->*const ResidualPlan fail
 {
     if usesShared
     {
@@ -125,7 +125,7 @@ func selectGroupTree(input: *BitInput, shared: *const ResidualPlan, local: *Resi
     return local
 }
 
-func combineTransforms(sharedTransforms, local: *const GroupTransforms)->GroupTransforms fail
+internal func combineTransforms(sharedTransforms, local: *const GroupTransforms)->GroupTransforms fail
 {
     var result = deref sharedTransforms
     result.weights = local.weights
@@ -157,7 +157,7 @@ func combineTransforms(sharedTransforms, local: *const GroupTransforms)->GroupTr
     return result
 }
 
-struct Neighbors
+internal struct Neighbors
 {
     left, top, diagonal, ahead, behind, nextAhead, above: s32
 }
@@ -168,7 +168,7 @@ func gradient(n: Neighbors)->s32
     return Math.clamp(n.left + n.top - n.diagonal, Math.min(n.left, n.top), Math.max(n.left, n.top))
 }
 
-func predict(n: Neighbors, mode: u32)->s32
+internal func predict(n: Neighbors, mode: u32)->s32
 {
     switch mode
     {
@@ -344,7 +344,7 @@ func readWeightedContexts(input: *BitInput, plan: *const ResidualPlan, run: *Res
     }
 }
 
-func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *ResidualRun, samples: [..] s32, width, height, channel, groupIndex, capacity: u32, weights: *const Weights, references: *const ([4] maybe [*] const s32)) fail
+internal func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *ResidualRun, samples: [..] s32, width, height, channel, groupIndex, capacity: u32, weights: *const Weights, references: *const ([4] maybe [*] const s32)) fail
 {
     var properties: [PropertyCount] s32
     properties[0] = cast(s32, channel)
@@ -525,7 +525,7 @@ func reverseColor(planes: *[5] Array!{s32}, transform: ModularTransform, area: u
     }
 }
 
-struct SampleLayout
+internal struct SampleLayout
 {
     channels, depth, alphaDepth: u32
     wide: bool
@@ -549,7 +549,7 @@ func toDisplay!{T}(sample: s32, maximum: u32)->T fail
     return cast(T, (value * Full + (maximum >> 1)) / maximum)
 }
 
-func writeGroupPixels!{T}(image: *Image, planes: *const ([5] Array!{s32}), transform: ModularTransform, left, top, width, height: u32, layout: SampleLayout, shared: [..] const s32) fail
+internal func writeGroupPixels!{T}(image: *Image, planes: *const ([5] Array!{s32}), transform: ModularTransform, left, top, width, height: u32, layout: SampleLayout, shared: [..] const s32) fail
 {
     let data     = image.pixels.storage()
     let stride   = cast(u64, image.rowStride)
@@ -608,7 +608,7 @@ func writeGroupPixels!{T}(image: *Image, planes: *const ([5] Array!{s32}), trans
     }
 }
 
-func clampDisplayPlanes(planes: *[5] Array!{s32}, layout: SampleLayout)
+internal func clampDisplayPlanes(planes: *[5] Array!{s32}, layout: SampleLayout)
 {
     for c in layout.channels
     {
@@ -643,7 +643,7 @@ func expandPalette(planes: *[5] Array!{s32}, palette: ModularTransform, width, h
     deref planes = #move restored
 }
 
-func undoColorRange(planes: *[5] Array!{s32}, transforms: *const GroupTransforms, first, end, area: u32)
+internal func undoColorRange(planes: *[5] Array!{s32}, transforms: *const GroupTransforms, first, end, area: u32)
 {
     var index = end
     while index > first
@@ -653,7 +653,7 @@ func undoColorRange(planes: *[5] Array!{s32}, transforms: *const GroupTransforms
     }
 }
 
-func readGroup(input: *BitInput, plan: *const ResidualPlan, image: *Image, transforms: *const GroupTransforms, left, top, width, height: u32, layout: SampleLayout, groupIndex: u32, shared: [..] const s32 = []) fail
+internal func readGroup(input: *BitInput, plan: *const ResidualPlan, image: *Image, transforms: *const GroupTransforms, left, top, width, height: u32, layout: SampleLayout, groupIndex: u32, shared: [..] const s32 = []) fail
 {
     let channels       = layout.channels
     var transform      = transforms.palette
@@ -718,7 +718,7 @@ func readGroup(input: *BitInput, plan: *const ResidualPlan, image: *Image, trans
     }
 }
 
-func readGlobalPalette(input: *BitInput, plan: *const ResidualPlan, transforms: *const GroupTransforms)->Array!{s32} fail
+internal func readGlobalPalette(input: *BitInput, plan: *const ResidualPlan, transforms: *const GroupTransforms)->Array!{s32} fail
 {
     var result: Array!{s32}
     let transform = transforms.palette

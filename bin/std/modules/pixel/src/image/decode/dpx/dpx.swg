@@ -7,9 +7,9 @@
 
 using Swag, Core, Core.Errors
 
-const ElementOffset = 780_u64
+internal const ElementOffset = 780_u64
 const ElementSize   = 72_u64
-const Undefined     = 0xFFFF_FFFF_u32
+internal const Undefined     = 0xFFFF_FFFF_u32
 
 struct Layout
 {
@@ -30,20 +30,20 @@ struct Layout
 internal struct Decoder {}
 
 #[Swag.Inline]
-func read16(source: [*] const u8, bigEndian: bool)->u16
+internal func read16(source: [*] const u8, bigEndian: bool)->u16
 {
     let value = cast([*] const u16, source)[0]
     return bigEndian ? Math.bigEndianToNative(value) : Math.littleEndianToNative(value)
 }
 
 #[Swag.Inline]
-func read32(source: [*] const u8, bigEndian: bool)->u32
+internal func read32(source: [*] const u8, bigEndian: bool)->u32
 {
     let value = cast([*] const u32, source)[0]
     return bigEndian ? Math.bigEndianToNative(value) : Math.littleEndianToNative(value)
 }
 
-func outputFormat(channels: u64, depth: u8)->PixelFormat
+internal func outputFormat(channels: u64, depth: u8)->PixelFormat
 {
     if depth == 1 or depth == 8
     {
@@ -197,7 +197,7 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
 }
 
 #[Swag.Inline]
-func normalize!{Bits: u32}(value: u32)->u16
+internal func normalize!{Bits: u32}(value: u32)->u16
 {
     const Shift   = 16 - Bits
     const Maximum = (1_u32 << Bits) - 1
@@ -209,7 +209,7 @@ func normalize!{Bits: u32}(value: u32)->u16
 }
 
 #[Swag.Inline]
-func normalizeWords!{Bits: u32}(samples: Math.Simd.U16x8)->Math.Simd.U16x8
+internal func normalizeWords!{Bits: u32}(samples: Math.Simd.U16x8)->Math.Simd.U16x8
 {
     using Math.Simd
     #static if Bits == 10
@@ -227,7 +227,7 @@ func normalizeWords!{Bits: u32}(samples: Math.Simd.U16x8)->Math.Simd.U16x8
     }
 }
 
-func decodeFilled10!{Big: bool, Pad: u32, Gray: bool}(source: [*] const u8, target: [*] u16, count: u64)
+internal func decodeFilled10!{Big: bool, Pad: u32, Gray: bool}(source: [*] const u8, target: [*] u16, count: u64)
 {
     const FirstShift = Gray ? Pad : Pad + 20
     const LastShift  = Gray ? Pad + 20 : Pad
@@ -287,7 +287,7 @@ func decodeFilled10!{Big: bool, Pad: u32, Gray: bool}(source: [*] const u8, targ
     }
 }
 
-func decodePacked!{Big: bool, Bits: u32}(source: [*] const u8, target: [*] u16, count: u64)
+internal func decodePacked!{Big: bool, Bits: u32}(source: [*] const u8, target: [*] u16, count: u64)
 {
     const Mask = (1_u64 << Bits) - 1
     var word: u64
@@ -308,7 +308,7 @@ func decodePacked!{Big: bool, Bits: u32}(source: [*] const u8, target: [*] u16, 
     }
 }
 
-func decodeFilled12!{Big: bool, Shift: u32}(source: [*] const u8, target: [*] u16, count: u64)
+internal func decodeFilled12!{Big: bool, Shift: u32}(source: [*] const u8, target: [*] u16, count: u64)
 {
     using Math.Simd
     const Swap = cast(U8x16, [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14])
@@ -333,7 +333,7 @@ func decodeFilled12!{Big: bool, Shift: u32}(source: [*] const u8, target: [*] u1
     }
 }
 
-func swapSampleBytes!{Depth: u8}(source: [*] const u8, target: [*] u8, count: u64)
+internal func swapSampleBytes!{Depth: u8}(source: [*] const u8, target: [*] u8, count: u64)
 {
     using Math.Simd
     const Bytes = Depth / 8

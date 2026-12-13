@@ -51,7 +51,7 @@ func save16(target: [*] u8, value: u16, big: bool)
 }
 
 #[Swag.Inline]
-func save32(target: [*] u8, value: u32, big: bool)
+internal func save32(target: [*] u8, value: u32, big: bool)
 {
     cast([*] u32, target)[0] = big ? Math.nativeToBigEndian(value) : Math.nativeToLittleEndian(value)
 }
@@ -137,7 +137,7 @@ func writeHeader(header: [*] u8, width, height: s32, layout: *const WriteLayout)
 }
 
 #[Swag.Inline]
-func quantize!{Bits: u32}(value: u16)->u32
+internal func quantize!{Bits: u32}(value: u16)->u32
 {
     const Maximum = (1_u32 << Bits) - 1
     let scaled = cast(u32, value) * Maximum + 32767
@@ -145,7 +145,7 @@ func quantize!{Bits: u32}(value: u16)->u32
 }
 
 #[Swag.Inline]
-func quantizeWords!{Bits: u32}(values: Math.Simd.U16x8)->Math.Simd.U16x8
+internal func quantizeWords!{Bits: u32}(values: Math.Simd.U16x8)->Math.Simd.U16x8
 {
     using Math.Simd
     const Maximum = cast(u16, ((1_u32 << Bits) - 1))
@@ -158,7 +158,7 @@ func quantizeWords!{Bits: u32}(values: Math.Simd.U16x8)->Math.Simd.U16x8
     return high + (addSaturating(low, high) >> 15)
 }
 
-func writeFilled10!{Big: bool, Pad: u32, Gray: bool}(source: [*] const u16, target: [*] u8, count: u64)
+internal func writeFilled10!{Big: bool, Pad: u32, Gray: bool}(source: [*] const u16, target: [*] u8, count: u64)
 {
     const FirstShift = Gray ? Pad : Pad + 20
     const LastShift  = Gray ? Pad + 20 : Pad
@@ -217,7 +217,7 @@ func writeFilled10!{Big: bool, Pad: u32, Gray: bool}(source: [*] const u16, targ
     }
 }
 
-func writePacked!{Big: bool, Bits: u32}(source: [*] const u16, target: [*] u8, count: u64)
+internal func writePacked!{Big: bool, Bits: u32}(source: [*] const u16, target: [*] u8, count: u64)
 {
     using Math.Simd
     var x:      u64
@@ -305,7 +305,7 @@ func writePacked!{Big: bool, Bits: u32}(source: [*] const u16, target: [*] u8, c
     }
 }
 
-func writeFilled12!{Big: bool, Shift: u32}(source: [*] const u16, target: [*] u8, count: u64)
+internal func writeFilled12!{Big: bool, Shift: u32}(source: [*] const u16, target: [*] u8, count: u64)
 {
     using Math.Simd
     const Swap = cast(U8x16, [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14])

@@ -49,7 +49,7 @@ private const BgrToRgba   = cast(Math.Simd.U8x16, [2_u8, 1, 0, 0x80, 5, 4, 3, 0x
 private const RgbaAlpha   = cast(Math.Simd.U8x16, [0x80_u8, 0x80, 0x80, 0, 0x80, 0x80, 0x80, 1, 0x80, 0x80, 0x80, 2, 0x80, 0x80, 0x80, 3])
 private const MaskBits    = cast(Math.Simd.U8x16, [128_u8, 64, 32, 16, 8, 4, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0])
 
-private func expandGray8(destination: [*] u8, source: [*] const u8, count: u64)
+internal func expandGray8(destination: [*] u8, source: [*] const u8, count: u64)
 {
     var src  = source
     var dst  = destination
@@ -76,7 +76,7 @@ private func expandGray8(destination: [*] u8, source: [*] const u8, count: u64)
 
 // PDF sixteen-bit samples are big endian. Quantization rounds each 16-bit word to the
 // nearest multiple of 257, then keeps its eight-bit quotient.
-private func quantizeSamples16(destination: [*] u8, source: [*] const u8, count: u64)
+internal func quantizeSamples16(destination: [*] u8, source: [*] const u8, count: u64)
 {
     #[Swag.Inline]
     func quantize8(src: [*] const u8)->Math.Simd.S16x8
@@ -168,7 +168,7 @@ private func expandPackedGray!{Bits: u64}(destination: [*] u8, packed: [*] const
     }
 }
 
-private func expandCmyk8(destination: [*] u8, source: [*] const u8, count: u64)
+internal func expandCmyk8(destination: [*] u8, source: [*] const u8, count: u64)
 {
     var src  = source
     var dst  = destination
@@ -565,7 +565,7 @@ private func colorKeyCmyk8(destination: [*] u8, source: [*] const u8, count: u64
     }
 }
 
-private func colorKeyRgb16(destination: [*] u8, source: [*] const u8, count: u64, bounds: [..] const s64)
+internal func colorKeyRgb16(destination: [*] u8, source: [*] const u8, count: u64, bounds: [..] const s64)
 {
     using Math.Simd
 
@@ -1158,9 +1158,9 @@ func resolveImageSpace(parser: *PdfParser, spaceRaw, resourcesId: u32, depth: u3
     fail UnsupportedFormatError{"PDF image color space is not supported"}
 }
 
-private const LabGammaBins = 4096
+internal const LabGammaBins = 4096
 
-private func labGammaByte(value: f32)->u8
+internal func labGammaByte(value: f32)->u8
 {
     let gamma = value <= 0.0031308 ? 12.92 * value : 1.055 * Math.pow(value, 1.0 / 2.4) - 0.055
     return componentByte(gamma)
@@ -1206,9 +1206,9 @@ private func buildLabGammaTable()->{values: [LabGammaBins] u8, thresholds: [LabG
     return result
 }
 
-private const LabGamma = #run buildLabGammaTable()
+internal const LabGamma = #run buildLabGammaTable()
 
-private func linearSrgbByte(value: f32)->u8
+internal func linearSrgbByte(value: f32)->u8
 {
     let clamped = Math.clamp(value, 0.0, 1.0)
     let bin     = cast(u64, clamped * LabGammaBins)
@@ -1221,7 +1221,7 @@ private func linearSrgbByte(value: f32)->u8
 }
 
 // Converts a CIE L*a*b* triple to sRGB, through the D50 white point PDF uses by default.
-private func labToRgb(lightness, a, b: f32, target: [..] u8)
+internal func labToRgb(lightness, a, b: f32, target: [..] u8)
 {
     let fy = (lightness + 16.0) / 116.0
     let fx = fy + a / 500.0
@@ -1270,7 +1270,7 @@ private func expandLab8(destination: [*] u8, source: [*] const u8, count: u64, l
     }
 }
 
-private func cmykToRgb(c, m, y, k: f32, target: [..] u8)
+internal func cmykToRgb(c, m, y, k: f32, target: [..] u8)
 {
     target[0] = componentByte(1.0 - Math.min(1.0, c + k))
     target[1] = componentByte(1.0 - Math.min(1.0, m + k))

@@ -4,7 +4,7 @@ using Swag
 
 // Returns whether `type` contains a string value whose bytes define equality.
 #[ConstExpr, Safety(.All, false)]
-private func containsContentString(type: typeinfo)->bool
+internal func containsContentString(type: typeinfo)->bool
 {
     if Reflection.isString(type) or type == Core.String
     {
@@ -57,7 +57,7 @@ private struct OwnedStringView
 
 // Hash dynamic identity fields and strings by their values instead of their storage addresses.
 #[ConstExpr, Safety(.All, false)]
-private func hashDynamicStorage(type: typeinfo, data: [*] const u8)->u64
+internal func hashDynamicStorage(type: typeinfo, data: [*] const u8)->u64
 {
     if type.kind == .Alias
     {

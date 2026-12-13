@@ -9,7 +9,7 @@ using Swag, Core
 const MaximumPalette = 1024
 const MapSize        = MaximumPalette * 2
 
-struct PaletteImage
+internal struct PaletteImage
 {
     indices: Image
     colors:  [MaximumPalette] u32
@@ -59,7 +59,7 @@ func writeIndices!{T}(result: *PaletteImage, table: *const PaletteMap, image: *c
     }
 }
 
-func makePalette(image: *const Image, width, height, channels: u32, swapped: bool)->PaletteImage
+internal func makePalette(image: *const Image, width, height, channels: u32, swapped: bool)->PaletteImage
 {
     var result: PaletteImage
     if channels < 3 or cast(u64, width) * height < 1024
@@ -140,7 +140,7 @@ func writePaletteSamples!{Sample, Runs: bool}(output: *BitOutput, model: *const 
     }
 }
 
-func writePalette!{Sample}(output: *BitOutput, model: *const EncodeModel, palette: *const PaletteImage, channels: u32) fail
+internal func writePalette!{Sample}(output: *BitOutput, model: *const EncodeModel, palette: *const PaletteImage, channels: u32) fail
 {
     output.put(2, 3)     // Shared prediction tree and default weighted settings.
     output.put(2, 1)     // One transform.

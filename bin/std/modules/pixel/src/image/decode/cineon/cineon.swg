@@ -6,9 +6,9 @@
 
 using Swag, Core, Core.Errors
 
-const GenericHeaderSize = 1024
-const ChannelOffset     = 196
-const ChannelSize       = 28
+internal const GenericHeaderSize = 1024
+internal const ChannelOffset     = 196
+internal const ChannelSize       = 28
 
 struct Layout
 {

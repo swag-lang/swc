@@ -7,18 +7,18 @@
 
 using Swag, Core, Core.Errors
 
-const GroupSide   = 256_u32
+internal const GroupSide   = 256_u32
 const DcGroupSide = 2048_u32
 
-struct Tier
+internal struct Tier
 {
     width, offset: u32
 }
 
-const SizeTiers:   [4] Tier = [{9, 0}, {13, 0}, {18, 0}, {30, 0}]
-const LengthTiers: [4] Tier = [{10, 0}, {14, 1024}, {22, 17408}, {30, 4211712}]
+internal const SizeTiers:   [4] Tier = [{9, 0}, {13, 0}, {18, 0}, {30, 0}]
+internal const LengthTiers: [4] Tier = [{10, 0}, {14, 1024}, {22, 17408}, {30, 4211712}]
 
-struct BitOutput
+internal struct BitOutput
 {
     bytes:   Array!{u8}
     word:    u64
@@ -353,7 +353,7 @@ func writeTree(output: *BitOutput, models: *const EncodeModels)
     }
 }
 
-struct OutputRun
+internal struct OutputRun
 {
     literal: u64
     count:   u32
@@ -429,7 +429,7 @@ func writeGroupHeader(output: *BitOutput, transformColor: bool)
     }
 }
 
-func writeRow!{T, Sample, Runs: bool, Top: bool}(output: *BitOutput, model: *const EncodeModel, run: *OutputRun, row, preceding: [*] const T, width, stride: u32)
+internal func writeRow!{T, Sample, Runs: bool, Top: bool}(output: *BitOutput, model: *const EncodeModel, run: *OutputRun, row, preceding: [*] const T, width, stride: u32)
 {
     var diagonal = Top ? 0_s32 : cast(s32, preceding[0])
     var left     = cast(s32, row[0])

@@ -1374,7 +1374,7 @@ impl Renderer
 
             // Import the traced scene and schedule any pending acceleration structure builds.
             var top: GraphResource
-            if emissive or reflects
+            if emissive or reflects or traces
             {
                 top = me.rayStructures.declare(graph, ref recorders)
             }
@@ -1386,7 +1386,7 @@ impl Renderer
             {
                 if traces
                 {
-                    probes = me.globalIllumination.declare(graph, ref recorders, me.rayScene.constants())
+                    probes = me.globalIllumination.declare(graph, ref recorders, me.rayScene.constants(), top)
                 }
                 else
                 {
@@ -1697,7 +1697,7 @@ impl Renderer
         profiler.endJob(declaring)
 
         try .executeViewGraph(recorders.toSlice(), profiler)
-        if emissive or reflects
+        if emissive or reflects or traces
         {
             .rayStructures.submitted()
         }

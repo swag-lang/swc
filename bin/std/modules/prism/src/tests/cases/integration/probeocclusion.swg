@@ -203,7 +203,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
 
     let target = expect gpu.createTarget({width: CorridorSize, height: CorridorSize})
     defer gpu.destroyTarget(target)
-    func wall(gpu: IDevice, target: TargetHandle, tint: Vector3, blocked: bool, blendOpacity = -1_f32)->Pixel.Color fail
+    func wall(gpu: IDevice, target: TargetHandle, tint: Vector3, blocked: bool, blendOpacity = -1_f32, rayQueries = false)->Pixel.Color fail
     {
         var scene = glowingCorridor()
         scene.materials[1] = Material{metallic: 0, roughness: 1, baseColor: {0, 0, 0, 1},
@@ -240,9 +240,11 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
         camera.target = {0, 1, -3}
         camera.distance = 1.5
         camera.sceneRadius = 4
+        renderer.settings.tracedReflections.enabled = rayQueries
         var world: RenderWorld
         world.extract(ref scene)
         try renderer.upload(ref scene)
+        renderer.settings.tracedReflections.enabled = false
         for 20
         {
             try renderer.render(ref world, camera, target, {0, 0, 0, 1})
@@ -267,4 +269,12 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     Swag.require(Math.abs(cast(s32, clear.r) - red.r) <= 2, "zero blend opacity passes sunlight to the probes")
     Swag.require(half.r > solid.r + 5 and half.r + 5 < clear.r, "partial coverage passes some sunlight")
     Swag.require(solid.r <= dark.r + 2, "full blend opacity occludes sunlight from the probes")
+    if gpu.features().rayQuery
+    {
+        let rayRed  = expect wall(gpu, target, {1, 0, 0}, false, rayQueries: true)
+        let rayHalf = expect wall(gpu, target, {1, 0, 0}, true, 0.5, true)
+        Console.printf("corridor wall red with ray queries, clear % half %\n", rayRed.r, rayHalf.r)
+        Swag.require(Math.abs(cast(s32, rayRed.r) - red.r) <= 2, "ray queries preserve the thin sheet's sun visibility")
+        Swag.require(Math.abs(cast(s32, rayHalf.r) - half.r) <= 4, "ray queries preserve blend coverage for probe lighting")
+    }
 }

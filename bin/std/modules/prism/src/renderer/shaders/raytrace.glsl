@@ -410,22 +410,44 @@ TraceHit traceScene(vec3 origin, vec3 direction, float tMax, bool anyHit)
 #ifdef PRISM_RAY_QUERY
 PRISM_ACCELERATION_STRUCTURES(traceStructures);
 
-// Reports whether the ray passes through a candidate triangle's material.
-bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction)
+// Reports whether the ray passes through a candidate and retains a probe's thin shadow filter.
+bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool anyHit)
 {
     uint  instance  = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
     uvec4 info      = floatBitsToUint(traceInstance(instance * 7u + 6u));
     uvec4 primitive = tracePrimitive(info.x);
-    // Guarded rays also report opaque triangles. Only candidates with alpha need UVs.
     uint flags = traceMaterialFlags(primitive.z);
-    if ((flags & TraceMaterialAlpha) == 0u)
+    bool hasAlpha = (flags & TraceMaterialAlpha) != 0u;
+#ifdef PROBE_TRACES
+    bool sheet = anyHit && (flags & TraceShadowFilter) != 0u;
+    if (sheet && instance == probeSourceSheet)
+        return true;
+#else
+    const bool sheet = false;
+#endif
+    if (!hasAlpha && !sheet)
         return false;
 
     uint triangle   = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
-    uvec4 tri       = traceTriangleRecord(triangle);
     vec2  w         = rayQueryGetIntersectionBarycentricsEXT(query, false);
-    vec2  uv        = traceVertexUv(tri.x) * (1.0 - w.x - w.y) + traceVertexUv(tri.y) * w.x + traceVertexUv(tri.z) * w.y;
-    return traceAlphaRejects(primitive.z, flags, uv, origin, direction, instance, triangle);
+    if (hasAlpha)
+    {
+        uvec4 tri = traceTriangleRecord(triangle);
+        vec2 uv   = traceVertexUv(tri.x) * (1.0 - w.x - w.y) + traceVertexUv(tri.y) * w.x + traceVertexUv(tri.z) * w.y;
+        if (traceAlphaRejects(primitive.z, flags, uv, origin, direction, instance, triangle))
+            return true;
+    }
+
+#ifdef PROBE_TRACES
+    if (sheet)
+    {
+        float t = rayQueryGetIntersectionTEXT(query, false);
+        if (t < probeShadowSheet.t || (t == probeShadowSheet.t && traceEarlier(instance, triangle, probeShadowSheet)))
+            probeShadowSheet = TraceHit(t, instance, triangle, w);
+        return true;
+    }
+#endif
+    return false;
 }
 
 // Reports whether the guard skips the candidate triangle of `query`, traced along `direction`.
@@ -447,7 +469,7 @@ bool traceCandidateGuarded(rayQueryEXT query, vec3 direction)
                            cross(e1, e2), t * dot(direction, traceGuard.xyz), offset);
 }
 
-// Traces the top level of the frame. Masked and blended candidates are tested here;
+// Traces the top level of the frame. Candidates with coverage or a thin filter are tested here;
 // opaque candidates are committed by the traversal.
 TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
 {
@@ -463,10 +485,16 @@ TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
     uint flags = anyHit ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
     if (traceGuard.w > 0.0)
         flags |= gl_RayFlagsNoOpaqueEXT;
-    rayQueryInitializeEXT(query, traceStructures[traceFrame.structures.x], flags, 0xFFu, origin, 0.0, direction, tMax);
+#ifdef PROBE_TRACES
+    const uint mask = 1u; // Persistent probe lighting excludes deforming instances (bit 1).
+#else
+    const uint mask = 3u;
+#endif
+    // Keep a hit at the ray's origin out of the committed set, as the software walk does.
+    rayQueryInitializeEXT(query, traceStructures[traceFrame.structures.x], flags, mask, origin, min(tMax, 1e-6), direction, tMax);
     while (rayQueryProceedEXT(query))
     {
-        if (!traceCandidateRejected(query, origin, direction) && !traceCandidateGuarded(query, direction))
+        if (!traceCandidateGuarded(query, direction) && !traceCandidateRejected(query, origin, direction, anyHit))
             rayQueryConfirmIntersectionEXT(query);
     }
 

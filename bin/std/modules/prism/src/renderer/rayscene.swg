@@ -468,6 +468,7 @@ impl RayScene
     const ShadowFilterFlag = 16_u32
     const BlendedFlag      = 32_u32
     const AlphaFlags       = MaskedFlag | BlendedFlag
+    const RayCandidateFlags = AlphaFlags | ShadowFilterFlag
     private const SkinDeformation  = 1_u8
     private const MorphDeformation = 2_u8
 

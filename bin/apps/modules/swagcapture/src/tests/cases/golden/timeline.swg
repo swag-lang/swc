@@ -146,8 +146,9 @@ using Swag, Core, Pixel, Video
     Swag.require(panel.surfaceRect().x >= main.dock.surfaceRect().right() + metrics.floating_Inset)
     Swag.require(panel.surfaceRect().right() <= main.inspector.surfaceRect().x - metrics.floating_Inset)
 
-    var image = host.render(main)
-    Pixel.Testing.assertImageGolden(ref image, "edit.timeline")
+    var image  = host.render(main)
+    let golden = #os == Swag.TargetOs.Linux ? "edit.timeline.linux" : "edit.timeline"
+    Pixel.Testing.assertImageGolden(ref image, golden)
 }
 
 // The timeline's additional commands are anchored at the far end of the bar and group its edits.

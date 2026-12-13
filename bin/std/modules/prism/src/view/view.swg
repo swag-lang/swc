@@ -39,8 +39,9 @@ internal struct ViewActivityLog
 {
     mutex:   Swag.Mutex
     pending: ViewActivity
-    hud:     maybe *DebugDraw.Hud     // Where the work is logged, while `logs` is set.
+    hud:     maybe *DebugDraw.Hud     // Where the cooking is logged, while `logs` is set.
     logs:    bool = true              // Follows [[Prism.ViewHud]]: the HUD shows, with its log.
+    cooks:   [4] ViewCookCount        // Per [[Prism.ViewCook]], since the scene was set.
 }
 
 internal func reportViewActivity(log: maybe *ViewActivityLog, activity: ViewActivity)
@@ -49,10 +50,65 @@ internal func reportViewActivity(log: maybe *ViewActivityLog, activity: ViewActi
     {
         Sync.scopedLock(ref log.mutex)
         log.pending |= activity
-        if log.logs and log.hud
-        {
-            log.hud.refresh(.BottomRight, activityText(activity))
-        }
+    }
+}
+
+// Counts one cook event of `kind` and logs the counts of its kind on the HUD.
+internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event: ViewCookEvent)
+{
+    if not log
+    {
+        return
+    }
+
+    Sync.scopedLock(ref log.mutex)
+    let count = ref log.cooks[cast(u32, kind)]
+    switch event
+    {
+    case .Started:
+        count.cooking += 1
+    case .Finished:
+        count.cooking -= Math.min(count.cooking, 1)
+        count.cooked += 1
+    case .Cooked:
+        count.cooked += 1
+    case .Found:
+        count.cached += 1
+    }
+
+    if log.logs and log.hud
+    {
+        log.hud.set(.BottomRight, cookKey(kind), cookText(kind, count))
+    }
+}
+
+// Logs the shaders compiled and found since `base`, when they changed.
+internal func reportViewShaders(log: *ViewActivityLog, stats: Shader.CacheStats, base: Shader.CacheStats)
+{
+    Sync.scopedLock(ref log.mutex)
+    let count   = ref log.cooks[cast(u32, ViewCook.Shaders)]
+    let cooked  = cast(u32, stats.compiled - base.compiled)
+    let cached  = cast(u32, stats.found - base.found)
+    if cooked == count.cooked and cached == count.cached
+    {
+        return
+    }
+
+    count.cooked = cooked
+    count.cached = cached
+    if log.logs and log.hud
+    {
+        log.hud.set(.BottomRight, cookKey(.Shaders), cookText(.Shaders, count))
+    }
+}
+
+// Forgets the counts of the previous scene.
+internal func resetViewCooks(log: *ViewActivityLog)
+{
+    Sync.scopedLock(ref log.mutex)
+    for index in log.cooks.count
+    {
+        log.cooks[index] = {}
     }
 }
 
@@ -408,6 +464,7 @@ private impl View
         view.hudOverlay.clear()
         let hudOverlay: IRenderOverlay = ref view.hudOverlay
         var hudState: ViewHudState
+        var shaderBase: Shader.CacheStats     // Shader counters when the scene was set.
 
         renderer.retainShadowAtlas = true
         renderer.activity = activity
@@ -552,6 +609,8 @@ private impl View
             if newScene
             {
                 reportViewActivity(activity, .Upload)
+                resetViewCooks(activity)
+                shaderBase = vulkan.shaders().stats()
                 scene = #move deref newScene
                 Memory.delete(newScene)
                 let extracting = profiler.beginJob("extract")
@@ -725,6 +784,7 @@ private impl View
             }
 
             hudState.updateReadings(ref view.hud, ref view.stats, view.failure.isEmpty())
+            reportViewShaders(activity, vulkan.shaders().stats(), shaderBase)
 
             view.ready.signal()
         }

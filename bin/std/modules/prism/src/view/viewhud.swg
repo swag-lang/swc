@@ -129,17 +129,71 @@ internal func frameRateText(stats: *const FrameStats)->String
 }
 
 // Returns the line the view logs for one kind of work.
-internal func activityText(activity: ViewActivity)->string
+// What the HUD counts the cooking of.
+internal enum ViewCook
 {
-    switch activity
+    Shaders
+    Environment
+    Meshes
+    Textures
+}
+
+// One step of the cooking of an asset.
+internal enum ViewCookEvent
+{
+    Started      // A cook began and has not ended.
+    Finished     // A cook that began ended.
+    Cooked       // A cook began and ended at once.
+    Found        // The cook cache held the asset.
+}
+
+// Assets of one kind cooked and found since the scene was set.
+internal struct ViewCookCount
+{
+    cooking: u32     // Cooks in progress.
+    cooked:  u32
+    cached:  u32
+}
+
+// Key of the log line that counts the cooking of `kind`.
+internal func cookKey(kind: ViewCook)->string
+{
+    switch kind
     {
-    case .Upload:      return "Preparing the scene"
-    case .Shaders:     return "Compiling shaders"
-    case .Environment: return "Baking the environment"
-    case .Meshes:      return "Cooking mesh levels"
-    case .Textures:    return "Cooking texture levels"
-    default:           return ""
+    case .Shaders:     return "cook-shaders"
+    case .Environment: return "cook-environment"
+    case .Meshes:      return "cook-meshes"
+    default:           return "cook-textures"
     }
+}
+
+// Returns the log line that counts the cooking of `kind`: what was cooked, what the cache held,
+// and what is cooking now.
+internal func cookText(kind: ViewCook, count: *const ViewCookCount)->String
+{
+    var name = "Textures"
+    var verb = "cooked"
+    switch kind
+    {
+    case .Shaders:
+        name = "Shaders"
+        verb = "compiled"
+    case .Environment:
+        name = "Environment"
+        verb = "baked"
+    case .Meshes:
+        name = "Meshes"
+    default:
+        break
+    }
+
+    var text = Format.toString("%  % %  % cached", name, count.cooked, verb, count.cached)
+    if count.cooking
+    {
+        text += Format.toString("  (% cooking)", count.cooking)
+    }
+
+    return text
 }
 
 private func debugViewLabel(view: ScreenSpaceDebugView)->string

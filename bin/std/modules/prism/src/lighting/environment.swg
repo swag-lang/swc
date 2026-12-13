@@ -363,11 +363,13 @@ internal impl EnvironmentBaker
             var cached = Environment{device: .device}
             if catch .readEnvironment(key, options, cubeSize, ref cached) orelse false
             {
+                reportViewCook(.activity, .Environment, .Found)
                 return cached
             }
         }
 
         reportViewActivity(.activity, .Environment)
+        reportViewCook(.activity, .Environment, .Cooked)
         // Rows go to the device first row first, as they go to the screen.
         var pixels = image.convertedTo(.RGBAF32)
         pixels.flip()

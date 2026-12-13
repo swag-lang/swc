@@ -330,6 +330,7 @@ internal impl ImageStreaming
         image.cook.key = lookup.key
         if lookup.isHit()
         {
+            reportViewCook(.activity, .Textures, .Found)
             image.cookPath = lookup.path
             .requestCookedHead(image, Streaming.Pack.Alignment)
             return

@@ -285,6 +285,8 @@ internal impl ImageStreaming
             decode = func|cook, cache, activity|(context: *Streaming.DecodeContext) fail
             {
                 reportViewActivity(activity, .Textures)
+                reportViewCook(activity, .Textures, .Started)
+                defer reportViewCook(activity, .Textures, .Finished)
                 try decodeCooked(context, cook, cache)
             }
         }

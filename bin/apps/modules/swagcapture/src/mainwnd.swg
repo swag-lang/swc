@@ -281,6 +281,7 @@ struct MainWnd
         appearanceButton:    *AppearanceButton
     }
 
+    optionsSurface: maybe *Surface
     takenHotKeys: Array!{String}     // Capture keys the desktop did not grant this process.
 
     // The timeline floating under the canvas while a timed capture is edited.
@@ -3125,7 +3126,7 @@ impl MainWnd
                     }
                 }
             })
-            .addCommand(func()->string => appStrings().ui_MenuCapture, ActionMenus.Capture, inMenu: false)
+            .addCommands(func()->string => appStrings().ui_MenuCapture, [ActionMenus.Capture, ActionMenus.UnavailableShortcuts], inMenu: false)
             .addCommand(func()->string => appStrings().ui_MenuCapture, ActionCapture.Area, func()->string => appStrings().search_Capture)
             .addCommand(func()->string => appStrings().ui_MenuCapture, ActionCapture.DoIt, inMenu: false)
             .addCommands(func()->string => appStrings().ui_MenuCapture, CaptureModeIds)
@@ -3177,6 +3178,7 @@ impl MainWnd
             .addCommands(func()->string => appStrings().lens_Recent, RecentSizeIds, inMenu: false)
             .addCommand(func()->string => appStrings().ui_MenuView, ActionView.Clip, inMenu: false)
             .addCommand(func()->string => strings().lens_Application, ActionOptions.Options)
+            .addCommand(func()->string => strings().lens_Application, ActionOptions.Shortcuts, inMenu: false)
             .addCommand(func()->string => strings().lens_Application, ActionGlobal.Minimize, inMenu: false)
             .addCommand(func()->string => strings().lens_Application, ActionGlobal.ShowHub, inMenu: false)
         }

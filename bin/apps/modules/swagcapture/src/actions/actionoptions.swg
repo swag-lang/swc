@@ -1,6 +1,6 @@
 using Gui
 
-// The command that opens the options.
+// Commands that open the options and the shortcut editor.
 struct ActionOptions {}
 
 // Fills the options grid with the three reflected sections, in display order.
@@ -20,6 +20,7 @@ private func fillOptions(opt: *PropertiesCtrl, main: *MainWnd)
 impl ActionOptions
 {
     newCmdId("Options")
+    newCmdId("Shortcuts")
 }
 
 impl MainWnd
@@ -61,6 +62,11 @@ impl IActionUI for ActionOptions
             evt.updatedFields |= .Name | .Icon
             evt.name = appStrings().act_Options
             evt.icon = main.theme().icon(.Settings)
+
+        case .Shortcuts:
+            evt.updatedFields |= .Name | .Icon
+            evt.name = Gui.strings().shortcuts_Open
+            evt.icon = main.theme().icon(.LineNumbers)
         }
 
         return true
@@ -69,11 +75,17 @@ impl IActionUI for ActionOptions
     mtd impl execute(cxt: ActionContext)->bool
     {
         let main = mainWndOf(cxt)
+        if cxt.id == .Shortcuts
+        {
+            main.lens.showKeyboardShortcuts(main.optionsSurface orelse main.workspaceSurface())
+            return true
+        }
+
         let dlg  = Dialog.create(main.workspaceSurface(), 800, 600, title: appStrings().dlg_TitleOptions, flags: .Resizable)
         dlg.addButton(Gui.strings().dlg_Close, Dialog.BtnCancel, true)
         let shortcuts = PushButton.create(dlg, Gui.strings().shortcuts_Open, form: .Flat)
         shortcuts.fitWidthToLabel(main.themeMetrics().btnPush_Width)
-        shortcuts.sigPressed += func|dlg, main|(_) { main.lens.showKeyboardShortcuts(dlg.surface) }
+        shortcuts.sigPressed += func|main|(_) { main.sendCommandEvent(ActionOptions.Shortcuts) }
         dlg.setLeadingControl(shortcuts)
 
         with let opt = PropertiesCtrl.create(dlg.createContentView(), flags: .SectionTabs | .SearchBar)
@@ -107,6 +119,9 @@ impl IActionUI for ActionOptions
             main.invalidate()
         }
 
+        let previousSurface = main.optionsSurface
+        main.optionsSurface = dlg.surface
+        defer main.optionsSurface = previousSurface
         discard dlg.doModal()
         main.residentPanel?.updatePictureChoices()
         return true

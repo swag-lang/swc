@@ -338,7 +338,7 @@ private impl IWnd for Panel
         let direction = Viewer.pageKeyDirection(evt)
         if direction
         {
-            .turn(direction)
+            .steps.turn(direction)
             return
         }
 
@@ -1445,11 +1445,11 @@ private impl Panel
         let direction = Viewer.historyKeyDirection(evt)
         if direction < 0
         {
-            .goBack()
+            .sendCommandEvent("scope.epub.back")
         }
         else if direction > 0
         {
-            .goForward()
+            .sendCommandEvent("scope.epub.forward")
         }
 
         return direction != 0
@@ -1504,7 +1504,7 @@ private impl Panel
     internal mtd describeLens(entries: *Viewer.LensEntries)
     {
         Viewer.describeZoomPresets(entries, "scope.epub.setZoom", .zoomPercent, me, func(view, percent) { view.setZoom(percent) })
-        .steps.addPageJump(entries, "scope.epub.goToPage")
+        .steps.addPageJump(entries)
         // `:` and an ordinal address a page in Paged mode or a chapter in Flow mode.
         if entries.prefix == .Line
         {
@@ -1559,8 +1559,8 @@ private impl Panel
                         bindId: "scope.epub.goToBookmark")
         }
 
-        entries.add(texts().ui_Previous, .ChevronLeft, func|view = me|() { view.turn(-1) }, disabled: not .previousButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.epub.previous")
-        entries.add(texts().ui_Next, .ChevronRight, func|view = me|() { view.turn(1) }, disabled: not .nextButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.epub.next")
+        .steps.addPageTurn(entries, -1, texts().ui_Previous, {.Control, .PageUp})
+        .steps.addPageTurn(entries, 1, texts().ui_Next, {.Control, .PageDown})
         if .hasMediaOverlay()
         {
             entries.add(.overlayPlaying ? texts().ui_PauseReading : texts().ui_ReadAloud,
@@ -1632,6 +1632,7 @@ private impl Panel
             .sigPressed += func|view = result|(_) { view.sendCommandEvent("scope.epub.readAloud") }
         }
 
+        result.steps.bindCommands(result, "scope.epub.previous", "scope.epub.next", "scope.epub.goToPage")
         result.chapterLabel = result.steps.createReading(commands, readings, "scope.epub.page", .Chapter, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.selectStep(index) })
 
         with result.zoomLabel = Viewer.createZoomButton(readings, "scope.epub.zoom", appStrings().cmd_ZoomMenu)
@@ -1662,7 +1663,7 @@ private impl Panel
                 let direction = Viewer.pageKeyDirection(key)
                 if direction
                 {
-                    result.turn(direction)
+                    result.steps.turn(direction)
                     return true
                 }
             }

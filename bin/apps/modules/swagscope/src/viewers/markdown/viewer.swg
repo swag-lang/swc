@@ -496,11 +496,11 @@ impl ZoomButton
         let direction = Viewer.historyKeyDirection(evt)
         if direction < 0
         {
-            .goBack()
+            .sendCommandEvent("scope.markdown.back")
         }
         else if direction > 0
         {
-            .goForward()
+            .sendCommandEvent("scope.markdown.forward")
         }
 
         return direction != 0
@@ -687,7 +687,16 @@ func createViewer(host: Viewer.Host)
         let zoom = Viewer.requestedZoom(evt, zoomButton.zoomPercent)
         if zoom
         {
-            zoomButton.applyZoom(zoom)
+            if evt is KeyEvent
+            {
+                let option = Format.toString("--zoom=%", zoom)
+                zoomButton.sendCommandEvent(ConfigureReading, [option.toString()])
+            }
+            else
+            {
+                zoomButton.applyZoom(zoom)
+            }
+
             return true
         }
 

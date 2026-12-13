@@ -52,6 +52,12 @@ struct Panel
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.pptx.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onDestroyEvent(_: *DestroyEvent) => .clearPreviews()
 
     mtd impl onThemeEvent(evt: *ThemeEvent)
@@ -332,7 +338,7 @@ private impl Panel
         let direction = Viewer.pageKeyDirection(key)
         if direction
         {
-            .turn(direction)
+            .steps.turn(direction)
             return true
         }
 
@@ -343,10 +349,10 @@ private impl Panel
 
         switch key.key
         {
-        case .PageUp:                               .turn(-1)
-        case .PageDown:                             .turn(1)
-        case .Home where key.modifiers == .Control: .showBoundary(-1)
-        case .End where key.modifiers == .Control:  .showBoundary(1)
+        case .PageUp:                               .steps.turn(-1)
+        case .PageDown:                             .steps.turn(1)
+        case .Home where key.modifiers == .Control: .sendCommandEvent("scope.pptx.first")
+        case .End where key.modifiers == .Control:  .sendCommandEvent("scope.pptx.last")
         default:                                    return false
         }
 
@@ -358,9 +364,9 @@ private impl Panel
         let strings        = texts()
         let canTurnBack    = .steps.canTurn(-1)
         let canTurnForward = .steps.canTurn(1)
-        .steps.addPageJump(entries, "scope.pptx.goToPage")
-        entries.add(.pagePreviousName(), .ChevronLeft, func|view = me|() { view.turn(-1) }, disabled: not canTurnBack, defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.pptx.previous")
-        entries.add(.pageNextName(), .ChevronRight, func|view = me|() { view.turn(1) }, disabled: not canTurnForward, defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.pptx.next")
+        .steps.addPageJump(entries)
+        .steps.addPageTurn(entries, -1, .pagePreviousName(), {.Control, .PageUp})
+        .steps.addPageTurn(entries, 1, .pageNextName(), {.Control, .PageDown})
         entries.add(.drawingMode ? strings.ui_FirstPage : strings.ui_First, .ChevronUp, func|view = me|() { view.showBoundary(-1) }, disabled: not canTurnBack, defaultKey: {modifiers: .Control, key: .Home}, bindId: "scope.pptx.first")
         entries.add(.drawingMode ? strings.ui_LastPage : strings.ui_Last, .ChevronDown, func|view = me|() { view.showBoundary(1) }, disabled: not canTurnForward, defaultKey: {modifiers: .Control, key: .End}, bindId: "scope.pptx.last")
         entries.add(.drawingMode ? texts().ui_ShowPages : texts().ui_ShowThumbnails, .Grid, func|view = me|() { view.openPages() }, disabled: .presentation.slides.isEmpty(), bindId: "scope.pptx.thumbnails")
@@ -384,6 +390,7 @@ private impl Panel
 
         let controls = host.createCommandGroup(Viewer.pageArrowsWidth(result.themeMetrics()))
         let readings = host.createInfoGroup(Viewer.PageReadoutWidth)
+        result.steps.bindCommands(result, "scope.pptx.previous", "scope.pptx.next", "scope.pptx.goToPage")
         result.slideLabel = result.steps.createReading(controls, readings, "scope.pptx.page", result.drawingMode ? .Page : .Slide, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showSlide(index) })
 
         if result.drawingMode

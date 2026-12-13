@@ -205,7 +205,15 @@ private impl Panel
             let zoom = Viewer.requestedZoom(evt, viewer.zoomPercent)
             if zoom
             {
-                viewer.setZoom(zoom)
+                if evt is KeyEvent
+                {
+                    Viewer.sendZoomCommand(viewer, "scope.html.setZoom", zoom)
+                }
+                else
+                {
+                    viewer.setZoom(zoom)
+                }
+
                 return true
             }
 

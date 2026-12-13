@@ -1217,13 +1217,8 @@ impl Renderer
 
         .shadows.mipBias = mipBias
 
-        let shadowViews = try .prepareFrameDraws(world, request, cameraFrame, lightingBounds, picking.isValid())
-        // A world with punctual lights is lit by them alone; the headlight stands in for them in
-        // a world without any.
-        if .lighting and not neutral and .lightGrid.lightCount()
-        {
-            frame.lightColor = {}
-        }
+        let prepared    = try .prepareViewJobs(world, request, cameraFrame, ref frame, lightingBounds, picking.isValid())
+        let shadowViews = prepared.shadowViews
 
         var contactDirection       = Vector3{}
         var contactDirectionalSlot = Swag.U32.Max
@@ -1253,16 +1248,9 @@ impl Renderer
             }
         }
 
-        // The traced scene of the frame, for the emissive lighting and the probes.
-        let tracing  = profiler.beginJob("traced scene")
-        let emissive = not neutral and try .prepareEmissiveLighting(world, frame, toLight, width, height)
-        let traces   = not neutral and try .prepareProbeTracing(world, frame, toLight, emissive)
-        let reflects = screenSpace and try .prepareReflectionTracing(world, frame, toLight, emissive or traces, width, height)
-        profiler.endJob(tracing)
-        if emissive
-        {
-            frame.emissiveLighting = [.emissiveLighting.entries[4].index, width, 0, 0]
-        }
+        let emissive = prepared.emissive
+        let traces   = prepared.traces
+        let reflects = prepared.reflects
 
         var blendVisibility = false
         if traces and screenSpace and .settings.screenSpace.occlusion.enabled and
@@ -2841,7 +2829,9 @@ private impl Renderer
 
     // Camera draw preparation and light-grid construction can run together. Shadow casters
     // are culled after their frusta are known and appended once the camera draw indices are set.
-    mtd prepareFrameDraws(world: *const RenderWorld, request: *const RenderView, frame: *const CameraFrame, bounds: Bounds, picking: bool)->u64 fail
+    // Sorting the finished lists can overlap preparation of the traced scene.
+    mtd prepareViewJobs(world: *const RenderWorld, request: *const RenderView, frame: *const CameraFrame, uniforms: *FrameUniforms, bounds: Bounds, picking: bool)
+        -> {shadowViews: u64, emissive: bool, traces: bool, reflects: bool} fail
     {
         let renderer = me
         let profiler = ref .frameProfiler
@@ -2938,15 +2928,40 @@ private impl Renderer
         // If the frusta are ready, schedule their culling before the uploads so those jobs
         // can run while the caller writes the camera tables.
         jobs.precede(cameraDraws, upload)
-        let sort = jobs.addCaller(func|renderer, profiler, ref shadowViews|(_)
+        let sortWork = func|renderer, profiler, ref shadowViews|(_: Threading.TaskJob) fail
         {
             let mark = profiler.beginJob("sort")
             renderer.sortPassDraws(shadowViews)
             profiler.endJob(mark)
-        })
+        }
+        let sort = world.slotCount() >= ParallelSortDraws ? jobs.add(sortWork) : jobs.addCaller(sortWork)
         jobs.precede(drawLists, sort)
+
+        var prepared: #returntype
+        let trace = jobs.addCaller(func|renderer, profiler, world, frame, uniforms, ref prepared|(_) fail
+        {
+            let neutral = renderer.settings.neutralLighting
+            // The headlight stands in for punctual lighting in a world without any lights.
+            if renderer.lighting and not neutral and renderer.lightGrid.lightCount()
+            {
+                uniforms.lightColor = {}
+            }
+
+            let mark    = profiler.beginJob("traced scene")
+            defer profiler.endJob(mark)
+            let toLight = Vector3{uniforms.lightDirection.x, uniforms.lightDirection.y, uniforms.lightDirection.z}
+            prepared.emissive = not neutral and try renderer.prepareEmissiveLighting(world, deref uniforms, toLight, frame.width, frame.height)
+            prepared.traces   = not neutral and try renderer.prepareProbeTracing(world, deref uniforms, toLight, prepared.emissive)
+            prepared.reflects = frame.screenSpace and try renderer.prepareReflectionTracing(world, deref uniforms, toLight, prepared.emissive or prepared.traces, frame.width, frame.height)
+            if prepared.emissive
+            {
+                uniforms.emissiveLighting = [renderer.emissiveLighting.entries[4].index, frame.width, 0, 0]
+            }
+        })
+        jobs.precede(drawLists, trace)
         try jobs.run()
-        return shadowViews
+        prepared.shadowViews = shadowViews
+        return prepared
     }
 
     mtd uploadLights(world: *const RenderWorld, views: u64) fail

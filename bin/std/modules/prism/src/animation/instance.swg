@@ -115,6 +115,16 @@ impl AnimationInstance
             return
         }
 
+        .evaluatePose(world)
+        if .rig.meshes.count
+        {
+            world.noteTransformChange()
+        }
+    }
+
+    // Evaluates an instance as part of a batch that publishes the transform revision.
+    internal mtd evaluatePose(world: *RenderWorld)
+    {
         .pose()
         .write(world)
     }

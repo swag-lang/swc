@@ -14,7 +14,7 @@
 // The subsets of the two-line modes are one of 64 fixed partitions. The texels are split in two
 // clusters, the partitions that differ least from that split are shortlisted, and the shortlist is
 // ranked by the error of the best continuous line through each subset, the variance off its
-// principal axis; only the best `Bc7PartitionTries` are fitted.
+// principal axis. The best partition is fitted using the lines already found for its subsets.
 //
 // A line starts along the principal axis of its texels, its ends at their extreme projections;
 // least squares then refit the endpoints to the chosen indices while that lowers the error.
@@ -32,9 +32,6 @@ const Bc7EncodeWeights4: [16] s32 = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47
 // mode 6 fit is kept without trying another mode: under one and a half codes of error per
 // channel, where the other modes rarely do better.
 const Bc7GoodError = 16 * 4 * 2
-
-// Partitions fitted in each two-subset mode, the best ranked first.
-const Bc7PartitionTries = 1
 
 // How the parity bits of the endpoints of a mode are stored.
 enum Bc7Parity
@@ -71,6 +68,13 @@ struct Bc7Line
     mean:     [4] f32
     axis:     [4] f32     // Zero when the texels are all equal.
     variance: f32
+}
+
+// The partition chosen for a two-subset mode, with the line of each subset.
+struct Bc7Partition
+{
+    index: s32
+    lines: [2] Bc7Line
 }
 
 // Texels of the second subset of each two-subset partition, one bit per texel.
@@ -309,10 +313,9 @@ impl Bc7Block
     // Fits one line of colors to the texels of `mask` over channels `FIRST` to `FIRST + COUNT`,
     // with endpoints of `bits` bits and parity bits as `parity` stores them, and indices of
     // `INDEXBITS` bits; writes its endpoints and the indices of its texels, and returns its error.
-    mtd const fit!{FIRST: s32, COUNT: s32, INDEXBITS: s32}(mask: u16, bits: s32, parity: Bc7Parity, forcedBit: s32, endpoints: *Bc7Endpoints, indices: *[16] s32)->s32
+    mtd const fit!{FIRST: s32, COUNT: s32, INDEXBITS: s32}(mask: u16, line: Bc7Line, bits: s32, parity: Bc7Parity, forcedBit: s32, endpoints: *Bc7Endpoints, indices: *[16] s32)->s32
     {
         // The ends of the line are the extreme projections of the texels on the axis.
-        let line = .line!{FIRST, COUNT}(mask)
         var low, high: [4] f32 = line.mean
         var norm = 0_f32
         for channel in FIRST until FIRST + COUNT
@@ -493,16 +496,30 @@ impl Bc7Block
             result.mean[channel] /= texelCount
         }
 
+        // Covariance is symmetric, so accumulate each channel pair once.
         var covariance: [16] f32
         for texel in 16 where (mask >> texel) & 1
         {
+            var centered: [4] f32
+            for channel in FIRST until FIRST + COUNT
+            {
+                centered[channel] = cast(f32, .texels[texel * 4 + channel]) - result.mean[channel]
+            }
+
             for row in FIRST until FIRST + COUNT
             {
-                let centered = cast(f32, .texels[texel * 4 + row]) - result.mean[row]
-                for column in FIRST until FIRST + COUNT
+                for column in row until FIRST + COUNT
                 {
-                    covariance[row * 4 + column] += centered * (cast(f32, .texels[texel * 4 + column]) - result.mean[column])
+                    covariance[row * 4 + column] += centered[row] * centered[column]
                 }
+            }
+        }
+
+        for row in FIRST + 1 until FIRST + COUNT
+        {
+            for column in FIRST until row
+            {
+                covariance[row * 4 + column] = covariance[column * 4 + row]
             }
         }
 
@@ -557,11 +574,9 @@ impl Bc7Block
         return result
     }
 
-    // Ranks the two-subset partitions over the first `COUNT` channels and returns the
-    // `Bc7PartitionTries` best: those that place the fewest texels in another cluster than
-    // [[clusterMask]] are shortlisted, then ordered by the error of the best line through each
-    // of their subsets.
-    mtd const rankPartitions!{COUNT: s32}()->[Bc7PartitionTries] s32
+    // Shortlists partitions by their distance from the clustering, then chooses the partition
+    // whose two lines have the least residual variance.
+    mtd const bestPartition!{COUNT: s32}()->Bc7Partition
     {
         const Shortlist = 8
         let clusters = .clusterMask!{COUNT}()
@@ -598,33 +613,17 @@ impl Bc7Block
             }
         }
 
-        var result: [Bc7PartitionTries] s32
-        var errors: [Bc7PartitionTries] f32
-        for slot in Bc7PartitionTries
-        {
-            errors[slot] = Swag.F32.Max
-        }
-
+        var result: #returntype
+        var bestError = Swag.F32.Max
         for partition in shortlist
         {
             let second = Bc7PartitionMasks[partition]
-            let error  = .line!{0, COUNT}(~second).variance + .line!{0, COUNT}(second).variance
-            var slot   = Bc7PartitionTries
-            while slot > 0 and error < errors[slot - 1]
+            let lines  = [.line!{0, COUNT}(~second), .line!{0, COUNT}(second)]
+            let error  = lines[0].variance + lines[1].variance
+            if error < bestError
             {
-                if slot < Bc7PartitionTries
-                {
-                    errors[slot] = errors[slot - 1]
-                    result[slot] = result[slot - 1]
-                }
-
-                slot -= 1
-            }
-
-            if slot < Bc7PartitionTries
-            {
-                errors[slot] = error
-                result[slot] = partition
+                bestError = error
+                result    = {index: partition, lines: lines}
             }
         }
 
@@ -632,18 +631,18 @@ impl Bc7Block
     }
 
     // Fits the block in a two-subset mode on `partition`, over channels zero to `COUNT`.
-    mtd const fitPartition!{COUNT: s32, INDEXBITS: s32}(mode, partition, bits: s32, parity: Bc7Parity)->Bc7Candidate
+    mtd const fitPartition!{COUNT: s32, INDEXBITS: s32}(mode: s32, partition: Bc7Partition, bits: s32, parity: Bc7Parity)->Bc7Candidate
     {
         var result: #returntype
         result.mode      = mode
-        result.partition = partition
-        let second         = Bc7PartitionMasks[partition]
+        result.partition = partition.index
+        let second         = Bc7PartitionMasks[partition.index]
         let masks: [2] u16 = [~second, second]
         result.error = 0
         for subset in 2
         {
-            result.error += .fit!{0, COUNT, INDEXBITS}(masks[subset], bits, parity, -1, ref result.subsets[subset], ref result.indices)
-            fixAnchor(ref result.subsets[subset], ref result.indices, masks[subset], bc7Anchor(partition, subset), INDEXBITS)
+            result.error += .fit!{0, COUNT, INDEXBITS}(masks[subset], partition.lines[subset], bits, parity, -1, ref result.subsets[subset], ref result.indices)
+            fixAnchor(ref result.subsets[subset], ref result.indices, masks[subset], bc7Anchor(partition.index, subset), INDEXBITS)
         }
 
         return result
@@ -656,8 +655,8 @@ impl Bc7Block
         var result: #returntype
         result.mode = 5
         var alpha: Bc7Endpoints
-        result.error = .fit!{0, 3, 2}(0xFFFF, 7, .None, -1, ref result.subsets[0], ref result.indices)
-        result.error += .fit!{3, 1, 2}(0xFFFF, 8, .None, -1, ref alpha, ref result.alphaIndices)
+        result.error = .fit!{0, 3, 2}(0xFFFF, .line!{0, 3}(0xFFFF), 7, .None, -1, ref result.subsets[0], ref result.indices)
+        result.error += .fit!{3, 1, 2}(0xFFFF, .line!{3, 1}(0xFFFF), 8, .None, -1, ref alpha, ref result.alphaIndices)
         fixAnchor(ref result.subsets[0], ref result.indices, 0xFFFF, 0, 2)
         fixAnchor(ref alpha, ref result.alphaIndices, 0xFFFF, 0, 2)
         result.subsets[0].low[3]  = alpha.low[3]
@@ -711,26 +710,24 @@ func encodeBc7Block(pixels: [16] u32, target: [*] u8)
     let forcedBit = opaque ? 1 : (alphas == 1 ? 0 : -1)
     var best: Bc7Candidate
     best.mode  = 6
-    best.error = block.fit!{0, 4, 4}(0xFFFF, 7, .Unique, forcedBit, ref best.subsets[0], ref best.indices)
+    best.error = block.fit!{0, 4, 4}(0xFFFF, block.line!{0, 4}(0xFFFF), 7, .Unique, forcedBit, ref best.subsets[0], ref best.indices)
     Bc7Block.fixAnchor(ref best.subsets[0], ref best.indices, 0xFFFF, 0, 4)
 
     if best.error > Bc7GoodError and alphas != 1
     {
         if opaque
         {
-            for partition in block.rankPartitions!{3}()
+            let partition  = block.bestPartition!{3}()
+            let threeSteps = block.fitPartition!{3, 2}(3, partition, 7, .Unique)
+            if threeSteps.error < best.error
             {
-                let threeSteps = block.fitPartition!{3, 2}(3, partition, 7, .Unique)
-                if threeSteps.error < best.error
-                {
-                    best = threeSteps
-                }
+                best = threeSteps
+            }
 
-                let eightSteps = block.fitPartition!{3, 3}(1, partition, 6, .Shared)
-                if eightSteps.error < best.error
-                {
-                    best = eightSteps
-                }
+            let eightSteps = block.fitPartition!{3, 3}(1, partition, 6, .Shared)
+            if eightSteps.error < best.error
+            {
+                best = eightSteps
             }
         }
         else
@@ -741,13 +738,11 @@ func encodeBc7Block(pixels: [16] u32, target: [*] u8)
                 best = separate
             }
 
-            for partition in block.rankPartitions!{4}()
+            let partition = block.bestPartition!{4}()
+            let twoLines  = block.fitPartition!{4, 2}(7, partition, 5, .Unique)
+            if twoLines.error < best.error
             {
-                let twoLines = block.fitPartition!{4, 2}(7, partition, 5, .Unique)
-                if twoLines.error < best.error
-                {
-                    best = twoLines
-                }
+                best = twoLines
             }
         }
     }
@@ -859,42 +854,5 @@ func writeBc7Block(block: Bc7Candidate, target: [*] u8)
     {
         target[byte]     = cast(u8, (bits[0] >> (byte * 8)) & 0xFF)
         target[byte + 8] = cast(u8, (bits[1] >> (byte * 8)) & 0xFF)
-    }
-}
-
-// Writes the BC7 blocks of an RGBA8 image into `output`, the first row of blocks at the top of
-// the image: [[Pixel.Image]] rows are stored bottom first, so block row zero reads the last rows.
-// Texels past the right or bottom edge repeat the last column or row. Runs of `RunBlocks` blocks
-// are encoded in parallel.
-func encodeBc7(image: *const Image, output: [..] u8)
-{
-    const RunBlocks = 64_u64
-    let width   = cast(u64, image.width)
-    let height  = cast(u64, image.height)
-    let columns = (width + 3) / 4
-    let rows    = (height + 3) / 4
-    let stride  = cast(u64, image.rowStride)
-    let pixels  = image.pixels.toSlice()
-    let count   = columns * rows
-    var blocks  = output
-    parallel for |pixels, ref blocks, width, height, columns, stride, count| run in (count + RunBlocks - 1) / RunBlocks
-    {
-        var texels: [16] u32
-        for block in run * RunBlocks until Math.min(run * RunBlocks + RunBlocks, count)
-        {
-            let row    = block / columns
-            let column = block % columns
-            for y in 4
-            {
-                let top    = Math.min(row * 4 + y, height - 1)
-                let source = cast([*] const u32, pixels.buffer + (height - 1 - top) * stride)
-                for x in 4
-                {
-                    texels[y * 4 + x] = source[Math.min(column * 4 + x, width - 1)]
-                }
-            }
-
-            encodeBc7Block(texels, blocks.buffer + block * 16)
-        }
     }
 }

@@ -91,13 +91,17 @@ internal struct StreamedGeometry
 {
     vertexCount: u64
     extraCount:  u64     // Floats of the second stream.
-    indexCount:  u64
+    indexCount:  u64     // Triangle indices.
     extraSets:   u32
     hasColors:   bool
     flatNormals: bool
+    padding:     u16         // Written as zero, ignored when reading older packs.
     center:      Vector3     // Center of the box of the positions.
-    texelScales: [2] f32     // Texture units per local unit of the first two coordinate sets, for the image demand.
+    texelScales: [2] f32     // Units per local unit of the first two coordinate sets, for the image demand.
+    tailPadding: u32
 }
+
+#assert(#sizeof(StreamedGeometry) == 56)
 
 // The GPU copy of one level of detail of a cooked primitive.
 internal struct GpuMeshLevel
@@ -1002,6 +1006,8 @@ internal func encodeGeometry(output: *Array!{u8}, head: StreamedGeometry, view: 
     counted.vertexCount = view.vertices.count
     counted.extraCount  = view.extras.count
     counted.indexCount  = view.indices.count
+    counted.padding     = 0
+    counted.tailPadding = 0
 
     let base        = output.count
     let vertexBytes = view.vertices.count * #sizeof(Vertex)

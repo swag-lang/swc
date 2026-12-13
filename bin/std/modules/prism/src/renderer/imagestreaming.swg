@@ -136,6 +136,7 @@ internal struct ImageStreaming
     changes:     u64
     cache:       maybe *Cook.Cache     // Where images without levels are cooked; null for none. Borrowed from the renderer.
     onDemand:    bool     // Whether an image missing from the cache is cooked, or read whole without cooking.
+    vulkanBc7:   maybe *VulkanBc7Encoder
     evicted:     u64
 
     // Residency (imageresidency.swg), kept between frames to allocate nothing in a steady state.
@@ -163,7 +164,7 @@ internal impl ImageStreaming
     // Priority added to the tails and the headers, above every finer level.
     const TailPriority = 1000_f32
 
-    func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool)->*ImageStreaming
+    func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false)->*ImageStreaming
     {
         let result = Memory.new!{ImageStreaming}()
         result.cache       = cache
@@ -171,6 +172,11 @@ internal impl ImageStreaming
         result.source      = Streaming.FileSource.create()
         result.loader      = Streaming.Loader.create({maxReadsInFlight: 32})
         result.compression = features.preferredTextureCompression()
+        if cache and vulkanBc7 and features.samplesFormat(.Bc7)
+        {
+            result.vulkanBc7 = Memory.new!{VulkanBc7Encoder}()
+        }
+
         for format in TextureFormat where features.samplesFormat(format)
         {
             result.sampled |= 1_u64 << cast(u64, format)
@@ -188,6 +194,7 @@ internal impl ImageStreaming
         // A cooking decode publishes to the cache until it ends.
         let loader = ref .loader
         Swag.helpUntil(func|loader|()->bool => loader.isIdle())
+        Memory.delete(.vulkanBc7)
     }
 
     // Releases every request; the images stop where they are.
@@ -242,9 +249,20 @@ internal impl ImageStreaming
         image.greenUse = greenUse
         if not image.ktx2
         {
-            let bc7  = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7))) != 0
-            let srgb = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7Srgb))) != 0
-            image.cook = TextureCook.create(.cache != null, bc7 and (srgb or not colorUse), colorUse, dataUse)
+            let bc7    = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7))) != 0
+            let srgb   = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7Srgb))) != 0
+            let bc4    = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc4))) != 0
+            var format = TextureFormat.Rgba8
+            if bc4 and dataUse and not colorUse and not greenUse
+            {
+                format = .Bc4
+            }
+            else if bc7 and (srgb or not colorUse)
+            {
+                format = .Bc7
+            }
+
+            image.cook = TextureCook.create(.cache != null, format, linearLight: colorUse and not dataUse)
         }
 
         .begin(image)
@@ -279,17 +297,18 @@ internal impl ImageStreaming
 
         if image.cook.enabled
         {
-            // The cache belongs to the renderer, which waits for every decode.
-            let cook     = image.cook
-            let cache    = unwrap .cache
-            let activity = .activity
-            decode = func|cook, cache, activity|(context: *Streaming.DecodeContext) fail
+            // ImageStreaming waits for its decodes before releasing their shared encoder.
+            let cook      = image.cook
+            let streaming = me
+            decode = func|cook, streaming|(context: *Streaming.DecodeContext) fail
             {
+                let activity = streaming.activity
+                let encoder  = cook.cpuKey.isEmpty() ? null : streaming.vulkanBc7
                 reportViewActivity(activity, .Textures)
                 reportViewCook(activity, .Textures, .Started)
                 defer #fail reportViewCook(activity, .Textures, .Failed)
                 defer #nofail reportViewCook(activity, .Textures, .Finished)
-                try decodeCooked(context, cook, cache)
+                try decodeCooked(context, cook, unwrap streaming.cache, encoder)
             }
         }
 
@@ -716,7 +735,7 @@ internal impl Renderer
         {
             if not .imageStreaming
             {
-                .imageStreaming = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand)
+                .imageStreaming = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7)
                 .imageStreaming.activity = .activity
             }
 

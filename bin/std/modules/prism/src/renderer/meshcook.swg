@@ -135,7 +135,12 @@ impl MeshCook
         var level0: Array!{u8}
         encodeGeometry(ref level0, head, streams.view(primitive.indices.toSlice()))
         result.levels.add(#move level0)
-        result.infos.add(CookedMeshLevel{0, cast(u32, primitive.indices.count), 0})
+        let originalCount = primitive.indices.count
+        result.infos.add(CookedMeshLevel{result.levels[0].count, cast(u32, originalCount), 0})
+        if originalCount / 6 < MinTriangles
+        {
+            return result
+        }
 
         // Vertices that differ in nothing are one vertex for the simplifier, so that only true
         // seams lock it.
@@ -149,7 +154,7 @@ impl MeshCook
 
         let maxError   = primitive.bounds().radius() * MaxRelativeError
         var simplifier = MeshSimplifier.create(positions.toSlice(), welded.toSlice())
-        var previous   = primitive.indices.count
+        var previous   = originalCount
         while result.levels.count < MaxLevels
         {
             let target = previous / 6 * 3
@@ -158,8 +163,8 @@ impl MeshCook
                 break
             }
 
-            discard simplifier.reduce(target, maxError)
-            let indices = simplifier.triangles()
+            let reachedTarget = simplifier.reduce(target, maxError)
+            let indices       = simplifier.triangles()
             if cast(f32, indices.count) > cast(f32, previous) * LevelShare or indices.count < MinTriangles * 3
             {
                 break
@@ -167,14 +172,16 @@ impl MeshCook
 
             var level: Array!{u8}
             encodeLevel(ref level, head, streams, extraStride, indices)
+            result.infos.add(CookedMeshLevel{level.count, cast(u32, indices.count), simplifier.error()})
             result.levels.add(#move level)
-            result.infos.add(CookedMeshLevel{0, cast(u32, indices.count), simplifier.error()})
             previous = indices.count
-        }
 
-        for index in result.levels.count
-        {
-            result.infos[index].bytes = result.levels[index].count
+            // A partial reduction can still produce a useful level. It already exhausted the
+            // allowed collapses, so the next level would retry the same unsuccessful pass.
+            if not reachedTarget
+            {
+                break
+            }
         }
 
         return result
@@ -220,6 +227,7 @@ func weldedIndices(streams: GeometryStreams, indices: [..] const u32, extraStrid
     let count = streams.vertices.count
     var first: HashTable!{u64, u32}
     var remap: Array!{u32}
+    first.reserve(count * 2)
     remap.resize(count)
     for vertex in count
     {

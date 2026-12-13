@@ -83,12 +83,8 @@ impl IRenderPass for TransmissionCopyPass
 
 // Draws the blended and transmissive draws over the shaded opaque scene, in the order given.
 //
-// The renderer sorts these draws back to front, by the distance of the center of each primitive
-// along the view, before the pass records them; the pass only composites. Keeping the two steps
-// apart is what lets an order-independent technique replace them later (std.prism.028): weighted
-// blended transparency first, for particles and large counts, accumulating into its own targets
-// and resolved by a composite pass declared after this one, then a k-buffer or multi-layer alpha
-// blending once compute passes exist.
+// The sorted path composites back to front by draw center. The alpha capture keeps two exact
+// samples per pixel and sends deeper samples to a weighted tail for the resolve.
 //
 // Surfaces are shaded by the same material functions as the opaque pass, with the same lighting.
 // Blended surfaces write premultiplied color and their alpha, test depth and write none, so they
@@ -106,6 +102,7 @@ struct TransparentPass
     reflections:  GraphResource     // Mirror reflections of the foremost clear surfaces.
     paneDepth:    GraphResource     // Nearest transmissive depth for splitting overlapping alpha draws.
     behindPane:   bool
+    capture:      AlphaResources
 }
 
 impl TransparentPass
@@ -145,14 +142,26 @@ impl IRenderPass for TransparentPass
             frame.transmissionDepth[3] = .behindPane ? 1 : 0
         }
 
-        commands.resumePass(graph.target(.color))
+        let target = graph.target(.color)
+        if .capture.layers.isValid()
+        {
+            frame.alphaLayers[0] = graph.bufferDescriptor(.capture.layers).index
+            let views: [2] TextureView = [{graph.texture(.capture.weights)}, {graph.texture(.capture.opticalDepth)}]
+            commands.beginTexturePass(views, {}, target)
+        }
+        else
+        {
+            commands.resumePass(target)
+        }
+
         ForwardPass.bindFrame(renderer, frame, commands)
         if .transmission.isValid()
         {
             commands.setTexture(ForwardPass.TransmissionUnit, graph.texture(.transmission), renderer.clampSampler)
         }
 
-        recordDraws(renderer, .world, .keys[items.first until items.first + items.count], .Transparent, commands)
+        let keys = .capture.layers.isValid() ? .keys : .keys[items.first until items.first + items.count]
+        recordDraws(renderer, .world, keys, .Transparent, commands)
         commands.endPass()
     }
 }

@@ -29,6 +29,9 @@ VARYING(7) in vec4 vertexColor;
 #if !defined(PASS_SHADOW) && !defined(PASS_TRANSMISSION_DEPTH)
 layout(location = 0) out vec4 fragment;
 #endif
+#ifdef PASS_ALPHA_CAPTURE
+layout(location = 1) out float alphaOpticalDepth;
+#endif
 #ifdef PASS_GBUFFER
 VARYING(8) in vec4 currentClip;
 VARYING(9) in vec4 previousClip;
@@ -250,7 +253,23 @@ void main()
     if (shaded.a < materialAlphaCutoff())
         discard;
 #endif
-#ifdef ALPHA_BLEND
+#ifdef PASS_ALPHA_CAPTURE
+    if (shaded.a <= 0.0)
+        discard;
+
+    vec4 color = vec4(shaded.rgb * exposure.x, shaded.a);
+    uvec2 pixel = uvec2(gl_FragCoord.xy);
+    uint64_t key = captureAlphaLayer(pixel.y * uint(viewport.x) + pixel.x, packAlphaLayer(color));
+    if (key == EmptyAlphaLayer)
+        discard;
+
+    vec4 tail = unpackAlphaLayer(key);
+    float proximity = 1.0 - float(key >> 40ul) / 16777214.0;
+    // The common scale keeps the weighted sum in range under bright, dense overdraw.
+    float weight = clamp(8.0 * proximity * proximity * proximity, 0.05, 8.0) / 256.0;
+    fragment = vec4(tail.rgb, 1.0) * (tail.a * weight);
+    alphaOpticalDepth = -log(max(1.0 - tail.a, 1e-6));
+#elif defined(ALPHA_BLEND)
     // Premultiplied, so that the scene color keeps coverage in alpha.
     fragment = vec4(shaded.rgb * exposure.x * shaded.a, shaded.a);
 #else

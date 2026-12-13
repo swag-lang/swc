@@ -282,12 +282,14 @@ impl CommandList
     //
     // Fragment output `i` goes to `views[i]`; the views name renderable textures of one size, at
     // most [[Prism.DeviceFeatures.maxColorImages]] of them, and the pipelines of the pass state
-    // their formats in [[Prism.AttachmentLayout]]. The pass has no depth image.
-    mtd beginTexturePass(views: [..] const TextureView, clearColor: Vector4)
+    // their formats in [[Prism.AttachmentLayout]]. If `depthTarget` is valid, its single-sample
+    // depth image of the same size is loaded for read-only depth tests. Otherwise the pass has
+    // no depth image.
+    mtd beginTexturePass(views: [..] const TextureView, clearColor: Vector4, depthTarget: TargetHandle = {})
     {
         Swag.assert(views.count > 0 and views.count <= MaxColorImages, "a texture pass draws into one to four color images")
         let view = views[0]
-        .commands.add(Command{kind: .BeginTexturePass, texture: view.texture, level: view.level, face: view.face, layer: view.layer,
+        .commands.add(Command{kind: .BeginTexturePass, target: depthTarget, texture: view.texture, level: view.level, face: view.face, layer: view.layer,
                               clearColor: clearColor, first: cast(u32, .viewData.count), count: cast(u32, views.count)})
         .viewData.add(views)
     }

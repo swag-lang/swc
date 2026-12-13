@@ -429,14 +429,15 @@ impl VulkanDevice
                                              .VK_COLOR_COMPONENT_A_BIT
         }
 
-        if pipeline.blend == .Alpha
+        if pipeline.blend != .Opaque
         {
+            let destination = pipeline.blend == .Alpha ? VkBlendFactor.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VkBlendFactor.VK_BLEND_FACTOR_ONE
             blendAttachment.blendEnable         = VK_TRUE
             blendAttachment.srcColorBlendFactor = .VK_BLEND_FACTOR_ONE
-            blendAttachment.dstColorBlendFactor = .VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA
+            blendAttachment.dstColorBlendFactor = destination
             blendAttachment.colorBlendOp        = .VK_BLEND_OP_ADD
             blendAttachment.srcAlphaBlendFactor = .VK_BLEND_FACTOR_ONE
-            blendAttachment.dstAlphaBlendFactor = .VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA
+            blendAttachment.dstAlphaBlendFactor = destination
             blendAttachment.alphaBlendOp        = .VK_BLEND_OP_ADD
         }
 

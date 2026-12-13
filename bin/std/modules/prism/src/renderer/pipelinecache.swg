@@ -13,6 +13,7 @@ enum ShadingPass: u64
     ShadowFilter     // Nearest thin caster and the light it transmits.
     Picking          // Depth and instance of the nearest visible surface.
     TransmissionDepth // Depth of the nearest pane that participates in the transmission copy.
+    AlphaCapture      // Exact nearest alpha layers and weighted color behind them.
 }
 
 // Selects one permutation of the forward shaders and the pipeline state it is drawn with.
@@ -54,6 +55,7 @@ impl ShaderKey
     const ViewTexturesBit = 1_u64 << 52     // A color map reads the display-encoded output of a view.
     const SamplesShift    = 53_u64          // Attachment sample count of a pipeline built off-thread, or zero.
     const SamplesMask     = 127_u64 << SamplesShift
+    const AlphaCaptureBit = 1_u64 << 60      // Extends the pass field for the alpha capture.
 
     // Bits that come from the primitive's vertex streams.
     const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)
@@ -146,7 +148,7 @@ impl ShaderKey
             bits &= (3_u64 << AlphaShift) | PrimitiveMask | transmission
         }
 
-        bits |= cast(u64, pass) << PassShift
+        bits |= pass == .AlphaCapture ? AlphaCaptureBit : cast(u64, pass) << PassShift
         if mirrored
         {
             bits |= MirroredBit
@@ -157,6 +159,11 @@ impl ShaderKey
 
     mtd const pass()->ShadingPass
     {
+        if .has(AlphaCaptureBit)
+        {
+            return .AlphaCapture
+        }
+
         switch (.bits >> PassShift) & 7
         {
         case cast(u64, ShadingPass.Depth):        return .Depth
@@ -194,6 +201,7 @@ impl ShaderKey
     {
         let kept = (3_u64 << AlphaShift) |
                    (7_u64 << PassShift) |
+                   AlphaCaptureBit |
                    DeformedBit |
                    FlatNormalBit |
                    MultisampleBit |

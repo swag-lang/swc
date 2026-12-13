@@ -312,6 +312,7 @@ enum BlendMode
 {
     Opaque     // The drawn color replaces the target color.
     Alpha      // Premultiplied alpha: the target keeps `1 - alpha` of its color and alpha, and the drawn color is added.
+    Additive   // The draw adds its color and alpha to the target.
 }
 
 // Describes the pixels of a texture created by [[Prism.IDevice.createTexture]].

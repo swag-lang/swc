@@ -17,7 +17,7 @@ private struct GpuPrimitive
     center:      Vector3      // Center of the local box, for sorting transparent draws.
     drawBounds:  WorldBox
     occluder:    OccluderSurface     // A small part of the actual opaque geometry.
-    pipelines:   [32] u32     // Pipeline cache index by pass, mirroring and deformation, once resolved.
+    pipelines:   [36] u32     // Pipeline cache index by pass, mirroring and deformation, once resolved.
 
     // A cooked primitive draws levels of detail instead of the buffers above: entries
     // `levelFirst` to `levelFirst + levelCount` of `Renderer.meshLevels`, finest first, of which
@@ -216,6 +216,8 @@ struct Renderer
     backgroundPipeline: PipelineHandle
     transparentVisibilityPipeline: PipelineHandle
     glassReflectionPipeline: PipelineHandle
+    alphaClearPipeline:   PipelineHandle
+    alphaResolvePipeline: PipelineHandle
     copyPipeline:       PipelineHandle
     downsamplePipeline: PipelineHandle     // Builds the levels of the transmission copy; none without storage textures.
     defaultSampler:     SamplerHandle      // Trilinear and repeating, for textures without a glTF sampler.
@@ -330,7 +332,8 @@ impl Renderer
     private const ParallelSortDraws = 8192_u64
 
     // Pipelines of a primitive before any is resolved.
-    private const Unresolved: [32] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+    private const Unresolved: [36] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
@@ -393,8 +396,13 @@ impl Renderer
                                                          cullMode: .None,
                                                          depthTest: false})
 
-        // Without storage textures, the device's blits build the levels of the transmission copy.
         let features = device.features()
+        if device is VulkanDevice as vulkan where vulkan.shaders().canCompile() and AlphaResources.supports(features, 1, 1)
+        {
+            try result.createAlphaPipelines()
+        }
+
+        // Without storage textures, the device's blits build the levels of the transmission copy.
         if features.compute and features.storageTextures and TextureFormat.Rgba16Float.supportsStorage()
         {
             result.downsamplePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, DownsampleShader)},
@@ -494,6 +502,8 @@ impl Renderer
         .device.destroyPipeline(.compositionPipeline)
         .device.destroyPipeline(.transparentVisibilityPipeline)
         .device.destroyPipeline(.glassReflectionPipeline)
+        .device.destroyPipeline(.alphaClearPipeline)
+        .device.destroyPipeline(.alphaResolvePipeline)
         if .downsamplePipeline.id
         {
             .device.destroyPipeline(.downsamplePipeline)
@@ -1496,6 +1506,8 @@ impl Renderer
         var overlappingBack  = transparentPass
         var overlappingFront = transparentPass
         var paneDepthPass: TransmissionDepthPass
+        var alphaClearPass: AlphaClearPass
+        var alphaResolvePass: AlphaResolvePass
         var paneKeys, blendKeys: Array!{u64}
         var blendOcclusion: TransparentVisibilityPass
         var glassReflections: GlassReflectionPass
@@ -1911,6 +1923,17 @@ impl Renderer
                 transparentPass.keys = paneKeys.toSlice()
             }
 
+            if not transmits and not me.settings.neutralLighting and me.settings.samples == 1 and
+               try me.prepareAlphaCapture(transparentPass.keys, width, height)
+            {
+                let capture = AlphaResources.declare(graph, width, height)
+                let clear = .addPass("alpha clear", .Compute)
+                .write(clear, capture.layers)
+                alphaClearPass = {me.alphaClearPipeline, capture.layers, width * height}
+                recorders.add(ref alphaClearPass)
+                transparentPass.capture = capture
+            }
+
             let stages = [ref behindGlass, ref overlappingBack, ref transparentPass, ref overlappingFront]
             let stageNames = ["transparent behind glass", "alpha behind pane", "transparent", "alpha in front of pane"]
             for stage, index in stages
@@ -1937,13 +1960,27 @@ impl Renderer
                 }
 
                 stage.color = sceneColor
-                let blended = .addPass(stageNames[index])
+                let capture = stage.capture
+                let capturesAlpha = capture.layers.isValid()
+                let blended = .addPass(capturesAlpha ? "alpha capture" : stageNames[index])
+                if capturesAlpha
+                {
+                    .use(blended, sceneColor, .DepthRead)
+                    .write(blended, capture.layers)
+                    .write(blended, capture.weights)
+                    .write(blended, capture.opticalDepth)
+                }
+                else
+                {
+                    .read(blended, sceneColor)
+                    .write(blended, sceneColor)
+                }
+
                 if stage.paneDepth.isValid()
                 {
                     .read(blended, stage.paneDepth)
                 }
                 readViewTextures(graph, blended, inputs.toSlice())
-                .read(blended, sceneColor)
                 if stage.transmission.isValid()
                 {
                     .read(blended, stage.transmission)
@@ -1981,9 +2018,25 @@ impl Renderer
                     .read(blended, stage.reflections)
                 }
 
-                .write(blended, sceneColor)
-                .splitPass(blended, stage.itemCount())
+                // The alpha pass clears the tail attachments when it begins. Record it whole.
+                if not capturesAlpha
+                {
+                    .splitPass(blended, stage.itemCount())
+                }
+
                 recorders.add(stage)
+
+                if capturesAlpha
+                {
+                    let resolve = .addPass("alpha resolve")
+                    .read(resolve, capture.layers)
+                    .read(resolve, capture.weights)
+                    .read(resolve, capture.opticalDepth)
+                    .read(resolve, sceneColor)
+                    .write(resolve, sceneColor)
+                    alphaResolvePass = {me.alphaResolvePipeline, me.defaultEntry, capture, sceneColor, width}
+                    recorders.add(ref alphaResolvePass)
+                }
             }
 
             // The lit scene, kept for the next frame's screen-space rays.
@@ -2931,7 +2984,8 @@ private impl Renderer
         }
 
         var key = ShaderKey.forPass(bits, pass, mirrored, .multisample)
-        if textures and (pass == .Opaque or pass == .Transparent)
+        let shades = pass == .Opaque or pass == .Transparent or pass == .AlphaCapture
+        if textures and shades
         {
             key.bits |= ShaderKey.ViewTexturesBit
         }
@@ -2941,17 +2995,17 @@ private impl Renderer
             key.bits |= ShaderKey.DeformedBit
         }
 
-        if .globalIllumination.active and (pass == .Opaque or pass == .Transparent)
+        if .globalIllumination.active and shades
         {
             key.bits |= ShaderKey.ProbesBit
         }
 
-        if .punctualOnly and (pass == .Opaque or pass == .Transparent)
+        if .punctualOnly and shades
         {
             key.bits |= ShaderKey.PunctualOnlyBit
         }
 
-        if .thinShadows and (pass == .Opaque or pass == .Transparent)
+        if .thinShadows and shades
         {
             key.bits |= ShaderKey.FilteredLightBit
         }
@@ -2992,8 +3046,8 @@ private impl Renderer
     {
         // The shading passes read the light grid from a storage buffer of the bindless table.
         let pass    = key.pass()
-        let lights  = .lighting and (pass == .Opaque or pass == .Transparent)
-        var defines = String.from("#version 450\n")
+        let lights  = .lighting and (pass == .Opaque or pass == .Transparent or pass == .AlphaCapture)
+        var defines = String.from(pass == .AlphaCapture ? AlphaShaderHeader : "#version 450\n")
 
         defines += cast(string, PreludeSource)
         if lights
@@ -3032,6 +3086,12 @@ private impl Renderer
         result.vertex += cast(string, VertexShader)
 
         result.fragment = defines
+        if pass == .AlphaCapture
+        {
+            result.fragment += cast(string, AlphaLayerSource)
+            result.fragment += cast(string, #include("shaders/alphacapture.glsl"))
+        }
+
         if pass == .GBuffer and .device.features().maxColorImages >= 3
         {
             result.fragment += "#define GBUFFER_REFLECTANCE\n"
@@ -3048,7 +3108,7 @@ private impl Renderer
         {
             result.fragment += cast(string, ProbesForward)
             result.fragment += cast(string, ProbesSource)
-            if pass == .Transparent and key.alphaMode() == .Blend
+            if (pass == .Transparent or pass == .AlphaCapture) and key.alphaMode() == .Blend
             {
                 result.fragment += "#define PRISM_TRANSPARENT_OCCLUSION\n"
                 result.fragment += cast(string, ForwardOcclusion)
@@ -3135,6 +3195,12 @@ private impl Renderer
         if paneDepth
         {
             desc.attachments = {noColor: true, samples: 1}
+        }
+
+        if pass == .AlphaCapture
+        {
+            desc.attachments = {color: .Rgba16Float, samples: 1, colorCount: 2, extraColors: [.R16Float, .Rgba8, .Rgba8]}
+            desc.blend       = .Additive
         }
 
         if pass == .ShadowFilter
@@ -3579,6 +3645,61 @@ private impl Renderer
         try .prepareTracedFrame(world, traced, toLight)
         .emissiveLighting.advance(ref .rayScene, frame.viewProjection)
         return true
+    }
+
+    // Keep sorted draws until every capture pipeline is ready for this view.
+    mtd prepareAlphaCapture(keys: [..] const u64, width, height: u32)->bool fail
+    {
+        if not keys.count or not .alphaClearPipeline.isValid() or not AlphaResources.supports(.device.features(), width, height)
+        {
+            return false
+        }
+
+        var captures: Array!{u32}
+        var ready = true
+        for key in keys
+        {
+            let index  = key & DrawIndexMask
+            let shader = .pipelines.key(.drawPipelines[index].shading)
+            let gpu    = ref .primitives[.drawItems[index].primitive]
+            let capture = try .pipelineFor(gpu, .AlphaCapture, shader.has(ShaderKey.MirroredBit), shader.has(ShaderKey.DeformedBit))
+            if not try .materialPipelineReady(capture, ref .pipelines)
+            {
+                ready = false
+            }
+
+            captures.add(capture)
+        }
+
+        if not ready
+        {
+            return false
+        }
+
+        for key, index in keys
+        {
+            .drawPipelines[key & DrawIndexMask].shading = captures[index]
+        }
+
+        return true
+    }
+
+    mtd createAlphaPipelines() fail
+    {
+        var header = String.from(AlphaShaderHeader)
+        header += cast(string, AlphaLayerSource)
+        var clearSource = header
+        clearSource += cast(string, #include("shaders/alphaclear.comp"))
+        let clear = try .device.createComputePipeline({shaders: {glslCompute: clearSource},
+                                                       pushConstantBytes: cast(u32, #sizeof(AlphaClearConstants))})
+        defer #fail .device.destroyPipeline(clear)
+        var resolveSource = #move header
+        resolveSource += cast(string, #include("shaders/alpharesolve.frag"))
+        .alphaResolvePipeline = try .device.createPipeline({shaders: {cast(string, FullScreenShader), resolveSource},
+                                                           cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
+                                                           attachments: {color: .Rgba16Float, samples: 1},
+                                                           pushConstantBytes: cast(u32, #sizeof(AlphaResolveConstants))})
+        .alphaClearPipeline = clear
     }
 
     // Keep each group's existing order. A blended transmissive surface cannot define the
@@ -4075,7 +4196,9 @@ private func shaderDefines(key: ShaderKey)->String
                                                   "ANISOTROPY", "DIFFUSE_TRANSMISSION", "DIFFUSE_TRANSMISSION_COLOR", "OPACITY"]
     const FeatureNames: [12] string = ["UNLIT", "IOR", "SPECULAR", "CLEARCOAT", "SHEEN", "TRANSMISSION", "VOLUME",
                                        "IRIDESCENCE", "ANISOTROPY", "DISPERSION", "DIFFUSE_TRANSMISSION", "TEXTURE_TRANSFORM"]
-    const PassNames:  [8] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW", "PASS_GBUFFER", "PASS_SHADOW_FILTER", "PASS_PICKING", "PASS_DEPTH\n#define PASS_TRANSMISSION_DEPTH"]
+    const PassNames:  [9] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW",
+                                    "PASS_GBUFFER", "PASS_SHADOW_FILTER", "PASS_PICKING", "PASS_DEPTH\n#define PASS_TRANSMISSION_DEPTH",
+                                    "PASS_TRANSPARENT\n#define PASS_ALPHA_CAPTURE"]
     const AlphaNames: [3] string = ["ALPHA_OPAQUE", "ALPHA_MASK", "ALPHA_BLEND"]
 
     var result: String

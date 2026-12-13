@@ -3048,11 +3048,22 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   with FLIP 0.0113: its glass covers about half of each pixel, where the half-coverage threshold of
   the IoU is unstable. TransmissionRoughnessTest's roughest column is darker than the reference
   (std.prism.020).
-- Next: integrate the two exact alpha layers and weighted accumulation in a single-sample
-  forward view. Keep the opaque depth test in the capture, use the existing material shading,
-  and limit per-view storage before enabling the path. Measure capture and resolve on the
-  intact scenes before making it the default. Keep the sorted path for devices without
-  fragment 64-bit atomics and for multisampled views.
+- Single-sample Vulkan views containing only alpha-blended transparent draws use two ordered
+  layers per pixel. The existing material shader runs once per covered fragment. Early opaque
+  depth testing excludes hidden fragments before insertion. The exact layer buffer is capped at
+  32 MiB per view, plus two tail attachments that hold 10 bytes per pixel. Views exceeding the
+  budget and devices without the required fragment atomics and blend support draw sorted alpha.
+  The integration test checks the crossing, a coplanar tie, the weighted tail and opaque depth.
+  The crossing images are unchanged when reversing scene submission at 0 and ±15 degrees.
+- The intact Bistro at 640x360 on software Vulkan took 215 to 232 ms for the alpha work in
+  the front view and 77 to 89 ms in the oblique direct-light view. With the daylight HDR, the
+  oblique alpha work took 55 to 61 ms. These timings include clear, shading, accumulation and
+  resolve. Commercial Refrigerator, A Beautiful Game, Stained Glass Lamp and the three Vitrine
+  orbit angles gave identical images in the existing mixed path.
+- Next: use ordered alpha within the two mixed passes around the nearest pane and test the
+  result through multiple panes in a moving view. Measure on a hardware GPU. Track viewport
+  and multisample cost before expanding coverage. The current capture records as one pass so
+  its tail attachments clear once.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Related: std.prism.009, std.prism.020, std.prism.022

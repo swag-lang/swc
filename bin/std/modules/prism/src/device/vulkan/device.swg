@@ -120,6 +120,7 @@ struct VulkanDevice
     physical:         VkPhysicalDevice
     device:           VkDevice
     vkd:              DeviceTable
+    fragmentInt64Atomics: bool
     limits:           VkPhysicalDeviceLimits
     memory:           VulkanMemory
     lastStreamingDenials: u64
@@ -503,6 +504,9 @@ internal impl VulkanDevice
         var probe = VkPhysicalDeviceFeatures2{pNext: ref probe12}
         .vki.vkGetPhysicalDeviceFeatures2(.physical, ref probe)
         .deviceAddress = probe12.bufferDeviceAddress != 0
+        .fragmentInt64Atomics = probe.features.shaderInt64 != 0 and
+                                probe.features.fragmentStoresAndAtomics != 0 and
+                                probe12.shaderBufferInt64Atomics != 0
         .storageImages = supported.shaderStorageImageExtendedFormats != 0 and
                          probe12.descriptorBindingStorageImageUpdateAfterBind != 0 and
                          probe12.shaderStorageImageArrayNonUniformIndexing != 0
@@ -543,6 +547,7 @@ internal impl VulkanDevice
             .shaderSampledImageArrayNonUniformIndexing     = VK_TRUE
             .shaderStorageBufferArrayNonUniformIndexing    = probe12.shaderStorageBufferArrayNonUniformIndexing
             .bufferDeviceAddress                           = probe12.bufferDeviceAddress
+            .shaderBufferInt64Atomics                       = me.fragmentInt64Atomics ? VK_TRUE : VK_FALSE
         }
 
         if .storageImages
@@ -568,6 +573,7 @@ internal impl VulkanDevice
         features.features.samplerAnisotropy                 = supported.samplerAnisotropy
         features.features.multiDrawIndirect                 = supported.multiDrawIndirect
         features.features.fragmentStoresAndAtomics          = supported.fragmentStoresAndAtomics
+        features.features.shaderInt64                       = .fragmentInt64Atomics ? VK_TRUE : VK_FALSE
         features.features.vertexPipelineStoresAndAtomics    = supported.vertexPipelineStoresAndAtomics
         features.features.shaderStorageImageExtendedFormats = .storageImages ? VK_TRUE : VK_FALSE
         features.features.textureCompressionBC              = supported.textureCompressionBC
@@ -736,12 +742,19 @@ internal impl VulkanDevice
     // Fills the features the device reports.
     mtd describe()
     {
+        var singleChannel: VkFormatProperties
+        .vki.vkGetPhysicalDeviceFormatProperties(.physical, .VK_FORMAT_R16_SFLOAT, ref singleChannel)
+        let blendable = VkFormatFeatureFlagBits.VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
+                        .VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT |
+                        .VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT
         with ref .caps
         {
             .name                              = me.name
             .identity                          = me.identity
             .compute                           = true
             .storageBuffers                    = true
+            .fragmentInt64Atomics              = me.fragmentInt64Atomics
+            .maxStorageBufferBytes             = me.limits.maxStorageBufferRange
             .indirect                          = true
             .timestamps                        = me.queues[0].timestampMask != 0
             .deviceAddress                     = me.deviceAddress
@@ -755,6 +768,7 @@ internal impl VulkanDevice
             .arrayTextures                     = true
             .sampledDepth                      = true
             .maxColorImages                    = Math.min(MaxColorImages, me.limits.maxColorAttachments)
+            .r16FloatBlend                     = singleChannel.optimalTilingFeatures & blendable == blendable
             .storageTextures                   = me.storageImages
             .rayQuery                          = me.rayQuery
             .maxBindlessStorageTextures        = me.tableSizes[cast(u32, DescriptorKind.StorageTexture)]

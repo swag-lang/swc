@@ -153,6 +153,7 @@ struct VulkanEncoder
     passFormats:   VulkanPassFormats
     passSamples:   u32
     passDepth:     bool
+    readOnlyDepth: bool
     vertex:        [MaxEncoderSlots] VulkanVertexBinding
     boundVertex:   [MaxEncoderSlots] VulkanVertexBinding     // Vertex buffers the command buffer has bound.
     indexBuffer:   VkBuffer
@@ -1157,6 +1158,20 @@ impl VulkanEncoder
             formats.formats[slot] = texture.image.format
         }
 
+        var depth: VkRenderingAttachmentInfo
+        if command.target.isValid()
+        {
+            let target = try device.target(command.target)
+            if target.desc.samples != 1 or target.desc.width != width or target.desc.height != height
+            {
+                fail Errors.BadParameterError{"a texture pass needs a single-sample depth target of the same size"}
+            }
+
+            try .useTarget(command.target, .Depth, .DepthRead)
+            depth = {imageView: target.depth.view, imageLayout: .VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL,
+                     loadOp: .VK_ATTACHMENT_LOAD_OP_LOAD, storeOp: .VK_ATTACHMENT_STORE_OP_NONE}
+        }
+
         formats.count = cast(u32, views.count)
         with var info: VkRenderingInfo
         {
@@ -1167,8 +1182,14 @@ impl VulkanEncoder
             .pColorAttachments    = colors.buffer
         }
 
+        if command.target.isValid()
+        {
+            info.pDepthAttachment = ref depth
+        }
+
         device.vkd.vkCmdBeginRendering(.commands, ref info)
-        .enterPass(width, height, formats, 1, false)
+        let hasDepth = command.target.isValid()
+        .enterPass(width, height, formats, 1, hasDepth, readOnlyDepth: hasDepth)
     }
 
     // Begins a pass that draws depth only into a region of a depth texture, after clearing it.
@@ -1230,14 +1251,15 @@ impl VulkanEncoder
     }
 
     // Records the state of a pass that began, and its viewport.
-    mtd enterPass(width, height: u32, formats: VulkanPassFormats, samples: u32, depth: bool)
+    mtd enterPass(width, height: u32, formats: VulkanPassFormats, samples: u32, depth: bool, readOnlyDepth: bool = false)
     {
-        .inPass      = true
-        .passFormats = formats
-        .passSamples = samples
-        .passDepth   = depth
-        .bound       = cast(VkPipeline, 0)
-        .variantOf   = null
+        .inPass        = true
+        .passFormats   = formats
+        .passSamples   = samples
+        .passDepth     = depth
+        .readOnlyDepth = readOnlyDepth
+        .bound         = cast(VkPipeline, 0)
+        .variantOf     = null
         var viewport = VkViewport{width: cast(f32, width), height: cast(f32, height), maxDepth: 1}
         var scissor  = VkRect2D{{0, 0}, {width, height}}
         .device.vkd.vkCmdSetViewport(.commands, 0, 1, ref viewport)
@@ -1262,6 +1284,11 @@ impl VulkanEncoder
         let pipeline = .pipeline
         if .variantOf != pipeline
         {
+            if .readOnlyDepth and pipeline.depthTest and pipeline.depthWrite
+            {
+                fail Errors.BadParameterError{"a texture pass with borrowed depth requires a pipeline with depth writes disabled"}
+            }
+
             let variant = try device.lockedVariant(pipeline, .passFormats, .passSamples, .passDepth)
             if variant != .bound
             {

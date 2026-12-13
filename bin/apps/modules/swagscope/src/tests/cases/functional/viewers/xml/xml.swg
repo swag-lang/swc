@@ -126,7 +126,7 @@ using Core, Gui, Viewers
 {
     let path = Testing.tempFilePath("scope-xml-invalid-", ".xml")
     defer discard catch File.delete(path)
-    for sample in ["<project><child></project>", "<project><unknown:child/></project>", "<first/><second/>",
+    for sample in ["", "<project><child></project>", "<project><unknown:child/></project>", "<first/><second/>",
                    "<project xmlns:p='urn:one' xmlns:p='urn:two'/>", "<project p:a='undeclared'/>",
                    "<project xmlns:p='urn:one' xmlns:q='urn:one' p:a='one' q:a='two'/>"]
     {

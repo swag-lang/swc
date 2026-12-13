@@ -115,7 +115,7 @@ impl Document
         return result
     }
 
-    mtd const spelling(start, end: u64)->string => cast(string, .bytes[start until end])
+    mtd const spelling(start, end: u64)->string => cast(string, .bytes.toSlice()[start until end])
 
     mtd const name(index: u64)->string
     {
@@ -335,7 +335,7 @@ impl Document
                 fail Errors.InvalidFormatError{texts().ui_InvalidNamespace}
             }
 
-            for ref binding in bindings[start to] where binding.prefix == prefix
+            for ref binding in bindings.toSlice()[start to] where binding.prefix == prefix
             {
                 fail Errors.InvalidFormatError{texts().ui_InvalidNamespace}
             }

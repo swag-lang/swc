@@ -1,4 +1,4 @@
-using Core, Core.Errors, Gui, Pixel, Video, Viewers.Model
+using Core, Core.Errors, Gui, Pixel, Video
 
 private const EmptyInput = #raw """{"type":"object","additionalProperties":false}"""
 
@@ -277,7 +277,7 @@ private func screenRect(bounds: Math.Rectangle)->WindowRect
     =>
 {cast(s32, bounds.x), cast(s32, bounds.y), cast(s32, bounds.width), cast(s32, bounds.height)}
 
-private func mcpModel()->*ModelView fail
+private func mcpModel()->*Viewers.Model.ModelView fail
 {
     let workspace = g_McpWorkspace
     if not workspace
@@ -288,7 +288,7 @@ private func mcpModel()->*ModelView fail
     let document = workspace.activeDocument()
     if document.pendingFile.isEmpty()
     {
-        if document.currentView is ModelView as model where model.paintedFrames != 0
+        if document.currentView is Viewers.Model.ModelView as model where model.paintedFrames != 0
         {
             return model
         }
@@ -297,7 +297,7 @@ private func mcpModel()->*ModelView fail
     fail SystemError{"The active document has no rendered 3D model. Use get_camera to check its state."}
 }
 
-private func cameraState(model: *ModelView)->ModelState
+private func cameraState(model: *Viewers.Model.ModelView)->ModelState
 {
     let camera = ref model.camera
     return {
@@ -327,7 +327,7 @@ private func getMcpCamera(_: string)->String fail
             state.path   = document.pendingFile
             state.status = "loading"
         }
-        else if document.currentView is ModelView as model
+        else if document.currentView is Viewers.Model.ModelView as model
         {
             if model.paintedFrames
             {

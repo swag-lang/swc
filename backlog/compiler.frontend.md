@@ -175,3 +175,19 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: fifty builds of `std/shader` in a row pass, with a semantic test of a read-only
   member read from an enum's `impl` and from an interface `impl`.
 - Related: compiler.frontend.001, compiler.frontend.014
+
+### compiler.frontend.020 — A file-level using lets another file's private constant hide the caller's own
+
+- Evidence: in `bin/apps/modules/swagscope`, `localization.swg` (top-level namespace) declares
+  `private const FrenchStringsName = "lang/fr/scope.tweak"`, and `viewers/model/localization.swg`
+  (`#global namespace Viewers.Model`) declares its own private `FrenchStringsName`. Once
+  `mcp.swg` started with `using ... Viewers.Model`, `registerAppStrings` in `localization.swg`
+  resolved `FrenchStringsName` to the model's constant: the bundle received
+  `lang/fr/scope.model.tweak` and never `lang/fr/scope.tweak`, and every Scope string stayed in
+  English under French, without any diagnostic. Removing that `using` restored the right binding.
+- Expected: a `using` in one file does not change name resolution in another, a symbol private to
+  another file is not visible, and a symbol of the current file's own scope wins over any name
+  brought in through a `using`.
+- Next: reduce to a three-file module with the DevMode compiler and add a semantic test.
+- Done when: the reduced module binds each file's own private constant, and a name reachable only
+  through another file's `using` is reported as unknown.

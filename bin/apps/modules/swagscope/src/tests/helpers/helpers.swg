@@ -293,7 +293,15 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
             // The end of background work arrives as an event; deliver it before firing the
             // timers, which include the slideshow pace of a picture that is already shown.
             Swag.drainWork()
-            host.pump()
+            if instance.view is Viewers.Model.ModelView
+            {
+                // The model's first rendered image is collected on the frame clock.
+                host.runFrames(1)
+            }
+            else
+            {
+                host.pump()
+            }
             if window.activeChoiceIndex < window.instances.count
             {
                 let current = ref window.instances[window.activeChoiceIndex]

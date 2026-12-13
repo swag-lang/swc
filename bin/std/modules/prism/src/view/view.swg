@@ -126,10 +126,10 @@ struct View
     wake:   Sync.Event     // Signaled when the owner leaves work for the worker.
     ready:  Sync.Event     // Signaled when the worker started, or published a frame.
     activity: ViewActivityLog
-    screenSpaceLightingSupported: bool
+    screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
     mutex:  Swag.Mutex     // Guards every field below.
 
-    stopping:     bool
+    startupFailed: bool     // Terminal failure before the view could process requests.
     scene:        maybe *Scene     // Scene waiting to be uploaded, owned.
     wanted:       FrameRequest
     settings:     RenderSettings     // Settings of following requests.
@@ -172,15 +172,36 @@ impl View
         return result
     }
 
-    // Starts the view's thread and opens its device there.
+    // Starts the view's thread and waits for its device and renderer to open.
+    //
+    // See [[Prism.View.start]] for the options and for starting without waiting. Fails and
+    // releases the view if its thread cannot start or its renderer cannot open.
+    func open(sharedFrames: bool = false, shaderFallbacks: bool = true)->*View fail
+    {
+        let result = try start(sharedFrames, shaderFallbacks)
+        defer #fail close(result)
+        result.ready.wait()
+        let failure = result.frameFailure()
+        if not failure.isEmpty()
+        {
+            fail Swag.SystemError{Errors.mkString(failure)}
+        }
+
+        return result
+    }
+
+    // Starts opening a view in the background and returns without waiting for its renderer.
     //
     // With `sharedFrames`, requests prefer GPU images for [[Prism.View.takeSharedFrame]] and
     // fall back to [[Prism.View.takeFrame]] when the device cannot export them. With
-    // `shaderFallbacks` off, a material whose shaders are cooked nowhere compiles them before its
-    // first frame instead of drawing with the neutral shaders of its pass while they cook
-    // ([[Prism.DeviceOptions]]): every frame is then exact, as a test that reads frames needs.
-    // Fails, without leaving a thread behind, when no device can be opened.
-    func open(sharedFrames: bool = false, shaderFallbacks: bool = true)->*View fail
+    // `shaderFallbacks`, interactive frames omit draws whose material pipelines are still
+    // cooking. The draws appear in later frames as the pipelines become available. Turn
+    // `shaderFallbacks` off to wait for exact material shaders when a caller needs every draw.
+    //
+    // The returned view accepts scenes and frame requests immediately. Poll
+    // [[Prism.View.frameFailure]] for problems opening the renderer or rendering the frame.
+    // Fails if the view's thread cannot start. Release the returned view with [[Prism.View.close]].
+    func start(sharedFrames: bool = false, shaderFallbacks: bool = true)->*View fail
     {
         let result = Memory.new!{View}()
         defer #fail Memory.delete(result)
@@ -191,25 +212,14 @@ impl View
         try result.thread.init(ref worker, result)
         try result.thread.start()
 
-        result.ready.wait()
-        if not result.failure.isEmpty()
-        {
-            result.thread.wait()
-            fail Swag.SystemError{Errors.mkString(result.failure)}
-        }
-
         return result
     }
 
     // Stops the thread, releases the device, and deletes the view.
+    // Waits for any work already running on the view's thread to finish.
     func close(view: *View)
     {
-        scope
-        {
-            Sync.scopedLock(ref view.mutex)
-            view.stopping = true
-        }
-
+        view.thread.safeForceEnd()
         view.wake.signal()
         view.thread.wait()
         Memory.delete(view)
@@ -256,7 +266,8 @@ impl View
     }
 
     // Reports whether this view's device can compute [[Prism.ScreenSpaceSettings]].
-    mtd const supportsScreenSpaceLighting()->bool => .screenSpaceLightingSupported
+    // Returns false while the device is opening.
+    mtd const supportsScreenSpaceLighting()->bool => .screenSpaceLightingSupported.isRaised()
 
     // Sets the rendering options for following scenes and frame requests.
     // Set tracing options before handing over the scene so its upload builds the traced geometry.
@@ -379,7 +390,7 @@ impl View
         return result
     }
 
-    // Returns the reason the last requested frame failed, empty when it rendered.
+    // Returns the reason startup or the last requested frame failed, or an empty string.
     mtd frameFailure()->String
     {
         Sync.scopedLock(ref .mutex)
@@ -411,18 +422,22 @@ impl View
         let serial = .request(camera, width, height, background)
         while true
         {
-            .ready.wait()
-            Sync.scopedLock(ref .mutex)
-            if .frameSerial >= serial
+            scope
             {
-                if not .failure.isEmpty()
+                Sync.scopedLock(ref .mutex)
+                if .startupFailed or (.frameSerial >= serial and not .failure.isEmpty())
                 {
                     fail Swag.SystemError{Errors.mkString(.failure)}
                 }
 
-                .framePending = false
-                return #move .frame
+                if .frameSerial >= serial
+                {
+                    .framePending = false
+                    return #move .frame
+                }
             }
+
+            .ready.wait()
         }
 
         unreachable
@@ -431,25 +446,41 @@ impl View
 
 private impl View
 {
+    mtd failStartup(message: #move String)
+    {
+        Sync.scopedLock(ref .mutex)
+        .failure = #move message
+        .startupFailed = true
+        .ready.signal()
+    }
+
     func worker(thread: *const Threading.Thread)
     {
-        let view   = cast(*View, unwrap thread.userParam)
-        let device = catch openDevice({shaderFallbacks: view.fallbacks}) as error
+        if thread.requestEnd.isRaised()
         {
-            view.failure = Format.toString("cannot open a graphics device: %", Errors.message(error))
-            view.ready.signal()
+            return
+        }
+
+        let view   = cast(*View, unwrap thread.userParam)
+        let activity = ref view.activity
+        let device = catch openObservedDevice({shaderFallbacks: view.fallbacks},
+                                             func|activity|() { reportViewActivity(activity, .Shaders) }) as error
+        {
+            view.failStartup(Format.toString("cannot open a graphics device: %", Errors.message(error)))
             return
         }
 
         defer closeDevice(device)
-        let vulkan = assume cast(*VulkanDevice, device)
-        let activity = ref view.activity
-        vulkan.shaders().setCompileObserver(func|activity|() { reportViewActivity(activity, .Shaders) })
-
-        var renderer = catch Renderer.create(device) as error
+        if thread.requestEnd.isRaised()
         {
-            view.failure = Format.toString("cannot prepare the 3D renderer: %", Errors.message(error))
-            view.ready.signal()
+            return
+        }
+
+        let vulkan = assume cast(*VulkanDevice, device)
+
+        var renderer = catch Renderer.create(device, {deferMaterialPipelines: view.fallbacks}) as error
+        {
+            view.failStartup(Format.toString("cannot prepare the 3D renderer: %", Errors.message(error)))
             return
         }
 
@@ -465,7 +496,20 @@ private impl View
         renderer.activity = activity
         renderer.baker.activity = activity
         var swappedPipelines = 0_u32
-        view.screenSpaceLightingSupported = ScreenSpaceLighting.supports(device.features())
+        if ScreenSpaceLighting.supports(device.features())
+        {
+            view.screenSpaceLightingSupported.raise()
+        }
+
+        if view.fallbacks
+        {
+            let startupShaders = vulkan.shaders().stats()
+            if startupShaders.compiled
+            {
+                reportViewShaders(activity, startupShaders, {})
+            }
+        }
+
         view.ready.signal()
 
         // The scene is kept for later updates; frames draw from the world extracted from it.
@@ -504,6 +548,10 @@ private impl View
         while true
         {
             view.wake.wait()
+            if thread.requestEnd.isRaised()
+            {
+                return
+            }
 
             // Take the work out of the shared fields, then render without the lock.
             var newScene:       maybe *Scene
@@ -517,11 +565,6 @@ private impl View
             scope
             {
                 Sync.scopedLock(ref view.mutex)
-                if view.stopping
-                {
-                    return
-                }
-
                 newScene       = view.scene
                 view.scene     = null
                 uploadSettings = view.settings

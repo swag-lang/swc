@@ -21,10 +21,12 @@ struct DeviceOptions
 // With the environment variable `SWAG_PRISM_VALIDATION=1`, the device runs under the validation
 // layer, and [[Prism.closeDevice]] stops the program when the layer reported anything: tests of
 // code that opens its own device, such as [[Prism.View]], run validated this way.
-func openDevice(options: DeviceOptions = {})->IDevice fail
+func openDevice(options: DeviceOptions = {})->IDevice fail => try openObservedDevice(options, null)
+
+internal func openObservedDevice(options: DeviceOptions, onCompile: maybe func||())->IDevice fail
 {
     let validation = options.validation or Env.variable("SWAG_PRISM_VALIDATION") == "1"
-    let device: IDevice = try VulkanDevice.open({validation: validation, shaderFallbacks: options.shaderFallbacks})
+    let device: IDevice = try VulkanDevice.openObserved({validation: validation, shaderFallbacks: options.shaderFallbacks}, onCompile)
     return device
 }
 

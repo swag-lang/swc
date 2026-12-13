@@ -805,12 +805,26 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   with the permutations of the scene's materials, so frames of a loaded scene compile only the
   mirrored variants they meet. A recording test checks that materials differing only in factors
   share one pipeline and that later frames compile nothing.
-- Next: move compilation to jobs of the frame task graph. `find` stays the only call on the
-  frame path; a miss queues the key to a compile job and draws with the fallback of the same pass
-  and alpha mode (the plain metallic-roughness permutation), and the job publishes the pipeline
-  for a later frame. Describe shaders once in a backend-neutral form and generate GLSL, SPIR-V and
-  DXIL from it; keep SPIR-V binaries in a persistent on-disk cache keyed by `ShaderKey` and the
-  compiler identity.
+- Progress: interactive Vulkan views queue the material shaders and their native pipeline state
+  for the pass's attachment formats and sample count. A frame draws the materials that are ready.
+  Graph recording, Vulkan encoding, light-grid building and shadow culling join only their own
+  partitions, so the render thread cannot pick up an unrelated mesh or texture cook.
+- Measured: at 960×540 in High with GI, the streamed Crytek Sponza fixture at cold cache stalled
+  for up to 6.52 s after its first frame. Two runs with the changes above kept subsequent frames
+  under 50 ms during streaming and reached full detail in 4.08–4.40 s (previously 13.53 s). Another
+  run showed much longer GPU timings and frame waits, for a cause still unverified. In each run
+  with the changes, all 38 shader stage compiles after the first frame ran in the background.
+  The 986 MB Bistro exterior kept subsequent frames under 50 ms through the 1,200-frame run, with
+  12 shader stages cooked in the background. Streaming was still underway at the cutoff, with
+  11 primitives reported as failed.
+- Progress: `Prism.View.start` returns before Vulkan and the renderer open on the view thread.
+  Swag Scope launches the scene import in parallel, presents its opening indicator until the
+  first frame and retains any opening failure until the workers have retired. In a cold Bistro
+  comparison, the asynchronous call returned in 0.3 ms and import finished at 119 ms. The
+  waiting call returned in 1.37 s, before starting import.
+- Next: prepare the fixed device and renderer shaders ahead of loading the first scene. The
+  Sponza run compiled 39 stages while preparing the first image. Describe shaders once in a
+  backend-neutral form and generate GLSL, SPIR-V and DXIL from it.
 - Done when: opening every showcase scene compiles nothing on the frame path, and a second run
   loads every pipeline from the cache.
 - Related: std.prism.010, std.prism.011, std.prism.020, std.prism.028

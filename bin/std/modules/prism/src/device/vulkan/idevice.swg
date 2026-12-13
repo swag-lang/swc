@@ -941,23 +941,17 @@ impl IDevice for VulkanDevice
 
             var counts: Array!{VulkanDeviceStats}
             counts.resize(desc.lists.count)
-            .encodeJobs.reset()
-            let device = me
-            for list, index in desc.lists
+            var encoding = {device: me, queue, queueIndex, lists: desc.lists,
+                            commands: buffers.toSlice(), counts: counts.toSlice()}
+            try parallel for |ref encoding| index in desc.lists.count
             {
-                let commands = ref buffers[index]
-                let counted  = ref counts[index]
-                let lane     = cast(u32, index)
-                discard .encodeJobs.add(func|device, queue, lane, list, queueIndex, commands, counted|(_) fail
-                {
-                    deref commands = try device.beginCommands(queue, lane)
-                    var encoder = device.encoder(list, queueIndex, deref commands)
-                    try encoder.run()
-                    deref counted = encoder.counts
-                })
+                let commands = try encoding.device.beginCommands(encoding.queue, cast(u32, index))
+                encoding.commands[index] = commands
+                var encoder = encoding.device.encoder(encoding.lists[index], encoding.queueIndex, commands)
+                try encoder.run()
+                encoding.counts[index] = encoder.counts
             }
 
-            try .encodeJobs.run()
             for counted in counts
             {
                 .addCounts(counted)

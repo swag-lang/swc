@@ -390,7 +390,7 @@ struct RenderGraph
     waitTickets:   Array!{SubmitTicket}           // Waits of one submission.
     passTickets:   Array!{SubmitTicket}           // Ticket of the submission of each pass.
     tickets:       Array!{SubmitTicket}           // Ticket of each submission of the last execution.
-    jobs:          Threading.TaskGraph            // Recording jobs.
+    recordParts:   Array!{{pass, part: u32}}      // Independent pieces to record, indexed like the lists.
     pool:          Array!{PooledResource}
     using history: RenderGraphHistories
     poolFrame:     u64                      // One age for every view submitted in the same frame.
@@ -764,18 +764,15 @@ impl RenderGraph
         let recording = .beginJob("record")
         if listCount > 1
         {
-            .jobs.reset()
+            // Join only this frame's partitions. Helping the shared scheduler here can
+            // decode or cook an unrelated asset on the render thread.
             let graph = me
-            for passEntry, index in .passes where passEntry.live
+            let parts = .recordParts.toSlice()
+            parallel for |graph, parts, recorders, recording| index in parts.count
             {
-                let recorder = recorders[index]
-                for part in passEntry.listCount
-                {
-                    discard .jobs.add(func|graph, recorder, index, part, recording|(_) { graph.recordPart(index, part, recorder, recording) })
-                }
+                let part = ref parts[index]
+                graph.recordPart(part.pass, part.part, recorders[part.pass], recording)
             }
-
-            try .jobs.run()
         }
         else
         {
@@ -1162,7 +1159,8 @@ private impl RenderGraph
     mtd layoutLists()->u64
     {
         var result = 0_u32
-        for ref passEntry in .passes
+        .recordParts.clear()
+        for ref passEntry, index in .passes
         {
             passEntry.firstList = result
             passEntry.listCount = 0
@@ -1175,6 +1173,11 @@ private impl RenderGraph
             if passEntry.split and .itemsPerList
             {
                 passEntry.listCount = Math.max(passEntry.items / .itemsPerList, 1)
+            }
+
+            for part in passEntry.listCount
+            {
+                .recordParts.add({cast(u32, index), cast(u32, part)})
             }
 
             result += passEntry.listCount

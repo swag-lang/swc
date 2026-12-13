@@ -404,8 +404,8 @@ private func nearestStep!{T}(values: [..] const T, value: T)->u32
 /*
 A 3D scene shown as its own picture, after `scope.model`.
 
-The file is imported in the background, then the scene is rendered by `Prism` on a thread of its
-own. The window shows each completed image at the density of the display and asks for the next
+The file is imported in the background while `Prism` opens its renderer on a thread of its own.
+The window shows each completed image at the density of the display and asks for the next
 one, keeping animations and the frame rate display current. Dragging turns the camera around
 the scene and the wheel brings it closer.
 */
@@ -426,6 +426,7 @@ struct ModelView
     grid:          maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
     views:         DebugViews     // Bounds, normals, wireframe and frame rate over the scene.
     load:          Viewer.BackgroundLoad!{LoadedModel}
+    closing:       Viewer.BackgroundOperation
     services:      Viewer.HostServices
     failure:       Viewer.FailureDiagnostic
     camera:        Prism.OrbitCamera
@@ -438,7 +439,6 @@ struct ModelView
     texture:       Texture
     sharedTextures: [2] Texture
     sharedSlot:    u32             // Texture held by OpenGL until its replacement arrives.
-    framesRegistered: bool         // Whether the window participates in the application frame clock.
     frameWidth:    u32
     frameHeight:   u32
     framesShown:   u64             // Frames that came back and were shown.
@@ -527,10 +527,10 @@ impl ModelView
     // Factor applied to the camera distance by one wheel step.
     const WheelDolly = 0.85_f32
 
-    // Opens the render thread and starts importing the file in the background.
+    // Starts the renderer and the import without waiting for either.
     func create(host: Viewer.Host)->*ModelView fail
     {
-        let view = try Prism.View.open(sharedFrames: host.contentParent().app().renderer.needsNativeWindow())
+        let view = try Prism.View.start(sharedFrames: host.contentParent().app().renderer.needsNativeWindow())
         defer #fail Prism.View.close(view)
         let grid = Memory.new!{Prism.DebugDraw.Grid}()
         defer #fail Memory.delete(grid)
@@ -593,11 +593,38 @@ impl ModelView
 
         result.views.attach(debug)
         result.load.start(host.fileName(), ref loadScene, result)
+        result.app().registerFrameEvent(result)
         return result
     }
 
-    // Asks the background import to stop; true once the worker has let go of the view.
-    mtd retire()->bool => .load.retire()
+    // Keeps the host's loading indicator visible until the first frame is presented.
+    mtd const isLoading()->bool => .load.isPending() or .preparing or .failure.kind != .None
+
+    // Stops unfinished opening in the background. A presented view keeps its image until
+    // destruction, so the host can use it during the transition to the next document.
+    mtd retire()->bool
+    {
+        let importDone = .load.retire()
+        if let view = .view where not .framesShown
+        {
+            let rendererView: *Prism.View = view
+            .app().unregisterFrameEvent(me)
+            .clearSharedTextures()
+            .view = null
+            .closing.submit(func|rendererView|() { Prism.View.close(rendererView) }, me)
+        }
+
+        return importDone and (not .closing.isPending() or .closing.isDone())
+    }
+
+    // The host can replace a failed viewer once its workers have released it.
+    private mtd reportFailure()
+    {
+        if .failure.kind != .None and .retire()
+        {
+            .services.failed(me, ref .failure)
+        }
+    }
 
     // Hands the imported scene to the render thread and frames it.
     mtd showScene(model: #move LoadedModel)
@@ -652,14 +679,14 @@ impl ModelView
         return result
     }
 
-    // Asks the render thread for a frame and joins the application frame clock on first use.
+    // Asks the render thread for a frame once the import has been collected.
     mtd requestFrame()
     {
         let rect    = .clientRect()
         let density = .surface ? .surface.dpiScale : 1
         let width   = cast(u32, Math.round(rect.width * density))
         let height  = cast(u32, Math.round(rect.height * density))
-        if .inFlight or .load.isPending() or width < 1 or height < 1
+        if not .view or .inFlight or .load.isPending() or width < 1 or height < 1
         {
             return
         }
@@ -669,16 +696,11 @@ impl ModelView
         .grid!.set(.gridSettings())
         .views.show(.settings)
         .updateProfiling(width, height)
-        .view!.setRenderSettings(.frameSettings())
+        .view.setRenderSettings(.frameSettings())
         let camera = .frameCamera()
         .view.request(camera, width, height, background)
         .stale    = false
         .inFlight = true
-        if not .framesRegistered
-        {
-            .app().registerFrameEvent(me)
-            .framesRegistered = true
-        }
     }
 
     // Shows the frame that came back, if any, then asks for the next one once none is on its way,
@@ -687,21 +709,23 @@ impl ModelView
     {
         if .collectFrame()
         {
-            if .preparing
+            let first = .preparing
+            .preparing = false
+            .inFlight  = false
+            .framesShown += 1
+            .invalidate()
+
+            if first
             {
-                .preparing = false
+                .services.loadingChanged(me)
                 if .orbitPreview
                 {
                     .orbitClock.start()
                     Console.println("Swag Scope preview ready")
                 }
             }
-
-            .inFlight    = false
-            .framesShown += 1
-            .invalidate()
         }
-        else if .inFlight
+        else
         {
             let reason = .view!.frameFailure()
             if not reason.isEmpty()
@@ -713,7 +737,8 @@ impl ModelView
                     Console.printf("Swag Scope preview failed: %\n", reason)
                 }
 
-                .services.failed(me, reason)
+                .failure = Viewer.FailureDiagnostic.fromError(Swag.SystemError{Errors.mkString(reason)})
+                .reportFailure()
                 return
             }
         }
@@ -1680,6 +1705,7 @@ impl IWnd for ModelView
             Prism.View.close(view)
             .view = null
         }
+        .closing.wait()
 
         // The view released the debug drawing on its thread when it closed.
         if let debug = .debug
@@ -1697,6 +1723,12 @@ impl IWnd for ModelView
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .closing.claim(evt) or .failure.kind != .None
+        {
+            .reportFailure()
+            return
+        }
+
         if not .load.claim(evt)
         {
             evt.accepted = false
@@ -1707,7 +1739,7 @@ impl IWnd for ModelView
         .failure = .load.finishDiagnostic(ref model)
         if .failure.kind != .None
         {
-            .services.failed(me, ref .failure)
+            .reportFailure()
             return
         }
 
@@ -1724,7 +1756,7 @@ impl IWnd for ModelView
 
     mtd impl onFrameEvent(_: *FrameEvent)
     {
-        if .framesRegistered and .isVisible() and .surface and not .surface.isMinimized and
+        if .view and (.isVisible() or .isLoading()) and .surface and not .surface.isMinimized and
            (not .surface.isHidden or not .app().renderer.needsNativeWindow())
         {
             .tickNavigation()
@@ -1977,7 +2009,8 @@ func createViewer(host: Viewer.Host)
         let view = try ModelView.create(host)
         host.attachView(view)
         host.setLensSource(func|view|(entries) { view.describeLens(entries) })
-        host.setLifecycle(Viewer.loadLifecycle(view))
+        let loading: Viewer.IsLoading = func|view|()->bool => view.isLoading()
+        host.setLifecycle({isLoading: loading, needsLoadingOverlay: loading, retire: func|view|()->bool => view.retire()})
     } as e
     {
         host.reject(Viewer.failureText(e))

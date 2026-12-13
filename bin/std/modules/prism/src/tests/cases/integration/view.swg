@@ -29,6 +29,28 @@ func frameEqualitySettings()->Prism.RenderSettings
     return result
 }
 
+// A caller can close a starting view or hand it a scene and requests before its renderer opens.
+#[Swag.TestTag("integration.renderer.vulkan.startup")]
+#test
+{
+    Prism.View.close(expect Prism.View.start())
+
+    let view = expect Prism.View.start(shaderFallbacks: false)
+    defer Prism.View.close(view)
+    var scene = triangleScene()
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    view.setRenderSettings(frameEqualitySettings())
+    view.setScene(#move scene)
+    view.request(camera, 20, 15, {0, 0, 0, 1})
+
+    let frame = expect view.render(camera, 40, 30, {0, 0, 0, 1})
+    Swag.require(frame.width == 40 and frame.height == 30)
+    Swag.require(frame.pixelColor(20, 15).argb != Pixel.Argb.Black)
+    Swag.require(view.frameFailure().isEmpty())
+    Swag.require(view.takeActivity().has(.Upload))
+}
+
 // A view renders on its own thread and returns frames of the requested size.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

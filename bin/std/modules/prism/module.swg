@@ -25,12 +25,15 @@ var camera: Prism.OrbitCamera
 camera.fit(scene.bounds())
 camera.orbit(Math.Angle.fromDegrees(30), Math.Angle.fromDegrees(-20))
 
-let view = try Prism.View.open()
+let view = try Prism.View.open(shaderFallbacks: false)
 defer Prism.View.close(view)
 view.setScene(#move scene)
 let frame = try view.render(camera, 640, 480, {0.1, 0.1, 0.12, 1})
 try frame.save("model.png")
 ```
+
+For an interactive viewer, use [[Prism.View.start]] to open the renderer while the source is
+imported, then hand over the scene and request frames as they are needed.
 
 [[Prism.Scene.load]] picks an importer from the file content, then from its extension. glTF 2.0
 (`.gltf`, `.glb`) and Wavefront OBJ (`.obj`) are built in. [[Prism.Scene.registerImporter]] adds a
@@ -72,8 +75,8 @@ The renderer lights every scene this way: with a procedural neutral studio by de
 the image given to [[Prism.Renderer.setEnvironment]]. Baked environments are kept on disk, keyed
 by their image, their options, the device and the filter shaders, so that a later run uploads
 them instead of baking them again ([[Prism.RendererOptions]]). Its materials follow the Sample Viewer
-too, from the metallic-roughness core to every ratified `KHR_materials_*` extension, and each
-combination of features compiles its own shaders on first use.
+too, from the metallic-roughness core to every ratified `KHR_materials_*` extension. Each
+combination of features has its own shaders. Interactive views build these in the background.
 
 glTF coordinates are right-handed, Y up, and measured in meters. OBJ leaves axes and units to the
 exporter, so its coordinates are preserved as authored. Colors in materials are linear. A

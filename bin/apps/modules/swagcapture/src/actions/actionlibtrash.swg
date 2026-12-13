@@ -5,15 +5,15 @@ struct ActionLibTrash {}
 
 impl ActionLibTrash
 {
-    newCmdId("Toggle")
-    newCmdId("Empty")
-    newCmdId("Restore")
-    newCmdId("DeleteForever")
+    const Toggle = "capture.library.trash.toggle"
+    const Empty = "capture.library.trash.empty"
+    const Restore = "capture.library.trash.restore"
+    const DeleteForever = "capture.library.trash.deleteForever"
 }
 
 impl IActionUI for ActionLibTrash
 {
-    mtd impl accept(cxt: ActionContext)->bool => Utf8.startsWith(cxt.id, "ActionLibTrash.") and libraryWndOf(cxt) != null
+    mtd impl accept(cxt: ActionContext)->bool => acceptsCommandFamily(cxt.id, "capture.library.trash.") and libraryWndOf(cxt) != null
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {

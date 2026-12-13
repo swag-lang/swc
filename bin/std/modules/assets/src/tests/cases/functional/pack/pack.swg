@@ -11,13 +11,16 @@ const BufferKind  = 2_u32
 // each depending on `seed` and its position.
 func testBytes(count: u64, seed: u32, compressible: bool)->Array!{u8}
 {
+    if not compressible
+    {
+        return testNoiseBytes(count, seed)
+    }
+
     var result: #returntype
     result.resize(count)
-    var state = seed * 2654435761 + 1
     for i in count
     {
-        state = state * 1664525 + 1013904223
-        result[i] = compressible ? cast(u8, (i / 97 + seed) & 0xFF) : cast(u8, state >> 24)
+        result[i] = cast(u8, (i / 97 + seed) & 0xFF)
     }
 
     return result
@@ -28,14 +31,14 @@ func testBytes(count: u64, seed: u32, compressible: bool)->Array!{u8}
 // buffer of two ranges.
 struct TestPack
 {
-    levels:  Array!{Array!{u8}}
-    ranges:  Array!{Array!{u8}}
-    bytes:   Array!{u8}
+    levels: Array!{Array!{u8}}
+    ranges: Array!{Array!{u8}}
+    bytes:  Array!{u8}
 }
 
 func testPack()->TestPack
 {
-    var result: #returntype
+    var result:     #returntype
     let levelSizes: [6] u64 = [16, 64, 256, 1024, 100_000, 300_000]
     for size, i in levelSizes
     {
@@ -110,13 +113,17 @@ func parses(bytes: [..] const u8)->bool
     let pack  = testPack()
     let index = expect Streaming.Pack.Index.parse(pack.bytes.toSlice())
     Swag.require(index.producer == 7 and index.key == 0x1234)
-    Swag.require(index.sectionCount() == 2 and index.sectionKind(0) == TextureKind and index.sectionKind(1) == BufferKind)
+    Swag.require(index.sectionCount() == 2 and
+                 index.sectionKind(0) == TextureKind and
+                 index.sectionKind(1) == BufferKind)
     Swag.require(index.resourceCount() == 2 and index.find("missing") == Streaming.Pack.NoResource)
 
     let texture = index.find("texture")
     let buffer  = index.find("buffer")
     Swag.require(index.resourceName(texture) == "texture" and index.resourceKind(texture) == TextureKind)
-    Swag.require(index.resourceKind(buffer) == BufferKind and index.partCount(texture) == 6 and index.partCount(buffer) == 2)
+    Swag.require(index.resourceKind(buffer) == BufferKind and
+                 index.partCount(texture) == 6 and
+                 index.partCount(buffer) == 2)
     Swag.require(cast(string, index.descriptor(texture)) == "RGBA 300x300" and index.descriptor(buffer).count == 0)
     Swag.require(index.fileSize() == pack.bytes.count)
 
@@ -142,10 +149,10 @@ func parses(bytes: [..] const u8)->bool
 // returns exactly its bytes.
 #test
 {
-    let pack  = testPack()
-    let index = expect Streaming.Pack.Index.parse(pack.bytes.toSlice())
-    let texture = index.find("texture")
-    let entry   = index.resources[texture]
+    let pack      = testPack()
+    let index     = expect Streaming.Pack.Index.parse(pack.bytes.toSlice())
+    let texture   = index.find("texture")
+    let entry     = index.resources[texture]
     var sawStored = false
     var sawPacked = false
     for chunk in entry.firstChunk until entry.firstChunk + entry.chunkCount
@@ -165,15 +172,15 @@ func parses(bytes: [..] const u8)->bool
     memory.add("pack", pack.bytes.toSlice())
     var source: Streaming.Pack.Source
     source.open(index, "pack", ref memory)
-    let chunk  = cast(u64, Streaming.Pack.ChunkSize)
-    let base   = index.part(texture, 4).offset
+    let chunk = cast(u64, Streaming.Pack.ChunkSize)
+    let base  = index.part(texture, 4).offset
     let cases: [6] {offset: u64, size: u64} = [
-        {0, 1},
-        {base - 10, 20},
+        {0,                1},
+        {base - 10,        20},
         {base + chunk - 1, 2},
-        {base + 3, 3 * chunk},
-        {base + chunk, chunk},
-        {0, index.resourceSize(texture)}]
+        {base + 3,         3 * chunk},
+        {base + chunk,     chunk},
+        {0,                index.resourceSize(texture)}]
     for test in cases
     {
         let read = loadRange(ref source, "texture", test.offset, test.size)
@@ -201,7 +208,7 @@ func parses(bytes: [..] const u8)->bool
     memory.add("pack", damaged.toSlice())
     var source: Streaming.Pack.Source
     source.open(index, "pack", ref memory)
-    let size   = index.resourceSize(texture)
+    let size = index.resourceSize(texture)
     Swag.require(not loadRange(ref source, "texture", size - 10, 10).ok)
     Swag.require(loadRange(ref source, "texture", 0, 100).ok)
 
@@ -296,8 +303,8 @@ func parses(bytes: [..] const u8)->bool
     bytes.resize(count)
     var read = Streaming.Read{resource: "texture", offset: offset, size: count, outputSize: count, destination: bytes.toSlice()}
     var completions: Streaming.CompletionQueue
-    let reads: [1] *Streaming.Read = [ref read]
-    let inner: Streaming.ISource = ref source
+    let reads:       [1] *Streaming.Read = [ref read]
+    let inner:       Streaming.ISource   = ref source
     inner.submit(reads, ref completions)
     let queue = ref completions
     Swag.helpUntil(func|queue|()->bool

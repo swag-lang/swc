@@ -46,18 +46,18 @@ struct GlobalIlluminationSettings
 {
     public
     {
-        enabled:      bool                             // Whether probes give the diffuse indirect light, where the device traces rays.
-        probeSpacing: f32            = 1               // Distance between neighbor probes of the finest cascade, in meters.
-        probeCounts:  [3] u32        = [16, 8, 16]     // Probes of each cascade along X, Y and Z, from two to 64 each.
-        cascades:     u32            = 3               // Cascades, from one to four, each twice as coarse as the previous one.
-        raysPerProbe: u32            = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
-        rayBudget:    u32            = 131072          // Rays traced per frame, across the cascades: new probes first, then those whose light changed, then the others in turn; an inactive probe costs its 32 fixed rays.
-        hysteresis:   f32            = 0.995           // Fraction of the previous irradiance kept per frame since a probe's last update, from zero to below one; after an edit of the lighting, a plain mean of the updates since, from 0.3.
-        bias:         f32            = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
-        proxyError:   f32            = 0.5             // Error a streamed primitive's traced level of detail may have, as a fraction of the finest spacing.
-        intensity:    f32            = 1               // Scale of the indirect light, one for physically consistent light.
-        debugView:    ProbeDebugView                   // What a debug view shows.
-        useRadianceCache: bool                          // Enables the experimental world-space bounce cache.
+        enabled:          bool                      // Whether probes give the diffuse indirect light, where the device traces rays.
+        probeSpacing:     f32     = 1               // Distance between neighbor probes of the finest cascade, in meters.
+        probeCounts:      [3] u32 = [16, 8, 16]     // Probes of each cascade along X, Y and Z, from two to 64 each.
+        cascades:         u32     = 3               // Cascades, from one to four, each twice as coarse as the previous one.
+        raysPerProbe:     u32     = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
+        rayBudget:        u32     = 131072          // Rays traced per frame, across the cascades: new probes first, then those whose light changed, then the others in turn; an inactive probe costs its 32 fixed rays.
+        hysteresis:       f32     = 0.995           // Fraction of the previous irradiance kept per frame since a probe's last update, from zero to below one; after an edit of the lighting, a plain mean of the updates since, from 0.3.
+        bias:             f32     = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
+        proxyError:       f32     = 0.5             // Error a streamed primitive's traced level of detail may have, as a fraction of the finest spacing.
+        intensity:        f32     = 1               // Scale of the indirect light, one for physically consistent light.
+        debugView:        ProbeDebugView            // What a debug view shows.
+        useRadianceCache: bool                      // Enables the experimental world-space bounce cache.
     }
 }
 
@@ -75,14 +75,14 @@ struct GlobalIlluminationSettings
 // one row of tiles per plane of constant Z, cascade after cascade.
 internal struct ProbeVolume
 {
-    counts:         [3] u32                    // Probes of each cascade along X, Y and Z.
-    cascadeCount:   u32
-    raysPerProbe:   u32
-    rayBudget:      u32                        // Rays a frame traces at most.
-    spacing:        [4] f32                    // Distance between neighbor probes of each cascade.
-    origins:        [4] [3] s32                // World grid coordinate of the first probe of each cascade.
-    frame:          u32                        // Frames since the layout was set.
-    placed:         bool                       // Whether the cascade origins are already set.
+    counts:       [3] u32     // Probes of each cascade along X, Y and Z.
+    cascadeCount: u32
+    raysPerProbe: u32
+    rayBudget:    u32             // Rays a frame traces at most.
+    spacing:      [4] f32         // Distance between neighbor probes of each cascade.
+    origins:      [4] [3] s32     // World grid coordinate of the first probe of each cascade.
+    frame:        u32             // Frames since the layout was set.
+    placed:       bool            // Whether the cascade origins are already set.
 }
 
 internal impl ProbeVolume
@@ -128,12 +128,12 @@ internal impl ProbeVolume
     mtd setLayout(settings: GlobalIlluminationSettings)
     {
         let wanted = sanitized(settings)
-        .counts         = wanted.probeCounts
-        .cascadeCount   = wanted.cascades
-        .raysPerProbe   = wanted.raysPerProbe
-        .rayBudget      = wanted.rayBudget
-        .frame          = 0
-        .placed         = false
+        .counts       = wanted.probeCounts
+        .cascadeCount = wanted.cascades
+        .raysPerProbe = wanted.raysPerProbe
+        .rayBudget    = wanted.rayBudget
+        .frame        = 0
+        .placed       = false
         for cascade in MaxCascades
         {
             .spacing[cascade] = wanted.probeSpacing * cast(f32, 1 << cascade)
@@ -146,22 +146,23 @@ internal impl ProbeVolume
     #[Swag.Discardable]
     mtd follow(eye: Vector3, bounds: Bounds = {})->u32
     {
-        var result = 0_u32
-        let bounded = not bounds.isEmpty()
+        var result        = 0_u32
+        let bounded       = not bounds.isEmpty()
         let low:  [3] f32 = [bounds.min.x, bounds.min.y, bounds.min.z]
         let high: [3] f32 = [bounds.max.x, bounds.max.y, bounds.max.z]
         for cascade in .cascadeCount
         {
-            let spacing = .spacing[cascade]
+            let spacing        = .spacing[cascade]
             let point: [3] f32 = [eye.x, eye.y, eye.z]
             for axis in 3
             {
-                let focus = bounded ? Math.clamp(point[axis], low[axis], high[axis]) : point[axis]
+                let focus  = bounded ? Math.clamp(point[axis], low[axis], high[axis]) : point[axis]
                 let center = focus / spacing
+
                 // Two probes have a single interpolation cell. Place it around the focus.
-                let half = .counts[axis] == 2 ? 0 : cast(s32, .counts[axis] / 2)
+                let half     = .counts[axis] == 2 ? 0 : cast(s32, .counts[axis] / 2)
                 let previous = .origins[cascade][axis]
-                var origin = Math.floorS32(center) - half
+                var origin   = Math.floorS32(center) - half
                 if .placed
                 {
                     origin = Math.clamp(previous, Math.floorS32(center - 0.25) - half, Math.floorS32(center + 0.25) - half)
@@ -261,7 +262,7 @@ internal impl ProbeVolume
     // map per probe holds the first-bounce emission history.
     mtd const atlasSize(texels: u32)->{ width: u32, height: u32 }
     {
-        let tiles = .atlasTiles()
+        let tiles       = .atlasTiles()
         let historyRows = texels == IrradianceTexels ? IrradianceTexels : 0
         return {tiles.columns * (texels + 2), tiles.rows * (texels + 2 + historyRows)}
     }
@@ -379,11 +380,12 @@ internal impl ProbeVolume
     func rayRotation(frame: u32)->Quaternion
     {
         // Three numbers of a hash of the frame, then Shoemake's uniform random rotation.
-        let u1 = hashUnit(frame * 3)
-        let u2 = hashUnit(frame * 3 + 1) * Math.ConstF32.TwoPi
-        let u3 = hashUnit(frame * 3 + 2) * Math.ConstF32.TwoPi
-        let a  = Math.sqrt(1 - u1)
-        let b  = Math.sqrt(u1)
+        let seed = frame * #wrap 3
+        let u1   = hashUnit(seed)
+        let u2   = hashUnit(seed + #wrap 1) * Math.ConstF32.TwoPi
+        let u3   = hashUnit(seed + #wrap 2) * Math.ConstF32.TwoPi
+        let a    = Math.sqrt(1 - u1)
+        let b    = Math.sqrt(u1)
         return {a * Math.sin(u2), a * Math.cos(u2), b * Math.sin(u3), b * Math.cos(u3)}
     }
 }
@@ -392,14 +394,14 @@ internal impl ProbeVolume
 // top of `shaders/probes.glsl`.
 internal struct GpuProbeVolume
 {
-    counts:              [4] u32      // Probes along X, Y, Z, then cascades.
-    rays:                [4] u32      // Rays per probe, fixed rays, ray budget, frame.
-    atlases:             [4] u32      // Irradiance atlas, distance atlas, sampler, probe data: descriptors.
-    atlasScale:          [4] f32      // One over the size of the irradiance atlas, then of the distance atlas.
-    params:              [4] f32      // Hysteresis per frame, bias over spacing, intensity, frame of the last lighting edit.
-    rotation:            [12] f32     // Rows of the rotation of the rays, three words and one unused each.
-    cascades:            [32] u32     // Per cascade: grid coordinate of its first probe, then spacing and its inverse.
-    schedule:            [4] u32      // Schedule descriptor and frame of the last edit to probe occluders.
+    counts:     [4] u32      // Probes along X, Y, Z, then cascades.
+    rays:       [4] u32      // Rays per probe, fixed rays, ray budget, frame.
+    atlases:    [4] u32      // Irradiance atlas, distance atlas, sampler, probe data: descriptors.
+    atlasScale: [4] f32      // One over the size of the irradiance atlas, then of the distance atlas.
+    params:     [4] f32      // Hysteresis per frame, bias over spacing, intensity, frame of the last lighting edit.
+    rotation:   [12] f32     // Rows of the rotation of the rays, three words and one unused each.
+    cascades:   [32] u32     // Per cascade: grid coordinate of its first probe, then spacing and its inverse.
+    schedule:   [4] u32      // Schedule descriptor and frame of the last edit to probe occluders.
 }
 
 #assert(#sizeof(GpuProbeVolume) == 17 * 16)
@@ -416,10 +418,10 @@ internal enum ProbeState
 // What the schedule reads of a probe: see [[Prism.ProbeVolume.scheduled]].
 internal struct ProbeStatus
 {
-    current: bool           // Traced at its current grid coordinate.
+    current: bool     // Traced at its current grid coordinate.
     state:   ProbeState
-    updates: u32            // Updates since it became active at its current grid coordinate; zero unless active.
-    excess:  f32            // How far its last irradiance update lay beyond its noise, in multiples of it.
+    updates: u32     // Updates since it became active at its current grid coordinate; zero unless active.
+    excess:  f32     // How far its last irradiance update lay beyond its noise, in multiples of it.
 }
 
 internal impl ProbeStatus
@@ -458,15 +460,15 @@ internal struct ProbeBatch
 // What the fixed rays of a probe found, as relocation and classification read it.
 internal struct ProbeSurroundings
 {
-    backfaces:         u32              // Rays that hit the back of a one-sided surface.
-    rays:              u32              // Rays traced.
-    nearestFront:      f32 = Swag.F32.Max     // Distance to the nearest front face.
-    nearestFrontRay:   Vector3          // Direction of that hit.
-    nearestBack:       f32 = Swag.F32.Max     // Distance to the nearest back face.
-    nearestBackRay:    Vector3          // Direction of that hit.
-    farthestFront:     f32              // Distance to the farthest front face, for leaving a corner.
-    farthestFrontRay:  Vector3
-    nearCell:          bool             // Whether a hit falls in the cell of the probe: within the spacing along every axis.
+    backfaces:        u32                    // Rays that hit the back of a one-sided surface.
+    rays:             u32                    // Rays traced.
+    nearestFront:     f32 = Swag.F32.Max     // Distance to the nearest front face.
+    nearestFrontRay:  Vector3                // Direction of that hit.
+    nearestBack:      f32 = Swag.F32.Max     // Distance to the nearest back face.
+    nearestBackRay:   Vector3                // Direction of that hit.
+    farthestFront:    f32                    // Distance to the farthest front face, for leaving a corner.
+    farthestFrontRay: Vector3
+    nearCell:         bool     // Whether a hit falls in the cell of the probe: within the spacing along every axis.
 }
 
 internal impl ProbeSurroundings
@@ -484,7 +486,9 @@ internal impl ProbeSurroundings
     mtd const relocated(offset: Vector3, spacing: f32)->Vector3
     {
         var result = offset
-        if .rays and cast(f32, .backfaces) > BackfaceFraction * cast(f32, .rays) and .nearestBack < Swag.F32.Max
+        if .rays and
+           cast(f32, .backfaces) > BackfaceFraction * cast(f32, .rays) and
+           .nearestBack < Swag.F32.Max
         {
             result += .nearestBackRay * (.nearestBack + 0.1 * spacing)
         }
@@ -606,9 +610,9 @@ private func hashUnit(value: u32)->f32
     // The integer hash of Chris Wellons' `lowbias32`.
     var x = value
     x ^= x >> 16
-    x *= 0x7feb352d
+    x *= #wrap 0x7FEB352D
     x ^= x >> 15
-    x *= 0x846ca68b
+    x *= #wrap 0x846CA68B
     x ^= x >> 16
     return cast(f32, x >> 8) / cast(f32, 1 << 24)
 }

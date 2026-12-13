@@ -30,6 +30,10 @@ struct Texts
     ui_KeyboardNavigation:         string = "WASD or arrows to move · Shift + arrows to orbit"
     ui_EnableDebugForGrid:         string = "Enable Debug Display to show the grid"
     cmd_ResetCamera:                string = "Recenter Camera"
+    cmd_FrameTimings:               string = "Frame Timings"
+    ui_FrameTimingCpu:              string = "CPU %{f1} ms"
+    ui_FrameTimingGpu:              string = "CPU %{f1} ms · GPU %{f1} ms"
+    ui_FrameTimingWaiting:          string = "Waiting for a measured frame."
     cmd_ResetModelOptions:          string = "Reset View to Defaults"
     ui_Degrees:                    string = "%°"     // An angle in degrees.
     ui_Animation:                  string = "Animation"

@@ -342,6 +342,74 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     Swag.require(not renderer.globalIllumination.data.isValid())
 }
 
+// The same probe irradiance falls on a red wall and a black wall. The screen-space bounce from
+// the wall must retain the color of its diffuse reflectance. No rays update the test's probes.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features()) or gpu.features().maxColorImages < 3
+    {
+        return
+    }
+
+    var scene: Scene
+    var mesh: Mesh
+    mesh.primitives.add(giQuad({}, {1.5, 0, 0}, {0, 0, 1.5}, 0))
+    mesh.primitives.add(giQuad({0, 0.6, -0.5}, {0, 0.6, 0}, {1.2, 0, 0}, 1))
+    scene.meshes.add(#move mesh)
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 1})
+    scene.materials.add(Material{baseColor: {1, 0, 0, 1}, metallic: 0, roughness: 1})
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera = giCamera({0, 0.25, -0.25}, 2.4)
+    camera.pitch = Angle.fromDegrees(35)
+    let target = expect gpu.createTarget({width: 65, height: 49})
+    defer gpu.destroyTarget(target)
+
+    var red, green: [2] f32
+    for variant in 2
+    {
+        if variant == 1
+        {
+            scene.materials[1].baseColor = {0, 0, 0, 1}
+        }
+
+        var renderer = expect giRenderer(gpu, [8, 8, 8], 1)
+        renderer.settings.globalIllumination.enabled = false
+        renderer.settings.screenSpace.enabled = true
+        renderer.settings.screenSpace.diffuse.enabled = true
+        renderer.settings.screenSpace.diffuse.resolution = .Full
+        renderer.settings.screenSpace.debugView = .IndirectDiffuse
+        expect renderer.upload(ref scene)
+        renderer.settings.globalIllumination.enabled = true
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        fillProbes(gpu, ref renderer, .Active)
+        for 12
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        let image = expect gpu.readTarget(target)
+        for y in 49
+        {
+            for x in 65
+            {
+                red[variant]   += giLinear(image, cast(s32, x), cast(s32, y))
+                green[variant] += giLinear(image, cast(s32, x), cast(s32, y), 1)
+            }
+        }
+    }
+
+    Console.printf("screen diffuse from red wall % %, from black wall % %\n", red[0], green[0], red[1], green[1])
+    Swag.require(red[0] > 1 and green[0] < red[0] * 0.1 and red[1] < red[0] * 0.1,
+                 "screen-space probe bounce carries the hit material's diffuse reflectance")
+}
+
 // A closed room lit only by its glowing ceiling: the probes trace it, so the floor receives the
 // light of the ceiling and of the walls, which tint the floor beside them. Without the glow, the
 // room stays black. With the screen-space lighting, the screen's light replaces the probes' within
@@ -386,13 +454,17 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
         Swag.require(renderer.rayScene.instances.count == 6)
         Swag.require((renderer.rayScene.frame.structures[0] != 0) == hardwareBvh,
                      "probe GI follows the selected BVH traversal path")
-        var tracedProbes = false
+        var tracedProbes, readTop: bool
         for pass in renderer.graph.passes where pass.live and pass.name == "probe trace"
         {
             tracedProbes = true
+            for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount]
+            {
+                readTop = readTop or access.usage == .AccelerationRead
+            }
         }
 
-        Swag.require(tracedProbes, "the software BVH path updates probes through the probe trace pass")
+        Swag.require(tracedProbes and readTop == hardwareBvh, "the probe trace reads the selected acceleration structure")
         return try gpu.readTarget(target)
     }
 
@@ -423,6 +495,65 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     let screenLit = giLinear(expect renderRoom(gpu, target, 0.5, 8, true), center, center)
     Swag.require(screenLit > floor * 0.6 and screenLit < floor * 1.4, "the screen-space lighting does not take over from the probes")
     Swag.require(device.stats().stateMismatches == 0)
+}
+
+// A double-sided partition lies exactly on a plane of the probe grid. A point light is on the
+// other side. The probes must move off the partition before collecting light from either room.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    var scene: Scene
+    var mesh: Mesh
+    mesh.primitives.add(giQuad({0, 0, 0}, {2, 0, 0}, {0, 0, 1}, 0))
+    mesh.primitives.add(giQuad({0, 2, 0}, {0, 0, 1}, {2, 0, 0}, 0))
+    mesh.primitives.add(giQuad({0, 1, -1}, {0, 1, 0}, {2, 0, 0}, 0))
+    mesh.primitives.add(giQuad({0, 1, 1}, {2, 0, 0}, {0, 1, 0}, 0))
+    mesh.primitives.add(giQuad({-2, 1, 0}, {0, 0, 1}, {0, 1, 0}, 0))
+    mesh.primitives.add(giQuad({2, 1, 0}, {0, 1, 0}, {0, 0, 1}, 0))
+    mesh.primitives.add(giQuad({0, 1, 0}, {0, 0, 1.125}, {0, 1.125, 0}, 0))
+    scene.meshes.add(#move mesh)
+    scene.materials.add(Material{baseColor: {0.72, 0.72, 0.72, 1}, metallic: 0, roughness: 1, doubleSided: true})
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+
+    var renderer = expect giRenderer(gpu, [8, 6, 8], 1)
+    renderer.settings.shadows.enabled = true
+    renderer.settings.exposure.scale = 0.21
+    expect renderer.upload(scene)
+    var world: RenderWorld
+    world.extract(scene)
+    discard world.addLight(Light{kind: .Point, intensity: 20}, Matrix4x4.createTranslation({-1.05, 1.5, 0}))
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+
+    var camera: OrbitCamera
+    camera.target      = {0.58, 0.85, -0.5}
+    camera.distance    = 1.56
+    camera.yaw         = Angle.fromDegrees(34)
+    camera.pitch       = Angle.fromDegrees(7)
+    camera.verticalFov = Angle.fromDegrees(43)
+    camera.sceneRadius = 5
+    for 32
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let center = cast(s32, GiSize / 2)
+    let isolated = giLinear(expect gpu.readTarget(target), center, center)
+    camera.target.x = -camera.target.x
+    camera.yaw = Angle.fromDegrees(-34)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let lit = giLinear(expect gpu.readTarget(target), center, center)
+    Console.printf("coplanar probe partition: isolated %, lit %\n", isolated, lit)
+    Swag.require(lit > 0.1 and isolated < 0.005, "a probe centered on a thin wall leaks light into the isolated room")
 }
 
 // A morphed panel slides out of the lit room. Its bind positions span the room and would
@@ -458,20 +589,26 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
 
     var world: RenderWorld
     world.extract(ref scene)
-    var renderer = expect giRenderer(gpu, [5, 6, 5], 0.5)
-    expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: GiSize, height: GiSize})
     defer gpu.destroyTarget(target)
     let camera = giCamera({}, 0.8)
-    for 24
+    let paths = gpu.features().rayQuery ? 2 : 1
+    for path in paths
     {
-        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    }
+        var renderer = expect giRenderer(gpu, [5, 6, 5], 0.5)
+        renderer.settings.tracedReflections.enabled = path == 1
+        expect renderer.upload(ref scene)
+        renderer.settings.tracedReflections.enabled = false
+        for 24
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
 
-    let image = expect gpu.readTarget(target)
-    let center = cast(s32, GiSize / 2)
-    let floor = giLinear(image, center, center)
-    Swag.require(floor > 0.1, Format.toString("the morphed panel's bind geometry still blocks the probes, floor %", floor))
+        let image  = expect gpu.readTarget(target)
+        let center = cast(s32, GiSize / 2)
+        let floor  = giLinear(image, center, center)
+        Swag.require(floor > 0.1, Format.toString("the morphed panel's bind geometry blocks the probes on path %, floor %", path, floor))
+    }
 }
 
 // The sun moves from overhead to low in the west and lights a red wall it grazed before: the red

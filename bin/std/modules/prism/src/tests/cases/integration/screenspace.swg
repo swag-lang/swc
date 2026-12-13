@@ -578,6 +578,40 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     Swag.require(resolved.count * 2 >= msaa.count, "the resolved edges are partly covered, as with four samples")
     Swag.require(resolved.difference < full * 0.25, "the coverage of the resolved edges is close to four samples'")
     Swag.require(Math.abs(cast(f32, images[1].pixelColor(center.x, center.y).r) - full) <= 2, "the inside keeps its color")
+
+    // At rest exposure scales radiance uniformly, including pixels on the box's silhouette.
+    // Use Clamp and two exposures below saturation to measure that property in linear light.
+    // The black environment keeps the sky in the linear scene color with opaque coverage.
+    var exposures: [2] Pixel.Image
+    for variant in 2
+    {
+        var renderer = antiAliasingRenderer(gpu, ref scene, true)
+        renderer.settings.toneMapper = .Clamp
+        renderer.settings.background = .Environment
+        renderer.settings.environmentIntensity = 0
+        renderer.settings.exposure.scale = variant == 0 ? 0.125 : 1
+        exposures[variant] = renderFrames(gpu, ref renderer, ref world, camera, 96, 64, 32)
+    }
+
+    var lowEnergy, highEnergy: f32
+    for row in exposures[0].height
+    {
+        for column in exposures[0].width
+        {
+            let x = cast(s32, column)
+            let y = cast(s32, row)
+            let linear = exposures[0].pixelColor(x, y).toLinear().x * 8
+            if linear > 0.15 and linear < 0.75
+            {
+                lowEnergy  += linear
+                highEnergy += exposures[1].pixelColor(x, y).toLinear().x
+            }
+        }
+    }
+
+    Console.printf("anti-aliasing edge radiance at two exposures: % and %\n", lowEnergy, highEnergy)
+    Swag.require(lowEnergy > 1 and Math.abs(highEnergy - lowEnergy) < lowEnergy * 0.05,
+                 "static antialiasing preserves silhouette radiance across exposures")
 }
 
 // A glowing cube that moves over a dark floor leaves no trail with temporal anti-aliasing: where
@@ -1010,4 +1044,8 @@ func linearContrast(image: Pixel.Image, low, high: {x: s32, y: s32})->f32
 
     Console.printf("anti-aliasing sharpness: bar contrast % with one sample, % with four, % resolved still, % moving\n", contrast[0], contrast[1], contrast[2], contrast[3])
     Swag.require(contrast[3] >= contrast[2] * 0.8, "the moving bars keep most of their contrast")
+    if device.supportedSamples(4) == 4
+    {
+        Swag.require(contrast[2] >= contrast[1] * 0.97, "the stationary resolve keeps the contrast of multisampling")
+    }
 }

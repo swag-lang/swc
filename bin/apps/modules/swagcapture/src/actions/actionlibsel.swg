@@ -6,26 +6,26 @@ struct ActionLibSel {}
 
 impl ActionLibSel
 {
-    newCmdId("Left")
-    newCmdId("Right")
-    newCmdId("Up")
-    newCmdId("Down")
-    newCmdId("Home")
-    newCmdId("End")
-    newCmdId("Open")
-    newCmdId("RevealImage")
-    newCmdId("Export")
-    newCmdId("EditTags")
-    newCmdId("Favorite")
-    newCmdId("Move")
-    newCmdId("Delete")
-    newCmdId("Search")
-    newCmdId("Rate0")
-    newCmdId("Rate1")
-    newCmdId("Rate2")
-    newCmdId("Rate3")
-    newCmdId("Rate4")
-    newCmdId("Rate5")
+    const Left = "capture.library.selection.left"
+    const Right = "capture.library.selection.right"
+    const Up = "capture.library.selection.up"
+    const Down = "capture.library.selection.down"
+    const Home = "capture.library.selection.home"
+    const End = "capture.library.selection.end"
+    const Open = "capture.library.selection.open"
+    const RevealImage = "capture.library.selection.revealImage"
+    const Export = "capture.library.selection.export"
+    const EditTags = "capture.library.selection.editTags"
+    const Favorite = "capture.library.selection.favorite"
+    const Move = "capture.library.selection.move"
+    const Delete = "capture.library.selection.delete"
+    const Search = "capture.library.selection.search"
+    const Rate0 = "capture.library.selection.rate0"
+    const Rate1 = "capture.library.selection.rate1"
+    const Rate2 = "capture.library.selection.rate2"
+    const Rate3 = "capture.library.selection.rate3"
+    const Rate4 = "capture.library.selection.rate4"
+    const Rate5 = "capture.library.selection.rate5"
 }
 
 const RatingCommandIds = [ActionLibSel.Rate0, ActionLibSel.Rate1, ActionLibSel.Rate2,
@@ -33,7 +33,7 @@ const RatingCommandIds = [ActionLibSel.Rate0, ActionLibSel.Rate1, ActionLibSel.R
 
 impl IActionUI for ActionLibSel
 {
-    mtd impl accept(cxt: ActionContext)->bool => Utf8.startsWith(cxt.id, "ActionLibSel.") and libraryWndOf(cxt) != null
+    mtd impl accept(cxt: ActionContext)->bool => acceptsCommandFamily(cxt.id, "capture.library.selection.") and libraryWndOf(cxt) != null
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {

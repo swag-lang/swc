@@ -8,17 +8,17 @@ using Core, Core.Math
 #test
 {
     var features: DeviceFeatures
-    features.compute = true
-    features.storageBuffers = true
+    features.compute         = true
+    features.storageBuffers  = true
     features.storageTextures = true
     Swag.require(GlobalIllumination.supports(features))
 
     features.compute = false
     Swag.require(not GlobalIllumination.supports(features))
-    features.compute = true
+    features.compute        = true
     features.storageBuffers = false
     Swag.require(not GlobalIllumination.supports(features))
-    features.storageBuffers = true
+    features.storageBuffers  = true
     features.storageTextures = false
     Swag.require(not GlobalIllumination.supports(features))
 }
@@ -197,7 +197,7 @@ func smallVolume()->ProbeVolume
     }
 
     // Three probes that entered the volume, one pending after it moved or woke up, two changed.
-    let fresh: [4] u32   = [40, 3, 100, 77]
+    let fresh:   [4] u32 = [40, 3, 100, 77]
     let changed: [2] u32 = [90, 10]
     probes[40].current = false
     probes[3].current  = false
@@ -370,6 +370,7 @@ func unfold(p: Vector2)->Vector2
     let second = ProbeVolume.rayRotation(2)
     Swag.require(Math.abs(first.length() - 1) < 1e-4 and Math.abs(second.length() - 1) < 1e-4)
     Swag.require(Math.abs(first.dot(second)) < 0.9999)
+    Swag.require(Math.abs(ProbeVolume.rayRotation(Swag.U32.Max).length() - 1) < 1e-4)
 
     var sum: Vector3
     for ray in 128
@@ -391,9 +392,9 @@ func unfold(p: Vector2)->Vector2
     volume.fillConstants(ref gpu, {}, 2)
     for ray in ProbeVolume.FixedRays until 64
     {
-        let d        = sphericalFibonacci(ray - ProbeVolume.FixedRays, 64 - ProbeVolume.FixedRays)
-        let r        = gpu.rotation
-        let shader   = Vector3{r[0] * d.x + r[1] * d.y + r[2] * d.z, r[4] * d.x + r[5] * d.y + r[6] * d.z, r[8] * d.x + r[9] * d.y + r[10] * d.z}
+        let d      = sphericalFibonacci(ray - ProbeVolume.FixedRays, 64 - ProbeVolume.FixedRays)
+        let r      = gpu.rotation
+        let shader = Vector3{r[0] * d.x + r[1] * d.y + r[2] * d.z, r[4] * d.x + r[5] * d.y + r[6] * d.z, r[8] * d.x + r[9] * d.y + r[10] * d.z}
         Swag.require(shader.isEqualEpsilon(ProbeVolume.rayDirection(ray, 64, second), 1e-4))
     }
 }

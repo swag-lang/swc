@@ -15,6 +15,6 @@ struct GuiWndIdTestScope
 {
     Swag.require(GuiWndIdTestScope.Run == "GuiWndIdTestScope.Run")
     Swag.require(GuiWndIdTestScope.Cancel == "GuiWndIdTestScope.Cancel")
-    Swag.require(Dialog.BtnOk == "Dialog.BtnOk")
-    Swag.require(Dialog.BtnCancel == "Dialog.BtnCancel")
+    Swag.require(Dialog.BtnOk == "gui.dialog.btnOk")
+    Swag.require(Dialog.BtnCancel == "gui.dialog.btnCancel")
 }

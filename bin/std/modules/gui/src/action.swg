@@ -9,7 +9,10 @@ public struct ActionContext
     }
 }
 
-// Handles command discovery, presentation-state updates, and execution.
+// Adapts a window's action handlers to the shared [[Core.Commands.Catalog]].
+//
+// GUI resolves this interface relative to the command's window and supplies presentation
+// state, keyboard routing and event delivery.
 public interface IActionUI
 {
     // Reports whether this action handles the command in `cxt`.

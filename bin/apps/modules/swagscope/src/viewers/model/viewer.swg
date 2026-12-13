@@ -229,13 +229,6 @@ private func lightingLabel(mode: LightingMode)->string
     }
 }
 
-func cameraAxes(camera: *const Prism.OrbitCamera)->{right, up, back: Math.Vector3}
-{
-    let right = Math.Vector3{camera.yaw.cos(), 0, -camera.yaw.sin()}
-    let back = Math.Vector3{camera.pitch.cos() * camera.yaw.sin(), camera.pitch.sin(), camera.pitch.cos() * camera.yaw.cos()}
-    return {right, back.cross(right), back}
-}
-
 private struct RenderViewChoice
 {
     view: Prism.ScreenSpaceDebugView
@@ -352,10 +345,12 @@ func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, displ
         result.globalIllumination.debugView = settings.renderDebugView
     }
 
-    // Keep detail and hue in the highlights of a naturally lit scene.
+    // Keep detail and hue in the highlights of a naturally lit scene, with the depth and color
+    // of a photograph. Local exposure keeps shaded surfaces readable beside sunlit ones.
     if (hasSceneLights or solar) and not result.neutralLighting and displayView == .None and result.globalIllumination.debugView == .None
     {
-        result.toneMapper = .Agx
+        result.toneMapper = .AgxPunchy
+        result.autoExposure.localStrength = 0.6
         // Deep unlit recesses can fill much of the opening view. Meter the visible lit
         // surfaces as well, including daylight that enters through a small opening.
         result.autoExposure.lowPercentile = 0.30
@@ -398,6 +393,7 @@ struct ModelView
         optionsButton: *IconButton
     }
 
+    commandProvider:  Prism.ViewCommands
     view:             maybe *Prism.View
     settings:         ViewerSettings                     // A fresh set of controls for each opened model.
     debug:            maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
@@ -412,6 +408,10 @@ struct ModelView
     picking:          Prism.PickingBuffer     // Geometry of the image last painted.
     collectedPicking: Prism.PickingBuffer
     requestedFrame:   u64
+    collectedFrame:   u64
+    displayedFrame:   u64
+    commandTarget:    String
+    timingNotice:     maybe *Toast
     panDepth:         f32
     orbitPivot:       Math.Vector3
     flyVelocity:      Math.Vector3
@@ -479,6 +479,14 @@ impl ModelView
             .services        = host.services()
             .camera          = defaultCamera()
             .initialCamera   = .camera
+            .commandTarget   = Guid128.random().toString()
+            .commandProvider = {view: view, camera: ref .camera, cameraChanged: func|owner = result|()->Prism.CameraChange
+            {
+                return owner.submitCommandCamera()
+            }, samplePresentedFrame: func|owner = result|(x, y, expected)->Prism.ViewPick
+            {
+                return owner.picking.sample(x, y, owner.displayedFrame, expected)
+            }}
             .registerAction!{ModelCommands}()
             for option in ModelCommands.Switches
             {
@@ -621,6 +629,7 @@ impl ModelView
             .inFlight    = false
             .framesShown += 1
             .collectedCamera = .requestedCamera
+            .collectedFrame = .requestedFrame
             .invalidate()
 
             if first
@@ -840,7 +849,7 @@ impl ModelView
             }
         }
 
-        let axes = cameraAxes(ref .camera)
+        let axes = .camera.axes()
         var direction: Math.Vector3
         if modifiers == .None or orbit
         {
@@ -886,10 +895,10 @@ impl ModelView
     {
         // Keep the pivot at the same place in the viewport, including off-center pivots.
         .flyVelocity = {}
-        let before = cameraAxes(ref .camera)
+        let before = .camera.axes()
         let offset = .camera.position() - .orbitPivot
         .camera.orbit(yaw, pitch)
-        let after = cameraAxes(ref .camera)
+        let after = .camera.axes()
         let eye = .orbitPivot + after.right * offset.dot(before.right) +
                                 after.up * offset.dot(before.up) +
                                 after.back * offset.dot(before.back)
@@ -914,7 +923,7 @@ impl ModelView
             .invalidateCamera()
 
         case .Pan:
-            let axes  = cameraAxes(ref .camera)
+            let axes  = .camera.axes()
             let units = .unitsPerPixel(.panDepth)
             .translateCamera((axes.up * delta.y - axes.right * delta.x) * units)
 
@@ -931,7 +940,7 @@ impl ModelView
     mtd cursorPivot(position: Math.Point)->Math.Vector3
     {
         let rect      = .clientRect()
-        let axes      = cameraAxes(ref .camera)
+        let axes      = .camera.axes()
         let eye       = .camera.position()
         let units     = .unitsPerPixel(1)
         let direction = -axes.back + axes.right * ((position.x - rect.horzCenter()) * units) +
@@ -1455,7 +1464,7 @@ impl ModelView
         .describeTuningCommands(entries)
         let strings = texts()
         let stops   = .settings.exposureStops
-        for id in [ModelCommands.Options, ModelCommands.Reset, ModelCommands.Recenter]
+        for id in [ModelCommands.Options, ModelCommands.Reset, ModelCommands.Recenter, ModelCommands.FrameTimings]
         {
             entries.addCommand(id, me)
         }
@@ -1617,6 +1626,7 @@ impl IWnd for ModelView
             }
 
             .displayedCamera = .collectedCamera
+            .displayedFrame = .collectedFrame
             .paintedFrames = .framesShown
         }
     }
@@ -1670,7 +1680,7 @@ impl IWnd for ModelView
             if evt.button == .Middle
             {
                 let pivot = .cursorPivot(position)
-                let depth = (.camera.position() - pivot).dot(cameraAxes(ref .camera).back)
+                let depth = (.camera.position() - pivot).dot(.camera.axes().back)
                 .panDepth = Math.max(depth, .frameCamera().depthRange().nearPlane)
                 .gesture  = .Pan
             }
@@ -1843,6 +1853,7 @@ func createViewer(host: Viewer.Host)
         let view = try ModelView.create(host)
         host.attachView(view)
         host.setLensSource(func|view|(entries) { view.describeLens(entries) })
+        host.setCommandSource(func|view|(catalog, label) fail { try view.registerViewCommands(catalog, label) })
         let loading: Viewer.IsLoading = func|view|()->bool => view.isLoading()
         host.setLifecycle({isLoading: loading, needsLoadingOverlay: loading, retire: func|view|()->bool => view.retire()})
     } as e

@@ -3343,24 +3343,22 @@ impl Wnd
             return {}
         }
 
-        let safeCmdId = cmdId orelse ""
-
         var evtState: #returntype
 
         // Ask the event chain for the command's current state.
         evtState.kind   = .Compute
-        evtState.id     = safeCmdId
+        evtState.id     = cmdId
         evtState.source = me
         .sendEvent(ref evtState)
 
         // Add the first shortcut found in the local or application routing chain.
-        var sk = .keyShortcutName(safeCmdId)
+        var sk = .keyShortcutName(cmdId)
         if sk.isEmpty()
         {
-            sk = .app().hotKeyShortcutName(safeCmdId)
+            sk = .app().hotKeyShortcutName(cmdId)
         }
 
-        if not sk.isEmpty() or shortcutOverride(.app().shortcutOverrides.toSlice(), safeCmdId)
+        if not sk.isEmpty() or shortcutOverride(.app().shortcutOverrides.toSlice(), cmdId)
         {
             evtState.updatedFields.add(.Shortcut)
             evtState.shortcut = sk
@@ -3379,16 +3377,14 @@ impl Wnd
             return
         }
 
-        let safeCmdId = cmdId orelse ""
-
         var evtState: CommandStateEvent
         evtState.kind = .Compute
-        evtState.id   = safeCmdId
+        evtState.id   = cmdId
         .sendEvent(ref evtState)
 
         if not evtState.updatedFields.has(.Disabled) or not evtState.disabled
         {
-            var evtc = CommandEvent{id: safeCmdId}
+            var evtc = CommandEvent{id: cmdId}
             evtc.setArguments(arguments)
             .sendEvent(ref evtc)
         }

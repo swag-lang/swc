@@ -91,6 +91,7 @@ func profiledCube()->Prism.Scene
     Swag.require(stats.gpuTimed and stats.passMs("forward") > 0 and stats.passesMs <= stats.gpuMs)
     Swag.require(stats.jobMs("readback") > 0 and stats.waitMs >= stats.jobMs("readback"))
 
+    view.setHud({frameRate: false})
     view.setProfiling(false)
     for 3
     {
@@ -98,4 +99,148 @@ func profiledCube()->Prism.Scene
     }
 
     Swag.require(view.frameStats().frameIndex <= stats.frameIndex + 2)
+}
+
+// A native host can bind and invoke view commands and get typed results without GUI or MCP.
+#[Swag.TestTag("integration.renderer.vulkan.commands")]
+#test
+{
+    let view = expect Prism.View.open(shaderFallbacks: false)
+    defer Prism.View.close(view)
+    var scene = profiledCube()
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    view.setScene(#move scene)
+    let previous = camera
+    let provider = Prism.ViewCommands{view: view, camera: ref camera,
+        cameraChanged: func|view, ref camera|()->Prism.CameraChange
+        {
+            return {frameRequest: view.request(camera, 64, 48, {0, 0, 0, 1})}
+        }}
+    var catalog: Commands.Catalog
+    expect provider.register(ref catalog, "main", "Headless View")
+
+    var invalid: Swag.Error
+    catch catalog.run("main", Prism.ViewCommands.Camera.name,
+        ["--yaw-degrees=20", "--pitch-degrees=-90", "--distance=1", "--x=0", "--y=0", "--z=0"]) into invalid
+    Swag.require(invalid.value() != null and camera.position() == previous.position())
+
+    var change: Prism.CameraChange
+    expect catalog.run("main", Prism.ViewCommands.Camera.name,
+        ["--yaw-degrees=20", "--pitch-degrees=-15", "--distance=4", "--x=1", "--y=2", "--z=3"],
+        func|ref change|(value) fail
+        {
+            if value is Prism.CameraChange as cameraChange
+            {
+                change = deref cameraChange
+            }
+        })
+    Swag.require(change.frameRequest != 0 and camera.target == Math.Vector3{1, 2, 3} and camera.distance == 4)
+
+    for 4
+    {
+        discard expect view.render(camera, 64, 48, {0, 0, 0, 1})
+    }
+
+    var gotTimings = false
+    expect catalog.run("main", Prism.ViewCommands.Timings.name, receive: func|ref gotTimings|(value) fail
+    {
+        if value is Prism.FrameTimings as stats
+        {
+            for pass in stats.passes where pass.name == "forward" and pass.gpuMs > 0
+            {
+                gotTimings = stats.measured and stats.gpuTimed
+            }
+        }
+    })
+    Swag.require(gotTimings)
+}
+
+// The view catalog reads live state and samples frame-specific picking without taking its buffer.
+#[Swag.TestTag("integration.renderer.vulkan.commands")]
+#test
+{
+    let view = expect Prism.View.open(shaderFallbacks: false)
+    defer Prism.View.close(view)
+    var scene = profiledCube()
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    view.setScene(#move scene)
+    let provider = Prism.ViewCommands{view: view, camera: ref camera,
+        cameraChanged: func|view, ref camera|()->Prism.CameraChange
+        {
+            return {frameRequest: view.request(camera, 64, 48, {0, 0, 0, 1}, picking: true)}
+        }}
+    var catalog: Commands.Catalog
+    var loading = provider
+    loading.cameraReady = false
+    expect loading.register(ref catalog, "loading", "Loading View")
+    var invalid: Swag.Error
+    catch catalog.run("loading", Prism.ViewCommands.ReadCamera.name) into invalid
+    Swag.require(invalid.value() != null)
+    expect catalog.run("loading", Prism.ViewCommands.Status.name)
+    expect catalog.run("loading", Prism.ViewCommands.CookStats.name)
+
+    expect provider.register(ref catalog, "main", "Headless View")
+
+    var unavailable: Prism.ViewPick
+    expect catalog.run("main", Prism.ViewCommands.Pick.name, ["--x=32", "--y=24"],
+        func|ref unavailable|(value) fail
+        {
+            if value is Prism.ViewPick as result
+            {
+                unavailable = deref result
+            }
+        })
+    Swag.require(not unavailable.available)
+
+    var moved: Prism.CameraChange
+    expect catalog.run("main", Prism.ViewCommands.MoveCamera.name, ["--yaw-degrees=10", "--dolly-factor=2"],
+        func|ref moved|(value) fail
+        {
+            if value is Prism.CameraChange as result
+            {
+                moved = deref result
+            }
+        })
+    Swag.require(moved.frameRequest != 0 and Math.abs(camera.yaw.toDegrees() - 10) < 1e-4)
+
+    var status: Prism.ViewStatus
+    for 1000
+    {
+        expect catalog.run("main", Prism.ViewCommands.Status.name,
+            receive: func|ref status|(value) fail
+            {
+                if value is Prism.ViewStatus as result
+                {
+                    status = deref result
+                }
+            })
+        if status.completedFrame == moved.frameRequest
+        {
+            break
+        }
+
+        Threading.Thread.sleep(5_ms)
+    }
+
+    Swag.require(status.requestedFrame == moved.frameRequest and status.completedFrame == moved.frameRequest)
+    Swag.require(status.failure.isEmpty())
+    let pixel = expect Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.pick","arguments":["--x=32","--y=24"]}""")
+    Swag.require(Utf8.contains(pixel, #raw """"hit":true"""))
+    let stale = view.pick(32, 24, moved.frameRequest + 1)
+    Swag.require(not stale.available and stale.frameRequest == moved.frameRequest)
+    let outside = view.pick(64, 24)
+    Swag.require(outside.available and not outside.inBounds and not outside.hit)
+    Swag.require(view.takePickingFrame(moved.frameRequest).hit(32, 24).isValid())
+
+    let pose = expect Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.camera.get"}""")
+    Swag.require(Utf8.contains(pose, "verticalFovDegrees"))
+    let cooks = expect Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.cookStats"}""")
+    Swag.require(Utf8.contains(cooks, "textures") and view.takeActivity().has(.Upload))
+
+    catch catalog.run("main", Prism.ViewCommands.Pick.name, ["--x=32"]) into invalid
+    Swag.require(invalid.value() != null)
+    catch catalog.run("main", Prism.ViewCommands.MoveCamera.name, ["--dolly-factor=0"]) into invalid
+    Swag.require(invalid.value() != null and view.status().requestedFrame == moved.frameRequest)
 }

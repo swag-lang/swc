@@ -1813,10 +1813,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Measure higher probe-ray budgets with hardware ray queries on a mid-range GPU, against the
   pinned offline reference and an interactive frame-time budget. Render the pinned 1280x720,
   1024-sample reference once on a workstation and keep its cache.
-- Extend the same-camera path-traced comparison to the Bistro exterior. Measure the indirect
-  light on the pavement, shaded facades and the arcade before and after the probes settle.
-  The original GLB's black material occlusion maps make gaps in probe and screen-ray coverage
-  visible wherever the renderer still relies on the untraced environment.
+- In the Bistro comparison, shaded facades and planters are brighter than Cycles. On the oblique
+  view, screen-space reflections alone keep the rough stone close to the probes, while the
+  geometry-traced reflections cause most of its excess brightness. Measure the incident glossy
+  lobe at the same camera and sky, including sky misses and the light returned by second hits.
+  The original GLB's black material occlusion maps expose gaps in traced coverage wherever the
+  renderer falls back to the environment.
   [Bistro fixture and public renders](../tools/render-benchmark/README.md#external-scenes)
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
@@ -3165,10 +3167,27 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   On its noon arcade view at 640x360, 32 spp and 120 steady frames, this change keeps indirect
   relative error at 1.058 versus 1.057 on the synchronized `HEAD`; the reference noise is 0.225.
   There is still no per-pixel final gather or comparison across the Sponza views.
+- Evidence: in `color-bleed`, the steady indirect energy is within 6 % of the reference at one
+  meter spacing, while the error in the change when the lamp moves is 0.629. Halving the spacing
+  at the same ray budget and probe count brings this response error down to 0.300, at the cost of
+  halving the volume's reach on each axis. A single energy ratio hides this spatial error.
+- Evidence: `sky-sealed` still measures an absolute luminance error of 0.0285 with one-meter
+  spacing and 0.0159 with half-meter spacing. In a diagnostic that removes sky contributions
+  from probe rays that miss the scene, the one-meter error falls to 0.0002. The remaining leak
+  travels through the probe field, from probes that can see the sky to the enclosed surfaces.
+- Evidence: in the documented oblique Bistro view, matched lighting at 640x360 gives mean
+  linear luminance 4.5 times Cycles on the Italian cypress and 8.7 times on the hedge. The
+  masonry on the same shaded side is 5 to 15 % brighter. Isolating the directional sun leaves
+  the leaves dark in both renderers. Disabling the probes with screen-space lighting off also
+  leaves them dark in Prism. Their occlusion maps are black and their alpha-blended surfaces
+  bypass the opaque G-buffer used by screen-space occlusion. This makes the foliage a case
+  for testing visibility of indirect light among overlapping leaf surfaces.
 - Next: add a final gather with adaptive screen-space probes placed every 8 to 16 pixels, traced
   through the screen first and the traced scene beyond, importance-sampled from the previous
-  frame's radiance, and interpolated per pixel with ReSTIR GI resampling of their hits. Score it
-  against probes plus screen on Sponza.
+  frame's radiance, and interpolated per pixel with ReSTIR GI resampling of their hits. Measure
+  the response in `color-bleed`, leakage in `thin-divider`, daylight in `sky-aperture`, and
+  foliage visibility in the oblique Bistro view, then score it against probes plus screen on
+  Sponza.
 - Done when: Sponza's indirect light is closer to the path-traced reference than probes plus
   screen in every view, without the arcades' dark bias, at a cost a mid-range GPU affords.
 - Related: std.prism.023, std.prism.031, std.prism.038
@@ -3373,3 +3392,21 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: a scene node marked invisible draws nothing, and showing it again draws it where it
   was.
 - Related: std.prism.034
+
+### std.prism.049 — Remove the bright green specks on Sponza's green curtain
+
+- Evidence: under the solar sky at noon, short vertical dashes one pixel wide, about twice as
+  bright as the cloth around them, appear on the green curtain of the east arcade, on a Windows
+  GPU and under lavapipe. All of them lie on parts of the curtain whose back faces the sun and
+  whose shadow lookup at the final frame reports the sun hidden. Setting the curtain's diffuse
+  transmission to zero removes them all, and so does dropping only the back-lit sun term of
+  `shadeLight` in `material.glsl`. Turning off contact shadows, the screen-space passes or the
+  sheen changes nothing. Forcing the coarsest shadow levels of detail, or turning off
+  `casterOffsets`, gives the same image. Measuring the transmitted light by the interpolated
+  normal instead of the mapped one leaves the specks as they are. Not flipping the shadow
+  normal for light from behind moves them without removing them.
+- Next: find which frames pass the shadow test at a speck pixel, for example by drawing the
+  opaque and filter visibility of each tap without temporal resolve. Then check whether the sun
+  crosses texel-wide gaps between the arcade's casters, or whether the self-test of the filter
+  atlas lets the sheet's own back through.
+- Done when: the green curtain shows no pixel brighter than its lit neighborhood at rest.

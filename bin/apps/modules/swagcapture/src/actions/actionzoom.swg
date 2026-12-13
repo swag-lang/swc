@@ -5,10 +5,12 @@ struct ActionZoom {}
 
 impl ActionZoom
 {
-    newCmdId("Zoom1")
-    newCmdId("ZoomFit")
-    newCmdId("ZoomIn")
-    newCmdId("ZoomOut")
+    const CommandPrefix = "capture.zoom."
+
+    const Zoom1 = "capture.zoom.zoom1"
+    const ZoomFit = "capture.zoom.zoomFit"
+    const ZoomIn = "capture.zoom.zoomIn"
+    const ZoomOut = "capture.zoom.zoomOut"
 }
 
 impl IActionUI for ActionZoom

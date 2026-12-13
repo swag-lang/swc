@@ -158,6 +158,7 @@ struct ScreenTraceConstants
     probeVolume:  u32
     probeData:    u32
     hitLight:     u32
+    reflectance:  u32
 }
 
 // Push constants of `shaders/resolve.comp`.
@@ -362,6 +363,7 @@ impl ScreenSpaceLighting
     // Formats of the G-buffer: octahedral normal and roughness, then motion.
     const NormalFormat = TextureFormat.Rgb10A2
     const MotionFormat = TextureFormat.Rgba16Float
+    const ReflectanceFormat = TextureFormat.Rgba8Srgb
 
     private const CommonSource    = #include("shaders/screenspace.glsl")
     private const HzbSource       = #include("shaders/hzb.comp")
@@ -553,10 +555,11 @@ impl ScreenSpaceLighting
     }
 
     // Returns the description of the G-buffer of a frame of `width` by `height` pixels.
-    func gbufferDesc(width, height: u32)->TargetDesc
+    func gbufferDesc(width, height: u32, reflectance: bool)->TargetDesc
     {
-        var result = TargetDesc{width: width, height: height, samples: 1, format: NormalFormat, sampled: true, colorCount: 2, sampledDepth: true}
+        var result = TargetDesc{width: width, height: height, samples: 1, format: NormalFormat, sampled: true, colorCount: reflectance ? 3 : 2, sampledDepth: true}
         result.extraFormats[0] = MotionFormat
+        result.extraFormats[1] = ReflectanceFormat
         return result
     }
 
@@ -965,7 +968,7 @@ private impl ScreenSpaceLighting
         return {width, height, 1}
     }
 
-    // Declares a pass that reads the G-buffer: its normals and motion, and its depth.
+    // Declares a pass that reads the G-buffer's color images and depth.
     mtd readGBuffer(graph: *RenderGraph, pass: GraphPass)
     {
         graph.read(pass, .gbuffer)
@@ -1035,12 +1038,13 @@ private impl ScreenSpaceLighting
         traced.bind(#offsetof(ScreenTraceConstants.destination), rays, .Storage)
         let tracing = graph.addPass(diffuse ? "diffuse trace" : "reflection trace", .Compute)
         var hitLight: GraphResource
-        if diffuse and .probes.volume != 0
+        if diffuse and .probes.volume != 0 and graph.resources[.gbuffer.id - 1].desc.colorCount >= 3
         {
             hitLight = graph.createTexture("diffuse ray lighting", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
             traced.constants[#offsetof(ScreenTraceConstants.probeVolume) / 4] = .probes.volume
             traced.constants[#offsetof(ScreenTraceConstants.probeData) / 4] = .probes.data
             traced.bind(#offsetof(ScreenTraceConstants.hitLight), hitLight, .Storage)
+            traced.bind(#offsetof(ScreenTraceConstants.reflectance), .gbuffer, .Color, 2)
             graph.read(tracing, .probes.resources.irradiance)
             graph.read(tracing, .probes.resources.visibility)
             graph.read(tracing, .probes.resources.data)

@@ -19,6 +19,15 @@ using Core, Gui, Viewers
         defer expect host.app.setLanguage(ReferenceLanguage)
         Swag.require(window.currentView != null or window.isExploring(), file)
         Swag.require(window.pluginIcon(plugin).isValid(), plugin.key)
+        if plugin.key == "model"
+        {
+            for id in [Prism.ViewCommands.Camera.name, Prism.ViewCommands.MoveCamera.name]
+            {
+                let state = window.sendComputeCommandStateEvent(id)
+                Swag.require(state.accepted and state.argumentRequired and not state.argumentHelp.isEmpty(), id)
+            }
+        }
+
         window.lens.open(">")
         var commands: u32
         for section in window.lens.results.sections where section and not section.inline
@@ -64,7 +73,7 @@ using Core, Gui, Viewers
 {
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), true)
-    let id = "scope.text.wrap"
+    let id     = "scope.text.wrap"
     let before = window.sendComputeCommandStateEvent(id)
     Swag.require(before.accepted and before.updatedFields.has(.Name))
     window.sendCommandEvent(id)

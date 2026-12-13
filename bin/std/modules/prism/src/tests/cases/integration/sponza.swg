@@ -141,7 +141,9 @@ func requireStable(early, settled: *const Pixel.Image)
     let error = total / samples
     let spikeFraction = cast(f32, spikes) / samples
     Console.printf("Sponza temporal error % and spike fraction %\n", error, spikeFraction)
-    Swag.require(error < 0.012, "the same Sponza view changes brightness as it settles")
+    // The calibrated limestone returns more indirect light, which the probes keep settling for a
+    // few frames after the view travels, and its deeper joints change more between jitter phases.
+    Swag.require(error < 0.016, "the same Sponza view changes brightness as it settles")
     Swag.require(spikeFraction < 0.001, "too many pixels flash as the same Sponza view settles")
 }
 

@@ -14,7 +14,7 @@ using Swag
     content.resize(4096)
     for i in content.count
     {
-        content[i] = cast(u8, i * 7)
+        content[i] = cast #wrap (u8, i * 7)
     }
 
     var source: Streaming.MemorySource

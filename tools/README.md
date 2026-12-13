@@ -377,18 +377,21 @@ On Windows use the paths to the corresponding `.exe` files. Run the client in th
 session that owns the windows and mounts. The tools describe their input schemas through
 `tools/list`.
 
-All three servers provide `list_commands` and `run_command` for their GUI actions. Use
-`list_commands` with an optional `query` to discover stable names, descriptions, argument help,
-and examples from the current view. Pass the stable `name` and optional `arguments` array to
-`run_command`. Preserve the command-line token order and keep a path with spaces in one token.
-A `queued` result means the normal GUI event was posted. The application handles any dialog or
-confirmation that the command opens. Capture and Scope open a window for the MCP session when a
-GUI command first needs one.
+All three servers expose their shared command catalog through `list_commands` and
+`run_command`. Use `list_commands` with an optional `query` or `target` to discover stable names,
+descriptions, argument help and contextual examples. Pass the `name`, optional `target`, and
+optional `arguments` to `run_command`. Keep command-line tokens in order and a path with spaces
+in one token.
+
+The default target, `app`, follows the active application context. A `queued` result means the
+GUI event was posted and the application handles any dialog the operation opens. Capture and
+Scope open a window for the MCP session when needed. A request to an explicit module target
+returns that command's result.
 
 To turn an open model by 20 degrees in Scope, call `run_command` with these arguments.
 
 ```json
-{"name":"scope.model.moveCamera","arguments":["--yaw-degrees=20"]}
+{"name":"prism.view.camera.move","arguments":["--yaw-degrees=20"]}
 ```
 
 - **Swag Capture** provides `get_foreground_window` and `capture`. Use a native window ID on
@@ -397,11 +400,16 @@ To turn an open model by 20 degrees in Scope, call `run_command` with these argu
   The destination must be new. A recording accepts 1 to 120 seconds.
 - **Swag Scope** provides `inspect_file` and `open_files`. The latter opens a window in the MCP
   session. Its optional `rect` uses physical screen pixels. To control a model, open it and poll
-  `get_camera` until the status is `ready`. Run `scope.model.moveCamera` for relative motion or
-  `scope.model.setCamera` for a reproducible world-space pose. Use the typed options listed in each
-  command's help. Wait until `get_camera` shows the new pose and `renderPending` is false before
-  taking a screenshot. The model also provides named animation and diagnostic commands.
-  `get_model_frame_stats` reports the latest timings.
+  `get_camera` until the status is `ready`. Run `prism.view.camera.move` for relative motion or
+  `prism.view.camera.set` for an absolute pose. Use the typed options listed in the command's help.
+  Pass the view's `commandTarget` from `get_camera` or `list_commands` to run Prism commands
+  against that view. Then compare the returned revision with `displayedRevision` when checking
+  that the updated pose was painted. `prism.view.frameStats` returns the last measured frame's
+  CPU jobs and GPU passes. Use `prism.view.camera.get` to read the pose, `prism.view.status` for
+  render progress, and `prism.view.cookStats` for resource preparation. Use `prism.view.pick`
+  with `--x` and `--y`. Pass `displayedRequest` from `get_camera` as `--frame` to require
+  that exact displayed frame.
+  Scope also provides commands for model playback and diagnostic display.
 - **Swag Vault** uses its running desktop instance. `list_mounts` omits container and
   destination paths in Privacy Mode. `request_mount` and `request_unmount` accept a container
   path and return a request ID when queued. `get_operation` reports the latest request's state,

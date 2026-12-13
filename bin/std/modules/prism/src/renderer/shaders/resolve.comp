@@ -37,7 +37,7 @@ PRISM_PUSH_CONSTANTS
     float spread;        // Ray texels between the reused rays.
     uint  previousDepth; // Depth of the previous image of the lit scene.
     float depthTolerance;
-    uint  hitLight;      // Irradiance and coverage stored with each diffuse hit, zero without probes.
+    uint  hitLight;      // Reflected irradiance and coverage stored with each diffuse hit, zero without probes.
     uint  hitDistance;   // Storage view of the weighted mean distance to the accepted hits.
     uint  cut;           // Camera cut flag of this frame.
 } pc;

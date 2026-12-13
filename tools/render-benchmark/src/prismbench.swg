@@ -42,6 +42,8 @@ struct Options
     headlight:            f32                                // Irradiance of the camera-following light; zero for none.
     shadows:              bool = true                        // Whether punctual lights cast shadows.
     screenSpace:          bool                               // Whether the screen-space lighting runs: occlusion, reflections and diffuse light.
+    screenDiffuse:        bool = true                        // Whether screen-space diffuse rays run when screen-space lighting is on.
+    screenReflections:    bool = true                        // Whether screen-space reflection rays run when screen-space lighting is on.
     tracedReflections:    bool                               // Whether reflections are traced through the scene too, with `-screen-space`, where the device traces rays.
     samples:              u32 = 4                            // Samples per pixel of the scene color.
     antiAliasing:         bool                               // Whether temporal anti-aliasing resolves a jittered frame, with `-screen-space`.
@@ -53,6 +55,7 @@ struct Options
     points:               Array!{f32}                        // Point lights: position x y z, then intensity r g b in candela, per light.
     stops:                Array!{f32}                        // Exposure offsets, in stops, of the linear frames saved by a rig.
     gi:                   bool                               // Whether Prism's GPU probe volume computes diffuse indirect light.
+    giSpacing:            f32                                // Finest probe spacing in meters; nonpositive for Prism's default.
     giHysteresis:         f32 = -1                           // Hysteresis of the probe volume; negative for Prism's default.
     giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
     giCascades:           u32                                // Probe cascades from one through four; zero for the Prism default.
@@ -169,6 +172,8 @@ func renderSettings(options: Options)->Prism.RenderSettings
     result.screenSpace.antiAliasing.enabled = options.antiAliasing
     result.globalIllumination = probeSettings(options)
     applyQuality(ref result, options.quality)
+    result.screenSpace.diffuse.enabled     = result.screenSpace.diffuse.enabled and options.screenDiffuse
+    result.screenSpace.reflections.enabled = result.screenSpace.reflections.enabled and options.screenReflections
     return result
 }
 
@@ -177,6 +182,11 @@ func probeSettings(options: Options)->Prism.GlobalIlluminationSettings
 {
     var result: #returntype
     result.enabled = options.gi
+    if options.giSpacing > 0
+    {
+        result.probeSpacing = options.giSpacing
+    }
+
     if options.giHysteresis >= 0
     {
         result.hysteresis = options.giHysteresis
@@ -885,6 +895,8 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.samples                     = Math.max(options.samples, 1)
     settings.screenSpace.antiAliasing.enabled = options.antiAliasing
     applyQuality(ref settings, options.quality)
+    settings.screenSpace.diffuse.enabled     = settings.screenSpace.diffuse.enabled and options.screenDiffuse
+    settings.screenSpace.reflections.enabled = settings.screenSpace.reflections.enabled and options.screenReflections
     if options.screenRoughness >= 0
     {
         settings.tracedReflections.screenRoughness = options.screenRoughness

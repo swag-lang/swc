@@ -12,13 +12,13 @@ internal struct ActionProperties {}
 
 internal impl ActionProperties
 {
-    newCmdId("Copy")
-    newCmdId("Paste")
-    newCmdId("ResetDefault")
-    newCmdId("MoveUp")
-    newCmdId("MoveDown")
-    newCmdId("Remove")
-    newCmdId("RemoveAll")
+    const Copy = "gui.properties.copy"
+    const Paste = "gui.properties.paste"
+    const ResetDefault = "gui.properties.resetDefault"
+    const MoveUp = "gui.properties.moveUp"
+    const MoveDown = "gui.properties.moveDown"
+    const Remove = "gui.properties.remove"
+    const RemoveAll = "gui.properties.removeAll"
 }
 
 internal impl IActionUI for ActionProperties

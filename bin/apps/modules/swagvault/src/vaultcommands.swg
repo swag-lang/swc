@@ -610,7 +610,7 @@ impl MainWindow
             .setIdleTimeout(options.minutes)
             return true
 
-        case VaultCommands.OpenFile, VaultCommands.SelectVault, VaultCommands.OpenDrive, VaultCommands.Unmount:
+        case VaultCommands.OpenFile, VaultCommands.SelectVault, VaultCommands.OpenDrive, VaultCommands.Unmount, VaultCommands.ForceUnmount:
             if arguments.count == 1 and not CommandLine.isOption(arguments[0], {})
             {
                 return .runCommand(id, arguments[0])
@@ -638,7 +638,7 @@ impl MainWindow
         case VaultCommands.ShowWindow:       .resident.showWindow()
         case VaultCommands.UnmountAll:       .resident.unmountAll(quit: false)
         case VaultCommands.Quit:             .resident.unmountAll(quit: true)
-        case VaultCommands.ForceUnmount:     .forceUnmountVault(String.from(.chosenPath))
+        case VaultCommands.ForceUnmount:     .forceUnmountVault(argument.count ? String.from(argument) : .chosenPath)
         case VaultCommands.Resident:         .resident.setEnabled(not .resident.settings.enabled)
         case VaultCommands.SessionStartup:   .resident.setSessionStartup(not .resident.settings.startWithSession)
         case VaultCommands.Lens:             .lens.open()

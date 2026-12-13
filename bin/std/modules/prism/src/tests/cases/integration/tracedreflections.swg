@@ -186,6 +186,124 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
                  "traced reflections pass through a blended surface with zero texture alpha")
 }
 
+// A sheet above a mirror is outside the camera ray but inside its reflection. The ray's
+// origin must stay below the sheet as the camera moves farther from the same surface.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0.03})
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, emissive: {1, 0, 0}, emissiveStrength: 1})
+    addTracedBox(ref scene, {-6, -0.2, -6}, {6, 0, 6}, 0)
+    addTracedBox(ref scene, {-0.3, 0.018, -0.09}, {0.3, 0.022, -0.012}, 1)
+
+    let target = expect gpu.createTarget({width: 97, height: 65})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var radiance: [2] f32
+    for distance, index in [3_f32, 24_f32]
+    {
+        var renderer = expect Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled = true
+        renderer.settings.screenSpace.reflections.enabled = false
+        renderer.settings.tracedReflections.enabled = true
+        renderer.settings.tracedReflections.resolution = .Full
+        renderer.settings.tracedReflections.samples = 1
+        renderer.settings.environmentIntensity = 0.1
+        expect renderer.upload(ref scene)
+
+        var camera: OrbitCamera
+        camera.distance = distance
+        camera.pitch = Angle.fromDegrees(30)
+        camera.sceneRadius = 16
+        for 8
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        let color = (expect gpu.readTarget(target)).pixelColor(48, 32)
+        Console.printf("reflection from near sheet at camera distance %: % % %\n", distance, color.r, color.g, color.b)
+        Swag.require(cast(s32, color.r) > cast(s32, color.g) + 40, "the reflection ray reaches the red sheet")
+        radiance[index] = color.toLinear().x
+    }
+
+    Swag.require(radiance[1] > radiance[0] * 0.75, "the reflected sheet keeps its radiance as the camera moves away")
+}
+
+// A rough black surface seen directly and in a white mirror under uniform light. The two
+// views reach it at the same grazing angle, so both should integrate the same GGX lobe.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 97, height: 65})
+    defer gpu.destroyTarget(target)
+    var radiance: [2] f32
+    for version in 2
+    {
+        let mirror = version == 1
+        var scene: Scene
+        scene.materials.add(Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 0.85})
+        addTracedBox(ref scene, {-1, 0.2, -3.2}, {1, 0.23, -0.8}, 0)
+        if mirror
+        {
+            scene.materials.add(Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0.03})
+            addTracedBox(ref scene, {-6, -0.2, -6}, {6, 0, 6}, 1)
+        }
+
+        var sky = Pixel.Image.create(16, 8, .RGBF32)
+        let texels = Swag.makeSlice(cast([*] Vector3, sky.pixels.storage()), 16 * 8)
+        for ref texel in texels
+        {
+            deref texel = {1, 1, 1}
+        }
+
+        var renderer = expect Renderer.create(gpu)
+        renderer.settings.toneMapper = .Clamp
+        renderer.settings.screenSpace.enabled = mirror
+        renderer.settings.screenSpace.reflections.enabled = false
+        renderer.settings.tracedReflections.enabled = mirror
+        renderer.settings.tracedReflections.resolution = .Full
+        renderer.settings.tracedReflections.samples = 1
+        expect renderer.setEnvironment(sky)
+        expect renderer.upload(ref scene)
+        var world: RenderWorld
+        world.extract(ref scene)
+
+        var camera: OrbitCamera
+        camera.target = mirror ? {} : {0, 0.2, -1.6}
+        camera.distance = mirror ? 4 : 5.612
+        camera.pitch = Angle.fromDegrees(mirror ? 7.125 : -7.125)
+        camera.sceneRadius = 8
+        for 12
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        radiance[version] = (expect gpu.readTarget(target)).pixelColor(48, 32).toLinear().x
+    }
+
+    Console.printf("grazing reflectance of a rough sheet, direct % through mirror %\n", radiance[0], radiance[1])
+    Swag.require(radiance[0] > 0.02 and Math.abs(radiance[0] - radiance[1]) < 0.08,
+                 "traced reflections integrate the rough surface's specular lobe")
+}
+
 // The traced reflection passes are timed on the GPU, and the frame prints what each costs, at
 // half resolution, against the same frame with the screen-space lighting alone.
 #[Swag.TestTag("integration.renderer.vulkan")]

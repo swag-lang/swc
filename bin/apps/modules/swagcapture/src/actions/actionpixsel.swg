@@ -4,10 +4,12 @@ struct ActionPixSel {}
 
 impl ActionPixSel
 {
-    newCmdId("Clear")
-    newCmdId("Fill")
-    newCmdId("SmartFill")
-    newCmdId("SmartMove")
+    const CommandPrefix = "capture.pixelSelection."
+
+    const Clear = "capture.pixelSelection.clear"
+    const Fill = "capture.pixelSelection.fill"
+    const SmartFill = "capture.pixelSelection.smartFill"
+    const SmartMove = "capture.pixelSelection.smartMove"
 }
 
 impl IActionUI for ActionPixSel

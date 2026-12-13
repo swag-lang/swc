@@ -2,24 +2,6 @@
 
 using Core, Core.Errors
 
-private struct CameraMove
-{
-    yawDegrees:   f32
-    pitchDegrees: f32
-    right:        f32
-    up:           f32
-    forward:      f32
-    dollyFactor:  f32 = 1
-}
-
-private struct CameraPose
-{
-    yawDegrees:   f32
-    pitchDegrees: f32
-    distance:     f32
-    x, y, z:      f32
-}
-
 private struct DiagnosticRequest
 {
     view: String
@@ -32,75 +14,60 @@ private struct AnimationRequest
 
 impl ModelView
 {
-    mtd moveCameraCommand(arguments: [..] const string) fail
+    mtd registerViewCommands(catalog: *Commands.Catalog, label: string) fail
     {
-        var input: CameraMove
-        discard try CommandLine.parse(ref input, arguments)
-        if not Math.isFinite(input.yawDegrees) or
-           not Math.isFinite(input.pitchDegrees) or
-           not Math.isFinite(input.right) or
-           not Math.isFinite(input.up) or
-           not Math.isFinite(input.forward) or
-           not Math.isFinite(input.dollyFactor) or
-           input.dollyFactor <= 0
+        if .view
         {
-            fail BadParameterError{"Camera movement needs finite values and a positive dolly factor"}
+            .commandProvider.cameraReady = .paintedFrames != 0
+            try .commandProvider.register(catalog, .commandTarget, label)
         }
-
-        var camera = .camera
-        camera.orbit(Math.Angle.fromDegrees(input.yawDegrees), Math.Angle.fromDegrees(input.pitchDegrees))
-        let axes = cameraAxes(ref camera)
-        camera.target += axes.right * input.right + axes.up * input.up - axes.back * input.forward
-        if input.dollyFactor != 1
-        {
-            camera.dolly(input.dollyFactor)
-        }
-
-        try .applyCommandCamera(camera)
     }
 
-    mtd setCameraCommand(arguments: [..] const string) fail
+    mtd submitCommandCamera()->Prism.CameraChange
     {
-        var input: CameraPose
-        let parsed = try CommandLine.parse(ref input, arguments)
-        if not parsed.isSet.x or not parsed.isSet.y or not parsed.isSet.z or
-           not parsed.isSet.distance or not parsed.isSet.yawDegrees or not parsed.isSet.pitchDegrees
-        {
-            fail BadParameterError{"A camera pose needs x, y, z, distance, yaw-degrees and pitch-degrees"}
-        }
-
-        if not Math.isFinite(input.yawDegrees) or
-           not Math.isFinite(input.pitchDegrees) or
-           Math.abs(input.pitchDegrees) > Prism.OrbitCamera.MaxPitch or
-           not Math.isFinite(input.distance) or
-           input.distance <= 0
-        {
-            fail BadParameterError{"Camera pose needs finite angles, a pitch within 89 degrees, and a positive distance"}
-        }
-
-        var camera = .camera
-        camera.target   = {input.x, input.y, input.z}
-        camera.distance = input.distance
-        camera.yaw      = Math.Angle.fromDegrees(input.yawDegrees).normalizedSigned()
-        camera.pitch    = Math.Angle.fromDegrees(input.pitchDegrees)
-        try .applyCommandCamera(camera)
+        .cameraChangedByCommand()
+        .requestFrame()
+        return {revision: .cameraRevision, frameRequest: .requestedCamera == .cameraRevision ? .requestedFrame : 0}
     }
 
-    private mtd applyCommandCamera(camera: Prism.OrbitCamera) fail
+    mtd runViewCommand(name: string, arguments: [..] const string = [], receive: maybe Commands.Receive = null) fail
     {
-        let position = camera.position()
-        if not Math.isFinite(position.x) or
-           not Math.isFinite(position.y) or
-           not Math.isFinite(position.z) or
-           (position - camera.target).isZero()
-        {
-            fail BadParameterError{"Camera position needs to remain finite and distinct from its target"}
-        }
+        var catalog: Commands.Catalog
+        try .registerViewCommands(ref catalog, "")
+        try catalog.run(.commandTarget, name, arguments, receive)
+    }
 
-        .camera = camera
-        .orbitPivot = camera.target
+    private mtd cameraChangedByCommand()
+    {
+        .orbitPivot = .camera.target
         .stopNavigation()
         .invalidateCamera()
+    }
+
+    mtd showFrameTimings() fail
+    {
+        try .runViewCommand(Prism.ViewCommands.Timings.name, receive: func|owner = me|(value) fail
+        {
+            if value is Prism.FrameTimings as stats
+            {
+                if not owner.timingNotice
+                {
+                    owner.timingNotice = Toast.create(owner, "scope.model.frameTimings")
+                }
+
+                let strings = texts()
+                if not stats.measured
+                {
+                    owner.timingNotice.show(strings.cmd_FrameTimings, strings.ui_FrameTimingWaiting)
+                }
+                else
+                {
+                    let detail = stats.gpuTimed ? Format.toString(strings.ui_FrameTimingGpu, stats.cpuMs, stats.gpuMs) :
+                                                  Format.toString(strings.ui_FrameTimingCpu, stats.cpuMs)
+                    owner.timingNotice.show(strings.cmd_FrameTimings, detail)
+                }
+            }
+        })
     }
 
     mtd setAnimationCommand(arguments: [..] const string) fail

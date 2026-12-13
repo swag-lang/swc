@@ -15,3 +15,18 @@ func makeTestPath(name: string)->String
     fileName += Guid64.random().toString()
     return Path.combine(tempDir.toString(), fileName.toString())
 }
+
+// Returns deterministic noise for tests that need incompressible data.
+func testNoiseBytes(count: u64, seed: u32)->Array!{u8}
+{
+    var result: #returntype
+    result.resize(count)
+    var state = seed * #wrap 2654435761 + #wrap 1
+    for i in count
+    {
+        state     = state * #wrap 1664525 + #wrap 1013904223
+        result[i] = cast(u8, state >> 24)
+    }
+
+    return result
+}

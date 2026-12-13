@@ -18,7 +18,8 @@
 // A slot names a listed probe: the probes that trace every ray first, then the others. The ray
 // results hold two texels per traced ray, slot after slot. The first is its radiance, then
 // the distance to its hit, negative for the back of a one-sided surface and ProbeMissDistance for
-// a miss. The second holds the proxy offset and RGB emission at that hit.
+// a miss. The second holds the proxy offset and RGB emission at that hit, or the contact normal
+// for a fixed placement ray that starts on a surface.
 
 #ifndef PRISM_PROBECOMMON_GLSL
 #define PRISM_PROBECOMMON_GLSL
@@ -95,7 +96,7 @@ vec4 probeRayResult(uint slot, uint ray)
     return uintBitsToFloat(prismBuffer(probeBuffers, probePushRays).texels[(probeRayBase(slot) + ray) * 2u]);
 }
 
-// Geometric error of the proxy in x and RGB emitted by the surface hit in yzw.
+// Geometric error of the proxy in x and emission or placement contact normal in yzw.
 vec4 probeRaySurface(uint slot, uint ray)
 {
     return uintBitsToFloat(prismBuffer(probeBuffers, probePushRays).texels[(probeRayBase(slot) + ray) * 2u + 1u]);

@@ -76,3 +76,45 @@ can see and at what screen size. The next batch uses that combined demand to pri
 and texture mips. The same resident mesh can draw a fine LOD in one view and a coarse LOD in
 another. Materials sample texture mips according to each view's pixel footprint. Omit an inactive
 camera from the batch to drop its demand while keeping its history for later use.
+
+## Control a view from a tool
+
+Bind a [[Prism.ViewCommands]] provider to the camera and view owned by the host. Register
+each live view under its own target identifier in a [[Core.Commands.Catalog]]. A tool can
+discover the command names with [[Core.Commands.Catalog.entries]] and pass ordered
+argument tokens to [[Core.Commands.Catalog.run]].
+
+```swag
+let provider = Prism.ViewCommands{view: view, camera: ref camera,
+    cameraChanged: func|view, ref camera|()->Prism.CameraChange
+    {
+        return {frameRequest: view.request(camera, 640, 480, {0, 0, 0, 1})}
+    }}
+var catalog: Core.Commands.Catalog
+try provider.register(ref catalog, "main", "Main View")
+try catalog.run("main", Prism.ViewCommands.Camera.name,
+    ["--yaw-degrees=20", "--pitch-degrees=-15", "--distance=4", "--x=0", "--y=0", "--z=0"])
+```
+
+The camera callback schedules a frame. Its [[Prism.CameraChange.frameRequest]] is the
+request serial once submitted. Track presentation in the host if the tool needs to know
+when those pixels appear. The same target exposes the following operations.
+
+| Command | Result |
+|---|---|
+| `prism.view.camera.get` | Current world-space pose in scene units and degrees. |
+| `prism.view.camera.move` | Frame scheduling after applying orbit, translation, or dolly changes. |
+| `prism.view.status` | Requested and completed frame serials and the latest failure. |
+| `prism.view.cookStats` | Counts of shader, environment, mesh and texture preparation. |
+| `prism.view.frameStats` | Last frame measured by the profiler, which can trail the current image. |
+| `prism.view.pick` | Instance, world position and device depth at an output pixel. |
+
+For picking, request editor frames with the `picking` option of [[Prism.View.request]].
+Use zero-based output coordinates and supply `--frame` when the caller must match a specific
+request. The result distinguishes an unavailable snapshot, an out-of-bounds pixel, and an
+in-bounds pixel with no hit. A host that consumes [[Prism.View.takePickingFrame]] can supply
+`samplePresentedFrame` so tools sample the snapshot that corresponds to its displayed image.
+
+A remote host can relay the same registrations through [[Core.Mcp.listTargetCommands]]
+and [[Core.Mcp.runTargetCommand]]. Remove a view from the catalog before releasing its
+provider, camera, or view.

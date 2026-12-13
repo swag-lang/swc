@@ -354,8 +354,8 @@ impl GlobalIllumination
     }
 
     // Adds the passes of the update of the frame to `graph` and their recorders to `recorders`.
-    // The trace walks the scene's BVH in the tables `trace`. Returns the resources shading reads.
-    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, trace: TraceConstants)->ProbeResources
+    // The trace uses `top` when present, or the scene's BVH in the tables `trace`.
+    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, trace: TraceConstants, top: GraphResource)->ProbeResources
     {
         var result: #returntype
         result.irradiance = graph.importTexture("probe irradiance", .irradiance, .ShaderRead)
@@ -386,6 +386,11 @@ impl GlobalIllumination
         graph.read(traced, result.visibility)
         graph.read(traced, result.data)
         useSchedule(graph, traced, schedule)
+        if top.isValid()
+        {
+            graph.read(traced, top)
+        }
+
         if result.cache.isValid()
         {
             graph.read(traced, result.cache)

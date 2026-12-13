@@ -5,28 +5,28 @@ struct ActionLibFilter {}
 
 impl ActionLibFilter
 {
-    newCmdId("Menu")
-    newCmdId("Reset")
-    newCmdId("Date")
-    newCmdId("Application")
-    newCmdId("Tag")
-    newCmdId("AllItems")
-    newCmdId("Captures")
-    newCmdId("ScreenCaptures")
-    newCmdId("ImportedCaptures")
-    newCmdId("Images")
-    newCmdId("Animations")
-    newCmdId("FavoritesOnly")
-    newCmdId("RatingAny")
-    newCmdId("Rating1")
-    newCmdId("Rating2")
-    newCmdId("Rating3")
-    newCmdId("Rating4")
-    newCmdId("Rating5")
-    newCmdId("UpToDateLinkedImage")
-    newCmdId("LinkedImage")
-    newCmdId("UnSavedLinkedImage")
-    newCmdId("UnLinkedImage")
+    const Menu = "capture.library.filter.menu"
+    const Reset = "capture.library.filter.reset"
+    const Date = "capture.library.filter.date"
+    const Application = "capture.library.filter.application"
+    const Tag = "capture.library.filter.tag"
+    const AllItems = "capture.library.filter.allItems"
+    const Captures = "capture.library.filter.captures"
+    const ScreenCaptures = "capture.library.filter.screenCaptures"
+    const ImportedCaptures = "capture.library.filter.importedCaptures"
+    const Images = "capture.library.filter.images"
+    const Animations = "capture.library.filter.animations"
+    const FavoritesOnly = "capture.library.filter.favoritesOnly"
+    const RatingAny = "capture.library.filter.ratingAny"
+    const Rating1 = "capture.library.filter.rating1"
+    const Rating2 = "capture.library.filter.rating2"
+    const Rating3 = "capture.library.filter.rating3"
+    const Rating4 = "capture.library.filter.rating4"
+    const Rating5 = "capture.library.filter.rating5"
+    const UpToDateLinkedImage = "capture.library.filter.upToDateLinkedImage"
+    const LinkedImage = "capture.library.filter.linkedImage"
+    const UnSavedLinkedImage = "capture.library.filter.unSavedLinkedImage"
+    const UnLinkedImage = "capture.library.filter.unLinkedImage"
 }
 
 private struct NamedFilterOptions
@@ -41,7 +41,7 @@ private struct DateFilterOptions
 
 impl IActionUI for ActionLibFilter
 {
-    mtd impl accept(cxt: ActionContext)->bool => Utf8.startsWith(cxt.id, "ActionLibFilter.") and libraryWndOf(cxt) != null
+    mtd impl accept(cxt: ActionContext)->bool => acceptsCommandFamily(cxt.id, "capture.library.filter.") and libraryWndOf(cxt) != null
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {

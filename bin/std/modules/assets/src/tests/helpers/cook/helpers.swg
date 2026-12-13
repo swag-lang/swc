@@ -43,26 +43,11 @@ func cookPack(cooker: Cook.Cooker, key: Cook.Key, payload: [..] const u8)->Array
     return writer.finish()
 }
 
-// Returns `count` bytes of noise of `seed`, which Zstandard does not compress.
-func cookNoise(count: u64, seed: u32)->Array!{u8}
-{
-    var result: #returntype
-    result.resize(count)
-    var state = seed * 2654435761 + 1
-    for i in count
-    {
-        state = state * 1664525 + 1013904223
-        result[i] = cast(u8, state >> 24)
-    }
-
-    return result
-}
-
 // Returns the number of files of `directory` whose name ends with `extension`.
 func countCookFiles(directory: string, extension: string)->u64
 {
     var result = 0_u64
-    let files = catch Directory.enumerateFiles(directory) orelse Array!{File.FileInfo}{}
+    let files  = catch Directory.enumerateFiles(directory) orelse Array!{File.FileInfo}{}
     for file in files where Utf8.endsWith(file.fullName, extension)
     {
         result += 1

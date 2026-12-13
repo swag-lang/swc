@@ -16,7 +16,7 @@ struct RayPlacement
 // The bottom levels are built once per upload, one per primitive of the scene, from a copy of its
 // vertex positions and of its triangle records in record order: the primitive index of a hit,
 // added to the first record of its primitive, is the record the software walk would find. A
-// masked primitive is not opaque, so that its candidates are tested against their alpha. The top
+// primitive with alpha coverage or a thin shadow filter reports its candidates to the shader. The top
 // level holds one instance per instance record of the frame, in the order of the records, with
 // the record as its custom index. Changes to the instance table or to the bottom levels force
 // a rebuild. [[RayScene.useStructures]] then names it in the frame
@@ -28,8 +28,8 @@ struct RayPlacement
 // and nothing else.
 //
 // Facing is not read from the structures: `traceSurface` finds it from the triangle, so a
-// mirrored instance needs no flag. Skinned and morphed instances are traced in their rest pose,
-// as the hierarchies trace them.
+// mirrored instance needs no flag. The instance mask lets persistent probes skip the rest pose
+// of skinned and morphed instances while the other passes can still trace them.
 #[Swag.NoCopy]
 struct RayTracingScene
 {
@@ -157,13 +157,13 @@ impl RayTracingScene
                 continue
             }
 
-            let hasAlpha = primitive.material < scene.materials.count and (scene.materials[primitive.material].flags & RayScene.AlphaFlags) != 0
+            let testsHit = primitive.material < scene.materials.count and (scene.materials[primitive.material].flags & RayScene.RayCandidateFlags) != 0
             let geometries: [1] AccelerationGeometry = [{vertexBuffer: .positions,
                                                          vertexCount: cast(u32, scene.vertices.count),
                                                          indexBuffer: .indices,
                                                          indexOffset: cast(u64, primitive.firstTriangle) * 12,
                                                          indexCount: primitive.triangleCount * 3,
-                                                         opaque: not hasAlpha}]
+                                                         opaque: not testsHit}]
             .bottoms.add(try device.createAccelerationStructure({level: .Bottom, geometries: geometries}))
             .building.add(cast(u32, index))
         }
@@ -202,12 +202,12 @@ impl RayTracingScene
         inputs.positions = try device.createBuffer(BufferDesc{size: positionBytes.count, usage: .AccelerationInput}, positionBytes)
         inputs.indices   = try device.createBuffer(BufferDesc{size: indexBytes.count, usage: .AccelerationInput}, indexBytes)
 
-        let hasAlpha = record.material < scene.materials.count and (scene.materials[record.material].flags & RayScene.AlphaFlags) != 0
+        let testsHit = record.material < scene.materials.count and (scene.materials[record.material].flags & RayScene.RayCandidateFlags) != 0
         let geometries: [1] AccelerationGeometry = [{vertexBuffer: inputs.positions,
                                                      vertexCount: span.vertexCount,
                                                      indexBuffer: inputs.indices,
                                                      indexCount: record.triangleCount * 3,
-                                                     opaque: not hasAlpha}]
+                                                     opaque: not testsHit}]
         .bottoms[primitive] = try device.createAccelerationStructure({level: .Bottom, geometries: geometries})
         .building.add(primitive)
         .placements.clear()     // The new bottom replaces a masked placeholder.
@@ -301,7 +301,8 @@ impl RayTracingScene
         for placement, index in .placements
         {
             let bottom = .bottoms[placement.primitive]
-            let mask   = bottom.isValid() ? 0xFF_u32 : 0
+            // traceHardware in raytrace.glsl uses bit 0 for rigid instances and bit 1 for the rest pose.
+            let mask   = bottom.isValid() ? (scene.ordered[index].deforming ? 2_u32 : 1_u32) : 0
             var instance: AccelerationInstance
             instance.transform       = placement.transform
             instance.customIndexMask = cast(u32, index) | (mask << 24)

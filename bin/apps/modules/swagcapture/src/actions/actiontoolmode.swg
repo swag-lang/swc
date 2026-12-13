@@ -5,19 +5,21 @@ struct ActionToolMode {}
 
 impl ActionToolMode
 {
-    newCmdId("Shape")
-    newCmdId("Line")
-    newCmdId("Arrow")
-    newCmdId("Poly")
-    newCmdId("Text")
-    newCmdId("Favorites")
-    newCmdId("Selection")
-    newCmdId("Draw")
-    newCmdId("Highlight")
-    newCmdId("Step")
-    newCmdId("Img")
-    newCmdId("PixSel")
-    newCmdId("Callout")
+    const CommandPrefix = "capture.tool."
+
+    const Shape = "capture.tool.shape"
+    const Line = "capture.tool.line"
+    const Arrow = "capture.tool.arrow"
+    const Poly = "capture.tool.poly"
+    const Text = "capture.tool.text"
+    const Favorites = "capture.tool.favorites"
+    const Selection = "capture.tool.selection"
+    const Draw = "capture.tool.draw"
+    const Highlight = "capture.tool.highlight"
+    const Step = "capture.tool.step"
+    const Img = "capture.tool.img"
+    const PixSel = "capture.tool.pixSel"
+    const Callout = "capture.tool.callout"
 }
 
 impl ActionToolMode

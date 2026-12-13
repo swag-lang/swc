@@ -5,16 +5,18 @@ struct ActionAlign {}
 
 impl ActionAlign
 {
-    newCmdId("AlignLeft")
-    newCmdId("AlignCenter")
-    newCmdId("AlignRight")
-    newCmdId("AlignTop")
-    newCmdId("AlignMiddle")
-    newCmdId("AlignBottom")
-    newCmdId("SendToFront")
-    newCmdId("SendToBack")
-    newCmdId("MoveForward")
-    newCmdId("MoveBackward")
+    const CommandPrefix = "capture.align."
+
+    const AlignLeft = "capture.align.alignLeft"
+    const AlignCenter = "capture.align.alignCenter"
+    const AlignRight = "capture.align.alignRight"
+    const AlignTop = "capture.align.alignTop"
+    const AlignMiddle = "capture.align.alignMiddle"
+    const AlignBottom = "capture.align.alignBottom"
+    const SendToFront = "capture.align.sendToFront"
+    const SendToBack = "capture.align.sendToBack"
+    const MoveForward = "capture.align.moveForward"
+    const MoveBackward = "capture.align.moveBackward"
 }
 
 impl IActionUI for ActionAlign

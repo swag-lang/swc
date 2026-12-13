@@ -12,12 +12,14 @@ struct QuickStyleCommandOptions
 
 impl ActionQuickStyle
 {
-    newCmdId("Reset")
-    newCmdId("Keep")
-    newCmdId("Apply")
-    newCmdId("Rename")
-    newCmdId("Replace")
-    newCmdId("Remove")
+    const CommandPrefix = "capture.quickStyle."
+
+    const Reset = "capture.quickStyle.reset"
+    const Keep = "capture.quickStyle.keep"
+    const Apply = "capture.quickStyle.apply"
+    const Rename = "capture.quickStyle.rename"
+    const Replace = "capture.quickStyle.replace"
+    const Remove = "capture.quickStyle.remove"
 
     const PresetIds = [Apply, Rename, Replace, Remove]
 }

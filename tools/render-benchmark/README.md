@@ -54,6 +54,12 @@ The public Bistro renders below use different cameras, lighting, and asset conve
 - Trillion3D, street-level camera and daylight setup for the published conversion.
   [Example source with camera and lighting](https://github.com/pasquelin/Trillion3D-site/blob/13c027fc5bf041c5d0cd91fe75b1a8af865eb627/site/examples/a-walk-down-the-bistro-street.html)
 
+Use the Solari Bistro image as a quality target for real-time ray-traced direct and indirect
+lighting. A matched comparison needs the same conversion, camera, environment, and sun. Solari
+also ships an offline reference mode for validation, and its official demo makes selected glass
+materials opaque. Use a separate material comparison for glass and layered transparency.
+[Bevy 0.19 Solari demo](https://github.com/bevyengine/bevy/blob/v0.19.0/examples/3d/solari.rs)
+
 The pinned Trillion3D GLB assigns full-strength occlusion textures to 131 materials, all with
 a zero red channel. This makes the original file a useful test of whether traced indirect light
 can reach a material whose occlusion map blocks the environment fallback.
@@ -116,6 +122,12 @@ These self-contained GLBs from the Khronos sample collection exercise material e
 easy to miss in a large scene. Keep the downloads in the external benchmark directory. The public
 images show each effect under its authors' lighting and camera. Use a matched camera and rig when
 measuring errors against a path tracer.
+
+For a real-time material comparison, render the same GLB in Babylon.js with the same camera,
+sky radiance, directional lighting, and output tone curve. Use the chess set for tinted volumes,
+the lamp for anisotropy and clearcoat, and the sofa for sheen. Compare transmitted radiance and
+the position of refracted edges on isolated fixtures before judging a full scene. A software
+WebGL capture exercises the renderer's material path. Measure frame rate on a GPU.
 
 | Asset | What to compare | Links |
 | --- | --- | --- |

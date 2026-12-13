@@ -18,10 +18,10 @@ struct DownsampleConstants
     unused1:     u32
 }
 
-// Copies the opaque scene color into the mip-chained texture that transmission refracts.
+// Copies the scene behind the glass into the mip-chained texture that transmission refracts.
 //
 // Transmission and volume (`KHR_materials_transmission`, `KHR_materials_volume`) do not blend:
-// a transmissive surface reads the light behind it from this copy of the opaque scene, at a
+// a transmissive surface reads the light behind it from this copy, at a
 // level of detail that grows with its roughness, as the glTF Sample Viewer does. The copy fills
 // the samples no surface covers with the background, so glass in front of nothing shows the
 // background; then each level is built from the one above by a compute dispatch that averages
@@ -36,7 +36,7 @@ struct TransmissionCopyPass
     downsample: PipelineHandle     // Builds each level from the one above; none to use blits.
     width:      u32     // Size of the first level of the copy.
     height:     u32
-    sceneColor: GraphResource     // Resolved opaque scene color it reads.
+    sceneColor: GraphResource     // Resolved scene color behind the glass.
     copy:       GraphResource     // Mip-chained texture it fills.
     uniforms:   CopyUniforms
 }
@@ -98,6 +98,7 @@ struct TransparentPass
     renderer:     *const Renderer
     world:        *const RenderWorld
     frame:        FrameUniforms
+    keys:         [..] const u64 = []  // A slice of the sorted transparent draws.
     color:        GraphResource     // Scene color it draws into.
     transmission: GraphResource     // Copy of the opaque scene, when a draw refracts.
     opaqueDepth:  GraphResource     // Depth for rejecting foreground samples when the G-buffer exists.
@@ -108,7 +109,7 @@ struct TransparentPass
 impl TransparentPass
 {
     // Returns the items of the pass: its draws, which split into parts that keep their order.
-    mtd const itemCount()->u32 => cast(u32, .renderer.transparentKeys.count)
+    mtd const itemCount()->u32 => cast(u32, .keys.count)
 }
 
 impl IRenderPass for TransparentPass
@@ -142,7 +143,7 @@ impl IRenderPass for TransparentPass
             commands.setTexture(ForwardPass.TransmissionUnit, graph.texture(.transmission), renderer.clampSampler)
         }
 
-        recordDraws(renderer, .world, renderer.transparentKeys.toSlice()[items.first until items.first + items.count], .Transparent, commands)
+        recordDraws(renderer, .world, .keys[items.first until items.first + items.count], .Transparent, commands)
         commands.endPass()
     }
 }

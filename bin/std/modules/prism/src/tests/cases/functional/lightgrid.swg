@@ -51,6 +51,32 @@ func scatteredLights(count: u32)->RenderWorld
     }
 }
 
+// Changing the last local light to a directional light clears the previous cluster lists.
+#test
+{
+    var world: RenderWorld
+    let point = Light{kind: .Point, intensity: 30, range: 7}
+    let light = world.addLight(point, Matrix4x4.createIdentity())
+    let view  = gridView()
+    var grid: LightGrid
+    grid.build(ref world, view)
+    let listed = grid.indices.count
+    Swag.require(listed > 0)
+
+    world.setLight(light, Light{kind: .Directional, intensity: 30})
+    grid.build(ref world, view)
+    Swag.require(grid.indices.isEmpty() and grid.lightCount() == 1 and grid.directional.count == 1)
+    for word in grid.clusters
+    {
+        Swag.require(word == 0)
+    }
+
+    world.setLight(light, point)
+    grid.build(ref world, view)
+    Swag.require(grid.indices.count == listed)
+    requireClustersWithin(ref grid)
+}
+
 // A stationary frame reuses the device copy. A change to light intensity replaces only
 // the light records, and a fresh buffer receives the whole grid even with identical inputs.
 #test

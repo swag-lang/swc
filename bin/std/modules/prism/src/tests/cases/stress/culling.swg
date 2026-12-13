@@ -3,7 +3,7 @@
 
 using Core, Core.Math
 
-// Side of the cube of instances: 64 cubed is 262 144 instances, sixteen culling batches.
+// Side of the instance grid before the trailing slot.
 const GridSide = 64_u32
 
 // Returns a scene placing one triangle mesh on every point of a grid, two units apart.
@@ -31,6 +31,9 @@ func gridScene()->Scene
         }
     }
 
+    // A partial range after the regularly placed instances.
+    result.nodes.add(Node{mesh: 0, translation: {64, 64, 64}})
+    result.roots.add(cast(u32, result.nodes.count - 1))
     return result
 }
 
@@ -43,7 +46,7 @@ func gridScene()->Scene
     var scene = gridScene()
     var world: RenderWorld
     world.extract(ref scene)
-    Swag.require(world.instanceCount() == GridSide * GridSide * GridSide)
+    Swag.require(world.instanceCount() == GridSide * GridSide * GridSide + 1)
 
     // A camera inside the grid sees part of it.
     var camera: OrbitCamera
@@ -62,8 +65,8 @@ func gridScene()->Scene
     var cameraDraws, full: Array!{DrawItem}
     var profiler: FrameProfiler
     let all: CullPlanes
-    let cameraJob = cameraCull.schedule(ref jobs, ref world, ref planes, ref cameraDraws, ref profiler, true)
-    let fullJob   = fullCull.schedule(ref jobs, ref world, ref all, ref full, ref profiler, true)
+    let cameraJob = cameraCull.schedule(ref jobs, ref world, ref planes, ref cameraDraws, ref profiler, 2)
+    let fullJob   = fullCull.schedule(ref jobs, ref world, ref all, ref full, ref profiler, 2)
     let consume   = jobs.addCaller(func|ref cameraDraws, ref full, ref sequential, ref world|(_)
     {
         Swag.require(cameraDraws.count == sequential.count and full.count == world.instanceCount())

@@ -1076,8 +1076,7 @@ impl Renderer
             }
         })
         let upload   = .scheduleDrawTable(world, ref .frameProfiler)
-        let parallelCull = world.slotCount() >= RenderWorld.CullBatch * 2
-        let cull = scheduleCamera(ref .frameJobs, world, input, ref .viewState, ref frame, ref features, .lighting, parallelCull)
+        let cull = scheduleCamera(ref .frameJobs, world, input, ref .viewState, ref frame, ref features, .lighting, 1)
         let draw     = .frameJobs.addCaller(func|renderer, world, input, ref frame, picking|(_) fail
         {
             let pickingTarget = picking ? renderer.pickingTarget : TargetHandle{}
@@ -1104,14 +1103,15 @@ impl Renderer
         .pickingSize   = {width, height}
     }
 
-    private func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, features: *const DeviceFeatures, lighting, useWorkers: bool)->Threading.TaskNode
+    private func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, features: *const DeviceFeatures, lighting: bool, viewCount: u64)->Threading.TaskNode
     {
         let body = func|request, state, frame, features, lighting|(_: Threading.TaskJob) fail
         {
             frame.prepare(request.camera, ref request.settings, state, deref features, lighting)
         }
-        let prepare = useWorkers ? graph.add(body) : graph.addCaller(body)
-        let cull    = state.culling.schedule(graph, world, ref frame.planes, ref state.drawItems, ref state.frameProfiler, useWorkers)
+        let useWorkers = viewCount > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
+        let prepare    = useWorkers ? graph.add(body) : graph.addCaller(body)
+        let cull       = state.culling.schedule(graph, world, ref frame.planes, ref state.drawItems, ref state.frameProfiler, viewCount)
         graph.precede(prepare, cull)
         return cull
     }
@@ -1171,7 +1171,7 @@ impl Renderer
         frame.lightDirection = {toLight.x, toLight.y, toLight.z, 0}
         frame.lightColor     = {.settings.headlight, .settings.headlight, .settings.headlight, 1}
         let exposure = neutral ? 1_f32 : .settings.exposure.scale
-        frame.exposure = {exposure, neutral ? 1_f32 : 0_f32, 0, 0}
+        frame.exposure = {exposure, neutral ? 1_f32 : 0_f32, exposure > 0 ? 1 / exposure : 0, 0}
 
         var lightingBounds: Bounds
         if not neutral
@@ -1283,7 +1283,13 @@ impl Renderer
         }
 
         var glassBounds: Bounds
-        let transmits = not neutral and .needsTransmission(world, reflects ? ref glassBounds : null)
+        var transmission: {needed: bool, backgroundDraws: u32} = {false, 0}
+        if not neutral
+        {
+            transmission = .transmissionDraws(world, eye, forward, reflects ? ref glassBounds : null)
+        }
+
+        let transmits = transmission.needed
         let opaqueCopy = (antiAliasing or temporalUpscaling) and
                          .transparentKeys.count and
                          .settings.screenSpace.antiAliasing.transparencyResponse > 0
@@ -1317,6 +1323,7 @@ impl Renderer
         var overlayContext: OverlayContext
         var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline}
         var transparentPass = TransparentPass{renderer: me, world: world, frame: frame}
+        var behindGlass: TransparentPass
         var blendOcclusion: TransparentVisibilityPass
         var glassReflections: GlassReflectionPass
         var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
@@ -1675,44 +1682,55 @@ impl Renderer
                 recorders.add(recorder)
             }
 
-            // Transparent: what refracts reads a copy of the opaque scene, then everything is
-            // blended back to front.
-            if transmits
-            {
-                let copy = .createTexture("transmission source", {width: width, height: height, format: .Rgba16Float,
-                                                                  renderable: true, storage: me.downsamplePipeline.isValid()})
-                copyPass.sceneColor = sceneColor
-                copyPass.copy       = copy
-                copyPass.width      = width
-                copyPass.height     = height
-                let copied = .addPass("transmission copy")
-                .read(copied, sceneColor)
-                .write(copied, copy)
-                recorders.add(ref copyPass)
-                transparentPass.transmission = copy
-                transparentPass.opaqueDepth = gbuffer
-            }
-
-            // Both temporal resolves compare the final scene against its opaque color.
+            // The reactive mask compares the final scene against its opaque color.
             if opaqueCopy
             {
                 recorders.add(me.screenSpace.declareOpaqueCopy(graph, sceneColor, width, height))
             }
 
-            if me.transparentKeys.count
+            // Keep the draw order and capture the transmission source after the blends that
+            // are wholly behind the glass. The existing copy still builds the only mip chain.
+            let transparent = me.transparentKeys.toSlice()
+            behindGlass = transparentPass
+            behindGlass.keys = transparent[0 until transmission.backgroundDraws]
+            behindGlass.reflections = {}
+            transparentPass.keys = transparent[transmission.backgroundDraws until transparent.count]
+            let stages = [ref behindGlass, ref transparentPass]
+            for stage, index in stages
             {
-                transparentPass.color = sceneColor
-                let blended = .addPass("transparent")
-                readViewTextures(graph, blended, inputs.toSlice())
-                .read(blended, sceneColor)
-                if transparentPass.transmission.isValid()
+                if index == 1 and transmits
                 {
-                    .read(blended, transparentPass.transmission)
+                    let copy = .createTexture("transmission source", {width: width, height: height, format: .Rgba16Float,
+                                                                      renderable: true, storage: me.downsamplePipeline.isValid()})
+                    copyPass.sceneColor = sceneColor
+                    copyPass.copy       = copy
+                    copyPass.width      = width
+                    copyPass.height     = height
+                    let copied = .addPass("transmission copy")
+                    .read(copied, sceneColor)
+                    .write(copied, copy)
+                    recorders.add(ref copyPass)
+                    stage.transmission = copy
+                    stage.opaqueDepth = gbuffer
                 }
 
-                if transparentPass.opaqueDepth.isValid()
+                if not stage.keys.count
                 {
-                    .use(blended, transparentPass.opaqueDepth, .DepthRead)
+                    continue
+                }
+
+                stage.color = sceneColor
+                let blended = .addPass(index == 0 ? "transparent behind glass" : "transparent")
+                readViewTextures(graph, blended, inputs.toSlice())
+                .read(blended, sceneColor)
+                if stage.transmission.isValid()
+                {
+                    .read(blended, stage.transmission)
+                }
+
+                if stage.opaqueDepth.isValid()
+                {
+                    .use(blended, stage.opaqueDepth, .DepthRead)
                 }
 
                 if atlas.isValid()
@@ -1732,19 +1750,19 @@ impl Renderer
                     .read(blended, probes.data)
                 }
 
-                if transparentPass.visibility.isValid()
+                if stage.visibility.isValid()
                 {
-                    .read(blended, transparentPass.visibility)
+                    .read(blended, stage.visibility)
                 }
 
-                if transparentPass.reflections.isValid()
+                if stage.reflections.isValid()
                 {
-                    .read(blended, transparentPass.reflections)
+                    .read(blended, stage.reflections)
                 }
 
                 .write(blended, sceneColor)
-                .splitPass(blended, transparentPass.itemCount())
-                recorders.add(ref transparentPass)
+                .splitPass(blended, stage.itemCount())
+                recorders.add(stage)
             }
 
             // The lit scene, kept for the next frame's screen-space rays.
@@ -1939,7 +1957,6 @@ impl Renderer
         })
         let features = .device.features()
         let profiler = ref (unwrap .stateOf(views[0].view)).frameProfiler
-        let parallelCull = views.count > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
         var previous = .scheduleDrawTable(world, profiler)
         .frameJobs.precede(prepare, previous)
 
@@ -1949,7 +1966,7 @@ impl Renderer
             let state  = unwrap .stateOf(request.view)
             let frame  = ref .cameraFrames[index]
             let input  = ref views[index]
-            let cull   = scheduleCamera(ref .frameJobs, world, input, state, frame, ref features, .lighting, parallelCull)
+            let cull   = scheduleCamera(ref .frameJobs, world, input, state, frame, ref features, .lighting, views.count)
             let draw   = .frameJobs.addCaller(func|renderer, world, input, state, frame, ref submitted|(_) fail
             {
                 try renderer.renderViewRequest(world, input, state, frame)
@@ -3192,27 +3209,60 @@ private impl Renderer
         return true
     }
 
-    // Reports whether a draw refracts the opaque scene and, when needed, bounds those draws.
-    mtd const needsTransmission(world: *const RenderWorld, bounds: maybe *Bounds)->bool
+    // Finds the transmissive draws and the sorted prefix entirely behind their world bounds.
+    mtd const transmissionDraws(world: *const RenderWorld, eye, forward: Vector3, bounds: maybe *Bounds)->{needed: bool, backgroundDraws: u32}
     {
-        var found = false
-        for key in .transparentKeys
+        let absForward = forward.absolute()
+        var first = .transparentKeys.count
+        var farthest = -Swag.F32.Max
+        for key, position in .transparentKeys
         {
             let index = key & DrawIndexMask
             let state = .drawPipelines[index]
-            if .pipelines.key(state.shading).features() & .Transmission
+            if not (.pipelines.key(state.shading).features() & .Transmission)
             {
-                if not bounds
-                {
-                    return true
-                }
+                continue
+            }
 
-                bounds.add(world.boxes[.drawItems[index].instance].toBounds())
-                found = true
+            first = Math.min(first, position)
+            if first == 0 and not bounds
+            {
+                return {true, 0}
+            }
+
+            let box = world.boxes[.drawItems[index].instance]
+            if bounds
+            {
+                bounds.add(box.toBounds())
+            }
+
+            if first != 0
+            {
+                let farDepth = box.isEmpty() ? Swag.F32.Max : (box.center - eye).dot(forward) + box.extent.dot(absForward)
+                farthest = Math.max(farthest, farDepth)
             }
         }
 
-        return found
+        if first == .transparentKeys.count
+        {
+            return {false, 0}
+        }
+
+        var backgroundDraws = 0_u32
+        for position in first
+        {
+            let index = .transparentKeys[position] & DrawIndexMask
+            let box = world.boxes[.drawItems[index].instance]
+            let nearDepth = (box.center - eye).dot(forward) - box.extent.dot(absForward)
+            if box.isEmpty() or nearDepth <= farthest
+            {
+                break
+            }
+
+            backgroundDraws += 1
+        }
+
+        return {true, backgroundDraws}
     }
 
     // Returns the texture of `slot` of material `material` and its sampler, invalid for none.

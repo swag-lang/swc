@@ -109,7 +109,7 @@ struct ViewCulling
 impl ViewCulling
 {
     // A view's dependents start after every slot range has been culled and joined in slot order.
-    mtd schedule(graph: *TaskGraph, world: *const RenderWorld, planes: *const CullPlanes, items: *Array!{DrawItem}, profiler: *FrameProfiler, useWorkers: bool)->TaskNode
+    mtd schedule(graph: *TaskGraph, world: *const RenderWorld, planes: *const CullPlanes, items: *Array!{DrawItem}, profiler: *FrameProfiler, viewCount: u64)->TaskNode
     {
         let cull  = me
         let slots = world.slotCount()
@@ -122,13 +122,19 @@ impl ViewCulling
                 world.cull(deref planes, 0, slots, items)
                 profiler.endJob(mark)
             }
-            return useWorkers ? graph.add(body) : graph.addCaller(body)
+            return viewCount > 1 ? graph.add(body) : graph.addCaller(body)
         }
 
-        return graph.add(func|cull, world, planes, items, profiler, slots|(job)
+        // Several cameras already share the pool. Split a lone camera more finely when its
+        // normal batches would leave workers idle.
+        let workers   = cast(u64, Swag.workerCount())
+        let share     = (workers + viewCount - 1) / viewCount
+        let minSlots  = RenderWorld.CullBatch / 2
+        let batches   = (slots + RenderWorld.CullBatch - 1) / RenderWorld.CullBatch
+        let ranges    = Math.max(batches, Math.min(share, slots / minSlots))
+        return graph.add(func|cull, world, planes, items, profiler, slots, ranges|(job)
         {
-            let mark   = profiler.beginJob("cull")
-            let ranges = (slots + RenderWorld.CullBatch - 1) / RenderWorld.CullBatch
+            let mark = profiler.beginJob("cull")
             if cull.batches.count < ranges - 1
             {
                 cull.batches.resize(ranges - 1)
@@ -145,14 +151,15 @@ impl ViewCulling
             })
             for index in ranges
             {
-                let batch = job.spawn(func|cull, world, planes, items, profiler, mark, index, slots|(_)
+                // The first range already occupies the start of the joined list.
+                let draws = index == 0 ? items : ref cull.batches[index - 1]
+                let first = index * slots / ranges
+                let end   = (index + 1) * slots / ranges
+                let batch = job.spawn(func|world, planes, draws, first, end, profiler, mark|(_)
                 {
-                    let part  = profiler.beginJob("cull batch", mark)
-                    // The first range already occupies the start of the joined list.
-                    let draws = index == 0 ? items : ref cull.batches[index - 1]
-                    let first = index * RenderWorld.CullBatch
+                    let part = profiler.beginJob("cull batch", mark)
                     draws.clear()
-                    world.cull(deref planes, first, Math.min(slots, first + RenderWorld.CullBatch), draws)
+                    world.cull(deref planes, first, end, draws)
                     profiler.endJob(part)
                 })
                 job.graph().precede(batch, join)

@@ -1490,7 +1490,7 @@ private impl Panel
         let frameReady = .canGoToFrame()
 
         // `:` and an instant, or a displacement in seconds, go there.
-        if entries.results.prefix == .Line
+        if entries.prefix == .Line
         {
             let target = ready ? Viewer.parseTimeAddress(entries.query.toString(), .currentSeconds(), .video.durationInSeconds()) : -1
             if target >= 0

@@ -300,25 +300,46 @@ impl SceneComparison
             return
         }
 
-        let number = catch StrConv.toU64(Latin1.trim(results.query.toString())) { return; }
-        let right  = .workspace.scene()!.active == 1
-        let count  = right ? .text.right.count : .text.left.count
-        if not number or number > count
+        let argument = Latin1.trim(results.query.toString())
+        let number = catch StrConv.toU64(argument) { return; }
+        if .lineRow(number) == Swag.U64.Max
         {
             return
         }
 
-        for row, index in .text.rows where (right ? row.right : row.left) == number - 1
+        let section = results.addSection(appStrings().lens_InFile)
+        with let entry = section.addEntry(Format.toString(appStrings().lens_GoToLine, number))
         {
-            let section    = results.addSection(appStrings().lens_InFile)
-            with let entry = section.addEntry(Format.toString(appStrings().lens_GoToLine, number))
+            .lead     = Format.toString("%", number)
+            .id       = ViewerCommands.GoToLine
+            .argument = argument
+        }
+    }
+
+    mtd goToLine(argument: string)
+    {
+        let number = catch StrConv.toU64(argument) { return; }
+        .revealLineRow(.lineRow(number))
+    }
+
+    private mtd lineRow(number: u64)->u64
+    {
+        if .operation.started or not number
+        {
+            return Swag.U64.Max
+        }
+
+        let right = .workspace.scene()!.active == 1
+        let count = right ? .text.right.count : .text.left.count
+        if number <= count
+        {
+            for row, index in .text.rows where (right ? row.right : row.left) == number - 1
             {
-                .lead = Format.toString("%", number)
-                .run  = func|comparison = me, index|() { comparison.revealLineRow(index) }
+                return index
             }
-
-            return
         }
+
+        return Swag.U64.Max
     }
 
     mtd revealLineRow(row: u64)

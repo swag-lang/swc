@@ -1482,7 +1482,7 @@ impl Panel
     // commands.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
-        if entries.results.prefix != .Line
+        if entries.prefix != .Line
         {
             let empty   = not .document.rows.count
             let heading = not .document.firstRecordIsHeader

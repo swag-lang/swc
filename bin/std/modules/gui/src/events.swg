@@ -38,6 +38,7 @@ struct CommandEvent
         using base: Event          // Routing state shared by every GUI event.
         id:         WndId = ""     // Command identifier.
         source:     maybe *Wnd     // Window that originated the command, when known.
+        argument:   String         // Optional value supplied to the command.
     }
 
     private

@@ -110,6 +110,12 @@ internal struct Bookmark
 }
 
 // Text view available for readable content independently of the format-specific viewers.
+private struct TextPosition
+{
+    valid, estimated: bool
+    offset, byteOffset, caretColumn, line, column: u64
+}
+
 struct Panel
 {
     using wnd: Wnd
@@ -845,19 +851,13 @@ impl Panel
         return target
     }
 
-    // Adds a typed line, line/column, byte offset, or percentage jump to the text lens.
-    // False leaves non-position queries to the existing whole-file text search.
-    mtd describeTypedPosition(results: *Lens.Results)->bool
+    // Resolves a line, line and column, byte offset, or percentage in the active decoder.
+    private mtd typedPosition(argument: string)->TextPosition
     {
-        if results.prefix != .Line
-        {
-            return false
-        }
-
-        let query = Latin1.trim(results.query.toString())
+        let query = Latin1.trim(argument)
         if not query.count
         {
-            return false
+            return {}
         }
 
         var separator = Swag.U64.Max
@@ -874,14 +874,13 @@ impl Panel
             }
         }
 
-        let strings = appStrings()
         if digits
         {
             let wantedText = separator == Swag.U64.Max ? query : query[0 until separator]
-            let wanted     = catch StrConv.toU64(wantedText) { return false }
+            let wanted     = catch StrConv.toU64(wantedText) { return {} }
             if not wanted
             {
-                return false
+                return {}
             }
 
             let sample    = .lines.estimateOffsetOfLine(.fileName, wanted, .encoding, .contentStart)
@@ -905,7 +904,7 @@ impl Panel
                 {
                     if sample == Swag.U64.Max
                     {
-                        return false
+                        return {}
                     }
 
                     start     = sample
@@ -916,7 +915,7 @@ impl Panel
                     let actualLine = .lines.lineAt(.fileName, start, .encoding, .contentStart)
                     if actualLine != wanted
                     {
-                        return false
+                        return {}
                     }
                 }
             }
@@ -925,36 +924,20 @@ impl Panel
             {
                 if start == Swag.U64.Max
                 {
-                    return false
+                    return {}
                 }
 
                 start = .alignOffset(start)
             }
 
-            var offset = start
             var column = 0_u64
             if separator != Swag.U64.Max
             {
-                let position = .offsetOfColumn(start, catch StrConv.toU64(query[separator + 1 to]) orelse 1)
-                offset = position.offset
-                column = position.column
+                column = .offsetOfColumn(start, catch StrConv.toU64(query[separator + 1 to]) orelse 1).column
             }
 
-            let section   = results.addSection(strings.lens_InFile)
-            let lineTitle = separator == Swag.U64.Max ? Format.toString(strings.lens_GoToLine, wanted) :
-                            Format.toString(strings.lens_GoToLineColumn, wanted, column)
-            let title      = estimated ? Format.toString("% · %", lineTitle, texts().ui_Estimated) : lineTitle
-            with let entry = section.addEntry(title)
-            {
-                .lead = separator == Swag.U64.Max ? Format.toString("%", wanted) : Format.toString("%:%", wanted, column)
-                let caretColumn = separator == Swag.U64.Max ? 0 : column - 1
-                .run = func|view = me, start, caretColumn, estimated, wanted|()
-                {
-                    discard view.revealLensDestination(start, "", caret: true, caretColumn: caretColumn, estimatedLine: estimated ? wanted : 0)
-                }
-            }
-
-            return true
+            return {valid: true, offset: start, caretColumn: column ? column - 1 : 0,
+                    line: wanted, column: column, estimated: estimated, byteOffset: 0}
         }
 
         let isOffset = Utf8.startsWith(query, "0x") or
@@ -964,21 +947,19 @@ impl Panel
                        query[query.count - 1] == '%'
         if not isOffset
         {
-            return false
+            return {}
         }
 
         let target = parseFileOffset(query, 0, .fileSize)
         if target == Swag.U64.Max
         {
-            return false
+            return {}
         }
 
         let offset      = .alignOffset(target)
-        let value       = Format.toString("0x%{X}", offset)
         let line        = .lines.lineAt(.fileName, offset, .encoding, .contentStart)
         var start       = offset
         var caretColumn = 0_u64
-        var hasLine     = false
         if line
         {
             let lineStart = .lines.offsetOfLine(.fileName, line, .encoding, .contentStart)
@@ -986,21 +967,72 @@ impl Panel
             {
                 start       = lineStart
                 caretColumn = .columnAtOffset(lineStart, offset) - 1
-                hasLine     = true
             }
         }
 
-        let section    = results.addSection(strings.lens_InFile)
-        with let entry = section.addEntry(Viewer.jumpRowText(strings.lens_GoToOffset, value, query))
+        return {valid: true, offset: start, caretColumn: caretColumn,
+                line: 0, column: 0, estimated: false, byteOffset: offset}
+    }
+
+    // Invokes the named position command in the active text viewer.
+    mtd goToPosition(argument: string)
+    {
+        let position = .typedPosition(argument)
+        if position.valid
         {
-            if hasLine
+            discard .revealLensDestination(position.offset, "", caret: true, caretColumn: position.caretColumn,
+                                           estimatedLine: position.estimated ? position.line : 0)
+        }
+    }
+
+    // False leaves non-position queries to the existing whole-file text search.
+    mtd describeTypedPosition(results: *Lens.Results)->bool
+    {
+        if results.prefix != .Line
+        {
+            return false
+        }
+
+        let query    = Latin1.trim(results.query.toString())
+        let position = .typedPosition(query)
+        if not position.valid
+        {
+            return false
+        }
+
+        let strings = appStrings()
+        let section = results.addSection(strings.lens_InFile)
+        var title: String
+        var lead:  String
+        if position.line
+        {
+            if position.column
             {
-                .run = func|view = me, start, caretColumn|() { discard view.revealLensDestination(start, "", caret: true, caretColumn: caretColumn) }
+                title = Format.toString(strings.lens_GoToLineColumn, position.line, position.column)
+                lead  = Format.toString("%:%", position.line, position.column)
             }
             else
             {
-                .run = func|view = me, offset|() { discard view.revealLensDestination(offset, "", caret: true) }
+                title = Format.toString(strings.lens_GoToLine, position.line)
+                lead  = Format.toString("%", position.line)
             }
+
+            if position.estimated
+            {
+                title = Format.toString("% · %", title, texts().ui_Estimated)
+            }
+        }
+        else
+        {
+            title = Viewer.jumpRowText(strings.lens_GoToOffset, Format.toString("0x%{X}", position.byteOffset), query)
+        }
+
+        with let entry = section.addEntry(title)
+        {
+            .id       = ViewerCommands.GoToLine
+            .target   = me
+            .argument = query
+            .lead     = lead
         }
 
         return true
@@ -1669,6 +1701,15 @@ impl IWnd for Panel
         evt.accepted = evt.kind == .LanguageChanged
     }
 
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = evt.id == ViewerCommands.GoToLine and not evt.argument.isEmpty()
+        if evt.accepted
+        {
+            .goToPosition(evt.argument)
+        }
+    }
+
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
         if .handleLensHistoryKey(evt)
@@ -1865,7 +1906,7 @@ impl Panel
         entries.add(strings.ui_Numbers, .LineNumbers, func|view = me|() { view.toggleLineNumbers() }, checked: .lineNumbers, bindId: "scope.text.numbers")
         entries.add(strings.ui_Blanks, .Whitespace, func|view = me|() { view.toggleBlanks() }, checked: .blanks, bindId: "scope.text.blanks")
 
-        for width in Viewer.TabWidths where entries.query.count or entries.results.collectingShortcuts
+        for width in Viewer.TabWidths where entries.query.count or entries.collectingShortcuts
         {
             entries.add(Viewer.tabWidthRowText(strings.ui_TabWidth, width), .Whitespace, func|view = me, width|() { view.setTabWidth(width) }, checked: .tabWidth == width, bindId: Format.toString("scope.text.tabWidth.%", width))
         }
@@ -2132,7 +2173,7 @@ impl Panel
 // Both readers list the same formats and mark the decoder currently in use.
 func describeEncodingCommands!{T}(view: *T, entries: *Viewer.LensEntries, bindPrefix: string)
 {
-    for encoding in Encodings where entries.query.count or entries.results.collectingShortcuts
+    for encoding in Encodings where entries.query.count or entries.collectingShortcuts
     {
         let name = Format.toString("% · %", texts().ui_Encoding, Viewer.encodingName(encoding))
         entries.add(name,

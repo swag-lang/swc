@@ -676,7 +676,7 @@ impl Panel
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         // `:` and an offset, in the grammar of Go to Offset, go there.
-        if entries.results.prefix == .Line
+        if entries.prefix == .Line
         {
             let target = parseFileOffset(entries.query.toString(), .grid.caret, .grid.doc.fileSize, .baseAddress, .bookmarkOffset, true)
             if target != Swag.U64.Max

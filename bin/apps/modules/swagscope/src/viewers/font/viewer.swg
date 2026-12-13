@@ -776,7 +776,7 @@ private impl Panel
     {
         let strings = texts()
         .steps.addPageJump(entries, "scope.font.goToPage")
-        entries.add(strings.ui_FontTables, .File, func|view = me|() { view.showFontTables() }, disabled: .document == null)
+        entries.add(strings.ui_FontTables, .File, func|view = me|() { view.showFontTables() }, disabled: .document == null, bindId: "scope.font.tables")
         entries.add(strings.ui_CharacterRange, .GoTo, func|view = me|() { view.showRangeMenu() }, disabled: .document == null, bindId: "scope.font.range")
         entries.add(strings.ui_EditSample,
                     .Edit,

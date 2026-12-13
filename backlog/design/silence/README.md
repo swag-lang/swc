@@ -352,6 +352,24 @@ stable task group using the shared controls, with words beside unfamiliar icons.
 choices in a small adjacent menu or the lens. Never make a row of unlabeled icons stand in for
 discoverability. Direct controls route through the same command identifiers and state as the lens.
 
+### Command identity and execution
+
+Treat each command as an action in a virtual console. Give it a stable, language-independent GUI
+identifier. Resolve its wording, availability, checked state and shortcut in the active window or
+viewer. A key, a menu, a direct control and the lens send that identifier through GUI command
+routing. The same action can then be called by name without opening the lens. A future command
+line, console or MCP adapter can use that route with the appropriate active target.
+
+A result that identifies a file, filter or destination supplies the value to the same command.
+Keep paths, names and positions in the invocation, independent of translated labels, search text
+and row positions. The handler validates that value against the current target before acting. A
+control owns its continuous interactions, such as dragging a selection or moving a scrollbar, and
+exposes named commands for their discrete equivalents when those are useful.
+
+Review every application surface and every Scope viewer with its own commands. Find those
+commands in the Actions category of the lens, verify their current state, and invoke representative
+identifiers with the lens closed. Verify that menu items and shortcuts call the same handlers.
+
 Repeated editing controls remain visible while editing. Playback controls can recede during
 uninterrupted playback, but appear immediately on pointer movement, remain while hovered or
 keyboard-focused, and are visible when paused. Pointer use, keyboard traversal and tooltips must

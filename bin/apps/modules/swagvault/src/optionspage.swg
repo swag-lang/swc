@@ -132,9 +132,6 @@ impl OptionsPage
 {
     const RowPadding = 16_f32     // Air above and below the words of a row, on each side of its hairline.
 
-    // Commands of the delay's menu, one per entry of `MainWindow.IdleChoices`.
-    const TimeoutIds = ["vault.idle.5", "vault.idle.15", "vault.idle.30", "vault.idle.60"]
-
     // Creates the page in `window`, hidden.
     func create(window: *MainWindow)->*OptionsPage
     {
@@ -196,7 +193,7 @@ impl OptionsPage
                 .preferredSize.y = 0
                 .margin.y        = RowPadding * 2
                 .setTextAlignment(.Left, .Top)
-                .sigLinkActivated += func|window|(_, _) { discard window.runCommand(VaultCommands.InstallWinFsp) }
+                .sigLinkActivated += func|window|(_, _) { window.sendCommandEvent(VaultCommands.InstallWinFsp) }
             }
 
             result.driverAction = action
@@ -300,20 +297,11 @@ impl OptionsPage
     // Offers the delays under the word, the one in force checked, and keeps the one chosen.
     mtd chooseTimeout()
     {
-        let menu = MenuCtrl.createPopup(me, owner: me)
-        for id, index in TimeoutIds
-        {
-            menu.addRadioItem(Format.toString(appStrings().ui_Minutes, MainWindow.IdleChoices[index]), id, checked: index == .timeoutIndex)
-        }
-
+        let menu = MenuCtrl.createPopup(me, owner: .window)
+        menu.addItems(VaultCommands.IdleTimeouts)
         let link   = .timeout.firstLinkRect()
         let bounds = .timeout.surfaceRect()
-        let chosen = menu.doModal(Math.Point{bounds.x + link.x, bounds.y + link.bottom()}, .TopLeft, autoDestroy: true) orelse ""
-        for id, index in TimeoutIds where chosen == id
-        {
-            .setTimeout(cast(u32, index))
-            .window.readAutoUnmountControls()
-        }
+        discard menu.doModal(Math.Point{bounds.x + link.x, bounds.y + link.bottom()}, .TopLeft, autoDestroy: true)
     }
 
     // The title and return stay visible; only the option rows scroll above the foot of the window.

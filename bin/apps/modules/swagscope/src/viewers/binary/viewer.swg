@@ -1227,7 +1227,7 @@ impl Panel
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         // `:` and an offset, in the grammar of Go to Offset, select the row that covers it.
-        if entries.results.prefix == .Line
+        if entries.prefix == .Line
         {
             let target = parseFileOffset(entries.query.toString(), .selectedOffset(), .doc.image.fileSize)
             if target != Swag.U64.Max

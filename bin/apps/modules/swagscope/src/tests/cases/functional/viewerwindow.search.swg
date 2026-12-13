@@ -375,9 +375,10 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(window.lens.isOpen())
     window.lens.setQuery(":4:5")
     host.finishAnimations()
-    let line = unwrap window.lens.results.sections[0]
-    line.entries[0].run!()
-    window.lens.close()
+    let line = unwrap window.lens.chosenEntry()
+    Swag.require(line.commandId() == ViewerCommands.RevealOffset)
+    window.lens.runChosen()
+    host.pumpPostedEvents()
     Swag.require(view.editor.cursorLogicalLineIndex() == 3 and view.editor.cursorLogicalCharPos() == 4)
 }
 
@@ -458,8 +459,8 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
         host.finishAnimations()
         let section = unwrap window.lens.results.sections[0]
         Swag.require(section.entries[0].title == Format.toString(appStrings().lens_GoToLine, 450))
-        section.entries[0].run!()
-        window.lens.close()
+        window.lens.runChosen()
+        host.pumpPostedEvents()
         host.finishAnimations()
 
         let view = window.instances[window.activeChoiceIndex].view
@@ -493,8 +494,8 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
             let columns = unwrap window.lens.results.sections[0]
             let column  = index == 0 ? 4_u64 : 44
             Swag.require(columns.entries[0].title == Format.toString(appStrings().lens_GoToLineColumn, 451 + index, column), columns.entries[0].title)
-            columns.entries[0].run!()
-            window.lens.close()
+            window.lens.runChosen()
+            host.pumpPostedEvents()
             host.finishAnimations()
             if extension == ".txt"
             {
@@ -531,8 +532,8 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     host.finishAnimations()
     let column = unwrap window.lens.results.sections[0]
     Swag.require(column.entries[0].title == Format.toString(appStrings().lens_GoToLineColumn, 3, 2))
-    column.entries[0].run!()
-    window.lens.close()
+    window.lens.runChosen()
+    host.pumpPostedEvents()
     completeTextReads(ref host, view)
     Swag.require(view.residentStart == 16 and view.currentLine() == 3)
     Swag.require(view.editor.cursorLogicalCharPos() == 1)
@@ -543,8 +544,8 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     host.finishAnimations()
     let offset = unwrap window.lens.results.sections[0]
     Swag.require(offset.entries[0].title == Viewer.jumpRowText(appStrings().lens_GoToOffset, "0xC", "0d12"))
-    offset.entries[0].run!()
-    window.lens.close()
+    window.lens.runChosen()
+    host.pumpPostedEvents()
     completeTextReads(ref host, view)
     let offsetPosition = Format.toString("start %, line %, column %",
                                          view.residentStart,
@@ -557,8 +558,8 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     host.finishAnimations()
     let percent = unwrap window.lens.results.sections[0]
     Swag.require(percent.entries[0].title == Viewer.jumpRowText(appStrings().lens_GoToOffset, "0xA", "50%"))
-    percent.entries[0].run!()
-    window.lens.close()
+    window.lens.runChosen()
+    host.pumpPostedEvents()
     completeTextReads(ref host, view)
     Swag.require(view.residentStart == 10)
 }

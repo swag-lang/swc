@@ -918,14 +918,15 @@ impl IAllocator for LibraryRejectAllocator
         }
     }
 
-    let chromeRun = unwrap (unwrap chromeEntry).run
-    chromeRun()
+    let command = unwrap chromeEntry
+    Swag.require(command.id == ActionLibFilter.Application and command.target == lib)
+    lib.sendCommandEvent(command.id, command.argument)
     Swag.require(lib.applicationFilter == "Chrome")
     Swag.require(lib.view.items.count == 1)
     Swag.require(lib.view.items[0] == chrome)
 
     // The tags are chips: choosing one narrows the library to it and leaves the application.
-    lib.setApplicationFilter("")
+    lib.sendCommandEvent(ActionLibFilter.Application)
     var workChip: maybe *IconButton
     for child in lib.tagChips.children
     {
@@ -1008,12 +1009,12 @@ impl IAllocator for LibraryRejectAllocator
     lib.refreshAutomaticFilters()
     var results: Lens.Results
     lib.describeLens(ref results)
-    var chromeRun: maybe func||()
+    var chromeCommand: Lens.Entry
     for section in results.sections where section!.label == appStrings().act_Application
     {
         for ref entry in section.entries where entry.title == "Chrome"
         {
-            chromeRun = entry.run
+            chromeCommand = deref entry
         }
     }
 
@@ -1023,7 +1024,8 @@ impl IAllocator for LibraryRejectAllocator
     Swag.require(lib.sidebarApplications.count == 2)
     Swag.require(lib.currentFilterNames(applications: true).count == 2)
 
-    (unwrap chromeRun)()
+    Swag.require(chromeCommand.id == ActionLibFilter.Application and chromeCommand.argument == "Chrome")
+    lib.sendCommandEvent(chromeCommand.id, chromeCommand.argument)
     Swag.require(lib.applicationFilter == "Chrome")
 }
 
@@ -1101,8 +1103,9 @@ impl IAllocator for LibraryRejectAllocator
     Swag.require(chosen.sections[2]!.label == texts.ui_BarFilter)
 
     // Choosing a segment rates the chosen captures.
-    let rate = unwrap rating.entries[5].run
-    rate()
+    let rate = rating.entries[5]
+    Swag.require(rate.id == RatingCommandIds[5] and rate.target == lib)
+    lib.sendCommandEvent(rate.id)
     Swag.require(first.capture.rating == 5)
 }
 

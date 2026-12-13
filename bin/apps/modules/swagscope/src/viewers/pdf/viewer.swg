@@ -900,7 +900,7 @@ private impl Panel
     internal mtd describeLens(entries: *Viewer.LensEntries)
     {
         // `:` and a page, by its position or its label, go to that page.
-        if entries.results.prefix == .Line
+        if entries.prefix == .Line
         {
             let index = .typedPageIndex(entries.query.toString())
             if index == Swag.U64.Max

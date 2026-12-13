@@ -69,7 +69,7 @@ using Core, Gui, Viewers
         {
             for entry in section.entries where entry.title == Pptx.texts().ui_ReadNotes
             {
-                Swag.require(entry.run != null and entry.glyph.isValid())
+                Swag.require(entry.commandId() != null and entry.glyph.isValid())
                 found = true
             }
         }

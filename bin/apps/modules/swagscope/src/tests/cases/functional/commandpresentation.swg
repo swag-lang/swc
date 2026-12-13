@@ -23,9 +23,19 @@ using Core, Gui, Viewers
         var commands: u32
         for section in window.lens.results.sections where section and not section.inline
         {
-            for ref entry in section.entries where (entry.id or entry.run) and entry.lead.isEmpty() and not entry.paint
+            for ref entry in section.entries where (entry.commandId() or entry.run) and entry.lead.isEmpty() and not entry.paint
             {
-                Swag.require(entry.glyph.isValid(), entry.title)
+                let id = entry.commandId() orelse ""
+                if not entry.bindId.isEmpty()
+                {
+                    Swag.require(id.count and entry.bindId == id and not entry.run, entry.title)
+                }
+
+                if not Slice.contains(Picture.PictureCommands.ZoomPresets, id)
+                {
+                    Swag.require(entry.glyph.isValid(), entry.title)
+                }
+
                 commands += 1
             }
         }
@@ -45,6 +55,27 @@ using Core, Gui, Viewers
         Swag.require(quit == "Quitter", plugin.key)
         window.lens.close()
     }
+}
+
+// A viewer command works by identifier before the lens opens and shares its current state.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), true)
+    let id = "scope.text.wrap"
+    let before = window.sendComputeCommandStateEvent(id)
+    Swag.require(before.accepted and before.updatedFields.has(.Name))
+    window.sendCommandEvent(id)
+    let after = window.sendComputeCommandStateEvent(id)
+    Swag.require(after.accepted and after.checked != before.checked)
+    Swag.require(not window.lens.isOpen())
+
+    window.lens.open(Format.toString(">%", after.name))
+    let row = unwrap window.lens.chosenEntry()
+    Swag.require(row.commandId() == id and row.checked == after.checked and not row.run)
+    window.lens.runChosen()
+    host.pumpPostedEvents()
+    Swag.require(window.sendComputeCommandStateEvent(id).checked == before.checked)
 }
 
 // Plugin rows retain their glyph through filtering, checked/disabled state and execution.

@@ -221,8 +221,9 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
 
 // A frame with a sun draws one depth pass per cascade into a tile of the shadow atlas, before the
 // scene: both faces of the opaque casters culled against the cascade, without color, through the
-// forward pipelines of the shadow pass. Transparent surfaces cast nothing. The shading passes then
-// read the light data and the atlas, and the headlight is off.
+// forward pipelines of the shadow pass. A blended surface draws no depth: it tints the light in its
+// own filter map instead. The shading passes then read the light data and the atlas, and the
+// headlight is off.
 #test
 {
     func addTriangle(scene: *Scene, corners: [3] Vector3, material: u32)
@@ -271,7 +272,13 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     var forwardAt: u64 = Swag.U64.Max
     for submission, index in device.submissions
     {
+        // A filter map moves to shader read in a submission of barriers alone.
         let commands = submission.commands
+        if commands.isEmpty()
+        {
+            continue
+        }
+
         if commands[0].kind == .BeginPass and forwardAt == Swag.U64.Max and commands[0].keep
         {
             forwardAt = index

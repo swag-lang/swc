@@ -9,6 +9,52 @@ enum MenuMarkerPalette
     Light
 }
 
+func assertMenuBarHoverGolden(palette: MenuMarkerPalette, opener, command, golden: string)
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 200)
+    switch palette
+    {
+    case .Dark:  host.theme.setDark()
+    case .Light: host.theme.setLight()
+    }
+    host.notify(.ThemeChanged)
+
+    let metrics   = host.root.themeMetrics()
+    let barHeight = metrics.menuBar_Height + 12
+    let bar       = MenuCtrl.createBar(ref host.root, Math.Rectangle{0, 0, 300, barHeight})
+    let sub       = MenuCtrl.createPopup(ref host.root)
+    sub.addItem(command, Menu_Open)
+    bar.addPopup(opener, sub)
+
+    bar.computeLayoutBar()
+    let expectedItemY = (barHeight - metrics.menuBar_Height) * 0.5
+
+    let barIt0 = unwrap bar.items[0]
+    let itemX  = barIt0.pos + barIt0.size * 0.5
+    Swag.require(bar.hitTestBar(Math.Point{itemX, 1}) == Swag.U32.Max)
+    Swag.require(bar.hitTestBar(Math.Point{itemX, expectedItemY + 1}) == 0)
+
+    host.mouseDown(Math.Point{itemX, expectedItemY + 1})
+
+    Swag.require(sub.popupBarItemSurfaceRect.y == expectedItemY)
+    Swag.require(sub.popupBarItemSurfaceRect.height == metrics.menuBar_Height)
+    Swag.require(sub.position.y == expectedItemY - metrics.menuPopup_ShadowSize)
+
+    var localAnchor = sub.popupBarItemSurfaceRect
+    let popupRect   = sub.surfaceRect()
+    localAnchor.x -= popupRect.x
+    localAnchor.y -= popupRect.y
+    let body = sub.getPopupBodyRect()
+    Swag.require(popupRect.x + body.x >= metrics.menuPopup_WindowMargin)
+    Swag.require(Math.abs(localAnchor.bottom() + metrics.menuPopup_AnchorGap - body.y) <= metrics.wnd_BorderSize)
+
+    var image = host.render()
+    Pixel.Testing.assertImageGolden(ref image, golden)
+
+    host.mouseUp({0, 0})
+}
+
 // Renders every non-icon marker together so palette changes cannot make one of them disappear
 // or restore excessive visual weight to submenu chevrons.
 func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
@@ -477,43 +523,16 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     host.pump()
 }
 
-// A taller menu bar centers its visual/hit item band and uses that band as popup anchor.
+// The open menu-bar item keeps the same quiet Arc wash as any hovered item, in Encre.
 #[Swag.TestTag("golden")]
 #test
 {
-    var host: Testing.HeadlessHost
-    host.setup(320, 200)
-    let metrics   = host.root.themeMetrics()
-    let barHeight = metrics.menuBar_Height + 12
-    let bar       = MenuCtrl.createBar(ref host.root, Math.Rectangle{0, 0, 300, barHeight})
-    let sub       = MenuCtrl.createPopup(ref host.root)
-    sub.addItem("Open", Menu_Open)
-    bar.addPopup("File", sub)
+    assertMenuBarHoverGolden(.Dark, "File", "Open", "menu.popup.text-anchor.tall")
+}
 
-    bar.computeLayoutBar()
-    let expectedItemY = (barHeight - metrics.menuBar_Height) * 0.5
-
-    let barIt0 = unwrap bar.items[0]
-    let itemX  = barIt0.pos + barIt0.size * 0.5
-    Swag.require(bar.hitTestBar(Math.Point{itemX, 1}) == Swag.U32.Max)
-    Swag.require(bar.hitTestBar(Math.Point{itemX, expectedItemY + 1}) == 0)
-
-    host.mouseDown(Math.Point{itemX, expectedItemY + 1})
-
-    Swag.require(sub.popupBarItemSurfaceRect.y == expectedItemY)
-    Swag.require(sub.popupBarItemSurfaceRect.height == metrics.menuBar_Height)
-    Swag.require(sub.position.y == expectedItemY - metrics.menuPopup_ShadowSize)
-
-    var localAnchor = sub.popupBarItemSurfaceRect
-    let popupRect   = sub.surfaceRect()
-    localAnchor.x -= popupRect.x
-    localAnchor.y -= popupRect.y
-    let body = sub.getPopupBodyRect()
-    Swag.require(popupRect.x + body.x >= metrics.menuPopup_WindowMargin)
-    Swag.require(Math.abs(localAnchor.bottom() + metrics.menuPopup_AnchorGap - body.y) <= metrics.wnd_BorderSize)
-
-    var image = host.render()
-    Pixel.Testing.assertImageGolden(ref image, "menu.popup.text-anchor.tall")
-
-    host.mouseUp({0, 0})
+// Papier's hovered opener uses the same fill so the active item remains distinct from the white surface.
+#[Swag.TestTag("golden")]
+#test
+{
+    assertMenuBarHoverGolden(.Light, "View", "Arrange", "menu.popup.text-anchor.light")
 }

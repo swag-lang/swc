@@ -51,8 +51,8 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(view.optionsButton.isLocallyVisible() and view.optionsButton.parent == view.info)
     let fit = unwrap view.info.childById(ModelCommands.Recenter)
     let grid = unwrap view.info.childById(ModelCommands.Grid)
-    Swag.require(fit.position.right() <= view.cameraButton.position.x)
-    Swag.require(view.cameraButton.position.right() <= grid.position.x)
+    Swag.require(fit.position.right() <= grid.position.x)
+    Swag.require(Utf8.contains(fit.sendComputeCommandStateEvent(fit.id).toolTip, "Right drag"))
     Swag.require(grid.position.right() <= view.optionsButton.position.x)
     let middle = window.readingLine.surfaceRect().vertCenter()
     for button in view.info.children
@@ -68,8 +68,9 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     // The frame-rate reading is available once the renderer measured its first frame.
     view.view!.setHud({style: {veil: {0.25, 0.07, 0.4, 1}}})
-    let image   = showModelFrame(ref host, window, view, frames: view.framesShown + 2)
-    let rect    = view.surfaceRect()
+    let image = showModelFrame(ref host, window, view, frames: view.framesShown + 2)
+    let rect  = view.surfaceRect()
+    Swag.require(view.picking.size().width == view.frameWidth)
     let inset   = Prism.DebugDraw.HudStyle{}.margin
     let hud     = image.pixelColor(cast(s32, rect.x + inset + 2), cast(s32, rect.bottom() - inset - 2))
     let outside = image.pixelColor(cast(s32, rect.x + inset + 2), cast(s32, rect.bottom() - inset))
@@ -139,34 +140,8 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require((view.camera.position() - eye).length() > 0.1)
     Swag.require(Math.abs(zoomed.x - projected.x) < 1e-4 and Math.abs(zoomed.y - projected.y) < 1e-4)
     host.clickWnd(fit)
-    var choseMode = false
-    host.app.sigFrame += func|view, chose = ref choseMode|(_)
-    {
-        if deref chose
-        {
-            return
-        }
-
-        for parent in [view.topView(), cast(*Wnd, view.topWindow())]
-        {
-            for child in parent.children where child.isLocallyVisible()
-            {
-                if child is OptionSheet.View as sheet where child.owner == view
-                {
-                    deref chose = true
-                    Swag.require(sheet.activateRow(texts().ui_FlyCamera))
-                    sheet.close()
-                    return
-                }
-            }
-        }
-    }
-
-    host.clickWnd(view.cameraButton)
-    host.app.sigFrame.clear()
-    Swag.require(choseMode and view.cameraMode == .Fly and view.sendComputeCommandStateEvent(ModelCommands.Look).checked)
+    host.drag(screenPt, screenPt + {80, 10}, .Right)
     Swag.require(view.hasFocus())
-    host.drag(screenPt, screenPt + {80, 10})
     Swag.require((view.camera.position() - eye).length() < 1e-5)
     Swag.require(view.frameCamera().depthRange().nearPlane < view.camera.depthRange().nearPlane)
     let aiming = view.camera.yaw
@@ -176,12 +151,12 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(view.camera.yaw.radians == aiming.radians and pan.length() > 0.1)
     Swag.require((view.orbitPivot - beforePan - pan).length() < 1e-4)
 
-    // Both pointer modes give the same keyboard motion, independently of frame cadence.
+    // Keyboard motion is independent of frame cadence.
     let start = view.camera
     var stops: [2] Math.Vector3
     for cadence, index in [30, 120]
     {
-        view.setCameraMode(index == 0 ? .Orbit : .Fly)
+        view.stopNavigation()
         view.camera = start
         view.orbitPivot = start.target
         host.setKeyState(.Z, true)

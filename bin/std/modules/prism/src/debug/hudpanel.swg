@@ -124,7 +124,7 @@ private func drawTextPanel(writer: *Writer, lines: [..] const HudLine, placement
 private struct HudLogPanelRow
 {
     line:    HudLine
-    slot:    f32     // Rows measured up from the newest message.
+    slot:    f32     // Rows measured up from the bottom of the log.
     opacity: f32
     visible: bool     // Whether this row is still among the newest entries.
 }
@@ -260,21 +260,25 @@ impl HudLogPanel
             row.visible = false
         }
 
-        // A keyed progress update takes priority without changing the identity of its row.
-        var before = Swag.U64.Max
-        for slot in visible
+        // Keep recently updated lines eligible for display. Lay them out in arrival order.
+        var cutoff = Swag.U64.Max
+        for visible
         {
-            var best  = 0_u64
-            var index = 0_u64
-            for ref line, i in lines where line.serial < before and line.serial > best
+            var latest = 0_u64
+            for ref line in lines where line.serial < cutoff
             {
-                best  = line.serial
-                index = i
+                latest = Math.max(latest, line.serial)
             }
 
-            before = best
+            cutoff = latest
+        }
+
+        var slot = 0_u64
+        for index in reversed(lines.count) where visible and lines[index].serial >= cutoff
+        {
             let line   = ref lines[index]
             let target = cast(f32, slot)
+            slot += 1
             if let row = .find(line.id)
             {
                 row.visible = true

@@ -244,7 +244,17 @@ using Core, Core.Math
     Swag.require(panel.hidden == 2 and panel.rows.count == 5)
     Swag.require(panel.rows[0].line.id == 7 and panel.rows[0].slot == 0)
 
-    lines.add({id: 8, serial: 8})
+    // Two visible entries update in alternating order and keep their positions.
+    lines[5].serial = 8
+    panel.draw(ref writer, lines.toSlice(), placement, style, 1010)
+    Swag.require(panel.rows[0].slot == 0 and panel.rows[1].slot == 1)
+    Swag.require(panel.rows[1].line.serial == 8)
+    lines[6].serial = 9
+    panel.draw(ref writer, lines.toSlice(), placement, style, 1020)
+    Swag.require(panel.rows[0].slot == 0 and panel.rows[1].slot == 1)
+    Swag.require(panel.rows[0].line.serial == 9)
+
+    lines.add({id: 8, serial: 10})
     panel.draw(ref writer, lines.toSlice(), placement, style, 1030)
     Swag.require(panel.hidden == 3 and panel.rows.count == 6)
     Swag.require(panel.rows[0].line.id == 7 and panel.rows[0].slot > 0 and panel.rows[0].slot < 1)

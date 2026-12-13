@@ -160,6 +160,17 @@ void main()
     vec3 absorption = 1.0 - clamp(throughput, 0.0, 1.0);
     float reverseDepth = max(1.0 - gl_FragCoord.z - fwidth(gl_FragCoord.z) - 2e-6, 0.0);
     fragment = vec4(absorption, dot(absorption, vec3(1.0 / 3.0)) * reverseDepth);
+#elif defined(PASS_PICKING)
+#if defined(ALPHA_MASK)
+    if (evaluateBaseColor(s).a < materialAlphaCutoff())
+        discard;
+#elif defined(ALPHA_BLEND)
+    if (evaluateBaseColor(s).a <= 0.0)
+        discard;
+#endif
+    // Two exact 16-bit halves preserve the instance slot through float attachments.
+    uint slot = prismPush.drawIndex;
+    fragment = vec4(gl_FragCoord.z, float(slot & 0xFFFFu), float(slot >> 16), 1.0);
 #elif defined(PASS_DEPTH)
 #ifndef PASS_SHADOW
     fragment = vec4(0.0);

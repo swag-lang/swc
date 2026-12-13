@@ -5,12 +5,13 @@ using Core
 // Pass a forward shader permutation is compiled for.
 enum ShadingPass: u64
 {
-    Depth           // Depth prepass of opaque and masked draws: no color, alpha-tested coverage.
-    Opaque          // Shading of opaque and masked draws over the prepass depth, tested for equality.
-    Transparent     // Shading of blended and transmissive draws, blended over the scene color.
-    Shadow          // Depth of shadow casters into a view of the shadow atlas: no color, alpha-tested.
-    GBuffer         // Depth, normals, roughness and motion of opaque and masked draws, for the screen-space passes.
-    ShadowFilter    // Nearest thin caster and the light it transmits.
+    Depth            // Depth prepass of opaque and masked draws: no color, alpha-tested coverage.
+    Opaque           // Shading of opaque and masked draws over the prepass depth, tested for equality.
+    Transparent      // Shading of blended and transmissive draws, blended over the scene color.
+    Shadow           // Depth of shadow casters into a view of the shadow atlas: no color, alpha-tested.
+    GBuffer          // Depth, normals, roughness and motion of opaque and masked draws, for the screen-space passes.
+    ShadowFilter     // Nearest thin caster and the light it transmits.
+    Picking          // Depth and instance of the nearest visible surface.
 }
 
 // Selects one permutation of the forward shaders and the pipeline state it is drawn with.
@@ -108,10 +109,10 @@ impl ShaderKey
     func forPass(materialAndPrimitive: u64, pass: ShadingPass, mirrored, multisample: bool)->ShaderKey
     {
         var bits = materialAndPrimitive
-        if pass == .Depth or pass == .Shadow
+        if pass == .Depth or pass == .Shadow or pass == .Picking
         {
             let alpha = (bits >> AlphaShift) & 3
-            if alpha == cast(u64, AlphaMode.Mask)
+            if alpha == cast(u64, AlphaMode.Mask) or (pass == .Picking and alpha == cast(u64, AlphaMode.Blend))
             {
                 let transform = cast(u64, MaterialFeatures.TextureTransform) << FeatureShift
                 let alphaMaps = (1_u64 << cast(u64, TextureSlot.BaseColor)) | (1_u64 << cast(u64, TextureSlot.Opacity))
@@ -155,8 +156,9 @@ impl ShaderKey
         case cast(u64, ShadingPass.Opaque):  return .Opaque
         case cast(u64, ShadingPass.Shadow):  return .Shadow
         case cast(u64, ShadingPass.ShadowFilter): return .ShadowFilter
-        case cast(u64, ShadingPass.GBuffer): return .GBuffer
-        default:                             return .Transparent
+        case cast(u64, ShadingPass.GBuffer):      return .GBuffer
+        case cast(u64, ShadingPass.Picking):      return .Picking
+        default: return .Transparent
         }
     }
 

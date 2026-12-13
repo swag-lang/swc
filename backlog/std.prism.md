@@ -2977,6 +2977,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   refractive fragments at 640x400. A bounded compositor needs an overflow strategy for the dense
   cases. In a separate two-plane alpha test, reversing the roots changes 14,020 pixels at
   256x256 in the center-sorted path. The physical front surface switches at the crossing.
+- The two alpha films in Vitrine cover 31,963 pixels at 640x400. Of those, 5,528 see both
+  films and none see a third alpha fragment. In Bistro, more than two alpha fragments reach
+  13,100 of 20,901 covered pixels from the front and 7,864 of 16,546 from the oblique view.
+  Allocating more exact layers to every pixel is a poor match for both scenes.
 
 - Evidence: blending needs the surfaces behind a fragment to be drawn first, so transparent
   surfaces cannot share the opaque path. The glTF material extensions (clearcoat, sheen,
@@ -2995,9 +2999,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Decision for transparent surfaces: a separate forward pass after the opaque passes, shaded
   with the same material functions and cluster lights. Draws are sorted back to front, which is
   what the glTF reference does. Sorting and compositing are separate steps, so order-independent
-  modes can replace them without touching shading. Weighted blended OIT comes first, for
-  particles and large counts. Multi-layer alpha blending or a k-buffer follows once compute
-  exists. Stochastic transparency is kept for later, behind temporal anti-aliasing.
+  modes can replace the sort while keeping the shading. Keep the nearest layers exact and
+  accumulate deeper alpha fragments with weighted color and multiplicative transmittance.
+- A Vulkan prototype uses two 64-bit atomic minima per pixel. Each minimum stores a packed
+  depth and HDR sample. An insertion passes the displaced sample to the second slot and then
+  to the weighted accumulation. Reversed submissions give identical slots at yaw angles of
+  0 and ±15 degrees in the two-plane test. Its sampled linear red and blue agree with Cycles
+  within 0.001, and Babylon.js depth peeling puts the same surface in front at each pixel.
+  On llvmpipe with Bistro's measured fragment counts reproduced at 640x360, the HDR capture
+  and weighted accumulation took 36.6–38.9 ms front and 18.1–19.9 ms oblique, versus 27.7 and
+  9.9 ms for the sorted draw. Those timings cover synthetic geometry with constant material
+  inputs and exclude the final resolve.
 - Decision for transmission and volume: they do not blend. A graph pass copies the opaque scene
   color into a mip chain, and transmissive surfaces sample it with roughness-based level of
   detail in the transparent pass, as the glTF Sample Viewer does. The copy keeps the view's
@@ -3036,11 +3048,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   with FLIP 0.0113: its glass covers about half of each pixel, where the half-coverage threshold of
   the IoU is unstable. TransmissionRoughnessTest's roughest column is darker than the reference
   (std.prism.020).
-- Next: depth prepass and transparent pass in the render graph, pass-independent material
-  functions (std.prism.020), and the scene color copy for transmission. Then replace the sort of
-  transparent draws by order-independent transparency (moment-based or weighted blended, with a
-  per-pixel k-buffer for the nearest layers), lit through the same clusters and probes as opaque
-  surfaces.
+- Next: integrate the two exact alpha layers and weighted accumulation in a single-sample
+  forward view. Keep the opaque depth test in the capture, use the existing material shading,
+  and limit per-view storage before enabling the path. Measure capture and resolve on the
+  intact scenes before making it the default. Keep the sorted path for devices without
+  fragment 64-bit atomics and for multisampled views.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Related: std.prism.009, std.prism.020, std.prism.022

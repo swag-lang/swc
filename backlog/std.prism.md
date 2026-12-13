@@ -836,10 +836,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `KHR_materials_diffuse_transmission` at a factor of 0.5. In the realtime renderer,
   each affected light view keeps the nearest thin surface in a separate color map up
   to 512 texels across. The forward pass samples it once after opaque shadow testing.
-  Both maps reuse unchanged light views. Overlapping sheets currently filter light once.
-  The Vulkan light test measures half the unoccluded red irradiance through a red sheet
-  with factor 0.5, verifies its backlit face, and checks that a second opaque caster
-  blocks all channels.
+  The filter also reads the authored opacity of alpha-blended casters, such as the Bistro
+  foliage. Fully transparent fragments leave room for casters behind them. Both maps reuse
+  unchanged light views and overlapping sheets still filter light once. The Vulkan light
+  test measures half the unoccluded red irradiance through a red sheet with factor 0.5,
+  verifies its backlit face, and checks that a second opaque caster blocks all channels.
+  It also checks clear, partial and opaque regions of a mirrored blended caster.
 
 - Evidence: the world's punctual lights (`src/lighting/lights.swg`) are clustered by
   `Prism.LightGrid` (16 by 9 tiles, 24 logarithmic slices, built on the CPU, as TaskGraph jobs

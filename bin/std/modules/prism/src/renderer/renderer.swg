@@ -37,7 +37,7 @@ private struct GpuMaterial
     key:          u64                                  // Shader key bits of the material.
     viewTextures: u64                                  // Texture slot bits overridden by the current view.
     transparent:  bool                                 // Whether it is drawn by the transparent pass.
-    filtersLight: bool                                 // A nonmetallic diffuse component can transmit direct light.
+    filtersLight: bool                                 // Whether the shadow filter draws this material.
 }
 
 // Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.
@@ -227,7 +227,7 @@ struct Renderer
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
     retainShadowAtlas:  bool                     // A View owns the world and invalidates the atlas whenever it poses it.
     punctualOnly:       bool                    // The frame has only punctual lights and a black environment.
-    thinShadows:        bool                    // The uploaded scene includes diffuse transmission.
+    thinShadows:        bool                    // The uploaded scene includes casters that filter direct light.
     rayStructures:      RayTracingScene          // Acceleration structures of `rayScene`, on devices with ray queries.
     postProcessing:     bool                     // Whether the current frame runs `post`.
     rayScene:           RayScene                 // The uploaded scene for the traced passes, on devices with compute.
@@ -1134,7 +1134,7 @@ impl Renderer
         try .uploadTables(world)
         profiler.endJob(drawing)
 
-        // A mask samples its base color and opacity at the frame's texture bias. Streaming
+        // Casters with opacity sample their textures at the frame's texture bias. Streaming
         // can also replace caster geometry or texture levels independently of the world's pose.
         let mipBias = temporalUpscaling ? Math.log2(cast(f32, width) / outputWidth) : 0
         let streamingImages = .imageStreaming and .imageStreaming.images.count != 0
@@ -2346,9 +2346,10 @@ private impl Renderer
 
         result.key         = ShaderKey.ofMaterial(material, mask)
         result.transparent = material.alphaMode == .Blend or (not material.unlit and material.transmission > 0)
-        result.filtersLight = not result.transparent and not material.unlit and material.diffuseTransmission.factor > 0 and
-                              material.diffuseTransmission.color != Vector3{} and
-                              (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent())
+        let thinTransmission = not result.transparent and not material.unlit and material.diffuseTransmission.factor > 0 and
+                               material.diffuseTransmission.color != Vector3{} and
+                               (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent())
+        result.filtersLight = (material.alphaMode == .Blend and material.baseColor.w > 0) or thinTransmission
         return result
     }
 
@@ -2684,7 +2685,7 @@ private impl Renderer
         return views
     }
 
-    // Adds the opaque and masked casters culled against `view` to the draw lists of the frame,
+    // Adds the depth and filter casters culled against `view` to the draw lists of the frame,
     // with their shadow pipelines, and lists them in the view's keys, by pipeline and material.
     // Deformed instances cast the shape the camera sees.
     mtd addShadowDraws(world: *const RenderWorld, view: *ShadowView) fail
@@ -2700,13 +2701,14 @@ private impl Renderer
         for item in view.items where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
         {
             let gpu = ref .primitives[item.primitive]
-            if .materials[gpu.material].transparent
+            let material = ref .materials[gpu.material]
+            if material.transparent and not material.filtersLight
             {
                 continue
             }
 
             let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
-            let filters = .materials[gpu.material].filtersLight
+            let filters = material.filtersLight
             let pipeline = try .pipelineFor(gpu, filters ? .ShadowFilter : .Shadow, false, deformed)
             let cache = not filters and .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
             if not try .materialPipelineReady(pipeline, cache)
@@ -3120,7 +3122,7 @@ private func shaderDefines(key: ShaderKey)->String
     const AlphaNames: [3] string = ["ALPHA_OPAQUE", "ALPHA_MASK", "ALPHA_BLEND"]
 
     var result: String
-    if key.bits == key.fallback().bits
+    if key.bits == key.fallback().bits or key.pass() == .ShadowFilter
     {
         result += "#define FALLBACK_MATERIAL\n"
     }

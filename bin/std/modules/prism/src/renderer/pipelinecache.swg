@@ -135,7 +135,7 @@ impl ShaderKey
 
         if pass == .ShadowFilter
         {
-            // The filter reads only transmission and mask maps directly from the material table.
+            // The filter reads opacity and transmission directly from the material table.
             bits &= (3_u64 << AlphaShift) | PrimitiveMask
         }
 

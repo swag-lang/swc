@@ -345,7 +345,7 @@ func buildMesh(geometry: *ShapeGeometry, positions: [..] const Vector3, indices:
 private func positionKey(position: Vector3)->u64
 {
     func bits(value: f32)->u64 => cast(u64, value == 0 ? 0 : cast #bit (u32, value))
-    return (bits(position.x) * 0x9E3779B97F4A7C15) ^
-           (bits(position.y) * 0xC2B2AE3D27D4EB4F) ^
+    return (bits(position.x) * #wrap 0x9E3779B97F4A7C15) ^
+           (bits(position.y) * #wrap 0xC2B2AE3D27D4EB4F) ^
            bits(position.z)
 }

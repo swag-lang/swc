@@ -893,15 +893,15 @@ namespace
             emitAggregateElementStore(codeGen, dstElementReg, elementPayload, sourceTypeRef, entry.typeRef, static_cast<uint32_t>(elementSize));
 
             // A field adopts owned call results, including inline calls without a pending
-            // temporary drop. A projection remains an lvalue: copy it and drop its owner.
+            // temporary drop. A projection or a borrowed branch leaves its owner in place.
             //
             // Nested literals also move out of their own storage, even when no field owns
             // resources. Their post-move hook must repair pointers into that old storage.
-            const AstNodeRef sourceRef       = codeGen.resolvedNodeRef(entry.valueRef);
-            const bool       sourceIsLValue  = sourceRef.isValid() && codeGen.sema().isLValueStored(sourceRef);
-            const bool       adoptsTemporary = canDropFields && !sourceIsLValue && elementPayload.runtimeStorageSym && codeGen.hasTemporaryDrop(*elementPayload.runtimeStorageSym);
-            const bool       adoptsCall      = elementPayload.isAddress() && !codeGen.viewConstant(entry.valueRef).hasConstant() && CodeGenFunctionHelpers::isOwnedCallResult(codeGen, entry.valueRef);
-            const bool       adoptsLiteral   = elementPayload.isAddress() && CodeGenFunctionHelpers::isFreshAggregateLiteral(codeGen, entry.valueRef);
+            const AstNodeRef sourceRef            = codeGen.resolvedNodeRef(entry.valueRef);
+            const bool       sourceBorrowsStorage = sourceRef.isValid() && SemaHelpers::expressionBorrowsStorage(codeGen.sema(), sourceRef);
+            const bool       adoptsTemporary      = canDropFields && !sourceBorrowsStorage && elementPayload.runtimeStorageSym && codeGen.hasTemporaryDrop(*elementPayload.runtimeStorageSym);
+            const bool       adoptsCall           = elementPayload.isAddress() && !codeGen.viewConstant(entry.valueRef).hasConstant() && CodeGenFunctionHelpers::isOwnedCallResult(codeGen, entry.valueRef);
+            const bool       adoptsLiteral        = elementPayload.isAddress() && CodeGenFunctionHelpers::isFreshAggregateLiteral(codeGen, entry.valueRef);
 
             if (elementPayload.ownsValue || adoptsTemporary || adoptsCall || adoptsLiteral)
             {
@@ -914,7 +914,7 @@ namespace
                 continue;
             }
 
-            if (sourceIsLValue && codeGen.hasLifecycle(entry.typeRef, CodeGen::LifecycleKind::PostCopy))
+            if (sourceBorrowsStorage && codeGen.hasLifecycle(entry.typeRef, CodeGen::LifecycleKind::PostCopy))
                 SWC_RESULT(codeGen.emitLifecycle(entry.typeRef, CodeGen::LifecycleKind::PostCopy, dstElementReg));
         }
 

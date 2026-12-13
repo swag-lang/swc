@@ -706,9 +706,9 @@ impl QuickWnd
                 .addSeparator()
             }
 
-            let rename = .addItem(appStrings().ui_RenameQuickStyle, ActionQuickStyle.Rename, icon: .theme().icon(.Edit), disabled: not hasPreset)
+            let rename  = .addItem(appStrings().ui_RenameQuickStyle, ActionQuickStyle.Rename, icon: .theme().icon(.Edit), disabled: not hasPreset)
             let replace = .addItem(appStrings().ui_ReplaceQuickStyle, ActionQuickStyle.Replace, icon: .theme().icon(.Update), disabled: not hasPreset)
-            let remove = .addItem(appStrings().ui_RemoveQuickStyle, ActionQuickStyle.Remove, icon: .theme().icon(.Remove), disabled: not hasPreset)
+            let remove  = .addItem(appStrings().ui_RemoveQuickStyle, ActionQuickStyle.Remove, icon: .theme().icon(.Remove), disabled: not hasPreset)
             remove.critical = true
             if hasPreset
             {
@@ -722,7 +722,9 @@ impl QuickWnd
             .addItem(ActionQuickStyle.Reset)
             .onPrepareItem = func(menuCtrl, item)
             {
-                if item.id == ActionQuickStyle.Rename or item.id == ActionQuickStyle.Replace or item.id == ActionQuickStyle.Remove
+                if item.id == ActionQuickStyle.Rename or
+                   item.id == ActionQuickStyle.Replace or
+                   item.id == ActionQuickStyle.Remove
                 {
                     item.disabled = menuCtrl.userData == null
                 }
@@ -762,15 +764,16 @@ impl QuickWnd
             return
         }
 
-        let index = options.preset - 1
+        let index  = options.preset - 1
+        let preset = style.forms[index]
         switch id
         {
         case ActionQuickStyle.Apply:
-            .applyPreset(style.forms[index], fromPopover: options.fromPopover)
+            .applyPreset(preset, fromPopover: options.fromPopover)
             return
 
         case ActionQuickStyle.Remove:
-            style.remove(style.forms[index])
+            style.remove(preset)
 
         case ActionQuickStyle.Rename:
             if not options.name.isEmpty()
@@ -794,9 +797,10 @@ impl QuickWnd
             }
 
         case ActionQuickStyle.Replace:
+
             // The preset keeps its name and takes the style of the tool or selection.
             let model = .main.newFormFromModel(.presetMode().mode)
-            QuickStyle.deleteOne(style.forms[index])
+            QuickStyle.deleteOne(preset)
             model.setup(null)
             style.forms[index] = model
         }
@@ -834,8 +838,8 @@ impl QuickWnd
 
                 with let entry = section.addEntry(title, #move match)
                 {
-                    .id = id
-                    .glyph = state.icon
+                    .id       = id
+                    .glyph    = state.icon
                     .disabled = state.disabled
                     .critical = id == ActionQuickStyle.Remove
                     .arguments.add(option)

@@ -133,7 +133,8 @@ func requireTexel(image: Pixel.Image, x, row: s32, expected: Vector4, tolerance:
     let scales: [4] f32 = [expected.x, expected.y, expected.z, expected.w]
     for index in 4
     {
-        if Math.abs(values[index]) > tolerance * Math.max(Math.abs(scales[index]), 1)
+        if not Math.isFinite(values[index]) or
+           Math.abs(values[index]) > tolerance * Math.max(Math.abs(scales[index]), 1)
         {
             Console.printf("texel (%, %): % % % % expected % % % %\n", x, row, actual.x, actual.y, actual.z, actual.w, expected.x, expected.y, expected.z, expected.w)
             Swag.require(false, "a texel differs from its expected value")

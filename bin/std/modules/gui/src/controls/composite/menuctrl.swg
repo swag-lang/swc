@@ -163,16 +163,7 @@ public impl IWnd for MenuCtrl
             var backPos = labelPos
             backPos.x     -= metrics.menuBar_SpaceBetween * 0.5
             backPos.width += metrics.menuBar_SpaceBetween
-            if selected and it.popup != null and .subVisible == it.popup
-            {
-                theme.drawSubRect(painter, backPos, ref rects.btnIcon_RoundSquareBk, colors.menuPopup_Bk)
-            }
-            else if selected and (it.popup != null)
-            {
-                theme.drawSubRect(painter, backPos, ref rects.menuBar_PopupSelectedBk, colors.menuPopup_Bk)
-                theme.drawSubRect(painter, backPos, ref rects.menuBar_PopupSelectedBorder, colors.menuPopup_Border, interpol: .Pixel)
-            }
-            else
+            if selected
             {
                 theme.drawSubRect(painter, backPos, ref rects.menuBar_SelectedBk, colorSel)
             }

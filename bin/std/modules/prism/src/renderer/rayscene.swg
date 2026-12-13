@@ -471,7 +471,7 @@ impl RayScene
     const SpecularTransmissionFlag = 64_u32
     const ThinGlassFlag             = 128_u32
     const AlphaFlags               = MaskedFlag | BlendedFlag
-    const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag
+    const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag | ThinGlassFlag
     private const SkinDeformation  = 1_u8
     private const MorphDeformation = 2_u8
 

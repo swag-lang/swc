@@ -18,21 +18,6 @@ layout(local_size_x = 8, local_size_y = 8) in;
 // Largest light the half floats of the radiance image hold.
 const float HalfMax = 60000.0;
 
-// For a smooth sheet of zero thickness, the transmitted direction is the original ray.
-// Apply the sheet's tint and dielectric transmission only if it precedes the returned hit.
-vec3 thinGlassTransmission(TraceHit hit, vec3 direction)
-{
-    if (traceGlassSheet.instance == TraceNone || traceGlassSheet.t >= hit.t)
-        return vec3(1.0);
-
-    TraceSurface glass = traceSurface(traceGlassSheet, direction);
-    float ior = max(traceMaterialIor(glass.material), 1.0);
-    float f0 = (ior - 1.0) / (ior + 1.0);
-    float cosine = clamp(abs(dot(glass.normal, direction)), 0.0, 1.0);
-    float fresnel = mix(f0 * f0, 1.0, pow(1.0 - cosine, 5.0)) * clamp(glass.specular, 0.0, 1.0);
-    return clamp(glass.baseColor, 0.0, 1.0) * (1.0 - fresnel);
-}
-
 // Returns the light the punctual lights of the traced scene send from surface `s` toward `wo`,
 // each light's shadow traced.
 vec3 reflectedDirectLight(TraceSurface s, vec3 wo)
@@ -100,7 +85,7 @@ void main()
     TraceHit hit  = traceClosest(origin, l, parameters.distance);
     traceThroughGlass = false;
     traceGuard    = vec4(0.0);
-    vec3 pane = thinGlassTransmission(hit, l);
+    vec3 pane = traceThinGlassTransmission(hit.t, l);
     if (hit.instance == TraceNone)
     {
         imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(l, 0.0));

@@ -976,6 +976,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   after 32 frames falls further to 5,048 with screen reflections alone. The hybrid frame recovers
   much of the gold on the upper strap; the clasp still clips under the benchmark HDR environment.
 
+- Probe rays and their shadow rays transmit through the nearest smooth thin pane with dielectric
+  Fresnel and material tint. Placement still measures the geometry. A white emitter outside a
+  sealed room gives a green floor value of 165 out of 255 through a green ceiling and zero through
+  the opaque ceiling. A second test sends sunlight through a green pane and a diffuse roof into
+  a corridor, yielding wall RGB 13, 53, 13. Both software traversal and ray queries preserve the
+  filtered sunlight within four codes. The traversal uses the existing ray budget.
+
 - Probe rays evaluate diffuse transmission on thin materials. A backlit cloth sends tinted
   radiance into the room, and a shadow ray can transmit light through the nearest sheet
   to a second surface while an opaque blocker still extinguishes it. Both use the material

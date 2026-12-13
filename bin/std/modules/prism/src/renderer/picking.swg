@@ -19,6 +19,20 @@ impl PickingHit
     mtd const isValid()->bool => .instance.isValid()
 }
 
+// Reports a pixel sample from a specific completed or presented frame.
+struct ViewPick
+{
+    public
+    {
+        frameRequest: u64           // Serial of the snapshot offered by the target.
+        width, height: u32          // Size of the snapshot in output pixels.
+        available: bool             // Whether the requested snapshot is available.
+        inBounds:  bool             // Whether the pixel is inside that snapshot.
+        hit:       bool             // Whether the pixel contains a surface.
+        surface:   PickingHit       // Valid when `hit` is true.
+    }
+}
+
 // Owns the depth and instance readback of an editor frame at its output resolution.
 //
 // The snapshot stays usable after the next render. Resolve an instance only in the world that
@@ -37,6 +51,25 @@ impl PickingBuffer
 {
     // Returns the output dimensions in pixels, or zeroes for an empty buffer.
     mtd const size()->{width: u32, height: u32} => {.width, .height}
+
+    // Samples output pixel `(x, y)` without consuming the snapshot.
+    //
+    // `frameRequest` identifies this buffer's frame. Pass zero for `expectedFrame`
+    // to use this buffer, or pass its expected request serial to detect a stale frame.
+    mtd const sample(x, y: u32, frameRequest, expectedFrame: u64)->ViewPick
+    {
+        var result = ViewPick{frameRequest: frameRequest, width: .width, height: .height,
+                              available: frameRequest != 0 and .width != 0 and .height != 0 and
+                                         (expectedFrame == 0 or frameRequest == expectedFrame)}
+        result.inBounds = result.available and x < .width and y < .height
+        if result.inBounds
+        {
+            result.surface = .hit(x, y)
+            result.hit = result.surface.isValid()
+        }
+
+        return result
+    }
 
     // Finds the frontmost rendered surface at `(x, y)`, or an empty hit for the background or outside the view.
     mtd const hit(x, y: u32)->PickingHit

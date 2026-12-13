@@ -124,6 +124,48 @@
     ],
     "fixtures": [
       {
+        "name": "color-bleed",
+        "generated": "color-bleed",
+        "description": "A matte box with red and green side walls, neutral receivers and a movable point light. Subtract the punctual direct light to measure color bleeding and the response to moving the lamp.",
+        "radius": 4,
+        "rigs": [
+          {
+            "name": "left-lamp",
+            "sky": {"radiance": [0, 0, 0]},
+            "points": [{"position": [-0.55, 1.55, 0.35], "intensity": 18, "color": [1, 1, 1]}],
+            "exposure": {"ev100": 2}
+          },
+          {
+            "name": "right-lamp",
+            "sky": {"radiance": [0, 0, 0]},
+            "points": [{"position": [0.55, 1.55, 0.35], "intensity": 18, "color": [1, 1, 1]}],
+            "exposure": {"ev100": 2}
+          }
+        ],
+        "cameras": [
+          {"name": "receivers", "eye": [0, 1.05, 3.8], "target": [0, 0.95, -0.35], "verticalFov": 40}
+        ],
+        "responses": [["left-lamp", "right-lamp"]]
+      },
+      {
+        "name": "thin-divider",
+        "generated": "thin-divider",
+        "description": "Two matte chambers separated by an opaque sheet. With a lamp in the left chamber and black outside, the right chamber has no light path to an emitter.",
+        "radius": 5,
+        "rigs": [
+          {
+            "name": "left-lamp",
+            "sky": {"radiance": [0, 0, 0]},
+            "points": [{"position": [-1.05, 1.5, 0], "intensity": 20, "color": [1, 1, 1]}],
+            "exposure": {"ev100": 2}
+          }
+        ],
+        "cameras": [
+          {"name": "lit", "eye": [-1.45, 1.05, 0.78], "target": [-0.58, 0.85, -0.5], "verticalFov": 43},
+          {"name": "isolated", "eye": [1.45, 1.05, 0.78], "target": [0.58, 0.85, -0.5], "verticalFov": 43}
+        ]
+      },
+      {
         "name": "sponza",
         "scene": "Sponza/glTF",
         "description": "Crytek Sponza, Khronos variant: a court open to the sky between two floors of arcades. Under a high sun only a strip of the court floor is lit, and the arcades and galleries see bounced light and sky.",

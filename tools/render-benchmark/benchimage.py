@@ -382,19 +382,20 @@ def luminance(radiance):
     return np.asarray(radiance)[:, :, :3] @ np.array([0.2126, 0.7152, 0.0722])
 
 
-def relative_error(reference, test, scale=None):
+def relative_error(reference, test, scale=None, floor=0.0):
     """Mean absolute luminance error over the mean reference luminance: 0 is identical, 1 is off by the whole
     signal on average. It weighs every pixel by its light, so dark regions count for what they show. `scale`, a
     linear image, replaces the reference as the denominator, for a component that can be dark in the whole view."""
     expected, observed = luminance(reference), luminance(test)
     mean = float(luminance(reference if scale is None else scale).mean())
-    return float(np.abs(observed - expected).mean()) / mean if mean > 0 else float(np.abs(observed).mean())
+    error = float(np.abs(observed - expected).mean())
+    return error / mean if mean > floor else error
 
 
-def energy_ratio(reference, test):
-    """Ratio of the mean luminance of `test` to that of `reference`: above 1 is too bright, below 1 too dark."""
+def energy_ratio(reference, test, floor=0.0):
+    """Ratio of mean luminances, undefined when the reference is dark."""
     mean = float(luminance(reference).mean())
-    return float(luminance(test).mean()) / mean if mean > 0 else float("inf")
+    return float(luminance(test).mean()) / mean if mean > floor else None
 
 
 def log_rmse(reference, test, floor=1e-4):

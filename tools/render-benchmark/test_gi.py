@@ -158,6 +158,22 @@ class RigTest(unittest.TestCase):
                 self.assertIn(second, names)
 
 
+    def test_generated_fixture_matches_the_cache_digest(self):
+        manifest = run.load_manifest()
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = Path(directory)
+            for fixture in manifest["gi"]["fixtures"]:
+                if "generated" not in fixture:
+                    continue
+                scene = run.fixture_scene(manifest, fixture)
+                run.prepare_generated_scene(corpus, scene)
+                entry = corpus / run.scene_key(scene) / scene["entry"]
+                self.assertEqual(run.file_sha256(entry), scene["files"][scene["entry"]])
+                meshes = list(gireference.world_primitives(gireference.gltf_document(entry), entry.parent))
+                self.assertGreaterEqual(len(meshes), 5)
+                self.assertTrue(all(len(mesh["indices"]) == 2 for mesh in meshes))
+
+
 class ReferenceDefectTest(unittest.TestCase):
     SKINNED = {("RiggedFigure", "glTF-Binary"), ("BrainStem", "glTF-Binary"), ("BrainStem", "glTF-Meshopt"),
                ("CesiumMan", "glTF-Binary")}
@@ -274,6 +290,16 @@ class ConversionTest(unittest.TestCase):
 
 
 class RadianceTest(unittest.TestCase):
+    def test_dark_reference_reports_absolute_leakage(self):
+        black = np.zeros((16, 16, 3))
+        observed = black + 0.01
+        expected = {"full": black + 1e-8, "direct": black, "display": black}
+        prism = {"full": observed, "direct": black, "display": benchimage.tone_map(observed)}
+        metrics, _ = run.gi_score(prism, expected, [-9, 0, 9])
+        self.assertAlmostEqual(metrics["indirect_rel"], 0.01)
+        self.assertIsNone(metrics["indirect_ratio"])
+        json.dumps(metrics, allow_nan=False)
+
     def test_pfm_round_trip(self):
         image = np.random.default_rng(5).random((7, 5, 3)) * 1000
         with tempfile.TemporaryDirectory() as directory:
@@ -320,7 +346,7 @@ class RadianceTest(unittest.TestCase):
         generator = np.random.default_rng(2)
         full = generator.random((16, 24, 3))
         view = {"full": full, "direct": full * 0.5, "display": benchimage.tone_map(full)}
-        metrics, errors = run.gi_score(view, view)
+        metrics, errors = run.gi_score(view, view, [-9, 0, 9])
         self.assertEqual(errors.shape, (16, 24))
         for key in ("flip", "rel", "direct_flip", "direct_rel", "indirect_rel"):
             self.assertEqual(metrics[key], 0)

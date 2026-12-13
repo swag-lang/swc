@@ -23,6 +23,7 @@ import urllib.request
 import numpy as np
 
 import benchimage
+import gifixtures
 
 
 HERE = Path(__file__).parent
@@ -120,12 +121,15 @@ def fetch_checked(manifest, corpus, relative, digest):
 def prepare(args, manifest):
     scenes = selected_scenes(manifest, args)
     if args.fixture:
-        wanted = {fixture["scene"] for fixture in gi_fixtures(manifest, args)}
-        scenes = [scene for scene in (scenes if args.tier or args.scene else manifest["scenes"])
-                  if scene_key(scene) in wanted]
+        selected = {scene_key(scene) for scene in scenes}
+        wanted = [fixture_scene(manifest, fixture) for fixture in gi_fixtures(manifest, args)]
+        scenes = [scene for scene in wanted if not (args.tier or args.scene) or scene_key(scene) in selected]
     for index, scene in enumerate(scenes, 1):
-        for name, digest in scene["files"].items():
-            fetch_checked(manifest, args.corpus, f"{scene_key(scene)}/{name}", digest)
+        if "generated" in scene:
+            prepare_generated_scene(args.corpus, scene)
+        else:
+            for name, digest in scene["files"].items():
+                fetch_checked(manifest, args.corpus, f"{scene_key(scene)}/{name}", digest)
         reference = scene.get("reference")
         if reference:
             fetch_checked(manifest, args.corpus, f"{scene['name']}/{reference['file']}", reference["sha256"])
@@ -784,10 +788,19 @@ def gi_fixtures(manifest, args):
 
 
 def fixture_scene(manifest, fixture):
+    if "generated" in fixture:
+        name = fixture["generated"]
+        entry = name + ".glb"
+        digest = hashlib.sha256(gifixtures.make_glb(name)).hexdigest()
+        return {"name": name, "variant": "glTF-Binary", "entry": entry, "files": {entry: digest}, "generated": name}
     scenes = {scene_key(scene): scene for scene in manifest["scenes"]}
     if fixture["scene"] not in scenes:
         raise ValueError(f"fixture {fixture['name']}: the scene {fixture['scene']} is not in the manifest")
     return scenes[fixture["scene"]]
+
+
+def prepare_generated_scene(corpus, scene):
+    gifixtures.materialize(scene["generated"], corpus / scene_key(scene) / scene["entry"])
 
 
 def exposure_scale(ev100, compensation=0.0):
@@ -813,6 +826,8 @@ def resolve_rig(rig):
 def gi_jobs(manifest, fixture, args):
     """Returns one job per (rig, camera) of a fixture, with its resolved camera, rig and exposure."""
     scene = fixture_scene(manifest, fixture)
+    if "generated" in scene:
+        prepare_generated_scene(args.corpus, scene)
     jobs = []
     for rig in fixture["rigs"]:
         if args.rig and rig["name"] not in args.rig:
@@ -965,7 +980,7 @@ def prism_radiance(frame, kind, stops):
     return benchimage.merge_brackets(images, np.asarray(stops, np.float64))
 
 
-def gi_score(prism, reference):
+def gi_score(prism, reference, stops):
     """Scores Prism against the path tracer for one view.
 
     `prism` and `reference` hold `full` and `direct` linear exposed radiance and the `display` image of the full
@@ -976,16 +991,17 @@ def gi_score(prism, reference):
     full, direct = ([benchimage.downscale(image[kind], RADIANCE_BLOCK) for image in (reference, prism)]
                     for kind in ("full", "direct"))
     indirect = [full[index] - direct[index] for index in range(2)]
+    floor = float(benchimage.srgb_to_linear(1 / 255)) / 2.0 ** max(stops)
     metrics = {"flip": float(errors.mean()), "ssim": benchimage.ssim(reference["display"], prism["display"]),
                "psnr": benchimage.psnr(reference["display"], prism["display"]),
-               "rel": benchimage.relative_error(*full), "logrmse": benchimage.log_rmse(*full),
-               "ratio": benchimage.energy_ratio(*full),
+               "rel": benchimage.relative_error(*full, floor=floor), "logrmse": benchimage.log_rmse(*full),
+               "ratio": benchimage.energy_ratio(*full, floor=floor),
                "direct_flip": float(benchimage.flip(*direct_display).mean()),
-               "direct_rel": benchimage.relative_error(*direct, scale=full[0]),
-               "direct_ratio": benchimage.energy_ratio(*direct),
-               "indirect_rel": benchimage.relative_error(*indirect),
-               "indirect_ratio": benchimage.energy_ratio(*indirect)}
-    return {key: round(value, 5) for key, value in metrics.items()}, errors
+               "direct_rel": benchimage.relative_error(*direct, scale=full[0], floor=floor),
+               "direct_ratio": benchimage.energy_ratio(*direct, floor=floor),
+               "indirect_rel": benchimage.relative_error(*indirect, floor=floor),
+               "indirect_ratio": benchimage.energy_ratio(*indirect, floor=floor)}
+    return {key: round(value, 5) if value is not None else None for key, value in metrics.items()}, errors
 
 
 def gi_response(first, second):
@@ -1042,7 +1058,7 @@ def gi_run(args, manifest):
                     files["reference_indirect"] = (benchimage.tone_map(reference["full"] - reference["direct"]),
                                                    f"{name}.reference.indirect.png")
                 if "prism" in files and "reference" in files:
-                    result["metrics"], errors = gi_score(prism, reference)
+                    result["metrics"], errors = gi_score(prism, reference, stops)
                     files["flip"] = (benchimage.heat_map(errors), f"{name}.flip.png")
                     radiance[(job["rig"]["name"], job["cameraName"])] = {
                         "reference": (reference["full"], reference["direct"], job["exposure"]),
@@ -1057,8 +1073,10 @@ def gi_run(args, manifest):
                 metrics = result.get("metrics")
                 if metrics:
                     status += (f" flip={metrics['flip']:.4f} rel={metrics['rel']:.4f} direct_rel={metrics['direct_rel']:.4f}"
-                               f" indirect_rel={metrics['indirect_rel']:.4f} indirect_ratio={metrics['indirect_ratio']:.3f}"
-                               f" ratio={metrics['ratio']:.3f} direct_ratio={metrics['direct_ratio']:.3f}")
+                               f" indirect_rel={metrics['indirect_rel']:.4f}"
+                               f" indirect_ratio={format_value(metrics['indirect_ratio'], 3) or 'n/a'}"
+                               f" ratio={format_value(metrics['ratio'], 3) or 'n/a'}"
+                               f" direct_ratio={format_value(metrics['direct_ratio'], 3) or 'n/a'}")
                 elif result["reference"] != "ok":
                     status += f" (reference: {result['reference']})"
                 print(f"[{index + 1}/{len(jobs)}] {job['fixture']}/{job['rig']['name']}/{job['cameraName']} {status}",

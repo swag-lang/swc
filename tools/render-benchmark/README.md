@@ -348,9 +348,20 @@ image back to the CPU.
 The Sample Viewer lights with an environment map and nothing else: it has no shadows of the sky and
 no bounced light, so it cannot judge global illumination. The `gi` entry of the manifest adds
 fixtures that can: a scene of the corpus, a lighting rig the manifest owns, pinned cameras, and an
-offline path tracer as the reference. The first fixture, `sponza`, reuses the pinned Sponza files
+offline path tracer as the reference. `sponza` reuses the pinned Sponza files
 of the `showcase` tier: a court open to the sky between two floors of arcades, where most of what a
 camera sees under the arcades is light that bounced off the sunlit floor.
+
+Two generated fixtures exercise GI in isolation. They have matte surfaces, no textures, a black
+environment and one punctual light. The benchmark writes their small GLBs into the external
+corpus automatically for `prepare`, `gi-reference` and `gi-run`.
+
+- `color-bleed` measures light reflected from red and green walls onto neutral receivers.
+  The paired rigs move the light across the room to measure the change in indirect light.
+- `thin-divider` measures light leaking across an opaque sheet into an isolated room. The
+  reference for the isolated camera is black. When the mean reference falls below the smallest
+  radiance step of a Prism exposure bracket, the report gives absolute error and leaves the
+  energy ratio blank.
 
 ### Rigs and cameras
 
@@ -418,12 +429,14 @@ The path tracer needs the pinned wheel in its own environment, outside the check
 ```sh
 python3 -m venv "$bench/venv"
 "$bench/venv/bin/pip" install mitsuba==3.6.4 numpy
-python3 tools/render-benchmark/run.py prepare --corpus "$bench/corpus" --fixture sponza
-python3 tools/render-benchmark/run.py gi-reference --corpus "$bench/corpus" --cache "$bench/cache" \
-  --python "$bench/venv/bin/python"
 python3 tools/render-benchmark/run.py gi-run --corpus "$bench/corpus" --cache "$bench/cache" \
-  --driver "$bench/out/prismbench" --output "$bench/gi-report"
+  --driver "$bench/out/prismbench" --output "$bench/gi-report" --python "$bench/venv/bin/python" \
+  --fixture color-bleed --fixture thin-divider --width 256 --height 144 --frames 64 \
+  --prism-option=-gi --prism-option=true --prism-option=-gi-cascades --prism-option=1 \
+  --prism-option=-gi-budget --prism-option=65536 --prism-option=-samples --prism-option=1
 ```
+
+Run `prepare --corpus "$bench/corpus" --fixture sponza` to fetch the architecture fixture.
 
 `gi-reference` renders the views missing from the cache; `gi-run` renders them too when it is given
 `--python`, then runs `prismbench` once per view, scores it and writes `results.json` and

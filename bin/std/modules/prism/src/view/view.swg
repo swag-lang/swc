@@ -19,10 +19,11 @@ struct ViewStatus
 {
     public
     {
-        requestedFrame: u64        // Most recent request serial, or zero before the first request.
-        completedFrame: u64        // Last request the worker finished, including failed requests.
-        startupFailed:  bool       // Whether the renderer failed to open.
-        failure:        String     // Startup or frame failure, or an empty string.
+        requestedFrame:   u64        // Most recent request serial, or zero before the first request.
+        completedFrame:   u64        // Last request the worker finished, including failed requests.
+        startupFailed:    bool       // Whether the renderer failed to open.
+        failure:          String     // Startup or frame failure, or an empty string.
+        drawnMeshRegions: u32        // Regional geometry draws in the completed frame, zero before a frame or on failure.
     }
 }
 
@@ -173,6 +174,7 @@ struct View
     picking:       PickingBuffer
     frameSerial:   u64
     framePending:  bool
+    drawnMeshRegions: u32
     failure:       String          // Why the device or the last frame failed.
     stats:         FrameStats      // Last frame the renderer measured.
     profiling:     bool = true     // Whether following frames are measured.
@@ -457,7 +459,8 @@ impl View
     mtd status()->ViewStatus
     {
         Sync.scopedLock(ref .mutex)
-        return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed, failure: .failure}
+        return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
+                failure: .failure, drawnMeshRegions: .drawnMeshRegions}
     }
 
     // Reads resource preparation counters without clearing [[Prism.View.takeActivity]].
@@ -892,6 +895,7 @@ private impl View
             view.frameSerial  = request.serial
             view.framePending = true
             view.failure      = #move failure
+            view.drawnMeshRegions = view.failure.isEmpty() ? renderer.drawnRegions : 0
             if profiler.hasFrameStats()
             {
                 view.stats.copyFrom(renderer.frameStats())

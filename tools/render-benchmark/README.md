@@ -386,6 +386,15 @@ cache's `cook_local_hits`, `cook_shared_hits`, `cook_misses` and the `sources_ha
 `source_bytes_hashed` a warm start avoids. `-farFactor` places the camera that many times farther
 and `-meshLevelError` sets the pixels a drawn level's error may
 cover, and the result line counts `drawn_triangles` and `mesh_resident_bytes`.
+Prism automatically uses regional streaming for eligible dense primitives when the camera can
+save enough triangles. The loading line reports `mesh_regions`, `mesh_resident_regions`, and
+`mesh_drawn_regions`, the regional draws at full detail.
+
+Measure the Sponza atrium with `-load Streamed -defer-meshes true -camera-index 0` to cover
+the classic path across many small primitives. For regional draws on Vitrine, use the same
+loading and mesh options with `-target -0.11 0.8 0.36 -distance 0.28 -radius 3 -pitch 72 -yaw 15
+-mesh-level-error 0`. Use a fresh cook directory for a cold sample and reuse it for the warm
+sample. Warm the shader cache separately for both cameras before timing.
 With `-gi` as well, each streamed primitive is traced by the probes through its proxy level, whose
 error `-gi-proxy-error` sets as a fraction of the finest probe spacing; the line reports `proxies`,
 `proxy_bytes`, `traced_triangles`, `traced_bytes`, the batched `traced_updates` with their CPU time

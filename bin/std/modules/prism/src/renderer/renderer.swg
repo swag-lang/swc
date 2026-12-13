@@ -260,6 +260,11 @@ struct Renderer
     meshUploadBudget:   u64  = 64 * 1024 * 1024       // Bytes of streamed geometry a frame writes, beyond its first primitive.
     imageMemoryBudget:  u64  = 1024 * 1024 * 1024     // Bytes of GPU memory the streamed images hold.
     meshLevels:         Array!{GpuMeshLevel}          // Levels of detail of the cooked primitives, a run per primitive.
+    drawnRegions:       u32
+    meshPageDraws:      Array!{DrawItem}
+    meshPageDrawLevels: Array!{u32}
+    meshPageDemand:     Array!{MeshRegionDemand}
+    meshPageKeys:       Array!{u64}
     meshLevelBytes:     u64                           // Bytes of the buffers of `meshLevels`.
     meshLevelError:     f32  = 1                      // Screen pixels the error of a drawn level of detail may cover.
     meshShadowError:    f32  = 1                      // Shadow texels the error of a caster's level of detail may cover.
@@ -2228,17 +2233,18 @@ internal impl Renderer
         try .graph.execute(.device, recorders)
     }
 
-    mtd measureViewDemand(world: *const RenderWorld, camera: OrbitCamera, width, height: u32)
+    mtd measureViewDemand(world: *const RenderWorld, camera: OrbitCamera, frame: *const CameraFrame)
     {
+        .meshPageDrawLevels.clear()
         .lodEye    = camera.position()
-        .lodPixels = cast(f32, height) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
+        .lodPixels = cast(f32, frame.outputHeight) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
         if .imageStreaming or .meshStreaming
         {
             let profiler   = ref .frameProfiler
             let measuring  = profiler.beginJob("streaming demand")
-            let screenArea = cast(f32, width) * height
+            let screenArea = cast(f32, frame.outputWidth) * frame.outputHeight
             .measureImageDemand(world, screenArea)
-            .measureMeshDemand(world, .lodPixels, screenArea)
+            .measureMeshDemand(world, frame.viewProjection, .lodPixels, screenArea)
             profiler.endJob(measuring)
         }
     }
@@ -2916,7 +2922,7 @@ private impl Renderer
         let cameraDraws = jobs.addCaller(func|renderer, profiler, world, request, frame, picking|(_) fail
         {
             let camera = request.camera
-            renderer.measureViewDemand(world, camera, frame.outputWidth, frame.outputHeight)
+            renderer.measureViewDemand(world, camera, frame)
             let eye     = renderer.lodEye
             let forward = (camera.target - eye).normalized()
             let mark    = profiler.beginJob("prepare draws")
@@ -3354,9 +3360,10 @@ private impl Renderer
         .fadeDraws.clear()
         .levelFades.beginFrame()
         .drawnTriangles  = 0
+        .drawnRegions    = 0
         .shadowTriangles = 0
         var kept = 0_u64
-        for item in .drawItems where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
+        for item, index in .drawItems where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
         {
             let gpu         = ref .primitives[item.primitive]
             let material    = gpu.material
@@ -3373,7 +3380,13 @@ private impl Renderer
                 continue
             }
 
-            let choice = .cameraLevels(world, item.instance, item.primitive)
+            let pageLevel = .meshPageDrawLevels.isEmpty() ? NoLevel : .meshPageDrawLevels[index]
+            if pageLevel != NoLevel
+            {
+                .drawnRegions += 1
+            }
+
+            let choice = pageLevel == NoLevel ? .cameraLevels(world, item.instance, item.primitive) : LevelChoice{level: pageLevel}
             let level  = choice.level
             let fading = choice.next != NoLevel
             .drawnTriangles  += (level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount) / 3

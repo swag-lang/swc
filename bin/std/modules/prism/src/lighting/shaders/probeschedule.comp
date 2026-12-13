@@ -81,16 +81,20 @@ void main()
             if (rank < probes && probeSweep(probe, fixedOnly) == sweep)
                 item = fixedOnly ? 0x10000u : 1u;
 
-            // Alternate the source and destination halves so that each step needs
-            // just one barrier. The running count stays in a register.
+            // Fold two binary scan steps into each round. The halves alternate so one
+            // barrier separates writing a round's counts from reading them in the next.
             uint prefix = item;
             uint source = 0u;
             sharedCounts[local] = prefix;
-            for (uint offset = 1u; offset < ProbeScheduleGroup; offset <<= 1)
+            for (uint offset = 1u; offset < ProbeScheduleGroup; offset <<= 2)
             {
                 barrier();
                 if (local >= offset)
                     prefix += sharedCounts[source + local - offset];
+                if (local >= 2u * offset)
+                    prefix += sharedCounts[source + local - 2u * offset];
+                if (local >= 3u * offset)
+                    prefix += sharedCounts[source + local - 3u * offset];
                 source ^= ProbeScheduleGroup;
                 sharedCounts[source + local] = prefix;
             }

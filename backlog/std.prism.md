@@ -3103,8 +3103,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   to 16.7 ms on the Stained Glass Lamp. Commercial Refrigerator and A Beautiful Game keep
   their previous pixels and schedule no rear pass. The three probe-lit Vitrine views match
   their previous pixels through the mixed alpha path.
-- Next: compose alpha between two refractive panes and measure the layer budget on a hardware
-  GPU. The Stained Glass Lamp reference still shows more light in the amber beads.
+- Mixed views with two panes peel a second depth image and use it to classify alpha behind,
+  between and in front of the panes. The rear copy uses the rear alpha resolve. The foreground
+  copy contains the shaded rear pane and the alpha between the panes. All three resolves reuse
+  one alpha buffer and the glass reuses one mip chain. The two depth images together stay
+  within 8 MiB, and the pane triangles and overlapping blend triangles share a 65,536-triangle
+  budget. Views outside that budget use the split around the nearest pane.
+- The analytic card test checks all three depth intervals and a pixel covered by one pane.
+  Reversed submission matches all pixels on the emissive crossing at 0 and ±15 degrees.
+  At 768x480 with probe GI, the sum of median transparency passes in Vitrine goes from
+  64 to 92 ms from the front and from 51 to 82 ms from the right on software Vulkan.
+- Next: measure on a hardware GPU and limit additional rear work to overlapping regions.
+  The Stained Glass Lamp reference still shows more light in the amber beads.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Related: std.prism.009, std.prism.020, std.prism.022

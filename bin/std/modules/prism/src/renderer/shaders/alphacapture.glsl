@@ -21,7 +21,7 @@ uint64_t packAlphaLayer(vec4 surface)
 // any interleaving. Every other sample enters the weighted tail exactly once.
 uint64_t captureAlphaLayer(uint index, uint64_t sampleKey)
 {
-    uint table = alphaLayers.x;
+    uint table = transparentLayers.x;
     uint64_t previous = atomicMin(prismBuffer(alphaLayerBuffers, table).samples[index].x, sampleKey);
     sampleKey = max(previous, sampleKey);
     if (sampleKey == EmptyAlphaLayer)

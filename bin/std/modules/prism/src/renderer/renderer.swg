@@ -1505,11 +1505,13 @@ impl Renderer
         var behindGlass: TransparentPass
         var overlappingBack  = transparentPass
         var overlappingFront = transparentPass
+        var betweenPanes     = transparentPass
         var rearPane         = transparentPass
         var rearCopyPass: TransmissionCopyPass
-        var paneDepthPass: TransmissionDepthPass
-        var alphaClearPasses:   [5] AlphaClearPass
-        var alphaResolvePasses: [5] AlphaResolvePass
+        var paneDepthPass = TransmissionDepthPass{renderer: me, world, frame: frame}
+        var rearDepthPass: TransmissionDepthPass
+        var alphaClearPasses:   [6] AlphaClearPass
+        var alphaResolvePasses: [6] AlphaResolvePass
         var paneKeys, blendKeys: Array!{u64}
         var blendOcclusion: TransparentVisibilityPass
         var glassReflections: GlassReflectionPass
@@ -1907,18 +1909,19 @@ impl Renderer
 
             let orderedAlpha = not me.settings.neutralLighting and me.settings.samples == 1 and
                                me.alphaClearPipeline.isValid() and AlphaResources.supports(me.device.features(), width, height)
-            var alphaStages: [5] bool
+            var alphaStages: [6] bool
 
             let partitioned = transmits and me.settings.samples == 1 and me.device.features().sampledDepth and
                               me.partitionTransmission(transparentPass.keys, ref paneKeys, ref blendKeys)
             let splitsAlpha = partitioned and not blendKeys.isEmpty()
-            let layersPanes = partitioned and not splitsAlpha and
-                              me.canLayerPanes(world, paneKeys.toSlice(), frame.viewProjection, width, height)
+            let layersPanes = partitioned and (not splitsAlpha or orderedAlpha) and
+                              me.canLayerPanes(world, paneKeys.toSlice(), blendKeys.toSlice(), frame.viewProjection, width, height)
             var paneDepth: GraphResource
             if (splitsAlpha or layersPanes) and try me.preparePaneDepth(paneKeys.toSlice())
             {
                 paneDepth = .createTexture("pane depth", {width, height, format: .Depth32Float, renderable: true, mipmaps: false})
-                paneDepthPass = {renderer: me, world, frame, keys: paneKeys.toSlice(), depth: paneDepth}
+                paneDepthPass.keys  = paneKeys.toSlice()
+                paneDepthPass.depth = paneDepth
                 let depthPass = .addPass("transmission depth")
                 readViewTextures(graph, depthPass, inputs.toSlice())
                 .use(depthPass, paneDepth, .DepthTarget)
@@ -1943,7 +1946,7 @@ impl Renderer
                         overlappingBack.unclipped = behindGlass.keys
                         behindGlass.keys = []
                         alphaStages[1] = true
-                        alphaStages[4] = true
+                        alphaStages[5] = true
                     }
                 }
 
@@ -1955,13 +1958,33 @@ impl Renderer
                 overlappingBack.paneClip = .AlphaBehind
                 transparentPass.keys = paneKeys.toSlice()
             }
-            else if paneDepth.isValid() and layersPanes
+            if paneDepth.isValid() and layersPanes and (not splitsAlpha or alphaStages[1])
             {
-                // The scene depth keeps the nearest accepted rear fragment. Take a new color
-                // copy before shading the nearest pane over that rear layer.
+                var rearDepth: GraphResource
+                if splitsAlpha
+                {
+                    rearDepth = .createTexture("second pane depth", {width, height, format: .Depth32Float, renderable: true, mipmaps: false})
+                    rearDepthPass = paneDepthPass
+                    rearDepthPass.depth = rearDepth
+                    rearDepthPass.nearest = paneDepth
+                    let depthPass = .addPass("second transmission depth")
+                    readViewTextures(graph, depthPass, inputs.toSlice())
+                    .read(depthPass, paneDepth)
+                    .use(depthPass, rearDepth, .DepthTarget)
+                    recorders.add(ref rearDepthPass)
+
+                    overlappingBack.rearDepth = rearDepth
+                    betweenPanes = overlappingFront
+                    betweenPanes.rearDepth = rearDepth
+                    betweenPanes.paneClip = .AlphaBetween
+                    alphaStages[3] = true
+                }
+
+                // The second copy includes the rear refraction and any alpha in front of it.
                 rearPane = transparentPass
                 rearPane.paneDepth = paneDepth
                 rearPane.paneClip = .RearGlass
+                rearPane.rearDepth = rearDepth
                 transparentPass.paneDepth = paneDepth
                 transparentPass.paneClip = .NearestGlass
             }
@@ -1974,15 +1997,15 @@ impl Renderer
                 }
                 else
                 {
-                    alphaStages[3] = try me.prepareAlphaCapture(transparentPass.keys)
+                    alphaStages[4] = try me.prepareAlphaCapture(transparentPass.keys)
                 }
             }
 
-            let stages = [ref behindGlass, ref overlappingBack, ref rearPane, ref transparentPass, ref overlappingFront]
-            let stageNames = ["transparent behind glass", "alpha behind pane", "rear glass", "transparent", "alpha in front of pane"]
-            let clearNames = ["alpha clear behind glass", "alpha clear behind pane", "", "alpha clear", "alpha clear in front of pane"]
-            let captureNames = ["alpha capture behind glass", "alpha capture behind pane", "", "alpha capture", "alpha capture in front of pane"]
-            let resolveNames = ["alpha resolve behind glass", "alpha resolve behind pane", "", "alpha resolve", "alpha resolve in front of pane"]
+            let stages = [ref behindGlass, ref overlappingBack, ref rearPane, ref betweenPanes, ref transparentPass, ref overlappingFront]
+            let stageNames = ["transparent behind glass", "alpha behind pane", "rear glass", "alpha between panes", "transparent", "alpha in front of pane"]
+            let clearNames = ["alpha clear behind glass", "alpha clear behind pane", "", "alpha clear between panes", "alpha clear", "alpha clear in front of pane"]
+            let captureNames = ["alpha capture behind glass", "alpha capture behind pane", "", "alpha capture between panes", "alpha capture", "alpha capture in front of pane"]
+            let resolveNames = ["alpha resolve behind glass", "alpha resolve behind pane", "", "alpha resolve between panes", "alpha resolve", "alpha resolve in front of pane"]
             var capture: AlphaResources
             var transmissionSource: GraphResource
             for stage, index in stages
@@ -2055,6 +2078,10 @@ impl Renderer
                 if stage.paneDepth.isValid()
                 {
                     .read(blended, stage.paneDepth)
+                }
+                if stage.rearDepth.isValid()
+                {
+                    .read(blended, stage.rearDepth)
                 }
                 readViewTextures(graph, blended, inputs.toSlice())
                 if stage.transmission.isValid()
@@ -3862,26 +3889,31 @@ private impl Renderer
 
     // Separated pane bounds need only one shading pass. Compare the projected draw bounds
     // directly for small groups, and use conservative grid occupancy for many panes.
-    mtd const canLayerPanes(world: *const RenderWorld, panes: [..] const u64, viewProjection: Matrix4x4, width, height: u32)->bool
+    mtd const canLayerPanes(world: *const RenderWorld, panes, blends: [..] const u64, viewProjection: Matrix4x4, width, height: u32)->bool
     {
-        // Bound the extra D32 image to 8 MiB and the geometry of each extra pass to 32K triangles.
-        const MaxPixels  = 2_u64 * 1024 * 1024
-        const MaxIndices = 32_u64 * 1024 * 3
-        if panes.count < 2 or cast(u64, width) * height > MaxPixels
+        // Keep pane depth storage within 8 MiB. Mixed views have two depth images and a
+        // geometry budget for both the rear pane and the alpha that needs another capture.
+        let mixed = blends.count != 0
+        let maxPixels  = (mixed ? 1_u64 : 2_u64) * 1024 * 1024
+        let maxIndices = (mixed ? 64_u64 : 32_u64) * 1024 * 3
+        if panes.count < 2 or cast(u64, width) * height > maxPixels
         {
             return false
         }
 
         var indices = 0_u64
-        for key in panes
+        for group in [panes, blends]
         {
-            let index = key & DrawIndexMask
-            let level = .drawPipelines[index].level
-            let gpu   = ref .primitives[.drawItems[index].primitive]
-            indices += level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount
-            if indices > MaxIndices
+            for key in group
             {
-                return false
+                let index = key & DrawIndexMask
+                let level = .drawPipelines[index].level
+                let gpu   = ref .primitives[.drawItems[index].primitive]
+                indices += level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount
+                if indices > maxIndices
+                {
+                    return false
+                }
             }
         }
 

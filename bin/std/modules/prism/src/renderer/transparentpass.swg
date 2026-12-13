@@ -88,6 +88,7 @@ enum PaneClip
     AlphaBehind
     RearGlass
     NearestGlass
+    AlphaBetween
 }
 
 // Draws the blended and transmissive draws over the shaded opaque scene, in the order given.
@@ -110,6 +111,7 @@ struct TransparentPass
     visibility:   GraphResource     // Near-field visibility of the foremost alpha-blended surfaces.
     reflections:  GraphResource     // Mirror reflections of the foremost clear surfaces.
     paneDepth:    GraphResource     // Nearest transmissive depth for clipping alpha or glass layers.
+    rearDepth:    GraphResource     // Second pane depth when alpha is split around both panes.
     paneClip:     PaneClip
     capture:      AlphaResources
     unclipped:    [..] const u64 = []  // Draws wholly behind the panes fill the entire transmission source.
@@ -152,10 +154,15 @@ impl IRenderPass for TransparentPass
             frame.transmissionDepth[3] = cast(u32, .paneClip)
         }
 
+        if .rearDepth.isValid()
+        {
+            frame.transparentLayers[1] = graph.textureDescriptor(.rearDepth).index
+        }
+
         let target = graph.target(.color)
         if .capture.layers.isValid()
         {
-            frame.alphaLayers[0] = graph.bufferDescriptor(.capture.layers).index
+            frame.transparentLayers[0] = graph.bufferDescriptor(.capture.layers).index
             let views: [2] TextureView = [{graph.texture(.capture.weights)}, {graph.texture(.capture.opticalDepth)}]
             commands.beginTexturePass(views, {}, target)
         }
@@ -190,6 +197,7 @@ struct TransmissionDepthPass
     frame:    FrameUniforms
     keys:     [..] const u64 = []
     depth:    GraphResource
+    nearest:  GraphResource     // Read when peeling the next pane behind this depth.
 }
 
 impl IRenderPass for TransmissionDepthPass
@@ -197,7 +205,14 @@ impl IRenderPass for TransmissionDepthPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.beginDepthPass({graph.texture(.depth)})
-        commands.setUniforms(ForwardPass.FrameBinding, .frame)
+        var frame = .frame
+        if .nearest.isValid()
+        {
+            frame.transmissionDepth[1] = .renderer.defaultEntry.index
+            frame.transmissionDepth[2] = graph.textureDescriptor(.nearest).index
+        }
+
+        commands.setUniforms(ForwardPass.FrameBinding, frame)
         recordDraws(.renderer, .world, .keys, .TransmissionDepth, commands)
         commands.endPass()
     }

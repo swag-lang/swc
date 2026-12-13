@@ -489,6 +489,60 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     Swag.require(occluded.pixelColor(64, 64).r == front)
 }
 
+// White alpha cards between differently tinted panes receive only the front tint. Cards
+// behind, in front of, and outside the footprint of the rear pane exercise the other intervals.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().sampledDepth or not gpu.features().fragmentInt64Atomics or not gpu.features().r16FloatBlend
+    {
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    renderer.settings.samples = 1
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {1, 1, 1, 1}})
+    scene.materials.add(Prism.Material{baseColor: {0.25, 1, 1, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1})
+    scene.materials.add(Prism.Material{baseColor: {1, 0.25, 1, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {1, 1, 1, 0.5}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {0, 0, 0, 0.5}})
+    addSquare(ref scene, 4, -2, 0)
+    addSquare(ref scene, 0.69, -0.24, 1)
+    addSquare(ref scene, 1.05, 0.24, 2)
+    addSquare(ref scene, 0.13, -0.55, 4, translation: {-0.37, 0, 0})
+    addSquare(ref scene, 0.13, 0, 3)
+    addSquare(ref scene, 0.13, 0.52, 3, translation: {0.33, 0, 0})
+    addSquare(ref scene, 0.13, -0.05, 4, translation: {0.89, 0, 0})
+
+    let image = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    let samples: [4] s32 = [48, 64, 85, 109]
+    let expectedRed: [4] s32 = [71, 152, 152, 137]
+    let expectedGreen: [4] s32 = [71, 99, 152, 71]
+    let expectedBlue: [4] s32 = [137, 188, 188, 137]
+    for x, index in samples
+    {
+        let color = image.pixelColor(x, 64)
+        Swag.require(Math.abs(cast(s32, color.r) - expectedRed[index]) <= 2)
+        Swag.require(Math.abs(cast(s32, color.g) - expectedGreen[index]) <= 2)
+        Swag.require(Math.abs(cast(s32, color.b) - expectedBlue[index]) <= 2)
+    }
+
+    for index in scene.roots.count / 2
+    {
+        swap(ref scene.roots[index], ref scene.roots[scene.roots.count - 1 - index])
+    }
+
+    let reversed = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    for x in samples
+    {
+        Swag.require(reversed.pixelColor(x, 64) == image.pixelColor(x, 64))
+    }
+}
+
 // An oblique, nonuniformly scaled volume gives its dispersed rays different path lengths.
 // With spectrally neutral absorption, the longer paths through the slab transmit less light.
 #[Swag.TestTag("integration.renderer.vulkan")]

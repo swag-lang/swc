@@ -123,22 +123,49 @@ Surface interpolatedSurface()
     return s;
 }
 
+float sampledPaneDepth(uint descriptor)
+{
+    return texelFetch(prismTexture2D(none, descriptor, transmissionDepth.y), ivec2(gl_FragCoord.xy), 0).r;
+}
+
 void main()
 {
 #ifdef LEVEL_FADE
     clipLevelFade();
 #endif
-#if defined(PASS_TRANSPARENT) && (defined(ALPHA_BLEND) || defined(MATERIAL_TRANSMISSION))
+#if defined(PASS_TRANSMISSION_DEPTH)
+    if (transmissionDepth.z != 0u && gl_FragCoord.z <= sampledPaneDepth(transmissionDepth.z))
+        discard;
+#elif defined(PASS_TRANSPARENT) && (defined(ALPHA_BLEND) || defined(MATERIAL_TRANSMISSION))
     if (transmissionDepth.z != 0u)
     {
-        float pane = texelFetch(prismTexture2D(none, transmissionDepth.z, transmissionDepth.y), ivec2(gl_FragCoord.xy), 0).r;
+        float nearest = sampledPaneDepth(transmissionDepth.z);
+        uint clip = transmissionDepth.w;
+        uint rearDescriptor = transparentLayers.y;
 #ifdef ALPHA_BLEND
-        bool behind = pane < 1.0 && gl_FragCoord.z >= pane;
-        if (behind != (transmissionDepth.w != 0u))
-            discard;
+        bool behindNearest = nearest < 1.0 && gl_FragCoord.z >= nearest;
+        if (clip == 0u)
+        {
+            if (behindNearest)
+                discard;
+        }
+        else
+        {
+            if (!behindNearest)
+                discard;
+
+            float rear = rearDescriptor != 0u ? sampledPaneDepth(rearDescriptor) : 1.0;
+            bool between = rear < 1.0 && gl_FragCoord.z < rear;
+            if (between != (clip == 4u))
+                discard;
+        }
 #else
-        bool rear = transmissionDepth.w == 2u;
-        if (rear ? gl_FragCoord.z <= pane : gl_FragCoord.z != pane)
+        if (clip == 2u)
+        {
+            if (rearDescriptor != 0u ? gl_FragCoord.z != sampledPaneDepth(rearDescriptor) : gl_FragCoord.z <= nearest)
+                discard;
+        }
+        else if (gl_FragCoord.z != nearest)
             discard;
 #endif
     }

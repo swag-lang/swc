@@ -203,6 +203,15 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
         order.add(cast(u32, index))
     }
 
+    var smallBins: [64] u8
+    var largeBins: Array!{u8}
+    var itemBins = Swag.makeSlice(ref smallBins[0], smallBins.count)
+    if boxes.count > smallBins.count
+    {
+        largeBins.resize(boxes.count)
+        itemBins = largeBins.toSlice()
+    }
+
     let root = cast(u32, nodes.count)
     nodes.add(BvhNode{})
 
@@ -264,6 +273,7 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
             {
                 let box = boxes[order[i]]
                 let bin = binOf(box.center(), axis, low, width)
+                itemBins[i] = cast(u8, bin)
                 binBoxes[bin].add(box)
                 binCounts[bin] += 1
             }
@@ -310,11 +320,14 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
                     continue
                 }
 
+                // Reuse the bin labels computed for this split. The finished suffix is no
+                // longer visited, so only the bin of the swapped-in item needs to be copied.
+                let pivot = cast(u8, bestBin)
                 var i = task.start
                 var j = task.end
                 while i < j
                 {
-                    if binOf(boxes[order[i]].center(), axis, low, width) <= bestBin
+                    if itemBins[i] <= pivot
                     {
                         i += 1
                     }
@@ -324,6 +337,7 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
                         let swapped = order[i]
                         order[i] = order[j]
                         order[j] = swapped
+                        itemBins[i] = itemBins[j]
                     }
                 }
 

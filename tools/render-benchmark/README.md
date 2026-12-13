@@ -95,6 +95,9 @@ reported separately from `frames_to_full`.
 
 `-probe-ray-queries true` requests GPU ray queries for the probes on supported devices.
 For a panorama, pass `-environment /absolute/path/to/sky.hdr` in place of `-sky`.
+With `-screen-space true`, use `-screen-diffuse false` or `-screen-reflections false` to
+remove one contribution at a time while keeping temporal anti-aliasing and the probe setup.
+`-traced-reflections` independently selects the reflections traced through scene geometry.
 
 ## Build and run
 

@@ -2016,9 +2016,10 @@ impl Renderer
                 }
             }
 
-            if reflects and transmits and top.isValid() and sceneColorDesc.samples == 1
+            if reflects and transmits and top.isValid() and gbuffer.isValid() and sceneColorDesc.samples == 1
             {
-                let region = me.glassRefractionRegion(world, frame.viewProjection, width, height)
+                let volume = me.glassRefractionRegion(world, frame.viewProjection, width, height)
+                let region = volume.region
                 if not region.isEmpty()
                 {
                     if not me.glassRefractionPipeline.isValid()
@@ -2027,8 +2028,9 @@ impl Renderer
                     }
 
                     let strength = Math.min(1.0, cast(f32, GlassRefractionPass.PixelBudget - GlassRefractionPass.workPixels(region)) / 8192.0)
+                    let opaqueDepth = gbufferPass.itemCount() ? gbuffer : GraphResource{}
                     glassRefraction = {pipeline: me.glassRefractionPipeline, constants: me.rayScene.constants(), region: region,
-                                       paneDepth: paneDepth, sampler: me.screenSpace.nearest}
+                                       paneDepth: paneDepth, opaqueDepth: opaqueDepth, nearest: volume.nearest, sampler: me.screenSpace.nearest}
                     glassRefraction.declare(graph, top, width, height)
                     transparentPass.frame.glassExit[2] = region.left | (region.top << 16)
                     transparentPass.frame.glassExit[3] = cast #bit (u32, strength)
@@ -4039,15 +4041,17 @@ private impl Renderer
 
     // Bounds the full-resolution ray work before dispatch. Large or near-plane-crossing volumes
     // keep the layered screen result.
-    mtd const glassRefractionRegion(world: *const RenderWorld, viewProjection: Matrix4x4, width, height: u32)->TransmissionRegion
+    mtd const glassRefractionRegion(world: *const RenderWorld, viewProjection: Matrix4x4, width, height: u32)
+                                   ->{region: TransmissionRegion, nearest: f32}
     {
         if width > 65535 or height > 65535
         {
-            return {}
+            return {TransmissionRegion{}, 0}
         }
 
         var low = Vector2{1, 1}
         var high = Vector2{-1, -1}
+        var nearest = 1.0_f32
         var found = false
         for key in .transparentKeys
         {
@@ -4061,26 +4065,29 @@ private impl Renderer
             let bounds = OccludedDrawBounds.of(gpu.drawBounds, world.transforms[item.instance], viewProjection)
             if gpu.drawBounds.isEmpty() or bounds.nearest <= 0
             {
-                return {}
+                return {TransmissionRegion{}, 0}
             }
 
             low = {Math.min(low.x, bounds.low.x), Math.min(low.y, bounds.low.y)}
             high = {Math.max(high.x, bounds.high.x), Math.max(high.y, bounds.high.y)}
+            let state = .drawPipelines[key & DrawIndexMask]
+            // Bind-pose bounds do not establish a minimum depth for a deformed surface.
+            nearest = .pipelines.key(state.shading).has(ShaderKey.DeformedBit) ? 0 : Math.min(nearest, bounds.nearest)
             found = true
         }
 
         if not found
         {
-            return {}
+            return {TransmissionRegion{}, 0}
         }
 
         let region = TransmissionRegion.projected(low, high, width, height)
         if region.isEmpty() or GlassRefractionPass.workPixels(region) >= GlassRefractionPass.PixelBudget
         {
-            return {}
+            return {TransmissionRegion{}, 0}
         }
 
-        return region
+        return {region, nearest}
     }
 
     // Finds the transmissive draws and the sorted prefix entirely behind their world bounds.

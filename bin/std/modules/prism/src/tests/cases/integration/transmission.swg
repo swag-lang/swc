@@ -824,23 +824,23 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     var primitives: Array!{Prism.Primitive}
     primitives.add(#move sphere)
     placeMesh(ref scene, #move primitives)
+    scene.nodes[0].translation = {0.26, 0.19, 0}
 
-    let raster = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    let raster = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(77, 54)
     renderer.settings.tracedReflections.enabled = true
-    let sky = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    let sky = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(77, 54)
     Swag.require(livePasses(ref renderer, "glass refraction") == 1)
     addSquare(ref scene, 1, -1.5, 1)
-    let blocked = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    let blocked = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(77, 54)
 
     Console.printf("glass exits: raster %, sky %/%, blocked %\n", raster.g, sky.r, sky.g, blocked.g)
     Swag.require(sky.g > raster.g + 80 and sky.g > sky.r + 40,
                  "the glass exit loses the sky radiance or its volume attenuation")
     Swag.require(blocked.g < sky.g / 2, "the glass exit sees the sky through an opaque wall")
 
-
     scene.materials.add(Prism.Material{unlit: true, baseColor: {1, 0, 0, 0.75}, alphaMode: .Blend})
     scene.meshes[1].primitives[0].material = 2
-    let blended = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    let blended = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(77, 54)
     Swag.require(blended.r > blended.g + 50 and blended.g < sky.g / 2,
                  "the glass exit replaces a blended layer with the sky")
 

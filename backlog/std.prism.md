@@ -777,6 +777,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   software Vulkan runs, down from 22.2 ms in the initial prototype before seeding the entry
   ray with the pane depth. Measure the pass on a hardware GPU and examine radiance from
   scene hits and longer internal paths on the remaining dark parts of the beads.
+- Sky exit queries reject candidates behind the opaque G-buffer before tracing. With a
+  nearest-pane depth image, that depth locates the candidate. A view without one uses the
+  nearest depth of the projected volume bounds as a conservative lower bound. Deformed draws
+  disable the bounds-based rejection. Views without opaque draws skip the extra depth read.
+  A cropped volume-only depth pass preserved pixels, but the raster cost offset the ray
+  savings on the lamp and increased the combined time on the sphere arrays. Reusing the
+  existing depths preserves all twelve public-scene views and the lamp's reversed submission.
+  At 640x400 on software Vulkan, the median of three pass medians drops from 13.53 to
+  10.70 ms on the lamp, and from 7.35 to 6.50 ms on a sphere array partially hidden by
+  an opaque panel. Both image pairs are pixel-identical.
 - Progress: the glass reflection pass stores and dispatches only the workgroups covered by
   the projected glass bounds. It keeps the same camera rays and forward filter, including at the
   viewport edge. The mirror panel, the panel moved to the edge of the view and AnisotropyBarnLamp

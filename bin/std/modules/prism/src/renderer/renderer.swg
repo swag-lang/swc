@@ -1034,7 +1034,6 @@ impl Renderer
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
         let desc = try .device.targetDesc(target)
-        try .beginStreamingFrame()
         try .renderFrame(world, camera, target, desc, background, overlays)
     }
 
@@ -1050,16 +1049,7 @@ impl Renderer
         if .device is ITargetTexelReadback as readback
         {
             let desc = try .device.targetDesc(target)
-            try .beginStreamingFrame()
-            if desc.width != .pickingSize.width or desc.height != .pickingSize.height
-            {
-                let next = try .device.createTarget({width: desc.width, height: desc.height, format: .Rgba32Float})
-                .device.destroyTarget(.pickingTarget)
-                .pickingTarget = next
-                .pickingSize   = {desc.width, desc.height}
-            }
-
-            try .renderFrame(world, camera, target, desc, background, overlays, .pickingTarget)
+            try .renderFrame(world, camera, target, desc, background, overlays, true)
             let reading = .frameProfiler.beginWait("picking readback")
             defer .frameProfiler.endJob(reading)
             let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, desc.width) / desc.height))
@@ -1070,24 +1060,48 @@ impl Renderer
         fail Errors.BadParameterError{"picking needs a device with target texel readback"}
     }
 
-    private mtd renderFrame(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, desc: TargetDesc, background: Vector4, overlays: [..] const IRenderOverlay, picking: TargetHandle = {}) fail
+    private mtd renderFrame(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, desc: TargetDesc, background: Vector4, overlays: [..] const IRenderOverlay, picking: bool = false) fail
     {
         var frame = CameraFrame{outputWidth: desc.width, outputHeight: desc.height}
         let request  = RenderView{camera: camera, target: target, settings: .settings, background: background, overlays: overlays}
         let renderer = me
         let input    = ref request
         let features = .device.features()
+        let prepare  = .frameJobs.addCaller(func|renderer, ref frame, picking|(_) fail
+        {
+            try renderer.beginStreamingFrame()
+            if picking
+            {
+                try renderer.preparePickingTarget(frame.outputWidth, frame.outputHeight)
+            }
+        })
         let upload   = .scheduleDrawTable(world, ref .frameProfiler)
         let parallelCull = world.slotCount() >= RenderWorld.CullBatch * 2
         let cull = scheduleCamera(ref .frameJobs, world, input, ref .viewState, ref frame, ref features, .lighting, parallelCull)
         let draw     = .frameJobs.addCaller(func|renderer, world, input, ref frame, picking|(_) fail
         {
-            try renderer.renderView(world, input, ref frame, picking)
+            let pickingTarget = picking ? renderer.pickingTarget : TargetHandle{}
+            try renderer.renderView(world, input, ref frame, pickingTarget)
         })
+        .frameJobs.precede(prepare, upload)
         .frameJobs.precede(cull, draw)
         .frameJobs.precede(upload, draw)
         defer .frameJobs.reset()
+        defer #fail .frameProfiler.abandonFrame()
         try .frameJobs.run()
+    }
+
+    private mtd preparePickingTarget(width, height: u32) fail
+    {
+        if width == .pickingSize.width and height == .pickingSize.height
+        {
+            return
+        }
+
+        let next = try .device.createTarget({width: width, height: height, format: .Rgba32Float})
+        .device.destroyTarget(.pickingTarget)
+        .pickingTarget = next
+        .pickingSize   = {width, height}
     }
 
     private func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, features: *const DeviceFeatures, lighting, useWorkers: bool)->Threading.TaskNode
@@ -1126,7 +1140,6 @@ impl Renderer
 
         let neutral  = .settings.neutralLighting
         let profiler = ref .frameProfiler
-        defer #fail profiler.abandonFrame()
 
         let camera     = request.camera
         let target     = request.target
@@ -1916,8 +1929,6 @@ impl Renderer
         }
 
         try .validateViews(views)
-        try .beginStreamingFrame(true)
-        .graph.advancePool()
         let settings = .settings
         defer
         {
@@ -1931,22 +1942,30 @@ impl Renderer
             .viewDescriptors.clear()
         }
 
-        try .beginViewBatch(views)
-
         let renderer = me
+        let prepare  = .frameJobs.addCaller(func|renderer, views|(_) fail
+        {
+            try renderer.beginStreamingFrame(true)
+            renderer.graph.advancePool()
+            try renderer.beginViewBatch(views)
+        })
         let features = .device.features()
         let profiler = ref (unwrap .stateOf(views[0].view)).frameProfiler
         let parallelCull = views.count > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
         var previous = .scheduleDrawTable(world, profiler)
+        .frameJobs.precede(prepare, previous)
+
+        var submitted = 0_u64
         for request, index in views
         {
             let state  = unwrap .stateOf(request.view)
             let frame  = ref .cameraFrames[index]
             let input  = ref views[index]
             let cull   = scheduleCamera(ref .frameJobs, world, input, state, frame, ref features, .lighting, parallelCull)
-            let draw   = .frameJobs.addCaller(func|renderer, world, input, state, frame|(_) fail
+            let draw   = .frameJobs.addCaller(func|renderer, world, input, state, frame, ref submitted|(_) fail
             {
                 try renderer.renderViewRequest(world, input, state, frame)
+                submitted += 1
             })
             .frameJobs.precede(cull, draw)
             // Views share GPU tables and may sample the targets of earlier draws.
@@ -1955,6 +1974,16 @@ impl Renderer
         }
 
         defer .frameJobs.reset()
+        defer #fail
+        {
+            // A cancelled view can already have culling marks from this batch.
+            for index in submitted until views.count
+            {
+                let state = unwrap .stateOf(views[index].view)
+                state.frameProfiler.abandonFrame()
+            }
+        }
+
         try .frameJobs.run()
     }
 

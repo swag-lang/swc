@@ -323,6 +323,8 @@ impl IRenderOverlay for SlotOverlay
     catch renderer.renderViews(ref world, views) into error
     Swag.require(error.value() is Errors.BadParameterError and right.threadId == 0)
     Swag.require(device.submissions.count == submissions)
+    let skipped = unwrap renderer.views[views[1].view.slot - 1].state
+    Swag.require(skipped.frameProfiler.recordCount.load() == 0)
     left.failDraw = false
     expect renderer.renderViews(ref world, views)
     Swag.require(right.threadId == callerId)

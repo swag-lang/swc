@@ -117,7 +117,8 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     // the screen-space diffuse light when `diffuse`. A black material occlusion map simulates
     // a glTF surface whose baked visibility says it receives no ambient light. A negative
     // `materialOcclusion` omits the map, otherwise it sets the map's strength.
-    func renderCorridor(gpu: IDevice, target: TargetHandle, camera: OrbitCamera, middle, corner: {x: s32, y: s32}, occlusion, diffuse: bool, materialOcclusion = -1_f32)->{middle: f32, corner: f32} fail
+    func renderCorridor(gpu: IDevice, target: TargetHandle, camera: OrbitCamera, middle, corner: {x: s32, y: s32}, occlusion, diffuse: bool,
+                        materialOcclusion = -1_f32, blendFloor = false)->{middle: f32, corner: f32} fail
     {
         var scene = glowingCorridor()
         if materialOcclusion >= 0
@@ -134,6 +135,14 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
                 uv.resize(primitive.positions.count)
                 primitive.texCoordSets.add(#move uv)
             }
+        }
+
+        if blendFloor
+        {
+            var floor = scene.materials[0]
+            floor.alphaMode = .Blend
+            scene.meshes[0].primitives[0].material = cast(u32, scene.materials.count)
+            scene.materials.add(floor)
         }
 
         var renderer = try Renderer.create(gpu)
@@ -185,6 +194,17 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
                  "the packed map changes probe lighting with material occlusion disabled")
     Swag.require(Math.abs(baked.middle - unbaked.middle) <= unbaked.middle * 0.05,
                  "material occlusion darkens traced light")
+    if gpu.features().rayQuery
+    {
+        let blended = expect renderCorridor(gpu, target, camera, middle, corner, false, false, blendFloor: true)
+        let shadowed = expect renderCorridor(gpu, target, camera, middle, corner, true, false, blendFloor: true)
+        Console.printf("transparent probe occlusion: middle % to %, corner % to %\n",
+                       blended.middle, shadowed.middle, blended.corner, shadowed.corner)
+        Swag.require(Math.abs(shadowed.middle - blended.middle) <= blended.middle * 0.05,
+                     "transparent occlusion darkens a point beyond the near field of the wall")
+        Swag.require(shadowed.corner / shadowed.middle < blended.corner / blended.middle * 0.9,
+                     "the alpha-blended floor loses the indirect shadow of the wall")
+    }
     Swag.require(device.stats().stateMismatches == 0)
 }
 

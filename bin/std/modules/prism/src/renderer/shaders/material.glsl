@@ -857,6 +857,10 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
         probes = sampleProbeLobes(position, m.ng, m.bentNormal, reflect(-v, specularNormal), needsSpecular, reflected);
 #endif
     vec3 diffuse = probeDiffuseLight(m.bentNormal, probes, m.occlusion) * baseColor;
+#ifdef PRISM_TRANSPARENT_OCCLUSION
+    if (m.metallic < 1.0 && m.transmissionFactor < 1.0 && m.diffuseTransmissionFactor < 1.0)
+        diffuse *= multiBounceVisibility(transparentVisibility(), baseColor);
+#endif
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
     vec4 back = vec4(0.0);
 #ifdef PRISM_PROBES
@@ -1217,6 +1221,10 @@ void prepareLighting(inout MaterialInfo m, vec3 v)
 vec4 shadeSurface(Surface s)
 {
     MaterialInfo m = evaluateMaterial(s);
+#ifdef ALPHA_BLEND
+    if (m.baseColor.a <= 0.0)
+        return vec4(0.0);
+#endif
 #ifdef MATERIAL_UNLIT
     return m.baseColor;
 #else

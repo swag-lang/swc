@@ -118,7 +118,7 @@ impl AnimationInstance
         .evaluatePose(world)
         if .rig.meshes.count
         {
-            world.noteTransformChange()
+            world.notePlacementChange()
         }
     }
 

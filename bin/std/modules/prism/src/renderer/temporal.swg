@@ -162,7 +162,7 @@ impl TemporalState
     // `world`, so that the next frame knows where its instances were.
     mtd finish(world: *const RenderWorld)
     {
-        let revision = world.transformRevision
+        let revision = world.placementRevision
         if not revision or revision != .previousRevision
         {
             let slots = world.slotCount()

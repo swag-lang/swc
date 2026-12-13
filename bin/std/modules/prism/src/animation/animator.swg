@@ -55,7 +55,7 @@ impl Animator
         {
             if movesInstances
             {
-                world.noteTransformChange()
+                world.notePlacementChange()
             }
         }
 

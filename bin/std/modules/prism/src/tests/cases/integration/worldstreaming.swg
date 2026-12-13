@@ -193,7 +193,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let wall  = NodeItem.of(world.instanceOf(0))
     let scaleWall = Matrix4x4.createScale({-2, 2, 1})
     world.placeItem(wall, scaleWall, Matrix4x4.createTranslation({1.9, 0, 1.75}))
-    world.noteTransformChange()
+    world.notePlacementChange()
     Swag.require(world.depthRevision == revision)
     let beforePartial = device.stats().draws
     expect renderer.renderViews(ref world, views)
@@ -212,7 +212,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
 
     // Return the wall before moving it completely out of the picture with another stale snapshot.
     world.placeItem(wall, scaleWall, Matrix4x4.createTranslation({0, 0, 1.75}))
-    world.noteTransformChange()
+    world.notePlacementChange()
     for 8
     {
         expect renderer.renderViews(ref world, views)
@@ -230,7 +230,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     // both leave the previously hidden geometry visible through their footprint.
     world.placeItem(NodeItem.of(world.instanceOf(1)), scaleWall, Matrix4x4.createTranslation({0, 0, 1.75}))
     world.placeItem(NodeItem.of(world.instanceOf(2)), scaleWall, Matrix4x4.createTranslation({0, 0, 1.5}))
-    world.noteTransformChange()
+    world.notePlacementChange()
     Swag.require(world.depthRevision == revision)
     expect renderer.renderViews(ref world, views)
     Swag.require(frontState.occlusion.usable and

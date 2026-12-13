@@ -2735,7 +2735,7 @@ private impl Renderer
     mtd uploadDrawTable(world: *const RenderWorld) fail
     {
         let count    = world.transforms.count
-        let revision = world.transformRevision
+        let revision = world.placementRevision
         if not count or (revision and revision == .drawRevision)
         {
             return

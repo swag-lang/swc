@@ -2,7 +2,7 @@
 
 using Core, Core.Math, Core.Math.Geometry
 
-private var g_TransformRevision: Swag.AtomicValue!{u64}
+private var g_PlacementRevision: Swag.AtomicValue!{u64}
 
 // A node index that names no node.
 private const NoNode = Swag.U32.Max
@@ -214,7 +214,7 @@ struct RenderWorld
 {
     // One entry per instance slot. A free slot places `NoMesh`.
     transforms:     Array!{Matrix4x4}
-    transformRevision: u64                // Identifies the current contents of the draw table.
+    placementRevision: u64                // Identifies the current placements and model transforms.
     normalMatrices: Array!{Matrix4x4}     // Inverse transpose of each transform.
     boxes:          Array!{WorldBox}      // World box of each instance.
     meshes:         Array!{u32}           // Mesh each instance places, or `NoMesh`.
@@ -307,7 +307,7 @@ impl RenderWorld
         .deformNodes(scene)
         if .transforms.count
         {
-            .noteTransformChange()
+            .notePlacementChange()
         }
     }
 
@@ -339,7 +339,7 @@ impl RenderWorld
         .deformNodes(scene)
         if result
         {
-            .noteTransformChange()
+            .notePlacementChange()
             .depthRevision += 1
         }
 
@@ -358,7 +358,7 @@ impl RenderWorld
     mtd addDeformed(mesh: u32, transform: Matrix4x4, jointCount, weightCount: u32)->InstanceHandle
     {
         let handle = .appendInstance(mesh, transform, jointCount, weightCount)
-        .noteTransformChange()
+        .notePlacementChange()
         return handle
     }
 
@@ -402,7 +402,7 @@ impl RenderWorld
     {
         Swag.assert(.contains(instance), "the instance was removed")
         .place(instance.slot, transform)
-        .noteTransformChange()
+        .notePlacementChange()
         .depthRevision += 1
     }
 
@@ -414,6 +414,7 @@ impl RenderWorld
         .boxes[instance.slot]  = WorldBox.from({})
         .freeSlots.add(instance.slot)
         .liveCount -= 1
+        .notePlacementChange()
         .depthRevision += 1
     }
 
@@ -480,7 +481,7 @@ impl RenderWorld
     {
         .depthRevision += 1
         .transforms.clear()
-        .transformRevision = 0
+        .placementRevision = 0
         .normalMatrices.clear()
         .boxes.clear()
         .meshes.clear()
@@ -513,11 +514,11 @@ impl RenderWorld
 
 internal impl RenderWorld
 {
-    // Publishes a new revision after changing a batch of model transforms. Disjoint writers
+    // Publishes a new revision after adding, removing or moving instances. Disjoint writers
     // can publish together. The renderer reads the revision once the writers are done.
-    mtd noteTransformChange()
+    mtd notePlacementChange()
     {
-        Swag.atomicStore(ref .transformRevision, g_TransformRevision.add(1) + 1)
+        Swag.atomicStore(ref .placementRevision, g_PlacementRevision.add(1) + 1)
     }
 
     // Adds only asset bounds, keeping existing instance slots and authored node placements.

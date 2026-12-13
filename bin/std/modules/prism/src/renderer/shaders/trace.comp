@@ -25,7 +25,8 @@ PRISM_PUSH_CONSTANTS
     float distance;        // Longest ray, in world units.
     uint  probeVolume;
     uint  probeData;
-    uint  hitLight;        // Irradiance and coverage of an accepted diffuse hit.
+    uint  hitLight;        // Reflected irradiance and probe coverage of an accepted diffuse hit.
+    uint  reflectance;     // Diffuse reflectance and eligibility for probe shading.
 } pc;
 
 // Smallest GGX alpha traced, so that densities stay within half floats in the resolve.
@@ -100,9 +101,10 @@ void main()
             {
                 screenProbeVolume = pc.probeVolume;
                 screenProbeData = pc.probeData;
-                vec3 towardHit = normalize(separation);
-                vec3 front = hitPosition - towardHit * (1.6 * probeParams().y * probeCascadeSpacing(0u).x);
-                imageStore(IMAGE_RGBA16F(pc.hitLight), cell, sampleProbeIrradiance(front, towardHit));
+                vec4 albedo = fetchTexel(pc.reflectance, hitTexel, 0);
+                vec3 hitNormal = readGBuffer(pc.normals, hitTexel).normal;
+                vec4 probes = sampleProbeIrradiance(hitPosition, hitNormal);
+                imageStore(IMAGE_RGBA16F(pc.hitLight), cell, vec4(probes.rgb * albedo.rgb, probes.a * albedo.a));
             }
 #endif
             return;

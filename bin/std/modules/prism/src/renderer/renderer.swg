@@ -1422,7 +1422,7 @@ impl Renderer
             var gbuffer: GraphResource
             if screenSpace
             {
-                gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(width, height), true)
+                gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(width, height, me.device.features().maxColorImages >= 3), true)
                 gbufferPass.gbuffer = gbuffer
                 let gbufferWrite = .addPass("g-buffer")
                 readViewTextures(graph, gbufferWrite, inputs.toSlice())
@@ -2473,6 +2473,11 @@ private impl Renderer
         result.vertex += cast(string, VertexShader)
 
         result.fragment = defines
+        if pass == .GBuffer and .device.features().maxColorImages >= 3
+        {
+            result.fragment += "#define GBUFFER_REFLECTANCE\n"
+        }
+
         result.fragment += cast(string, BrdfSource)
         result.fragment += Environment.glslSource()
         if lights
@@ -2568,11 +2573,11 @@ private impl Renderer
             desc.attachments = {color: .Rgba32Float, samples: 1}
         }
 
-        // The G-buffer stores normals and motion in two single-sampled color images.
+        // The G-buffer stores normals and motion, with diffuse reflectance on devices with a third output.
         if gbuffer
         {
-            desc.attachments = {color: ScreenSpaceLighting.NormalFormat, samples: 1, colorCount: 2}
-            desc.attachments.extraColors[0] = ScreenSpaceLighting.MotionFormat
+            let target = ScreenSpaceLighting.gbufferDesc(0, 0, .device.features().maxColorImages >= 3)
+            desc.attachments = {color: target.format, samples: target.samples, colorCount: target.colorCount, extraColors: target.extraFormats}
             desc.uniformBlocks = ScreenSpaceLighting.UniformBlocks
         }
 

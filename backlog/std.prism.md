@@ -1813,10 +1813,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Measure higher probe-ray budgets with hardware ray queries on a mid-range GPU, against the
   pinned offline reference and an interactive frame-time budget. Render the pinned 1280x720,
   1024-sample reference once on a workstation and keep its cache.
-- Extend the same-camera path-traced comparison to the Bistro exterior. Measure the indirect
-  light on the pavement, shaded facades and the arcade before and after the probes settle.
-  The original GLB's black material occlusion maps make gaps in probe and screen-ray coverage
-  visible wherever the renderer still relies on the untraced environment.
+- In the Bistro street-level comparison, the shaded pavement is close to Cycles with probes alone
+  and becomes brighter with screen-space lighting and traced reflections. Shaded facades and
+  planters are also brighter than the reference. Isolate the diffuse and glossy contributions
+  at the fixed camera and sky to separate the remaining transport error from the resolve.
+  The original GLB's black material occlusion maps expose gaps in traced coverage wherever the
+  renderer falls back to the environment.
   [Bistro fixture and public renders](../tools/render-benchmark/README.md#external-scenes)
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-

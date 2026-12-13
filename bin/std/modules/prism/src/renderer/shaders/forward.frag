@@ -33,6 +33,9 @@ layout(location = 0) out vec4 fragment;
 VARYING(8) in vec4 currentClip;
 VARYING(9) in vec4 previousClip;
 layout(location = 1) out vec4 motion;
+#ifdef GBUFFER_REFLECTANCE
+layout(location = 2) out vec4 reflectance;
+#endif
 
 // Returns the octahedral coordinates of unit vector `n`, in the range 0 to 1, as the screen-space
 // passes decode them (screenspace.glsl).
@@ -133,6 +136,16 @@ void main()
 #endif
 #ifdef MATERIAL_UNLIT
     m.perceptualRoughness = 1.0;
+#endif
+#ifdef GBUFFER_REFLECTANCE
+#ifdef MATERIAL_UNLIT
+    reflectance = vec4(0.0);
+#else
+    vec3 albedo = m.baseColor.rgb * (1.0 - m.metallic) * (1.0 - m.f0Dielectric * m.specularWeight);
+    albedo *= (1.0 - m.transmissionFactor) * (1.0 - m.diffuseTransmissionFactor);
+    // Emissive hits need the previous frame's light, which includes their own emission.
+    reflectance = vec4(albedo, any(greaterThan(m.emissive, vec3(0.0))) ? 0.0 : 1.0);
+#endif
 #endif
     fragment = vec4(encodeOctahedral(m.n), m.perceptualRoughness, 1.0);
     // Clip W is the view depth of the actual previous skinned or morphed point. Keep it

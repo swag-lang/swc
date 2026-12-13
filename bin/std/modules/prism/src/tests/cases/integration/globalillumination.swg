@@ -342,6 +342,74 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     Swag.require(not renderer.globalIllumination.data.isValid())
 }
 
+// The same probe irradiance falls on a red wall and a black wall. The screen-space bounce from
+// the wall must retain the color of its diffuse reflectance. No rays update the test's probes.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features()) or gpu.features().maxColorImages < 3
+    {
+        return
+    }
+
+    var scene: Scene
+    var mesh: Mesh
+    mesh.primitives.add(giQuad({}, {1.5, 0, 0}, {0, 0, 1.5}, 0))
+    mesh.primitives.add(giQuad({0, 0.6, -0.5}, {0, 0.6, 0}, {1.2, 0, 0}, 1))
+    scene.meshes.add(#move mesh)
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 1})
+    scene.materials.add(Material{baseColor: {1, 0, 0, 1}, metallic: 0, roughness: 1})
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera = giCamera({0, 0.25, -0.25}, 2.4)
+    camera.pitch = Angle.fromDegrees(35)
+    let target = expect gpu.createTarget({width: 65, height: 49})
+    defer gpu.destroyTarget(target)
+
+    var red, green: [2] f32
+    for variant in 2
+    {
+        if variant == 1
+        {
+            scene.materials[1].baseColor = {0, 0, 0, 1}
+        }
+
+        var renderer = expect giRenderer(gpu, [8, 8, 8], 1)
+        renderer.settings.globalIllumination.enabled = false
+        renderer.settings.screenSpace.enabled = true
+        renderer.settings.screenSpace.diffuse.enabled = true
+        renderer.settings.screenSpace.diffuse.resolution = .Full
+        renderer.settings.screenSpace.debugView = .IndirectDiffuse
+        expect renderer.upload(ref scene)
+        renderer.settings.globalIllumination.enabled = true
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        fillProbes(gpu, ref renderer, .Active)
+        for 12
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        let image = expect gpu.readTarget(target)
+        for y in 49
+        {
+            for x in 65
+            {
+                red[variant]   += giLinear(image, cast(s32, x), cast(s32, y))
+                green[variant] += giLinear(image, cast(s32, x), cast(s32, y), 1)
+            }
+        }
+    }
+
+    Console.printf("screen diffuse from red wall % %, from black wall % %\n", red[0], green[0], red[1], green[1])
+    Swag.require(red[0] > 1 and green[0] < red[0] * 0.1 and red[1] < red[0] * 0.1,
+                 "screen-space probe bounce carries the hit material's diffuse reflectance")
+}
+
 // A closed room lit only by its glowing ceiling: the probes trace it, so the floor receives the
 // light of the ceiling and of the walls, which tint the floor beside them. Without the glow, the
 // room stays black. With the screen-space lighting, the screen's light replaces the probes' within

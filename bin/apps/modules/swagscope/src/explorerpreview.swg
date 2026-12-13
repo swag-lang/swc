@@ -61,6 +61,31 @@ func onlinePreviewStamped(image: *const Image)->bool
     return false
 }
 
+// A file no renderer could draw is remembered as a one-pixel image carrying this tag, so an
+// unreadable scene or a damaged document is not parsed again on every visit. The entry follows
+// the file: once the file changes, its key changes and it is tried again.
+const PreviewFailedTag = "PreviewFailed"
+
+func previewFailed(image: *const Image)->bool
+{
+    for ref record in image.metadata where record.isTag(cast([..] const u8, PreviewFailedTag))
+    {
+        return true
+    }
+
+    return false
+}
+
+private func failedPreview()->Image
+{
+    var image = Image.create(1, 1, .RGBA8)
+    var record: ImageMetadata
+    record.tag   = PreviewFailedTag
+    record.value = "1"
+    image.metadata.add(#move record)
+    return image
+}
+
 // A folder's mosaic carries one line per slot it shows: `image`, `folder` or `file:` and the
 // item's name, after a first line with how many items the folder holds.
 const FolderMosaicTag  = "Folder"
@@ -161,7 +186,8 @@ private func composeFolderMosaic(folder: string, inside: Array!{File.FileInfo}, 
 
     let side = FolderMosaicSide
     image = Image.create(side * 2, side * 2, .RGBA8)
-    var slots = Format.toString("%", items.count)
+    var slots    = Format.toString("%", items.count)
+    var complete = true
     for index in shown
     {
         if Swag.isCancelled()
@@ -176,10 +202,23 @@ private func composeFolderMosaic(folder: string, inside: Array!{File.FileInfo}, 
             continue
         }
 
-        var thumbnail = ThumbnailCache.read(catch ThumbnailCache.key(info.fullName, settings: settings, privacy: privacy) orelse {})
-        if not thumbnail.isValid() and not albumAudio(info.fullName)
+        // A folder reuses the previews its files already have. Only a picture is drawn here, and
+        // its preview is kept for its own tile; a film, a scene or a document waits for its tile,
+        // and the mosaic is composed again once it has one.
+        let childKey  = catch ThumbnailCache.key(info.fullName, settings: ThumbnailSettings.cacheIdentity(settings, info.fullName), privacy: privacy) orelse {}
+        var thumbnail = ThumbnailCache.read(childKey)
+        if not thumbnail.isValid() and service.isPicture(info.fullName)
         {
             thumbnail = catch service.render(info.fullName) orelse {}
+            if thumbnail.isValid() and not Swag.isCancelled()
+            {
+                ThumbnailFraming.labelImage(ref thumbnail)
+                catch ThumbnailCache.write(childKey, ref thumbnail, info.fullName, privacy)
+            }
+        }
+        else if not thumbnail.isValid() and not albumAudio(info.fullName)
+        {
+            complete = false
         }
 
         if not thumbnail.isValid() or thumbnail.width <= 1 or thumbnail.height <= 1
@@ -200,7 +239,7 @@ private func composeFolderMosaic(folder: string, inside: Array!{File.FileInfo}, 
     record.tag   = FolderMosaicTag
     record.value = slots
     image.metadata.add(#move record)
-    if not Swag.isCancelled()
+    if complete and not Swag.isCancelled()
     {
         catch ThumbnailCache.write(cache, ref image, folder, privacy)
     }
@@ -292,6 +331,15 @@ impl ExplorerPreview
             return
         }
 
+        // Old entries are swept once a session, after a preview is published rather than before.
+        defer
+        {
+            if not .opening
+            {
+                ThumbnailCache.pruneOnce()
+            }
+        }
+
         if not .archivePath.isEmpty() and .entry.isLink()
         {
             .linkTarget = try Viewers.Archive.Zip.loadLinkTarget(.archivePath, ref .entry, ref .archiveRange, .archiveVersion)
@@ -335,11 +383,17 @@ impl ExplorerPreview
         }
 
         var cache: String
+        let identity = ThumbnailSettings.cacheIdentity(.settings, media)
         if not .opening
         {
-            ThumbnailCache.pruneOnce()
-            cache  = catch ThumbnailCache.key(source, member, settings: .settings, privacy: .privacy) orelse {}
+            cache  = catch ThumbnailCache.key(source, member, settings: identity, privacy: .privacy) orelse {}
             .image = ThumbnailCache.read(cache)
+            if .image.isValid() and previewFailed(ref .image)
+            {
+                .image = {}
+                return
+            }
+
             if .image.isValid() and (.online and onlinePreviewStamped(ref .image))
             {
                 return
@@ -458,10 +512,15 @@ impl ExplorerPreview
                 }
 
                 ThumbnailFraming.labelImage(ref .image)
-                let current = catch ThumbnailCache.key(source, member, settings: .settings, privacy: .privacy) orelse {}
+                let current = catch ThumbnailCache.key(source, member, settings: identity, privacy: .privacy) orelse {}
                 if .image.isValid() and not Swag.isCancelled() and cache == current
                 {
                     catch ThumbnailCache.write(cache, ref .image, source, .privacy)
+                }
+                else if not .image.isValid() and not .needsOnline and not Swag.isCancelled() and cache == current
+                {
+                    let failed = failedPreview()
+                    catch ThumbnailCache.write(cache, ref failed, source, .privacy)
                 }
 
                 return
@@ -594,7 +653,7 @@ impl ExplorerPreview
             ThumbnailFraming.labelImage(ref .image)
 
             // A file replaced during rendering must not publish an image under its old identity.
-            let current = catch ThumbnailCache.key(source, member, settings: .settings, privacy: .privacy) orelse {}
+            let current = catch ThumbnailCache.key(source, member, settings: identity, privacy: .privacy) orelse {}
             if not .needsOnline and not providerFailed and not Swag.isCancelled() and cache == current
             {
                 catch ThumbnailCache.write(cache, ref .image, source, .privacy)

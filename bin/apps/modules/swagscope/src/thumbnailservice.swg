@@ -14,13 +14,17 @@ struct ThumbnailService
 
 impl ThumbnailService
 {
+    // Reports whether `path` is a picture, the one kind cheap enough to draw for a folder.
+    mtd isPicture(path: string)->bool
+    {
+        .prepare()
+        var pluginIndex: u64
+        return .registry.namePlugin(path, ref pluginIndex) and .registry.plugins[pluginIndex].key == "image"
+    }
+
     mtd render(path: string)->Image fail
     {
-        if not .ready
-        {
-            .registry = createViewerPluginRegistry()
-            .ready    = true
-        }
+        .prepare()
 
         var image   = try renderThumbnail(ref .registry, ref .renderer, path)
         let largest = Math.max(image.width, image.height)
@@ -33,6 +37,15 @@ impl ThumbnailService
         }
 
         return image
+    }
+
+    private mtd prepare()
+    {
+        if not .ready
+        {
+            .registry = createViewerPluginRegistry()
+            .ready    = true
+        }
     }
 }
 

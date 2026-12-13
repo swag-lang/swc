@@ -35,20 +35,8 @@ impl ThumbnailSettings
         settings.previewEpoch     = previewEpoch
         if window.onlineMovies
         {
-            settings.movieLanguage = window.app().language()
-            var token = tmdbStoredCredential("tmdb.token")
-            var key   = tmdbStoredCredential("tmdb.key")
-            if token.isEmpty()
-            {
-                token = Env.variable("SWAG_SCOPE_TMDB_TOKEN")
-            }
-
-            if key.isEmpty()
-            {
-                key = Env.variable("SWAG_SCOPE_TMDB_KEY")
-            }
-
-            settings.movieProviderStamp = Hash.hash64(Format.toString("%:%", token, key))
+            settings.movieLanguage      = window.app().language()
+            settings.movieProviderStamp = tmdbCredentialStamp()
         }
 
         if entry
@@ -63,6 +51,38 @@ impl ThumbnailSettings
         }
 
         return settings.encode()
+    }
+
+    // Returns the part of `settings` that changes the preview of `media`, the file a preview is
+    // drawn from. Only a sound or a video can take catalog artwork, so a document, a picture or a
+    // model keeps its cached preview when online artwork, its language or its credentials change.
+    func cacheIdentity(settings: string, media: string)->String
+    {
+        var full = catch decode(settings) { return String.from(settings) }
+        var kept: ThumbnailSettings
+        kept.previewEpoch = full.previewEpoch
+        if albumAudio(media)
+        {
+            kept.onlineMusic         = full.onlineMusic
+            kept.localArtworkOnly    = full.onlineMusic and full.localArtworkOnly
+            kept.musicId             = #move full.musicId
+            kept.choiceSize          = full.choiceSize
+            kept.choiceCreationStamp = full.choiceCreationStamp
+            kept.choiceModifiedStamp = full.choiceModifiedStamp
+        }
+        else if full.onlineMovies and full.movieDetection.nameMatches(media)
+        {
+            kept.onlineMovies       = true
+            kept.localArtworkOnly   = full.localArtworkOnly
+            kept.movieDetection     = #move full.movieDetection
+            kept.movieLanguage      = #move full.movieLanguage
+            kept.movieProviderStamp = full.movieProviderStamp
+        }
+
+        // Nothing that changes the preview leaves the key as plain as no settings at all.
+        let identity = kept.encode()
+        let neutral: ThumbnailSettings
+        return identity == neutral.encode() ? String.from("") : identity
     }
 
     mtd const encode()->String

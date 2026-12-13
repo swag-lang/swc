@@ -15,8 +15,16 @@ func cachedMediaIsFresh(image: *const Image, nowTicks: u64)->bool
     return true
 }
 
-// Persistent previews are identified by source metadata, archive member and renderer executable.
+// Persistent previews are identified by source metadata, archive member, settings and renderer
+// version. The version is the release of Scope and `ThumbnailRendererVersion`: a rebuild of the
+// same release keeps every preview, so raise the constant when a renderer changes what it draws.
 struct ThumbnailCache {}
+
+const ThumbnailRendererVersion = 11
+
+// A preview read again is kept for another season: its file is touched at most this often, so a
+// cache in daily use is never pruned while it is read.
+private const CacheTouchDays = 30
 
 // Optional rendered presentations shared by viewers. Readers opt in for expensive formats and
 // name the viewer, source format, rendition, and renderer settings that define their artifact.
@@ -230,7 +238,7 @@ impl ThumbnailCache
         return try clear(root.count ? String.from(root) : ThumbnailCache.directory())
     }
 
-    func key(source: string, member: string = "", executable: string = "", settings: string = "", privacy: File.MountPrivacy = {})->String fail
+    func key(source: string, member: string = "", settings: string = "", privacy: File.MountPrivacy = {}, renderer: string = "")->String fail
     {
         var policy = privacy.root.isEmpty() ? File.MountPrivacy.query(source) : privacy
         discard policy.refresh()
@@ -239,19 +247,15 @@ impl ThumbnailCache
             return ""
         }
 
-        let appPath  = executable.count ? executable : Env.executablePath()
         let file     = try File.info(source)
-        let app      = try File.info(appPath)
-        let identity = Format.toString("scope-thumbnail-10\n%\n%\n%\n%\n%\n%\n%\n%\n%\n%",
+        let version  = renderer.count ? String.from(renderer) : rendererIdentity()
+        let identity = Format.toString("scope-thumbnail\n%\n%\n%\n%\n%\n%\n%",
+                                       version,
                                        try Path.absolute(source),
                                        member,
                                        file.size,
                                        Hash.hash64(file.lastWriteTime),
                                        Hash.hash64(file.creationTime),
-                                       appPath,
-                                       app.size,
-                                       Hash.hash64(app.lastWriteTime),
-                                       Hash.hash64(app.creationTime),
                                        settings)
         let digest = Hash.Sha256.compute(cast([..] const u8, identity.toString()))
         var name: String
@@ -264,12 +268,17 @@ impl ThumbnailCache
         return Path.combine(policyDirectory(ref policy), name)
     }
 
+    // Returns the release and renderer version every key carries.
+    func rendererIdentity()->String => Format.toString("%.%.%-%", #swcversion, #swcrevision, #swcbuildnum, ThumbnailRendererVersion)
+
     func read(path: string)->Image
     {
-        if not path.count or not File.exists(path)
+        if not path.count
         {
             return {}
         }
+
+        let info = catch File.info(path) { return {} }
 
         var result: #returntype
         catch { result = try Image.load(path) }
@@ -278,10 +287,18 @@ impl ThumbnailCache
             catch File.delete(path)
         }
 
-        if result.isValid() and not cachedMediaIsFresh(ref result, Time.Timestamp.utcNow().ticks)
+        let now = Time.Timestamp.utcNow().ticks
+        if result.isValid() and not cachedMediaIsFresh(ref result, now)
         {
             catch File.delete(path)
             return {}
+        }
+
+        // Pruning goes by the write time: a preview still in use is touched now and then.
+        let written = Time.Timestamp.fromDateTime(info.lastWriteTime).ticks
+        if result.isValid() and written <= now and now - written >= CacheTouchDays * Time.TicksPerDay
+        {
+            catch File.touch(path)
         }
 
         return result

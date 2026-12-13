@@ -35,19 +35,19 @@ using Core, Pixel, Gui
     Swag.require((expect ThumbnailCache.clear(root)) == 0)
 }
 
-// Cache identity follows both the source and application, and separates archive members.
+// Cache identity follows the source and the renderer version, not the executable that reads it,
+// and separates archive members.
 #test
 {
     let source = Path.combine(Env.getSpecialDirectory(.Temp), "thumbnail-source.bin")
-    let app    = Path.combine(Env.getSpecialDirectory(.Temp), "thumbnail-app.bin")
     defer catch File.delete(source)
-    defer catch File.delete(app)
     discard expect File.writeAllText(source, "one")
-    discard expect File.writeAllText(app, "app")
-    let key = expect ThumbnailCache.key(source, executable: app)
+    let key = expect ThumbnailCache.key(source)
     defer catch File.delete(key)
-    Swag.require(key == (expect ThumbnailCache.key(source, executable: app)))
-    Swag.require(key != (expect ThumbnailCache.key(source, "member", app)))
+    Swag.require(key == (expect ThumbnailCache.key(source)))
+    Swag.require(key == (expect ThumbnailCache.key(source, renderer: ThumbnailCache.rendererIdentity())))
+    Swag.require(key != (expect ThumbnailCache.key(source, "member")))
+    Swag.require(key != (expect ThumbnailCache.key(source, renderer: "another renderer")))
 
     let display = expect ViewerDisplayCache.key(source, "image", ".svg", "display-2048", "scanfill-v2")
     Swag.require(display == (expect ViewerDisplayCache.key(source, "image", ".svg", "display-2048", "scanfill-v2")))
@@ -68,10 +68,38 @@ using Core, Pixel, Gui
     Swag.require(ThumbnailCache.read(key).isValid())
 
     discard expect File.writeAllText(source, "changed source")
-    let changed = expect ThumbnailCache.key(source, executable: app)
+    let changed = expect ThumbnailCache.key(source)
     Swag.require(changed != key and not ThumbnailCache.read(changed).isValid())
-    discard expect File.writeAllText(app, "changed application")
-    Swag.require(changed != (expect ThumbnailCache.key(source, executable: app)))
+}
+
+// Online artwork settings reach only the keys of media that can take catalog artwork: a model, a
+// picture or a document keeps its preview when they change.
+#test
+{
+    var online: ThumbnailSettings
+    online.onlineMovies       = true
+    online.onlineMusic        = true
+    online.movieDetection     = Viewers.Film.MovieDetectionSettings.defaults()
+    online.movieLanguage      = "fr"
+    online.movieProviderStamp = 7
+    var offline = online
+    offline.onlineMovies  = false
+    offline.onlineMusic   = false
+    offline.movieLanguage = "en"
+    let first  = online.encode()
+    let second = offline.encode()
+    for name in ["scene.glb", "photo.png", "report.pdf"]
+    {
+        Swag.require(ThumbnailSettings.cacheIdentity(first, name) == ThumbnailSettings.cacheIdentity(second, name), name)
+    }
+
+    Swag.require(ThumbnailSettings.cacheIdentity(first, "Heat (1995).mkv") != ThumbnailSettings.cacheIdentity(second, "Heat (1995).mkv"))
+    Swag.require(ThumbnailSettings.cacheIdentity(first, "track.flac") != ThumbnailSettings.cacheIdentity(second, "track.flac"))
+
+    // A refresh still renews every preview.
+    var renewed = online
+    renewed.previewEpoch = 1
+    Swag.require(ThumbnailSettings.cacheIdentity(first, "scene.glb") != ThumbnailSettings.cacheIdentity(renewed.encode(), "scene.glb"))
 }
 
 // The display cache uses fast compression without filtering. Both cache writers preserve their pixels.
@@ -160,6 +188,44 @@ using Core, Pixel, Gui
     }
 }
 
+// A file no renderer can draw is remembered, so its next visit does not parse it again.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(64, 64)
+    let source = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-broken-%.glb", Guid64.random()))
+    discard expect File.writeAllText(source, "not a scene")
+    defer catch File.delete(source)
+    let key = expect ThumbnailCache.key(source)
+    defer catch File.delete(key)
+
+    var first: ExplorerPreview
+    first.path = source
+    first.start(ref host.surfaceWnd)
+    first.wait()
+    host.pump()
+    Swag.require(not first.image.isValid() and first.service.ready)
+    let remembered = ThumbnailCache.read(key)
+    Swag.require(previewFailed(ref remembered))
+
+    var second: ExplorerPreview
+    second.path = source
+    second.start(ref host.surfaceWnd)
+    second.wait()
+    host.pump()
+    Swag.require(not second.image.isValid() and not second.service.ready)
+
+    // Once the file changes, it is tried again.
+    discard expect File.writeAllText(source, "still not a scene, but another one")
+    var third: ExplorerPreview
+    third.path = source
+    third.start(ref host.surfaceWnd)
+    third.wait()
+    host.pump()
+    Swag.require(third.service.ready)
+    catch File.delete(expect ThumbnailCache.key(source))
+}
+
 // A cached frame stays a worker fallback while final artwork is due. Once a provider result
 // is stamped, including a miss, revisiting the folder has no network work to schedule.
 #test
@@ -171,7 +237,7 @@ using Core, Pixel, Gui
     defer catch File.delete(source)
     let policy   = ThumbnailSettings{onlineMovies: true, movieDetection: {minimumMinutes: 0}}
     let settings = policy.encode()
-    let key      = expect ThumbnailCache.key(source, settings: settings)
+    let key      = expect ThumbnailCache.key(source, settings: ThumbnailSettings.cacheIdentity(settings, source))
     defer catch File.delete(key)
     var frame = Image.create(24, 18, .RGB8)
     expect ThumbnailCache.write(key, ref frame)

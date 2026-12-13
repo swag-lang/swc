@@ -240,8 +240,47 @@ func validTMDBKey(key: string)->bool
     return true
 }
 
+// The identity of the configured TMDB credentials, which thumbnail keys of films carry. It is read
+// once and again only after credentials are saved, so asking for it costs no file access.
+private var g_TMDBStampLock:  Swag.Mutex
+private var g_TMDBStamp:      u64
+private var g_TMDBStampKnown: bool
+
+func tmdbCredentialStamp()->u64
+{
+    g_TMDBStampLock.lock()
+    defer g_TMDBStampLock.unlock()
+    if not g_TMDBStampKnown
+    {
+        var token = tmdbStoredCredential("tmdb.token")
+        var key   = tmdbStoredCredential("tmdb.key")
+        if token.isEmpty()
+        {
+            token = Env.variable("SWAG_SCOPE_TMDB_TOKEN")
+        }
+
+        if key.isEmpty()
+        {
+            key = Env.variable("SWAG_SCOPE_TMDB_KEY")
+        }
+
+        g_TMDBStamp      = Hash.hash64(Format.toString("%:%", token, key))
+        g_TMDBStampKnown = true
+    }
+
+    return g_TMDBStamp
+}
+
+private func forgetTMDBCredentialStamp()
+{
+    g_TMDBStampLock.lock()
+    g_TMDBStampKnown = false
+    g_TMDBStampLock.unlock()
+}
+
 func saveTMDBCredentials(directory, token, key: string, clear: bool) fail
 {
+    defer forgetTMDBCredentialStamp()
     let tokenPath = Path.combine(directory, "tmdb.token")
     let keyPath   = Path.combine(directory, "tmdb.key")
     if clear

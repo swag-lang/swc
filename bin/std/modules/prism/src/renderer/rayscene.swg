@@ -139,7 +139,7 @@ struct TraceFrameData
     previousViewProjection: Matrix4x4
     environmentRotation:    Matrix4x4     // Turns world directions into environment directions.
     cameraPosition:         Vector4       // Exposure scale in W.
-    environment:            Vector4       // Intensity, then the bits of the cube entry and its sampler entry.
+    environment:            Vector4       // Intensity, then cube, sampler and BRDF table entries packed as bits.
     counts:                 [4] u32       // Emissive triangles and punctual lights.
     structures:             [4] u32       // Top level of Prism.RayTracingScene in the acceleration structure table, zero for none.
 }
@@ -627,7 +627,7 @@ impl RayScene
     // Builds the instance hierarchy, the light list and the frame constants of `world` seen
     // through `frame`, and copies them to the GPU. `headlight` is a directional light standing
     // in for the lights of a world without any, black for none.
-    mtd prepareFrame(device: IDevice, world: *const RenderWorld, frame: TraceFrameData, environment: *const Environment, cubeSampler: SamplerHandle, headlight: TracedLight, sun: RenderLight) fail
+    mtd prepareFrame(device: IDevice, world: *const RenderWorld, frame: TraceFrameData, environment: *const Environment, cubeSampler: SamplerHandle, brdfTable: TextureHandle, headlight: TracedLight, sun: RenderLight) fail
     {
         Swag.assert(.uploaded, "upload a scene before tracing it")
         .frame = frame
@@ -740,8 +740,9 @@ impl RayScene
         }
 
         try .prepareEnvironment(device, environment, cubeSampler)
+        let table = try .describe(device, brdfTable.id, false)
         .frame.environmentRotation = environment.uniforms().rotation
-        .frame.environment = {environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), 0}
+        .frame.environment = {environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), cast #bit (f32, table)}
         try .lightArray.write(device, elementsOf(.lights.toSlice()))
         try .lightTableArray.write(device, elementsOf(.lightTable.entries.toSlice()))
         try .punctualArray.write(device, elementsOf(.punctual.toSlice()))

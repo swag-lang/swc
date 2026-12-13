@@ -2792,7 +2792,7 @@ private impl Renderer
         headlight.direction = -toLight
         headlight.kind      = cast(u32, LightKind.Directional)
         headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
-        try .rayScene.prepareFrame(.device, world, traced, unwrap .frameEnvironment, .clampSampler, headlight, .frameSun())
+        try .rayScene.prepareFrame(.device, world, traced, unwrap .frameEnvironment, .clampSampler, .baker.brdfTable, headlight, .frameSun())
         if .rayStructures.isBuilt()
         {
             try .rayStructures.prepareFrame(.device, ref .rayScene)

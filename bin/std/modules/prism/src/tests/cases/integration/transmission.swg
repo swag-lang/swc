@@ -249,6 +249,30 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
                  "a nonuniform node scale changes the direction of the refracted ray")
 }
 
+// An oblique, nonuniformly scaled volume gives its dispersed rays different path lengths.
+// With spectrally neutral absorption, the longer paths through the slab transmit less light.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true})
+    var slab = Prism.Material{metallic: 0, roughness: 0, transmission: 1, dispersion: 16}
+    slab.volume = {thickness: 0.9, attenuationDistance: 0.4, attenuationColor: {0.25, 0.25, 0.25}}
+    scene.materials.add(slab)
+    addSquare(ref scene, 4, -1.5, 0)
+    addSquare(ref scene, 1, 0, 1, Angle.fromDegrees(35).radians)
+    scene.nodes[1].scale = {0.25, 1, 2}
+
+    let image = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    let color = image.pixelColor(64, 64)
+    Swag.require(cast(s32, color.r) - color.g > 4 and cast(s32, color.g) - color.b > 4,
+                 "the dispersed channels share the attenuation of the same ray")
+}
+
 // Baked ambient occlusion on a glass sheet describes light arriving at its surface. A white
 // object behind the sheet retains its radiance even where the sheet's occlusion map is black.
 #[Swag.TestTag("integration.renderer.vulkan")]

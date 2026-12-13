@@ -7,7 +7,7 @@ using Core, Core.Math
 #test
 {
     let font = DebugDraw.debugFont()
-    Swag.require(font.ready and font.width == DebugDraw.AtlasWidth and font.height >= 32 and font.height <= 512)
+    Swag.require(font.ready and font.width == DebugDraw.AtlasWidth and font.height >= 32 and font.height <= 1024)
     Swag.require(font.pixels.count == cast(u64, font.width) * font.height * 4)
     Swag.require(font.ascender > 0 and
                  font.descender > 0 and
@@ -33,6 +33,10 @@ using Core, Core.Math
     // The font is monospaced; characters it does not hold draw as a question mark.
     Swag.require(font.advances[DebugDraw.glyphIndex('i')] == font.advances[DebugDraw.glyphIndex('W')])
     Swag.require(DebugDraw.glyphIndex(0xE9) == DebugDraw.glyphIndex('?') and DebugDraw.glyphIndex(10) == DebugDraw.glyphIndex('?'))
+    let bold   = DebugDraw.glyphIndex('A', .Bold)
+    let italic = DebugDraw.glyphIndex('A', .Italic)
+    Swag.require(bold != italic and font.glyphs[bold].height != 0 and font.glyphs[italic].height != 0)
+    Swag.require(font.glyphs[DebugDraw.iconGlyph(.Shaders)].width == DebugDraw.IconBitmapSize)
 }
 
 // Text is measured from its advances and lines, its padding around.
@@ -100,7 +104,7 @@ using Core, Core.Math
 #test
 {
     const sizes: [?] {width, height: u32, density: f32, fits: bool} = [
-        {640, 360, 1, true}, {108, 200, 1, true}, {760, 84, 1.5, true},
+        {640, 360, 1, true}, {108, 200, 1, true}, {760, 168, 1.5, true},
         {180, 265, 1.25, true}, {20, 128, 1, false}, {200, 32, 2, false}]
 
     var hud: DebugDraw.Hud
@@ -180,6 +184,39 @@ using Core, Core.Math
             Swag.require(reachedMargin, Format.toString("anchor % at % x % (scale %)", index, dimensions.width, dimensions.height, dimensions.density))
         }
     }
+}
+
+// The panel prioritizes recent entries and animates the rows through a change in capacity.
+#test
+{
+    var lines: Array!{DebugDraw.HudLine}
+    for i in 7
+    {
+        lines.add({id: i + 1, serial: i + 1})
+    }
+
+    var frame: DebugDraw.Frame
+    frame.reset({})
+    var writer = frame.writer()
+    var panel: DebugDraw.HudPanel
+    let style = DebugDraw.HudStyle{}
+    panel.draw(ref writer, lines.toSlice(), 400, 280, 340, 220, style, 1000)
+    Swag.require(panel.hidden == 2 and panel.rows.count == 5)
+    Swag.require(panel.rows[0].line.id == 7 and panel.rows[0].slot == 0)
+
+    lines.add({id: 8, serial: 8})
+    panel.draw(ref writer, lines.toSlice(), 400, 280, 340, 220, style, 1030)
+    Swag.require(panel.hidden == 3 and panel.rows.count == 6)
+    Swag.require(panel.rows[0].line.id == 7 and panel.rows[0].slot > 0 and panel.rows[0].slot < 1)
+    Swag.require(not panel.rows[4].visible and panel.rows[4].opacity > 0 and panel.rows[4].opacity < 1)
+    Swag.require(panel.rows[5].line.id == 8 and panel.rows[5].visible)
+
+    panel.draw(ref writer, lines.toSlice(), 400, 280, 340, 220, style, 1300)
+    Swag.require(panel.rows.count == 5)
+    lines.removeAtOrdered(6)
+    panel.draw(ref writer, lines.toSlice(), 400, 280, 340, 220, style, 1330)
+    Swag.require(panel.hidden == 2 and panel.rows.count == 6)
+    Swag.require(not panel.rows[0].visible and panel.rows[0].opacity > 0 and panel.rows[0].opacity < 1)
 }
 
 // Text through the renderer: the overlay uploads the font once, names its glyph table, atlas and

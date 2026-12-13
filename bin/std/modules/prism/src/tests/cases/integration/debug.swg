@@ -10,7 +10,7 @@ const DebugSize = 64_u32
 #test
 {
     const sizes: [?] {width, height: u32, scale, density: f32} = [
-        {320, 180, 1, 1}, {172, 148, 0.5, 1}, {284, 104, 0.85, 1.5}, {141, 212, 0.67, 2}]
+        {640, 180, 1, 1}, {344, 148, 0.5, 1}, {568, 156, 0.85, 1.5}, {480, 212, 0.67, 2}]
 
     let device = openTestDevice()
     defer closeTestDevice(device)
@@ -29,7 +29,8 @@ const DebugSize = 64_u32
     let drawn: IRenderOverlay = ref overlay
     defer drawn.release(gpu)
     overlay.addEmitter(ref hud)
-    hud.post(.BottomRight, "Compiling material shaders", DebugDraw.Hud.Forever)
+    let runs: [2] DebugDraw.HudRun = [{String.from("Using ")}, {String.from("fallback"), .Bold}]
+    hud.post(.BottomRight, DebugDraw.HudMessage{category: "Material", runs: runs, icon: .Warning}, DebugDraw.Hud.Forever)
     let overlays: [1] IRenderOverlay = [drawn]
     let style = DebugDraw.HudStyle{ink: {1, 0, 0, 1}, veil: {1, 1, 1, 1}}
     for dimensions in sizes
@@ -47,7 +48,7 @@ const DebugSize = 64_u32
         let inset = cast(s32, scaledStyle.margin)
         let right = image.width - inset - 1
         let bottom = image.height - inset - 1
-        var reachesRight, reachesBottom, hasText: bool
+        var reachesRight, reachesBottom, hasText, hasIcon: bool
         for y in image.height
         {
             for x in image.width
@@ -63,10 +64,11 @@ const DebugSize = 64_u32
                 reachesRight  = reachesRight or px == right
                 reachesBottom = reachesBottom or py == bottom
                 hasText       = hasText or cast(s32, color.r) - color.g > 48
+                hasIcon       = hasIcon or cast(s32, color.r) - color.g > 25 and cast(s32, color.g) - color.b > 30
             }
         }
 
-        Swag.require(reachesRight and reachesBottom and hasText,
+        Swag.require(reachesRight and reachesBottom and hasText and hasIcon,
                      Format.toString("HUD at % x % with render scale %", dimensions.width, dimensions.height, dimensions.scale))
     }
 }

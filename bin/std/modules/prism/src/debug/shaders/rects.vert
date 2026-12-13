@@ -3,6 +3,8 @@
 layout(location = 0) flat out vec4 vColor;
 layout(location = 1) flat out vec3 vWorld;
 layout(location = 2) flat out float vFade;
+layout(location = 3) out vec2 vLocal;
+layout(location = 4) flat out vec3 vBox;
 
 void main()
 {
@@ -29,5 +31,7 @@ void main()
     vec2 size    = vec2(uintBitsToFloat(second.z), uintBitsToFloat(second.w));
     vec2 along   = vec2((corner == 1u || corner == 2u || corner == 4u) ? 1.0 : 0.0,
                         (corner == 2u || corner == 4u || corner == 5u) ? 1.0 : 0.0);
-    gl_Position  = offsetClip(snapClip(clip), box + along * size);
+    vLocal       = along * size;
+    vBox         = vec3(size, screen ? vWorld.z : 0.0);
+    gl_Position  = offsetClip(snapClip(clip), box + vLocal);
 }

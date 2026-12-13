@@ -78,7 +78,7 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
 
     if log.logs and log.hud
     {
-        log.hud.set(.BottomRight, cookKey(kind), cookText(kind, count))
+        logViewCook(log.hud, kind, count)
     }
 }
 
@@ -98,7 +98,7 @@ internal func reportViewShaders(log: *ViewActivityLog, stats: Shader.CacheStats,
     count.cached = cached
     if log.logs and log.hud
     {
-        log.hud.set(.BottomRight, cookKey(.Shaders), cookText(.Shaders, count))
+        logViewCook(log.hud, .Shaders, count)
     }
 }
 

@@ -67,12 +67,13 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(daylight.solarSky.enabled and daylight.solarSky.hour == 12 and daylight.environmentIntensity == 1)
 
     // The frame-rate reading is available once the renderer measured its first frame.
-    let image   = showModelFrame(ref host, window, view, frames: 2)
+    view.view!.setHud({style: {veil: {0.25, 0.07, 0.4, 1}}})
+    let image   = showModelFrame(ref host, window, view, frames: view.framesShown + 2)
     let rect    = view.surfaceRect()
     let inset   = Prism.DebugDraw.HudStyle{}.margin
     let hud     = image.pixelColor(cast(s32, rect.x + inset + 2), cast(s32, rect.bottom() - inset - 2))
     let outside = image.pixelColor(cast(s32, rect.x + inset + 2), cast(s32, rect.bottom() - inset))
-    Swag.require(hud.r > 220 and hud.g > 220 and hud.b > 220 and outside.r <= 220,
+    Swag.require(hud.b >= 90 and hud.g < 35 and (outside.b < 90 or outside.g >= 35),
                  "the frame-rate band does not keep its lower margin")
     let ground  = image.pixelColor(cast(s32, rect.x + 4), cast(s32, rect.y + 4))
     var covered = 0

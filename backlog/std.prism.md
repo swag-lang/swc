@@ -2716,6 +2716,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Their draw constants use the display dimensions. A Vulkan pixel test checks the bottom and
   right HUD margins at full resolution and with a smaller internal render target.
   World-space debug draws still use the depth of the opaque scene.
+- Outcome: the HUD atlas holds regular, bold and italic Roboto Mono alongside tinted icon masks.
+  The bottom-right log uses a stable category and message layout. It favors the newest entries,
+  reports the number of hidden entries, and animates the remaining rows as older entries fade.
 - Decision: the debug path targets the explicit device contract and Vulkan only. Its shaders are
   Vulkan GLSL 4.50 (push constants, the bindless buffer table at set 0 binding 2,
   `gl_VertexIndex`); a device without native bindless tables, storage buffers and indirect draws

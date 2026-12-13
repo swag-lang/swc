@@ -88,7 +88,8 @@ internal impl ViewHudState
         {
             if .settings.visible and .settings.log
             {
-                hud.post(.BottomRight, Format.toString("First frame in % ms", now - .sceneAt))
+                let runs: [1] DebugDraw.HudRun = [{Format.toString("% ms", now - .sceneAt), .Bold}]
+                hud.post(.BottomRight, DebugDraw.HudMessage{category: "First frame", runs: runs, icon: .Ready})
             }
 
             .sceneAt = 0
@@ -107,7 +108,8 @@ internal impl ViewHudState
 
         if rendered and now >= .nextRateAt
         {
-            hud.set(.BottomLeft, FrameRateKey, frameRateText(stats), DebugDraw.Hud.Forever)
+            let runs = frameRateRuns(stats)
+            hud.set(.BottomLeft, FrameRateKey, DebugDraw.HudMessage{runs: runs, icon: .None}, DebugDraw.Hud.Forever)
             .rateShown  = true
             .nextRateAt = now + RatePeriodMs
         }
@@ -118,16 +120,15 @@ internal impl ViewHudState
 private const FrameRateKey = "frame-rate"
 
 // Returns the frame cadence and the independently measured CPU and GPU durations, on one line.
-internal func frameRateText(stats: *const FrameStats)->String
+internal func frameRateRuns(stats: *const FrameStats)->[2] DebugDraw.HudRun
 {
     let period = stats.recentFrame.samples ? stats.recentFrame.median : stats.frameMs
     let fps = period > 0 ? Format.toString("%{f1}", 1000 / period) : String.from("--")
     let cpu = stats.cpuMs > 0 ? Format.toString("%{f1}", stats.jobsMs) : String.from("--")
     let gpu = stats.gpuTimed ? Format.toString("%{f1}", stats.gpuMs) : String.from("--")
-    return Format.toString("% fps  cpu % ms  gpu % ms", fps, cpu, gpu)
+    return [{Format.toString("% fps", fps), .Bold}, {Format.toString("  CPU % ms  GPU % ms", cpu, gpu)}]
 }
 
-// Returns the line the view logs for one kind of work.
 // What the HUD counts the cooking of.
 internal enum ViewCook
 {
@@ -166,33 +167,60 @@ internal func cookKey(kind: ViewCook)->string
     }
 }
 
-// Returns the log line that counts the cooking of `kind`: what was cooked, what the cache held,
-// and what is cooking now.
-internal func cookText(kind: ViewCook, count: *const ViewCookCount)->String
+// Updates the categorized entry for a kind of work as cooking progresses.
+internal func logViewCook(hud: *DebugDraw.Hud, kind: ViewCook, count: *const ViewCookCount)
 {
     var name = "Textures"
     var verb = "cooked"
+    var icon = DebugDraw.HudIcon.Textures
     switch kind
     {
     case .Shaders:
         name = "Shaders"
         verb = "compiled"
+        icon = .Shaders
     case .Environment:
         name = "Environment"
         verb = "baked"
+        icon = .Environment
     case .Meshes:
         name = "Meshes"
+        icon = .Meshes
     default:
         break
     }
 
-    var text = Format.toString("%  % %  % cached", name, count.cooked, verb, count.cached)
-    if count.cooking
+    var runs: Array!{DebugDraw.HudRun}
+    if count.cooked
     {
-        text += Format.toString("  (% cooking)", count.cooking)
+        runs.add(DebugDraw.HudRun{Format.toString("%", count.cooked), .Bold})
+        runs.add({Format.toString(" %", verb)})
     }
 
-    return text
+    if count.cached
+    {
+        if not runs.isEmpty()
+        {
+            runs.add({String.from("  ")})
+        }
+
+        runs.add({Format.toString("% cached", count.cached)})
+    }
+
+    if count.cooking
+    {
+        if not runs.isEmpty()
+        {
+            runs.add({String.from("  ")})
+        }
+
+        runs.add(DebugDraw.HudRun{Format.toString("% cooking", count.cooking), .Italic})
+    }
+
+    if not runs.isEmpty()
+    {
+        hud.set(.BottomRight, cookKey(kind), DebugDraw.HudMessage{category: name, runs: runs.toSlice(), icon: icon})
+    }
 }
 
 private func debugViewLabel(view: ScreenSpaceDebugView)->string

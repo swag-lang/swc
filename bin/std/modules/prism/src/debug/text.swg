@@ -19,6 +19,14 @@ enum TextVertical: u8
     Bottom     // The anchor is on the bottom edge.
 }
 
+// Embedded face of the debug font.
+enum TextFace: u8
+{
+    Regular
+    Bold
+    Italic
+}
+
 // How text is laid out and colored.
 //
 // The text box holds every line, `padding` pixels on each side, and its edge is placed on the
@@ -34,6 +42,7 @@ struct TextStyle
         align:      TextAlign    = .Left            // Where the box lies across the anchor.
         vertical:   TextVertical = .Top             // Where the box lies along the anchor.
         offset:     Vector2     // Pixels the box moves from the anchor, right and down.
+        face:       TextFace    // Face used for measurement and drawing.
     }
 }
 
@@ -50,6 +59,29 @@ func measureText(text: string, textStyle: TextStyle = {})->Vector2
 
     let layout = textLayout(font, text, textStyle)
     return {layout.width + textStyle.padding * 2, layout.height + textStyle.padding * 2}
+}
+
+// Returns the longest complete prefix of the first line that fits the given width.
+internal func fitTextPrefix(text: string, width: f32, textStyle: TextStyle)->string
+{
+    let font = debugFont()
+    if not font.ready
+    {
+        return ""
+    }
+
+    let scale = Math.max(textStyle.size, 1) / cast(f32, AtlasEm)
+    var used: f32
+    for c, index in text where (c & 0xC0) != 0x80
+    {
+        used += font.advances[glyphIndex(c == 9 ? 32 : cast(u32, c), textStyle.face)] * scale
+        if c == '\n' or used > width
+        {
+            return text[0 until index]
+        }
+    }
+
+    return text
 }
 
 // Text and rectangles.
@@ -88,7 +120,7 @@ impl Writer
             }
 
             let line     = text[start until i]
-            let width    = lineWidth(font, line) * scale
+            let width    = lineWidth(font, line, textStyle.face) * scale
             var pen      = box.x + textStyle.padding + (layout.width - width) * alignFactor(textStyle.align)
             let baseline = lineTop + font.ascender * scale
             for c in line
@@ -99,7 +131,7 @@ impl Writer
                     continue
                 }
 
-                let glyph = glyphIndex(c == 9 ? 32 : cast(u32, c))
+                let glyph = glyphIndex(c == 9 ? 32 : cast(u32, c), textStyle.face)
                 if glyph and font.glyphs[glyph].width
                 {
                     .add(.Glyph, style, Record{a: position, color: color, b: {pen, baseline, cast #bit (f32, glyph)}, width: textStyle.size})
@@ -119,6 +151,16 @@ impl Writer
         .text({x, y, 0}, text, textStyle, Style.onScreen())
     }
 
+    // Adds `icon` in a square of `size` pixels with its top left at `x` and `y`.
+    mtd screenIcon(x, y: f32, icon: HudIcon, size: f32, color: Vector4)
+    {
+        if icon != .None and size > 0
+        {
+            .add(.Glyph, Style.onScreen(), Record{a: {x, y, 0}, color: packColor(color),
+                                                 b: {0, 0, cast #bit (f32, iconGlyph(icon))}, width: size})
+        }
+    }
+
     // Adds a rectangle facing the view, `width` by `height` pixels, its top left corner `x` and
     // `y` pixels right of and below `position`.
     mtd rect(position: Vector3, x, y, width, height: f32, color: Vector4, style: Style = {})
@@ -131,6 +173,12 @@ impl Writer
     mtd screenRect(x, y, width, height: f32, color: Vector4)
     {
         .add(.Rect, Style.onScreen(), Record{a: {0, 0, 0}, color: packColor(color), b: {x, y, width}, width: height})
+    }
+
+    // Adds a screen rectangle with antialiased corners of `radius` pixels.
+    mtd screenRoundedRect(x, y, width, height, radius: f32, color: Vector4)
+    {
+        .add(.Rect, Style.onScreen(), Record{a: {0, 0, radius}, color: packColor(color), b: {x, y, width}, width: height})
     }
 }
 
@@ -155,7 +203,7 @@ private func textLayout(font: *const FontAtlas, text: string, textStyle: TextSty
             continue
         }
 
-        result.width = Math.max(result.width, lineWidth(font, text[start until i]) * scale)
+        result.width = Math.max(result.width, lineWidth(font, text[start until i], textStyle.face) * scale)
         if i < text.count
         {
             lines += 1
@@ -170,12 +218,12 @@ private func textLayout(font: *const FontAtlas, text: string, textStyle: TextSty
 }
 
 // Returns the advance of `line`, in atlas pixels.
-private func lineWidth(font: *const FontAtlas, line: string)->f32
+private func lineWidth(font: *const FontAtlas, line: string, face: TextFace)->f32
 {
     var result: f32
     for c in line where (c & 0xC0) != 0x80
     {
-        result += font.advances[glyphIndex(c == 9 ? 32 : cast(u32, c))]
+        result += font.advances[glyphIndex(c == 9 ? 32 : cast(u32, c), face)]
     }
 
     return result

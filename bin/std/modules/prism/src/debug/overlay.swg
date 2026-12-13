@@ -1087,7 +1087,7 @@ impl FontResources
 
         // Each glyph: its corner and its size in the atlas, packed in 16 bits each, then its
         // edges from the pen.
-        var table: [GlyphCount * 4] u32
+        var table: [AtlasGlyphCount * 4] u32
         for glyph, i in font.glyphs
         {
             table[i * 4]     = cast(u32, glyph.x) | (cast(u32, glyph.y) << 16)

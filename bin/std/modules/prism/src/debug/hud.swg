@@ -36,7 +36,7 @@ struct HudStyle
         ink:       Vector4 = {0x1A / 255.0, 0x1B / 255.0, 0x1E / 255.0, 1}       // The line that changed last in its group, and a label that is on.
         softInk:   Vector4 = {0x55 / 255.0, 0x58 / 255.0, 0x5F / 255.0, 1}       // The other lines, and a label that names a mode.
         mark:      Vector4 = {0x0A / 255.0, 0x7F / 255.0, 0xB5 / 255.0, 1}       // The square before a label that is on.
-        veil:      Vector4 = {0xF5 / 255.0, 0xF4 / 255.0, 0xF0 / 255.0, 0.82}    // The band under a line or a label.
+        veil:      Vector4 = {0xF5 / 255.0, 0xF4 / 255.0, 0xF0 / 255.0, 0.92}    // The band under a line or a label.
         padding:   Vector2 = {4, 1.5}                                            // Air between a text and the edges of its band, across then along.
         margin:    f32     = 12                                                  // Air between the edge of the view and the nearest band.
         gap:       f32     = 4                                                   // Air between two labels of a row, and between two rows.

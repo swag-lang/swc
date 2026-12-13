@@ -40,7 +40,7 @@ internal struct ViewActivityLog
     mutex:   Swag.Mutex
     pending: ViewActivity
     hud:     maybe *DebugDraw.Hud     // Where the work is logged, while `logs` is set.
-    logs:    bool
+    logs:    bool = true              // Follows [[Prism.ViewHud]]: the HUD shows, with its log.
 }
 
 internal func reportViewActivity(log: maybe *ViewActivityLog, activity: ViewActivity)

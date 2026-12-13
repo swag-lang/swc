@@ -255,7 +255,7 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         if (state == ProbeStateInactive)
             continue;
         eligible += influence;
-        if (state != ProbeStateActive)
+        if (state != ProbeStateActive || update.w == 0u)
             continue;
 
         // Octahedral coordinates are homogeneous:
@@ -291,7 +291,7 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         vec2 irradianceOrigin = vec2(tile * (ProbeIrradianceTexels + 2u) + 1u);
         vec3 irradiance = probeSampleAtlas(atlases.x, atlases.z, (irradianceOrigin + diffuseUv) * scale.xy).rgb;
         sum       += sqrt(max(irradiance, vec3(0.0))) * weight;
-        if (sampleSpecular)
+        if (sampleSpecular && weight != 0.0)
         {
             vec3 reflected = probeSampleAtlas(atlases.x, atlases.z, (irradianceOrigin + specularUv) * scale.xy).rgb;
             specular += sqrt(max(reflected, vec3(0.0))) * weight;

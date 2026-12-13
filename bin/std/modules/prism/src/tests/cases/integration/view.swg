@@ -180,6 +180,7 @@ func differentPixels(a, b: Pixel.Image)->u32
     var settings = frameEqualitySettings()
     settings.background = .Environment
     settings.toneMapper = .Clamp
+    settings.solarSky.enabled = false
     view.setRenderSettings(settings)
 
     var camera: Prism.OrbitCamera

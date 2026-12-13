@@ -38,7 +38,7 @@ struct ViewerSettings
     solarSky:    bool = true
     solarMinute: s32  = SolarTimeNoon
     debugDisplayVisible: bool = true
-    gridVisible: bool = true
+    gridVisible: bool
     gridCellSize: f32       // Zero follows the size of the scene.
     gridMajorEvery: u32 = 10
     boundsVisible: bool
@@ -49,6 +49,19 @@ struct ViewerSettings
     logVisible: bool
     quality: Prism.RenderQuality = .High
     renderDebugView: Prism.ProbeDebugView
+}
+
+enum LightingMode: u8
+{
+    Daylight
+    Scene
+    Neutral
+}
+
+enum CameraMode: u8
+{
+    Orbit
+    Fly
 }
 
 // A setting of the model viewer that is on or off: a toggle in the options and a command of the
@@ -75,6 +88,7 @@ enum OptionsPage: u8
 {
     RenderMode
     Light
+    Camera
     Display
     Grid
     Performance
@@ -83,7 +97,7 @@ enum OptionsPage: u8
 }
 
 // Pages of the options sheet, in the order the first page links to them.
-const OptionsPages: [?] OptionsPage = [.RenderMode, .Light, .Display, .Performance, .Debug, .Animation]
+const OptionsPages: [?] OptionsPage = [.RenderMode, .Light, .Display, .Performance, .Debug, .Camera, .Animation]
 
 // Returns the page of the options sheet that holds the toggle of `option`.
 func pageOf(option: ViewSwitch)->OptionsPage
@@ -119,7 +133,8 @@ impl ViewerSettings
     // Reports whether this drawing is visible with the current debug display setting.
     mtd const shows(option: ViewSwitch)->bool
     {
-        return (pageOf(option) != .Debug or .debugDisplayVisible) and .isOn(option)
+        let page = pageOf(option)
+        return (page != .Debug and page != .Grid or .debugDisplayVisible) and .isOn(option)
     }
 
     // Turns `option` on or off.
@@ -184,6 +199,7 @@ func pageWording(option: OptionsPage)->PageWording
     {
     case .RenderMode:  return {strings.ui_RenderMode, .Options}
     case .Light:       return {strings.ui_Light, .Appearance}
+    case .Camera:      return {strings.ui_Camera, .Eye}
     case .Display:     return {strings.ui_Display, .Eye}
     case .Grid:        return {strings.ui_Grid, .Grid}
     case .Debug:       return {strings.ui_Debug, .Eye}
@@ -218,6 +234,24 @@ private const MajorSteps: [?] u32 = [2, 4, 5, 8, 10, 16, 20, 25, 50, 100]
 private const RenderEngines: [?] Prism.RenderMode = [.Raster, .PathTraced]
 private const RenderQualities: [?] Prism.RenderQuality = [.Low, .Medium, .High, .UltraHigh]
 private const RenderDebugViews: [?] Prism.ProbeDebugView = [.None, .ProbeState, .Probes, .IrradianceAtlas, .VisibilityAtlas, .InstanceBvh]
+private const LightingModes: [?] LightingMode = [.Daylight, .Scene, .Neutral]
+private const CameraModes: [?] CameraMode = [.Orbit, .Fly]
+
+private func lightingLabel(mode: LightingMode)->string
+{
+    let strings = texts()
+    switch mode
+    {
+    case .Daylight: return strings.ui_Daylight
+    case .Scene:    return strings.ui_SceneLighting
+    case .Neutral:  return strings.ui_NeutralLighting
+    }
+}
+
+private func cameraModeLabel(mode: CameraMode)->string
+{
+    return mode == .Orbit ? texts().mode_Orbit : texts().ui_FlyCamera
+}
 
 private struct RenderViewChoice
 {
@@ -321,20 +355,23 @@ func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, mode:
     default:
         break
     }
-    result.background          = settings.environmentBackground ? .Environment : .Color
+    result.background          = settings.environmentBackground and not result.neutralLighting ? .Environment : .Color
     result.exposure            = Prism.Exposure{}.compensated(settings.exposureStops)
     // The studio previews models without a lighting rig. Authored lights supply all radiance
     // for a lit scene, including the input to both indirect-lighting passes.
     result.environmentIntensity = hasSceneLights ? 0 : 1
     // Meter the initial framing and keep the result while judging the model from other angles.
     result.autoExposure.lockAfterFrames = 16
-    result.environmentRotation = Angle.fromDegrees(settings.environmentRotation)
     let solar = settings.solarSky and not result.neutralLighting
     result.solarSky = {solar, cast(f32, settings.solarMinute) / 60}
     if solar
     {
         result.background = .Environment
         result.environmentIntensity = 1
+    }
+    else if not result.neutralLighting
+    {
+        result.environmentRotation = Angle.fromDegrees(settings.environmentRotation)
     }
     if settings.debugDisplayVisible and not result.neutralLighting and displayView == .None
     {
@@ -385,6 +422,9 @@ struct ModelView
     {
         info: *Wnd
         optionsButton: *IconButton
+        fitButton: *IconButton
+        cameraButton: *IconButton
+        gridButton: *IconButton
     }
 
     view:          maybe *Prism.View
@@ -396,6 +436,10 @@ struct ModelView
     services:      Viewer.HostServices
     failure:       Viewer.FailureDiagnostic
     camera:        Prism.OrbitCamera
+    initialCamera: Prism.OrbitCamera
+    cameraMode:    CameraMode
+    flyVelocity:   Math.Vector3
+    navigationClock: Time.Stopwatch
     texture:       Texture
     sharedTextures: [2] Texture
     sharedSlot:    u32             // Texture held by OpenGL until its replacement arrives.
@@ -488,12 +532,6 @@ impl ModelView
     // Degrees the camera turns for each pixel the pointer travels.
     const DragDegreesPerPixel = 0.4_f32
 
-    // Degrees the camera turns for one shifted arrow press.
-    const KeyTurnDegrees = 5_f32
-
-    // Fraction of the scene radius moved by one arrow press.
-    const KeyMoveFraction = 0.08_f32
-
     // Factor applied to the camera distance by one wheel step.
     const WheelDolly = 0.85_f32
 
@@ -519,10 +557,12 @@ impl ModelView
             .grid            = grid
             .services        = host.services()
             .camera          = defaultCamera()
+            .initialCamera   = .camera
             .orbitPreview    = Env.hasArgument("--orbit-preview")
             .dragPreview     = .orbitPreview and Env.hasArgument("--drag-preview")
             .profilePreview  = .orbitPreview and Env.hasArgument("--profile-preview")
-            .info            = host.createInfoGroup(Viewer.InfoOptionsWidth)
+            let actionSize   = themeActionButtonSize(.themeMetrics())
+            .info            = host.createInfoGroup(Viewer.InfoOptionsWidth + 3 * actionSize)
         }
 
         for argument in Env.arguments() where result.orbitPreview
@@ -543,6 +583,7 @@ impl ModelView
             }
         }
 
+        result.createQuickActions()
         with result.optionsButton = Viewer.createInfoOptionsButton(result.info)
         {
             .sigPressed += func|view = result|(_) { view.showOptions() }
@@ -567,6 +608,7 @@ impl ModelView
         .triangleCount = scene.triangleCount()
         .hasSceneLights = not scene.lights.isEmpty()
         .authoredView = .camera.fitScene(ref scene)
+        .initialCamera = .camera
         .orbitClock.reset()
         .sceneRadius = .camera.sceneRadius
         .views.build(scene, .sceneRadius, .settings)
@@ -626,7 +668,7 @@ impl ModelView
         .updateFrameTiming(width, height)
         .updateDebugDisplay(density)
         .view!.setRenderSettings(.frameSettings())
-        let camera = .orbitPreview ? previewCamera(.camera, .orbitClock.elapsedMilliseconds(), .authoredView, .dragPreview) : .camera
+        let camera = .frameCamera()
         .view.request(camera, width, height, background)
         .stale    = false
         .inFlight = true
@@ -798,12 +840,12 @@ impl ModelView
         let strings = texts()
         switch
         {
-        case .dragging: return strings.mode_Orbit
+        case .dragging: return cameraModeLabel(.cameraMode)
         case .settings.wireframeVisible: return strings.mode_Wireframe
         case .settings.normalsVisible: return strings.ui_Normals
         case .settings.boundsVisible: return strings.mode_Bounds
         case .player.clip != Prism.NoAnimation: return .isAnimationPlaying() ? strings.ui_Animation : strings.mode_Paused
-        default: return strings.mode_Orbit
+        default: return cameraModeLabel(.cameraMode)
         }
     }
 
@@ -901,7 +943,7 @@ impl ModelView
     mtd gridSettings()->Prism.DebugDraw.GridSettings
     {
         var result: #returntype
-        result.visible    = .settings.shows(.Grid)
+        result.visible    = .renderMode() == .Raster and .settings.shows(.Grid)
         result.cellSize   = .gridCellSize()
         result.majorEvery = Math.max(.settings.gridMajorEvery, 2)
         return result
@@ -938,8 +980,215 @@ impl ModelView
 
     mtd gridChanged()
     {
+        .grid?.set(.gridSettings())
+        .refreshQuickActions()
         .stale = true
         .invalidate()
+    }
+
+    mtd applyGridShortcut(evt: *const KeyEvent)->bool
+    {
+        if evt.kind != .Pressed or evt.modifiers != .None or evt.key != .G
+        {
+            return false
+        }
+
+        let fallback = Input.formatKeyShortcut(.None, .G)
+        if .keyShortcutName(switchWording(.Grid).bindId, fallback) != fallback
+        {
+            return false
+        }
+
+        if .settings.debugDisplayVisible and .renderMode() == .Raster
+        {
+            .setSwitch(.Grid, not .settings.gridVisible)
+        }
+
+        return true
+    }
+
+    mtd stopNavigation()
+    {
+        if .dragging
+        {
+            .dragging = false
+            if .mouseCapture() == me
+            {
+                .releaseMouse()
+            }
+        }
+
+        .flyVelocity = {}
+        .navigationClock.reset()
+    }
+
+    mtd tickNavigation()
+    {
+        if .cameraMode != .Fly or not .hasFocus()
+        {
+            .flyVelocity = {}
+            .navigationClock.reset()
+            return
+        }
+
+        let seconds = Math.min(cast(f32, .navigationClock.elapsedMicroseconds()) * 1e-6, 0.1)
+        .navigationClock.restart()
+        .advanceNavigation(seconds)
+    }
+
+    mtd advanceNavigation(seconds: f32)
+    {
+        let keyboard = ref .app().keyboard
+        let forward = (.camera.target - .camera.position()).normalized()
+        let right = forward.cross({0, 1, 0}).normalized()
+        let modifiers = keyboard.pressedModifiers()
+        var direction: Math.Vector3
+        if modifiers == .None or modifiers == .Shift
+        {
+            if keyboard.isKeyPressed(.W) or keyboard.isKeyPressed(.Z) or keyboard.isKeyPressed(.Up) { direction += forward }
+            if keyboard.isKeyPressed(.S) or keyboard.isKeyPressed(.Down) { direction -= forward }
+            if keyboard.isKeyPressed(.D) or keyboard.isKeyPressed(.Right) { direction += right }
+            if keyboard.isKeyPressed(.A) or keyboard.isKeyPressed(.Q) or keyboard.isKeyPressed(.Left) { direction -= right }
+            if keyboard.isKeyPressed(.Space) or keyboard.isKeyPressed(.PageUp) { direction.y += 1 }
+            if keyboard.isKeyPressed(.C) or keyboard.isKeyPressed(.PageDown) { direction.y -= 1 }
+        }
+
+        let speed = Math.max(.sceneRadius * 0.3, 0.001)
+        if direction.lengthSquared() < 1e-6 and .flyVelocity.lengthSquared() < speed * speed * 1e-6
+        {
+            .flyVelocity = {}
+            return
+        }
+
+        let fast = modifiers == .Shift
+        let desired = direction.normalizedOrZero() * speed * (fast ? 3 : 1)
+        // Integrate the exponential change in speed over the whole frame, including when braking.
+        let response = 12_f32
+        let decay = Math.exp(-response * seconds)
+        let difference = .flyVelocity - desired
+        .camera.target += desired * seconds + difference * ((1 - decay) / response)
+        .flyVelocity = desired + difference * decay
+        .stale = true
+        .invalidate()
+    }
+
+    mtd turnCamera(delta: Math.Point)
+    {
+        let eye = .camera.position()
+        .camera.orbit(Angle.fromDegrees(-delta.x * DragDegreesPerPixel), Angle.fromDegrees(delta.y * DragDegreesPerPixel))
+        if .cameraMode == .Fly
+        {
+            .camera.target += eye - .camera.position()
+        }
+
+        .stale = true
+        .invalidate()
+    }
+
+    mtd frameCamera()->Prism.OrbitCamera
+    {
+        if .orbitPreview
+        {
+            return previewCamera(.camera, .orbitClock.elapsedMilliseconds(), .authoredView, .dragPreview)
+        }
+
+        var result = .camera
+        if .cameraMode == .Fly
+        {
+            // Keep the eye and orientation, and open the near plane for close inspection.
+            let eye = result.position()
+            let travel = (eye - .initialCamera.position()).length()
+            let reach = result.depthRange().farPlane + travel
+            result.distance = Math.min(result.distance, .sceneRadius * 0.25)
+            result.target += eye - result.position()
+            result.sceneRadius = reach * 0.5
+        }
+
+        return result
+    }
+
+    mtd createQuickActions()
+    {
+        with .fitButton = Viewer.createActionButton(.info, .FitView)
+        {
+            .dockStyle = .Left
+            .setForm(.Rectangle)
+            .sigPressed += func|view = me|(_) { view.resetCamera() }
+        }
+
+        with .cameraButton = Viewer.createActionButton(.info, .Eye, .Toggle)
+        {
+            .dockStyle = .Left
+            .setForm(.Rectangle)
+            .sigPressed += func|view = me|(_)
+            {
+                view.setCameraMode(view.cameraMode == .Orbit ? .Fly : .Orbit)
+                view.setFocus()
+            }
+        }
+
+        with .gridButton = Viewer.createActionButton(.info, .Grid, .Toggle)
+        {
+            .dockStyle = .Left
+            .setForm(.Rectangle)
+            .sigPressed += func|view = me|(_)
+            {
+                view.setSwitch(.Grid, not view.settings.gridVisible)
+                view.setFocus()
+            }
+        }
+
+        .refreshQuickActions()
+    }
+
+    mtd refreshQuickActions()
+    {
+        let strings = texts()
+        .fitButton.toolTip = strings.cmd_ResetCamera
+        .cameraButton.toolTip = .cameraMode == .Orbit ? strings.cmd_UseFlyCamera : strings.cmd_UseOrbitCamera
+        .cameraButton.setChecked(.cameraMode == .Fly)
+        .gridButton.toolTip = .settings.shows(.Grid) ? strings.cmd_HideGrid : strings.cmd_ShowGrid
+        .gridButton.setChecked(.gridSettings().visible)
+        .gridButton.enable(.renderMode() == .Raster and .settings.debugDisplayVisible)
+    }
+
+    mtd resetCamera()
+    {
+        .stopNavigation()
+        .camera = .initialCamera
+        .gridChanged()
+    }
+
+    mtd resetOptions()
+    {
+        .settings = {}
+        .setCameraMode(.Orbit)
+        .resetCamera()
+        .resetAnimation()
+        .views.show(.settings)
+        .nextTimingAt = 0
+        .timing.clear()
+    }
+
+    mtd setCameraMode(mode: CameraMode)
+    {
+        if .cameraMode != mode
+        {
+            .stopNavigation()
+            .cameraMode = mode
+            .gridChanged()
+        }
+    }
+
+    mtd describeCameraOptions(page: *OptionSheet.Page)
+    {
+        let strings = texts()
+        for mode in CameraModes
+        {
+            page.addChoice(cameraModeLabel(mode), mode == .cameraMode,
+                           func|view = me, mode|() { view.setCameraMode(mode) },
+                           detail: mode == .Orbit ? strings.ui_OrbitCameraDetail : strings.ui_FlyCameraDetail)
+        }
     }
 
     // Opens the rendering, inspection and playback options.
@@ -953,7 +1202,7 @@ impl ModelView
         let sheet = OptionSheet.View.create(.optionsButton, func|view = me|(page) { view.describeOptions(page) }, owner: me)
         sheet.hookOnEvent = func|view = me, sheet|(_, evt)
         {
-            if evt is KeyEvent as key where view.applyLightingShortcut(key)
+            if evt is KeyEvent as key where view.applyLightingShortcut(key) or view.applyGridShortcut(key)
             {
                 sheet.refresh()
                 return true
@@ -984,6 +1233,9 @@ impl ModelView
                          icon: .theme().icon(wording.icon, size),
                          disabled: disabled)
         }
+
+        page.addAction(texts().cmd_ResetModelOptions, func|view = me|() { view.resetOptions() },
+                       icon: .theme().icon(.Undo, size))
     }
 
     // Fills the page `option` of the options sheet.
@@ -993,6 +1245,7 @@ impl ModelView
         {
         case .RenderMode:   .describeRenderViews(page)
         case .Light:        .describeLightOptions(page)
+        case .Camera:       .describeCameraOptions(page)
         case .Display:      .describeDisplayOptions(page)
         case .Grid:         .describeGridOptions(page)
         case .Performance: .describePerformanceOptions(page)
@@ -1013,10 +1266,14 @@ impl ModelView
         switch option
         {
         case .RenderMode:
-            return String.from(renderViewLabel(.renderView(), .showsNeutralLighting()))
+            let view = .renderView()
+            return String.from(view == .None ? strings.ui_Shaded : renderViewLabel(view))
 
         case .Light:
-            return .settings.solarSky ? solarTimeText(.settings.solarMinute) : exposureText(.settings.exposureStops)
+            return String.from(lightingLabel(.lightingMode()))
+
+        case .Camera:
+            return String.from(cameraModeLabel(.cameraMode))
 
         case .Display:
             return String.from(.settings.shows(.FrameRate) ? strings.ui_FrameRate : "")
@@ -1095,18 +1352,15 @@ impl ModelView
     mtd describeRenderViews(page: *OptionSheet.Page)
     {
         let selected = .renderView()
-        for entry in RenderViews
+        for entry in RenderViews where not entry.neutral
         {
             let view      = entry.view
-            let neutral   = entry.neutral
             let available = .canShowRenderView(view)
-            let shortcut  = entry.key == .None ? String{} : .keyShortcutName(entry.id, Input.formatKeyShortcut(.None, entry.key))
-            page.addChoice(renderViewLabel(view, neutral),
-                           selected == view and .showsNeutralLighting() == neutral,
-                           func|owner = me, view, neutral|() { owner.setRenderView(view, neutral) },
+            page.addChoice(view == .None ? texts().ui_Shaded : renderViewLabel(view),
+                           selected == view,
+                           func|owner = me, view|() { owner.setRenderView(view, owner.showsNeutralLighting() and view == .None) },
                            detail: available ? null : texts().ui_GraphicsUnavailable,
-                           disabled: not available,
-                           shortcut: shortcut)
+                           disabled: not available)
         }
     }
 
@@ -1270,31 +1524,72 @@ impl ModelView
         return String.from(texts().ui_GridCellAuto)
     }
 
-    // Adds solar time, exposure and the scene environment controls to the options.
+    mtd lightingMode()->LightingMode
+    {
+        if .showsNeutralLighting()
+        {
+            return .Neutral
+        }
+
+        return .settings.solarSky ? .Daylight : .Scene
+    }
+
+    mtd setLightingMode(mode: LightingMode)
+    {
+        switch mode
+        {
+        case .Daylight: .setSolarTime(.settings.solarMinute)
+        case .Scene:    .restoreSceneLighting()
+        case .Neutral:  .setRenderView(.None, neutral: true)
+        }
+    }
+
+    mtd describeLightingModes(page: *OptionSheet.Page)
+    {
+        let strings = texts()
+        for mode in LightingModes
+        {
+            var detail: string
+            switch mode
+            {
+            case .Daylight: detail = strings.ui_DaylightDetail
+            case .Scene:    detail = strings.ui_SceneLightingDetail
+            case .Neutral:  detail = strings.ui_NeutralLightingDetail
+            }
+
+            page.addChoice(lightingLabel(mode), mode == .lightingMode(),
+                           func|view = me, mode|() { view.setLightingMode(mode) }, detail: detail)
+        }
+    }
+
+    // Adds only the controls that affect the chosen lighting.
     mtd describeLightOptions(page: *OptionSheet.Page)
     {
         let strings  = texts()
         let stops    = .settings.exposureStops
         let rotation = .settings.environmentRotation
         let minute   = .settings.solarMinute
-        let solar   = .settings.solarSky
-        page.addStepper(strings.ui_SolarTime, solar ? solarTimeText(minute) : String.from(strings.ui_SceneLighting),
-                        func|view = me|(step) { view.stepSolarTime(step) }, not solar or minute > SolarTimeStart, not solar or minute < SolarTimeEnd)
-        if not solar
+        let mode     = .lightingMode()
+        page.addLink(strings.ui_LightingMode, lightingLabel(mode), func|view = me|(opened) { view.describeLightingModes(opened) })
+        if mode == .Neutral
         {
-            .addSwitchRow(page, .EnvironmentBackground)
+            return
         }
-        else
+
+        if mode == .Daylight
         {
-            page.addAction(strings.cmd_RestoreSceneLighting, func|view = me|() { view.restoreSceneLighting() })
+            page.addStepper(strings.ui_SolarTime, solarTimeText(minute),
+                            func|view = me|(step) { view.stepSolarTime(step) }, minute > SolarTimeStart, minute < SolarTimeEnd)
         }
+
         page.addStepper(strings.ui_Exposure,
                         exposureText(stops),
                         func|view = me|(step) { view.stepExposure(step) },
                         stops > -ExposureMax,
                         stops < ExposureMax)
-        if not solar
+        if mode == .Scene
         {
+            .addSwitchRow(page, .EnvironmentBackground)
             page.addStepper(strings.ui_EnvironmentRotation, Format.toString(strings.ui_Degrees, rotation), func|view = me|(step) { view.stepEnvironmentRotation(step) })
         }
     }
@@ -1321,8 +1616,10 @@ impl ModelView
         let icon    = .theme().icon(wording.icon, themeRowIconSize(.themeMetrics()))
         let fallback = wording.key == .None ? String{} : Input.formatKeyShortcut(.None, wording.key)
         let shortcut = .keyShortcutName(wording.bindId, fallback)
-        page.addToggle(wording.label, .settings.isOn(option), func|view = me, option|(on) { view.setSwitch(option, on) },
-                       icon: icon, shortcut: shortcut)
+        let disabled = option == .Grid and not .settings.debugDisplayVisible
+        page.addToggle(wording.label, option == .Grid ? .settings.shows(.Grid) : .settings.isOn(option),
+                       func|view = me, option|(on) { view.setSwitch(option, on) },
+                       icon: icon, shortcut: shortcut, disabled: disabled)
     }
 
     // Turns `option` on or off, and draws the scene again.
@@ -1375,6 +1672,7 @@ impl ModelView
     mtd restoreSceneLighting()
     {
         .settings.solarSky = false
+        .settings.neutralLighting = false
         .gridChanged()
     }
 
@@ -1391,6 +1689,16 @@ impl ModelView
         let strings = texts()
         let stops   = .settings.exposureStops
         entries.add(appStrings().cmd_Options, .Settings, func|view = me|() { view.showOptions() }, bindId: "scope.model.options")
+        entries.add(strings.cmd_ResetModelOptions, .Undo, func|view = me|() { view.resetOptions() }, bindId: "scope.model.resetOptions")
+        entries.add(strings.cmd_ResetCamera, .FitView, func|view = me|() { view.resetCamera() }, bindId: "scope.model.resetCamera")
+        let fly = .cameraMode == .Fly
+        entries.add(fly ? strings.cmd_UseOrbitCamera : strings.cmd_UseFlyCamera, .Eye,
+                    func|view = me, fly|()
+                    {
+                        view.setCameraMode(fly ? .Orbit : .Fly)
+                        view.setFocus()
+                    },
+                    bindId: "scope.model.cameraMode")
         let selected = .renderView()
         for choice in RenderViews
         {
@@ -1409,21 +1717,31 @@ impl ModelView
         entries.add(strings.cmd_UsePathTracing, .Options, func|view = me|() { view.setRenderMode(.PathTraced) },
                     checked: .renderMode() == .PathTraced, disabled: not .canPathTrace(), bindId: "scope.model.usePathTracing")
         let minute = .settings.solarMinute
-        if not .settings.solarSky
+        let lighting = .lightingMode()
+        if lighting != .Daylight
         {
-            entries.add(strings.cmd_EnableSolarSky, .Appearance, func|view = me|() { view.setSolarTime(view.settings.solarMinute) }, bindId: "scope.model.enableSolarSky")
+            entries.add(strings.cmd_EnableSolarSky, .Appearance, func|view = me|() { view.setLightingMode(.Daylight) }, bindId: "scope.model.enableSolarSky")
+        }
+        if lighting != .Scene
+        {
+            entries.add(strings.cmd_RestoreSceneLighting, .Appearance, func|view = me|() { view.setLightingMode(.Scene) }, bindId: "scope.model.restoreSceneLighting")
+        }
+        if lighting == .Scene
+        {
             .addSwitchEntry(entries, .EnvironmentBackground)
             entries.add(strings.cmd_TurnEnvironmentLeft, .Undo, func|view = me|() { view.stepEnvironmentRotation(1) }, bindId: "scope.model.environmentLeft")
             entries.add(strings.cmd_TurnEnvironmentRight, .Redo, func|view = me|() { view.stepEnvironmentRotation(-1) }, bindId: "scope.model.environmentRight")
         }
-        else
+        else if lighting == .Daylight
         {
-            entries.add(strings.cmd_RestoreSceneLighting, .Appearance, func|view = me|() { view.restoreSceneLighting() }, bindId: "scope.model.restoreSceneLighting")
             entries.add(strings.cmd_EarlierSolarTime, .Minus, func|view = me|() { view.stepSolarTime(-1) }, disabled: minute <= SolarTimeStart, bindId: "scope.model.earlierSolarTime")
             entries.add(strings.cmd_LaterSolarTime, .Plus, func|view = me|() { view.stepSolarTime(1) }, disabled: minute >= SolarTimeEnd, bindId: "scope.model.laterSolarTime")
         }
-        entries.add(strings.cmd_IncreaseExposure, .Plus, func|view = me|() { view.stepExposure(1) }, disabled: stops >= ExposureMax, bindId: "scope.model.exposureUp")
-        entries.add(strings.cmd_DecreaseExposure, .Minus, func|view = me|() { view.stepExposure(-1) }, disabled: stops <= -ExposureMax, bindId: "scope.model.exposureDown")
+        if lighting != .Neutral
+        {
+            entries.add(strings.cmd_IncreaseExposure, .Plus, func|view = me|() { view.stepExposure(1) }, disabled: stops >= ExposureMax, bindId: "scope.model.exposureUp")
+            entries.add(strings.cmd_DecreaseExposure, .Minus, func|view = me|() { view.stepExposure(-1) }, disabled: stops <= -ExposureMax, bindId: "scope.model.exposureDown")
+        }
         .addSwitchEntry(entries, .DebugDisplay)
         for option in DisplaySwitches
         {
@@ -1435,11 +1753,13 @@ impl ModelView
     mtd addSwitchEntry(entries: *Viewer.LensEntries, option: ViewSwitch)
     {
         let wording = switchWording(option)
-        let on      = .settings.isOn(option)
+        let on      = option == .Grid ? .settings.shows(.Grid) : .settings.isOn(option)
+        let disabled = option == .Grid and (.renderMode() == .PathTraced or not .settings.debugDisplayVisible)
         entries.add(on ? wording.hide : wording.show,
                     wording.icon,
                     func|view = me, option|() { view.setSwitch(option, not view.settings.isOn(option)) },
                     checked: on,
+                    disabled: disabled,
                     defaultKey: {modifiers: .None, key: wording.key},
                     bindId: wording.bindId)
     }
@@ -1507,7 +1827,12 @@ impl IWnd for ModelView
         if .framesRegistered and .isVisible() and .surface and not .surface.isMinimized and
            (not .surface.isHidden or not .app().renderer.needsNativeWindow())
         {
+            .tickNavigation()
             .tickFrame()
+        }
+        else
+        {
+            .stopNavigation()
         }
     }
 
@@ -1534,18 +1859,22 @@ impl IWnd for ModelView
 
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
-        evt.accepted = .applyLightingShortcut(evt)
+        evt.accepted = .applyLightingShortcut(evt) or .applyGridShortcut(evt)
         if evt.accepted
         {
             return
         }
 
-        if evt.kind == .Pressed and .applyCameraNavigation(evt.key, evt.modifiers)
+        if evt.kind == .Pressed and .cameraMode == .Fly and (evt.modifiers == .None or evt.modifiers == .Shift)
         {
-            .stale = true
-            .invalidate()
-            evt.accepted = true
-            return
+            switch evt.key
+            {
+            case .W, .Z, .A, .Q, .S, .D, .Left, .Right, .Up, .Down, .Space, .PageUp, .C, .PageDown:
+                evt.accepted = true
+                return
+            default:
+                break
+            }
         }
 
         if evt.kind != .Pressed or evt.modifiers != .None or evt.key == .None
@@ -1553,7 +1882,7 @@ impl IWnd for ModelView
             return
         }
 
-        for option in DisplaySwitches where switchWording(option).key == evt.key
+        for option in DisplaySwitches where option != .Grid and switchWording(option).key == evt.key
         {
             .setSwitch(option, not .settings.isOn(option))
             evt.accepted = true
@@ -1561,36 +1890,13 @@ impl IWnd for ModelView
         }
     }
 
-    // Bare arrows translate the view; Shift+arrows orbit around its current target.
-    mtd applyCameraNavigation(key: Input.Key, modifiers: Input.KeyModifiers)->bool
+    mtd impl onFocusEvent(evt: *FocusEvent)
     {
-        if modifiers != .None and modifiers != .Shift
+        if evt.kind == .Lost
         {
-            return false
+            .stopNavigation()
         }
-
-        let turn = modifiers == .Shift
-        switch key
-        {
-        case .Left where turn:  .camera.orbit(Angle.fromDegrees(KeyTurnDegrees), Angle{})
-        case .Right where turn: .camera.orbit(Angle.fromDegrees(-KeyTurnDegrees), Angle{})
-        case .Up where turn:    .camera.orbit(Angle{}, Angle.fromDegrees(KeyTurnDegrees))
-        case .Down where turn:  .camera.orbit(Angle{}, Angle.fromDegrees(-KeyTurnDegrees))
-        case .Left:             .camera.target -= .cameraRight() * .cameraMoveStep()
-        case .Right:            .camera.target += .cameraRight() * .cameraMoveStep()
-        case .Up:               .camera.target += .cameraForward() * .cameraMoveStep()
-        case .Down:             .camera.target -= .cameraForward() * .cameraMoveStep()
-        default:                return false
-        }
-
-        return true
     }
-
-    private mtd cameraForward()->Math.Vector3 => (.camera.target - .camera.position()).normalized()
-
-    private mtd cameraRight()->Math.Vector3 => .cameraForward().cross({0, 1, 0}).normalized()
-
-    private mtd cameraMoveStep()->f32 => Math.max(.sceneRadius * KeyMoveFraction, 0.001)
 
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
@@ -1616,11 +1922,9 @@ impl IWnd for ModelView
         case .Move where .dragging:
             let delta = position - .dragOrigin
             .dragOrigin = position
-            .camera.orbit(Angle.fromDegrees(-delta.x * DragDegreesPerPixel), Angle.fromDegrees(delta.y * DragDegreesPerPixel))
-            .stale = true
-            .invalidate()
+            .turnCamera(delta)
 
-        case .Wheel where evt.delta.y != 0:
+        case .Wheel where .cameraMode == .Orbit and evt.delta.y != 0:
             .camera.dolly(evt.delta.y > 0 ? WheelDolly : 1 / WheelDolly)
             .stale = true
             .invalidate()
@@ -1646,6 +1950,11 @@ impl ModelView
             .clipDurations.add(clip.duration())
         }
 
+        .resetAnimation()
+    }
+
+    mtd resetAnimation()
+    {
         .player = {}
         if not .clipNames.isEmpty()
         {

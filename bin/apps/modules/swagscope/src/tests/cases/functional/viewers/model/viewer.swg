@@ -48,6 +48,9 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     let view = assume cast(*Viewers.Model.ModelView, window.currentView)
     Swag.require(window.readingLine.isLocallyVisible())
     Swag.require(view.optionsButton.isLocallyVisible() and view.optionsButton.parent == view.info)
+    Swag.require(view.fitButton.position.right() <= view.cameraButton.position.x)
+    Swag.require(view.cameraButton.position.right() <= view.gridButton.position.x)
+    Swag.require(view.gridButton.position.right() <= view.optionsButton.position.x)
     Swag.require(view.nodeCount == 2 and view.meshCount == 2 and view.triangleCount == 20)
     let daylight = Viewers.Model.renderSettings(ref view.settings, view.hasSceneLights, .Raster, .None)
     Swag.require(daylight.solarSky.enabled and daylight.solarSky.hour == 12 and daylight.environmentIntensity == 1)
@@ -95,13 +98,56 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     view.restoreSceneLighting()
     view.stepExposure(-8)
     view.setQuality(.Low)
-    view.setSwitch(.Grid, false)
+    view.setSwitch(.Grid, true)
 
     let fresh = openTestViewer(Viewers.Model.viewerPlugin(), ref host.root, path)
     let other = assume cast(*Viewers.Model.ModelView, fresh.view)
     Swag.require(other.settings.solarSky and other.settings.solarMinute == 12 * 60)
-    Swag.require(other.settings.exposureStops == 0 and other.settings.quality == .High and other.settings.gridVisible)
-    Swag.require(not view.settings.solarSky and view.settings.solarMinute == 18 * 60 and not view.settings.gridVisible)
+    Swag.require(other.settings.exposureStops == 0 and other.settings.quality == .High and not other.settings.gridVisible)
+    Swag.require(not view.settings.solarSky and view.settings.solarMinute == 18 * 60 and view.settings.gridVisible)
+
+    let eye = view.camera.position()
+    view.turnCamera({80, 10})
+    Swag.require((view.camera.position() - eye).length() > 0.1)
+    host.clickWnd(view.fitButton)
+    Swag.require((view.camera.position() - eye).length() < 1e-5)
+    host.clickWnd(view.cameraButton)
+    Swag.require(view.cameraMode == .Fly and view.hasFocus())
+    view.turnCamera({80, 10})
+    Swag.require((view.camera.position() - eye).length() < 1e-5)
+    Swag.require(view.frameCamera().depthRange().nearPlane < view.camera.depthRange().nearPlane)
+
+    // Holding a key gives the same displacement and deceleration at different frame cadences.
+    let start = view.camera
+    var stops: [2] Math.Vector3
+    for cadence, index in [30, 120]
+    {
+        view.stopNavigation()
+        view.camera = start
+        host.setKeyState(.Z, true)
+        for cadence
+        {
+            view.advanceNavigation(1.0 / cast(f32, cadence))
+        }
+
+        host.setKeyState(.Z, false)
+        let released = view.camera.position()
+        for cadence / 2
+        {
+            view.advanceNavigation(1.0 / cast(f32, cadence))
+        }
+
+        stops[index] = view.camera.position()
+        Swag.require((released - eye).length() > view.sceneRadius * 0.2)
+        Swag.require((stops[index] - released).length() > view.sceneRadius * 0.01)
+    }
+
+    Swag.require((stops[0] - stops[1]).length() < 1e-4)
+    host.setKeyState(.W, true)
+    view.advanceNavigation(0.1)
+    host.setKeyState(.W, false)
+    view.optionsButton.setFocus()
+    Swag.require(view.flyVelocity.lengthSquared() == 0)
 }
 
 // A file that is not a scene fails in the background, and the viewer keeps the reason.

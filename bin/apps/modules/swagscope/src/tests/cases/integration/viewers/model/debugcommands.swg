@@ -20,8 +20,14 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     return false
 }
 
-// The grid and frame rate are visible on first open. Each lens command controls one drawing,
-// and the debug display switch affects inspection without hiding the grid or frame rate.
+func chooseModelLighting(sheet: *OptionSheet.View, label: string)
+{
+    Swag.require(sheet.activateRow(Viewers.Model.texts().ui_LightingMode))
+    Swag.require(sheet.activateRow(label))
+    sheet.back()
+}
+
+// The grid starts hidden and follows Debug Display. The frame rate is independent of inspection.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -32,7 +38,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     let view   = assume cast(*Viewers.Model.ModelView, window.currentView)
     Swag.require(view.views.bounds.id != 0 and view.views.counts.boxes >= 2)
     Swag.require(view.views.counts.wires != 0)
-    Swag.require(view.gridSettings().visible and view.settings.shows(.FrameRate))
+    Swag.require(not view.gridSettings().visible and view.settings.shows(.FrameRate))
 
     let strings = Viewers.Model.texts()
     Swag.require(strings.ui_DebugDisplay == "Affichage de débogage")
@@ -50,10 +56,14 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
     discard runModelLensRow(ref host, view, strings.cmd_ShowModeLabel)
     discard runModelLensRow(ref host, view, strings.cmd_ShowDebugLog)
+    discard runModelLensRow(ref host, view, strings.cmd_ShowGrid)
     Swag.require(view.views.display.modes and view.views.display.logs)
     Swag.require(view.modeLabel() == strings.mode_Wireframe)
     Swag.require(runModelLensRow(ref host, view, strings.cmd_HideDebugDisplay))
-    Swag.require(view.gridSettings().visible and view.settings.shows(.FrameRate) and not view.views.display.modes and not view.views.display.logs)
+    Swag.require(not view.gridSettings().visible and view.settings.gridVisible and view.settings.shows(.FrameRate))
+    Swag.require(not view.views.display.modes and not view.views.display.logs)
+    host.keyPress(.G)
+    Swag.require(not view.gridSettings().visible and view.settings.gridVisible)
     Swag.require(not runModelLensRow(ref host, view, strings.cmd_ShowDebugDisplay))
     Swag.require(view.gridSettings().visible and view.settings.shows(.FrameRate) and view.views.display.modes and view.views.display.logs)
     discard runModelLensRow(ref host, view, strings.cmd_HideModeLabel)
@@ -68,41 +78,40 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     var page: OptionSheet.Page
     view.describeOptions(ref page)
     let rows = page.rows.toSlice()
-    Swag.require(rows.count == 5)
-    for row in rows
+    Swag.require(rows.count == 7)
+    for row in rows[0 until 6]
     {
         Swag.require(row.kind == .Link)
     }
 
-    Swag.require(rows[0].label.text == strings.ui_RenderMode and rows[0].value.text == strings.ui_NaturalLighting)
-    Swag.require(rows[1].label.text == strings.ui_Light and
-                 rows[1].value.text == Viewers.Model.exposureText(view.settings.exposureStops))
+    Swag.require(rows[0].label.text == strings.ui_RenderMode and rows[0].value.text == strings.ui_Shaded)
+    Swag.require(rows[1].label.text == strings.ui_Light and rows[1].value.text == strings.ui_SceneLighting)
     Swag.require(rows[2].label.text == strings.ui_Display and rows[2].value.text == strings.ui_FrameRate)
     Swag.require(rows[3].label.text == strings.ui_Performance and
                  rows[3].value.text == strings.ui_QualityHigh)
     Swag.require(rows[4].label.text == strings.ui_Debug and rows[4].value.text == Format.toString(strings.ui_SwitchesOn, 2))
+    Swag.require(rows[5].label.text == strings.ui_Camera and rows[5].value.text == strings.mode_Orbit)
+    Swag.require(rows[6].kind == .Action and rows[6].label.text == strings.cmd_ResetModelOptions)
 
     var mode: OptionSheet.Page
     rows[0].buildLink(ref mode)
-    Swag.require(mode.rows.count == 10 and mode.rows[0].checked)
-    Swag.require(mode.rows[1].label.text == strings.ui_NeutralLighting and not mode.rows[1].checked)
-    Swag.require(mode.rows[1].shortcut.text == Input.formatKeyShortcut(.None, .D0))
-    Swag.require(mode.rows[2].label.text == strings.ui_AmbientOcclusion)
-    for row in mode.rows.toSlice()[2 until mode.rows.count]
+    Swag.require(mode.rows.count == 9 and mode.rows[0].checked)
+    Swag.require(mode.rows[1].label.text == strings.ui_AmbientOcclusion)
+    for row in mode.rows
     {
         Swag.require(row.shortcut.isEmpty(), row.label.text)
     }
 
-    Swag.require(mode.rows[2].disabled == not view.canShowRenderView(.AmbientOcclusion))
+    Swag.require(mode.rows[1].disabled == not view.canShowRenderView(.AmbientOcclusion))
 
     var light: OptionSheet.Page
     rows[1].buildLink(ref light)
     let lightRows = light.rows.toSlice()
     Swag.require(lightRows.count == 4 and
-                 lightRows[0].kind == .Stepper and lightRows[0].label.text == "Heure solaire" and
+                 lightRows[0].kind == .Link and lightRows[0].label.text == strings.ui_LightingMode and
                  lightRows[0].value.text == strings.ui_SceneLighting and
-                 lightRows[1].kind == .Toggle and lightRows[1].checked and
-                 lightRows[2].kind == .Stepper and lightRows[3].kind == .Stepper)
+                 lightRows[1].kind == .Stepper and lightRows[2].kind == .Toggle and lightRows[2].checked and
+                 lightRows[3].kind == .Stepper)
 
     var display: OptionSheet.Page
     rows[2].buildLink(ref display)
@@ -162,15 +171,24 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
         deref driven = true
         let labels = Viewers.Model.texts()
+        sheet.afterChoice = .Stay
         Swag.require(sheet.activateRow(labels.ui_Light))
-        Swag.require(sheet.activateRow(labels.ui_SolarTime, 1) and sheet.page.rows[0].value.text == "12:00")
-        Swag.require(sheet.activateRow(labels.ui_SolarTime, 1) and sheet.page.rows[0].value.text == "12:30")
+        chooseModelLighting(sheet, labels.ui_Daylight)
+        Swag.require(sheet.page.rows[1].value.text == "12:00")
+        Swag.require(sheet.activateRow(labels.ui_SolarTime, 1) and sheet.page.rows[1].value.text == "12:30")
         let daylight = Viewers.Model.renderSettings(ref view.settings, false, .Raster, .None)
         Swag.require(daylight.solarSky.enabled and daylight.solarSky.hour == 12.5 and daylight.background == .Environment)
-        Swag.require(sheet.activateRow(labels.ui_SolarTime, -10) and sheet.page.rows[0].value.text == "7:30")
-        Swag.require(sheet.activateRow(labels.ui_SolarTime, -10) and sheet.page.rows[0].value.text == "6:00")
-        Swag.require(not sheet.page.rows[0].canDecrease)
-        Swag.require(sheet.activateRow(labels.cmd_RestoreSceneLighting) and sheet.page.rows[0].value.text == labels.ui_SceneLighting)
+        Swag.require(sheet.activateRow(labels.ui_SolarTime, -10) and sheet.page.rows[1].value.text == "7:30")
+        Swag.require(sheet.activateRow(labels.ui_SolarTime, -10) and sheet.page.rows[1].value.text == "6:00")
+        Swag.require(not sheet.page.rows[1].canDecrease)
+        chooseModelLighting(sheet, labels.ui_SceneLighting)
+        Swag.require(sheet.page.rows[0].value.text == labels.ui_SceneLighting)
+        host.keyPress(.D0, .Shift)
+        Swag.require(view.showsNeutralLighting() and sheet.page.rows[0].value.text == labels.ui_NeutralLighting and sheet.page.rows.count == 1)
+        host.keyPress(.NumPad1)
+        Swag.require(not view.showsNeutralLighting() and sheet.page.rows[0].value.text == labels.ui_SceneLighting)
+        chooseModelLighting(sheet, labels.ui_NeutralLighting)
+        Swag.require(view.showsNeutralLighting())
         sheet.back()
         Swag.require(sheet.activateRow(labels.ui_Display))
         discard host.render(window)
@@ -183,21 +201,20 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
         Swag.require(sheet.activateRow(labels.ui_FrameRate) and view.settings.frameRateVisible)
         sheet.back()
+        Swag.require(sheet.activateRow(labels.ui_Camera) and sheet.activateRow(labels.ui_FlyCamera))
+        Swag.require(view.cameraMode == .Fly)
+        sheet.back()
         Swag.require(sheet.activateRow(labels.ui_RenderMode))
-        sheet.afterChoice = .Stay
-        host.keyPress(.D0, .Shift)
-        Swag.require(view.showsNeutralLighting() and sheet.page.rows[1].checked)
-        host.keyPress(.NumPad1)
-        Swag.require(not view.showsNeutralLighting() and sheet.page.rows[0].checked)
-        Swag.require(sheet.activateRow(labels.ui_NeutralLighting) and view.showsNeutralLighting())
-        Swag.require(sheet.page.rows[1].checked and not sheet.page.rows[0].checked)
+        Swag.require(sheet.page.rows[0].checked)
         if view.canShowRenderView(.AmbientOcclusion)
         {
             Swag.require(sheet.activateRow(labels.ui_AmbientOcclusion) and view.renderView() == .AmbientOcclusion)
             Swag.require(not view.showsNeutralLighting())
         }
 
-        sheet.afterChoice = .Back
+        sheet.back()
+        Swag.require(sheet.activateRow(labels.ui_Light))
+        chooseModelLighting(sheet, labels.ui_SceneLighting)
         sheet.back()
         Swag.require(sheet.activateRow(labels.ui_Performance))
         Swag.require(sheet.activateRow(labels.ui_RenderEngine))
@@ -241,6 +258,13 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
         discard runModelLensRow(ref host, view, strings.cmd_UseRaster)
         Swag.require(view.renderMode() == .Raster)
     }
+
+    view.turnCamera({100, 25})
+    discard runModelLensRow(ref host, view, strings.cmd_ResetModelOptions)
+    Swag.require(view.cameraMode == .Orbit and view.settings.solarSky and view.settings.solarMinute == 720)
+    Swag.require(view.settings.exposureStops == 0 and not view.settings.environmentBackground and view.settings.quality == .High)
+    Swag.require(not view.settings.gridVisible and not view.settings.normalsVisible and view.settings.frameRateVisible)
+    Swag.require((view.camera.position() - view.initialCamera.position()).length() < 1e-5)
 }
 
 // The two lighting shortcuts work from the viewport or its chrome, with either set of digits.
@@ -257,6 +281,9 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     host.keyPress(.D1, .Shift)
     Swag.require(not view.showsNeutralLighting())
 
+    view.optionsButton.setFocus()
+    host.keyPress(.G)
+    Swag.require(view.gridSettings().visible and view.grid!.get().visible)
     window.viewerFocusTarget()?.setFocus()
     host.keyPress(.NumPad0)
     Swag.require(view.showsNeutralLighting())
@@ -264,7 +291,9 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     Swag.require(not view.showsNeutralLighting())
 
     host.keyPress(.G)
-    Swag.require(not view.gridSettings().visible)
+    Swag.require(not view.gridSettings().visible and not view.grid!.get().visible)
+    host.keyPress(.G)
+    Swag.require(view.gridSettings().visible and view.grid!.get().visible)
     host.keyPress(.B)
     host.keyPress(.N)
     host.keyPress(.W)

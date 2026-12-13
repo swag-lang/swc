@@ -30,11 +30,12 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.002 — Navigate the camera with pointer, keyboard, and standard views
 
 - Evidence: the first slice only orbits around the scene bounds.
-- Progress: the left drag orbits, the wheel dollies, bare arrow keys translate in the camera
-  plane, and Shift+arrows orbit around the current target. Translation scales with the scene
-  radius.
-- Next: add pointer pan, zoom to the pointer, fit all, fit the selection, the six axis views and an
-  isometric view, perspective and orthographic projection, and a reset.
+- Progress: orbit navigation uses a left drag and the wheel. The free camera looks in place
+  on a left drag and translates while keys are held, with time-based acceleration and braking.
+  Translation scales with the scene radius. The reading line switches modes and restores the
+  opening camera. The options can restore the camera, playback and rendering defaults together.
+- Next: add pointer pan, zoom to the pointer, fit the selection, the six axis views and an
+  isometric view, and perspective and orthographic projection.
 - Done when: every movement is reachable from the keyboard and the lens, navigation never loses
   the model, and opening a file starts with its authored or fitted camera.
 - Related: app.scope.model.001, app.scope.viewers.003
@@ -65,7 +66,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   a Show/Hide lens command (G, B, N and W for the grid, bounds, normals and wireframe), the
   exposure and the environment rotation are lens commands each way. Debug Display gates all
   inspection drawings and text while remembering
-  the individual switches. The grid and frame rate are on by default. The timing line shows
+  the individual switches. The frame rate is on by default. The timing line shows
   the display cadence and Prism's measured CPU work and GPU pass time. Text uses six viewport
   anchors. Each log holds five lines, positions the newest line nearest its anchor, and expires
   each line independently. Model preparation and first-frame readiness use the log. The Vulkan
@@ -110,9 +111,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.008 — Show a reference grid under the model
 
 - Evidence: a model floating on the background gives no sense of its scale or orientation.
-- Progress: the options sheet and the lens (G) show or hide the infinite grid of
-  std.prism.027. The options set the minor cell, on a 1-2-5 series or Auto, which follows the
-  scene radius, and the minor cells per major cell for the open view.
+- Progress: the grid of std.prism.027 starts hidden. The reading line, options sheet, lens
+  and G shortcut control it while Debug Display is enabled. The options set the minor cell, on a
+  1-2-5 series or Auto, which follows the scene radius, and the minor cells per major cell.
 - Done when: the grid appears under every glTF fixture at a readable density, and a viewer test
   checks the toggle and the settings.
 - Related: std.prism.027
@@ -121,9 +122,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Evidence: the viewer always showed the theme color behind the model and lit it with the
   default studio, with no way to judge a material under other light or exposure.
-- Progress: the options sheet shows the environment as the background, compensates the exposure
-  in half stops within six stops either way, and turns the environment in steps of 15 degrees.
-  These settings belong to the open model and reach the render thread through
+- Progress: Lighting offers a physical sky with a solar time, scene lighting with environment
+  controls, and a neutral light for inspecting geometry. Daylight starts at noon. Exposure
+  compensation is available in Daylight and Scene Lighting. These settings belong to the open
+  model and reach the render thread through
   `Prism.View.setRenderSettings`. `Prism.View.setEnvironment` lights the view with any
   equirectangular panorama and goes back to the studio with an empty image.
 - Next: offer the HDR and EXR panoramas of the folder, or a dropped one, as the environment,

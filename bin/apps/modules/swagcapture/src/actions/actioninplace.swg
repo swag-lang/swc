@@ -98,6 +98,16 @@ impl IActionUI for ActionInPlace
             }
 
         case .Kind:
+            if not cxt.arguments.count
+            {
+                if let button = editor.kindButton
+                {
+                    editor.showKindMenu(button)
+                }
+
+                return true
+            }
+
             var options: InPlaceKindOptions
             let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
             if parsed.isSet.kind and Slice.contains(KindMedia, options.kind)

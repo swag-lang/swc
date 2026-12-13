@@ -28,17 +28,6 @@ func kindIcon(main: *MainWnd, theme: *Theme, media: CaptureMedia)->Icon
     }
 }
 
-// Stable menu IDs keep the choice independent of its translated name.
-func kindMenuId(media: CaptureMedia)->string
-{
-    switch #complete media
-    {
-    case .Picture:   return "capture.kind.picture"
-    case .Animation: return "capture.kind.animation"
-    case .Video:     return "capture.kind.video"
-    }
-}
-
 // The widget owns painting, pointer capture, keyboard activation and checked state.
 func createRecordOption(parent: *Wnd, icon: Icon, label: string, checked: bool, enabled = true, toggle = true)->*IconButton
 {

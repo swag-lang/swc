@@ -65,12 +65,13 @@ using Swag, Core, Gui
                 return
             }
 
-            Swag.require(host.clickPopupMenuItem(kindMenuId(.Picture)))
+            Swag.require(host.clickPopupMenuItem(ActionInPlace.Kind))
             deref chosen = true
         }
 
         host.clickWnd(unwrap editor.kindButton)
         host.app.sigFrame.clear()
+        host.pumpPostedEvents()
         Swag.require(chosen and g_CaptureMedia == .Picture)
         Swag.require(capture.forms.count == count)
         for form in capture.forms

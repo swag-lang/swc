@@ -689,7 +689,15 @@ impl QuickWnd
     // Shows the quick-style commands for the preset under the pointer.
     mtd btnPopup(btn: maybe *Button, pos: Math.Point)
     {
-        let canAdd    = .canAddCurrentStyle()
+        let canAdd = .canAddCurrentStyle()
+        var preset = Swag.U64.Max
+        if btn and .currentStyle
+        {
+            let cell = assume cast(*QuickButton, btn)
+            preset = .currentStyle.indexOf(unwrap cell.formItf)
+        }
+
+        let hasPreset = .currentStyle and preset < .currentStyle.forms.count
         with let menu = MenuCtrl.createPopup(me, owner: me)
         {
             if canAdd
@@ -698,12 +706,20 @@ impl QuickWnd
                 .addSeparator()
             }
 
-            .addItem(appStrings().ui_RenameQuickStyle, ActionQuickStyle.Rename, icon: .theme().icon(.Edit), disabled: not btn)
-            .addItem(appStrings().ui_ReplaceQuickStyle, ActionQuickStyle.Replace, icon: .theme().icon(.Update), disabled: not btn)
-            .addItem(appStrings().ui_RemoveQuickStyle, ActionQuickStyle.Remove, icon: .theme().icon(.Remove), disabled: not btn).critical = true
+            let rename = .addItem(appStrings().ui_RenameQuickStyle, ActionQuickStyle.Rename, icon: .theme().icon(.Edit), disabled: not hasPreset)
+            let replace = .addItem(appStrings().ui_ReplaceQuickStyle, ActionQuickStyle.Replace, icon: .theme().icon(.Update), disabled: not hasPreset)
+            let remove = .addItem(appStrings().ui_RemoveQuickStyle, ActionQuickStyle.Remove, icon: .theme().icon(.Remove), disabled: not hasPreset)
+            remove.critical = true
+            if hasPreset
+            {
+                let option = Format.toString("--preset=%", preset + 1)
+                rename.setArguments([option.toString()])
+                replace.setArguments([option.toString()])
+                remove.setArguments([option.toString()])
+            }
+
             .addSeparator()
             .addItem(ActionQuickStyle.Reset)
-            .userData = btn
             .onPrepareItem = func(menuCtrl, item)
             {
                 if item.id == ActionQuickStyle.Rename or item.id == ActionQuickStyle.Replace or item.id == ActionQuickStyle.Remove
@@ -711,18 +727,11 @@ impl QuickWnd
                     item.disabled = menuCtrl.userData == null
                 }
             }
+
+            .userData = hasPreset ? btn : null
         }
 
-        let id = menu.doModal(pos, autoDestroy: true, dispatchCommand: false)
-        if id == ActionQuickStyle.Keep or id == ActionQuickStyle.Reset
-        {
-            .sendCommandEvent(id)
-        }
-        else if id and btn
-        {
-            let cell = assume cast(*QuickButton, btn)
-            .sendPresetCommand(id, unwrap cell.formItf)
-        }
+        discard menu.doModal(pos, autoDestroy: true)
     }
 
     mtd sendPresetCommand(id: WndId, form: IForm, fromPopover = false)

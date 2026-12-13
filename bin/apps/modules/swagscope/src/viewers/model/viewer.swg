@@ -502,6 +502,12 @@ impl ModelView
     // Degrees the camera turns for each pixel the pointer travels.
     const DragDegreesPerPixel = 0.4_f32
 
+    // Degrees the camera turns for one shifted arrow press.
+    const KeyTurnDegrees = 5_f32
+
+    // Fraction of the scene radius moved by one arrow press.
+    const KeyMoveFraction = 0.08_f32
+
     // Factor applied to the camera distance by one wheel step.
     const WheelDolly = 0.85_f32
 
@@ -1442,7 +1448,20 @@ impl IWnd for ModelView
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
         evt.accepted = .applyLightingShortcut(evt)
-        if evt.accepted or evt.kind != .Pressed or evt.modifiers != .None or evt.key == .None
+        if evt.accepted
+        {
+            return
+        }
+
+        if evt.kind == .Pressed and .applyCameraNavigation(evt.key, evt.modifiers)
+        {
+            .stale = true
+            .invalidate()
+            evt.accepted = true
+            return
+        }
+
+        if evt.kind != .Pressed or evt.modifiers != .None or evt.key == .None
         {
             return
         }
@@ -1454,6 +1473,37 @@ impl IWnd for ModelView
             return
         }
     }
+
+    // Bare arrows translate the view; Shift+arrows orbit around its current target.
+    mtd applyCameraNavigation(key: Input.Key, modifiers: Input.KeyModifiers)->bool
+    {
+        if modifiers != .None and modifiers != .Shift
+        {
+            return false
+        }
+
+        let turn = modifiers == .Shift
+        switch key
+        {
+        case .Left where turn:  .camera.orbit(Angle.fromDegrees(KeyTurnDegrees), Angle{})
+        case .Right where turn: .camera.orbit(Angle.fromDegrees(-KeyTurnDegrees), Angle{})
+        case .Up where turn:    .camera.orbit(Angle{}, Angle.fromDegrees(KeyTurnDegrees))
+        case .Down where turn:  .camera.orbit(Angle{}, Angle.fromDegrees(-KeyTurnDegrees))
+        case .Left:             .camera.target -= .cameraRight() * .cameraMoveStep()
+        case .Right:            .camera.target += .cameraRight() * .cameraMoveStep()
+        case .Up:               .camera.target += .cameraForward() * .cameraMoveStep()
+        case .Down:             .camera.target -= .cameraForward() * .cameraMoveStep()
+        default:                return false
+        }
+
+        return true
+    }
+
+    private mtd cameraForward()->Math.Vector3 => (.camera.target - .camera.position()).normalized()
+
+    private mtd cameraRight()->Math.Vector3 => .cameraForward().cross({0, 1, 0}).normalized()
+
+    private mtd cameraMoveStep()->f32 => Math.max(.sceneRadius * KeyMoveFraction, 0.001)
 
     mtd impl onMouseEvent(evt: *MouseEvent)
     {

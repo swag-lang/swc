@@ -30,9 +30,12 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.002 — Navigate the camera with pointer, keyboard, and standard views
 
 - Evidence: the first slice only orbits around the scene bounds.
-- Next: add orbit, pan, and dolly with pointer and keyboard, zoom to the pointer, fit all, fit the
-  selection, the six axis views and an isometric view, perspective and orthographic projection,
-  and a reset. Save the camera per file with the other viewer state.
+- Progress: the left drag orbits, the wheel dollies, bare arrow keys translate in the camera
+  plane, and Shift+arrows orbit around the current target. Translation scales with the scene
+  radius.
+- Next: add pointer pan, zoom to the pointer, fit all, fit the selection, the six axis views and an
+  isometric view, perspective and orthographic projection, and a reset. Save the camera per file
+  with the other viewer state.
 - Done when: every movement is reachable from the keyboard and the lens, navigation never loses
   the model, and reopening a file restores its camera.
 - Related: app.scope.model.001, app.scope.viewers.003

@@ -70,7 +70,7 @@ struct Entry
         checked:    bool                     // Whether the row is the choice or the setting in force, marked with a check in Arc.
         checkable:  bool                     // Whether the row is a setting or a choice, which `Ctrl Enter` runs keeping the lens open.
         id:         maybe WndId              // Command identifier, borrowed for the life of the row.
-        arguments:  Array!{String}            // Owned argument tokens passed to the command.
+        arguments:  Array!{String}           // Owned argument tokens passed to the command.
         target:     maybe *Wnd               // Window receiving the command, defaulting to the owner of the lens.
         run:        maybe func||()           // Action run when the row is chosen, once the lens has left the screen.
         bindId:     String                   // Stable identifier for a bindable action supplied by a lens source.
@@ -104,11 +104,11 @@ struct Picture
 {
     public
     {
-        title: String             // What the picture shows, said when the pointer rests on it.
-        paint: maybe func||(*Painter, Math.Rectangle)     // Paints the picture into its cell, in local coordinates.
-        id: maybe WndId           // Command sent to the owner of the lens.
-        arguments: Array!{String} // Owned argument tokens passed to the command.
-        run:   maybe func||()     // Action run when the picture is chosen, once the lens has left the screen.
+        title:     String             // What the picture shows, said when the pointer rests on it.
+        paint:     maybe func||(*Painter, Math.Rectangle)     // Paints the picture into its cell, in local coordinates.
+        id:        maybe WndId        // Command sent to the owner of the lens.
+        arguments: Array!{String}     // Owned argument tokens passed to the command.
+        run:       maybe func||()     // Action run when the picture is chosen, once the lens has left the screen.
     }
 }
 
@@ -204,12 +204,12 @@ struct Results
     {
         readonly
         {
-            query:    String                 // What the reader typed, without its prefix.
-            folded:   Query                  // The query folded once, for [[Gui.Lens.match]] against each row.
-            prefix:   Prefix                 // Prefix the reader typed, or [[Gui.Lens.Prefix.None]].
-            sections: ArrayPtr!{Section}     // Groups of rows, in the order they show.
-            collectingShortcuts: bool        // The editor is asking for bindable commands, including choices normally shown only after a query.
-            collectingCommands:  bool        // An automation client is discovering commands with arguments.
+            query:               String     // What the reader typed, without its prefix.
+            folded:              Query      // The query folded once, for [[Gui.Lens.match]] against each row.
+            prefix:              Prefix     // Prefix the reader typed, or [[Gui.Lens.Prefix.None]].
+            sections:            ArrayPtr!{Section}     // Groups of rows, in the order they show.
+            collectingShortcuts: bool       // The editor is asking for bindable commands, including choices normally shown only after a query.
+            collectingCommands:  bool       // An automation client is discovering commands with arguments.
         }
     }
 }
@@ -243,11 +243,11 @@ impl Results
 
     internal mtd reset(query: string, prefix: Prefix, collectingShortcuts = false, collectingCommands = false)
     {
-        .query  = query
-        .folded = Query.create(query)
-        .prefix = prefix
+        .query               = query
+        .folded              = Query.create(query)
+        .prefix              = prefix
         .collectingShortcuts = collectingShortcuts
-        .collectingCommands = collectingCommands
+        .collectingCommands  = collectingCommands
         .sections.clear()
     }
 }

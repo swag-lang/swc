@@ -132,7 +132,9 @@ func requireRotation(actual, expected: Quaternion)
     // The box grows by the weighted offsets: the second target pushes faces outward.
     let local = WorldBox.from(scene.meshes[0].bounds())
     let box   = world.localBoxes[handle.slot]
-    Swag.require(box.extent.x >= local.extent.x and box.extent.y >= local.extent.y and box.extent.z >= local.extent.z)
+    Swag.require(box.extent.x >= local.extent.x and
+                 box.extent.y >= local.extent.y and
+                 box.extent.z >= local.extent.z)
 }
 
 // Skinned vertices, skinned on the CPU with the joint matrices of the render world, land where the
@@ -152,12 +154,12 @@ func requireRotation(actual, expected: Quaternion)
     // Returns the world position of vertex `vertex` skinned with the joint matrices of `world`.
     func skinned(world: *RenderWorld, handle: InstanceHandle, primitive: *const Primitive, vertex: u64)->Vector3
     {
-        let data     = world.deformationData()
-        let first    = world.deformationOf(handle.slot).joints
-        let position = primitive.positions[vertex]
-        let point    = Vector4{position.x, position.y, position.z, 1}
-        let set      = ref primitive.influences[0]
-        let weights  = set.weights[vertex]
+        let data            = world.deformationData()
+        let first           = world.deformationOf(handle.slot).joints
+        let position        = primitive.positions[vertex]
+        let point           = Vector4{position.x, position.y, position.z, 1}
+        let set             = ref primitive.influences[0]
+        let weights         = set.weights[vertex]
         let weight: [4] f32 = [weights.x, weights.y, weights.z, weights.w]
         var result: Vector3
         for influence in 4
@@ -186,8 +188,12 @@ func requireRotation(actual, expected: Quaternion)
     for vertex in primitive.positions.count
     {
         let point = skinned(ref world, handle, primitive, vertex)
-        Swag.require(point.x >= box.min.x - 0.0001 and point.y >= box.min.y - 0.0001 and point.z >= box.min.z - 0.0001)
-        Swag.require(point.x <= box.max.x + 0.0001 and point.y <= box.max.y + 0.0001 and point.z <= box.max.z + 0.0001)
+        Swag.require(point.x >= box.min.x - 0.0001 and
+                     point.y >= box.min.y - 0.0001 and
+                     point.z >= box.min.z - 0.0001)
+        Swag.require(point.x <= box.max.x + 0.0001 and
+                     point.y <= box.max.y + 0.0001 and
+                     point.z <= box.max.z + 0.0001)
     }
 }
 
@@ -208,8 +214,8 @@ func requireRotation(actual, expected: Quaternion)
     player.advance(-5, 2)
     Swag.require(player.time == 2)
 
-    let scene = expect Scene.load(testFixturePath("khronos/interpolation-test.glb"))
-    let rig   = AnimationRig.create(ref scene)
+    let scene    = expect Scene.load(testFixturePath("khronos/interpolation-test.glb"))
+    let rig      = AnimationRig.create(ref scene)
     var world: RenderWorld
     var instance = AnimationInstance.create(ref rig)
     let node     = nodeIndex(scene, "Cube.009")
@@ -240,7 +246,7 @@ func requireRotation(actual, expected: Quaternion)
     {
         let instance = Memory.new!{AnimationInstance}()
         deref instance = AnimationInstance.create(ref rig)
-        instance.root = Matrix4x4.createTranslation({cast(f32, index) * 200, 0, 0})
+        instance.root  = Matrix4x4.createTranslation({cast(f32, index) * 200, 0, 0})
         instance.players.add(AnimationPlayer{clip: cast(u32, index % 3), time: cast(f32, index) * 0.05})
         instance.attach(ref world)
         instances.add(instance)
@@ -324,7 +330,7 @@ func fireflyScene()->Scene
 
     // At 0, 1 and 2 seconds the carrier stands at 0, 2 and 4 along X, turned 0, 45 and 90 degrees:
     // the light's offset (1, 0, 0) turns to (cos a, 0, -sin a), its axis -Z to (-sin a, 0, -cos a).
-    let half = Math.sqrt(0.5_f32)
+    let half     = Math.sqrt(0.5_f32)
     var instance = AnimationInstance.create(ref rig)
     instance.bind(ref world)
     instance.players.add(AnimationPlayer{clip: 0, looping: false})
@@ -353,7 +359,7 @@ func fireflyScene()->Scene
     let copied = LightHandle{0, 1}
     requireVector(copies.lightPosition(copied), {1, 10, 0})
 
-    var animator: Animator
+    var animator:  Animator
     let instances: [1] *AnimationInstance = [ref copy]
     expect animator.evaluate(instances, ref copies, 1)
     requireVector(copies.lightPosition(copied), {2 + half, 10, -half})

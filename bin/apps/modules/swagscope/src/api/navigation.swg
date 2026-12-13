@@ -106,7 +106,7 @@ struct PageSteps
         private selectPage: func||(u64)
     }
 
-    private commandTarget: maybe *Wnd
+    private commandTarget:   maybe *Wnd
     private previousCommand: WndId = ""
     private nextCommand:     WndId = ""
     private pageCommandId:   WndId = ""
@@ -123,7 +123,7 @@ impl PageSteps
 {
     internal mtd bindCommands(target: *Wnd, previous, next, page: WndId)
     {
-        .commandTarget = target
+        .commandTarget   = target
         .previousCommand = previous
         .nextCommand     = next
         .pageCommandId   = page
@@ -348,10 +348,7 @@ impl PageSteps
 
     internal mtd addPageTurn(entries: *LensEntries, direction: s32, title: string, defaultKey: KeyShortcut = {}, shortcut: string = "")
     {
-        entries.add(title, direction < 0 ? .ChevronLeft : .ChevronRight,
-                    func|steps = me, direction|() { steps.turnPage(direction) },
-                    disabled: not .canTurn(direction), shortcut: shortcut,
-                    defaultKey: defaultKey, bindId: .directionCommand(direction))
+        entries.add(title, direction < 0 ? .ChevronLeft : .ChevronRight, func|steps = me, direction|() { steps.turnPage(direction) }, disabled: not .canTurn(direction), shortcut: shortcut, defaultKey: defaultKey, bindId: .directionCommand(direction))
     }
 
     internal mtd addPageJump(entries: *LensEntries)
@@ -362,21 +359,25 @@ impl PageSteps
     // Publishes direct navigation with the same wording as the counter.
     mtd addPageJump(entries: *LensEntries, id: string)
     {
-        entries.addArgumentCommand(id, pageCommand(.unit), .GoTo, func|steps = me|(arguments)
-        {
-            if not arguments.count
-            {
-                steps.promptGoToPage()
-                return
-            }
+        entries.addArgumentCommand(id,
+                                   pageCommand(.unit),
+                                   .GoTo,
+                                   func|steps = me|(arguments)
+                                   {
+                                       if not arguments.count
+                                       {
+                                           steps.promptGoToPage()
+                                           return
+                                       }
 
-            var options: PageArguments
-            let result = catch CommandLine.parse(ref options, arguments) { return; }
-            if result.isSet.page
-            {
-                discard steps.goToTypedPage(options.page)
-            }
-        }, disabled: .totalSteps <= 1)
+                                       var options: PageArguments
+                                       let result = catch CommandLine.parse(ref options, arguments) { return; }
+                                       if result.isSet.page
+                                       {
+                                           discard steps.goToTypedPage(options.page)
+                                       }
+                                   },
+                                   disabled: .totalSteps <= 1)
     }
 
     // Shows or hides the arrows and the position together. Returns whether their layout changed.

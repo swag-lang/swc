@@ -624,6 +624,7 @@ private impl Panel
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         .steps.addPageJump(entries)
+
         // `:` and a page number go to that page.
         if entries.prefix == .Line
         {

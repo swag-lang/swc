@@ -203,6 +203,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
 
     let target = expect gpu.createTarget({width: CorridorSize, height: CorridorSize})
     defer gpu.destroyTarget(target)
+
     func wall(gpu: IDevice, target: TargetHandle, tint: Vector3, blocked: bool, blendOpacity = -1_f32, rayQueries = false)->Pixel.Color fail
     {
         var scene = glowingCorridor()
@@ -228,17 +229,17 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
         renderer.settings.environmentIntensity = 0
         with ref renderer.settings.globalIllumination
         {
-            .enabled = true
-            .probeCounts = [4, 6, 14]
+            .enabled      = true
+            .probeCounts  = [4, 6, 14]
             .probeSpacing = 0.5
-            .cascades = 1
+            .cascades     = 1
             .raysPerProbe = 64
-            .rayBudget = 4 * 6 * 14 * 64
+            .rayBudget    = 4 * 6 * 14 * 64
         }
 
         var camera: OrbitCamera
-        camera.target = {0, 1, -3}
-        camera.distance = 1.5
+        camera.target      = {0, 1, -3}
+        camera.distance    = 1.5
         camera.sceneRadius = 4
         renderer.settings.tracedReflections.enabled = rayQueries
         var world: RenderWorld
@@ -254,11 +255,19 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
         return image.pixelColor(CorridorSize / 2, CorridorSize / 2)
     }
 
-    let red = expect wall(gpu, target, {1, 0, 0}, false)
+    let red  = expect wall(gpu, target, {1, 0, 0}, false)
     let blue = expect wall(gpu, target, {0, 0, 1}, false)
     let dark = expect wall(gpu, target, {1, 0, 0}, true)
     Console.printf("corridor wall RGB, red sheet % % %, blue sheet % % %, covered % % %\n",
-                   red.r, red.g, red.b, blue.r, blue.g, blue.b, dark.r, dark.g, dark.b)
+                   red.r,
+                   red.g,
+                   red.b,
+                   blue.r,
+                   blue.g,
+                   blue.b,
+                   dark.r,
+                   dark.g,
+                   dark.b)
     Swag.require(red.r > red.b + 15 and blue.b > blue.r + 15)
     Swag.require(dark.r + 15 < red.r)
 

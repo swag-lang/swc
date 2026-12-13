@@ -229,7 +229,7 @@ struct Explorer
         queryChip:     *ExplorerChip
         foot:          *Wnd
         footLabel:     *Label
-        footSpace:     *Label          // The room left on the volume, at the end of the foot.
+        footSpace:     *Label     // The room left on the volume, at the end of the foot.
         openLink:      *IconButton
         compareLink:   *IconButton
         filter:        *EditBox
@@ -239,68 +239,68 @@ struct Explorer
         grid:          *ExplorerGrid
     }
 
-    detailNameWidth:     f32
-    layingHeader:        bool
-    filterOpen:          bool     // Whether the filename field stands open in the header.
-    nameFilterStatus:    ViewerRegexSearchStatus
-    footCount:           String     // What the listing counts, before its weight or its selection.
-    freeSpaceFolder:     String     // The folder `freeSpace` was read for.
-    freeSpace:           u64        // The room left on the volume of `freeSpaceFolder`, zero when unknown.
-    mode:                ExplorerMode          = .Medium
-    history:             NavigationHistory
-    listing:             ExplorerListing
-    listingRevision:     u64
-    entries:             Array!{ExplorerEntry}
-    sortOrder:           Array!{u64}
-    shown:               Array!{u64}
-    folder:              String
-    requested:           String
-    requestedFolder:     String
-    load:                ExplorerListingLoad
-    watchTimer:          maybe *Timer
-    watchRefreshAt:      u64
-    watchReload:         bool
-    refreshPending:      bool
-    dragSource:          maybe *Wnd
-    dragOrigin:          Math.Point
-    dragPath:            String
-    pendingFolderSource: maybe *Wnd
-    pendingFolderPath:   String
-    draggingFile:        bool
-    previews:            Array!{*ExplorerPreview}     // Stable task storage while the runtime owns each preview.
-    generation:          u64
-    selectedFiles:       Array!{u64}
-    selected:            u64                   = Swag.U64.Max
-    pendingOpen:         u64                   = Swag.U64.Max
-    temporaryFiles:      Array!{ExplorerTemporary}
-    cached:              Array!{u64}
-    sortColumn:          u32
-    descending:          bool
-    columns:             ExplorerColumns
-    shownColumns:        Array!{u32}     // The `ExplorerColumn` of each header column, in order.
-    columnWidths:        [10] f32        // What each column was last given, kept while it is hidden.
-    kindFilter:          ExplorerKindFilter
-    additionalKindFilters: u32                 // Other file kinds included with `kindFilter`.
-    filterCriteriaValid: bool = true
-    artworkSource:       ExplorerArtworkSource = .Online
-    thumbnailCrop:       Image.SmartCropMode   = .Attention
-    showTileCaption:     bool                  = true
-    menuPaths:           Array!{String}
-    previewSettings:     String
-    previewEpoch:        u64
-    previewAspect:       f32                   = ExplorerTilePreviewAspect     // Shape of the tiles, chosen from what the listing holds.
-    listingBoardValue:   ExplorerBoard         = .Grid
-    extraction:          ArchiveExtraction
-    cacheClear:          ExplorerCacheClear
-    clearingCaches:      bool
-    cacheRoot:           String
-    toast:               maybe *Toast
-    forcedBoard:         ExplorerBoard     // The board the view menu forces, when `forced`.
-    forced:              bool
-    holdsMedia:          bool     // Whether the page shows films or albums, whose pictures may come from online.
-    restoredView:        ExplorerFolderState
-    restoringView:       bool
-    privateView:         bool     // A private visit stays transient until the location is entered again.
+    detailNameWidth:       f32
+    layingHeader:          bool
+    filterOpen:            bool     // Whether the filename field stands open in the header.
+    nameFilterStatus:      ViewerRegexSearchStatus
+    footCount:             String     // What the listing counts, before its weight or its selection.
+    freeSpaceFolder:       String     // The folder `freeSpace` was read for.
+    freeSpace:             u64        // The room left on the volume of `freeSpaceFolder`, zero when unknown.
+    mode:                  ExplorerMode          = .Medium
+    history:               NavigationHistory
+    listing:               ExplorerListing
+    listingRevision:       u64
+    entries:               Array!{ExplorerEntry}
+    sortOrder:             Array!{u64}
+    shown:                 Array!{u64}
+    folder:                String
+    requested:             String
+    requestedFolder:       String
+    load:                  ExplorerListingLoad
+    watchTimer:            maybe *Timer
+    watchRefreshAt:        u64
+    watchReload:           bool
+    refreshPending:        bool
+    dragSource:            maybe *Wnd
+    dragOrigin:            Math.Point
+    dragPath:              String
+    pendingFolderSource:   maybe *Wnd
+    pendingFolderPath:     String
+    draggingFile:          bool
+    previews:              Array!{*ExplorerPreview}     // Stable task storage while the runtime owns each preview.
+    generation:            u64
+    selectedFiles:         Array!{u64}
+    selected:              u64                   = Swag.U64.Max
+    pendingOpen:           u64                   = Swag.U64.Max
+    temporaryFiles:        Array!{ExplorerTemporary}
+    cached:                Array!{u64}
+    sortColumn:            u32
+    descending:            bool
+    columns:               ExplorerColumns
+    shownColumns:          Array!{u32}     // The `ExplorerColumn` of each header column, in order.
+    columnWidths:          [10] f32        // What each column was last given, kept while it is hidden.
+    kindFilter:            ExplorerKindFilter
+    additionalKindFilters: u32     // Other file kinds included with `kindFilter`.
+    filterCriteriaValid:   bool                  = true
+    artworkSource:         ExplorerArtworkSource = .Online
+    thumbnailCrop:         Image.SmartCropMode   = .Attention
+    showTileCaption:       bool                  = true
+    menuPaths:             Array!{String}
+    previewSettings:       String
+    previewEpoch:          u64
+    previewAspect:         f32                   = ExplorerTilePreviewAspect     // Shape of the tiles, chosen from what the listing holds.
+    listingBoardValue:     ExplorerBoard         = .Grid
+    extraction:            ArchiveExtraction
+    cacheClear:            ExplorerCacheClear
+    clearingCaches:        bool
+    cacheRoot:             String
+    toast:                 maybe *Toast
+    forcedBoard:           ExplorerBoard     // The board the view menu forces, when `forced`.
+    forced:                bool
+    holdsMedia:            bool     // Whether the page shows films or albums, whose pictures may come from online.
+    restoredView:          ExplorerFolderState
+    restoringView:         bool
+    privateView:           bool     // A private visit stays transient until the location is entered again.
 }
 
 // Returns the glyph of the kinds of file `filter` keeps.
@@ -417,6 +417,7 @@ impl Explorer
                 let explorer = unwrap list.ancestorByType!{Explorer}()
                 let index    = explorer.shown[row]
                 let entry    = ref explorer.entries[index]
+
                 // A row the linked cell shows wears its glyph in the Arc of the choice.
                 var icon = explorer.entryIcon(index)
                 if explorer.isLinkedEntry(entry)
@@ -918,7 +919,7 @@ impl Explorer
     // Writes the chosen kind on its menu so the active filter stays visible.
     mtd filterKindName()->String
     {
-        let text = appStrings()
+        let text  = appStrings()
         var count = Swag.countOnes(.additionalKindFilters)
         if .kindFilter != .All
         {
@@ -962,7 +963,7 @@ impl Explorer
             {
                 .kindFilter = .All
                 for candidate in ExplorerKindFilterValues where candidate != .All and
-                    (.additionalKindFilters & .kindFilterBit(candidate)) != 0
+                                                                (.additionalKindFilters & .kindFilterBit(candidate)) != 0
                 {
                     .kindFilter = candidate
                     .additionalKindFilters &= ~.kindFilterBit(candidate)
@@ -1018,14 +1019,27 @@ impl Explorer
         let glyph = .theme().fileGlyph(entry.name, false, 16).index
         switch filter
         {
-        case .Videos:    return glyph == cast(s32, ThemeIcons.FileVideo)
-        case .Images:    return glyph == cast(s32, ThemeIcons.FileImage)
-        case .Audio:     return glyph == cast(s32, ThemeIcons.FileAudio)
-        case .Subtitles: return key == "subtitle"
-        case .Archives:  return glyph == cast(s32, ThemeIcons.FileArchive)
-        case .Documents: return glyph == cast(s32, ThemeIcons.FileCode) or
-                                (glyph == cast(s32, ThemeIcons.File) and key != "binary")
-        default:         return false
+        case .Videos:
+            return glyph == cast(s32, ThemeIcons.FileVideo)
+
+        case .Images:
+            return glyph == cast(s32, ThemeIcons.FileImage)
+
+        case .Audio:
+            return glyph == cast(s32, ThemeIcons.FileAudio)
+
+        case .Subtitles:
+            return key == "subtitle"
+
+        case .Archives:
+            return glyph == cast(s32, ThemeIcons.FileArchive)
+
+        case .Documents:
+            return glyph == cast(s32, ThemeIcons.FileCode) or
+                   (glyph == cast(s32, ThemeIcons.File) and key != "binary")
+
+        default:
+            return false
         }
     }
 
@@ -1467,7 +1481,7 @@ impl Explorer
         .failure.retranslate()
         .showMediaInfo()
         .filter.setPlaceholder(text.ui_FilterFiles)
-        .filter.toolTip = text.explore_FilterSyntax
+        .filter.toolTip    = text.explore_FilterSyntax
         .address.breadcrumb.toolTip = text.cmd_EditLocation
         .kindChip.toolTip  = text.explore_ClearFilter
         .queryChip.toolTip = text.explore_ClearFilter
@@ -1492,9 +1506,9 @@ impl Explorer
     {
         .clearFileDrag()
         .rememberView()
-        var targetPath = String.from(path)
+        var targetPath   = String.from(path)
         var targetFolder = String.from(folder)
-        let storeRoot = catch findFileStoreRoot(path) orelse ""
+        let storeRoot    = catch findFileStoreRoot(path) orelse ""
         if storeRoot.count
         {
             if not Path.equals(path, storeRoot.toString())
@@ -1762,7 +1776,8 @@ impl Explorer
             }
 
             if typed.count > rootLabel.count and
-               Utf8.startsWith(typed, rootLabel) and typed[rootLabel.count] == '/'_u8
+               Utf8.startsWith(typed, rootLabel) and
+               typed[rootLabel.count] == '/'_u8
             {
                 if not .load.hasCatalog
                 {
@@ -1778,11 +1793,12 @@ impl Explorer
                         return false
                     }
 
-                    let name = String.from(typed[begin until offset]).toLower()
+                    let name     = String.from(typed[begin until offset]).toLower()
                     let children = catch .load.catalog.listFolder(parentId)
                     {
                         return false
                     }
+
                     var found: Guid128
                     for child in children where child.isFolder and child.name.toLower() == name
                     {
@@ -1796,7 +1812,7 @@ impl Explorer
                     }
 
                     parentId = found
-                    begin = offset + 1
+                    begin    = offset + 1
                 }
 
                 .navigate(.listing.path.toString(), parentId.toString())
@@ -2009,12 +2025,10 @@ impl Explorer
         breadcrumb.clear()
         if .listing.isFileStore
         {
-            breadcrumb.addItem(appStrings().explore_FileStore, hasArrow: .folder.count != 0,
-                               tag: Format.toString("%\n", .listing.path))
+            breadcrumb.addItem(appStrings().explore_FileStore, hasArrow: .folder.count != 0, tag: Format.toString("%\n", .listing.path))
             for ref part in .listing.fileStorePath.reversed()
             {
-                breadcrumb.addItem(part.name, hasArrow: part.id.toString() != .folder.toString(),
-                                   tag: Format.toString("%\n%", .listing.path, part.id))
+                breadcrumb.addItem(part.name, hasArrow: part.id.toString() != .folder.toString(), tag: Format.toString("%\n%", .listing.path, part.id))
             }
 
             .address.setText(.locationText())
@@ -2151,6 +2165,7 @@ impl Explorer
             {
                 parent = .listing.fileStorePath[1].id.toString()
             }
+
             .navigate(.listing.path.toString(), parent)
         }
         else if .listing.isArchive and not .folder.isEmpty()
@@ -2194,7 +2209,10 @@ impl Explorer
 
     // A folder that is not an album is pictured by its first items, except among covers.
     mtd showsFolderMosaic(entry: *const ExplorerEntry)->bool =>
-        entry.directory and entry.albumTrack.isEmpty() and not entry.archiveLink and .grid.board != .Covers
+        entry.directory and
+        entry.albumTrack.isEmpty() and
+        not entry.archiveLink and
+        .grid.board != .Covers
 
     private mtd clearTextures()
     {
@@ -2590,7 +2608,8 @@ impl Explorer
         }
 
         for filter in ExplorerKindFilterValues where filter != .All and
-            filter != .kindFilter and (.additionalKindFilters & .kindFilterBit(filter)) != 0
+                                                     filter != .kindFilter and
+                                                     (.additionalKindFilters & .kindFilterBit(filter)) != 0
         {
             if .matchesFileKind(index, filter)
             {
@@ -2628,8 +2647,8 @@ impl Explorer
         let options   = Viewer.SearchOptions{matchCase: .window.searchMatchCaseOption,
                                              wholeWord: .window.searchWholeWordOption,
                                              regularExpression: .window.searchRegexOption}
-        var regex:    ViewerRegexSearch
-        var literal:  Text.NameMatcher
+        var regex:   ViewerRegexSearch
+        var literal: Text.NameMatcher
         if nameQuery.count
         {
             if options.regularExpression
@@ -2678,6 +2697,7 @@ impl Explorer
         {
             filterError = appStrings().explore_FilterSyntaxError
         }
+
         if filterError
         {
             .shown.clear()
@@ -3277,7 +3297,10 @@ impl Explorer
     mtd openInNewTab(index: u64)
     {
         let workspace = .window.workspace
-        if not workspace or index >= .entries.count or .entries[index].path.isEmpty() or .listing.isArchive
+        if not workspace or
+           index >= .entries.count or
+           .entries[index].path.isEmpty() or
+           .listing.isArchive
         {
             return
         }
@@ -3377,8 +3400,8 @@ impl Explorer
             // A cancelled archive preview can still occupy a slot in the shared pool.
             // Its completion will release the slot and request this opening again.
             for preview in .previews where preview.started and
-                                         preview.generation != .generation and
-                                         not preview.archivePath.isEmpty()
+                                           preview.generation != .generation and
+                                           not preview.archivePath.isEmpty()
             {
                 return
             }
@@ -3868,6 +3891,7 @@ impl IWnd for Explorer
                         {
                             .entries[preview.index].children = .entries[preview.index].mosaic.held
                         }
+
                         let duration = thumbnailDuration(ref preview.image)
                         if duration or not preview.online
                         {
@@ -4352,8 +4376,10 @@ impl ExplorerGrid
                     case .Image:
                         item.texture = entry.texture
                         item.source  = Math.Rectangle{cast(f32, slot % 2) * side, cast(f32, slot / 2) * side, side, side}
+
                     case .Folder:
                         item.folder = true
+
                     case .File:
                         item.icon = .theme().fileGlyph(mosaic.names[slot], false, 16)
                     }
@@ -4394,6 +4420,7 @@ impl ExplorerGrid
             content.texture  = {}
             content.specimen = .specimen(entry, ref datum, ref quote)
         }
+
         var options: FileTile.Options
         options.fit         = .Contain
         options.hovered     = hovered
@@ -4499,32 +4526,39 @@ impl ExplorerGrid
     // Reports whether the picture of `entry` is one: the one-texel mark stands for a picture that
     // could not be made, unless the file is itself that small.
     mtd hasPicture(entry: *const ExplorerEntry)->bool =>
-        entry.texture.isValid() and (entry.texture.width > 1 or entry.texture.height > 1 or (entry.width == 1 and entry.height == 1))
+        entry.texture.isValid() and
+        (entry.texture.width > 1 or
+         entry.texture.height > 1 or
+         (entry.width == 1 and entry.height == 1))
 
     // Returns the specimen a tile draws of `entry` while it has no picture: the shape the viewer
     // that opens it gives its kind, filled with what the listing read. `datum` and `quote` hold
     // the text it borrows for the paint.
     mtd specimen(entry: *const ExplorerEntry, datum, quote: *String)->FileTile.Specimen
     {
-        var result: #returntype
+        var result:      #returntype
         var pluginIndex: u64
         let lookup = entry.fileStoreId.isNull() ? entry.path.toString() : entry.name.toString()
-        if entry.directory or entry.archiveLink or not .explorer.window.index.namePlugin(lookup, ref pluginIndex)
+        if entry.directory or
+           entry.archiveLink or
+           not .explorer.window.index.namePlugin(lookup, ref pluginIndex)
         {
             return result
         }
 
         let key = .explorer.window.index.plugins[pluginIndex].key.toString()
-        result.text  = entry.excerpt
-        result.title = entry.title
+        result.text   = entry.excerpt
+        result.title  = entry.title
         result.byline = entry.byline
         switch key
         {
         case "image":
             result.kind   = .Picture
             result.aspect = entry.height ? cast(f32, entry.width) / cast(f32, entry.height) : 0
+
         case "video":
             result.kind = .Film
+
         case "sound":
             result.kind    = .Sound
             deref quote    = entry.music.track.length ? entry.music.track : trackTitle(entry.name)
@@ -4532,52 +4566,70 @@ impl ExplorerGrid
             result.byline  = entry.music.artist
             result.aside   = entry.music.title
             result.seconds = cast(f32, entry.duration)
+
         case "midi":
             result.kind  = .Score
             result.notes = entry.notes.toSlice()
+
         case "model":
             result.kind = .Model
+
         case "font":
             result.kind = .Typeface
             result.text = ""
+
         case "pdf":
             result.kind  = .Pages
             result.count = entry.pages
+
         case "docx", "odt", "rtf":
             result.kind = .Document
+
         case "epub":
             result.kind = .Book
+
         case "comic":
             result.kind  = .Comic
             result.count = entry.pages
+
         case "xlsx", "ods":
             result.kind = .Sheet
+
         case "table":
             result.kind = .Table
+
         case "pptx", "odp":
             result.kind  = .Slides
             result.count = entry.slides
+
         case "odg":
             result.kind = .Drawing
+
         case "code", "json", "xml", "ini", "toml", "text":
             result.kind     = entry.excerpt.isEmpty() ? .None : .Code
             result.keywords = SpecimenKeywords
+
         case "markdown":
             result.kind = entry.excerpt.isEmpty() ? .None : .Markdown
+
         case "html":
             result.kind = .Web
+
         case "notebook":
             result.kind = .Notebook
+
         case "subtitle":
             result.kind = .Captions
+
         case "archive":
             result.kind = entry.excerpt.isEmpty() ? .None : .Archive
-            let shown   = Tokenize.splitLines(entry.excerpt).count
+            let shown = Tokenize.splitLines(entry.excerpt).count
             if entry.members > shown
             {
-                deref datum = Format.toString(appStrings().explore_MoreMembers, entry.members - shown)
+                deref datum  = Format.toString(appStrings().explore_MoreMembers, entry.members - shown)
                 result.datum = deref datum
             }
+
         case "binary", "hex":
             result.kind = entry.head.isEmpty() ? .None : .Bytes
             deref quote = byteRows(entry.head.toSlice())
@@ -5442,14 +5494,29 @@ impl IWnd for ExplorerGrid
                 .explorer.openSelection()
             }
 
-        case .Left:   .select(row > 0 ? row - 1 : 0, rangeModifiers)
-        case .Right:  .select(row + 1, rangeModifiers)
-        case .Up:     .select(row >= .columns ? row - .columns : 0, rangeModifiers)
-        case .Down:   .select(row + .columns, rangeModifiers)
-        case .Home:   .select(0)
-        case .End where not .explorer.shown.isEmpty(): .select(.explorer.shown.count - 1)
-        case .Back:   .explorer.goUp()
-        default:      evt.accepted = false
+        case .Left:
+            .select(row > 0 ? row - 1 : 0, rangeModifiers)
+
+        case .Right:
+            .select(row + 1, rangeModifiers)
+
+        case .Up:
+            .select(row >= .columns ? row - .columns : 0, rangeModifiers)
+
+        case .Down:
+            .select(row + .columns, rangeModifiers)
+
+        case .Home:
+            .select(0)
+
+        case .End where not .explorer.shown.isEmpty():
+            .select(.explorer.shown.count - 1)
+
+        case .Back:
+            .explorer.goUp()
+
+        default:
+            evt.accepted = false
         }
     }
 }

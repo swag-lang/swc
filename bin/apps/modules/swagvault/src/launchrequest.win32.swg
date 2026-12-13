@@ -31,11 +31,13 @@ func receiveVaultRequest(window: *MainWindow, token: u64, launch: bool)
     {
         return
     }
+
     defer CloseHandle(handle)
     let view = catch MapViewOfFile(handle, FILE_MAP_WRITE, 0, 0, #sizeof(LaunchRequest))
     {
         return
     }
+
     defer discard catch UnmapViewOfFile(view)
     (assume cast(*LaunchRequest, view)).receive(window, launch)
 }

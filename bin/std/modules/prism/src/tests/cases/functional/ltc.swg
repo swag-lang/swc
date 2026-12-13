@@ -153,9 +153,9 @@ func ggxOverRect(v: Vector3, alpha: f32, center: Vector3, extent: Vector2)->f32
         return cast(f32, total * area / count / Math.ConstF32.Pi)
     }
 
-    let c = Vector3{0.4, -0.3, 1.5}
-    let a = Vector3{0.8, 0.2, 0.1}
-    let b = Vector3{-0.1, 0.5, 0.3}
+    let c       = Vector3{0.4, -0.3, 1.5}
+    let a       = Vector3{0.8, 0.2, 0.1}
+    let b       = Vector3{-0.1, 0.5, 0.3}
     let corners: [4] Vector3 = [c - a - b, c + a - b, c + a + b, c - a + b]
     let polygon = LtcTable.polygonFormFactor(corners[0 until 4])
     let ellipse = LtcTable.ellipseFormFactor(c, a, b)

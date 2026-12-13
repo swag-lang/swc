@@ -267,19 +267,19 @@ impl MainWindow
             disabled = (not .canOpenVaultFile() or .resident.batch)
 
         case VaultCommands.OpenFile:
-            evt.help = "Open a container using Vault's normal access workflow."
+            evt.help         = "Open a container using Vault's normal access workflow."
             evt.argumentHelp = "An absolute container path. With an empty argument, Vault opens the file picker."
-            name     = texts.ui_OpenFile
-            icon     = .OpenFile
-            disabled = (not .canOpenVaultFile() or .resident.batch)
+            name             = texts.ui_OpenFile
+            icon             = .OpenFile
+            disabled         = (not .canOpenVaultFile() or .resident.batch)
 
         case VaultCommands.SelectVault:
-            evt.help = "Select a known container in the Vault window."
-            evt.argumentHelp = "The absolute path of a container already listed in Vault."
+            evt.help             = "Select a known container in the Vault window."
+            evt.argumentHelp     = "The absolute path of a container already listed in Vault."
             evt.argumentRequired = true
-            name     = texts.lens_Vaults
-            icon     = .Folder
-            disabled = not .canOpenVaultFile() or .resident.batch
+            name                 = texts.lens_Vaults
+            icon                 = .Folder
+            disabled             = not .canOpenVaultFile() or .resident.batch
 
         case VaultCommands.Vaults:
             name   = texts.ui_VaultsTitle
@@ -352,7 +352,7 @@ impl MainWindow
                 return field.computeKeyFileCommandState(evt)
             }
 
-            hidden = true
+            hidden   = true
             disabled = true
 
         case VaultCommands.EditMenu:
@@ -453,9 +453,9 @@ impl MainWindow
 
         case VaultCommands.IdleTimeout:
             evt.argumentHelp = "Use --minutes with 5, 15, 30 or 60."
-            name     = texts.ui_IdleTimeout
-            icon     = .HourGlass
-            disabled = not .autoUnmount.onIdle
+            name             = texts.ui_IdleTimeout
+            icon             = .HourGlass
+            disabled         = not .autoUnmount.onIdle
 
         default:
             for id, index in VaultCommands.IdleTimeouts where evt.id == id
@@ -515,7 +515,7 @@ impl MainWindow
         for minutes in IdleChoices
         {
             let title = Format.toString(texts.ui_Minutes, minutes)
-            var hit = Lens.match(results.folded, title)
+            var hit   = Lens.match(results.folded, title)
             if not hit.matched
             {
                 continue
@@ -567,14 +567,9 @@ impl MainWindow
         default:
             switch id
             {
-            case VaultCommands.UnmountOnLock:
-                .unmountOnLock.setChecked(parsed.isSet.enabled ? options.enabled : not .autoUnmount.onSessionLock)
-
-            case VaultCommands.UnmountOnSuspend:
-                .unmountOnSuspend.setChecked(parsed.isSet.enabled ? options.enabled : not .autoUnmount.onSuspend)
-
-            case VaultCommands.UnmountOnIdle:
-                .unmountOnIdle.setChecked(parsed.isSet.enabled ? options.enabled : not .autoUnmount.onIdle)
+            case VaultCommands.UnmountOnLock:    .unmountOnLock.setChecked(parsed.isSet.enabled ? options.enabled : not .autoUnmount.onSessionLock)
+            case VaultCommands.UnmountOnSuspend: .unmountOnSuspend.setChecked(parsed.isSet.enabled ? options.enabled : not .autoUnmount.onSuspend)
+            case VaultCommands.UnmountOnIdle:    .unmountOnIdle.setChecked(parsed.isSet.enabled ? options.enabled : not .autoUnmount.onIdle)
             }
 
             .readAutoUnmountControls()
@@ -600,7 +595,8 @@ impl MainWindow
 
         switch id
         {
-        case VaultCommands.PrivacyMode, VaultCommands.UnmountOnLock, VaultCommands.UnmountOnSuspend, VaultCommands.UnmountOnIdle:
+        case VaultCommands.PrivacyMode, VaultCommands.UnmountOnLock,
+             VaultCommands.UnmountOnSuspend, VaultCommands.UnmountOnIdle:
             .setPrivacyOption(id, arguments)
             return true
 
@@ -610,7 +606,8 @@ impl MainWindow
             .setIdleTimeout(options.minutes)
             return true
 
-        case VaultCommands.OpenFile, VaultCommands.SelectVault, VaultCommands.OpenDrive, VaultCommands.Unmount, VaultCommands.ForceUnmount:
+        case VaultCommands.OpenFile, VaultCommands.SelectVault,
+             VaultCommands.OpenDrive, VaultCommands.Unmount, VaultCommands.ForceUnmount:
             if arguments.count == 1 and not CommandLine.isOption(arguments[0], {})
             {
                 return .runCommand(id, arguments[0])
@@ -635,14 +632,30 @@ impl MainWindow
     {
         switch id
         {
-        case VaultCommands.ShowWindow:       .resident.showWindow()
-        case VaultCommands.UnmountAll:       .resident.unmountAll(quit: false)
-        case VaultCommands.Quit:             .resident.unmountAll(quit: true)
-        case VaultCommands.ForceUnmount:     .forceUnmountVault(argument.count ? String.from(argument) : .chosenPath)
-        case VaultCommands.Resident:         .resident.setEnabled(not .resident.settings.enabled)
-        case VaultCommands.SessionStartup:   .resident.setSessionStartup(not .resident.settings.startWithSession)
-        case VaultCommands.Lens:             .lens.open()
-        case VaultCommands.NewVault:         .showPage(.Create)
+        case VaultCommands.ShowWindow:
+            .resident.showWindow()
+
+        case VaultCommands.UnmountAll:
+            .resident.unmountAll(quit: false)
+
+        case VaultCommands.Quit:
+            .resident.unmountAll(quit: true)
+
+        case VaultCommands.ForceUnmount:
+            .forceUnmountVault(argument.count ? String.from(argument) : .chosenPath)
+
+        case VaultCommands.Resident:
+            .resident.setEnabled(not .resident.settings.enabled)
+
+        case VaultCommands.SessionStartup:
+            .resident.setSessionStartup(not .resident.settings.startWithSession)
+
+        case VaultCommands.Lens:
+            .lens.open()
+
+        case VaultCommands.NewVault:
+            .showPage(.Create)
+
         case VaultCommands.OpenFile:
             if .canOpenVaultFile() and not .resident.batch
             {
@@ -662,12 +675,24 @@ impl MainWindow
                 .chooseVault(argument)
             }
 
-        case VaultCommands.Vaults:           .goBack()
-        case VaultCommands.Options:          .showPage(.Options)
-        case VaultCommands.InstallWinFsp:    .startDriverInstall()
-        case VaultCommands.Mount:            .mountContainer()
-        case VaultCommands.Unmount:          .unmountVault(argument.count ? argument : .chosenPath.toString())
-        case VaultCommands.OpenDrive:        .openDrive(argument.count ? argument : .chosenPath.toString())
+        case VaultCommands.Vaults:
+            .goBack()
+
+        case VaultCommands.Options:
+            .showPage(.Options)
+
+        case VaultCommands.InstallWinFsp:
+            .startDriverInstall()
+
+        case VaultCommands.Mount:
+            .mountContainer()
+
+        case VaultCommands.Unmount:
+            .unmountVault(argument.count ? argument : .chosenPath.toString())
+
+        case VaultCommands.OpenDrive:
+            .openDrive(argument.count ? argument : .chosenPath.toString())
+
         case VaultCommands.CreateContainer:
             if .page == .Create
             {
@@ -698,18 +723,38 @@ impl MainWindow
                 .showVaultEditMenu(.list.card.header.modify)
             }
 
-        case VaultCommands.Shortcuts:        .lens.showKeyboardShortcuts()
+        case VaultCommands.Shortcuts:
+            .lens.showKeyboardShortcuts()
 
-        case VaultCommands.ReadOnly:         .toggleReadOnly()
-        case VaultCommands.ProtectHidden:    .toggleProtectHidden()
-        case VaultCommands.AtStartup:        .toggleStartup(String.from(.chosenPath))
-        case VaultCommands.ChangePassword:   .changeVaultPassword()
-        case VaultCommands.ChangeKeyFiles:   .changeVaultKeyFiles()
-        case VaultCommands.Resize:           .resizeVault()
-        case VaultCommands.CreateHidden:     .createHiddenContainer()
-        case VaultCommands.Forget:           .forgetVault(String.from(.chosenPath))
-        case VaultCommands.Stop:             .stopLongOperation()
-        case VaultCommands.PrivacyMode, VaultCommands.UnmountOnLock, VaultCommands.UnmountOnSuspend, VaultCommands.UnmountOnIdle:
+        case VaultCommands.ReadOnly:
+            .toggleReadOnly()
+
+        case VaultCommands.ProtectHidden:
+            .toggleProtectHidden()
+
+        case VaultCommands.AtStartup:
+            .toggleStartup(String.from(.chosenPath))
+
+        case VaultCommands.ChangePassword:
+            .changeVaultPassword()
+
+        case VaultCommands.ChangeKeyFiles:
+            .changeVaultKeyFiles()
+
+        case VaultCommands.Resize:
+            .resizeVault()
+
+        case VaultCommands.CreateHidden:
+            .createHiddenContainer()
+
+        case VaultCommands.Forget:
+            .forgetVault(String.from(.chosenPath))
+
+        case VaultCommands.Stop:
+            .stopLongOperation()
+
+        case VaultCommands.PrivacyMode, VaultCommands.UnmountOnLock,
+             VaultCommands.UnmountOnSuspend, VaultCommands.UnmountOnIdle:
             .setPrivacyOption(id)
 
         case VaultCommands.IdleTimeout:

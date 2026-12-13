@@ -21,21 +21,21 @@ struct ShadowSettings
 {
     public
     {
-        enabled:         bool = true      // Whether lights cast shadows.
-        atlasSize:       u32 = 4096       // Side of the depth atlas in texels, a power of two.
-        cascadeCount:    u32 = 4          // Cascades of each directional light, from one to four.
-        cascadeSize:     u32 = 1024       // Side of each cascade in texels, a power of two.
-        cascadeDistance: f32              // View depth the cascades cover; zero covers the whole view.
-        cascadeSplit:    f32 = 0.8        // Blend of logarithmic, at one, and uniform, at zero, cascade depths.
-        localViews:      u32 = 48         // Most views drawn for point and spot lights in a frame.
-        localMaxSize:    u32 = 1024       // Largest tile of a point or spot light view, a power of two.
-        localMinSize:    u32 = 128        // Smallest tile of a point or spot light view, a power of two.
-        depthBias:       f32 = 1          // Constant depth bias of shadow casters, in depth steps.
-        slopeBias:       f32 = 2          // Slope-scaled depth bias of shadow casters.
-        normalOffset:    f32 = 1.5        // Distance receivers move along their normal, in shadow texels.
-        filterRadius:    f32 = 1          // Spacing of the filter taps, in shadow texels.
-        softShadows:     bool = true      // Whether sized lights cast contact-hardening soft shadows.
-        maxPenumbra:     f32 = 16         // Widest radius of a soft shadow filter, in shadow texels.
+        enabled:         bool = true     // Whether lights cast shadows.
+        atlasSize:       u32  = 4096     // Side of the depth atlas in texels, a power of two.
+        cascadeCount:    u32  = 4        // Cascades of each directional light, from one to four.
+        cascadeSize:     u32  = 1024     // Side of each cascade in texels, a power of two.
+        cascadeDistance: f32             // View depth the cascades cover; zero covers the whole view.
+        cascadeSplit:    f32  = 0.8      // Blend of logarithmic, at one, and uniform, at zero, cascade depths.
+        localViews:      u32  = 48       // Most views drawn for point and spot lights in a frame.
+        localMaxSize:    u32  = 1024     // Largest tile of a point or spot light view, a power of two.
+        localMinSize:    u32  = 128      // Smallest tile of a point or spot light view, a power of two.
+        depthBias:       f32  = 1        // Constant depth bias of shadow casters, in depth steps.
+        slopeBias:       f32  = 2        // Slope-scaled depth bias of shadow casters.
+        normalOffset:    f32  = 1.5      // Distance receivers move along their normal, in shadow texels.
+        filterRadius:    f32  = 1        // Spacing of the filter taps, in shadow texels.
+        softShadows:     bool = true     // Whether sized lights cast contact-hardening soft shadows.
+        maxPenumbra:     f32  = 16       // Widest radius of a soft shadow filter, in shadow texels.
     }
 }
 
@@ -129,7 +129,7 @@ internal impl ShadowAtlas
         }
 
         var available = 0_u64
-        var side = .size
+        var side      = .size
         for ref level in .free
         {
             if side < size
@@ -155,17 +155,17 @@ internal impl ShadowAtlas
 // light.
 internal struct ShadowView
 {
-    viewProjection: Matrix4x4         // World to the clip space of the view, for row vectors.
+    viewProjection: Matrix4x4     // World to the clip space of the view, for row vectors.
     planes:         CullPlanes
     tile:           AtlasTile
-    retained:       bool              // The last frame already drew this projection into this tile.
-    items:          Array!{DrawItem}  // Casters kept by culling, kept between frames.
-    filterTarget:   TargetHandle      // RGB absorption and its depth at the nearest thin caster.
+    retained:       bool                 // The last frame already drew this projection into this tile.
+    items:          Array!{DrawItem}     // Casters kept by culling, kept between frames.
+    filterTarget:   TargetHandle         // RGB absorption and its depth at the nearest thin caster.
     filterEntry:    Descriptor
     filterSize:     u32
-    filtered:       bool             // Kept with the cached projection across frames.
+    filtered:       bool     // Kept with the cached projection across frames.
     filterKeys:     Array!{u64}
-    keys:           Array!{u64}       // Draw keys of the casters the renderer draws, sorted by pipeline and material.
+    keys:           Array!{u64}     // Draw keys of the casters the renderer draws, sorted by pipeline and material.
 }
 
 internal impl ShadowView
@@ -201,14 +201,15 @@ internal impl ShadowView
         defer #fail .releaseFilter(device)
         .filterTarget = try device.createTarget({width: size, height: size, samples: 1, format: .Rgba16Float, sampled: true})
         .filterEntry  = try device.createTargetDescriptor(.filterTarget)
+
         // The graph returns cached maps to shader-read after a redraw and leaves them there
         // throughout frames that reuse the same light projection.
         var commands: CommandList
         commands.declareExplicit()
         commands.barrier(Barrier.ofTarget(.filterTarget, .Color, .ColorTarget, .ShaderRead))
         try device.submit(ref commands)
-        .filterSize   = size
-        .filtered     = true
+        .filterSize = size
+        .filtered   = true
     }
 }
 
@@ -231,15 +232,15 @@ internal struct ShadowRequest
 #[Swag.NoCopy]
 internal struct ShadowMaps
 {
-    atlas:     TextureHandle
-    atlasSize: u32
-    allocator: ShadowAtlas
-    views:     Array!{ShadowView}      // Views of the frame, then views kept for their storage.
-    viewCount: u64
-    retainedViews: u64                // Valid prefix of the previous layout, zero after the casters change.
-    mipBias:       f32                // Texture bias used to draw masked casters in that layout.
-    requests:  Array!{ShadowRequest}
-    cascadeEye: Vector3
+    atlas:            TextureHandle
+    atlasSize:        u32
+    allocator:        ShadowAtlas
+    views:            Array!{ShadowView}     // Views of the frame, then views kept for their storage.
+    viewCount:        u64
+    retainedViews:    u64     // Valid prefix of the previous layout, zero after the casters change.
+    mipBias:          f32     // Texture bias used to draw masked casters in that layout.
+    requests:         Array!{ShadowRequest}
+    cascadeEye:       Vector3
     cascadeEyePlaced: bool
 }
 
@@ -295,17 +296,17 @@ internal impl ShadowMaps
     {
         .viewCount = 0
         .allocator.reset(.atlasSize)
-        grid.shadowAtlas        = .atlas
+        grid.shadowAtlas = .atlas
         let soft = settings.softShadows ? Math.max(settings.maxPenumbra, 1) : 0
         grid.header.shadowAtlas = {1.0 / .atlasSize, cast(f32, .atlasSize), settings.filterRadius, soft}
 
         if not grid.directional.isEmpty() and settings.cascadeCount and not casters.isEmpty()
         {
-            let cascades = Math.min(settings.cascadeCount, 4)
-            let near = grid.view.nearPlane
-            let far = settings.cascadeDistance > near ? Math.min(settings.cascadeDistance, grid.view.farPlane) : grid.view.farPlane
-            let slope = grid.tanX * grid.tanX + grid.tanY * grid.tanY
-            let eye = grid.view.view.inverted().transformPoint({})
+            let cascades   = Math.min(settings.cascadeCount, 4)
+            let near       = grid.view.nearPlane
+            let far        = settings.cascadeDistance > near ? Math.min(settings.cascadeDistance, grid.view.farPlane) : grid.view.farPlane
+            let slope      = grid.tanX * grid.tanX + grid.tanY * grid.tanY
+            let eye        = grid.view.view.inverted().transformPoint({})
             let firstSplit = cascadeSplit(near, far, 1.0 / cascades, settings.cascadeSplit)
             .followCascadeEye(eye, sliceReach(near, firstSplit, slope))
             for light, slot in grid.directional
@@ -424,7 +425,10 @@ private impl ShadowMaps
 
         with let view = ref .views[.viewCount]
         {
-            .retained = me.viewCount < me.retainedViews and .tile.x == tile.x and .tile.y == tile.y and .tile.size == tile.size and
+            .retained = me.viewCount < me.retainedViews and
+                        .tile.x == tile.x and
+                        .tile.y == tile.y and
+                        .tile.size == tile.size and
                         .viewProjection.m == viewProjection.m
             .viewProjection = viewProjection
             .planes         = CullPlanes.from(viewProjection)
@@ -434,9 +438,9 @@ private impl ShadowMaps
         .viewCount += 1
 
         // Clip space to the tile: X and Y to its texture coordinates, depth to zero to one.
-        let size  = cast(f32, .atlasSize)
-        let scale = Vector2{tile.size / size, tile.size / size}
-        let start = Vector2{tile.x / size, tile.y / size}
+        let size   = cast(f32, .atlasSize)
+        let scale  = Vector2{tile.size / size, tile.size / size}
+        let start  = Vector2{tile.x / size, tile.y / size}
         var toTile = Matrix4x4.createIdentity()
         toTile.m[0, 0] = 0.5 * scale.x
         toTile.m[1, 1] = 0.5 * scale.y
@@ -487,12 +491,12 @@ private impl ShadowMaps
     // Outside that allowance, move only as far as required to keep the eye inside.
     mtd followCascadeEye(eye: Vector3, reach: f32)
     {
-        let offset = eye - .cascadeEye
-        let distance = offset.length()
+        let offset    = eye - .cascadeEye
+        let distance  = offset.length()
         let allowance = reach * 0.35
         if not .cascadeEyePlaced or distance > reach
         {
-            .cascadeEye = eye
+            .cascadeEye       = eye
             .cascadeEyePlaced = true
         }
         else if distance > allowance
@@ -519,14 +523,14 @@ private impl ShadowMaps
         let eye         = rotation.transformPoint(cameraEye)
         let anchor      = rotation.transformPoint(.cascadeEye)
 
-        var count = 0_u32
-        var start = near
+        var count       = 0_u32
+        var start       = near
         var coveredNear = near
         for cascade in cascades
         {
-            let t      = cast(f32, cascade + 1) / cascades
-            let split  = cascadeSplit(near, far, t, settings.cascadeSplit)
-            let tile   = .allocator.allocate(settings.cascadeSize)
+            let t     = cast(f32, cascade + 1) / cascades
+            let split = cascadeSplit(near, far, t, settings.cascadeSplit)
+            let tile  = .allocator.allocate(settings.cascadeSize)
             if tile.size == 0
             {
                 break
@@ -535,24 +539,26 @@ private impl ShadowMaps
             // Use the practical split's bounding sphere as the footprint budget. The transition
             // itself is evaluated in light space, inside the filter guard.
             let last = cascade + 1 == cascades
+
             // The final window must cover a far frustum corner in every orientation.
-            let reach = last ? split * Math.sqrt(1 + slope) : sliceReach(coveredNear, split, slope)
-            let guard = guardBand(settings, tile.size, words[19] != 0, true)
+            let reach       = last ? split * Math.sqrt(1 + slope) : sliceReach(coveredNear, split, slope)
+            let guard       = guardBand(settings, tile.size, words[19] != 0, true)
             let coversScene = sceneReach <= reach
-            let radius = Math.ceil(Math.min(reach, sceneReach) * 16) / 16 * tile.size / (tile.size - 2 * guard)
-            let texel = 2 * radius / tile.size
+            let radius      = Math.ceil(Math.min(reach, sceneReach) * 16) / 16 * tile.size / (tile.size - 2 * guard)
+            let texel       = 2 * radius / tile.size
 
             // The final window follows the eye to cover the far corners. Local windows share
             // the steadier anchor and keep their overlap on the same receivers.
-            let center = coversScene ? sceneCenter : (last ? eye : anchor)
-            let offset = Vector3{-Math.round(center.x / texel) * texel, -Math.round(center.y / texel) * texel, 0}
-            let view   = rotation.multiplied(Matrix4x4.createTranslation(offset))
-            let margin = Math.max(0.01, texel * (Math.abs(settings.normalOffset) + 1))
+            let center     = coversScene ? sceneCenter : (last ? eye : anchor)
+            let offset     = Vector3{-Math.round(center.x / texel) * texel, -Math.round(center.y / texel) * texel, 0}
+            let view       = rotation.multiplied(Matrix4x4.createTranslation(offset))
+            let margin     = Math.max(0.01, texel * (Math.abs(settings.normalOffset) + 1))
             let projection = Matrix4x4.createOrthographic(-radius, radius, -radius, radius, -scene.max.z - margin, -scene.min.z + margin)
             let blendStart = Math.lerp(split, start, 0.125)
             .addView(grid, settings, view.multiplied(projection), tile, texel, false, depthToDistance(projection, false), coversScene or last ? 0 : guard)
             grid.header.cascadeSplits[slot * 4 + cascade] = coversScene ? far : split
             count += 1
+
             // Farther receivers already have coverage in this tile.
             if coversScene
             {
@@ -560,13 +566,13 @@ private impl ShadowMaps
             }
 
             coveredNear = blendStart
-            start = split
+            start       = split
         }
 
         if count
         {
-            grid.gpuLights[light].words[11] = first
-            grid.gpuLights[light].words[14] = count
+            grid.gpuLights[light].words[11]       = first
+            grid.gpuLights[light].words[14]       = count
             grid.header.directional[slot * 4 + 1] = first
             grid.header.directional[slot * 4 + 2] = count
         }
@@ -658,9 +664,10 @@ private impl ShadowMaps
 
         let reach = light.reach(grid.cutoff)
         let near  = Math.min(Math.max(reach * 0.002, 0.01), reach * 0.5)
+
         // Reserve the filter footprint in texels, not a fixed angular margin.
         // Punctual lights never need the much wider soft-shadow search.
-        let guard = guardBand(settings, side, light.shadowRadius() > 0)
+        let guard   = guardBand(settings, side, light.shadowRadius() > 0)
         let tanHalf = side / (side - 2 * guard)
         if light.kind == .Spot
         {
@@ -677,9 +684,9 @@ private impl ShadowMaps
 
         // Cube faces in the order +X, -X, +Y, -Y, +Z, -Z, around the center of the light.
         let directions: [6] Vector3 = [{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}]
-        let ups: [6] Vector3        = [{0, 1, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}]
-        let projection = Matrix4x4.createPerspective(2 * Math.atan(tanHalf), 1, near, reach)
-        let toDistance = depthToDistance(projection, true)
+        let ups:        [6] Vector3 = [{0, 1, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}]
+        let projection              = Matrix4x4.createPerspective(2 * Math.atan(tanHalf), 1, near, reach)
+        let toDistance              = depthToDistance(projection, true)
         for face in 6
         {
             let view = Matrix4x4.createLookAt(light.position, light.position + directions[face], ups[face])

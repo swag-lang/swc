@@ -19,8 +19,8 @@ struct RadianceCacheModel
 
 internal impl RadianceCacheCell
 {
-    const ProbeLimit  = 16_u32
-    const SampleLimit = 4096_u32
+    const ProbeLimit    = 16_u32
+    const SampleLimit   = 4096_u32
     const RadianceScale = 256.0
 
     // Converts a world position to a half-meter cell, matching the cache shader.

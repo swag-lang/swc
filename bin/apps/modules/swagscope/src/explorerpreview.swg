@@ -269,8 +269,8 @@ struct ExplorerPreview
     opening:         bool
     online:          bool     // Resolves final artwork before an eligible film is published.
     needsOnline:     bool
-    durationHint:    u64     // Metadata-only movie classification, before any frame is decoded.
-    folderMosaic:    bool    // A folder that is not an album is pictured by its first items.
+    durationHint:    u64      // Metadata-only movie classification, before any frame is decoded.
+    folderMosaic:    bool     // A folder that is not an album is pictured by its first items.
     settings:        String
     privacy:         File.MountPrivacy
 }
@@ -517,7 +517,10 @@ impl ExplorerPreview
                 {
                     catch ThumbnailCache.write(cache, ref .image, source, .privacy)
                 }
-                else if not .image.isValid() and not .needsOnline and not Swag.isCancelled() and cache == current
+                else if not .image.isValid() and
+                        not .needsOnline and
+                        not Swag.isCancelled() and
+                        cache == current
                 {
                     let failed = failedPreview()
                     catch ThumbnailCache.write(cache, ref failed, source, .privacy)

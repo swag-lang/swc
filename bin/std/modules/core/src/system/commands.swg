@@ -8,11 +8,11 @@ struct Spec
 {
     public
     {
-        name:             string = ""    // Stable identifier accepted by [[Core.Commands.Catalog.run]].
-        title:            string = ""    // Short, readable title.
-        description:      string = ""    // Purpose and observable side effects.
-        argumentHelp:     string = ""    // Meaning and format of the argument tokens.
-        argumentRequired: bool           // Whether at least one argument token is required.
+        name:             string = ""     // Stable identifier accepted by [[Core.Commands.Catalog.run]].
+        title:            string = ""     // Short, readable title.
+        description:      string = ""     // Purpose and observable side effects.
+        argumentHelp:     string = ""     // Meaning and format of the argument tokens.
+        argumentRequired: bool            // Whether at least one argument token is required.
     }
 }
 
@@ -31,10 +31,10 @@ struct Binding
 {
     public
     {
-        spec:        Spec      // Display and invocation metadata.
-        disabled:    bool      // Whether the target currently declines the command.
-        reason:      string = ""    // Explanation when disabled.
-        late invoke: Invoke    // Operation bound to the target.
+        spec:        Spec            // Display and invocation metadata.
+        disabled:    bool            // Whether the target currently declines the command.
+        reason:      string = ""     // Explanation when disabled.
+        late invoke: Invoke          // Operation bound to the target.
     }
 }
 
@@ -65,11 +65,11 @@ struct Description
 {
     public
     {
-        name:             String    // Stable identifier.
-        title:            String    // Short, readable title.
-        description:      String    // Purpose and observable side effects.
-        argumentHelp:     String    // Meaning and format of the argument tokens.
-        argumentRequired: bool      // Whether at least one argument token is required.
+        name:             String     // Stable identifier.
+        title:            String     // Short, readable title.
+        description:      String     // Purpose and observable side effects.
+        argumentHelp:     String     // Meaning and format of the argument tokens.
+        argumentRequired: bool       // Whether at least one argument token is required.
     }
 }
 
@@ -78,11 +78,11 @@ struct Entry
 {
     public
     {
-        target:   String         // Instance identifier for command dispatch.
-        label:    String         // Human-readable label of the instance.
-        spec:     Description    // Owned command metadata.
-        disabled: bool           // Whether the target currently declines the command.
-        reason:   String         // Explanation when disabled.
+        target:   String          // Instance identifier for command dispatch.
+        label:    String          // Human-readable label of the instance.
+        spec:     Description     // Owned command metadata.
+        disabled: bool            // Whether the target currently declines the command.
+        reason:   String          // Explanation when disabled.
     }
 }
 
@@ -150,8 +150,9 @@ impl Catalog
             let spec = ref binding.spec
             registration.bindings.add({spec: {name: spec.name, title: spec.title, description: spec.description,
                                               argumentHelp: spec.argumentHelp, argumentRequired: spec.argumentRequired},
-                                        disabled: binding.disabled, reason: binding.reason, invoke: binding.invoke})
+                                       disabled: binding.disabled, reason: binding.reason, invoke: binding.invoke})
         }
+
         .registrations.add(#move registration)
     }
 

@@ -29,22 +29,22 @@ func viewerPlugin()->Viewer.Plugin
 // Rendering and display settings for one open model.
 struct ViewerSettings
 {
-    displayView: Prism.ScreenSpaceDebugView = .None
-    neutralLighting: bool
+    displayView:           Prism.ScreenSpaceDebugView = .None
+    neutralLighting:       bool
     environmentBackground: bool
-    exposureStops: f32
-    environmentRotation: f32
-    solarSky:    bool = true
-    solarMinute: s32  = SolarTimeNoon
-    debugDisplayVisible: bool = true
-    gridVisible: bool
-    gridCellSize: f32       // Zero follows the size of the scene.
-    gridMajorEvery: u32 = 10
-    boundsVisible: bool
-    normalsVisible: bool
-    wireframeVisible: bool
-    quality: Prism.RenderQuality = .High
-    renderDebugView: Prism.ProbeDebugView
+    exposureStops:         f32
+    environmentRotation:   f32
+    solarSky:              bool                       = true
+    solarMinute:           s32                        = SolarTimeNoon
+    debugDisplayVisible:   bool                       = true
+    gridVisible:           bool
+    gridCellSize:          f32     // Zero follows the size of the scene.
+    gridMajorEvery:        u32                        = 10
+    boundsVisible:         bool
+    normalsVisible:        bool
+    wireframeVisible:      bool
+    quality:               Prism.RenderQuality        = .High
+    renderDebugView:       Prism.ProbeDebugView
 }
 
 enum LightingMode: u8
@@ -98,7 +98,7 @@ func pageOf(option: ViewSwitch)->OptionsPage
 {
     switch option
     {
-    case .EnvironmentBackground:        return .Light
+    case .EnvironmentBackground: return .Light
     case .Grid: return .Grid
     case .DebugDisplay, .Bounds, .Normals, .Wireframe: return .Debug
     }
@@ -112,10 +112,10 @@ impl ViewerSettings
         switch option
         {
         case .EnvironmentBackground: return .environmentBackground
-        case .Grid:       return .gridVisible
-        case .Bounds:     return .boundsVisible
-        case .Normals:    return .normalsVisible
-        case .Wireframe:  return .wireframeVisible
+        case .Grid:         return .gridVisible
+        case .Bounds:       return .boundsVisible
+        case .Normals:      return .normalsVisible
+        case .Wireframe:    return .wireframeVisible
         case .DebugDisplay: return .debugDisplayVisible
         }
     }
@@ -133,10 +133,10 @@ impl ViewerSettings
         switch option
         {
         case .EnvironmentBackground: .environmentBackground = on
-        case .Grid:       .gridVisible = on
-        case .Bounds:     .boundsVisible = on
-        case .Normals:    .normalsVisible = on
-        case .Wireframe:  .wireframeVisible = on
+        case .Grid:         .gridVisible = on
+        case .Bounds:       .boundsVisible = on
+        case .Normals:      .normalsVisible = on
+        case .Wireframe:    .wireframeVisible = on
         case .DebugDisplay: .debugDisplayVisible = on
         }
     }
@@ -160,10 +160,10 @@ func switchWording(option: ViewSwitch)->SwitchWording
     switch option
     {
     case .EnvironmentBackground: return {strings.ui_EnvironmentBackground, strings.cmd_ShowEnvironmentBackground, strings.cmd_HideEnvironmentBackground, .Appearance, .None, "scope.model.environmentBackground"}
-    case .Grid:       return {strings.ui_Grid, strings.cmd_ShowGrid, strings.cmd_HideGrid, .Grid, .G, ModelCommands.Grid}
-    case .Bounds:     return {strings.ui_Bounds, strings.cmd_ShowBounds, strings.cmd_HideBounds, .FitView, .B, "scope.model.bounds"}
-    case .Normals:    return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "scope.model.normals"}
-    case .Wireframe:  return {strings.ui_Wireframe, strings.cmd_ShowWireframe, strings.cmd_HideWireframe, .Outline, .None, "scope.model.wireframe"}
+    case .Grid:         return {strings.ui_Grid, strings.cmd_ShowGrid, strings.cmd_HideGrid, .Grid, .G, ModelCommands.Grid}
+    case .Bounds:       return {strings.ui_Bounds, strings.cmd_ShowBounds, strings.cmd_HideBounds, .FitView, .B, "scope.model.bounds"}
+    case .Normals:      return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "scope.model.normals"}
+    case .Wireframe:    return {strings.ui_Wireframe, strings.cmd_ShowWireframe, strings.cmd_HideWireframe, .Outline, .None, "scope.model.wireframe"}
     case .DebugDisplay: return {strings.ui_DebugDisplay, strings.cmd_ShowDebugDisplay, strings.cmd_HideDebugDisplay, .Eye, .None, "scope.model.debugDisplay"}
     }
 }
@@ -202,9 +202,9 @@ func exposureText(stops: f32)->String
 private const CellSizes: [?] f32 = [0, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]
 
 // Steps of the exposure and environment rotation steppers, and their limits.
-private const ExposureStep = 0.5_f32
-private const ExposureMax  = 6_f32
-private const RotationStep = 15_f32
+private const ExposureStep   = 0.5_f32
+private const ExposureMax    = 6_f32
+private const RotationStep   = 15_f32
 private const SolarTimeStart = 6 * 60
 private const SolarTimeNoon  = 12 * 60
 private const SolarTimeEnd   = 18 * 60
@@ -213,10 +213,10 @@ private const SolarTimeStep  = 30
 private func solarTimeText(minute: s32)->String => Format.toString("%:%{02}", minute / 60, minute % 60)
 
 // Minor cells along the side of a major cell the stepper offers.
-private const MajorSteps: [?] u32 = [2, 4, 5, 8, 10, 16, 20, 25, 50, 100]
-private const RenderQualities: [?] Prism.RenderQuality = [.Low, .Medium, .High, .UltraHigh]
+private const MajorSteps:       [?] u32 = [2, 4, 5, 8, 10, 16, 20, 25, 50, 100]
+private const RenderQualities:  [?] Prism.RenderQuality  = [.Low, .Medium, .High, .UltraHigh]
 private const RenderDebugViews: [?] Prism.ProbeDebugView = [.None, .ProbeState, .Probes, .IrradianceAtlas, .VisibilityAtlas, .InstanceBvh]
-private const LightingModes: [?] LightingMode = [.Daylight, .Scene, .Neutral]
+private const LightingModes:    [?] LightingMode         = [.Daylight, .Scene, .Neutral]
 
 private func lightingLabel(mode: LightingMode)->string
 {
@@ -231,15 +231,15 @@ private func lightingLabel(mode: LightingMode)->string
 
 private struct RenderViewChoice
 {
-    view: Prism.ScreenSpaceDebugView
-    key: Input.Key
-    id: WndId = ""
+    view:    Prism.ScreenSpaceDebugView
+    key:     Input.Key
+    id:      WndId = ""
     neutral: bool
 }
 
 private const RenderViews: [?] RenderViewChoice = [
-    {.None,             .D1, "scope.model.naturalLighting"},
-    {.None,             .D0, "scope.model.neutralLighting", true},
+    {.None, .D1, "scope.model.naturalLighting"},
+    {.None, .D0, "scope.model.neutralLighting", true},
     {.AmbientOcclusion, .None, "scope.model.renderView.ambientOcclusion"},
     {.IndirectDiffuse, .None, "scope.model.renderView.indirectDiffuse"},
     {.Reflections, .None, "scope.model.renderView.reflections"},
@@ -313,19 +313,18 @@ func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, displ
 {
     var result: #returntype
     result.setQuality(settings.quality)
-    result.neutralLighting = displayView == .None and settings.neutralLighting
+    result.neutralLighting       = displayView == .None and settings.neutralLighting
     result.screenSpace.debugView = displayView
     switch displayView
     {
-    case .AmbientOcclusion, .BentNormals:
-        result.screenSpace.occlusion.enabled = true
-    case .Reflections, .ReflectionHits:
-        result.screenSpace.reflections.enabled = true
-    default:
-        break
+    case .AmbientOcclusion, .BentNormals: result.screenSpace.occlusion.enabled = true
+    case .Reflections, .ReflectionHits:   result.screenSpace.reflections.enabled = true
+    default: break
     }
-    result.background          = settings.environmentBackground and not result.neutralLighting ? .Environment : .Color
-    result.exposure            = Prism.Exposure{}.compensated(settings.exposureStops)
+
+    result.background = settings.environmentBackground and not result.neutralLighting ? .Environment : .Color
+    result.exposure   = Prism.Exposure{}.compensated(settings.exposureStops)
+
     // The studio previews models without a lighting rig. Authored lights supply all radiance
     // for a lit scene, including the input to both indirect-lighting passes.
     result.environmentIntensity = hasSceneLights ? 0 : 1
@@ -340,6 +339,7 @@ func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, displ
     {
         result.environmentRotation = Angle.fromDegrees(settings.environmentRotation)
     }
+
     if settings.debugDisplayVisible and not result.neutralLighting and displayView == .None
     {
         result.globalIllumination.debugView = settings.renderDebugView
@@ -347,13 +347,17 @@ func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, displ
 
     // Keep detail and hue in the highlights of a naturally lit scene, with the depth and color
     // of a photograph. Local exposure keeps shaded surfaces readable beside sunlit ones.
-    if (hasSceneLights or solar) and not result.neutralLighting and displayView == .None and result.globalIllumination.debugView == .None
+    if (hasSceneLights or solar) and
+       not result.neutralLighting and
+       displayView == .None and
+       result.globalIllumination.debugView == .None
     {
         result.toneMapper = .AgxPunchy
         result.autoExposure.localStrength = 0.6
+
         // Deep unlit recesses can fill much of the opening view. Meter the visible lit
         // surfaces as well, including daylight that enters through a small opening.
-        result.autoExposure.lowPercentile = 0.30
+        result.autoExposure.lowPercentile  = 0.30
         result.autoExposure.highPercentile = 0.98
     }
 
@@ -441,10 +445,10 @@ struct ModelView
 
     // Playback of the scene's clips: the player the render thread poses the scene with, and the
     // clock that advances it.
-    clipNames:      Array!{String}
-    clipDurations:  Array!{f32}
-    player:         Prism.AnimationPlayer
-    animationClock: Time.Stopwatch
+    clipNames:          Array!{String}
+    clipDurations:      Array!{f32}
+    player:             Prism.AnimationPlayer
+    animationClock:     Time.Stopwatch
     automationLighting: string = ""
 }
 
@@ -499,7 +503,7 @@ impl ModelView
 
             let size = themeActionButtonSize(.themeMetrics())
             let menu = themeDropDownButtonWidth(.themeMetrics())
-            .info = host.createInfoGroup(2 * size + menu)
+            .info       = host.createInfoGroup(2 * size + menu)
             .info.owner = result
             .createReadingCommand(ModelCommands.Recenter, size)
             .createReadingCommand(ModelCommands.Grid, size)
@@ -554,8 +558,8 @@ impl ModelView
         .hasSceneLights   = not scene.lights.isEmpty()
         .camera.fitScene(scene)
         .initialCamera = .camera
-        .orbitPivot = .camera.target
-        .sceneRadius = .camera.sceneRadius
+        .orbitPivot    = .camera.target
+        .sceneRadius   = .camera.sceneRadius
         .views.build(scene, .sceneRadius, .settings)
         .prepareAnimation(scene)
         .view!.setRenderSettings(.frameSettings())
@@ -572,10 +576,10 @@ impl ModelView
         var result = renderSettings(ref .settings, .hasSceneLights, .renderView())
         if .automationLighting == "direct"
         {
-            result.globalIllumination.enabled       = false
-            result.screenSpace.diffuse.enabled      = false
-            result.screenSpace.occlusion.enabled    = false
-            result.screenSpace.reflections.enabled  = false
+            result.globalIllumination.enabled      = false
+            result.screenSpace.diffuse.enabled     = false
+            result.screenSpace.occlusion.enabled   = false
+            result.screenSpace.reflections.enabled = false
         }
 
         if .automationLighting == "unshadowed"
@@ -613,8 +617,8 @@ impl ModelView
         let camera = .frameCamera()
         .requestedFrame  = .view.request(camera, width, height, background, picking: true)
         .requestedCamera = .cameraRevision
-        .stale    = false
-        .inFlight = true
+        .stale           = false
+        .inFlight        = true
     }
 
     // Shows the frame that came back, if any, then asks for the next one once none is on its way,
@@ -625,11 +629,11 @@ impl ModelView
         {
             .collectedPicking = .view!.takePickingFrame(.requestedFrame)
             let first = .preparing
-            .preparing = false
-            .inFlight    = false
-            .framesShown += 1
+            .preparing       = false
+            .inFlight        = false
+            .framesShown     += 1
             .collectedCamera = .requestedCamera
-            .collectedFrame = .requestedFrame
+            .collectedFrame  = .requestedFrame
             .invalidate()
 
             if first
@@ -642,9 +646,9 @@ impl ModelView
             let reason = .view!.frameFailure()
             if not reason.isEmpty()
             {
-                .inFlight = false
+                .inFlight  = false
                 .preparing = false
-                .failure = Viewer.FailureDiagnostic.fromError(Swag.SystemError{Errors.mkString(reason)})
+                .failure   = Viewer.FailureDiagnostic.fromError(Swag.SystemError{Errors.mkString(reason)})
                 .reportFailure()
                 return
             }
@@ -688,12 +692,15 @@ impl ModelView
         }
 
         let renderer = .app().renderer
-        if not .texture.isValid() or .texture.width != frame.width or .texture.height != frame.height or
+        if not .texture.isValid() or
+           .texture.width != frame.width or
+           .texture.height != frame.height or
            not renderer.updateTexture(.texture, frame.pixels.storage())
         {
             renderer.removeTexture(ref .texture)
             .texture = renderer.addImage(frame)
         }
+
         .frameWidth  = cast(u32, frame.width)
         .frameHeight = cast(u32, frame.height)
         return true
@@ -717,8 +724,8 @@ impl ModelView
             .view!.releaseSharedFrame(.sharedSlot)
         }
 
-        .sharedSlot = frame.slot
-        .frameWidth = cast(u32, upcoming.width)
+        .sharedSlot  = frame.slot
+        .frameWidth  = cast(u32, upcoming.width)
         .frameHeight = cast(u32, upcoming.height)
     }
 
@@ -834,9 +841,9 @@ impl ModelView
 
     mtd advanceNavigation(seconds: f32)
     {
-        let keyboard = ref .app().keyboard
+        let keyboard  = ref .app().keyboard
         let modifiers = keyboard.pressedModifiers()
-        let orbit = modifiers == .Shift
+        let orbit     = modifiers == .Shift
         if orbit
         {
             let yaw   = cast(f32, keyboard.isKeyPressed(.Left)) - cast(f32, keyboard.isKeyPressed(.Right))
@@ -853,12 +860,39 @@ impl ModelView
         var direction: Math.Vector3
         if modifiers == .None or orbit
         {
-            if keyboard.isKeyPressed(.W) or keyboard.isKeyPressed(.Z) or (not orbit and keyboard.isKeyPressed(.Up)) { direction -= axes.back }
-            if keyboard.isKeyPressed(.S) or (not orbit and keyboard.isKeyPressed(.Down)) { direction += axes.back }
-            if keyboard.isKeyPressed(.D) or (not orbit and keyboard.isKeyPressed(.Right)) { direction += axes.right }
-            if keyboard.isKeyPressed(.A) or keyboard.isKeyPressed(.Q) or (not orbit and keyboard.isKeyPressed(.Left)) { direction -= axes.right }
-            if keyboard.isKeyPressed(.Space) or keyboard.isKeyPressed(.PageUp) { direction.y += 1 }
-            if keyboard.isKeyPressed(.C) or keyboard.isKeyPressed(.PageDown) { direction.y -= 1 }
+            if keyboard.isKeyPressed(.W) or
+               keyboard.isKeyPressed(.Z) or
+               (not orbit and keyboard.isKeyPressed(.Up))
+            {
+                direction -= axes.back
+            }
+
+            if keyboard.isKeyPressed(.S) or (not orbit and keyboard.isKeyPressed(.Down))
+            {
+                direction += axes.back
+            }
+
+            if keyboard.isKeyPressed(.D) or (not orbit and keyboard.isKeyPressed(.Right))
+            {
+                direction += axes.right
+            }
+
+            if keyboard.isKeyPressed(.A) or
+               keyboard.isKeyPressed(.Q) or
+               (not orbit and keyboard.isKeyPressed(.Left))
+            {
+                direction -= axes.right
+            }
+
+            if keyboard.isKeyPressed(.Space) or keyboard.isKeyPressed(.PageUp)
+            {
+                direction.y += 1
+            }
+
+            if keyboard.isKeyPressed(.C) or keyboard.isKeyPressed(.PageDown)
+            {
+                direction.y -= 1
+            }
         }
 
         let speed = Math.max(.sceneRadius * 0.3, 0.001)
@@ -869,9 +903,10 @@ impl ModelView
         }
 
         let desired = direction.normalizedOrZero() * speed * (orbit ? 3 : 1)
+
         // Integrate the exponential change in speed over the whole frame, including when braking.
-        let response = 12_f32
-        let decay = Math.exp(-response * seconds)
+        let response   = 12_f32
+        let decay      = Math.exp(-response * seconds)
         let difference = .flyVelocity - desired
         .translateCamera(desired * seconds + difference * ((1 - decay) / response))
         .flyVelocity = desired + difference * decay
@@ -887,7 +922,7 @@ impl ModelView
     mtd translateCamera(delta: Math.Vector3)
     {
         .camera.target += delta
-        .orbitPivot += delta
+        .orbitPivot    += delta
         .invalidateCamera()
     }
 
@@ -899,16 +934,16 @@ impl ModelView
         let offset = .camera.position() - .orbitPivot
         .camera.orbit(yaw, pitch)
         let after = .camera.axes()
-        let eye = .orbitPivot + after.right * offset.dot(before.right) +
-                                after.up * offset.dot(before.up) +
-                                after.back * offset.dot(before.back)
+        let eye   = .orbitPivot + after.right * offset.dot(before.right) +
+                    after.up * offset.dot(before.up) +
+                    after.back * offset.dot(before.back)
         .camera.target = eye - after.back * .camera.distance
         .invalidateCamera()
     }
 
     mtd turnCamera(delta: Math.Point)
     {
-        let yaw = Angle.fromDegrees(-delta.x * DragDegreesPerPixel)
+        let yaw   = Angle.fromDegrees(-delta.x * DragDegreesPerPixel)
         let pitch = Angle.fromDegrees(delta.y * DragDegreesPerPixel)
         switch .gesture
         {
@@ -919,7 +954,7 @@ impl ModelView
             let eye = .camera.position()
             .camera.orbit(yaw, pitch)
             .camera.target += eye - .camera.position()
-            .orbitPivot = .camera.target
+            .orbitPivot    = .camera.target
             .invalidateCamera()
 
         case .Pan:
@@ -969,7 +1004,7 @@ impl ModelView
     mtd zoomCamera(position: Math.Point, delta: f32)
     {
         .orbitPivot = .cursorPivot(position)
-        let eye = .camera.position()
+        let eye      = .camera.position()
         let distance = .camera.distance
         .camera.dolly(Math.pow(WheelDolly, delta))
         let zoomedEye = .orbitPivot + (eye - .orbitPivot) * (.camera.distance / distance)
@@ -981,11 +1016,11 @@ impl ModelView
     {
         // Both pointer modes and keyboard navigation can bring the camera close to a surface.
         var result = .camera
-        let eye = result.position()
+        let eye    = result.position()
         let travel = (eye - .initialCamera.position()).length()
-        let reach = .initialCamera.depthRange().farPlane + travel
-        result.distance = Math.min(result.distance, .sceneRadius * 0.25)
-        result.target += eye - result.position()
+        let reach  = .initialCamera.depthRange().farPlane + travel
+        result.distance    = Math.min(result.distance, .sceneRadius * 0.25)
+        result.target      += eye - result.position()
         result.sceneRadius = reach * 0.5
 
         return result
@@ -994,7 +1029,7 @@ impl ModelView
     #[Swag.Discardable]
     mtd createReadingCommand(id: WndId, width: f32, opensSheet = false)->*IconButton
     {
-        let height = themeActionButtonSize(.themeMetrics())
+        let height      = themeActionButtonSize(.themeMetrics())
         with let button = IconButton.create(.info, {}, {0, 0, width, height}, id, flags: .IconOnly | .CenterContent)
         {
             .dockStyle = .Left
@@ -1011,8 +1046,8 @@ impl ModelView
     mtd resetCamera()
     {
         .stopNavigation()
-        .camera = .initialCamera
-        .orbitPivot = .camera.target
+        .camera         = .initialCamera
+        .orbitPivot     = .camera.target
         .cameraRevision += 1
         .gridChanged()
     }
@@ -1073,13 +1108,13 @@ impl ModelView
     {
         switch option
         {
-        case .RenderView:   .describeRenderViews(page)
-        case .Light:        .describeLightOptions(page)
-        case .Display:      .describeDisplayOptions(page)
-        case .Grid:         .describeGridOptions(page)
+        case .RenderView:  .describeRenderViews(page)
+        case .Light:       .describeLightOptions(page)
+        case .Display:     .describeDisplayOptions(page)
+        case .Grid:        .describeGridOptions(page)
         case .Performance: .describePerformanceOptions(page)
-        case .Debug:        .describeDebugOptions(page)
-        case .Animation:    .describeAnimationOptions(page)
+        case .Debug:       .describeDebugOptions(page)
+        case .Animation:   .describeAnimationOptions(page)
         }
     }
 
@@ -1186,7 +1221,7 @@ impl ModelView
             return
         }
 
-        .settings.displayView = view
+        .settings.displayView     = view
         .settings.neutralLighting = neutral
         .gridChanged()
     }
@@ -1231,8 +1266,7 @@ impl ModelView
 
     mtd describeDisplayOptions(page: *OptionSheet.Page)
     {
-        page.addLink(texts().ui_Grid, .pageSummary(.Grid),
-                     func|view = me|(opened) { view.describeGridOptions(opened) })
+        page.addLink(texts().ui_Grid, .pageSummary(.Grid), func|view = me|(opened) { view.describeGridOptions(opened) })
     }
 
     mtd describeDebugOptions(page: *OptionSheet.Page)
@@ -1328,16 +1362,18 @@ impl ModelView
             case .Neutral:  detail = strings.ui_NeutralLightingDetail
             }
 
-            page.addChoice(lightingLabel(mode), mode == .lightingMode(),
+            page.addChoice(lightingLabel(mode),
+                           mode == .lightingMode(),
                            func|view = me, mode|()
                            {
                                switch #complete mode
                                {
-                               case .Daylight: view.sendCommandEvent("scope.model.enableSolarSky")
-                               case .Scene:    view.sendCommandEvent("scope.model.restoreSceneLighting")
-                               case .Neutral:  view.sendCommandEvent("scope.model.neutralLighting")
+                                   case .Daylight: view.sendCommandEvent("scope.model.enableSolarSky")
+                                   case .Scene:    view.sendCommandEvent("scope.model.restoreSceneLighting")
+                                   case .Neutral:  view.sendCommandEvent("scope.model.neutralLighting")
                                }
-                           }, detail: detail)
+                           },
+                           detail: detail)
         }
     }
 
@@ -1357,8 +1393,7 @@ impl ModelView
 
         if mode == .Daylight
         {
-            page.addStepper(strings.ui_SolarTime, solarTimeText(minute),
-                            func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.earlierSolarTime" : "scope.model.laterSolarTime") }, minute > SolarTimeStart, minute < SolarTimeEnd)
+            page.addStepper(strings.ui_SolarTime, solarTimeText(minute), func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.earlierSolarTime" : "scope.model.laterSolarTime") }, minute > SolarTimeStart, minute < SolarTimeEnd)
         }
 
         page.addStepper(strings.ui_Exposure,
@@ -1391,10 +1426,14 @@ impl ModelView
     // Adds the toggle of `option` to the options.
     mtd addSwitchRow(page: *OptionSheet.Page, option: ViewSwitch)
     {
-        let id = switchWording(option).bindId
+        let id    = switchWording(option).bindId
         let state = .sendComputeCommandStateEvent(id)
-        page.addToggle(state.name, state.checked, func|view = me, id|(_) { view.sendCommandEvent(id) },
-                       disabled: state.disabled, icon: state.icon, shortcut: state.shortcut)
+        page.addToggle(state.name,
+                       state.checked,
+                       func|view = me, id|(_) { view.sendCommandEvent(id) },
+                       disabled: state.disabled,
+                       icon: state.icon,
+                       shortcut: state.shortcut)
     }
 
     // Turns `option` on or off, and draws the scene again.
@@ -1446,7 +1485,7 @@ impl ModelView
 
     mtd restoreSceneLighting()
     {
-        .settings.solarSky = false
+        .settings.solarSky        = false
         .settings.neutralLighting = false
         .gridChanged()
     }
@@ -1482,24 +1521,30 @@ impl ModelView
         {
             let view    = choice.view
             let neutral = choice.neutral
-            if let entry = entries.add(renderViewLabel(view, neutral), .Options, func|owner = me, view, neutral|() { owner.setRenderView(view, neutral) },
-                                       checked: selected == view and .showsNeutralLighting() == neutral, disabled: not .canShowRenderView(view),
-                                       defaultKey: {key: choice.key}, bindId: choice.id)
+            if let entry = entries.add(renderViewLabel(view, neutral),
+                                       .Options,
+                                       func|owner = me, view, neutral|() { owner.setRenderView(view, neutral) },
+                                       checked: selected == view and .showsNeutralLighting() == neutral,
+                                       disabled: not .canShowRenderView(view),
+                                       defaultKey: {key: choice.key},
+                                       bindId: choice.id)
             {
                 entry.alternateDefaultKey = {key: renderViewNumpadKey(choice.key)}
             }
         }
 
-        let minute = .settings.solarMinute
+        let minute   = .settings.solarMinute
         let lighting = .lightingMode()
         if lighting != .Daylight
         {
             entries.add(strings.cmd_EnableSolarSky, .Appearance, func|view = me|() { view.setLightingMode(.Daylight) }, bindId: "scope.model.enableSolarSky")
         }
+
         if lighting != .Scene
         {
             entries.add(strings.cmd_RestoreSceneLighting, .Appearance, func|view = me|() { view.setLightingMode(.Scene) }, bindId: "scope.model.restoreSceneLighting")
         }
+
         if lighting == .Scene
         {
             entries.addCommand(switchWording(.EnvironmentBackground).bindId, me)
@@ -1511,11 +1556,13 @@ impl ModelView
             entries.add(strings.cmd_EarlierSolarTime, .Minus, func|view = me|() { view.stepSolarTime(-1) }, disabled: minute <= SolarTimeStart, bindId: "scope.model.earlierSolarTime")
             entries.add(strings.cmd_LaterSolarTime, .Plus, func|view = me|() { view.stepSolarTime(1) }, disabled: minute >= SolarTimeEnd, bindId: "scope.model.laterSolarTime")
         }
+
         if lighting != .Neutral
         {
             entries.add(strings.cmd_IncreaseExposure, .Plus, func|view = me|() { view.stepExposure(1) }, disabled: stops >= ExposureMax, bindId: "scope.model.exposureUp")
             entries.add(strings.cmd_DecreaseExposure, .Minus, func|view = me|() { view.stepExposure(-1) }, disabled: stops <= -ExposureMax, bindId: "scope.model.exposureDown")
         }
+
         entries.addCommand(switchWording(.DebugDisplay).bindId, me)
         for option in DisplaySwitches
         {
@@ -1545,6 +1592,7 @@ impl IWnd for ModelView
             Prism.View.close(view)
             .view = null
         }
+
         .closing.wait()
 
         // The view released the debug drawing on its thread when it closed.
@@ -1596,7 +1644,10 @@ impl IWnd for ModelView
 
     mtd impl onFrameEvent(_: *FrameEvent)
     {
-        if .view and (.isVisible() or .isLoading()) and .surface and not .surface.isMinimized and
+        if .view and
+           (.isVisible() or .isLoading()) and
+           .surface and
+           not .surface.isMinimized and
            (not .surface.isHidden or not .app().renderer.needsNativeWindow())
         {
             .tickNavigation()
@@ -1626,8 +1677,8 @@ impl IWnd for ModelView
             }
 
             .displayedCamera = .collectedCamera
-            .displayedFrame = .collectedFrame
-            .paintedFrames = .framesShown
+            .displayedFrame  = .collectedFrame
+            .paintedFrames   = .framesShown
         }
     }
 
@@ -1639,7 +1690,9 @@ impl IWnd for ModelView
             return
         }
 
-        if evt.kind == .Pressed and not .load.isPending() and (evt.modifiers == .None or evt.modifiers == .Shift)
+        if evt.kind == .Pressed and
+           not .load.isPending() and
+           (evt.modifiers == .None or evt.modifiers == .Shift)
         {
             switch evt.key
             {
@@ -1647,6 +1700,7 @@ impl IWnd for ModelView
                 .setFocus()
                 evt.accepted = true
                 return
+
             default:
                 break
             }
@@ -1930,14 +1984,14 @@ private impl ModelView
 
         for quality in RenderQualities
         {
-            let title = Format.toString("% · %", local.ui_RenderQuality, .qualityLabel(quality))
+            let title  = Format.toString("% · %", local.ui_RenderQuality, .qualityLabel(quality))
             let option = Viewer.enumOption("quality", quality)
             entries.addInvocation(ModelTuning, [option.toString()], title, .Options, checked: .settings.quality == quality)
         }
 
         for mode in RenderDebugViews
         {
-            let title = Format.toString("% · %", local.ui_RenderDiagnostics, renderDebugLabel(mode))
+            let title  = Format.toString("% · %", local.ui_RenderDiagnostics, renderDebugLabel(mode))
             let option = Viewer.enumOption("debugView", mode)
             entries.addInvocation(ModelTuning, [option.toString()], title, .Information, checked: .settings.renderDebugView == mode)
         }
@@ -1950,8 +2004,7 @@ private impl ModelView
         if not .clipNames.isEmpty()
         {
             let play = .player.paused
-            entries.addInvocation(ModelTuning, [play ? "--playing=true" : "--playing=false"],
-                                  play ? appStrings().cmd_Play : appStrings().cmd_Pause, play ? .Play : .Pause)
+            entries.addInvocation(ModelTuning, [play ? "--playing=true" : "--playing=false"], play ? appStrings().cmd_Play : appStrings().cmd_Pause, play ? .Play : .Pause)
             for index in .clipNames.count
             {
                 let title = Format.toString("% · %", local.ui_Clip, .clipLabel(cast(u32, index)))

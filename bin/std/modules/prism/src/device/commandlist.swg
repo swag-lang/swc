@@ -36,34 +36,34 @@ enum CommandKind
 #[Swag.NoDoc]
 struct Command
 {
-    kind:        CommandKind
-    target:      TargetHandle
-    pipeline:    PipelineHandle
-    buffer:      BufferHandle
-    texture:     TextureHandle
-    indexFormat: IndexFormat
-    slot:        u32
-    stride:      u32
-    count:       u32
-    first:       u32
-    baseVertex:  s32
-    offset:      u64
-    dataOffset:  u64
-    dataSize:    u64
-    clearColor:  Vector4
-    clearDepth:  f32
-    sampler:     SamplerHandle
-    level:       u32
-    face:        u32
-    keep:        bool     // Whether a pass keeps the content of its target instead of clearing it, or a build updates its structure.
-    clearKeptDepth: bool  // Whether a pass keeps color and clears depth.
-    destination: BufferHandle
-    size:        u64
-    groups:      [3] u32
-    pool:        QueryPoolHandle
-    region:      PassRegion
-    layer:       u32
-    structure:   AccelerationStructureHandle
+    kind:           CommandKind
+    target:         TargetHandle
+    pipeline:       PipelineHandle
+    buffer:         BufferHandle
+    texture:        TextureHandle
+    indexFormat:    IndexFormat
+    slot:           u32
+    stride:         u32
+    count:          u32
+    first:          u32
+    baseVertex:     s32
+    offset:         u64
+    dataOffset:     u64
+    dataSize:       u64
+    clearColor:     Vector4
+    clearDepth:     f32
+    sampler:        SamplerHandle
+    level:          u32
+    face:           u32
+    keep:           bool     // Whether a pass keeps the content of its target instead of clearing it, or a build updates its structure.
+    clearKeptDepth: bool     // Whether a pass keeps color and clears depth.
+    destination:    BufferHandle
+    size:           u64
+    groups:         [3] u32
+    pool:           QueryPoolHandle
+    region:         PassRegion
+    layer:          u32
+    structure:      AccelerationStructureHandle
 }
 
 // Records GPU work for [[Prism.IDevice.submit]], independently of any backend.
@@ -99,10 +99,10 @@ struct CommandList
     data:        Array!{u8}
     barrierData: Array!{Barrier}         // Barriers of the `Barrier` commands, which give their range.
     viewData:    Array!{TextureView}     // Color images of the texture passes that draw into several, which give their range.
-    explicit:    bool     // Whether the recorder states every barrier.
-    resumed:     bool     // Whether the first pass of the list continues the last pass of the previous list.
-    suspended:   bool     // Whether the next list continues the last pass of the list.
-    builds:      u32      // Acceleration structure builds and updates, which a backend checks in list order with the barriers.
+    explicit:    bool                    // Whether the recorder states every barrier.
+    resumed:     bool                    // Whether the first pass of the list continues the last pass of the previous list.
+    suspended:   bool                    // Whether the next list continues the last pass of the list.
+    builds:      u32                     // Acceleration structure builds and updates, which a backend checks in list order with the barriers.
 }
 
 impl CommandList

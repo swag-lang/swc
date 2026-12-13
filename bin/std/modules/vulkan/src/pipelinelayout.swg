@@ -75,7 +75,7 @@ struct PipelineLayout
     public readonly
     {
         setLayouts: Array!{VkDescriptorSetLayout}     // Descriptor set layouts, by set index.
-        layout:     VkPipelineLayout                  // The pipeline layout over them.
+        layout:     VkPipelineLayout     // The pipeline layout over them.
     }
 }
 
@@ -96,7 +96,7 @@ impl PipelineLayout
             var bindings: Array!{VkDescriptorSetLayoutBinding}
             var flags:    Array!{VkDescriptorBindingFlags}
             var updateAfterBind = false
-            let pushed          = set == options.pushDescriptorSet
+            let pushed = set == options.pushDescriptorSet
             for binding in shaders.bindings where binding.set == set
             {
                 var count = binding.count
@@ -115,7 +115,9 @@ impl PipelineLayout
                         fail Errors.UnsupportedFormatError{"A runtime-sized descriptor array requires a positive descriptor count and a set that supports allocation."}
                     }
 
-                    bindingFlags    = .VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | .VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | .VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT
+                    bindingFlags = .VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
+                                   .VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
+                                   .VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT
                     updateAfterBind = true
                 }
 

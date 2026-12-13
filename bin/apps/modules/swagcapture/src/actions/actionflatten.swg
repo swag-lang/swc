@@ -7,7 +7,7 @@ impl ActionFlatten
 {
     const CommandPrefix = "capture.flatten."
 
-    const Flatten = "capture.flatten.flatten"
+    const Flatten    = "capture.flatten.flatten"
     const FlattenAll = "capture.flatten.flattenAll"
 }
 

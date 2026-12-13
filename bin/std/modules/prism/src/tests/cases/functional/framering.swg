@@ -9,8 +9,8 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     device.holdQueues = true
-    let gpu: IDevice = ref device
-    var frames = FrameRing.create(2)
+    let gpu:   IDevice = ref device
+    var frames         = FrameRing.create(2)
     var empty: CommandList
 
     func submitFrame(gpu: IDevice, frames: *FrameRing, empty: *const CommandList, queue: QueueKind)
@@ -47,11 +47,11 @@ using Core, Core.Math
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
+    let gpu:    IDevice = ref device
     var ring = expect UploadRing.create(gpu, 256, 2)
 
     ring.begin(1)
-    let first = expect ring.allocate(10)
+    let first  = expect ring.allocate(10)
     let second = expect ring.allocate(16, 64)
     Swag.require(first.offset == 256 and first.bytes.count == 10)
     Swag.require(second.offset == 256 + 64 and ring.usedBytes() == 80)

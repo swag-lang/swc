@@ -18,6 +18,7 @@ func assertMenuBarHoverGolden(palette: MenuMarkerPalette, opener, command, golde
     case .Dark:  host.theme.setDark()
     case .Light: host.theme.setLight()
     }
+
     host.notify(.ThemeChanged)
 
     let metrics   = host.root.themeMetrics()

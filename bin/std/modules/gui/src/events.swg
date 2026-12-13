@@ -35,10 +35,10 @@ struct CommandEvent
 {
     public
     {
-        using base: Event          // Routing state shared by every GUI event.
-        id:         WndId = ""     // Command identifier.
-        source:     maybe *Wnd     // Window that originated the command, when known.
-        arguments:  Array!{String} // Owned argument tokens, in command-line order.
+        using base: Event              // Routing state shared by every GUI event.
+        id:         WndId = ""         // Command identifier.
+        source:     maybe *Wnd         // Window that originated the command, when known.
+        arguments:  Array!{String}     // Owned argument tokens, in command-line order.
     }
 
     private
@@ -140,20 +140,20 @@ struct CommandStateEvent
         id:         WndId = ""     // Command identifier.
         source:     maybe *Wnd     // Window that requested the state, when known.
 
-        icon:          Icon              // Command icon when `UpdatedFields.Icon` is set.
-        name:          String            // Compact command label when `UpdatedFields.Name` is set.
-        longName:      String            // Expanded command label when `UpdatedFields.LongName` is set.
-        shortcut:      String            // Display-form shortcut when `UpdatedFields.Shortcut` is set.
-        toolTip:       String            // Explanatory tooltip when `UpdatedFields.ToolTip` is set.
-        updatedFields: UpdatedFields     // Identifies which presentation fields contain authoritative values.
-        renderingHint: RenderingHint     // Presenter hints when `UpdatedFields.RenderingHint` is set.
-        disabled:      bool              // Disabled state when `UpdatedFields.Disabled` is set.
-        checked:       bool              // Checked state when `UpdatedFields.Checked` is set.
-        hidden:        bool              // Hidden state when `UpdatedFields.Hidden` is set.
-        reason:        String            // Why a disabled command cannot run now, in a few words, when `UpdatedFields.Reason` is set.
-        help:          String            // What the command does when invoked by name.
-        argumentHelp:  String            // The format and meaning of the command argument tokens.
-        argumentRequired: bool           // Whether invoking the command needs argument tokens.
+        icon:             Icon              // Command icon when `UpdatedFields.Icon` is set.
+        name:             String            // Compact command label when `UpdatedFields.Name` is set.
+        longName:         String            // Expanded command label when `UpdatedFields.LongName` is set.
+        shortcut:         String            // Display-form shortcut when `UpdatedFields.Shortcut` is set.
+        toolTip:          String            // Explanatory tooltip when `UpdatedFields.ToolTip` is set.
+        updatedFields:    UpdatedFields     // Identifies which presentation fields contain authoritative values.
+        renderingHint:    RenderingHint     // Presenter hints when `UpdatedFields.RenderingHint` is set.
+        disabled:         bool              // Disabled state when `UpdatedFields.Disabled` is set.
+        checked:          bool              // Checked state when `UpdatedFields.Checked` is set.
+        hidden:           bool              // Hidden state when `UpdatedFields.Hidden` is set.
+        reason:           String            // Why a disabled command cannot run now, in a few words, when `UpdatedFields.Reason` is set.
+        help:             String            // What the command does when invoked by name.
+        argumentHelp:     String            // The format and meaning of the command argument tokens.
+        argumentRequired: bool              // Whether invoking the command needs argument tokens.
     }
 }
 

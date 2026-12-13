@@ -90,10 +90,10 @@ impl IRenderPass for NotedPass
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let display = expect gpu.createTarget({width: 4, height: 4})
-    let atlas   = expect gpu.createTexture({width: 4, height: 4, format: .Depth32Float, mipmaps: false, renderable: true}, [])
-    var graph: RenderGraph
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    let atlas           = expect gpu.createTexture({width: 4, height: 4, format: .Depth32Float, mipmaps: false, renderable: true}, [])
+    var graph:  RenderGraph
     defer graph.release(gpu)
 
     for read in [true, false]
@@ -103,7 +103,7 @@ impl IRenderPass for NotedPass
         let output  = graph.importTarget("display", display)
         var draw    = NotedPass{}
         var present = LoggedPass{output}
-        let first = graph.addPass("shadow")
+        let first   = graph.addPass("shadow")
         graph.write(first, shadow)
         let second = graph.addPass("present")
         if read
@@ -159,7 +159,7 @@ impl IRenderPass for NotedPass
         Swag.require(graph.target(a).id != graph.target(b).id)
 
         // The current frame's descriptor indices survive eviction of older pooled entries.
-        let first = graph.colorDescriptor(a, 0)
+        let first  = graph.colorDescriptor(a, 0)
         let second = graph.colorDescriptor(b, 0)
         Swag.require(first.isValid() and second.isValid() and first.index != second.index)
         Swag.require(graph.colorDescriptor(c, 0).index == first.index)

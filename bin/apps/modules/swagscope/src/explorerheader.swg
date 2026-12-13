@@ -512,9 +512,9 @@ impl Explorer
                 switch
                 {
                 case count == 1 and weight != 0: chosen = Format.toString(text.explore_OneSelectedSize, displaySize(weight))
-                case count == 1:                 chosen = String.from(text.explore_OneSelected)
-                case weight != 0:                chosen = Format.toString(text.explore_SelectedSize, count, displaySize(weight))
-                default:                         chosen = Format.toString(text.explore_Selected, count)
+                case count == 1:  chosen = String.from(text.explore_OneSelected)
+                case weight != 0: chosen = Format.toString(text.explore_SelectedSize, count, displaySize(weight))
+                default:          chosen = Format.toString(text.explore_Selected, count)
                 }
 
                 line = Format.toString("% · %", .footCount, chosen)

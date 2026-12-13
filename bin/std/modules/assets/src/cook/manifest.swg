@@ -26,13 +26,13 @@ struct Manifest
 {
     public
     {
-        asset:        String                          // Name of the asset cooked.
-        cooker:       String                          // Name of its cooker.
-        version:      u32                             // Version of its cooker.
-        sourceKey:    Key                             // Key of the recipe: cooker, parameters, inputs and declared dependencies.
-        key:          Key                             // Key of the result, with the dependencies discovered.
-        inputs:       Array!{Input}                   // Source ranges read, in recipe order.
-        dependencies: Array!{ManifestDependency}      // Declared dependencies in recipe order, then discovered ones in the order they were asked for.
+        asset:        String            // Name of the asset cooked.
+        cooker:       String            // Name of its cooker.
+        version:      u32               // Version of its cooker.
+        sourceKey:    Key               // Key of the recipe: cooker, parameters, inputs and declared dependencies.
+        key:          Key               // Key of the result, with the dependencies discovered.
+        inputs:       Array!{Input}     // Source ranges read, in recipe order.
+        dependencies: Array!{ManifestDependency}     // Declared dependencies in recipe order, then discovered ones in the order they were asked for.
     }
 }
 

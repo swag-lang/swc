@@ -72,8 +72,8 @@ enum VkDescriptorBindingFlagBits: u32
 enum VkSamplerReductionMode: s32
 {
     VK_SAMPLER_REDUCTION_MODE_WEIGHTED_AVERAGE = 0
-    VK_SAMPLER_REDUCTION_MODE_MIN              = 1
-    VK_SAMPLER_REDUCTION_MODE_MAX              = 2
+    VK_SAMPLER_REDUCTION_MODE_MIN = 1
+    VK_SAMPLER_REDUCTION_MODE_MAX = 2
 }
 
 enum VkSemaphoreType: s32
@@ -91,9 +91,9 @@ enum VkSemaphoreWaitFlagBits: u32
     VK_SEMAPHORE_WAIT_ANY_BIT_KHR = 0x1
 }
 
-alias VkResolveModeFlags = VkResolveModeFlagBits
+alias VkResolveModeFlags       = VkResolveModeFlagBits
 alias VkDescriptorBindingFlags = VkDescriptorBindingFlagBits
-alias VkSemaphoreWaitFlags = VkSemaphoreWaitFlagBits
+alias VkSemaphoreWaitFlags     = VkSemaphoreWaitFlagBits
 
 struct VkPhysicalDeviceVulkan11Features
 {
@@ -120,7 +120,7 @@ struct VkPhysicalDeviceVulkan11Properties
 {
     public
     {
-        sType:                             VkStructureType         = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES
+        sType:                             VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES
         pNext:                             maybe *void
         deviceUUID:                        [VK_UUID_SIZE] u8
         driverUUID:                        [VK_UUID_SIZE] u8
@@ -200,7 +200,7 @@ struct VkPhysicalDeviceVulkan12Properties
 {
     public
     {
-        sType:                                                VkStructureType                   = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES
+        sType:                                                VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES
         pNext:                                                maybe *void
         driverID:                                             VkDriverId
         driverName:                                           [VK_MAX_DRIVER_NAME_SIZE] u8
@@ -272,7 +272,7 @@ struct VkImageFormatListCreateInfo
 {
     public
     {
-        sType:           VkStructureType          = .VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO
+        sType:           VkStructureType = .VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO
         pNext:           maybe *const void
         viewFormatCount: u32
         pViewFormats:    maybe [*] const VkFormat
@@ -283,7 +283,7 @@ struct VkRenderPassCreateInfo2
 {
     public
     {
-        sType:                   VkStructureType                          = .VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO_2
+        sType:                   VkStructureType = .VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO_2
         pNext:                   maybe *const void
         flags:                   VkRenderPassCreateFlags
         attachmentCount:         u32
@@ -301,7 +301,7 @@ struct VkAttachmentDescription2
 {
     public
     {
-        sType:          VkStructureType              = .VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2
+        sType:          VkStructureType = .VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2
         pNext:          maybe *const void
         flags:          VkAttachmentDescriptionFlags
         format:         VkFormat
@@ -319,7 +319,7 @@ struct VkSubpassDescription2
 {
     public
     {
-        sType:                   VkStructureType                        = .VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_2
+        sType:                   VkStructureType = .VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_2
         pNext:                   maybe *const void
         flags:                   VkSubpassDescriptionFlags
         pipelineBindPoint:       VkPipelineBindPoint
@@ -339,7 +339,7 @@ struct VkAttachmentReference2
 {
     public
     {
-        sType:      VkStructureType    = .VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2
+        sType:      VkStructureType = .VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2
         pNext:      maybe *const void
         attachment: u32
         layout:     VkImageLayout
@@ -351,7 +351,7 @@ struct VkSubpassDependency2
 {
     public
     {
-        sType:           VkStructureType      = .VK_STRUCTURE_TYPE_SUBPASS_DEPENDENCY_2
+        sType:           VkStructureType = .VK_STRUCTURE_TYPE_SUBPASS_DEPENDENCY_2
         pNext:           maybe *const void
         srcSubpass:      u32
         dstSubpass:      u32
@@ -368,7 +368,7 @@ struct VkSubpassBeginInfo
 {
     public
     {
-        sType:    VkStructureType   = .VK_STRUCTURE_TYPE_SUBPASS_BEGIN_INFO
+        sType:    VkStructureType = .VK_STRUCTURE_TYPE_SUBPASS_BEGIN_INFO
         pNext:    maybe *const void
         contents: VkSubpassContents
     }
@@ -378,7 +378,7 @@ struct VkSubpassEndInfo
 {
     public
     {
-        sType: VkStructureType   = .VK_STRUCTURE_TYPE_SUBPASS_END_INFO
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_SUBPASS_END_INFO
         pNext: maybe *const void
     }
 }
@@ -387,11 +387,11 @@ struct VkPhysicalDevice8BitStorageFeatures
 {
     public
     {
-        sType:                             VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES
-        pNext:                             maybe *void
-        storageBuffer8BitAccess:           VkBool32
+        sType:                   VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES
+        pNext:                   maybe *void
+        storageBuffer8BitAccess: VkBool32
         uniformAndStorageBuffer8BitAccess: VkBool32
-        storagePushConstant8:              VkBool32
+        storagePushConstant8:    VkBool32
     }
 }
 
@@ -399,7 +399,7 @@ struct VkPhysicalDeviceDriverProperties
 {
     public
     {
-        sType:              VkStructureType              = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES
+        sType:              VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES
         pNext:              maybe *void
         driverID:           VkDriverId
         driverName:         [VK_MAX_DRIVER_NAME_SIZE] u8
@@ -434,7 +434,7 @@ struct VkPhysicalDeviceFloatControlsProperties
 {
     public
     {
-        sType:                                 VkStructureType                   = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES
+        sType:                                 VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES
         pNext:                                 maybe *void
         denormBehaviorIndependence:            VkShaderFloatControlsIndependence
         roundingModeIndependence:              VkShaderFloatControlsIndependence
@@ -460,7 +460,7 @@ struct VkDescriptorSetLayoutBindingFlagsCreateInfo
 {
     public
     {
-        sType:         VkStructureType                          = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO
+        sType:         VkStructureType = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO
         pNext:         maybe *const void
         bindingCount:  u32
         pBindingFlags: maybe [*] const VkDescriptorBindingFlags
@@ -532,7 +532,7 @@ struct VkDescriptorSetVariableDescriptorCountAllocateInfo
 {
     public
     {
-        sType:              VkStructureType     = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_ALLOCATE_INFO
+        sType:              VkStructureType = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_ALLOCATE_INFO
         pNext:              maybe *const void
         descriptorSetCount: u32
         pDescriptorCounts:  maybe [*] const u32
@@ -543,8 +543,8 @@ struct VkDescriptorSetVariableDescriptorCountLayoutSupport
 {
     public
     {
-        sType:                      VkStructureType = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_LAYOUT_SUPPORT
-        pNext:                      maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_LAYOUT_SUPPORT
+        pNext: maybe *void
         maxVariableDescriptorCount: u32
     }
 }
@@ -553,10 +553,10 @@ struct VkSubpassDescriptionDepthStencilResolve
 {
     public
     {
-        sType:                          VkStructureType                     = .VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_DEPTH_STENCIL_RESOLVE
-        pNext:                          maybe *const void
-        depthResolveMode:               VkResolveModeFlagBits
-        stencilResolveMode:             VkResolveModeFlagBits
+        sType:              VkStructureType = .VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_DEPTH_STENCIL_RESOLVE
+        pNext:              maybe *const void
+        depthResolveMode:   VkResolveModeFlagBits
+        stencilResolveMode: VkResolveModeFlagBits
         pDepthStencilResolveAttachment: maybe *const VkAttachmentReference2
     }
 }
@@ -565,7 +565,7 @@ struct VkPhysicalDeviceDepthStencilResolveProperties
 {
     public
     {
-        sType:                        VkStructureType    = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES
+        sType:                        VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES
         pNext:                        maybe *void
         supportedDepthResolveModes:   VkResolveModeFlags
         supportedStencilResolveModes: VkResolveModeFlags
@@ -578,8 +578,8 @@ struct VkPhysicalDeviceScalarBlockLayoutFeatures
 {
     public
     {
-        sType:             VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES
-        pNext:             maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES
+        pNext: maybe *void
         scalarBlockLayout: VkBool32
     }
 }
@@ -588,7 +588,7 @@ struct VkImageStencilUsageCreateInfo
 {
     public
     {
-        sType:        VkStructureType   = .VK_STRUCTURE_TYPE_IMAGE_STENCIL_USAGE_CREATE_INFO
+        sType:        VkStructureType = .VK_STRUCTURE_TYPE_IMAGE_STENCIL_USAGE_CREATE_INFO
         pNext:        maybe *const void
         stencilUsage: VkImageUsageFlags
     }
@@ -598,7 +598,7 @@ struct VkSamplerReductionModeCreateInfo
 {
     public
     {
-        sType:         VkStructureType        = .VK_STRUCTURE_TYPE_SAMPLER_REDUCTION_MODE_CREATE_INFO
+        sType:         VkStructureType = .VK_STRUCTURE_TYPE_SAMPLER_REDUCTION_MODE_CREATE_INFO
         pNext:         maybe *const void
         reductionMode: VkSamplerReductionMode
     }
@@ -619,10 +619,10 @@ struct VkPhysicalDeviceVulkanMemoryModelFeatures
 {
     public
     {
-        sType:                                         VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES
-        pNext:                                         maybe *void
-        vulkanMemoryModel:                             VkBool32
-        vulkanMemoryModelDeviceScope:                  VkBool32
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES
+        pNext: maybe *void
+        vulkanMemoryModel: VkBool32
+        vulkanMemoryModelDeviceScope: VkBool32
         vulkanMemoryModelAvailabilityVisibilityChains: VkBool32
     }
 }
@@ -631,8 +631,8 @@ struct VkPhysicalDeviceImagelessFramebufferFeatures
 {
     public
     {
-        sType:                VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGELESS_FRAMEBUFFER_FEATURES
-        pNext:                maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGELESS_FRAMEBUFFER_FEATURES
+        pNext: maybe *void
         imagelessFramebuffer: VkBool32
     }
 }
@@ -641,7 +641,7 @@ struct VkFramebufferAttachmentsCreateInfo
 {
     public
     {
-        sType:                    VkStructureType                                  = .VK_STRUCTURE_TYPE_FRAMEBUFFER_ATTACHMENTS_CREATE_INFO
+        sType:                    VkStructureType = .VK_STRUCTURE_TYPE_FRAMEBUFFER_ATTACHMENTS_CREATE_INFO
         pNext:                    maybe *const void
         attachmentImageInfoCount: u32
         pAttachmentImageInfos:    maybe [*] const VkFramebufferAttachmentImageInfo
@@ -652,7 +652,7 @@ struct VkFramebufferAttachmentImageInfo
 {
     public
     {
-        sType:           VkStructureType          = .VK_STRUCTURE_TYPE_FRAMEBUFFER_ATTACHMENT_IMAGE_INFO
+        sType:           VkStructureType = .VK_STRUCTURE_TYPE_FRAMEBUFFER_ATTACHMENT_IMAGE_INFO
         pNext:           maybe *const void
         flags:           VkImageCreateFlags
         usage:           VkImageUsageFlags
@@ -668,7 +668,7 @@ struct VkRenderPassAttachmentBeginInfo
 {
     public
     {
-        sType:           VkStructureType             = .VK_STRUCTURE_TYPE_RENDER_PASS_ATTACHMENT_BEGIN_INFO
+        sType:           VkStructureType = .VK_STRUCTURE_TYPE_RENDER_PASS_ATTACHMENT_BEGIN_INFO
         pNext:           maybe *const void
         attachmentCount: u32
         pAttachments:    maybe [*] const VkImageView
@@ -679,8 +679,8 @@ struct VkPhysicalDeviceUniformBufferStandardLayoutFeatures
 {
     public
     {
-        sType:                       VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_UNIFORM_BUFFER_STANDARD_LAYOUT_FEATURES
-        pNext:                       maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_UNIFORM_BUFFER_STANDARD_LAYOUT_FEATURES
+        pNext: maybe *void
         uniformBufferStandardLayout: VkBool32
     }
 }
@@ -689,8 +689,8 @@ struct VkPhysicalDeviceShaderSubgroupExtendedTypesFeatures
 {
     public
     {
-        sType:                       VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SUBGROUP_EXTENDED_TYPES_FEATURES
-        pNext:                       maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SUBGROUP_EXTENDED_TYPES_FEATURES
+        pNext: maybe *void
         shaderSubgroupExtendedTypes: VkBool32
     }
 }
@@ -699,8 +699,8 @@ struct VkPhysicalDeviceSeparateDepthStencilLayoutsFeatures
 {
     public
     {
-        sType:                       VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SEPARATE_DEPTH_STENCIL_LAYOUTS_FEATURES
-        pNext:                       maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SEPARATE_DEPTH_STENCIL_LAYOUTS_FEATURES
+        pNext: maybe *void
         separateDepthStencilLayouts: VkBool32
     }
 }
@@ -730,8 +730,8 @@ struct VkPhysicalDeviceHostQueryResetFeatures
 {
     public
     {
-        sType:          VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES
-        pNext:          maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES
+        pNext: maybe *void
         hostQueryReset: VkBool32
     }
 }
@@ -740,8 +740,8 @@ struct VkPhysicalDeviceTimelineSemaphoreFeatures
 {
     public
     {
-        sType:             VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES
-        pNext:             maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES
+        pNext: maybe *void
         timelineSemaphore: VkBool32
     }
 }
@@ -750,8 +750,8 @@ struct VkPhysicalDeviceTimelineSemaphoreProperties
 {
     public
     {
-        sType:                               VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_PROPERTIES
-        pNext:                               maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_PROPERTIES
+        pNext: maybe *void
         maxTimelineSemaphoreValueDifference: u64
     }
 }
@@ -760,7 +760,7 @@ struct VkSemaphoreTypeCreateInfo
 {
     public
     {
-        sType:         VkStructureType   = .VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO
+        sType:         VkStructureType = .VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO
         pNext:         maybe *const void
         semaphoreType: VkSemaphoreType
         initialValue:  u64
@@ -771,7 +771,7 @@ struct VkTimelineSemaphoreSubmitInfo
 {
     public
     {
-        sType:                     VkStructureType     = .VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO
+        sType:                     VkStructureType = .VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO
         pNext:                     maybe *const void
         waitSemaphoreValueCount:   u32
         pWaitSemaphoreValues:      maybe [*] const u64
@@ -784,7 +784,7 @@ struct VkSemaphoreWaitInfo
 {
     public
     {
-        sType:          VkStructureType             = .VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO
+        sType:          VkStructureType = .VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO
         pNext:          maybe *const void
         flags:          VkSemaphoreWaitFlags
         semaphoreCount: u32
@@ -797,7 +797,7 @@ struct VkSemaphoreSignalInfo
 {
     public
     {
-        sType:     VkStructureType   = .VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO
+        sType:     VkStructureType = .VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO
         pNext:     maybe *const void
         semaphore: VkSemaphore
         value:     u64
@@ -820,7 +820,7 @@ struct VkBufferDeviceAddressInfo
 {
     public
     {
-        sType:  VkStructureType   = .VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO
+        sType:  VkStructureType = .VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO
         pNext:  maybe *const void
         buffer: VkBuffer
     }
@@ -830,8 +830,8 @@ struct VkBufferOpaqueCaptureAddressCreateInfo
 {
     public
     {
-        sType:                VkStructureType   = .VK_STRUCTURE_TYPE_BUFFER_OPAQUE_CAPTURE_ADDRESS_CREATE_INFO
-        pNext:                maybe *const void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_BUFFER_OPAQUE_CAPTURE_ADDRESS_CREATE_INFO
+        pNext: maybe *const void
         opaqueCaptureAddress: u64
     }
 }
@@ -840,8 +840,8 @@ struct VkMemoryOpaqueCaptureAddressAllocateInfo
 {
     public
     {
-        sType:                VkStructureType   = .VK_STRUCTURE_TYPE_MEMORY_OPAQUE_CAPTURE_ADDRESS_ALLOCATE_INFO
-        pNext:                maybe *const void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_MEMORY_OPAQUE_CAPTURE_ADDRESS_ALLOCATE_INFO
+        pNext: maybe *const void
         opaqueCaptureAddress: u64
     }
 }
@@ -850,35 +850,35 @@ struct VkDeviceMemoryOpaqueCaptureAddressInfo
 {
     public
     {
-        sType:  VkStructureType   = .VK_STRUCTURE_TYPE_DEVICE_MEMORY_OPAQUE_CAPTURE_ADDRESS_INFO
+        sType:  VkStructureType = .VK_STRUCTURE_TYPE_DEVICE_MEMORY_OPAQUE_CAPTURE_ADDRESS_INFO
         pNext:  maybe *const void
         memory: VkDeviceMemory
     }
 }
 
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdDrawIndirectCount = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, countBuffer: VkBuffer, countBufferOffset: VkDeviceSize, maxDrawCount: u32, stride: u32)
+alias PFN_vkCmdDrawIndirectCount                = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, countBuffer: VkBuffer, countBufferOffset: VkDeviceSize, maxDrawCount: u32, stride: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdDrawIndexedIndirectCount = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, countBuffer: VkBuffer, countBufferOffset: VkDeviceSize, maxDrawCount: u32, stride: u32)
+alias PFN_vkCmdDrawIndexedIndirectCount         = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, countBuffer: VkBuffer, countBufferOffset: VkDeviceSize, maxDrawCount: u32, stride: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateRenderPass2 = func(device: VkDevice, pCreateInfo: maybe *const VkRenderPassCreateInfo2, pAllocator: maybe *const VkAllocationCallbacks, pRenderPass: maybe *VkRenderPass)->VkResult
+alias PFN_vkCreateRenderPass2                   = func(device: VkDevice, pCreateInfo: maybe *const VkRenderPassCreateInfo2, pAllocator: maybe *const VkAllocationCallbacks, pRenderPass: maybe *VkRenderPass)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdBeginRenderPass2 = func(commandBuffer: VkCommandBuffer, pRenderPassBegin: maybe *const VkRenderPassBeginInfo, pSubpassBeginInfo: maybe *const VkSubpassBeginInfo)
+alias PFN_vkCmdBeginRenderPass2                 = func(commandBuffer: VkCommandBuffer, pRenderPassBegin: maybe *const VkRenderPassBeginInfo, pSubpassBeginInfo: maybe *const VkSubpassBeginInfo)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdNextSubpass2 = func(commandBuffer: VkCommandBuffer, pSubpassBeginInfo: maybe *const VkSubpassBeginInfo, pSubpassEndInfo: maybe *const VkSubpassEndInfo)
+alias PFN_vkCmdNextSubpass2                     = func(commandBuffer: VkCommandBuffer, pSubpassBeginInfo: maybe *const VkSubpassBeginInfo, pSubpassEndInfo: maybe *const VkSubpassEndInfo)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdEndRenderPass2 = func(commandBuffer: VkCommandBuffer, pSubpassEndInfo: maybe *const VkSubpassEndInfo)
+alias PFN_vkCmdEndRenderPass2                   = func(commandBuffer: VkCommandBuffer, pSubpassEndInfo: maybe *const VkSubpassEndInfo)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkResetQueryPool = func(device: VkDevice, queryPool: VkQueryPool, firstQuery: u32, queryCount: u32)
+alias PFN_vkResetQueryPool                      = func(device: VkDevice, queryPool: VkQueryPool, firstQuery: u32, queryCount: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetSemaphoreCounterValue = func(device: VkDevice, semaphore: VkSemaphore, pValue: maybe *u64)->VkResult
+alias PFN_vkGetSemaphoreCounterValue            = func(device: VkDevice, semaphore: VkSemaphore, pValue: maybe *u64)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkWaitSemaphores = func(device: VkDevice, pWaitInfo: maybe *const VkSemaphoreWaitInfo, timeout: u64)->VkResult
+alias PFN_vkWaitSemaphores                      = func(device: VkDevice, pWaitInfo: maybe *const VkSemaphoreWaitInfo, timeout: u64)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkSignalSemaphore = func(device: VkDevice, pSignalInfo: maybe *const VkSemaphoreSignalInfo)->VkResult
+alias PFN_vkSignalSemaphore                     = func(device: VkDevice, pSignalInfo: maybe *const VkSemaphoreSignalInfo)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetBufferDeviceAddress = func(device: VkDevice, pInfo: maybe *const VkBufferDeviceAddressInfo)->VkDeviceAddress
+alias PFN_vkGetBufferDeviceAddress              = func(device: VkDevice, pInfo: maybe *const VkBufferDeviceAddressInfo)->VkDeviceAddress
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetBufferOpaqueCaptureAddress = func(device: VkDevice, pInfo: maybe *const VkBufferDeviceAddressInfo)->u64
+alias PFN_vkGetBufferOpaqueCaptureAddress       = func(device: VkDevice, pInfo: maybe *const VkBufferDeviceAddressInfo)->u64
 #[Swag.CallingConvention(.C)]
 alias PFN_vkGetDeviceMemoryOpaqueCaptureAddress = func(device: VkDevice, pInfo: maybe *const VkDeviceMemoryOpaqueCaptureAddressInfo)->u64

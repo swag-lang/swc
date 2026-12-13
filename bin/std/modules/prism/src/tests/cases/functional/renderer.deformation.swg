@@ -23,12 +23,14 @@ using Core, Core.Math
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     let gpu: IDevice = ref device
-    let target = expect gpu.createTarget({width: 16, height: 16})
+    let target       = expect gpu.createTarget({width: 16, height: 16})
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 
     // The frame array is a storage buffer of whole rows of joint matrices, in the buffer table.
     let frame = renderer.deformation.frame
-    Swag.require(device.owns(frame.buffer.id, .Buffer) and frame.descriptor.kind == .Buffer and frame.descriptor.index != 0)
+    Swag.require(device.owns(frame.buffer.id, .Buffer) and
+                 frame.descriptor.kind == .Buffer and
+                 frame.descriptor.index != 0)
     Swag.require(frame.count % RenderWorld.DeformationRow == 0)
 
     // The depth prepass and the shading pass both draw it through deformed pipelines.
@@ -83,7 +85,7 @@ using Core, Core.Math
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
     renderer.settings.screenSpace.enabled = false
-    let scene    = expect Scene.load(testFixturePath("khronos/animated-morph-cube.glb"))
+    let scene = expect Scene.load(testFixturePath("khronos/animated-morph-cube.glb"))
     expect renderer.upload(ref scene)
     let gpu = ref renderer.deformation.primitives[0]
     Swag.require(not gpu.skin.isValid() and gpu.targetCount == 2)
@@ -98,8 +100,8 @@ using Core, Core.Math
     var primitive: Primitive
     primitive.positions.add(Vector3{})
     var first, second: SkinInfluences
-    let firstJoints: [4] u16  = [1, 2, 3, 4]
-    let secondJoints: [4] u16 = [5, 6, 7, 8]
+    let firstJoints:   [4] u16 = [1, 2, 3, 4]
+    let secondJoints:  [4] u16 = [5, 6, 7, 8]
     first.joints.add(firstJoints)
     first.weights.add({0.3, 0.1, 0.2, 0.05})
     second.joints.add(secondJoints)
@@ -107,11 +109,11 @@ using Core, Core.Math
     primitive.influences.add(#move first)
     primitive.influences.add(#move second)
 
-    let vertices = buildSkinVertices(ref primitive)
-    let vertex   = vertices[0]
-    let joints: [4] f32  = [vertex.joints.x, vertex.joints.y, vertex.joints.z, vertex.joints.w]
+    let vertices         = buildSkinVertices(ref primitive)
+    let vertex           = vertices[0]
+    let joints:  [4] f32 = [vertex.joints.x, vertex.joints.y, vertex.joints.z, vertex.joints.w]
     let weights: [4] f32 = [vertex.weights.x, vertex.weights.y, vertex.weights.z, vertex.weights.w]
-    var total: f32
+    var total:   f32
     for index in 4
     {
         Swag.require(joints[index] == 1 or joints[index] == 2 or joints[index] == 3 or joints[index] == 5)
@@ -125,7 +127,7 @@ using Core, Core.Math
 // own range, and an animation instance bound to the world drives every placement.
 #test
 {
-    var scene = expect Scene.load(testFixturePath("khronos/rigged-figure.glb"))
+    var scene   = expect Scene.load(testFixturePath("khronos/rigged-figure.glb"))
     var skinned = Swag.U32.Max
     for node, index in scene.nodes where node.mesh != NoMesh and node.skin != NoSkin
     {
@@ -153,9 +155,11 @@ using Core, Core.Math
 
     let extent0 = world.boxes[instances[0].slot].extent
     let extent1 = world.boxes[instances[1].slot].extent
-    Swag.require(extent0.x > 0 and Math.abs(extent0.x - extent1.x) < 0.001 and Math.abs(extent0.z - extent1.z) < 0.001)
+    Swag.require(extent0.x > 0 and
+                 Math.abs(extent0.x - extent1.x) < 0.001 and
+                 Math.abs(extent0.z - extent1.z) < 0.001)
 
-    let rig = AnimationRig.create(ref scene)
+    let rig  = AnimationRig.create(ref scene)
     var pose = AnimationInstance.create(ref rig)
     pose.bind(ref world)
     pose.players.add(AnimationPlayer{clip: 0, time: 0.5})

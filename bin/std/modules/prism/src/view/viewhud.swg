@@ -156,9 +156,9 @@ public struct ViewCookCount
 {
     public
     {
-        cooking: u32    // Cooks in progress.
-        cooked:  u32    // Cooks completed successfully.
-        failed:  u32    // Cooks that ended in an error.
+        cooking: u32     // Cooks in progress.
+        cooked:  u32     // Cooks completed successfully.
+        failed:  u32     // Cooks that ended in an error.
     }
 }
 

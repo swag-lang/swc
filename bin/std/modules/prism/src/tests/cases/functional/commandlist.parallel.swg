@@ -36,10 +36,12 @@ func recordedDraws(device: *const RecordingDevice)->Array!{u32}
             {
             case .SetPushConstants:
                 push = command.dataOffset
+
             case .Draw:
                 var value: u32
                 Memory.copy(ref value, submission.uniforms.toSlice().buffer + push, 4)
                 result.add(value)
+
             default:
                 break
             }
@@ -57,7 +59,7 @@ func recordedDraws(device: *const RecordingDevice)->Array!{u32}
     const Jobs  = 8_u32
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
+    let gpu:    IDevice = ref device
     let target = expect gpu.createTarget({width: 4, height: 4})
 
     var single: CommandList
@@ -113,9 +115,9 @@ impl IRenderPass for OrderedPass
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let display = expect gpu.createTarget({width: 4, height: 4})
-    var graph: RenderGraph
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    var graph:  RenderGraph
     defer graph.release(gpu)
 
     graph.begin()
@@ -173,9 +175,9 @@ func drawCount(submission: RecordedSubmission)->u32
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let display = expect gpu.createTarget({width: 4, height: 4, sampled: true})
-    var graph: RenderGraph
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4, sampled: true})
+    var graph:  RenderGraph
     defer graph.release(gpu)
 
     // The display rests sampled, so that the pass has barriers before and after it.

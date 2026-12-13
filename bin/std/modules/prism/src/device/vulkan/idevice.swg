@@ -280,9 +280,12 @@ impl IDevice for VulkanDevice
         {
             fail Errors.BadParameterError{"texture pixels do not match the texture size"}
         }
+
         // Every texture is a copy source: a streamed texture, compressed or not, gains levels by
         // copying the ones it holds into a larger allocation (`copyTextureLevels`).
-        var usage  = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT | .VK_IMAGE_USAGE_TRANSFER_DST_BIT | .VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+        var usage = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT |
+                    .VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                    .VK_IMAGE_USAGE_TRANSFER_SRC_BIT
         if desc.renderable
         {
             usage |= depth ? .VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
@@ -558,9 +561,9 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a pipeline binds at most 32 uniform blocks and 32 samplers"}
         }
 
-        var state        = try .pipelineState(desc)
-        let vertexText   = try .stageText(desc.shaders.glslVertex)
-        let fragmentText = try .stageText(desc.shaders.glslFragment)
+        var state          = try .pipelineState(desc)
+        let vertexText     = try .stageText(desc.shaders.glslVertex)
+        let fragmentText   = try .stageText(desc.shaders.glslFragment)
         let vertexSource   = .stageSource(vertexText, .Vertex, "vertex")
         let fragmentSource = .stageSource(fragmentText, .Fragment, "fragment")
 
@@ -571,7 +574,9 @@ impl IDevice for VulkanDevice
         if vertex.origin == .Missing or fragment.origin == .Missing
         {
             var fallback = false
-            if .options.shaderFallbacks and desc.fallback.glslVertex.count and desc.fallback.glslFragment.count
+            if .options.shaderFallbacks and
+               desc.fallback.glslVertex.count and
+               desc.fallback.glslFragment.count
             {
                 let baseVertexText   = try .stageText(desc.fallback.glslVertex)
                 let baseFragmentText = try .stageText(desc.fallback.glslFragment)
@@ -602,7 +607,7 @@ impl IDevice for VulkanDevice
         }
 
         var pipeline = try .buildPipeline(state, ref vertex.words, ref fragment.words)
-        let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
+        let id       = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
         .pipelines[id - 1] = #move pipeline
         if cooking
         {
@@ -905,7 +910,7 @@ impl IDevice for VulkanDevice
         for list in desc.lists
         {
             inParallel = inParallel and list.isExplicit()
-            commands += list.commands.count
+            commands   += list.commands.count
         }
 
         inParallel = inParallel and commands >= .parallelCommands
@@ -1186,5 +1191,4 @@ internal impl VulkanDevice
         .targets[id - 1] = #move target
         return {id}
     }
-
 }

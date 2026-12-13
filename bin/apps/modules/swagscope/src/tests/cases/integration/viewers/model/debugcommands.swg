@@ -35,7 +35,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), true, width: ViewerWindow.MinWidth)
     expect host.app.setLanguage("fr")
     defer discard catch host.app.setLanguage(ReferenceLanguage)
-    let view   = assume cast(*Viewers.Model.ModelView, window.currentView)
+    let view = assume cast(*Viewers.Model.ModelView, window.currentView)
     Swag.require(view.views.bounds.id != 0 and view.views.counts.boxes >= 2)
     Swag.require(view.views.counts.wires != 0)
     Swag.require(not view.gridSettings().visible)
@@ -111,9 +111,12 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     rows[1].buildLink(ref light)
     let lightRows = light.rows.toSlice()
     Swag.require(lightRows.count == 4 and
-                 lightRows[0].kind == .Link and lightRows[0].label.text == strings.ui_LightingMode and
+                 lightRows[0].kind == .Link and
+                 lightRows[0].label.text == strings.ui_LightingMode and
                  lightRows[0].value.text == strings.ui_SceneLighting and
-                 lightRows[1].kind == .Stepper and lightRows[2].kind == .Toggle and lightRows[2].checked and
+                 lightRows[1].kind == .Stepper and
+                 lightRows[2].kind == .Toggle and
+                 lightRows[2].checked and
                  lightRows[3].kind == .Stepper)
 
     var display: OptionSheet.Page
@@ -131,17 +134,24 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     rows[4].buildLink(ref debug)
     let debugRows = debug.rows.toSlice()
     Swag.require(debugRows.count == 5 and
-                 debugRows[0].label.text == strings.ui_DebugDisplay and debugRows[0].checked and
-                 debugRows[1].kind == .Link and debugRows[1].label.text == strings.ui_RenderDiagnostics and
-                 debugRows[2].label.text == strings.ui_Bounds and not debugRows[2].checked and
-                 debugRows[3].label.text == strings.ui_Normals and debugRows[3].checked and
-                 debugRows[4].label.text == strings.ui_Wireframe and debugRows[4].checked)
+                 debugRows[0].label.text == strings.ui_DebugDisplay and
+                 debugRows[0].checked and
+                 debugRows[1].kind == .Link and
+                 debugRows[1].label.text == strings.ui_RenderDiagnostics and
+                 debugRows[2].label.text == strings.ui_Bounds and
+                 not debugRows[2].checked and
+                 debugRows[3].label.text == strings.ui_Normals and
+                 debugRows[3].checked and
+                 debugRows[4].label.text == strings.ui_Wireframe and
+                 debugRows[4].checked)
 
     var performance: OptionSheet.Page
     rows[3].buildLink(ref performance)
     let performanceRows = performance.rows.toSlice()
     Swag.require(performanceRows.count == 5 and performanceRows[0].label.text == strings.ui_RenderQuality)
-    Swag.require(performanceRows[3].kind == .Choice and performanceRows[3].label.text == strings.ui_QualityHigh and performanceRows[3].checked)
+    Swag.require(performanceRows[3].kind == .Choice and
+                 performanceRows[3].label.text == strings.ui_QualityHigh and
+                 performanceRows[3].checked)
 
     let stateFile = Testing.tempFilePath("scope-model-options-", ".scc")
     host.app.setStatePath(stateFile)
@@ -168,7 +178,9 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
         Swag.require(sheet.page.rows[1].value.text == "12:00")
         Swag.require(sheet.activateRow(labels.ui_SolarTime, 1) and sheet.page.rows[1].value.text == "12:30")
         let daylight = Viewers.Model.renderSettings(ref view.settings, false, .None)
-        Swag.require(daylight.solarSky.enabled and daylight.solarSky.hour == 12.5 and daylight.background == .Environment)
+        Swag.require(daylight.solarSky.enabled and
+                     daylight.solarSky.hour == 12.5 and
+                     daylight.background == .Environment)
         for 10
         {
             Swag.require(sheet.activateRow(labels.ui_SolarTime, -1))
@@ -185,7 +197,9 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
         chooseModelLighting(sheet, labels.ui_SceneLighting)
         Swag.require(sheet.page.rows[0].value.text == labels.ui_SceneLighting)
         host.keyPress(.D0, .Shift)
-        Swag.require(view.showsNeutralLighting() and sheet.page.rows[0].value.text == labels.ui_NeutralLighting and sheet.page.rows.count == 1)
+        Swag.require(view.showsNeutralLighting() and
+                     sheet.page.rows[0].value.text == labels.ui_NeutralLighting and
+                     sheet.page.rows.count == 1)
         host.keyPress(.NumPad1)
         Swag.require(not view.showsNeutralLighting() and sheet.page.rows[0].value.text == labels.ui_SceneLighting)
         chooseModelLighting(sheet, labels.ui_NeutralLighting)
@@ -216,7 +230,9 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     discard runModelLensRow(ref host, view, strings.cmd_LaterSolarTime)
     Swag.require(view.settings.solarSky and view.settings.solarMinute == 390)
     discard runModelLensRow(ref host, view, strings.cmd_RestoreSceneLighting)
-    Swag.require(not view.settings.solarSky and view.settings.solarMinute == 390 and view.settings.environmentBackground)
+    Swag.require(not view.settings.solarSky and
+                 view.settings.solarMinute == 390 and
+                 view.settings.environmentBackground)
 
     view.rotateAroundPivot(Math.Angle.fromDegrees(25), Math.Angle.fromDegrees(8))
     discard runModelLensRow(ref host, view, strings.cmd_ResetModelOptions)
@@ -234,7 +250,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
 {
     var host: Testing.HeadlessHost
     let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), false)
-    let view = assume cast(*Viewers.Model.ModelView, window.currentView)
+    let view   = assume cast(*Viewers.Model.ModelView, window.currentView)
     view.setQuality(.Low)
     view.optionsButton.setFocus()
     host.keyPress(.D0, .Shift)

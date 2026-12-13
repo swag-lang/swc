@@ -197,15 +197,15 @@ impl VulkanPassFormats
 struct VulkanPipeline
 {
     live:            bool
-    cookError:       String             // Failure of a pipeline requested asynchronously.
+    cookError:       String     // Failure of a pipeline requested asynchronously.
     compute:         bool
     vertex:          VkShaderModule
     fragment:        VkShaderModule
     layout:          VkPipelineLayout
-    legacyLayout:    VkDescriptorSetLayout       // Set one, of uniform blocks and samplers; none when unused.
-    legacy:          Array!{VulkanLegacyBinding} // By binding.
-    dynamicCount:    u32                         // Dynamic uniform blocks of `legacy`.
-    pipeline:        VkPipeline                  // The compute pipeline.
+    legacyLayout:    VkDescriptorSetLayout           // Set one, of uniform blocks and samplers; none when unused.
+    legacy:          Array!{VulkanLegacyBinding}     // By binding.
+    dynamicCount:    u32                             // Dynamic uniform blocks of `legacy`.
+    pipeline:        VkPipeline                      // The compute pipeline.
     variants:        Array!{VulkanVariant}
     attributes:      Array!{VertexAttribute}
     cullMode:        CullMode
@@ -251,22 +251,22 @@ struct VulkanDescriptorPool
 // Objects destroyed by the program, released once the GPU stops using them.
 struct VulkanGarbage
 {
-    retirement:  VulkanRetirement
-    buffer:      VkBuffer
-    buffers:     Array!{VkBuffer}
-    images:      Array!{VkImage}
-    views:       Array!{VkImageView}
-    allocations: Array!{VulkanAllocation}
-    structure:   VkAccelerationStructureKHR
-    sampler:     VkSampler
-    pipelines:   Array!{VkPipeline}
-    modules:     [2] VkShaderModule
-    layout:      VkPipelineLayout
-    setLayout:   VkDescriptorSetLayout
-    queryPool:   VkQueryPool
-    tableKind:   u32     // One more than the table of a released descriptor index.
-    tableIndex:  u32
-    afterUploads: bool   // Released while upload commands that may use it were recorded: retires once they are submitted.
+    retirement:   VulkanRetirement
+    buffer:       VkBuffer
+    buffers:      Array!{VkBuffer}
+    images:       Array!{VkImage}
+    views:        Array!{VkImageView}
+    allocations:  Array!{VulkanAllocation}
+    structure:    VkAccelerationStructureKHR
+    sampler:      VkSampler
+    pipelines:    Array!{VkPipeline}
+    modules:      [2] VkShaderModule
+    layout:       VkPipelineLayout
+    setLayout:    VkDescriptorSetLayout
+    queryPool:    VkQueryPool
+    tableKind:    u32     // One more than the table of a released descriptor index.
+    tableIndex:   u32
+    afterUploads: bool     // Released while upload commands that may use it were recorded: retires once they are submitted.
 }
 
 // Returns the Vulkan format of a texture format.
@@ -433,7 +433,8 @@ func readTexel(format: TextureFormat, bytes: [*] const u8, texel: u64)->[4] f32
         result[3] = cast(f32, packed >> 30) / 3
 
     // Block formats are never read back: readTexture fails before reading them.
-    case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb, .Astc4x4, .Astc4x4Srgb, .Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb:
+    case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc6hUfloat, .Bc6hSfloat,
+         .Bc7, .Bc7Srgb, .Astc4x4, .Astc4x4Srgb, .Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb:
         break
     }
 
@@ -552,7 +553,7 @@ impl VulkanDevice
         var result: VulkanImage
         defer #fail .destroyImage(ref result)
         var createInfo = info
-        var external = VkExternalMemoryImageCreateInfo{handleTypes: ExternalMemoryType}
+        var external   = VkExternalMemoryImageCreateInfo{handleTypes: ExternalMemoryType}
         if sharedColor
         {
             try .checkExternalImage(info)

@@ -63,25 +63,25 @@ struct ScreenGuideConstants
 // Push constants of `shaders/temporal.comp`.
 struct ScreenTemporalConstants
 {
-    view:           u32
-    depth:          u32
-    normals:        u32
-    motion:         u32
-    current:        u32
-    guide:          u32
-    history:        u32
-    previousDepth:  u32
-    destination:    u32
-    previousLength: u32
+    view:                u32
+    depth:               u32
+    normals:             u32
+    motion:              u32
+    current:             u32
+    guide:               u32
+    history:             u32
+    previousDepth:       u32
+    destination:         u32
+    previousLength:      u32
     historyLengthOutput: u32
-    scale:          u32
-    signalSize:     [2] u32
-    hitDistance:    u32
-    cut:            u32     // Camera cut flag of the frame, sampled, with `CutTested`.
-    flags:          ScreenTemporalFlags
-    blend:          f32
-    depthTolerance: f32
-    clipGamma:      f32
+    scale:               u32
+    signalSize:          [2] u32
+    hitDistance:         u32
+    cut:                 u32     // Camera cut flag of the frame, sampled, with `CutTested`.
+    flags:               ScreenTemporalFlags
+    blend:               f32
+    depthTolerance:      f32
+    clipGamma:           f32
 }
 
 const TemporalHistoryLimit = 32_u32
@@ -164,21 +164,21 @@ struct ScreenTraceConstants
 // Push constants of `shaders/resolve.comp`.
 struct ScreenResolveConstants
 {
-    view:        u32
-    guide:       u32
-    motion:      u32
-    rays:        u32
-    lit:         u32
-    destination: u32
-    scale:       u32
-    samples:     u32
-    raySize:     [2] u32
-    spread:      f32
-    previousDepth: u32
+    view:           u32
+    guide:          u32
+    motion:         u32
+    rays:           u32
+    lit:            u32
+    destination:    u32
+    scale:          u32
+    samples:        u32
+    raySize:        [2] u32
+    spread:         f32
+    previousDepth:  u32
     depthTolerance: f32
-    hitLight:    u32
-    hitDistance: u32
-    cut:         u32
+    hitLight:       u32
+    hitDistance:    u32
+    cut:            u32
 }
 
 // Push constants of `shaders/taa.comp`.
@@ -225,12 +225,12 @@ struct ScreenOpaqueCopyConstants
 // invalid resources name what the frame does not compute.
 struct ScreenLightingInputs
 {
-    occlusion:   GraphResource     // World bent normal and ambient visibility.
-    reflections: GraphResource     // Reflected light and the share of the lobe its hits cover.
-    diffuse:     GraphResource     // Diffuse light and the share of the hemisphere its hits cover.
-    contactShadows: GraphResource  // Visibility for one selected scene directional light.
-    contactLightSlot: u32          // Directional-light slot represented by `contactShadows`.
-    sampler:     u32               // Clamped linear sampler that reads them, in the sampler table.
+    occlusion:        GraphResource     // World bent normal and ambient visibility.
+    reflections:      GraphResource     // Reflected light and the share of the lobe its hits cover.
+    diffuse:          GraphResource     // Diffuse light and the share of the hemisphere its hits cover.
+    contactShadows:   GraphResource     // Visibility for one selected scene directional light.
+    contactLightSlot: u32               // Directional-light slot represented by `contactShadows`.
+    sampler:          u32               // Clamped linear sampler that reads them, in the sampler table.
 }
 
 impl ScreenLightingInputs
@@ -240,7 +240,10 @@ impl ScreenLightingInputs
     mtd const textures(graph: *const RenderGraph)->[4] u32
     {
         var result: [4] u32
-        if not .occlusion.isValid() and not .reflections.isValid() and not .diffuse.isValid() and not .contactShadows.isValid()
+        if not .occlusion.isValid() and
+           not .reflections.isValid() and
+           not .diffuse.isValid() and
+           not .contactShadows.isValid()
         {
             return result
         }
@@ -320,7 +323,7 @@ struct ScreenSpaceLighting
     cutPipeline:          PipelineHandle
     opaqueCopyPipeline:   PipelineHandle
     guidePipeline:        PipelineHandle
-    tracePipelines:       [2] PipelineHandle         // Reflections, then diffuse light.
+    tracePipelines:       [2] PipelineHandle     // Reflections, then diffuse light.
     resolvePipelines:     [2] PipelineHandle
     debugPipeline:        PipelineHandle
     depthCopyPipeline:    PipelineHandle
@@ -329,24 +332,24 @@ struct ScreenSpaceLighting
     linearSampler:        SamplerHandle
     nearest:              Descriptor
     linear:               Descriptor
-    views:                BufferHandle               // The view record of the frame.
+    views:                BufferHandle     // The view record of the frame.
     viewDescriptor:       Descriptor
     dispatches:           Array!{ScreenDispatch}     // Compute passes of the frame, in order, kept between frames.
     litCopy:              TransmissionCopyPass       // Copy of the lit scene into its history.
     debugPass:            ScreenDebugPass
-    depthCopy:            ScreenDepthCopyPass        // Depth of the G-buffer into a single-sampled scene color.
-    antiAliasing:         ScreenDispatch             // Temporal anti-aliasing of the lit scene color.
-    opaqueCopy:           ScreenDispatch             // Copy of the scene color before the transparent pass, for the anti-aliasing.
-    wroteMask:            bool                       // Last native resolve wrote a reactive mask.
-    opaque:               GraphResource              // That copy; invalid when the frame has no transparent draw.
-    gbuffer:              GraphResource              // G-buffer of the frame.
-    cut:                  GraphResource              // Camera cut flag of the frame; invalid when the frame does not test it.
-    lit:                  GraphResource              // Current image of the lit history.
-    previousDepth:        GraphResource              // Previous frame's linear depth, for temporal rejection.
+    depthCopy:            ScreenDepthCopyPass     // Depth of the G-buffer into a single-sampled scene color.
+    antiAliasing:         ScreenDispatch          // Temporal anti-aliasing of the lit scene color.
+    opaqueCopy:           ScreenDispatch          // Copy of the scene color before the transparent pass, for the anti-aliasing.
+    wroteMask:            bool     // Last native resolve wrote a reactive mask.
+    opaque:               GraphResource           // That copy; invalid when the frame has no transparent draw.
+    gbuffer:              GraphResource           // G-buffer of the frame.
+    cut:                  GraphResource           // Camera cut flag of the frame; invalid when the frame does not test it.
+    lit:                  GraphResource           // Current image of the lit history.
+    previousDepth:        GraphResource           // Previous frame's linear depth, for temporal rejection.
     previousDepthValid:   bool
     history:              {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
-    guides:               [2] GraphResource          // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
-    probes:               ScreenProbes               // Probe volume that lights diffuse ray hits, set each frame; none by default.
+    guides:               [2] GraphResource     // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
+    probes:               ScreenProbes          // Probe volume that lights diffuse ray hits, set each frame; none by default.
 }
 
 impl ScreenSpaceLighting
@@ -361,8 +364,8 @@ impl ScreenSpaceLighting
     const UniformBlocks: [5] string = ["Frame", Environment.UniformBlockName, "Deform", "Temporal", "PreviousDraw"]
 
     // Formats of the G-buffer: octahedral normal and roughness, then motion.
-    const NormalFormat = TextureFormat.Rgb10A2
-    const MotionFormat = TextureFormat.Rgba16Float
+    const NormalFormat      = TextureFormat.Rgb10A2
+    const MotionFormat      = TextureFormat.Rgba16Float
     const ReflectanceFormat = TextureFormat.Rgba8Srgb
 
     private const CommonSource    = #include("shaders/screenspace.glsl")
@@ -463,7 +466,10 @@ impl ScreenSpaceLighting
                                                             pushConstantBytes: 4})
         }
 
-        if reflects or settings.occlusion.enabled or settings.reflections.enabled or settings.diffuse.enabled
+        if reflects or
+           settings.occlusion.enabled or
+           settings.reflections.enabled or
+           settings.diffuse.enabled
         {
             try ensure(device, ref .guidePipeline, cast(string, GuideSource))
         }
@@ -502,8 +508,8 @@ impl ScreenSpaceLighting
             if not .tracePipelines[1].id
             {
                 var diffuseTrace = String.from(cast(string, ProbeGlueSource))
-                diffuseTrace += cast(string, ProbesSource)
-                diffuseTrace += cast(string, TraceSource)
+                diffuseTrace       += cast(string, ProbesSource)
+                diffuseTrace       += cast(string, TraceSource)
                 .tracePipelines[1] = try compute(device, cast(string, diffuseTrace), "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n")
             }
         }
@@ -614,7 +620,9 @@ impl ScreenSpaceLighting
         let guide   = .guide(graph, size, dispatches)
         let history = graph.createHistory(name, {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         let length  = graph.createHistory(lengthName, {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
-        let valid   = depthValid and graph.isHistoryValid(history.previous) and graph.isHistoryValid(length.previous)
+        let valid   = depthValid and
+                      graph.isHistoryValid(history.previous) and
+                      graph.isHistoryValid(length.previous)
         Swag.assert(hitDistance.isValid() == (kind != .Occlusion), "only light signals carry ray hit distances")
         var temporalFlags = valid ? ScreenTemporalFlags.HistoryValid : ScreenTemporalFlags.None
         if valid and .cut.isValid()
@@ -639,6 +647,7 @@ impl ScreenSpaceLighting
         {
             dispatch.bind(#offsetof(ScreenTemporalConstants.hitDistance), hitDistance, .Texture)
         }
+
         dispatch.bind(#offsetof(ScreenTemporalConstants.destination), history.current, .Storage)
         dispatch.bind(#offsetof(ScreenTemporalConstants.historyLengthOutput), length.current, .Storage)
         let pass = graph.addPass(name, .Compute)
@@ -649,6 +658,7 @@ impl ScreenSpaceLighting
         {
             graph.read(pass, hitDistance)
         }
+
         if valid
         {
             dispatch.bind(#offsetof(ScreenTemporalConstants.history), history.previous, .Texture)
@@ -680,14 +690,14 @@ impl ScreenSpaceLighting
         .guides  = [{}, {}]
         .cut     = {}
         .opaque  = {}
-        let view = .viewDescriptor.index
+        let view   = .viewDescriptor.index
         var result = ScreenLightingInputs{sampler: .linear.index}
 
         // The histories of the previous frame: its linear depth, and its lit scene, which the
         // resolves read at the hits of the rays.
         let linearDepth = graph.createHistory("linear depth", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
-        let depthValid = historyValid and graph.isHistoryValid(linearDepth.previous)
-        .previousDepth = linearDepth.previous
+        let depthValid  = historyValid and graph.isHistoryValid(linearDepth.previous)
+        .previousDepth      = linearDepth.previous
         .previousDepthValid = depthValid
 
         // Only ray hits use the mipmapped lit scene. After a gap, capture the
@@ -711,14 +721,14 @@ impl ScreenSpaceLighting
         if previousLit.isValid()
         {
             layout = HzbLayout.of(width, height)
-            hzb = graph.createTexture("hierarchical depth", {width: layout.width, height: layout.height, format: .Rg32Float, mipmaps: true, levels: layout.levels, storage: true})
+            hzb    = graph.createTexture("hierarchical depth", {width: layout.width, height: layout.height, format: .Rg32Float, mipmaps: true, levels: layout.levels, storage: true})
         }
 
         var level = 0_u32
         while true
         {
-            let size = layout.levelSize(level)
-            let levels = Math.min(layout.levels - level, 4)
+            let size      = layout.levelSize(level)
+            let levels    = Math.min(layout.levels - level, 4)
             var constants = HzbConstants{view: view, level: level, levels: levels, size: [size.width, size.height]}
             if level == 0
             {
@@ -820,6 +830,7 @@ impl ScreenSpaceLighting
         let response = settings.antiAliasing.transparencyResponse
         let reactive = .opaque.isValid() and response > 0
         var mask: {current: GraphResource, previous: GraphResource}
+
         // The last transparent draw may have left the viewport. Read the
         // previous mask once more, without producing a new one or copying color.
         if reactive or (valid and response > 0 and .wroteMask)
@@ -888,7 +899,7 @@ impl ScreenSpaceLighting
     // transparent pass; returns the recorder to add.
     mtd declareOpaqueCopy(graph: *RenderGraph, sceneColor: GraphResource, width, height: u32)->*ScreenDispatch
     {
-        .opaque = graph.createTexture("opaque scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        .opaque     = graph.createTexture("opaque scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         .opaqueCopy = ScreenDispatch.of(.opaqueCopyPipeline, ScreenOpaqueCopyConstants{size: [width, height]}, width, height)
         .opaqueCopy.bind(#offsetof(ScreenOpaqueCopyConstants.color), sceneColor, .Color, 0)
         .opaqueCopy.bind(#offsetof(ScreenOpaqueCopyConstants.destination), .opaque, .Storage)
@@ -920,17 +931,22 @@ impl ScreenSpaceLighting
         {
         case .AmbientOcclusion, .BentNormals:
             source = .history.occlusion
+
         case .Reflections, .ReflectionHits:
             source = .history.reflections
+
         case .IndirectDiffuse:
             source = .history.diffuse
+
         case .MotionVectors:
             source = .gbuffer
             kind   = .Color
             color  = 1
+
         case .Normals, .Roughness:
             source = .gbuffer
             kind   = .Color
+
         default:
             break
         }
@@ -997,8 +1013,8 @@ private impl ScreenSpaceLighting
     // blurs it.
     mtd declareOcclusion(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32, previousDepth: GraphResource, depthValid: bool)->GraphResource
     {
-        let size = signalSize(settings.occlusion.resolution, width, height)
-        let raw  = graph.createTexture("ambient occlusion", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let size      = signalSize(settings.occlusion.resolution, width, height)
+        let raw       = graph.createTexture("ambient occlusion", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
         let occlusion = settings.occlusion
         let constants = GtaoConstants{view: .viewDescriptor.index,
                                       size: [size.width, size.height],
@@ -1042,7 +1058,7 @@ private impl ScreenSpaceLighting
         {
             hitLight = graph.createTexture("diffuse ray lighting", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
             traced.constants[#offsetof(ScreenTraceConstants.probeVolume) / 4] = .probes.volume
-            traced.constants[#offsetof(ScreenTraceConstants.probeData) / 4] = .probes.data
+            traced.constants[#offsetof(ScreenTraceConstants.probeData) / 4]   = .probes.data
             traced.bind(#offsetof(ScreenTraceConstants.hitLight), hitLight, .Storage)
             traced.bind(#offsetof(ScreenTraceConstants.reflectance), .gbuffer, .Color, 2)
             graph.read(tracing, .probes.resources.irradiance)
@@ -1050,20 +1066,21 @@ private impl ScreenSpaceLighting
             graph.read(tracing, .probes.resources.data)
             graph.write(tracing, hitLight)
         }
+
         .readGBuffer(graph, tracing)
         graph.read(tracing, hzb)
         graph.write(tracing, rays)
         .dispatches.add(traced)
 
-        let guide     = .guide(graph, size, ref .dispatches)
-        let resolved  = graph.createTexture(diffuse ? "diffuse resolve" : "reflection resolve", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let guide       = .guide(graph, size, ref .dispatches)
+        let resolved    = graph.createTexture(diffuse ? "diffuse resolve" : "reflection resolve", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
         let hitDistance = graph.createTexture(diffuse ? "diffuse hit distance" : "reflection hit distance", {width: size.width, height: size.height, format: .R32Float, mipmaps: false, storage: true})
-        let constants = ScreenResolveConstants{view: .viewDescriptor.index,
-                                               scale: size.scale,
-                                               raySize: [size.width, size.height],
-                                               samples: Math.clamp(samples, 1, 8),
-                                               spread: diffuse ? 2 : 1,
-                                               depthTolerance: settings.temporal.depthTolerance}
+        let constants   = ScreenResolveConstants{view: .viewDescriptor.index,
+                                                 scale: size.scale,
+                                                 raySize: [size.width, size.height],
+                                                 samples: Math.clamp(samples, 1, 8),
+                                                 spread: diffuse ? 2 : 1,
+                                                 depthTolerance: settings.temporal.depthTolerance}
         var resolve = ScreenDispatch.of(.resolvePipelines[variant], constants, size.width, size.height)
         resolve.bind(#offsetof(ScreenResolveConstants.guide), guide, .Texture)
         resolve.bind(#offsetof(ScreenResolveConstants.motion), .gbuffer, .Color, 1)

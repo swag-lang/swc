@@ -86,14 +86,18 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
     registerAppStrings(ref g_App.resources)
 
     let initial = bounds.isEmpty() ? Math.Rectangle{80, 50, ViewerWindow.MinWidth, 680} : bounds
-    var flags = SurfaceFlags.StandardWindow | .DirectPresentation
+    var flags   = SurfaceFlags.StandardWindow | .DirectPresentation
     if not activate
     {
         flags |= .NoActivate
     }
 
-    let surface = try g_App.createSurface(cast(s32, initial.x), cast(s32, initial.y), cast(s32, initial.width), cast(s32, initial.height),
-                                          flags, surfaceId: automation ? null : SurfaceId)
+    let surface = try g_App.createSurface(cast(s32, initial.x),
+                                          cast(s32, initial.y),
+                                          cast(s32, initial.width),
+                                          cast(s32, initial.height),
+                                          flags,
+                                          surfaceId: automation ? null : SurfaceId)
     g_App.theme.setDark()
     g_App.notifyThemeChanged()
     surface.setTitle(ProductName)
@@ -133,6 +137,7 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
     }
 
     let workspace = try createScopeWorkspace(#move index, {})
+
     // The file is queued before the window shows, so the first frame is the surface that
     // file is about to fill rather than the hint to drop one.
     let smokeDirectory = viewerSmokeDirectory(Env.arguments())

@@ -24,14 +24,16 @@ const FragmentText = """
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    var context  = createTestContext()
-    var compiler = expect Shader.Compiler.load()
+    var context       = createTestContext()
+    var compiler      = expect Shader.Compiler.load()
     let vertexWords   = expect compiler.compile({text: VertexText, stage: .Vertex, fileName: "triangle.vert"})
     let fragmentWords = expect compiler.compile({text: FragmentText, stage: .Fragment, fileName: "triangle.frag"})
     let vertex        = expect Shader.Reflection.parse(vertexWords.toSlice())
     let fragment      = expect Shader.Reflection.parse(fragmentWords.toSlice())
     let shaders       = expect Shader.Layout.merge([vertex, fragment])
-    Swag.require(shaders.setCount == 0 and shaders.pushConstants.size == 16 and shaders.pushConstants.stages == .Fragment)
+    Swag.require(shaders.setCount == 0 and
+                 shaders.pushConstants.size == 16 and
+                 shaders.pushConstants.stages == .Fragment)
 
     var layout = expect Vulkan.PipelineLayout.create(context.vkd, context.device, shaders)
     defer layout.destroy(context.vkd, context.device)
@@ -90,7 +92,7 @@ const FragmentText = """
 
     // A pipeline for dynamic rendering: no render pass, the attachment format in the create info.
     let stages: [2] VkPipelineShaderStageCreateInfo = [
-        {stage: .VK_SHADER_STAGE_VERTEX_BIT, module: vertexModule, pName: "main".buffer},
+        {stage: .VK_SHADER_STAGE_VERTEX_BIT,   module: vertexModule,   pName: "main".buffer},
         {stage: .VK_SHADER_STAGE_FRAGMENT_BIT, module: fragmentModule, pName: "main".buffer}]
     var vertexInput: VkPipelineVertexInputStateCreateInfo
     var assembly = VkPipelineInputAssemblyStateCreateInfo{topology: .VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST}
@@ -105,10 +107,13 @@ const FragmentText = """
 
     var multisample = VkPipelineMultisampleStateCreateInfo{rasterizationSamples: .VK_SAMPLE_COUNT_1_BIT}
     var blendAttachment: VkPipelineColorBlendAttachmentState
-    blendAttachment.colorWriteMask = .VK_COLOR_COMPONENT_R_BIT | .VK_COLOR_COMPONENT_G_BIT | .VK_COLOR_COMPONENT_B_BIT | .VK_COLOR_COMPONENT_A_BIT
-    var blend = VkPipelineColorBlendStateCreateInfo{attachmentCount: 1, pAttachments: ref blendAttachment}
-    let dynamicStates: [2] VkDynamicState = [.VK_DYNAMIC_STATE_VIEWPORT, .VK_DYNAMIC_STATE_SCISSOR]
-    var dynamic = VkPipelineDynamicStateCreateInfo{dynamicStateCount: 2, pDynamicStates: dynamicStates.buffer}
+    blendAttachment.colorWriteMask = .VK_COLOR_COMPONENT_R_BIT |
+                                     .VK_COLOR_COMPONENT_G_BIT |
+                                     .VK_COLOR_COMPONENT_B_BIT |
+                                     .VK_COLOR_COMPONENT_A_BIT
+    var blend     = VkPipelineColorBlendStateCreateInfo{attachmentCount: 1, pAttachments: ref blendAttachment}
+    let dynamicStates:     [2] VkDynamicState = [.VK_DYNAMIC_STATE_VIEWPORT, .VK_DYNAMIC_STATE_SCISSOR]
+    var dynamic   = VkPipelineDynamicStateCreateInfo{dynamicStateCount: 2, pDynamicStates: dynamicStates.buffer}
     var rendering = VkPipelineRenderingCreateInfo{colorAttachmentCount: 1, pColorAttachmentFormats: ref imageInfo.format}
     with var pipelineInfo: VkGraphicsPipelineCreateInfo
     {

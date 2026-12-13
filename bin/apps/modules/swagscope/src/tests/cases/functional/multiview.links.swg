@@ -716,7 +716,10 @@ func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
 
     Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerPane))
     let scene = unwrap workspace.scene()
-    Swag.require(scene.cellCount() == 2 and scene.linked and scene.links.explorer and scene.links.explorerSingleClick)
+    Swag.require(scene.cellCount() == 2 and
+                 scene.linked and
+                 scene.links.explorer and
+                 scene.links.explorerSingleClick)
     Swag.require(workspace.explorerPaneOpen(workspace.primary))
     explorer.layoutTools()
     Swag.require(explorer.paneButton.isChecked)

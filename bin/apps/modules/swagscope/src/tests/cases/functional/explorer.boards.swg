@@ -266,7 +266,10 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     Swag.require(score.tracks >= 1 and score.notes.count >= 1)
     for note in score.notes
     {
-        Swag.require(note.start >= 0 and note.start < 1 and note.length >= 0 and note.start + note.length <= 1.0001)
+        Swag.require(note.start >= 0 and
+                     note.start < 1 and
+                     note.length >= 0 and
+                     note.start + note.length <= 1.0001)
     }
 
     let captions = read("srt/sample.srt")

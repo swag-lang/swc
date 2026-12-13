@@ -5,10 +5,10 @@ using Core, Gui
 
 namespace FilmCommands
 {
-    const Speed    = "scope.video.setSpeed"
-    const Volume   = "scope.video.setVolume"
-    const Audio    = "scope.video.selectAudioTrack"
-    const Subtitle = "scope.video.selectSubtitle"
+    const Speed         = "scope.video.setSpeed"
+    const Volume        = "scope.video.setVolume"
+    const Audio         = "scope.video.selectAudioTrack"
+    const Subtitle      = "scope.video.selectSubtitle"
     const SubtitleStyle = "scope.video.subtitleStyle"
 }
 
@@ -19,12 +19,12 @@ private struct SubtitleOptions { source: SubtitleSource; track: u32 }
 
 private struct SubtitleStyleOptions
 {
-    font: SubtitleFont
-    size: SubtitleSize
-    effect: SubtitleEffect
+    font:     SubtitleFont
+    size:     SubtitleSize
+    effect:   SubtitleEffect
     position: SubtitlePosition
-    color: SubtitleColor
-    delay: f64
+    color:    SubtitleColor
+    delay:    f64
 }
 
 impl Panel
@@ -129,7 +129,7 @@ impl Panel
 
         if parsed.isSet.delay
         {
-            .subtitleDelay = options.delay
+            .subtitleDelay       = options.delay
             .subtitleLastSeconds = -1
         }
 
@@ -192,11 +192,26 @@ impl Panel
     {
         let local = texts()
         let ready = .playButton.isEnabled()
-        entries.addArgumentCommand(FilmCommands.Speed, local.cmd_Speed, .PlaybackSpeed, func|view = me|(args) { view.setNamedSpeed(args) }, disabled: not ready, list: false,
+        entries.addArgumentCommand(FilmCommands.Speed,
+                                   local.cmd_Speed,
+                                   .PlaybackSpeed,
+                                   func|view = me|(args) { view.setNamedSpeed(args) },
+                                   disabled: not ready,
+                                   list: false,
                                    argumentHelp: "Use --rate with a supported playback multiplier, for example --rate=1.5.")
-        entries.addArgumentCommand(FilmCommands.Audio, local.cmd_AudioTrack, .AudioTracks, func|view = me|(args) { view.selectNamedAudioTrack(args) }, disabled: not ready, list: false,
+        entries.addArgumentCommand(FilmCommands.Audio,
+                                   local.cmd_AudioTrack,
+                                   .AudioTracks,
+                                   func|view = me|(args) { view.selectNamedAudioTrack(args) },
+                                   disabled: not ready,
+                                   list: false,
                                    argumentHelp: "Use --track with a one-based audio track number.")
-        entries.addArgumentCommand(FilmCommands.Subtitle, local.cmd_Subtitles, .Wrap, func|view = me|(args) { view.selectNamedSubtitle(args) }, disabled: not ready, list: false,
+        entries.addArgumentCommand(FilmCommands.Subtitle,
+                                   local.cmd_Subtitles,
+                                   .Wrap,
+                                   func|view = me|(args) { view.selectNamedSubtitle(args) },
+                                   disabled: not ready,
+                                   list: false,
                                    argumentHelp: "Use --source=Off, Embedded, or Sidecar and supply a one-based --track for Embedded or Sidecar.")
         entries.addArgumentCommand(FilmCommands.Volume, local.ui_TipVolume, .Volume, func|view = me|(args) { view.setNamedVolume(args) }, disabled: not ready, list: false)
         if not ready or entries.prefix == .Line or (entries.prefix == .None and entries.query.isEmpty())
@@ -213,7 +228,11 @@ impl Panel
         for percent in [0_u32, 25, 50, 75, 100]
         {
             let title = Format.toString("% · %", local.ui_TipVolume, Viewer.zoomText(percent))
-            entries.addOptionInvocation(FilmCommands.Volume, "percent", Format.toString("%", percent), title, .Volume,
+            entries.addOptionInvocation(FilmCommands.Volume,
+                                        "percent",
+                                        Format.toString("%", percent),
+                                        title,
+                                        .Volume,
                                         checked: cast(u32, Math.round(.volume * 100)) == percent)
         }
 
@@ -230,7 +249,10 @@ impl Panel
             let track = unwrap .video.subtitleTrack(index)
             let token = Format.toString("--track=%", index + 1)
             let title = Format.toString("% · %", local.ui_OptionSubtitles, subtitleTrackTitle(index, track))
-            entries.addInvocation(FilmCommands.Subtitle, ["--source=Embedded", token.toString()], title, .Wrap,
+            entries.addInvocation(FilmCommands.Subtitle,
+                                  ["--source=Embedded", token.toString()],
+                                  title,
+                                  .Wrap,
                                   checked: .subtitleSource == .Embedded and index == .subtitleTrackIndex)
         }
 
@@ -238,7 +260,10 @@ impl Panel
         {
             let token = Format.toString("--track=%", index + 1)
             let title = Format.toString("% · %", local.ui_OptionSubtitles, subtitleTrackTitle(cast(u32, index), track))
-            entries.addInvocation(FilmCommands.Subtitle, ["--source=Sidecar", token.toString()], title, .Wrap,
+            entries.addInvocation(FilmCommands.Subtitle,
+                                  ["--source=Sidecar", token.toString()],
+                                  title,
+                                  .Wrap,
                                   checked: .subtitleSource == .Sidecar and index == .subtitleTrackIndex)
         }
     }

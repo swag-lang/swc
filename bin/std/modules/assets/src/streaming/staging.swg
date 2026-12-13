@@ -32,8 +32,8 @@ impl StagingBlock
 struct StagingArena
 {
     classes:   Array!{Array!{StagingBlock}}     // Free blocks of each class, most recently freed last.
-    heldBytes: u64                              // Bytes of every block allocated, in use or free.
-    freeBytes: u64                              // Bytes of the free blocks.
+    heldBytes: u64     // Bytes of every block allocated, in use or free.
+    freeBytes: u64     // Bytes of the free blocks.
 }
 
 impl StagingArena

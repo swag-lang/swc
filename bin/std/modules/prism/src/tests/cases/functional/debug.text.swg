@@ -305,7 +305,7 @@ using Core, Core.Math
         Memory.delete(overlay)
     }
 
-    var grid: DebugDraw.Grid
+    var grid:        DebugDraw.Grid
     let gridOverlay: IRenderOverlay = ref grid
     defer gridOverlay.release(gpu)
     grid.set({visible: true})
@@ -335,7 +335,11 @@ using Core, Core.Math
     let screen    = device.submissions[first + 5].commands[0]
     Swag.require(sceneDraw.keep and gridDraw.keep and sceneDraw.target.id == gridDraw.target.id)
     Swag.require(not output.keep and output.target.id == target.id)
-    Swag.require(screen.kind == .BeginPass and screen.target.id == target.id and screen.keep and screen.clearKeptDepth and screen.clearDepth == 1)
+    Swag.require(screen.kind == .BeginPass and
+                 screen.target.id == target.id and
+                 screen.keep and
+                 screen.clearKeptDepth and
+                 screen.clearDepth == 1)
 
     // The scene background, then its glyphs, then the glyphs on the view, in front.
     var draws: Array!{Command}

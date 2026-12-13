@@ -35,7 +35,7 @@ func enumOption!{T}(option: string, value: T)->String
 // Resolves the viewer's own command when it receives a GUI event from a local control.
 func executeCommand(source: LensSource, theme: *Theme, event: *CommandEvent)->bool
 {
-    var commands   = LensEntries.resolve(event.id, theme)
+    var commands  = LensEntries.resolve(event.id, theme)
     let arguments = CommandLine.argumentViews(event.arguments.toSlice())
     source(ref commands)
     return commands.runCommand(event.id, arguments.toSlice())

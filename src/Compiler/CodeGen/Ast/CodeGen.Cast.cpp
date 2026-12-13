@@ -1650,8 +1650,8 @@ namespace
                 SWC_RESULT(codeGen.emitLifecycle(dstTypeRef, postKind, destination));
             // A transparent expression can share the contextual cast's payload
             // while its address and pending drop still belong to a separate slot.
-            const SymbolVariable* sourceStorage = codeGen.runtimeStorageSymbol(srcNodeRef);
-            const bool usesTrackedSource = srcPayload.runtimeStorageOverridden &&
+            const SymbolVariable* sourceStorage     = codeGen.runtimeStorageSymbol(srcNodeRef);
+            const bool            usesTrackedSource = srcPayload.runtimeStorageOverridden &&
                                            srcPayload.runtimeStorageSym &&
                                            srcPayload.runtimeStorageSym != castPayload->runtimeStorageSym &&
                                            codeGen.hasTemporaryDrop(*srcPayload.runtimeStorageSym);

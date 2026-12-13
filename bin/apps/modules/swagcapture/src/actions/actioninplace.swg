@@ -7,16 +7,16 @@ impl ActionInPlace
 {
     const CommandPrefix = "capture.inPlace."
 
-    const Lens = "capture.inPlace.lens"
-    const Tool = "capture.inPlace.tool"
-    const Color = "capture.inPlace.color"
-    const Kind = "capture.inPlace.kind"
-    const Pin = "capture.inPlace.pin"
-    const Editor = "capture.inPlace.editor"
-    const Save = "capture.inPlace.save"
-    const Copy = "capture.inPlace.copy"
-    const Record = "capture.inPlace.record"
-    const Cancel = "capture.inPlace.cancel"
+    const Lens         = "capture.inPlace.lens"
+    const Tool         = "capture.inPlace.tool"
+    const Color        = "capture.inPlace.color"
+    const Kind         = "capture.inPlace.kind"
+    const Pin          = "capture.inPlace.pin"
+    const Editor       = "capture.inPlace.editor"
+    const Save         = "capture.inPlace.save"
+    const Copy         = "capture.inPlace.copy"
+    const Record       = "capture.inPlace.record"
+    const Cancel       = "capture.inPlace.cancel"
     const FollowTarget = "capture.inPlace.followTarget"
 
     const OutputIds = [Color, Pin, Editor, Save, Copy, Record, FollowTarget, Cancel]
@@ -43,48 +43,58 @@ impl IActionUI for ActionInPlace
             evt.name   = texts.act_SetColor
             icon       = .Edit
             evt.hidden = recording
+
         case .Tool:
             evt.name   = texts.lens_Tools
             icon       = .Edit
             evt.hidden = recording
+
         case .Kind:
             evt.name = kindName(g_CaptureMedia)
             icon     = .Options
+
         case .Pin:
             evt.name   = texts.act_Pin
             icon       = .Link
             evt.hidden = recording
+
         case .Editor:
             evt.name   = texts.act_InpEditor
             icon       = .Edit
             evt.hidden = recording
+
         case .Save:
             evt.name   = texts.act_InpSave
             icon       = .SaveAs
             evt.hidden = recording
+
         case .Copy:
             evt.name   = texts.act_InpCopy
             icon       = ThemeIcons.Copy
             evt.hidden = recording
+
         case .Record:
             evt.name   = texts.ui_AimRecord
             icon       = .Play
             evt.hidden = not recording
+
         case .FollowTarget:
             evt.name    = captureTargetLabel()
             icon        = .Link
             evt.hidden  = not recording or g_CaptureWindow.nativeWindow == 0
             evt.checked = g_CaptureAnchored
             evt.updatedFields.add(.Checked)
+
         case .Cancel:
             evt.name = texts.tip_InpClose
             icon     = .WndClose
+
         default:
             return false
         }
 
-        evt.icon      = editor.theme().icon(icon)
-        evt.disabled = evt.hidden
+        evt.icon          = editor.theme().icon(icon)
+        evt.disabled      = evt.hidden
         evt.updatedFields |= .Name | .Icon | .Disabled | .Hidden
         return true
     }
@@ -95,7 +105,9 @@ impl IActionUI for ActionInPlace
         let recording = g_CaptureMedia != .Picture
         switch cxt.id
         {
-        case .Lens: editor.lens?.open()
+        case .Lens:
+            editor.lens?.open()
+
         case .Color where not recording:
             var options: InPlaceColorOptions
             let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
@@ -136,12 +148,23 @@ impl IActionUI for ActionInPlace
             let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
             editor.followTarget(parsed.isSet.follow ? options.follow : not g_CaptureAnchored)
 
-        case .Pin where not recording:    editor.pin()
-        case .Editor where not recording: editor.toEditor()
-        case .Save where not recording:   editor.save()
-        case .Copy where not recording:   editor.copy()
-        case .Record where recording:     editor.record()
-        case .Cancel:                     InPlaceEditWnd.exitWithResult(false)
+        case .Pin where not recording:
+            editor.pin()
+
+        case .Editor where not recording:
+            editor.toEditor()
+
+        case .Save where not recording:
+            editor.save()
+
+        case .Copy where not recording:
+            editor.copy()
+
+        case .Record where recording:
+            editor.record()
+
+        case .Cancel:
+            InPlaceEditWnd.exitWithResult(false)
         }
 
         return true

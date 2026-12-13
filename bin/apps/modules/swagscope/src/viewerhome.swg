@@ -132,7 +132,7 @@ impl ViewerHomeFolders
 
             if not duplicate and (retainMissing or Directory.exists(deref path))
             {
-                .folderKinds[.folders.count] = knownPlaces ? SystemPlaceKinds[index] : Env.SpecialDirectory.Temp
+                .folderKinds[.folders.count]  = knownPlaces ? SystemPlaceKinds[index] : Env.SpecialDirectory.Temp
                 .pinnedPlaces[.folders.count] = pinned
                 .folders.add(deref path)
             }
@@ -412,9 +412,9 @@ impl ViewerHome
         for folder, index in .folders.folders
         {
             .places.add(ViewerHomePlace{deref folder,
-                                       .theme().fileGlyph(deref folder, true),
-                                       .folders.folderKinds[index],
-                                       .folders.pinnedPlaces[index]})
+                                        .theme().fileGlyph(deref folder, true),
+                                        .folders.folderKinds[index],
+                                        .folders.pinnedPlaces[index]})
         }
 
         .explored     = .folders.explored

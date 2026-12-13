@@ -78,7 +78,7 @@ func payloadBytes(count: u64, seed: u8)->Array!{u8}
     let path    = cache.path(.BrdfTable, nine)
 
     // The earlier layout: magic, version, kind, key, payload size and hash, then the payload.
-    var old: Array!{u8}
+    var old:    Array!{u8}
     let header: [5] u64 = [0x4C42494D53495250, 1 | (2_u64 << 32), 9, payload.count, Hash.xxHash64(payload.toSlice())]
     old.add(Swag.makeSlice(cast([*] const u8, header.buffer), #sizeof(header)))
     old.add(payload.toSlice())

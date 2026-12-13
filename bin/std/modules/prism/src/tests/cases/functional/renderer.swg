@@ -6,13 +6,13 @@ using Core, Core.Math
 // What one recorded draw binds and pushes.
 struct RecordedDraw
 {
-    pipeline:      u32                        // Pipeline id.
-    vertices:      u32                        // Vertex buffer id.
-    stride:        u32                        // Bytes between two vertices.
-    constants:     ForwardConstants           // Push constants of the draw.
-    textures:      [TextureSlotCount] u32     // Texture id of each map of its material, zero for none; filled by `recordedDraws`.
-    samplers:      [TextureSlotCount] u32     // Sampler id read with each texture.
-    indexCount:    u32                        // Indices drawn.
+    pipeline:   u32                        // Pipeline id.
+    vertices:   u32                        // Vertex buffer id.
+    stride:     u32                        // Bytes between two vertices.
+    constants:  ForwardConstants           // Push constants of the draw.
+    textures:   [TextureSlotCount] u32     // Texture id of each map of its material, zero for none; filled by `recordedDraws`.
+    samplers:   [TextureSlotCount] u32     // Sampler id read with each texture.
+    indexCount: u32                        // Indices drawn.
 }
 
 // Byte offsets of the normal and the tangent in one vertex of the forward pipeline.
@@ -54,6 +54,7 @@ func drawsOf(pass: RecordedSubmission)->Array!{RecordedDraw}
             draw.stride   = command.stride
 
         case .SetPushConstants where command.dataSize == #sizeof(ForwardConstants):
+
             // The light grid pushes its own, shorter constants once per pass.
             Memory.copy(ref draw.constants, (unwrap pass.uniforms.buffer) + command.dataOffset, #sizeof(ForwardConstants))
 
@@ -246,13 +247,13 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 // same texel. The same image may also be used with an independent UV set or transform.
 #test
 {
-    var material = Material{metallic: 0}
+    var material  = Material{metallic: 0}
     let roughness = TextureRef{texture: 1}
     material.setTexture(.MetallicRoughness, roughness)
     material.setTexture(.Occlusion, roughness)
     let roughnessMask = 1_u32 << cast(u32, TextureSlot.MetallicRoughness)
-    let both = roughnessMask | (1_u32 << cast(u32, TextureSlot.Occlusion))
-    let shared = ShaderKey{ShaderKey.ofMaterial(material, both)}
+    let both          = roughnessMask | (1_u32 << cast(u32, TextureSlot.Occlusion))
+    let shared        = ShaderKey{ShaderKey.ofMaterial(material, both)}
     Swag.require(shared.has(ShaderKey.SharedOcclusionRoughnessBit) and shared.has(ShaderKey.DielectricBit))
     Swag.require((ShaderKey.ofMaterial(material, roughnessMask) & ShaderKey.SharedOcclusionRoughnessBit) == 0)
 
@@ -518,8 +519,14 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(depth.count == 2)
     let laid   = device.pipeline(depth[0].pipeline)
     let masked = device.pipeline(depth[1].pipeline)
-    Swag.require(laid.depthCompare == .Less and laid.depthWrite and not laid.colorWrite and not laid.alphaToCoverage)
-    Swag.require(masked.depthCompare == .Less and masked.depthWrite and not masked.colorWrite and masked.alphaToCoverage)
+    Swag.require(laid.depthCompare == .Less and
+                 laid.depthWrite and
+                 not laid.colorWrite and
+                 not laid.alphaToCoverage)
+    Swag.require(masked.depthCompare == .Less and
+                 masked.depthWrite and
+                 not masked.colorWrite and
+                 masked.alphaToCoverage)
     Swag.require(masked.fragment.contains("#define ALPHA_MASK\n"))
 
     let shaded = drawsOf(passes[1])
@@ -527,7 +534,10 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     for draw in shaded
     {
         let pipeline = device.pipeline(draw.pipeline)
-        Swag.require(pipeline.depthCompare == .Equal and not pipeline.depthWrite and pipeline.colorWrite and pipeline.blend == .Opaque)
+        Swag.require(pipeline.depthCompare == .Equal and
+                     not pipeline.depthWrite and
+                     pipeline.colorWrite and
+                     pipeline.blend == .Opaque)
     }
 
     let blended = drawsOf(passes[2])
@@ -560,7 +570,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    let eye          = camera.position()
+    let eye = camera.position()
     let firstFarther = (eye - Vector3{0, 0, 1}).length() > (eye - Vector3{0, 0, -1}).length()
 
     let draws = drawsOf(device.framePasses()[2])

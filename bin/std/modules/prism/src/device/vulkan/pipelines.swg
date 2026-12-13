@@ -193,12 +193,9 @@ impl VulkanDevice
         var cooked = .shaderCache.cook(source)
         switch cooked.origin
         {
-        case .Missing:
-            fail Shader.CompileError{Errors.mkString(cooked.error)}
-        case .Cooked:
-            .counters.blockingCompiles += 1
-        default:
-            break
+        case .Missing: fail Shader.CompileError{Errors.mkString(cooked.error)}
+        case .Cooked:  .counters.blockingCompiles += 1
+        default:       break
         }
 
         return #move cooked.words
@@ -279,7 +276,7 @@ impl VulkanDevice
         for ref binding in pipeline.legacy where binding.uniform and dynamicCount < .limits.maxDescriptorSetUniformBuffersDynamic
         {
             binding.dynamic = true
-            dynamicCount += 1
+            dynamicCount    += 1
         }
 
         pipeline.dynamicCount = dynamicCount
@@ -493,8 +490,8 @@ impl VulkanDevice
         .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties)
         var limits: [DescriptorTableCount] u32
         limits[cast(u32, DescriptorKind.Texture)] = Math.min(properties12.maxDescriptorSetUpdateAfterBindSampledImages, properties12.maxPerStageDescriptorUpdateAfterBindSampledImages)
-        limits[cast(u32, DescriptorKind.Sampler)]  = Math.min(properties12.maxDescriptorSetUpdateAfterBindSamplers, properties12.maxPerStageDescriptorUpdateAfterBindSamplers)
-        limits[cast(u32, DescriptorKind.Buffer)]   = Math.min(properties12.maxDescriptorSetUpdateAfterBindStorageBuffers, properties12.maxPerStageDescriptorUpdateAfterBindStorageBuffers)
+        limits[cast(u32, DescriptorKind.Sampler)] = Math.min(properties12.maxDescriptorSetUpdateAfterBindSamplers, properties12.maxPerStageDescriptorUpdateAfterBindSamplers)
+        limits[cast(u32, DescriptorKind.Buffer)]  = Math.min(properties12.maxDescriptorSetUpdateAfterBindStorageBuffers, properties12.maxPerStageDescriptorUpdateAfterBindStorageBuffers)
         if .storageImages
         {
             limits[cast(u32, DescriptorKind.StorageTexture)] = Math.min(properties12.maxDescriptorSetUpdateAfterBindStorageImages, properties12.maxPerStageDescriptorUpdateAfterBindStorageImages)
@@ -521,8 +518,8 @@ impl VulkanDevice
         // The version line and the prelude every stage starts with, for the features of the device.
         // The features also enter every shader key, apart from the text they select.
         .shaderFeatures = Format.toString("storageImages=% rayQuery=%", .storageImages, .rayQuery)
-        .prelude = String.from(.rayQuery ? "#version 460\n" : "#version 450\n")
-        .prelude += VulkanPrelude
+        .prelude        = String.from(.rayQuery ? "#version 460\n" : "#version 450\n")
+        .prelude        += VulkanPrelude
         if .storageImages
         {
             .prelude += VulkanImagePrelude
@@ -578,6 +575,7 @@ impl VulkanDevice
         }
 
         try check(.vkd.vkCreateDescriptorPool(.device, ref poolInfo, null, ref .bindlessPool), "vkCreateDescriptorPool")
+
         // Vulkan allows a variable count only for the highest binding in the set.
         let count    = counts.back().count
         var variable = VkDescriptorSetVariableDescriptorCountAllocateInfo{descriptorSetCount: 1, pDescriptorCounts: ref count}

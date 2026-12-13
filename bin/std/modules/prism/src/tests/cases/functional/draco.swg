@@ -28,6 +28,7 @@ func readDracoReference(name: string, loc = #callerlocation)->DracoReference
     let indexCount = cast(u64, words[1])
     let mask       = words[2]
     var at         = 3_u64
+
     func take(target: *Array!{f32}, count: u64, words: [*] const u32, at: *u64)
     {
         target.resize(count)
@@ -75,7 +76,7 @@ func dracoAttribute(mesh: Prism.Draco.Mesh, type: Prism.Draco.AttributeType)->ma
 // Largest extent of the reference positions, the scale of the position tolerance.
 func extentOf(positions: Array!{f32})->f32
 {
-    var low: [3] f32  = [Swag.F32.Max, Swag.F32.Max, Swag.F32.Max]
+    var low:  [3] f32 = [Swag.F32.Max, Swag.F32.Max, Swag.F32.Max]
     var high: [3] f32 = [-Swag.F32.Max, -Swag.F32.Max, -Swag.F32.Max]
     for index in positions.count
     {
@@ -255,8 +256,8 @@ const DracoFixtures: [5] string = ["draco-box", "draco-avocado", "draco-morph-pr
 // The glTF decoder converts each attribute to the component type of its accessor.
 #test
 {
-    let bytes = readDracoFixture("draco-box")
-    let mesh  = expect Prism.Draco.decode(bytes.toSlice())
+    let bytes     = readDracoFixture("draco-box")
+    let mesh      = expect Prism.Draco.decode(bytes.toSlice())
     let positions = dracoAttribute(mesh, .Position)
     Swag.require(positions != null)
 
@@ -278,7 +279,7 @@ const DracoFixtures: [5] string = ["draco-box", "draco-avocado", "draco-morph-pr
 
     // An identifier the mesh does not have fails.
     let missing: [1] Gltf.AttributeRequest = [{99, 3, 5126, cast(u64, mesh.pointCount)}]
-    var error: Swag.Error
+    var error:   Swag.Error
     discard catch decoder.decodePrimitive(bytes.toSlice(), missing) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
@@ -287,6 +288,7 @@ const DracoFixtures: [5] string = ["draco-box", "draco-avocado", "draco-morph-pr
 #test
 {
     var state = 0x2545F491_u32
+
     func next(state: *u32)->u32
     {
         deref state ^= deref state << 13
@@ -318,7 +320,7 @@ const DracoFixtures: [5] string = ["draco-box", "draco-avocado", "draco-morph-pr
             }
 
             var error: Swag.Error
-            var mesh: Prism.Draco.Mesh
+            var mesh:  Prism.Draco.Mesh
             catch
             {
                 mesh = try Prism.Draco.decode(bytes.toSlice()[0 until count], Limits)
@@ -326,7 +328,9 @@ const DracoFixtures: [5] string = ["draco-box", "draco-avocado", "draco-morph-pr
 
             if let failure = error.value()
             {
-                Swag.require(failure is Errors.InvalidFormatError or failure is Errors.UnsupportedFormatError or failure is Errors.OverflowError)
+                Swag.require(failure is Errors.InvalidFormatError or
+                             failure is Errors.UnsupportedFormatError or
+                             failure is Errors.OverflowError)
                 rejected += 1
                 continue
             }

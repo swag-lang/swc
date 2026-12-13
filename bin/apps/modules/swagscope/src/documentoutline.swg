@@ -18,7 +18,7 @@ private const FrenchOutlineStrings     = #include("../datas/lang/fr/scope.outlin
 private var g_DocumentOutlineStrings: DocumentOutlineStrings
 
 // Distinguishes a document outline from the other viewer-owned side panels.
-const OutlineToggleId = "scope.outline.toggle"
+const OutlineToggleId       = "scope.outline.toggle"
 const OutlineHeadingCommand = "scope.outline.goToHeading"
 
 private struct OutlineHeadingOptions

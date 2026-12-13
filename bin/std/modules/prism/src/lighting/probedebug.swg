@@ -24,8 +24,8 @@ struct ProbeDebugConstants
 #[Swag.NoCopy]
 struct ProbeDebug
 {
-    pipeline:  PipelineHandle         // Tested against depth: the atlases are drawn at the near plane.
-    color:     GraphResource          // The scene color the pass draws into.
+    pipeline:  PipelineHandle     // Tested against depth: the atlases are drawn at the near plane.
+    color:     GraphResource      // The scene color the pass draws into.
     constants: ProbeDebugConstants
     vertices:  u32
 }
@@ -57,8 +57,7 @@ impl ProbeDebug
     // Adds the pass that draws `view` of the volume of `probes` over `color` to `graph`, with the
     // view of `viewProjection` and the colors scaled by `exposure`. The pass reads the resources
     // `read` of the volume. Compiles the pipeline on `device` the first time.
-    mtd declare(device: IDevice, graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: *const GlobalIllumination, read: ProbeResources,
-                view: ProbeDebugView, color: GraphResource, viewProjection: Matrix4x4, exposure: f32, scene: *const RayScene) fail
+    mtd declare(device: IDevice, graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: *const GlobalIllumination, read: ProbeResources, view: ProbeDebugView, color: GraphResource, viewProjection: Matrix4x4, exposure: f32, scene: *const RayScene) fail
     {
         if view == .None or not probes.active
         {
@@ -76,8 +75,8 @@ impl ProbeDebug
             vertex += cast(string, CommonSource)
             vertex += cast(string, ProbesSource)
             var fragment = vertex
-            vertex += cast(string, VertexSource)
-            fragment += cast(string, FragmentSource)
+            vertex    += cast(string, VertexSource)
+            fragment  += cast(string, FragmentSource)
             .pipeline = try device.createPipeline({shaders: {vertex, fragment}, cullMode: .None, pushConstantBytes: cast(u32, #sizeof(ProbeDebugConstants))})
         }
 
@@ -95,7 +94,7 @@ impl ProbeDebug
         if view == .InstanceBvh
         {
             .constants.bounds = scene.tlasNodeArray.descriptor.index
-            .vertices = cast(u32, scene.tlasNodes.count) * 36
+            .vertices         = cast(u32, scene.tlasNodes.count) * 36
             let bounds = graph.importBuffer("debug instance bounds", scene.tlasNodeArray.buffer)
             graph.read(pass, bounds)
         }

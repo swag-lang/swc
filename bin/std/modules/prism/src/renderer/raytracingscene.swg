@@ -33,20 +33,20 @@ struct RayPlacement
 #[Swag.NoCopy]
 struct RayTracingScene
 {
-    positions:      BufferHandle                           // Positions of every vertex of the scene, three floats each.
-    indices:        BufferHandle                           // Three vertex indices per triangle record, in record order.
-    bottoms:        Array!{AccelerationStructureHandle}    // One per primitive, invalid for a primitive without triangles.
-    proxyInputs:    Array!{RayProxyInputs}                 // Positions and indices of each primitive traced through a proxy; invalid for the others.
-    building:       Array!{u32}                            // Primitives whose bottom levels the next frame builds.
-    placements:     Array!{RayPlacement}                   // Instances of the top level of the frame.
-    instanceRevision: u64                                 // Instance table these placements represent.
-    instanceBuffer: BufferHandle                           // An AccelerationInstance per placement.
-    top:            AccelerationStructureHandle
-    topEntry:       Descriptor                             // The top level in the acceleration structure table.
-    capacity:       u32                                    // Instances the top level and its buffer hold.
-    rebuild:        bool                                   // Whether the next frame builds the top level.
-    bottomsPass:    RayTracingScenePass
-    topPass:        RayTracingScenePass
+    positions:        BufferHandle               // Positions of every vertex of the scene, three floats each.
+    indices:          BufferHandle               // Three vertex indices per triangle record, in record order.
+    bottoms:          Array!{AccelerationStructureHandle}     // One per primitive, invalid for a primitive without triangles.
+    proxyInputs:      Array!{RayProxyInputs}     // Positions and indices of each primitive traced through a proxy; invalid for the others.
+    building:         Array!{u32}                // Primitives whose bottom levels the next frame builds.
+    placements:       Array!{RayPlacement}       // Instances of the top level of the frame.
+    instanceRevision: u64                        // Instance table these placements represent.
+    instanceBuffer:   BufferHandle               // An AccelerationInstance per placement.
+    top:              AccelerationStructureHandle
+    topEntry:         Descriptor     // The top level in the acceleration structure table.
+    capacity:         u32            // Instances the top level and its buffer hold.
+    rebuild:          bool           // Whether the next frame builds the top level.
+    bottomsPass:      RayTracingScenePass
+    topPass:          RayTracingScenePass
 }
 
 // The inputs of the bottom level of a primitive traced through a proxy level of detail.
@@ -196,7 +196,7 @@ impl RayTracingScene
             indices.add([triangle.a - span.firstVertex, triangle.b - span.firstVertex, triangle.c - span.firstVertex])
         }
 
-        let inputs = ref .proxyInputs[primitive]
+        let inputs        = ref .proxyInputs[primitive]
         let positionBytes = Swag.makeSlice(cast([*] const u8, positions.toSlice().buffer), positions.count * #sizeof(f32))
         let indexBytes    = Swag.makeSlice(cast([*] const u8, indices.toSlice().buffer), indices.count * #sizeof(u32))
         inputs.positions = try device.createBuffer(BufferDesc{size: positionBytes.count, usage: .AccelerationInput}, positionBytes)
@@ -228,7 +228,7 @@ impl RayTracingScene
         device.destroyBuffer(inputs.positions)
         device.destroyBuffer(inputs.indices)
         .bottoms[primitive] = {}
-        deref inputs = {}
+        deref inputs        = {}
         for waiting, index in .building where waiting == primitive
         {
             .building.removeAtOrdered(index)
@@ -301,8 +301,9 @@ impl RayTracingScene
         for placement, index in .placements
         {
             let bottom = .bottoms[placement.primitive]
+
             // traceHardware in raytrace.glsl uses bit 0 for rigid instances and bit 1 for the rest pose.
-            let mask   = bottom.isValid() ? (scene.ordered[index].deforming ? 2_u32 : 1_u32) : 0
+            let mask = bottom.isValid() ? (scene.ordered[index].deforming ? 2_u32 : 1_u32) : 0
             var instance: AccelerationInstance
             instance.transform       = placement.transform
             instance.customIndexMask = cast(u32, index) | (mask << 24)

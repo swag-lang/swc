@@ -8,10 +8,10 @@ impl ActionView
 {
     const CommandPrefix = "capture.view."
 
-    const Clip = "capture.view.clip"
-    const Lens = "capture.view.lens"
+    const Clip      = "capture.view.clip"
+    const Lens      = "capture.view.lens"
     const Inspector = "capture.view.inspector"
-    const Recent = "capture.view.recent"
+    const Recent    = "capture.view.recent"
 }
 
 impl IActionUI for ActionView

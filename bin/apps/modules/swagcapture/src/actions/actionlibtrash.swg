@@ -5,9 +5,9 @@ struct ActionLibTrash {}
 
 impl ActionLibTrash
 {
-    const Toggle = "capture.library.trash.toggle"
-    const Empty = "capture.library.trash.empty"
-    const Restore = "capture.library.trash.restore"
+    const Toggle        = "capture.library.trash.toggle"
+    const Empty         = "capture.library.trash.empty"
+    const Restore       = "capture.library.trash.restore"
     const DeleteForever = "capture.library.trash.deleteForever"
 }
 

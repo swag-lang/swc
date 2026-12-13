@@ -36,8 +36,8 @@ struct TransmissionCopyPass
     downsample: PipelineHandle     // Builds each level from the one above; none to use blits.
     width:      u32     // Size of the first level of the copy.
     height:     u32
-    sceneColor: GraphResource                // Resolved opaque scene color it reads.
-    copy:       GraphResource                // Mip-chained texture it fills.
+    sceneColor: GraphResource     // Resolved opaque scene color it reads.
+    copy:       GraphResource     // Mip-chained texture it fills.
     uniforms:   CopyUniforms
 }
 
@@ -98,8 +98,8 @@ struct TransparentPass
     renderer:     *const Renderer
     world:        *const RenderWorld
     frame:        FrameUniforms
-    color:        GraphResource      // Scene color it draws into.
-    transmission: GraphResource      // Copy of the opaque scene, when a draw refracts.
+    color:        GraphResource     // Scene color it draws into.
+    transmission: GraphResource     // Copy of the opaque scene, when a draw refracts.
 }
 
 impl TransparentPass

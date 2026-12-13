@@ -38,16 +38,16 @@ struct VulkanPipelineState
 struct VulkanCookJob
 {
     device:    maybe *VulkanDevice
-    pipeline:  u32                  // Handle of the pipeline the result replaces.
-    vertex:    String               // The stages, as the device compiles them.
+    pipeline:  u32        // Handle of the pipeline the result replaces.
+    vertex:    String     // The stages, as the device compiles them.
     fragment:  String
     fallback:  VulkanShaderText     // Baked stages for a program that cannot compile shaders.
     state:     VulkanPipelineState
-    result:    VulkanPipeline       // The pipeline built from the cooked shaders.
+    result:    VulkanPipeline     // The pipeline built from the cooked shaders.
     built:     bool
-    error:     String               // Why the shaders did not cook; the fallback then stays.
-    cancelled: bool                 // The pipeline was destroyed while its shaders cooked.
-    deferred:  bool                 // The handle has no live pipeline before this job finishes.
+    error:     String     // Why the shaders did not cook; the fallback then stays.
+    cancelled: bool       // The pipeline was destroyed while its shaders cooked.
+    deferred:  bool       // The handle has no live pipeline before this job finishes.
     work:      Swag.Work
 }
 
@@ -97,11 +97,11 @@ impl VulkanCookJob
 
     private mtd loadStages(device: *VulkanDevice)->{vertex, fragment: Array!{u32}} fail
     {
-        let vertex = device.stageSource(.vertex, .Vertex, "vertex")
+        let vertex   = device.stageSource(.vertex, .Vertex, "vertex")
         let fragment = device.stageSource(.fragment, .Fragment, "fragment")
         if .fallback.vertex.count
         {
-            var knownVertex = device.shaderCache.find(vertex)
+            var knownVertex   = device.shaderCache.find(vertex)
             var knownFragment = device.shaderCache.find(fragment)
             if knownVertex.origin != .Missing and knownFragment.origin != .Missing
             {
@@ -121,7 +121,9 @@ impl VulkanPipeline
     // Returns whether the pipeline has the variant of `format`.
     mtd const hasVariant(format: VulkanVariantFormat)->bool
     {
-        for variant in .variants where variant.colors == format.colors and variant.samples == format.samples and variant.depth == format.depth
+        for variant in .variants where variant.colors == format.colors and
+                                       variant.samples == format.samples and
+                                       variant.depth == format.depth
         {
             return true
         }
@@ -265,8 +267,7 @@ impl VulkanDevice
 
     // Starts cooking the shaders of pipeline `pipeline`, created from its fallback, on the cook
     // thread.
-    mtd queueCook(pipeline: u32, state: #move VulkanPipelineState, vertex, fragment: string,
-                  deferred = false, fallback: VulkanShaderText = {})
+    mtd queueCook(pipeline: u32, state: #move VulkanPipelineState, vertex, fragment: string, deferred = false, fallback: VulkanShaderText = {})
     {
         let job = Memory.new!{VulkanCookJob}()
         job.device   = me
@@ -297,7 +298,7 @@ impl VulkanDevice
 
             if not job.cancelled and job.error.isEmpty()
             {
-                let owned = ref .pipelines[job.pipeline - 1]
+                let owned   = ref .pipelines[job.pipeline - 1]
                 var missing = false
                 for variant in owned.variants
                 {
@@ -318,7 +319,7 @@ impl VulkanDevice
 
                 .discardPipeline(owned)
                 deref owned = #move job.result
-                job.built = false
+                job.built   = false
                 .counters.swappedPipelines += 1
             }
             else if job.error.count
@@ -345,10 +346,12 @@ impl VulkanDevice
     {
         var state = try .pipelineState(desc)
         Swag.assert(state.variants.count == 1)
-        let vertex = try .stageText(desc.shaders.glslVertex)
+        let vertex   = try .stageText(desc.shaders.glslVertex)
         let fragment = try .stageText(desc.shaders.glslFragment)
         var fallback: VulkanShaderText
-        if not .shaderCache.canCompile() and desc.fallback.glslVertex.count and desc.fallback.glslFragment.count
+        if not .shaderCache.canCompile() and
+           desc.fallback.glslVertex.count and
+           desc.fallback.glslFragment.count
         {
             fallback.vertex   = try .stageText(desc.fallback.glslVertex)
             fallback.fragment = try .stageText(desc.fallback.glslFragment)

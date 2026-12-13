@@ -38,7 +38,7 @@ impl ExplorerFilterCriteria
 
         if .extensions.count
         {
-            let extension = Path.extension(entry.name) orelse ""
+            let extension        = Path.extension(entry.name) orelse ""
             var matchesExtension = false
             for candidate in .extensions where Utf8.compare(extension, deref candidate, .Latin1NoCase) == 0
             {
@@ -70,7 +70,9 @@ impl ExplorerFilterCriteria
         }
 
         if .hasModifiedDay and
-           (entry.when.year != .modifiedDay.year or entry.when.month != .modifiedDay.month or entry.when.day != .modifiedDay.day)
+           (entry.when.year != .modifiedDay.year or
+            entry.when.month != .modifiedDay.month or
+            entry.when.day != .modifiedDay.day)
         {
             return false
         }
@@ -229,12 +231,12 @@ private func explorerFilterSize(value: string)->{valid: bool, value: u64}
     var factor = 1_u64
     switch suffix.toString()
     {
-    case "", "B":         break
+    case "", "B":          break
     case "K", "KB", "KIB": factor = 1024_u64
     case "M", "MB", "MIB": factor = 1024_u64 * 1024
     case "G", "GB", "GIB": factor = 1024_u64 * 1024 * 1024
     case "T", "TB", "TIB": factor = 1024_u64 * 1024 * 1024 * 1024
-    default:                return {false, 0}
+    default:               return {false, 0}
     }
 
     if parsed.value > Swag.U64.Max / factor

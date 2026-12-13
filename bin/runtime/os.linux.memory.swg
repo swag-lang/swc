@@ -171,10 +171,10 @@ func __hostProcessSingleton(key: u32, candidate: *void)->*void
 // reservation already has.
 private struct LinuxPageReservation
 {
-    left:               maybe *LinuxPageReservation
-    right:              maybe *LinuxPageReservation
-    size:               u64
-    priority:           u64
+    left:     maybe *LinuxPageReservation
+    right:    maybe *LinuxPageReservation
+    size:     u64
+    priority: u64
     firstPageCommitted: bool
 }
 

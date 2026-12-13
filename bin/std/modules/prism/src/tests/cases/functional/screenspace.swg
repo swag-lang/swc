@@ -32,10 +32,10 @@ func viewProjectionAt(eye: Vector3)->Matrix4x4
 // Returns a world that knows one mesh of one triangle, and places nothing.
 func oneMeshWorld()->RenderWorld
 {
-    var scene: Scene
+    var scene:     Scene
     var primitive: Primitive
-    let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
-    let indices: [3] u32     = [0, 1, 2]
+    let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    let indices:   [3] u32     = [0, 1, 2]
     primitive.positions.add(corners)
     primitive.indices.add(indices)
     var mesh: Mesh
@@ -83,9 +83,9 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
 // without jitter draws with the transform it was given.
 #test
 {
-    let viewProjection = viewProjectionAt({1, 2, 6})
-    let jitter         = Vector2{0.01, -0.02}
-    let shifted        = TemporalState.jittered(viewProjection, jitter)
+    let viewProjection      = viewProjectionAt({1, 2, 6})
+    let jitter              = Vector2{0.01, -0.02}
+    let shifted             = TemporalState.jittered(viewProjection, jitter)
     let points: [3] Vector3 = [{0, 0, 0}, {1, -1, -5}, {-2, 0.5, 3}]
     for point in points
     {
@@ -281,8 +281,8 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = true
     renderScreenSpace(ref device, ref renderer, 1, 32, 24)
 
@@ -304,7 +304,9 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     for desc in device.targetDescs where desc.colorCount == 3
     {
         Swag.require(desc.sampledDepth and desc.samples == 1)
-        Swag.require(desc.format == .Rgb10A2 and desc.extraFormats[0] == .Rgba16Float and desc.extraFormats[1] == .Rgba8Srgb)
+        Swag.require(desc.format == .Rgb10A2 and
+                     desc.extraFormats[0] == .Rgba16Float and
+                     desc.extraFormats[1] == .Rgba8Srgb)
         gbuffers += 1
     }
 
@@ -333,7 +335,11 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
         for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount] where access.usage == .StorageWrite
         {
             let entry = renderer.graph.resources[access.resource]
-            if entry.kind == .Texture and entry.history == 0 and entry.name != "hierarchical depth" and entry.name != "linear depth" and entry.name != "camera cut"
+            if entry.kind == .Texture and
+               entry.history == 0 and
+               entry.name != "hierarchical depth" and
+               entry.name != "linear depth" and
+               entry.name != "camera cut"
             {
                 Swag.require(entry.textureDesc.width == 16 and entry.textureDesc.height == 12, entry.name)
             }
@@ -350,10 +356,10 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     for samples in counts
     {
         var device: RecordingDevice
-        let gpu: IDevice = ref device
-        var renderer = expect Renderer.create(gpu)
+        let gpu:    IDevice = ref device
+        var renderer        = expect Renderer.create(gpu)
         renderer.settings.screenSpace.enabled = true
-        renderer.settings.samples             = samples
+        renderer.settings.samples = samples
         renderScreenSpace(ref device, ref renderer, 1, 32, 24)
         Swag.require(livePasses(ref renderer, "g-buffer") == 1)
         Swag.require(livePasses(ref renderer, "depth copy") == (samples == 1 ? 1 : 0))
@@ -374,11 +380,11 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     for samples in counts
     {
         var device: RecordingDevice
-        let gpu: IDevice = ref device
-        var renderer = expect Renderer.create(gpu)
-        renderer.settings.screenSpace.enabled              = true
+        let gpu:    IDevice = ref device
+        var renderer        = expect Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled = true
         renderer.settings.screenSpace.antiAliasing.enabled = true
-        renderer.settings.samples                          = samples
+        renderer.settings.samples = samples
         renderScreenSpace(ref device, ref renderer, 2, 32, 24)
         Swag.require(livePasses(ref renderer, "anti-aliasing") == 1)
         Swag.require(renderer.temporal.jitter.x != 0 or renderer.temporal.jitter.y != 0)
@@ -408,9 +414,9 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     for variant in 6
     {
         var device: RecordingDevice
-        let gpu: IDevice = ref device
-        var renderer = expect Renderer.create(gpu)
-        renderer.settings.screenSpace.enabled              = true
+        let gpu:    IDevice = ref device
+        var renderer        = expect Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled = true
         renderer.settings.screenSpace.antiAliasing.enabled = true
         let upscaling = variant >= 3
         if upscaling
@@ -460,6 +466,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
         }
 
         Swag.require(reads[0] == reactive and reads[2])
+
         // The upscaler stores the mask with the weights, without a separate image.
         Swag.require(reads[1] == (reactive and not upscaling))
 
@@ -491,7 +498,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
         }
 
         let gpu: IDevice = ref device
-        var renderer = expect Renderer.create(gpu)
+        var renderer     = expect Renderer.create(gpu)
         renderer.settings.screenSpace.enabled = variant == 1
         renderScreenSpace(ref device, ref renderer, 2, 32, 24)
         Swag.require(livePasses(ref renderer, "g-buffer") == 0)
@@ -506,8 +513,8 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = true
     renderScreenSpace(ref device, ref renderer, 2, 32, 24)
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
@@ -525,12 +532,12 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = true
     renderer.settings.screenSpace.antiAliasing.enabled = true
-    renderer.settings.screenSpace.reflections.enabled = false
-    renderer.settings.screenSpace.occlusion.enabled = false
+    renderer.settings.screenSpace.reflections.enabled  = false
+    renderer.settings.screenSpace.occlusion.enabled    = false
     renderScreenSpace(ref device, ref renderer, 2, 97, 73)
     Swag.require(renderer.graph.historyCount() == 2)
     Swag.require(renderer.screenSpace.antiAliasingPipeline.id != 0 and renderer.screenSpace.gtaoPipeline.id == 0)

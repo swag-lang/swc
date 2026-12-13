@@ -158,7 +158,7 @@ impl ViewerWindow
             with let entry = scenes.addEntry(name)
             {
                 .checked = index == workspace.active
-                .id       = TabCommands.Select
+                .id      = TabCommands.Select
                 .arguments.add(Format.toString("--tab=%", index + 1))
             }
         }
@@ -201,12 +201,12 @@ impl ViewerWindow
         switch evt.id
         {
         case TabCommands.Select:
-            evt.help = "Switch to the tab at the given position."
-            evt.argumentHelp = "Use --tab with the tab number shown in the lens, starting at one."
+            evt.help             = "Switch to the tab at the given position."
+            evt.argumentHelp     = "Use --tab with the tab number shown in the lens, starting at one."
             evt.argumentRequired = true
-            name     = text.scene_SceneList
-            icon     = .theme().icon(.Grid, size)
-            disabled = workspace.scenes.count < 2
+            name                 = text.scene_SceneList
+            icon                 = .theme().icon(.Grid, size)
+            disabled             = workspace.scenes.count < 2
 
         case TabCommands.New, TabCommands.NewGrid, TabCommands.OpenFile, TabCommands.OpenFolder:
             disabled = workspace.scenes.count >= ViewerWorkspace.MaxScenes

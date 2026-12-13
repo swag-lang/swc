@@ -1501,6 +1501,7 @@ private impl Panel
     {
         Viewer.describeZoomPresets(entries, "scope.epub.setZoom", .zoomPercent, me, func(view, percent) { view.setZoom(percent) })
         .steps.addPageJump(entries)
+
         // `:` and an ordinal address a page in Paged mode or a chapter in Flow mode.
         if entries.prefix == .Line
         {

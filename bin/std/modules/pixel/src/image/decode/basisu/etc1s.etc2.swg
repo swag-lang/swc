@@ -107,7 +107,7 @@ func searchEacFit(levels: [4] s32, used: u32)->EacFit
                             best = Math.min(best, (cast(u32, delta * delta) << 3) | cast(u32, k))
                         }
 
-                        error += best >> 3
+                        error        += best >> 3
                         codes[entry] = cast(u8, best & 7)
                     }
 
@@ -192,7 +192,7 @@ impl Etc1sCodebook
         let fit = ref (deref fits)[cast(u64, block.endpoint) * 16 + used]
         if not fit.ready
         {
-            let palette = cast([16] u8, .palettes[block.endpoint])
+            let palette         = cast([16] u8, .palettes[block.endpoint])
             let levels: [4] s32 = [cast(s32, palette[1]), cast(s32, palette[5]), cast(s32, palette[9]), cast(s32, palette[13])]
             deref fit = searchEacFit(levels, used)
         }

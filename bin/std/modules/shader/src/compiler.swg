@@ -149,7 +149,7 @@ impl Compiler
         result.resultBytes      = try symbol!{Shaderc.shaderc_result_get_bytes_fn}(library, "shaderc_result_get_bytes")
         result.resultStatus     = try symbol!{Shaderc.shaderc_result_get_compilation_status_fn}(library, "shaderc_result_get_compilation_status")
         result.resultMessage    = try symbol!{Shaderc.shaderc_result_get_error_message_fn}(library, "shaderc_result_get_error_message")
-        let spirvVersion       = try symbol!{Shaderc.shaderc_get_spv_version_fn}(library, "shaderc_get_spv_version")
+        let spirvVersion = try symbol!{Shaderc.shaderc_get_spv_version_fn}(library, "shaderc_get_spv_version")
 
         result.handle = result.initialize()
         if not result.handle
@@ -205,7 +205,7 @@ impl Compiler
             .addDefine(options, define.name.buffer, define.name.count, define.value.buffer, define.value.count)
         }
 
-        var fileName: String = source.fileName
+        var fileName:   String = source.fileName
         var entryPoint: String = source.entryPoint
         let compiled = .compileToSpirv(unwrap .handle, source.text.buffer, source.text.count, kindOf(source.stage), fileName.buffer, entryPoint.buffer, options)
         if not compiled

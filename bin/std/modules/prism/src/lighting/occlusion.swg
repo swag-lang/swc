@@ -43,10 +43,10 @@ impl AmbientOcclusion
     {
         let cosVisible  = Math.sqrt(Math.clamp(1 - visibility, 0, 1))
         let cosSpecular = Math.exp2(-3.32193 * alphaRoughness * alphaRoughness)
-        let r0    = Math.acos(cosVisible)
-        let r1    = Math.acos(cosSpecular)
-        let d     = Math.acos(Math.clamp(cosDistance, -1, 1))
-        let inner = 1 - Math.max(cosVisible, cosSpecular)
+        let r0          = Math.acos(cosVisible)
+        let r1          = Math.acos(cosSpecular)
+        let d           = Math.acos(Math.clamp(cosDistance, -1, 1))
+        let inner       = 1 - Math.max(cosVisible, cosSpecular)
         var area: f32
         if Math.min(r0, r1) <= Math.max(r0, r1) - d
         {

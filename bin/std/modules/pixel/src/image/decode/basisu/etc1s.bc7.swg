@@ -26,7 +26,7 @@ struct Bc7SelectorFit
     colorHigh: [4] s32
     alphaLow:  [4] s32     // Weights of the four entries, scaled to 8-bit endpoints.
     alphaHigh: [4] s32
-    indices:   u32         // BC7 indices with the anchor bit of the first texel dropped.
+    indices:   u32     // BC7 indices with the anchor bit of the first texel dropped.
     ready:     bool
 }
 
@@ -144,7 +144,7 @@ impl Etc1sCodebook
 
             // Without an alpha slice, both alpha endpoints are opaque.
             var lowAlpha, highAlpha: u32 = 255
-            var alphaIndices: u32
+            var alphaIndices:        u32
             if alpha.count
             {
                 // The alpha slice carries alpha in its green channel.

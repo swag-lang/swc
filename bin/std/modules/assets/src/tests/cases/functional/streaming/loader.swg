@@ -19,9 +19,9 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     source.add("b", "bbbb")
     source.add("c", "cccc")
     var loader = Streaming.Loader.create({manual: true, maxReadsInFlight: 1})
-    let a = loader.request({source: ref source, resource: "a", size: 4, priority: 1})
-    let b = loader.request({source: ref source, resource: "b", size: 4, priority: 3})
-    let c = loader.request({source: ref source, resource: "c", size: 4, priority: 2})
+    let a      = loader.request({source: ref source, resource: "a", size: 4, priority: 1})
+    let b      = loader.request({source: ref source, resource: "b", size: 4, priority: 3})
+    let c      = loader.request({source: ref source, resource: "c", size: 4, priority: 2})
     for 3
     {
         discard pumped(ref loader)
@@ -31,7 +31,9 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     discard pumped(ref loader)
     Swag.require(source.submitted.count == 3)
     Swag.require(source.submitted[0] == "b@0" and source.submitted[1] == "c@0" and source.submitted[2] == "a@0")
-    Swag.require(cast(string, loader.data(a)) == "aaaa" and cast(string, loader.data(b)) == "bbbb" and cast(string, loader.data(c)) == "cccc")
+    Swag.require(cast(string, loader.data(a)) == "aaaa" and
+                 cast(string, loader.data(b)) == "bbbb" and
+                 cast(string, loader.data(c)) == "cccc")
     loader.release(a)
     loader.release(b)
     loader.release(c)
@@ -45,8 +47,8 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     source.add("a", "a")
     source.add("b", "b")
     var loader = Streaming.Loader.create({manual: true, maxReadsInFlight: 1})
-    let a = loader.request({source: ref source, resource: "a", size: 1, priority: 1})
-    let b = loader.request({source: ref source, resource: "b", size: 1, priority: 2})
+    let a      = loader.request({source: ref source, resource: "a", size: 1, priority: 1})
+    let b      = loader.request({source: ref source, resource: "b", size: 1, priority: 2})
     loader.setPriority(a, 5)
     for 2
     {
@@ -68,8 +70,8 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     source.add("a", "a")
     source.add("b", "b")
     var loader = Streaming.Loader.create({manual: true})
-    let a = loader.request({source: ref source, resource: "a", size: 1, priority: 1})
-    let b = loader.request({source: ref source, resource: "b", size: 1, priority: 2})
+    let a      = loader.request({source: ref source, resource: "a", size: 1, priority: 1})
+    let b      = loader.request({source: ref source, resource: "b", size: 1, priority: 2})
     discard pumped(ref loader)
     source.advance()
     let delivered = pumped(ref loader)
@@ -86,7 +88,7 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     var source: FakeSource
     source.add("a", "aaaa")
     var loader = Streaming.Loader.create({manual: true})
-    let a = loader.request({source: ref source, resource: "a", size: 4})
+    let a      = loader.request({source: ref source, resource: "a", size: 4})
     loader.release(a)
     discard pumped(ref loader)
     Swag.require(source.submitted.count == 0 and loader.state(a) == .Released)
@@ -100,7 +102,7 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     var source: FakeSource
     source.add("a", "aaaa")
     var loader = Streaming.Loader.create({manual: true})
-    let a = loader.request({source: ref source, resource: "a", size: 4})
+    let a      = loader.request({source: ref source, resource: "a", size: 4})
     discard pumped(ref loader)
     Swag.require(loader.state(a) == .Reading and loader.stats().stagingBytes == 4)
     loader.release(a)
@@ -139,7 +141,7 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     var source: FakeSource
     source.add("a", "aaaa")
     var loader = Streaming.Loader.create({manual: true})
-    let a = loader.request({source: ref source, resource: "a", size: 4, offset: 0})
+    let a      = loader.request({source: ref source, resource: "a", size: 4, offset: 0})
     discard pumped(ref loader)
     source.flush()
     Swag.require(pumped(ref loader).count == 1 and loader.stats().stagingBytes == 4)
@@ -163,7 +165,7 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     Swag.require(source.submitted.count == 1 and loader.stats().coalesced == 1)
     loader.release(first)
     Swag.require(cast(string, loader.data(second)) == "cde")
-    let third = loader.request({source: ref source, resource: "a", offset: 2, size: 3, key: 42})
+    let third  = loader.request({source: ref source, resource: "a", offset: 2, size: 3, key: 42})
     let joined = pumped(ref loader)
     Swag.require(joined.count == 1 and joined[0] == third and source.submitted.count == 1)
     loader.release(second)
@@ -254,7 +256,7 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     var loader = Streaming.Loader.create({manual: true})
     let header = loader.request({source: ref source, resource: "header", size: 1})
     var after: [1] Streaming.Request = [header]
-    let body = loader.request({source: ref source, resource: "body", size: 1, after: after})
+    let body   = loader.request({source: ref source, resource: "body", size: 1, after: after})
     discard pumped(ref loader)
     source.flush()
     let delivered = pumped(ref loader)
@@ -282,8 +284,8 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     source.add("a", "aaaaaaaa")
     source.add("b", "bbbbbbbb")
     var loader = Streaming.Loader.create({manual: true, stagingBudget: 10})
-    let a = loader.request({source: ref source, resource: "a", size: 8, priority: 2})
-    let b = loader.request({source: ref source, resource: "b", size: 8, priority: 1})
+    let a      = loader.request({source: ref source, resource: "a", size: 8, priority: 2})
+    let b      = loader.request({source: ref source, resource: "b", size: 8, priority: 1})
     discard pumped(ref loader)
     source.flush()
     discard pumped(ref loader)
@@ -314,11 +316,11 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     }
 
     var loader = Streaming.Loader.create({manual: true, stagingBudget: 4})
-    let held = loader.request({source: ref source, resource: "held", size: 4})
+    let held   = loader.request({source: ref source, resource: "held", size: 4})
     loader.waitFor(held)
     let header = loader.request({source: ref source, resource: "header", size: 2})
     var after: [1] Streaming.Request = [header]
-    let body = loader.request({source: ref source, resource: "body", size: 3, after: after, decode: joined})
+    let body   = loader.request({source: ref source, resource: "body", size: 3, after: after, decode: joined})
     for 3
     {
         discard pumped(ref loader)
@@ -355,8 +357,8 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     expect File.writeAllBytes(path, "0123456789")
     for backend in fileSourceBackends()
     {
-        var files  = Streaming.FileSource.create({backend: backend})
-        var loader = Streaming.Loader.create()
+        var files   = Streaming.FileSource.create({backend: backend})
+        var loader  = Streaming.Loader.create()
         let range   = loader.request({source: ref files, resource: path, offset: 3, size: 4})
         let missing = loader.request({source: ref files, resource: "/nonexistent/streaming/file", size: 1})
         loader.waitFor(range)
@@ -379,8 +381,8 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     for backend in fileSourceBackends()
     {
         var files = Streaming.FileSource.create({backend: backend, threads: 1})
-        var bytes: [16] u8
-        var reads: [16] Streaming.Read
+        var bytes:  [16] u8
+        var reads:  [16] Streaming.Read
         var queues: [2] Streaming.CompletionQueue
         for owner in 2
         {
@@ -437,7 +439,7 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     source.add("a", "first")
     source.add("b", "other")
     var loader = Streaming.Loader.create({manual: true})
-    let a = loader.request({source: ref source, resource: "a", size: 5})
+    let a      = loader.request({source: ref source, resource: "a", size: 5})
     loader.waitFor(a)
     let first = loader.data(a).buffer
     Swag.require(cast(string, loader.data(a)) == "first")
@@ -463,7 +465,7 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     }
 
     var loader = Streaming.Loader.create({manual: true, stagingBudget: 16 * 1024})
-    let large = loader.request({source: ref source, resource: "large", size: 12 * 1024})
+    let large  = loader.request({source: ref source, resource: "large", size: 12 * 1024})
     loader.waitFor(large)
     loader.release(large)
     Swag.require(loader.stats().stagingCapacity == 12 * 1024)

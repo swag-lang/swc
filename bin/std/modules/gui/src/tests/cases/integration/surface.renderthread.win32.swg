@@ -344,14 +344,13 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     Swag.require(surface.position == normal)
 }
 
-
 // A direct surface swaps the window's OpenGL drawable without the layered bitmap, even during
 // resize or when the content requests deferred presentation.
 #[Swag.TestTag("integration.host.windows.direct")]
 #test
 {
     var app: Application
-    let flags = SurfaceFlags.StandardWindow | .DirectPresentation
+    let flags   = SurfaceFlags.StandardWindow | .DirectPresentation
     let surface = expect app.createSurface(40, 40, 320, 180, flags, surfaceId: "gui-direct-present-test")
     surface.deferFramePresentation = true
     surface.show()

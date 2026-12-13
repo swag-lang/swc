@@ -33,7 +33,9 @@ using Swag
     var arena: Streaming.StagingArena
     let small = arena.take(100)
     let large = arena.take(100 * 1024)
-    Swag.require(small.capacity == 4096 and large.capacity >= 100 * 1024 and arena.heldBytes == small.capacity + large.capacity)
+    Swag.require(small.capacity == 4096 and
+                 large.capacity >= 100 * 1024 and
+                 arena.heldBytes == small.capacity + large.capacity)
     Swag.require(cast(u64, small.memory) % 4096 == 0 and cast(u64, large.memory) % 4096 == 0)
     arena.give(small)
     arena.give(large)

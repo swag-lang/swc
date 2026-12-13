@@ -29,7 +29,7 @@ func psnr(source, decoded: Image)->f64
 {
     Swag.require(source.width == decoded.width and source.height == decoded.height)
     var squared = 0_f64
-    let count = source.pixels.count
+    let count   = source.pixels.count
     for index in count
     {
         let delta = cast(f64, source.pixels[index]) - cast(f64, decoded.pixels[index])

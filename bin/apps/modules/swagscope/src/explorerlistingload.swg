@@ -35,6 +35,7 @@ impl ExplorerListingLoad
         .submit(func|operation, replaceWatch, pool|()
         {
             let storeRoot = catch findFileStoreRoot(operation.path) orelse ""
+
             // Subscribe before enumerating so changes during the scan can trigger another one.
             if replaceWatch
             {
@@ -55,13 +56,12 @@ impl ExplorerListingLoad
                 {
                     if not operation.hasCatalog or operation.catalogRoot.toString() != storeRoot.toString()
                     {
-                        operation.catalog = #move try FileStore.Catalog.open(storeRoot.toString())
+                        operation.catalog     = #move try FileStore.Catalog.open(storeRoot.toString())
                         operation.catalogRoot = storeRoot
-                        operation.hasCatalog = true
+                        operation.hasCatalog  = true
                     }
 
-                    operation.result = try ExplorerListing.load(storeRoot.toString(), pool,
-                                                                 ref operation.catalog, operation.folder.toString())
+                    operation.result = try ExplorerListing.load(storeRoot.toString(), pool, ref operation.catalog, operation.folder.toString())
                 }
                 else
                 {

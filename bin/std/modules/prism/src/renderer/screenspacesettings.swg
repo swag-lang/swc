@@ -36,13 +36,13 @@ struct AmbientOcclusionSettings
 {
     public
     {
-        enabled:    bool = true                          // Whether frames compute it, where the device can.
-        resolution: ScreenSpaceResolution = .Half        // Resolution of the horizon search.
-        radius:     f32 = 1                              // World distance searched for occluders, in meters.
-        falloff:    f32 = 0.6                            // Part of the radius over which occluders fade out, from 0 to 1.
-        slices:     u32 = 2                              // Directions searched per pixel and frame.
-        steps:      u32 = 6                              // Depth samples per side of each direction.
-        power:      f32 = 1                              // Exponent of the visibility: above one darkens, one leaves it as measured.
+        enabled:    bool = true     // Whether frames compute it, where the device can.
+        resolution: ScreenSpaceResolution = .Half     // Resolution of the horizon search.
+        radius:     f32  = 1        // World distance searched for occluders, in meters.
+        falloff:    f32  = 0.6      // Part of the radius over which occluders fade out, from 0 to 1.
+        slices:     u32  = 2        // Directions searched per pixel and frame.
+        steps:      u32  = 6        // Depth samples per side of each direction.
+        power:      f32  = 1        // Exponent of the visibility: above one darkens, one leaves it as measured.
     }
 }
 
@@ -55,13 +55,13 @@ struct ReflectionSettings
 {
     public
     {
-        enabled:      bool = true                          // Whether frames compute them, where the device can.
-        resolution:   ScreenSpaceResolution = .Half        // Resolution of the traced rays; light is resolved at full resolution.
-        maxRoughness: f32 = 0.6                            // Roughest perceptual roughness that traces rays.
-        thickness:    f32 = 0.05                           // Depth behind a surface still counted as a hit, relative to its view depth.
-        distance:     f32 = 50                             // Longest ray, in meters.
-        iterations:   u32 = 64                             // Most steps of one ray through the hierarchical depth.
-        samples:      u32 = 4                              // Rays of neighboring pixels each pixel reuses, from 1 to 8.
+        enabled:      bool = true     // Whether frames compute them, where the device can.
+        resolution:   ScreenSpaceResolution = .Half     // Resolution of the traced rays; light is resolved at full resolution.
+        maxRoughness: f32  = 0.6      // Roughest perceptual roughness that traces rays.
+        thickness:    f32  = 0.05     // Depth behind a surface still counted as a hit, relative to its view depth.
+        distance:     f32  = 50       // Longest ray, in meters.
+        iterations:   u32  = 64       // Most steps of one ray through the hierarchical depth.
+        samples:      u32  = 4        // Rays of neighboring pixels each pixel reuses, from 1 to 8.
     }
 }
 
@@ -75,12 +75,12 @@ struct IndirectDiffuseSettings
 {
     public
     {
-        enabled:    bool                                 // Whether frames compute it, where the device can.
-        resolution: ScreenSpaceResolution = .Half        // Resolution of the traced rays.
-        thickness:  f32 = 0.1                            // Depth behind a surface still counted as a hit, relative to its view depth.
-        distance:   f32 = 3                              // Longest ray, in meters.
-        iterations: u32 = 32                             // Most steps of one ray through the hierarchical depth.
-        samples:    u32 = 8                              // Rays of neighboring pixels each pixel reuses, from 1 to 8.
+        enabled:    bool          // Whether frames compute it, where the device can.
+        resolution: ScreenSpaceResolution = .Half     // Resolution of the traced rays.
+        thickness:  f32 = 0.1     // Depth behind a surface still counted as a hit, relative to its view depth.
+        distance:   f32 = 3       // Longest ray, in meters.
+        iterations: u32 = 32      // Most steps of one ray through the hierarchical depth.
+        samples:    u32 = 8       // Rays of neighboring pixels each pixel reuses, from 1 to 8.
     }
 }
 
@@ -89,10 +89,10 @@ struct TemporalSettings
 {
     public
     {
-        jitter:         bool                       // Whether the projection moves by a sub-pixel Halton offset each frame; it does whenever the anti-aliasing pass runs.
-        blend:          f32 = 0.1                  // Weight of the current frame in a steady state, from 0 to 1.
-        depthTolerance: f32 = 0.05                 // Relative change of depth past which a pixel's history is dropped.
-        clipGamma:      f32 = 1.25                 // Deviations of the current neighborhood a reflection's history may stay from its mean.
+        jitter:         bool           // Whether the projection moves by a sub-pixel Halton offset each frame; it does whenever the anti-aliasing pass runs.
+        blend:          f32 = 0.1      // Weight of the current frame in a steady state, from 0 to 1.
+        depthTolerance: f32 = 0.05     // Relative change of depth past which a pixel's history is dropped.
+        clipGamma:      f32 = 1.25     // Deviations of the current neighborhood a reflection's history may stay from its mean.
     }
 }
 
@@ -110,10 +110,10 @@ struct AntiAliasingSettings
 {
     public
     {
-        enabled:              bool                 // Whether frames are jittered and resolved over time; off by default.
-        blend:                f32 = 0.1            // Weight of the current frame in a steady state, from 0 to 1.
-        clipGamma:            f32 = 1              // Deviations of the current neighborhood the history may stay from its mean: lower ghosts less and flickers more.
-        transparencyResponse: f32 = 4              // Gain from the change transparent surfaces make to a pixel's tone-mapped color to the weight of the current frame there; zero turns the reactive mask off.
+        enabled:   bool          // Whether frames are jittered and resolved over time; off by default.
+        blend:     f32 = 0.1     // Weight of the current frame in a steady state, from 0 to 1.
+        clipGamma: f32 = 1       // Deviations of the current neighborhood the history may stay from its mean: lower ghosts less and flickers more.
+        transparencyResponse: f32 = 4     // Gain from the change transparent surfaces make to a pixel's tone-mapped color to the weight of the current frame there; zero turns the reactive mask off.
     }
 }
 
@@ -133,13 +133,13 @@ struct ScreenSpaceSettings
 {
     public
     {
-        enabled:      bool = true                     // Whether frames compute the screen-space lighting at all, where the device can.
+        enabled:      bool = true     // Whether frames compute the screen-space lighting at all, where the device can.
         occlusion:    AmbientOcclusionSettings
         reflections:  ReflectionSettings
         diffuse:      IndirectDiffuseSettings
         temporal:     TemporalSettings
-        antiAliasing: AntiAliasingSettings            // Temporal anti-aliasing of the lit frame.
-        debugView:    ScreenSpaceDebugView = .None    // What the frame shows instead of its lit image.
-        motionRange:  f32 = 0.05                      // Motion, in texture units, that the motion debug view shows at full intensity.
+        antiAliasing: AntiAliasingSettings             // Temporal anti-aliasing of the lit frame.
+        debugView:    ScreenSpaceDebugView = .None     // What the frame shows instead of its lit image.
+        motionRange:  f32  = 0.05     // Motion, in texture units, that the motion debug view shows at full intensity.
     }
 }

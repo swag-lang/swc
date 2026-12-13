@@ -11,8 +11,8 @@ using Core, Core.Math
     var device: RecordingDevice
     device.lenient = true
     let gpu: IDevice = ref device
-    let source = expect gpu.createTarget({width: 4, height: 4, sampled: true})
-    let target = expect gpu.createTarget({width: 4, height: 4})
+    let source       = expect gpu.createTarget({width: 4, height: 4, sampled: true})
+    let target       = expect gpu.createTarget({width: 4, height: 4})
 
     func sample(commands: *CommandList, source, target: TargetHandle)
     {
@@ -57,10 +57,10 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     device.lenient = true
-    let gpu: IDevice = ref device
+    let gpu:   IDevice = ref device
     let bytes: [16] u8 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    let source = expect gpu.createBuffer(BufferDesc{size: 16, usage: .CopySource | .Storage}, bytes)
-    let result = expect gpu.createBuffer(BufferDesc{size: 16, usage: .CopyDest, memory: .Readback}, [])
+    let source         = expect gpu.createBuffer(BufferDesc{size: 16, usage: .CopySource | .Storage}, bytes)
+    let result         = expect gpu.createBuffer(BufferDesc{size: 16, usage: .CopyDest, memory: .Readback}, [])
     Swag.require(device.stateOf(source.id) == .AnyRead and device.stateOf(result.id) == .CopyDest)
     Swag.require(gpu.bufferAddress(source) == 0)
     var error: Swag.Error

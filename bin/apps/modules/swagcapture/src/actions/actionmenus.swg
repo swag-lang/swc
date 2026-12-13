@@ -8,8 +8,8 @@ impl ActionMenus
     const CommandPrefix = "capture.menu."
 
     const Capture = "capture.menu.capture"
-    const Size = "capture.menu.size"
-    const Zoom = "capture.menu.zoom"
+    const Size    = "capture.menu.size"
+    const Zoom    = "capture.menu.zoom"
     const UnavailableShortcuts = "capture.menu.unavailableShortcuts"
 }
 
@@ -19,18 +19,18 @@ impl IActionUI for ActionMenus
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {
-        let main = mainWndOf(cxt)
+        let main  = mainWndOf(cxt)
         let texts = appStrings()
         switch cxt.id
         {
         case .Capture:
-            evt.name = texts.tip_CaptureModes
-            evt.icon = main.theme().icon(.ChevronDown)
+            evt.name   = texts.tip_CaptureModes
+            evt.icon   = main.theme().icon(.ChevronDown)
             evt.hidden = main.taskStrip == null
 
         case .Size:
-            evt.name = texts.act_SizeMenu
-            evt.icon = main.theme().icon(.ActualSize)
+            evt.name   = texts.act_SizeMenu
+            evt.icon   = main.theme().icon(.ActualSize)
             evt.hidden = main.sizeReading == null or not editorCaptureOf(main)
 
         case .UnavailableShortcuts:
@@ -39,12 +39,12 @@ impl IActionUI for ActionMenus
             evt.hidden = main.taskStrip == null or main.takenHotKeys.isEmpty()
 
         case .Zoom:
-            evt.name = texts.act_ZoomMenu
-            evt.icon = main.theme().icon(.ZoomLevels)
+            evt.name   = texts.act_ZoomMenu
+            evt.icon   = main.theme().icon(.ZoomLevels)
             evt.hidden = main.zoomReading == null or not editorCaptureOf(main)
         }
 
-        evt.disabled = evt.hidden
+        evt.disabled      = evt.hidden
         evt.updatedFields |= .Name | .Icon | .Disabled | .Hidden
         return true
     }

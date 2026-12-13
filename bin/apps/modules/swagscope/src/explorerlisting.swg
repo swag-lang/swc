@@ -30,7 +30,7 @@ struct ExplorerEntry
     archiveIndex:  u64 = Swag.U64.Max
     texture:       Texture
     framing:       ThumbnailFraming
-    duration:      u64     // Seconds of a time-based medium, from its thumbnail; zero for anything else.
+    duration:      u64                    // Seconds of a time-based medium, from its thumbnail; zero for anything else.
     children:      u64 = Swag.U64.Max     // Items a folder holds, when they were counted.
     mosaic:        FolderMosaic           // What the picture of a folder shows of its first items.
     fileStoreId:   Guid128                // GUID of an indexed File Store item, or null for a native item.
@@ -40,14 +40,14 @@ struct ExplorerEntry
     // writes under it, read beside the listing: a picture's size, a document's pages, the lines
     // of code, the sections of Markdown, a font's family and style, and the first lines of a
     // text.
-    width:         u32
-    height:        u32
-    pages:         u64
-    lines:         u64
-    sections:      u64
-    members:       u64
-    face:          String
-    excerpt:       String
+    width:    u32
+    height:   u32
+    pages:    u64
+    lines:    u64
+    sections: u64
+    members:  u64
+    face:     String
+    excerpt:  String
 
     // What the specimen of a file without a picture is filled with, read the same way: the title
     // and author a document, book or page gives itself, a presentation's slides, a notebook's
@@ -70,7 +70,7 @@ struct ExplorerEntry
 
 struct ExplorerFileStoreBreadcrumb
 {
-    id: Guid128
+    id:   Guid128
     name: String
 }
 
@@ -473,7 +473,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
 // and the names of a workbook's sheets.
 private func probeOffice(entry: *ExplorerEntry, extension: string)
 {
-    let zip = catch Viewers.Archive.Zip.load(entry.path) { return; }
+    let zip        = catch Viewers.Archive.Zip.load(entry.path) { return; }
     let properties = Viewers.Package.DocumentProperties.read(entry.path, ref zip)
     entry.title  = properties.title
     entry.byline = properties.author
@@ -495,7 +495,7 @@ private func probeOffice(entry: *ExplorerEntry, extension: string)
 
     let bytes   = catch Viewers.Archive.Zip.loadEntry(entry.path, part) { return; }
     var scanner = Viewers.Package.Scanner.create(cast(string, bytes.toSlice()))
-    var token:  Viewers.Package.Token
+    var token: Viewers.Package.Token
     var sheets  = 0_u64
     while sheets < 8 and scanner.next(ref token)
     {
@@ -505,7 +505,7 @@ private func probeOffice(entry: *ExplorerEntry, extension: string)
             {
                 entry.excerpt += name
                 entry.excerpt += "\n"
-                sheets += 1
+                sheets        += 1
             }
         }
     }
@@ -538,7 +538,7 @@ private func probeScore(entry: *ExplorerEntry)
 // Reads the first rows of a table as cells split by tabs, and how many lines it holds.
 private func probeTable(entry: *ExplorerEntry, extension: string)
 {
-    let text = catch Viewer.readTextPrefix(entry.path, 1024 * 1024) { return; }
+    let text   = catch Viewer.readTextPrefix(entry.path, 1024 * 1024) { return; }
     let source = text.toString()
 
     // A comma-separated file may use semicolons where a comma writes decimals.
@@ -675,7 +675,7 @@ private func rtfFirstLine(text: String)->String
     var result: #returntype
     let source = text.toString()
     var depth, skipFrom = 0_u64
-    var at = 0_u64
+    var at     = 0_u64
     while at < source.count
     {
         let value = source[at]
@@ -684,8 +684,12 @@ private func rtfFirstLine(text: String)->String
             // The header groups name fonts, colours, styles and properties, none of them text.
             depth += 1
             let group = source[at + 1 to]
-            if not skipFrom and (Utf8.startsWith(group, "\\*") or Utf8.startsWith(group, "\\fonttbl") or Utf8.startsWith(group, "\\colortbl") or
-                                 Utf8.startsWith(group, "\\stylesheet") or Utf8.startsWith(group, "\\info"))
+            if not skipFrom and
+               (Utf8.startsWith(group, "\\*") or
+                Utf8.startsWith(group, "\\fonttbl") or
+                Utf8.startsWith(group, "\\colortbl") or
+                Utf8.startsWith(group, "\\stylesheet") or
+                Utf8.startsWith(group, "\\info"))
             {
                 skipFrom = depth
             }
@@ -702,7 +706,7 @@ private func rtfFirstLine(text: String)->String
             }
 
             depth -= depth ? 1 : 0
-            at += 1
+            at    += 1
             continue
         }
 
@@ -717,7 +721,9 @@ private func rtfFirstLine(text: String)->String
             }
 
             let word = source[at + 1 until end]
-            if not skipFrom and (word == "par" or word == "line") and Latin1.trim(result.toString()).count
+            if not skipFrom and
+               (word == "par" or word == "line") and
+               Latin1.trim(result.toString()).count
             {
                 break
             }
@@ -749,11 +755,11 @@ private func rtfFirstLine(text: String)->String
 // A listing is acquired off the GUI thread; archive folders are projected without extraction.
 struct ExplorerListing
 {
-    path:      String
-    entries:   Array!{ExplorerEntry}
-    archive:   Viewers.Archive.Zip
-    isArchive: bool
-    isFileStore: bool
+    path:          String
+    entries:       Array!{ExplorerEntry}
+    archive:       Viewers.Archive.Zip
+    isArchive:     bool
+    isFileStore:   bool
     fileStorePath: Array!{ExplorerFileStoreBreadcrumb}
 }
 
@@ -777,7 +783,7 @@ impl ExplorerListing
             }
 
             result.fileStorePath = try fileStoreBreadcrumbs(catalog, parentId)
-            result.entries = try loadFileStoreFolder(catalog, parentId)
+            result.entries       = try loadFileStoreFolder(catalog, parentId)
         }
         else if Directory.exists(path)
         {
@@ -947,14 +953,14 @@ private func loadFileStoreFolder(catalog: *FileStore.Catalog, parentId: Guid128)
         entry.fileStoreText = child.name
         if child.isFolder
         {
-            entry.directory = true
+            entry.directory   = true
             entry.fileStoreId = child.id
-            entry.path = child.id.toString()
+            entry.path        = child.id.toString()
         }
         else
         {
             entry.fileStoreId = child.id
-            entry.path = try FileStore.itemPath(catalog.root.toString(), child.id)
+            entry.path        = try FileStore.itemPath(catalog.root.toString(), child.id)
             let indexed = catalog.find(child.id)
             if indexed
             {
@@ -971,11 +977,11 @@ private func loadFileStoreFolder(catalog: *FileStore.Catalog, parentId: Guid128)
                     entry.fileStoreText += " "
                     switch property.kind
                     {
-                    case FileStore.PropertyText: entry.fileStoreText += property.textValue
-                    case FileStore.PropertySigned: entry.fileStoreText += Format.toString("%", property.signedValue)
+                    case FileStore.PropertyText:     entry.fileStoreText += property.textValue
+                    case FileStore.PropertySigned:   entry.fileStoreText += Format.toString("%", property.signedValue)
                     case FileStore.PropertyUnsigned: entry.fileStoreText += Format.toString("%", property.unsignedValue)
-                    case FileStore.PropertyFloat: entry.fileStoreText += Format.toString("%", property.floatValue)
-                    case FileStore.PropertyBoolean: entry.fileStoreText += property.booleanValue ? "true" : "false"
+                    case FileStore.PropertyFloat:    entry.fileStoreText += Format.toString("%", property.floatValue)
+                    case FileStore.PropertyBoolean:  entry.fileStoreText += property.booleanValue ? "true" : "false"
                     }
                 }
             }
@@ -988,7 +994,7 @@ private func loadFileStoreFolder(catalog: *FileStore.Catalog, parentId: Guid128)
 }
 
 private func fileStoreBreadcrumbs(catalog: *FileStore.Catalog,
-                                 parentId: Guid128)->Array!{ExplorerFileStoreBreadcrumb} fail
+                                  parentId: Guid128)->Array!{ExplorerFileStoreBreadcrumb} fail
 {
     var result: Array!{ExplorerFileStoreBreadcrumb}
     var current = parentId
@@ -1024,7 +1030,7 @@ func findFileStoreRoot(path: string)->String fail
     while current.count
     {
         let database = Path.combine(current, FileStore.DatabaseFileName)
-        let objects = Path.combine(current, "objects")
+        let objects  = Path.combine(current, "objects")
         if File.exists(database) and Directory.exists(objects)
         {
             return current

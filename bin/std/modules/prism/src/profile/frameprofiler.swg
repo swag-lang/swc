@@ -47,29 +47,29 @@ impl ProfileJob
 struct FrameProfiler
 {
     enabled:     bool = true
-    clock:       maybe func||()->u64              // Replaces the monotonic clock, for tests.
-    records:     Array!{ProfileRecord}            // Jobs of the open frame, with a fixed capacity.
-    recordCount: Swag.AtomicValue!{u32}           // Jobs begun in the open frame, dropped ones included.
-    frameStart:  u64                              // Clock at the start of the open frame.
-    frames:      u64                              // Frames ended.
-    passNames:   Array!{string}                   // Timed passes of the open frame, borrowed until it ends.
-    passQueues:  Array!{QueueKind}                // Queue of each timed pass.
+    clock:       maybe func||()->u64        // Replaces the monotonic clock, for tests.
+    records:     Array!{ProfileRecord}      // Jobs of the open frame, with a fixed capacity.
+    recordCount: Swag.AtomicValue!{u32}     // Jobs begun in the open frame, dropped ones included.
+    frameStart:  u64                        // Clock at the start of the open frame.
+    frames:      u64                        // Frames ended.
+    passNames:   Array!{string}             // Timed passes of the open frame, borrowed until it ends.
+    passQueues:  Array!{QueueKind}          // Queue of each timed pass.
     slots:       [FrameRing.MaxFramesInFlight] ProfileSlot
-    slot:        u32 = Swag.U32.Max               // Slot timing the open frame, `Swag.U32.Max` for none.
-    building:    FrameStats                       // Statistics of a frame without GPU timing.
-    latest:      FrameStats                       // Last frame published.
-    published:   bool                             // Whether a frame was published.
-    names:       Array!{*String}                  // Every job and pass name seen, stable for the profiler's life.
-    series:      Array!{ProfileSeries}            // Recent values of each measure.
-    timestamps:  Array!{u64}                      // Timestamps read for one frame.
+    slot:        u32  = Swag.U32.Max       // Slot timing the open frame, `Swag.U32.Max` for none.
+    building:    FrameStats                // Statistics of a frame without GPU timing.
+    latest:      FrameStats                // Last frame published.
+    published:   bool                      // Whether a frame was published.
+    names:       Array!{*String}           // Every job and pass name seen, stable for the profiler's life.
+    series:      Array!{ProfileSeries}     // Recent values of each measure.
+    timestamps:  Array!{u64}               // Timestamps read for one frame.
 }
 
 // A job of the open frame, written by the thread that runs it.
 internal struct ProfileRecord
 {
     name:   string = ""
-    parent: u32     // One more than the record of the job it belongs to.
-    waits:  bool    // Whether the job waits rather than works.
+    parent: u32      // One more than the record of the job it belongs to.
+    waits:  bool     // Whether the job waits rather than works.
     thread: u64
     start:  u64
     end:    u64     // Zero while the job runs.
@@ -79,19 +79,19 @@ internal struct ProfileRecord
 internal struct ProfileSlot
 {
     pool:     QueryPoolHandle
-    capacity: u32                     // Queries `pool` holds.
-    queries:  u32                     // Queries the frame wrote.
-    pending:  bool                    // Whether `stats` waits for the frame's GPU results.
-    tickets:  Array!{SubmitTicket}    // Submissions of the frame.
-    stats:    FrameStats              // The frame, CPU part filled.
+    capacity: u32            // Queries `pool` holds.
+    queries:  u32            // Queries the frame wrote.
+    pending:  bool           // Whether `stats` waits for the frame's GPU results.
+    tickets:  Array!{SubmitTicket}     // Submissions of the frame.
+    stats:    FrameStats     // The frame, CPU part filled.
 }
 
 // What a series of a [[FrameProfiler]] measures.
 internal enum ProfileMeasure
 {
     Pass
-    FrameJob        // A job without a parent.
-    ChildJob        // A job that belongs to another.
+    FrameJob     // A job without a parent.
+    ChildJob     // A job that belongs to another.
     Frame
     Cpu
     Gpu
@@ -102,12 +102,12 @@ internal enum ProfileMeasure
 internal struct ProfileSeries
 {
     measure: ProfileMeasure
-    name:    string = ""                             // Interned name of the pass or job; empty for a total.
-    values:  [FrameProfiler.HistoryFrames] f32       // Samples, in milliseconds.
-    count:   u32                                     // Samples held.
-    next:    u32                                     // Place of the next sample.
-    frame:   u64                                     // One more than the frame of the last sample.
-    stats:   TimingStats                             // Summary of the samples, after the last frame published.
+    name:    string = ""     // Interned name of the pass or job; empty for a total.
+    values:  [FrameProfiler.HistoryFrames] f32     // Samples, in milliseconds.
+    count:   u32             // Samples held.
+    next:    u32             // Place of the next sample.
+    frame:   u64             // One more than the frame of the last sample.
+    stats:   TimingStats     // Summary of the samples, after the last frame published.
 }
 
 impl FrameProfiler
@@ -457,7 +457,7 @@ internal impl FrameProfiler
             stats.passesMs += pass.gpuMs
         }
 
-        stats.gpuMs          = milliseconds(first, last)
+        stats.gpuMs = milliseconds(first, last)
         stats.criticalPathMs += stats.gpuMs
     }
 
@@ -638,11 +638,11 @@ private func summarize(values: [..] const f32)->TimingStats
     }
 
     var sorted: [FrameProfiler.HistoryFrames] f64
-    var total: f64 = 0
+    var total:  f64 = 0
     for value, index in values
     {
         sorted[index] = cast(f64, value)
-        total += cast(f64, value)
+        total         += cast(f64, value)
     }
 
     let count = values.count

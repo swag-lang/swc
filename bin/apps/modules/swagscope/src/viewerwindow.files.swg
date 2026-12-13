@@ -439,7 +439,9 @@ impl ViewerWindow
         let texts = appStrings()
         switch chosen
         {
-        case TabCommands.OpenItem:                                        .workspace?.openDocument(fileName, newTab: true)
+        case TabCommands.OpenItem:
+            .workspace?.openDocument(fileName, newTab: true)
+
         case ViewerCommands.Locate, ViewerCommands.RevealArchive:
             if not Env.showInFileExplorer(fileName)
             {
@@ -464,8 +466,11 @@ impl ViewerWindow
                 .reportFileActionFailure(texts.ui_MenuOpenWith)
             }
 
-        case ViewerCommands.CopyPath, ViewerCommands.CopyLocation:        Clipboard.setString(fileName)
-        case ViewerCommands.CopyName:                                     Clipboard.setString(Path.fileName(fileName) orelse fileName)
+        case ViewerCommands.CopyPath, ViewerCommands.CopyLocation:
+            Clipboard.setString(fileName)
+
+        case ViewerCommands.CopyName:
+            Clipboard.setString(Path.fileName(fileName) orelse fileName)
         }
     }
 

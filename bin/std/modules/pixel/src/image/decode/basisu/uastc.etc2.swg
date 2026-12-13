@@ -39,12 +39,12 @@ const EacFlatSelectors: [6] u8 = [0x92, 0x49, 0x24, 0x92, 0x49, 0x24]
 // The ETC hints of one block.
 struct EtcHints
 {
-    flip, differential:   bool
+    flip, differential:     bool
     intensity0, intensity1: u32
-    bias:                 u32
-    alpha:                u32     // EAC table in the low nibble, multiplier in the high one.
-    selector:             u32     // Solid blocks: which selector pattern to store.
-    red, green, blue:     u32     // Solid blocks: the stored base color.
+    bias:                   u32
+    alpha:                  u32     // EAC table in the low nibble, multiplier in the high one.
+    selector:               u32     // Solid blocks: which selector pattern to store.
+    red, green, blue:       u32     // Solid blocks: the stored base color.
 }
 
 // Reads the ETC hints of a block checked with [[isValidBlock]]. They all lie in its first 64 bits.
@@ -92,24 +92,60 @@ func biasDelta(bias, channel, subblock: u32)->s32
 {
     switch bias
     {
-    case 2:  return subblock == 0 and channel == 0 ? -1 : 0
-    case 5:  return subblock == 0 and channel == 1 ? -1 : 0
-    case 6:  return subblock == 0 and channel == 2 ? -1 : 0
-    case 7:  return subblock == 0 and channel == 0 ? 1 : 0
-    case 11: return subblock == 0 and channel == 1 ? 1 : 0
-    case 15: return subblock == 0 and channel == 2 ? 1 : 0
-    case 18: return subblock != 0 and channel == 0 ? -1 : 0
-    case 19: return subblock != 0 and channel == 1 ? -1 : 0
-    case 20: return subblock != 0 and channel == 2 ? -1 : 0
-    case 21: return subblock != 0 and channel == 0 ? 1 : 0
-    case 24: return subblock != 0 and channel == 1 ? 1 : 0
-    case 8:  return subblock != 0 and channel == 2 ? 1 : 0
-    case 10: return -2
-    case 27: return subblock != 0 ? 0 : -1
-    case 28: return subblock != 0 ? -1 : 1
-    case 29: return subblock != 0 ? 1 : 0
-    case 30: return subblock != 0 ? -1 : 0
-    case 31: return subblock != 0 ? 0 : 1
+    case 2:
+        return subblock == 0 and channel == 0 ? -1 : 0
+
+    case 5:
+        return subblock == 0 and channel == 1 ? -1 : 0
+
+    case 6:
+        return subblock == 0 and channel == 2 ? -1 : 0
+
+    case 7:
+        return subblock == 0 and channel == 0 ? 1 : 0
+
+    case 11:
+        return subblock == 0 and channel == 1 ? 1 : 0
+
+    case 15:
+        return subblock == 0 and channel == 2 ? 1 : 0
+
+    case 18:
+        return subblock != 0 and channel == 0 ? -1 : 0
+
+    case 19:
+        return subblock != 0 and channel == 1 ? -1 : 0
+
+    case 20:
+        return subblock != 0 and channel == 2 ? -1 : 0
+
+    case 21:
+        return subblock != 0 and channel == 0 ? 1 : 0
+
+    case 24:
+        return subblock != 0 and channel == 1 ? 1 : 0
+
+    case 8:
+        return subblock != 0 and channel == 2 ? 1 : 0
+
+    case 10:
+        return -2
+
+    case 27:
+        return subblock != 0 ? 0 : -1
+
+    case 28:
+        return subblock != 0 ? -1 : 1
+
+    case 29:
+        return subblock != 0 ? 1 : 0
+
+    case 30:
+        return subblock != 0 ? -1 : 0
+
+    case 31:
+        return subblock != 0 ? 0 : 1
+
     default:
         let divisor = channel == 0 ? 1_u32 : (channel == 1 ? 3_u32 : 9_u32)
         return cast(s32, (bias / divisor) % 3) - 1
@@ -173,9 +209,9 @@ func subblockThresholds(bases, modifiers: Simd.S16x8)->[2] Simd.S32x4
 
     // A luminance is at most 255 * 256, which fits 16-bit lanes; the midpoints need 32 bits.
     const Next = cast(Simd.U32x4, [1_u32, 2, 3, 3])
-    let luma   = cast #bit(Simd.U16x8, red) * 54_u16 +
-                 cast #bit(Simd.U16x8, green) * 183_u16 +
-                 cast #bit(Simd.U16x8, blue) * 19_u16
+    let luma = cast #bit(Simd.U16x8, red) * 54_u16 +
+               cast #bit(Simd.U16x8, green) * 183_u16 +
+               cast #bit(Simd.U16x8, blue) * 19_u16
     let first  = cast #bit(Simd.S32x4, Simd.widenLow(luma))
     let second = cast #bit(Simd.S32x4, Simd.widenHigh(luma))
     return [first + Simd.permute(first, Next), second + Simd.permute(second, Next)]
@@ -260,8 +296,8 @@ func encodeEtc1(pixels: [*] const u32, mode: u32, hints: EtcHints, target: [*] u
     // red first.
     let firstHalves  = cast #bit(Simd.U64x2, first)
     let secondHalves = cast #bit(Simd.U64x2, second)
-    let sums = cast #bit(Simd.U16x8, Simd.interleaveLow(firstHalves, secondHalves)) +
-               cast #bit(Simd.U16x8, Simd.interleaveHigh(firstHalves, secondHalves))
+    let sums         = cast #bit(Simd.U16x8, Simd.interleaveLow(firstHalves, secondHalves)) +
+                       cast #bit(Simd.U16x8, Simd.interleaveHigh(firstHalves, secondHalves))
 
     // Average each subblock at 4 or 5 bits, `(sum * limit + 1020) / (8 * 255)`, then apply the
     // encoder's bias. Every step fits 16-bit lanes: the division is by 8, then by 255 through
@@ -301,9 +337,9 @@ func encodeEtc1(pixels: [*] const u32, mode: u32, hints: EtcHints, target: [*] u
 
     // Each texel takes the modifier its luminance falls closest to, by the midpoints between the
     // luminances of the subblock's four colors.
-    let modifiers0 = cast([*] const u64, Etc1Intensities.buffer + hints.intensity0 * 4)[0]
-    let modifiers1 = cast([*] const u64, Etc1Intensities.buffer + hints.intensity1 * 4)[0]
-    let modifiers  = cast #bit(Simd.S16x8, cast(Simd.U64x2, [modifiers0, modifiers1]))
+    let modifiers0  = cast([*] const u64, Etc1Intensities.buffer + hints.intensity0 * 4)[0]
+    let modifiers1  = cast([*] const u64, Etc1Intensities.buffer + hints.intensity1 * 4)[0]
+    let modifiers   = cast #bit(Simd.S16x8, cast(Simd.U64x2, [modifiers0, modifiers1]))
     let thresholds  = subblockThresholds(Simd.packSigned(base0, base1), modifiers)
     let thresholds0 = thresholds[0]
     let thresholds1 = thresholds[1]

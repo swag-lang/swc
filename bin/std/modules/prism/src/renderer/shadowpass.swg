@@ -16,8 +16,8 @@ struct ShadowPass
     renderer: *const Renderer
     world:    *const RenderWorld
     view:     *const ShadowView
-    frame:    FrameUniforms       // Constants of the frame, the view's transform in place of the camera's.
-    atlas:    GraphResource       // Shadow atlas it draws into.
+    frame:    FrameUniforms     // Constants of the frame, the view's transform in place of the camera's.
+    atlas:    GraphResource     // Shadow atlas it draws into.
 }
 
 impl ShadowPass

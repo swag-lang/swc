@@ -1388,7 +1388,10 @@ private impl Panel
                 result.sendCommandEvent("scope.table.sortColumn", [option.toString()])
             }
 
-            .sigSelectionChanged     += func|result|(_) { result.refreshDetails() }
+            .sigSelectionChanged += func|result|(_)
+            {
+                result.refreshDetails()
+            }
         }
 
         result.built = true
@@ -1493,30 +1496,39 @@ impl Panel
     // commands.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
-        entries.addPositionCommand("scope.table.goToRow", appStrings().cmd_GoToLine, .GoTo, func|view = me|(position)
-        {
-            if not position.count
-            {
-                view.sendCommandEvent(ViewerCommands.GoToLine)
-                return
-            }
+        entries.addPositionCommand("scope.table.goToRow",
+                                   appStrings().cmd_GoToLine,
+                                   .GoTo,
+                                   func|view = me|(position)
+                                   {
+                                       if not position.count
+                                       {
+                                           view.sendCommandEvent(ViewerCommands.GoToLine)
+                                           return
+                                       }
 
-            let row = catch StrConv.toU64(position) { return; }
-            if row and row <= view.document.rows.count
-            {
-                view.revealLine(cast(u32, row - 1))
-            }
-        }, disabled: .document.rows.isEmpty())
+                                       let row = catch StrConv.toU64(position) { return; }
+                                       if row and row <= view.document.rows.count
+                                       {
+                                           view.revealLine(cast(u32, row - 1))
+                                       }
+                                   },
+                                   disabled: .document.rows.isEmpty())
 
-        entries.addArgumentCommand("scope.table.sortColumn", appStrings().cmd_SortAscending, .Sort, func|view = me|(args)
-        {
-            let count = view.document.columns.count
-            let sort  = Viewer.sortColumnArguments(args, count, view.sortColumn, view.descending)
-            if sort.column < count
-            {
-                view.applySort(sort.column, sort.descending)
-            }
-        }, list: false, argumentHelp: "Use --column with a one-based column number. Use --descending=true or --descending=false to specify the direction.")
+        entries.addArgumentCommand("scope.table.sortColumn",
+                                   appStrings().cmd_SortAscending,
+                                   .Sort,
+                                   func|view = me|(args)
+                                   {
+                                       let count = view.document.columns.count
+                                       let sort  = Viewer.sortColumnArguments(args, count, view.sortColumn, view.descending)
+                                       if sort.column < count
+                                       {
+                                           view.applySort(sort.column, sort.descending)
+                                       }
+                                   },
+                                   list: false,
+                                   argumentHelp: "Use --column with a one-based column number. Use --descending=true or --descending=false to specify the direction.")
 
         if entries.prefix != .Line
         {

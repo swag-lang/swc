@@ -214,8 +214,8 @@ impl PostProcess
     // `manualScale` is the exposure the forward pass applied.
     mtd declare(graph: *RenderGraph, sceneColor: GraphResource, settings: RenderSettings, output: *ToneMapPass, recorders: *Array!{IRenderPass})
     {
-        let auto = settings.autoExposure
-        let bloom = settings.bloom.intensity > 0 and .levels.count > 1
+        let auto     = settings.autoExposure
+        let bloom    = settings.bloom.intensity > 0 and .levels.count > 1
         let metering = auto.enabled
         if auto.enabled
         {
@@ -398,10 +398,10 @@ private impl PostProcess
         let auto = settings.autoExposure
 
         var result: #returntype
-        result.tables = [.histogramEntry.index, .exposureEntry.index, .meteredFrames == 0 ? 1 : 0, 0]
-        result.range  = {MinLog2, RangeLog2, settings.exposure.scale, auto.compensation}
-        result.limits = {auto.minEv100, auto.maxEv100, adaptation(seconds, auto.adaptationSpeed), auto.lowPercentile}
-        result.extra  = {auto.highPercentile, 0, 0, 0}
+        result.tables  = [.histogramEntry.index, .exposureEntry.index, .meteredFrames == 0 ? 1 : 0, 0]
+        result.range   = {MinLog2, RangeLog2, settings.exposure.scale, auto.compensation}
+        result.limits  = {auto.minEv100, auto.maxEv100, adaptation(seconds, auto.adaptationSpeed), auto.lowPercentile}
+        result.extra   = {auto.highPercentile, 0, 0, 0}
         .meteredFrames = Math.min(.meteredFrames, Swag.U32.Max - 1) + 1
         return result
     }

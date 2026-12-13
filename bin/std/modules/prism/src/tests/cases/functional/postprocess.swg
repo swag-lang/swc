@@ -10,7 +10,9 @@ using Core, Core.Math
     var levels: Array!{BloomLevel}
     PostProcess.bloomLevels(1280, 720, 6, ref levels)
     Swag.require(levels.count == 6)
-    Swag.require(levels[0].width == 640 and levels[0].height == 360 and levels[0].offset == PostProcess.SourceTexture)
+    Swag.require(levels[0].width == 640 and
+                 levels[0].height == 360 and
+                 levels[0].offset == PostProcess.SourceTexture)
     Swag.require(levels[5].width == 20 and levels[5].height == 11)
     Swag.require(levels[1].offset == 0 and levels[2].offset == 320 * 180)
 
@@ -23,7 +25,7 @@ using Core, Core.Math
 // current exposure; adaptation does not depend on how time is split into frames.
 #test
 {
-    var bins: [PostProcess.HistogramBins] u32
+    var bins:     [PostProcess.HistogramBins] u32
     var settings: AutoExposure
     bins[PostProcess.histogramBin(0.25)] = 1000
     Swag.require(Math.abs(PostProcess.meterEv100(bins, settings, 1, 0) - (Math.log2(0.25_f32) + 3)) < 0.26)
@@ -44,7 +46,9 @@ using Core, Core.Math
     black[0] = 1000
     Swag.require(PostProcess.meterEv100(black, settings, 1, 7) == 7)
 
-    Swag.require(PostProcess.histogramBin(0) == 0 and PostProcess.histogramBin(1e-30) == 1 and PostProcess.histogramBin(1e30) == 63)
+    Swag.require(PostProcess.histogramBin(0) == 0 and
+                 PostProcess.histogramBin(1e-30) == 1 and
+                 PostProcess.histogramBin(1e30) == 63)
     let once  = PostProcess.adaptation(0.2, 3)
     let twice = PostProcess.adaptation(0.1, 3)
     Swag.require(Math.abs(once - (1 - (1 - twice) * (1 - twice))) < 0.0001)

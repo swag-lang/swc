@@ -73,7 +73,6 @@ const OpenImageMessage = 1_u32
     g_App.run()
 }
 
-
 func createCaptureWorkspace(automation = false)->*MainWnd fail
 {
     try Library.init()

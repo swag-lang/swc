@@ -68,7 +68,7 @@ using Core, Gui
 #test
 {
     var window: MainWindow
-    window.mcpOperation = {id: "unmount-test", kind: .Unmount, path: "test-volume", status: "queued"}
+    window.mcpOperation   = {id: "unmount-test", kind: .Unmount, path: "test-volume", status: "queued"}
     window.operation.kind = .Unmount
     window.operation.path = "test-volume"
     window.reportMcpOutcome(volumeError(.Busy))

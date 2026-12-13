@@ -18,8 +18,8 @@ struct CacheOptions
 {
     public
     {
-        cook:               Cook.CacheOptions          // Tiers of the cooked shaders: a local one, a baked set read-only, a shared one.
-        compile:            bool = true                // Whether to load shaderc and cook what no tier holds; otherwise tiers alone answer.
+        cook:    Cook.CacheOptions     // Tiers of the cooked shaders: a local one, a baked set read-only, a shared one.
+        compile: bool = true           // Whether to load shaderc and cook what no tier holds; otherwise tiers alone answer.
         includeDirectories: [..] const string = []     // Directories `#include "name"` searches after the directory of the including file.
     }
 }
@@ -48,10 +48,10 @@ struct CacheStats
 {
     public
     {
-        compiled: u64                 // Shaders compiled.
-        includes: u64                 // Include files cooked.
-        found:    u64                 // Lookups a tier answered.
-        missing:  u64                 // Lookups that found nothing and cooked nothing.
+        compiled: u64     // Shaders compiled.
+        includes: u64     // Include files cooked.
+        found:    u64     // Lookups a tier answered.
+        missing:  u64     // Lookups that found nothing and cooked nothing.
         cook:     Cook.CacheStats     // Counters of the tiers.
     }
 }
@@ -91,19 +91,19 @@ let words = try cache.load({text: computeText, stage: .Compute})
 #[Swag.NoCopy]
 struct Cache
 {
-    store:         Cook.Cache
-    compiler:      Compiler
-    compilerLock:  Swag.Mutex
-    hasCompiler:   bool
-    toolchains:    Array!{String}     // Identities keys may name: the compiler's first, then those the local tiers list.
-    directories:   Array!{String}
-    assetsLock:    Swag.Mutex
-    assets:        Array!{*ShaderAsset}     // Registered by lookups in flight, a few at a time.
-    shaderCooker:  ShaderAssetCooker
-    includeCooker: IncludeAssetCooker
-    countersLock:  Swag.Mutex
-    counters:      CacheStats
-    loadFailure:   String     // Why no compiler is available, when `compile` asked for one.
+    store:           Cook.Cache
+    compiler:        Compiler
+    compilerLock:    Swag.Mutex
+    hasCompiler:     bool
+    toolchains:      Array!{String}     // Identities keys may name: the compiler's first, then those the local tiers list.
+    directories:     Array!{String}
+    assetsLock:      Swag.Mutex
+    assets:          Array!{*ShaderAsset}     // Registered by lookups in flight, a few at a time.
+    shaderCooker:    ShaderAssetCooker
+    includeCooker:   IncludeAssetCooker
+    countersLock:    Swag.Mutex
+    counters:        CacheStats
+    loadFailure:     String     // Why no compiler is available, when `compile` asked for one.
     compileObserver: maybe func||()
 }
 
@@ -451,7 +451,7 @@ internal impl Cache
         for line in Tokenize.splitLines(text)
         {
             let identity = Latin1.trim(line)
-            var known = false
+            var known    = false
             for existing in .toolchains where deref existing == identity
             {
                 known = true
@@ -496,7 +496,7 @@ internal impl Cache
                 continue
             }
 
-            let path   = try .resolveInclude(name, directory)
+            let path = try .resolveInclude(name, directory)
             var asset: String = IncludePrefix
             asset += path
             let cooked = try context.dependency(asset)
@@ -606,7 +606,7 @@ impl Cook.IAssetProvider for Cache
 impl Cook.ICooker for ShaderAssetCooker
 {
     mtd impl identity()->Cook.Cooker => ShaderCooker
-    mtd impl isAvailable()->bool => .cache?.hasCompiler orelse false
+    mtd impl isAvailable()->bool     => .cache?.hasCompiler orelse false
 
     mtd impl cook(context: *Cook.CookContext) fail
     {
@@ -632,12 +632,12 @@ impl Cook.ICooker for ShaderAssetCooker
 impl Cook.ICooker for IncludeAssetCooker
 {
     mtd impl identity()->Cook.Cooker => IncludeCooker
-    mtd impl isAvailable()->bool => true
+    mtd impl isAvailable()->bool     => true
 
     mtd impl cook(context: *Cook.CookContext) fail
     {
-        let cache = unwrap .cache
-        let bytes = try context.read(0)
+        let cache        = unwrap .cache
+        let bytes        = try context.read(0)
         var text: String = cast(string, bytes.toSlice())
         text.replace("\r\n", "\n")
         let path     = context.recipe().inputs[0].path

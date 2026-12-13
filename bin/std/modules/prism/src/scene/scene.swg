@@ -18,21 +18,21 @@ struct Scene
 {
     public
     {
-        nodes:             Array!{Node}            // Every node, referenced by index.
-        roots:             Array!{u32}             // Nodes without a parent, drawn in this order.
-        meshes:            Array!{Mesh}            // Geometry placed by nodes.
-        materials:         Array!{Material}        // Surfaces used by primitives.
-        textures:          Array!{Texture}         // Images read through samplers, referenced by materials.
-        samplers:          Array!{Sampler}         // Filtering and wrapping modes of textures.
-        images:            Array!{Pixel.Image}     // Decoded texture images; one that could not be read is empty.
+        nodes:             Array!{Node}                // Every node, referenced by index.
+        roots:             Array!{u32}                 // Nodes without a parent, drawn in this order.
+        meshes:            Array!{Mesh}                // Geometry placed by nodes.
+        materials:         Array!{Material}            // Surfaces used by primitives.
+        textures:          Array!{Texture}             // Images read through samplers, referenced by materials.
+        samplers:          Array!{Sampler}             // Filtering and wrapping modes of textures.
+        images:            Array!{Pixel.Image}         // Decoded texture images; one that could not be read is empty.
         compressedImages:  Array!{CompressedImage}     // GPU blocks of `images`, indexed like them, when the importer kept them; empty otherwise.
-        imageFiles:        Array!{ImageFile}       // Where each image the importer left undecoded is stored, indexed like `images`; empty otherwise.
-        lights:            Array!{Light}           // Punctual lights placed by nodes.
-        cameras:           Array!{Camera}          // Cameras placed by nodes.
-        skins:             Array!{Skin}            // Joint hierarchies that deform skinned meshes.
-        animations:        Array!{Animation}       // Clips that animate nodes and morph weights.
-        variants:          Array!{String}          // Names of the material variants primitives can switch to.
-        ignoredExtensions: Array!{String}          // Extensions the source file uses that the importer did not read.
+        imageFiles:        Array!{ImageFile}           // Where each image the importer left undecoded is stored, indexed like `images`; empty otherwise.
+        lights:            Array!{Light}               // Punctual lights placed by nodes.
+        cameras:           Array!{Camera}              // Cameras placed by nodes.
+        skins:             Array!{Skin}                // Joint hierarchies that deform skinned meshes.
+        animations:        Array!{Animation}           // Clips that animate nodes and morph weights.
+        variants:          Array!{String}              // Names of the material variants primitives can switch to.
+        ignoredExtensions: Array!{String}              // Extensions the source file uses that the importer did not read.
     }
 }
 

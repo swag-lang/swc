@@ -841,8 +841,11 @@ impl Panel
             {
                 let name    = displayName(language)
                 let command = Format.toString("scope.code.language.%", Format.toString("%", language).toLower())
-                entries.add(Format.toString(texts().ui_HighlightAs, name), .FileCode, func|view = me, language|() { view.highlightAs(language) },
-                            checked: .languageName == name, bindId: command)
+                entries.add(Format.toString(texts().ui_HighlightAs, name),
+                            .FileCode,
+                            func|view = me, language|() { view.highlightAs(language) },
+                            checked: .languageName == name,
+                            bindId: command)
             }
         }
 

@@ -19,7 +19,7 @@ struct ResultError
     public
     {
         using base: Swag.BaseError     // Error state.
-        result:     VkResult     // The negative result code the command returned.
+        result:     VkResult           // The negative result code the command returned.
     }
 }
 
@@ -29,7 +29,7 @@ struct EntryPointError
     public
     {
         using base: Swag.BaseError     // Error state.
-        name:       string     // Name of the missing command, such as `vkCmdBeginRendering`.
+        name:       string             // Name of the missing command, such as `vkCmdBeginRendering`.
     }
 }
 
@@ -92,7 +92,7 @@ struct Loader
     public readonly
     {
         late resolveInstance: InstanceResolver     // vkGetInstanceProcAddr of the loader.
-        globalTable:          GlobalTable          // Entry points that need no instance.
+        globalTable: GlobalTable     // Entry points that need no instance.
     }
 }
 

@@ -171,15 +171,20 @@ internal func sendZoomCommand(owner: *Wnd, id: WndId, percent: u32)
 
 internal func describeZoomPresets!{T}(entries: *LensEntries, id: WndId, current: u32, view: *T, apply: func(*T, u32))
 {
-    entries.addArgumentCommand(id, appStrings().cmd_ZoomMenu, .ZoomLevels, func|view, apply|(arguments)
-    {
-        var options: ZoomOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
-        if options.percent >= MinZoom and options.percent <= MaxZoom
-        {
-            apply(view, options.percent)
-        }
-    }, list: false, argumentHelp: "Use --percent with a whole-number zoom percentage.")
+    entries.addArgumentCommand(id,
+                               appStrings().cmd_ZoomMenu,
+                               .ZoomLevels,
+                               func|view, apply|(arguments)
+                               {
+                                   var options: ZoomOptions
+                                   discard catch CommandLine.parse(ref options, arguments) { return; }
+                                   if options.percent >= MinZoom and options.percent <= MaxZoom
+                                   {
+                                       apply(view, options.percent)
+                                   }
+                               },
+                               list: false,
+                               argumentHelp: "Use --percent with a whole-number zoom percentage.")
     if entries.prefix == .Line or (entries.query.isEmpty() and entries.prefix == .None)
     {
         return

@@ -56,7 +56,7 @@ public struct PopupMenuItem
         critical:   bool          // Whether the item destroys something: its words take the critical ink.
     }
 
-    submenuOpensLeft: bool           // Resolved opening side used by layout and painting.
+    submenuOpensLeft: bool     // Resolved opening side used by layout and painting.
     arguments:        Array!{String}
     commandId:        String         // Owns a dynamically supplied identifier for as long as this item exists.
     note:             bool           // Readable information in a popup, never chosen.

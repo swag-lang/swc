@@ -445,7 +445,9 @@ internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults
     Swag.require(window.sendComputeCommandStateEvent(ViewerSearchResults.ContextCommand).accepted)
     window.lens.open(Format.toString(">%", Format.toString(appStrings().ui_SearchResultContextRadius, 48)))
     let choice = unwrap window.lens.chosenEntry()
-    Swag.require(choice.commandId() == ViewerSearchResults.ContextCommand and choice.arguments.count == 1 and choice.arguments[0] == "--radius=48")
+    Swag.require(choice.commandId() == ViewerSearchResults.ContextCommand and
+                 choice.arguments.count == 1 and
+                 choice.arguments[0] == "--radius=48")
     window.lens.close()
     window.sendCommandEvent(ViewerSearchResults.ContextCommand, ["--radius", "24"])
     completeResultRows(ref host, pane)

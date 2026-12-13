@@ -47,7 +47,7 @@ struct AttributeState
 struct AttributesDecoder
 {
     attributeIds:      Array!{u32}
-    dataId:            s32 = -1
+    dataId:            s32  = -1
     isVertexAttribute: bool = true
     traversalMethod:   u8
     pointIds:          Array!{u32}
@@ -102,7 +102,7 @@ impl Decoder
                     fail InvalidFormatError{"Draco attributes decoder has an unknown traversal"}
                 }
 
-                decoder.dataId            = dataId
+                decoder.dataId = dataId
                 decoder.isVertexAttribute = type == 0
                 decoder.traversalMethod   = traversal
                 if decoder.isVertexAttribute
@@ -147,7 +147,10 @@ impl Decoder
             attribute.dataType   = try .reader.readU8()
             attribute.components = cast(u32, try .reader.readU8())
             attribute.normalized = (try .reader.readU8()) > 0
-            if attribute.type >= 5 or attribute.dataType == 0 or attribute.dataType >= 12 or not attribute.components
+            if attribute.type >= 5 or
+               attribute.dataType == 0 or
+               attribute.dataType >= 12 or
+               not attribute.components
             {
                 fail InvalidFormatError{"Draco attribute descriptor is invalid"}
             }
@@ -166,16 +169,19 @@ impl Decoder
             {
             case KindGeneric, KindInteger:
                 break
+
             case KindQuantization:
                 if attribute.dataType != DataTypeF32
                 {
                     fail InvalidFormatError{"Draco quantized attribute is not a float attribute"}
                 }
+
             case KindNormal:
                 if attribute.dataType != DataTypeF32 or attribute.components != 3
                 {
                     fail InvalidFormatError{"Draco normal attribute is not a 3D float attribute"}
                 }
+
             default:
                 fail InvalidFormatError{"Draco attribute has an unknown coding"}
             }
@@ -205,7 +211,7 @@ impl Decoder
                     deref minimum = try .reader.readF32()
                 }
 
-                attribute.range            = try .reader.readF32()
+                attribute.range = try .reader.readF32()
                 attribute.quantizationBits = cast(u32, try .reader.readU8())
                 if attribute.quantizationBits < 1 or attribute.quantizationBits > 30
                 {
@@ -446,10 +452,8 @@ impl Decoder
         {
             switch method
             {
-            case MethodTexCoordsOld:
-                fail UnsupportedFormatError{"Draco deprecated texture coordinate prediction is not supported"}
-            case MethodGeometricNormal:
-                fail InvalidFormatError{"Draco normal prediction needs an octahedron transform"}
+            case MethodTexCoordsOld:    fail UnsupportedFormatError{"Draco deprecated texture coordinate prediction is not supported"}
+            case MethodGeometricNormal: fail InvalidFormatError{"Draco normal prediction needs an octahedron transform"}
             }
 
             prediction.method = method

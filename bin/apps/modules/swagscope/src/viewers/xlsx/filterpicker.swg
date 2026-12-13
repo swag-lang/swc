@@ -189,8 +189,8 @@ impl Grid
         dialog.addButton(texts().ui_RestorePivotPage, ClearFilterAction)
         dialog.addButton(Gui.strings().dlg_Cancel, Dialog.BtnCancel)
         dialog.addButton(texts().ui_ApplyFilter, Dialog.BtnOk, true)
-        let picker = FilterValuePicker.create(dialog, #move choices)
-        let action = dialog.doModal()
+        let picker  = FilterValuePicker.create(dialog, #move choices)
+        let action  = dialog.doModal()
         var options = pivotArguments(index)
         if action == ClearFilterAction
         {
@@ -217,8 +217,8 @@ impl Grid
         dialog.addButton(texts().ui_ClearFilter, ClearFilterAction)
         dialog.addButton(Gui.strings().dlg_Cancel, Dialog.BtnCancel)
         dialog.addButton(texts().ui_ApplyFilter, Dialog.BtnOk, true)
-        let picker = FilterValuePicker.create(dialog, filter.valueChoices(sheet, header.column))
-        let action = dialog.doModal()
+        let picker  = FilterValuePicker.create(dialog, filter.valueChoices(sheet, header.column))
+        let action  = dialog.doModal()
         var options = filterArguments(header)
         if action == ClearFilterAction
         {

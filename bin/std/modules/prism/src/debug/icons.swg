@@ -17,8 +17,8 @@ enum HudIcon: u8
     Error
 }
 
-internal const IconCount = cast(u32, HudIcon.Error)
-internal const IconBitmapSize = AtlasEm + AtlasSpread * 2
+internal const IconCount       = cast(u32, HudIcon.Error)
+internal const IconBitmapSize  = AtlasEm + AtlasSpread * 2
 internal const IconBitmapBytes = IconBitmapSize * IconBitmapSize * 4
 
 private struct IconStroke
@@ -48,7 +48,7 @@ private const EnvironmentStrokes: [?] IconStroke = [
     {{11, 7}, {21, 7}}, {{21, 7}, {25, 11}}, {{25, 11}, {25, 21}}, {{25, 21}, {21, 25}},
     {{21, 25}, {11, 25}}, {{11, 25}, {7, 21}}, {{7, 21}, {7, 11}}, {{7, 11}, {11, 7}},
     {{16, 2}, {16, 5}}, {{16, 27}, {16, 30}}, {{2, 16}, {5, 16}}, {{27, 16}, {30, 16}}]
-private const ReadyStrokes: [?] IconStroke = [{{5, 16}, {13, 24}}, {{13, 24}, {27, 9}}]
+private const ReadyStrokes:   [?] IconStroke = [{{5, 16}, {13, 24}}, {{13, 24}, {27, 9}}]
 private const WarningStrokes: [?] IconStroke = [
     {{16, 4}, {29, 27}}, {{29, 27}, {3, 27}}, {{3, 27}, {16, 4}},
     {{16, 12}, {16, 18}}, {{16, 22}, {16, 22}}]
@@ -83,7 +83,7 @@ internal func bakeIcon(icon: HudIcon, pixels: [..] u8)
     {
         for x in IconBitmapSize
         {
-            let point = Vector2{cast(f32, x) + 0.5 - AtlasSpread, cast(f32, y) + 0.5 - AtlasSpread}
+            let point   = Vector2{cast(f32, x) + 0.5 - AtlasSpread, cast(f32, y) + 0.5 - AtlasSpread}
             var nearest = 10_000.0_f32
             for ref stroke in strokes
             {

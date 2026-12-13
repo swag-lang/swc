@@ -5,15 +5,15 @@ struct ActionLibSort {}
 
 impl ActionLibSort
 {
-    const Recent = "capture.library.sort.recent"
-    const Modified = "capture.library.sort.modified"
-    const Name = "capture.library.sort.name"
+    const Recent      = "capture.library.sort.recent"
+    const Modified    = "capture.library.sort.modified"
+    const Name        = "capture.library.sort.name"
     const Application = "capture.library.sort.application"
     const WindowTitle = "capture.library.sort.windowTitle"
-    const Dimensions = "capture.library.sort.dimensions"
-    const FileSize = "capture.library.sort.fileSize"
-    const Similar = "capture.library.sort.similar"
-    const Invert = "capture.library.sort.invert"
+    const Dimensions  = "capture.library.sort.dimensions"
+    const FileSize    = "capture.library.sort.fileSize"
+    const Similar     = "capture.library.sort.similar"
+    const Invert      = "capture.library.sort.invert"
 }
 
 impl IActionUI for ActionLibSort

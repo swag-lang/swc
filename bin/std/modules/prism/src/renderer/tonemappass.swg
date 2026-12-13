@@ -23,13 +23,13 @@ struct OutputUniforms
 // their results from the buffers its uniforms name.
 struct ToneMapPass
 {
-    pipeline:   PipelineHandle
-    sceneColor: GraphResource     // Resolved HDR scene color it reads: a target, or the anti-aliased texture.
-    display:    GraphResource     // Target it draws into.
-    bloom:      GraphResource     // Bloom chain it reads, when bloom is on.
-    exposure:   GraphResource     // Metered exposure it reads, when metering is on.
-    localExposure: GraphResource  // Edge-preserving local log luminance, when local tone mapping is on.
-    uniforms:   OutputUniforms
+    pipeline:      PipelineHandle
+    sceneColor:    GraphResource     // Resolved HDR scene color it reads: a target, or the anti-aliased texture.
+    display:       GraphResource     // Target it draws into.
+    bloom:         GraphResource     // Bloom chain it reads, when bloom is on.
+    exposure:      GraphResource     // Metered exposure it reads, when metering is on.
+    localExposure: GraphResource     // Edge-preserving local log luminance, when local tone mapping is on.
+    uniforms:      OutputUniforms
 }
 
 impl ToneMapPass

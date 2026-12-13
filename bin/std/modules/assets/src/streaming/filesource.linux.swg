@@ -18,7 +18,7 @@ struct FileRing
     // Descriptors and mappings, set up by `create`.
     ringFd:   s32 = -1
     wakeFd:   s32 = -1
-    rings:    maybe [*] u8                     // One mapping of both queues.
+    rings:    maybe [*] u8     // One mapping of both queues.
     ringSize: u64
     sqes:     maybe [*] Linux.io_uring_sqe
     sqesSize: u64
@@ -45,10 +45,10 @@ struct FileRing
     executor:    Executor
     work:        Work
     queued:      Array!{FileRingPost}
-    cursor:      u64                         // First read of `queued` not started.
-    slots:       Array!{FileRingSlot}        // Reads in the ring, indexed by their completion tag minus one.
+    cursor:      u64     // First read of `queued` not started.
+    slots:       Array!{FileRingSlot}     // Reads in the ring, indexed by their completion tag minus one.
     free:        Array!{u32}
-    tail:        u32                         // Submission tail, published before each enter.
+    tail:        u32     // Submission tail, published before each enter.
     unsubmitted: u32
     wakeValue:   u64
     files:       Array!{*FileRingFile}
@@ -66,8 +66,8 @@ struct FileRingSlot
     read:   maybe *Read
     queue:  maybe *CompletionQueue
     file:   maybe *FileRingFile
-    done:   u64                       // Bytes already read.
-    direct: bool                      // Read past the page cache, in whole blocks.
+    done:   u64      // Bytes already read.
+    direct: bool     // Read past the page cache, in whole blocks.
 }
 
 struct FileRingFile
@@ -75,12 +75,12 @@ struct FileRingFile
     name:     String
     stream:   File.FileStream
     fd:       s32
-    inflight: u32                     // Reads of the file in the ring; it is not closed before they end.
+    inflight: u32     // Reads of the file in the ring; it is not closed before they end.
 
     // The file opened again for direct reads, once one is asked for.
     directStream: File.FileStream
     directFd:     s32 = -1
-    directFailed: bool                // The file system refuses direct reads of the file.
+    directFailed: bool     // The file system refuses direct reads of the file.
 }
 
 struct FileRingDelivery
@@ -91,9 +91,9 @@ struct FileRingDelivery
 
 impl FileRing
 {
-    const WakeTag    = 0_u64       // Completion tag of the eventfd read.
-    const KeptFiles  = 64_u64      // Files kept open between reads, unless more are in the ring.
-    const DirectUnit = 4096_u64    // Alignment of the offset, length and memory of a direct read.
+    const WakeTag    = 0_u64        // Completion tag of the eventfd read.
+    const KeptFiles  = 64_u64       // Files kept open between reads, unless more are in the ring.
+    const DirectUnit = 4096_u64     // Alignment of the offset, length and memory of a direct read.
 
     // Creates a ring of `options.queueDepth` entries, or fails where the kernel refuses one.
     func create(options: FileSourceOptions)->*FileRing fail
@@ -113,6 +113,7 @@ impl FileRing
         {
             ring.maxReadBytes = Math.max(ring.maxReadBytes & ~(DirectUnit - 1), DirectUnit)
         }
+
         defer #fail Memory.delete(ring)
 
         // Kernels from 5.6 map both queues at once, never drop a completion and read at an offset.
@@ -132,7 +133,7 @@ impl FileRing
         ring.sqesSize = cast(u64, params.sq_entries) * #sizeof(Linux.io_uring_sqe)
         const Access  = Linux.PROT_READ | Linux.PROT_WRITE
         const Sharing = Linux.MAP_SHARED | Linux.MAP_POPULATE
-        let rings     = Linux.mmap(null, ring.ringSize, Access, Sharing, ringFd, Linux.IORING_OFF_SQ_RING)
+        let rings = Linux.mmap(null, ring.ringSize, Access, Sharing, ringFd, Linux.IORING_OFF_SQ_RING)
         if cast(s64, rings) == -1
         {
             try Errors.failLinuxError(Linux.errno())
@@ -341,8 +342,8 @@ private impl FileRing
     mtd nextEntry()->*Linux.io_uring_sqe
     {
         let sqe = ref (unwrap .sqes)[.tail & .sqMask]
-        deref sqe = {}
-        .tail += 1
+        deref sqe    = {}
+        .tail        += 1
         .unsubmitted += 1
         return sqe
     }
@@ -391,8 +392,11 @@ private impl FileRing
     mtd readsDirect(read: *Read, file: *FileRingFile)->bool
     {
         let rounded = (read.size + DirectUnit - 1) & ~(DirectUnit - 1)
-        if not .direct or file.directFailed or
-           read.offset % DirectUnit or cast(u64, read.destination.buffer) % DirectUnit or rounded > read.destination.count
+        if not .direct or
+           file.directFailed or
+           read.offset % DirectUnit or
+           cast(u64, read.destination.buffer) % DirectUnit or
+           rounded > read.destination.count
         {
             return false
         }

@@ -9,10 +9,10 @@ impl ActionGlobal
     const CommandPrefix = "capture.window."
 
     const ShowLibrary = "capture.window.showLibrary"
-    const Exit = "capture.window.exit"
-    const Minimize = "capture.window.minimize"
-    const ShowEditor = "capture.window.showEditor"
-    const ShowHub = "capture.window.showHub"
+    const Exit        = "capture.window.exit"
+    const Minimize    = "capture.window.minimize"
+    const ShowEditor  = "capture.window.showEditor"
+    const ShowHub     = "capture.window.showHub"
 }
 
 impl IActionUI for ActionGlobal

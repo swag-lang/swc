@@ -11,7 +11,7 @@ public const RunCommandSchema = #raw """{"type":"object","properties":{"name":{"
 // A contextual example of arguments for a GUI command.
 public struct CommandExample
 {
-    public arguments: Array!{String}   // Argument tokens in command-line order.
+    public arguments: Array!{String}     // Argument tokens in command-line order.
 }
 
 // The stable name, state, and usage of a GUI command in the current window.
@@ -19,16 +19,16 @@ public struct CommandInfo
 {
     public
     {
-        name:             String           // Identifier accepted by command dispatch.
-        target:           String           // Target identifier accepted by command dispatch.
-        targetLabel:      String           // Display name of the target, when supplied.
-        title:            String           // Label shown to the reader.
-        description:      String           // Help for using the command, or its label as a fallback.
-        argumentHelp:     String           // Meaning and format of the command argument tokens.
-        argumentRequired: bool             // Whether dispatch needs argument tokens.
-        examples:         Array!{CommandExample} // Sample invocations available in the current context.
-        enabled:          bool             // Whether the current window can accept the command.
-        reason:           String           // Reason the command is disabled, if the action supplies one.
+        name:             String     // Identifier accepted by command dispatch.
+        target:           String     // Target identifier accepted by command dispatch.
+        targetLabel:      String     // Display name of the target, when supplied.
+        title:            String     // Label shown to the reader.
+        description:      String     // Help for using the command, or its label as a fallback.
+        argumentHelp:     String     // Meaning and format of the command argument tokens.
+        argumentRequired: bool       // Whether dispatch needs argument tokens.
+        examples:         Array!{CommandExample}     // Sample invocations available in the current context.
+        enabled:          bool       // Whether the current window can accept the command.
+        reason:           String     // Reason the command is disabled, if the action supplies one.
     }
 }
 
@@ -112,8 +112,7 @@ private impl CommandRoute
             argumentHelp: state.argumentHelp,
             argumentRequired: state.argumentRequired,
             enabled: not rowDisabled and not state.disabled,
-            reason: state.reason,
-        }
+            reason: state.reason}
         info.addExample(example)
         routes.add({info: #move info, target: target})
     }
@@ -140,6 +139,7 @@ private func addRoutes(catalog: *Commands.Catalog, routes: [..] const CommandRou
                 target.sendCommandEvent(name, arguments)
             }
         }
+
         bindings.add({spec: spec, disabled: not route.info.enabled, reason: route.info.reason, invoke: invoke})
     }
 
@@ -204,8 +204,10 @@ public impl View
         for ref entry in catalog.entries(request.target)
         {
             let spec = ref entry.spec
-            if not request.query.isEmpty() and not match(query, spec.name).matched and
-               not match(query, spec.title).matched and not match(query, spec.description).matched
+            if not request.query.isEmpty() and
+               not match(query, spec.name).matched and
+               not match(query, spec.title).matched and
+               not match(query, spec.description).matched
             {
                 continue
             }

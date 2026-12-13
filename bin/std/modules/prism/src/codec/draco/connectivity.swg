@@ -52,10 +52,10 @@ impl EncodingData
 // The connectivity of one attribute that has seams of its own.
 struct AttributeData
 {
-    decoderId:          s32 = -1
-    table:              AttributeTable
+    decoderId: s32 = -1
+    table:     AttributeTable
     isConnectivityUsed: bool = true
-    encoding:           EncodingData
+    encoding:  EncodingData
 }
 
 impl Decoder
@@ -90,7 +90,7 @@ impl Decoder
                 }
 
                 deref index = cast(u32, value)
-                last  = value
+                last        = value
             }
 
             return
@@ -128,18 +128,14 @@ impl Decoder
         let traversal = try .reader.readU8()
         switch traversal
         {
-        case 0:
-            .isValence = false
-        case 2:
-            .isValence = true
-        case 1:
-            fail UnsupportedFormatError{"Draco predictive edgebreaker traversal is not supported"}
-        default:
-            fail InvalidFormatError{"Draco edgebreaker traversal is unknown"}
+        case 0:  .isValence = false
+        case 2:  .isValence = true
+        case 1:  fail UnsupportedFormatError{"Draco predictive edgebreaker traversal is not supported"}
+        default: fail InvalidFormatError{"Draco edgebreaker traversal is unknown"}
         }
 
         let encodedVertexCount = try .reader.readVarint32()
-        let faceCount          = try .reader.readVarint32()
+        let faceCount = try .reader.readVarint32()
         if faceCount > 0xFFFFFFFF_u32 / 3 or cast(u64, encodedVertexCount) > cast(u64, faceCount) * 3
         {
             fail InvalidFormatError{"Draco mesh has more vertices than corners"}
@@ -228,7 +224,7 @@ impl Decoder
             }
 
             event.splitSymbol = event.sourceSymbol - delta
-            lastSource = event.sourceSymbol
+            lastSource        = event.sourceSymbol
             .splits.add(event)
         }
 
@@ -340,14 +336,17 @@ impl Decoder
         case SymbolC, SymbolS:
             .addValence(after, 1)
             .addValence(befor, 1)
+
         case SymbolR:
             .addValence(tip, 1)
             .addValence(after, 1)
             .addValence(befor, 2)
+
         case SymbolL:
             .addValence(tip, 1)
             .addValence(after, 2)
             .addValence(befor, 1)
+
         case SymbolE:
             .addValence(tip, 2)
             .addValence(after, 2)
@@ -412,7 +411,7 @@ impl Decoder
     // remain once merged vertices are compacted.
     mtd decodeTopology(symbolCount: u32)->u32 fail
     {
-        var stack: Array!{u32}
+        var stack:  Array!{u32}
         var merged: Array!{u32}
         let removeMerged = .attributeData.isEmpty()
         let limit        = cast(u64, .table.cornerCount()) + 1
@@ -438,7 +437,10 @@ impl Decoder
                 let cornerA = stack.back()
                 let vertexX = .table.vertex(next(cornerA))
                 let cornerB = next(.table.leftMostCorner(vertexX))
-                if cornerB == Invalid or cornerA == cornerB or .table.opposite(cornerA) != Invalid or .table.opposite(cornerB) != Invalid
+                if cornerB == Invalid or
+                   cornerA == cornerB or
+                   .table.opposite(cornerA) != Invalid or
+                   .table.opposite(cornerB) != Invalid
                 {
                     fail InvalidFormatError{"Draco C symbol closes an invalid edge"}
                 }
@@ -493,7 +495,7 @@ impl Decoder
                 .table.setLeftMostCorner(vertexR, cornerR)
                 .table.mapCorner(cornerL, .table.vertex(next(cornerA)))
                 deref stack.backPtr() = corner
-                checkSplits  = true
+                checkSplits = true
 
             case SymbolS:
                 if stack.isEmpty()
@@ -514,7 +516,9 @@ impl Decoder
                 }
 
                 let cornerA = stack.back()
-                if cornerA == cornerB or .table.opposite(cornerA) != Invalid or .table.opposite(cornerB) != Invalid
+                if cornerA == cornerB or
+                   .table.opposite(cornerA) != Invalid or
+                   .table.opposite(cornerB) != Invalid
                 {
                     fail InvalidFormatError{"Draco S symbol joins invalid edges"}
                 }
@@ -529,17 +533,17 @@ impl Decoder
                 .table.setLeftMostCorner(vertexBPrevious, corner + 2)
 
                 // The vertex at the end of the second edge is the same as the first one's: merge it.
-                var cornerN   = next(cornerB)
-                let vertexN   = .table.vertex(cornerN)
-                let firstN    = cornerN
-                var steps     = 0_u64
+                var cornerN = next(cornerB)
+                let vertexN = .table.vertex(cornerN)
+                let firstN  = cornerN
+                var steps   = 0_u64
                 .mergeValences(vertexP, vertexN)
                 .table.setLeftMostCorner(vertexP, .table.leftMostCorner(vertexN))
                 while cornerN != Invalid
                 {
                     .table.mapCorner(cornerN, vertexP)
                     cornerN = .table.swingLeft(cornerN)
-                    steps += 1
+                    steps   += 1
                     if cornerN == firstN or steps > limit
                     {
                         fail InvalidFormatError{"Draco S symbol merges a closed vertex"}
@@ -606,12 +610,18 @@ impl Decoder
             let cornerB = next(.table.leftMostCorner(vertexN))
             let vertexX = .table.vertex(next(cornerB))
             let cornerC = next(.table.leftMostCorner(vertexX))
-            if cornerB == Invalid or cornerC == Invalid or corner == cornerB or corner == cornerC or cornerB == cornerC
+            if cornerB == Invalid or
+               cornerC == Invalid or
+               corner == cornerB or
+               corner == cornerC or
+               cornerB == cornerC
             {
                 fail InvalidFormatError{"Draco interior start face is degenerate"}
             }
 
-            if .table.opposite(corner) != Invalid or .table.opposite(cornerB) != Invalid or .table.opposite(cornerC) != Invalid
+            if .table.opposite(corner) != Invalid or
+               .table.opposite(cornerB) != Invalid or
+               .table.opposite(cornerC) != Invalid
             {
                 fail InvalidFormatError{"Draco interior start face reuses an edge"}
             }
@@ -648,7 +658,7 @@ impl Decoder
             while vertexCount and .table.leftMostCorner(source) == Invalid
             {
                 vertexCount -= 1
-                source = vertexCount - 1
+                source      = vertexCount - 1
             }
 
             if not vertexCount or source < invalidVertex
@@ -719,9 +729,9 @@ impl Decoder
 
         // The boundary corners and the corners whose edge is coded, listed once for every
         // attribute without a branch on each corner.
-        let opposites   = .table.opposites.storage()
-        let cornerCount = .table.cornerCount()
-        var boundaries, coded: Array!{u32}
+        let opposites       = .table.opposites.storage()
+        let cornerCount     = .table.cornerCount()
+        var boundaries, coded:         Array!{u32}
         let boundaryCorners = boundaries.emplaceAddress(cornerCount)
         let codedCorners    = coded.emplaceAddress(cornerCount)
         var boundaryCount, codedCount: u64
@@ -730,8 +740,8 @@ impl Decoder
             let opposite = opposites[corner]
             boundaryCorners[boundaryCount] = corner
             codedCorners[codedCount]       = corner
-            boundaryCount += cast(u64, opposite == Invalid)
-            codedCount += cast(u64, opposite != Invalid) & cast(u64, opposite / 3 >= corner / 3)
+            boundaryCount                  += cast(u64, opposite == Invalid)
+            codedCount                     += cast(u64, opposite != Invalid) & cast(u64, opposite / 3 >= corner / 3)
         }
 
         var bits: Array!{bool}
@@ -829,9 +839,9 @@ impl Decoder
                         continue
                     }
 
-                    var swung           = base.swingRight(corner)
-                    var isFound         = false
-                    var steps           = 0_u64
+                    var swung   = base.swingRight(corner)
+                    var isFound = false
+                    var steps   = 0_u64
                     while swung != corner
                     {
                         if swung == Invalid or steps > limit
@@ -858,7 +868,7 @@ impl Decoder
             }
 
             points[first] = pointCount
-            pointCount += 1
+            pointCount    += 1
 
             // The swing from `first` follows the gathered fan from where `first` sits in it.
             let position = fans.find(vertex, first, corner)
@@ -867,8 +877,8 @@ impl Decoder
                 var before = first
                 for step in 1 until fanCount
                 {
-                    let at   = position + step
-                    let walk = fan[at < fanCount ? at : at - fanCount]
+                    let at     = position + step
+                    let walk   = fan[at < fanCount ? at : at - fanCount]
                     var isSeam = false
                     for index in tableCount
                     {
@@ -882,7 +892,7 @@ impl Decoder
                     if isSeam
                     {
                         points[walk] = pointCount
-                        pointCount += 1
+                        pointCount   += 1
                     }
                     else
                     {
@@ -913,7 +923,7 @@ impl Decoder
                 if isSeam
                 {
                     points[walk] = pointCount
-                    pointCount += 1
+                    pointCount   += 1
                 }
                 else
                 {
@@ -922,7 +932,7 @@ impl Decoder
 
                 before = walk
                 walk   = base.swingRight(walk)
-                steps += 1
+                steps  += 1
                 if steps > limit
                 {
                     fail InvalidFormatError{"Draco corners do not close around a vertex"}

@@ -637,7 +637,7 @@ private impl Panel
         {
             for name, index in names
             {
-                let label = index == selectedFace ? Format.toString("✓ %", deref name) : deref name
+                let label  = index == selectedFace ? Format.toString("✓ %", deref name) : deref name
                 let option = Format.toString("--face=%", index + 1)
                 .addItem(label, "scope.font.chooseFace", icon).setArguments([option.toString()])
             }
@@ -780,14 +780,22 @@ private impl Panel
     // Gives the lens the sample, the pages of the glyph grid and the blocks it can jump to.
     internal mtd describeLens(entries: *Viewer.LensEntries)
     {
-        entries.addPositionCommand("scope.font.showCharacter", texts().ui_CharacterRange, .GoTo, func|view = me|(position)
-        {
-            let character = queriedCharacter(position)
-            if character and not view.load.isPending() and view.document != null and view.document.face and view.document.face.hasChar(character)
-            {
-                view.jumpToCharacter(character)
-            }
-        }, list: false)
+        entries.addPositionCommand("scope.font.showCharacter",
+                                   texts().ui_CharacterRange,
+                                   .GoTo,
+                                   func|view = me|(position)
+                                   {
+                                       let character = queriedCharacter(position)
+                                       if character and
+                                          not view.load.isPending() and
+                                          view.document != null and
+                                          view.document.face and
+                                          view.document.face.hasChar(character)
+                                       {
+                                           view.jumpToCharacter(character)
+                                       }
+                                   },
+                                   list: false)
 
         let strings = texts()
         entries.addArgumentCommand("scope.font.chooseFace", strings.ui_ChooseFace, .GoTo, func|view = me|(args) { view.chooseFace(args) }, disabled: .faceCount < 2)
@@ -833,8 +841,12 @@ private impl Panel
         {
             let code   = Format.toString("U+%{X04} %", cast(u32, character), character)
             let mapped = .document.face and .document.face.hasChar(character)
-            let entry  = entries.addOptionInvocation("scope.font.showCharacter", "position", Format.toString("U+%{X04}", cast(u32, character)),
-                                                  Format.toString(strings.ui_ShowCharacter, code), .GoTo, disabled: not mapped)
+            let entry  = entries.addOptionInvocation("scope.font.showCharacter",
+                                                     "position",
+                                                     Format.toString("U+%{X04}", cast(u32, character)),
+                                                     Format.toString(strings.ui_ShowCharacter, code),
+                                                     .GoTo,
+                                                     disabled: not mapped)
             if entry and not mapped
             {
                 entry.detail = strings.ui_NotInFont
@@ -850,8 +862,12 @@ private impl Panel
             let mapped    = inFont and .document.glyphCharacters[glyphIndex] != 0
             let title     = Format.toString(strings.ui_ShowGlyph, Format.toString("#%", glyphIndex))
             let character = mapped ? .document.glyphCharacters[glyphIndex] : cast(rune, 0)
-            let entry     = entries.addOptionInvocation("scope.font.showCharacter", "position", Format.toString("U+%{X04}", cast(u32, character)),
-                                                  title, .GoTo, disabled: not mapped)
+            let entry     = entries.addOptionInvocation("scope.font.showCharacter",
+                                                        "position",
+                                                        Format.toString("U+%{X04}", cast(u32, character)),
+                                                        title,
+                                                        .GoTo,
+                                                        disabled: not mapped)
             if entry and not mapped
             {
                 entry.detail = inFont ? strings.ui_GlyphNoCharacter : strings.ui_GlyphIdAbsent
@@ -887,8 +903,12 @@ private impl Panel
                 let mapped     = glyphIndex < .document.glyphCharacters.count and .document.glyphCharacters[glyphIndex] != 0
                 let character  = mapped ? .document.glyphCharacters[glyphIndex] : cast(rune, 0)
                 let title      = Format.toString(strings.ui_ShowGlyphName, name, glyphIndex)
-                let entry      = entries.addOptionInvocation("scope.font.showCharacter", "position", Format.toString("U+%{X04}", cast(u32, character)),
-                                                  title, .GoTo, disabled: not mapped)
+                let entry      = entries.addOptionInvocation("scope.font.showCharacter",
+                                                             "position",
+                                                             Format.toString("U+%{X04}", cast(u32, character)),
+                                                             title,
+                                                             .GoTo,
+                                                             disabled: not mapped)
                 if entry and not mapped
                 {
                     entry.detail = strings.ui_GlyphNoCharacter

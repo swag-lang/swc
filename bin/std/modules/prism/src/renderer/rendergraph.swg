@@ -143,12 +143,12 @@ struct GraphPassEntry
     live:         bool     // Whether the pass contributes to an imported resource.
     firstBarrier: u32      // First barrier recorded before the pass, in `barriers`.
     barrierCount: u32
-    query:        u32     // One more than the first of the two queries timing the pass, zero when untimed.
-    signal:       bool    // End the submission here to release work on another queue.
-    split:        bool    // Whether the pass may be recorded in parts, by ranges of its items.
-    items:        u32     // Items of the pass.
-    firstList:    u32     // First command list of the pass, in `lists`.
-    listCount:    u32     // Command lists of the pass: its parts.
+    query:        u32      // One more than the first of the two queries timing the pass, zero when untimed.
+    signal:       bool     // End the submission here to release work on another queue.
+    split:        bool     // Whether the pass may be recorded in parts, by ranges of its items.
+    items:        u32      // Items of the pass.
+    firstList:    u32      // First command list of the pass, in `lists`.
+    listCount:    u32      // Command lists of the pass: its parts.
 }
 
 // One resource a pass uses.
@@ -1306,21 +1306,21 @@ private impl RenderGraph
         var index = 0_u64
         while index < .waits.count
         {
-            let pass = .waits[index].pass
+            let pass     = .waits[index].pass
             let consumer = cast(u32, .passes[pass].queue)
             var latest: [3] u32
             while index < .waits.count and .waits[index].pass == pass
             {
                 let producer = .waits[index].producer
-                let queue = cast(u32, .passes[producer].queue)
+                let queue    = cast(u32, .passes[producer].queue)
                 latest[queue] = Math.max(latest[queue], producer + 1)
-                index += 1
+                index         += 1
             }
 
             for producer, queue in latest where producer > ordered[consumer, queue]
             {
                 .passes[producer - 1].signal = true
-                ordered[consumer, queue] = producer
+                ordered[consumer, queue]     = producer
             }
         }
     }
@@ -1333,7 +1333,7 @@ private impl RenderGraph
         .planSignals()
         var ordered: [3, 3] u64     // Producer timeline values each consuming queue already waits on.
         var nextWait = 0_u64
-        var index = 0_u64
+        var index    = 0_u64
         while index < .passes.count
         {
             if not .passes[index].live
@@ -1342,7 +1342,7 @@ private impl RenderGraph
                 continue
             }
 
-            let queue = .passes[index].queue
+            let queue    = .passes[index].queue
             let consumer = cast(u32, queue)
             .submitted.clear()
             .waitTickets.clear()
@@ -1355,16 +1355,16 @@ private impl RenderGraph
                     // The compiler emits waits in consumer pass order. Keep the independent prefix
                     // runnable and put a new timeline wait on the first pass that actually needs it.
                     var latest: [3] SubmitTicket
-                    var endWait = nextWait
+                    var endWait   = nextWait
                     var needsWait = false
                     while endWait < .waits.count and .waits[endWait].pass == scan
                     {
-                        let ticket = .passTickets[.waits[endWait].producer]
+                        let ticket   = .passTickets[.waits[endWait].producer]
                         let producer = cast(u32, ticket.queue)
                         if ticket.value > ordered[consumer, producer] and ticket.value > latest[producer].value
                         {
                             latest[producer] = ticket
-                            needsWait = true
+                            needsWait        = true
                         }
 
                         endWait += 1
@@ -1451,6 +1451,7 @@ private impl RenderGraph
     mtd acquire(device: IDevice, resource: *const GraphResourceEntry, queue: QueueKind)->u32 fail
     {
         var found = Swag.U32.Max
+
         // On another queue the previous logical lifetime can still be executing.
         for ref pooled, index in .pool where not pooled.held and pooled.kind == resource.kind and pooled.state.queue == queue
         {

@@ -40,7 +40,7 @@ impl Panel
         for title, index in titles
         {
             let direction = directions[index]
-            let delta = direction.delta
+            let delta     = direction.delta
             entries.add(title,
                         direction.icon,
                         func|view = me, delta|() { view.panPicture(delta) },

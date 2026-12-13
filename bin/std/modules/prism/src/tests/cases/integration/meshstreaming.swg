@@ -152,6 +152,7 @@ func requireSameFrame(a, b: Pixel.Image)
             var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
             renderer.settings.toneMapper = .Clamp
             renderer.settings.screenSpace.enabled = false
+
             // A level that arrives would otherwise fade in over the compared frames.
             renderer.setMeshLevelFade(0)
             expect renderer.upload(ref deferred)
@@ -205,7 +206,7 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     var files     = documentFiles()
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
-    let path = writeSpheresDocument(ref files, 1, 4)
+    let path  = writeSpheresDocument(ref files, 1, 4)
     var scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
     var world: Prism.RenderWorld
     world.extract(ref scene)
@@ -250,7 +251,7 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
             let isFine   = samePixel(middle, fine, x, y)
             let isCoarse = samePixel(middle, coarse, x, y)
             Swag.require(isFine or isCoarse, "a pixel of the crossfade comes from neither level")
-            fromFine += isFine ? 1 : 0
+            fromFine   += isFine ? 1 : 0
             fromCoarse += isCoarse ? 1 : 0
         }
     }
@@ -276,7 +277,7 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     var files     = documentFiles()
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
-    let path = writeSpheresDocument(ref files, 3, 4)
+    let path  = writeSpheresDocument(ref files, 3, 4)
     var scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
     var world: Prism.RenderWorld
     world.extract(ref scene)
@@ -316,7 +317,7 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     drawMeshesUntil(ref free, ref world, cameraAt(0), target, func(_: *Prism.Renderer)->bool => true)
     let expected = drawFrames(gpu, ref free, ref scene, cameraAt(0), target, 1)
 
-    let budget = coarsest + finer + finer / 4
+    let budget   = coarsest + finer + finer / 4
     var renderer = streamingRenderer(gpu, ref scene, directory.toString())
     renderer.setMeshMemoryBudget(budget)
     renderer.setMeshLevelFade(2, .Frames)
@@ -380,7 +381,7 @@ func darkerPixels(image, reference: Pixel.Image, size: u32, step: u8)->u32
     var files     = documentFiles()
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
-    let path = writeWavesDocument(ref files, 48, 0.06)
+    let path  = writeWavesDocument(ref files, 48, 0.06)
     var scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
     var world: Prism.RenderWorld
     world.extract(ref scene)
@@ -405,7 +406,7 @@ func darkerPixels(image, reference: Pixel.Image, size: u32, step: u8)->u32
     renderer.setMeshLevelError(0)
     renderer.setMeshShadowLevelError(0)
     drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
-    let fine = frame(ref renderer, ref world, camera, target, gpu)
+    let fine   = frame(ref renderer, ref world, camera, target, gpu)
     let levels = renderer.meshStreamingStats().levels
     Swag.require(levels > 2, "the waves were not cooked into levels")
 

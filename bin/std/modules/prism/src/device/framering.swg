@@ -23,8 +23,8 @@ struct FrameRing
 {
     tickets:        [MaxFramesInFlight * 3] SubmitTicket     // Last ticket of each queue, by slot.
     framesInFlight: u32
-    current:        u32                                      // Slot of the frame being recorded.
-    frames:         u64                                      // Frames begun.
+    current:        u32     // Slot of the frame being recorded.
+    frames:         u64     // Frames begun.
 }
 
 impl FrameRing
@@ -42,7 +42,7 @@ impl FrameRing
     mtd begin(device: IDevice)->u32 fail
     {
         .current = cast(u32, .frames % .framesInFlight)
-        .frames += 1
+        .frames  += 1
         for queue in 3
         {
             let ticket = ref .tickets[.current * 3 + queue]

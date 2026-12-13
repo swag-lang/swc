@@ -50,11 +50,11 @@ struct VulkanMemory
     vkd:            *const DeviceTable
     device:         VkDevice
     properties:     VkPhysicalDeviceMemoryProperties
-    atomSize:       u64                         // `nonCoherentAtomSize`, the granularity of flushes.
-    deviceAddress:  bool                        // Whether memory is allocated with device addresses.
-    blocks:         Array!{VulkanMemoryBlock}   // Blocks by index; a released block has no memory.
-    allocatedBytes: u64                         // Bytes of every live `VkDeviceMemory`.
-    usedBytes:      u64                         // Bytes handed out to resources.
+    atomSize:       u64      // `nonCoherentAtomSize`, the granularity of flushes.
+    deviceAddress:  bool     // Whether memory is allocated with device addresses.
+    blocks:         Array!{VulkanMemoryBlock}     // Blocks by index; a released block has no memory.
+    allocatedBytes: u64      // Bytes of every live `VkDeviceMemory`.
+    usedBytes:      u64      // Bytes handed out to resources.
 }
 
 impl VulkanMemory
@@ -113,9 +113,11 @@ impl VulkanMemory
         {
         case .Device:
             preferred = .VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+
         case .Upload:
             required  = .VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
             preferred = .VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | .VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+
         case .Readback:
             required  = .VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
             preferred = .VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | .VK_MEMORY_PROPERTY_HOST_CACHED_BIT
@@ -130,11 +132,13 @@ impl VulkanMemory
         {
             var result = try .allocateMemory(requirements.size, typeIndex)
             result.coherent = coherent
-            .usedBytes += requirements.size
+            .usedBytes      += requirements.size
             return result
         }
 
-        for ref block, index in .blocks where block.memory != cast(VkDeviceMemory, 0) and block.typeIndex == typeIndex and block.linear == linear
+        for ref block, index in .blocks where block.memory != cast(VkDeviceMemory, 0) and
+                                              block.typeIndex == typeIndex and
+                                              block.linear == linear
         {
             var allocation: VulkanAllocation
             if .take(block, cast(u32, index), requirements.size, alignment, ref allocation)
@@ -218,8 +222,8 @@ impl VulkanMemory
         {
             .vkd.vkFreeMemory(.device, block.memory, null)
             .allocatedBytes -= block.size
-            block.memory = cast(VkDeviceMemory, 0)
-            block.mapped = null
+            block.memory    = cast(VkDeviceMemory, 0)
+            block.mapped    = null
             block.free.clear()
         }
     }
@@ -257,14 +261,14 @@ private impl VulkanMemory
         var flagsInfo = VkMemoryAllocateFlagsInfo{flags: .VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT}
         with var info: VkMemoryAllocateInfo
         {
-            .pNext           = me.deviceAddress ? ref flagsInfo : null
+            .pNext = me.deviceAddress ? ref flagsInfo : null
             .allocationSize  = size
             .memoryTypeIndex = typeIndex
         }
 
         var result: VulkanAllocation
         try check(.vkd.vkAllocateMemory(.device, ref info, null, ref result.memory), "vkAllocateMemory")
-        result.size = size
+        result.size     = size
         .allocatedBytes += size
         if .properties.memoryTypes[typeIndex].propertyFlags & .VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
         {
@@ -309,7 +313,7 @@ private impl VulkanMemory
                 block.free.removeAtOrdered(index)
             }
 
-            .usedBytes += size
+            .usedBytes    += size
             result.memory = block.memory
             result.offset = start
             result.size   = size

@@ -88,6 +88,7 @@ func loadFixtureBytes(fileName: string)->Array!{u8}
 #test
 {
     var state = 0x2545F491_u32
+
     func next(state: *u32)->u32
     {
         deref state ^= deref state << 13

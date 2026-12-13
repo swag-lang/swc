@@ -28,20 +28,22 @@ using Core
     struct Expected { set, binding: u32; kind: Shader.ResourceKind; count: u32; name: string }
     let expected: [8] Expected = [
         {0, 0, .CombinedImageSampler, 1, "baseColor"},
-        {0, 1, .SampledImage, 4, "layers"},
-        {0, 2, .Sampler, 1, "linearSampler"},
-        {1, 0, .UniformBuffer, 1, "frame"},
-        {1, 1, .StorageImage, 1, "mask"},
-        {1, 2, .StorageBuffer, 1, "Lights"},
-        {2, 0, .SampledImage, 0, "bindless"},
-        {0, 0, .Sampler, 0, ""}]
+        {0, 1, .SampledImage,         4, "layers"},
+        {0, 2, .Sampler,              1, "linearSampler"},
+        {1, 0, .UniformBuffer,        1, "frame"},
+        {1, 1, .StorageImage,         1, "mask"},
+        {1, 2, .StorageBuffer,        1, "Lights"},
+        {2, 0, .SampledImage,         0, "bindless"},
+        {0, 0, .Sampler,              0, ""}]
     Swag.require(stage.bindings.count == 7)
     for index in 7
     {
         let binding = stage.bindings[index]
         let wanted  = expected[index]
         Swag.require(binding.set == wanted.set and binding.binding == wanted.binding)
-        Swag.require(binding.kind == wanted.kind and binding.count == wanted.count and binding.name == wanted.name)
+        Swag.require(binding.kind == wanted.kind and
+                     binding.count == wanted.count and
+                     binding.name == wanted.name)
         Swag.require(binding.stages == .Fragment)
     }
 
@@ -52,9 +54,9 @@ using Core
 // Merging the stages of a pipeline unites shared bindings and push-constant ranges.
 #test
 {
-    let compute   = expect Shader.Reflection.parse(loadFixtureWords("fill.spv").toSlice())
-    let fragment  = expect Shader.Reflection.parse(loadFixtureWords("resources.spv").toSlice())
-    let alone     = expect Shader.Layout.merge([compute])
+    let compute  = expect Shader.Reflection.parse(loadFixtureWords("fill.spv").toSlice())
+    let fragment = expect Shader.Reflection.parse(loadFixtureWords("resources.spv").toSlice())
+    let alone    = expect Shader.Layout.merge([compute])
     Swag.require(alone.setCount == 1 and alone.bindings.count == 1)
     Swag.require(alone.pushConstants.offset == 0 and alone.pushConstants.size == 12)
 
@@ -65,13 +67,15 @@ using Core
 
     let twice = expect Shader.Layout.merge([fragment, fragment])
     Swag.require(twice.setCount == 3 and twice.bindings.count == 7)
-    Swag.require(twice.pushConstants.offset == 16 and twice.pushConstants.size == 80 and twice.pushConstants.stages == .Fragment)
+    Swag.require(twice.pushConstants.offset == 16 and
+                 twice.pushConstants.size == 80 and
+                 twice.pushConstants.stages == .Fragment)
 }
 
 // Malformed modules are rejected; a module stored in the other byte order is swapped.
 #test
 {
-    let bytes: [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
+    let bytes:     [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
     var malformed: Swag.Error
     discard catch Shader.wordsFromBytes(bytes) into malformed
     Swag.require(malformed.value() != null)

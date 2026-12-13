@@ -23,7 +23,9 @@ using Core, Assets
     let words  = expect compiler.compile(source)
     let stage  = expect Shader.Reflection.parse(words.toSlice())
     Swag.require(stage.workgroupSize[0] == 32 and stage.bindings.count == 1)
-    Swag.require(stage.bindings[0].set == 1 and stage.bindings[0].binding == 3 and stage.bindings[0].kind == .StorageBuffer)
+    Swag.require(stage.bindings[0].set == 1 and
+                 stage.bindings[0].binding == 3 and
+                 stage.bindings[0].kind == .StorageBuffer)
 
     let directory = emptyTestDirectory("compiler")
     defer discard catch Directory.delete(directory, recurse: true)
@@ -35,7 +37,9 @@ using Core, Assets
     let stored = expect cache.load(source)
     Swag.require(stored.count == words.count)
     let reloaded = cache.find(source)
-    Swag.require(reloaded.origin == .Found and reloaded.words.count == words.count and reloaded.words[words.count - 1] == words[words.count - 1])
+    Swag.require(reloaded.origin == .Found and
+                 reloaded.words.count == words.count and
+                 reloaded.words[words.count - 1] == words[words.count - 1])
     Swag.require(cache.stats().compiled == 1)
 
     // Another definition or another order of the same definitions.
@@ -57,7 +61,7 @@ using Core, Assets
 #test
 {
     var compiler = expect Shader.Compiler.load()
-    const Vertex = """
+    const Vertex   = """
                    #version 450
                    layout(std140) uniform Draw { mat4 model; };
                    layout(std140) uniform Frame { mat4 viewProjection; };
@@ -81,9 +85,9 @@ using Core, Assets
                      void main() { fragment = color * texture(colorMap, uv) * viewProjection[0] * normal.z; }
                      """
 
-    var vertex   = expect compiler.compile({text: Vertex, stage: .Vertex, dialect: .Implicit})
-    var fragment = expect compiler.compile({text: Fragment, stage: .Fragment, dialect: .Implicit})
-    let bindings: [4] Shader.BindingAssignment = [{"Frame", 0, 0}, {"Material", 0, 1}, {"Draw", 0, 2}, {"colorMap", 0, 16}]
+    var vertex      = expect compiler.compile({text: Vertex, stage: .Vertex, dialect: .Implicit})
+    var fragment    = expect compiler.compile({text: Fragment, stage: .Fragment, dialect: .Implicit})
+    let bindings:  [4] Shader.BindingAssignment = [{"Frame", 0, 0}, {"Material", 0, 1}, {"Draw", 0, 2}, {"colorMap", 0, 16}]
     let vertexStage = expect Shader.Reflection.parse(vertex.toSlice())
     var locations: Array!{Shader.LocationAssignment}
     for output in vertexStage.outputs
@@ -96,7 +100,7 @@ using Core, Assets
 
     let vertexLayout   = expect Shader.Reflection.parse(vertex.toSlice())
     let fragmentLayout = expect Shader.Reflection.parse(fragment.toSlice())
-    let layout = expect Shader.Layout.merge([vertexLayout, fragmentLayout])
+    let layout         = expect Shader.Layout.merge([vertexLayout, fragmentLayout])
     Swag.require(layout.setCount == 1 and layout.bindings.count == 4)
     Swag.require(layout.bindings[0].name == "Frame" and layout.bindings[0].stages == (.Vertex | .Fragment))
     Swag.require(layout.bindings[1].name == "Material" and layout.bindings[2].name == "Draw")
@@ -162,7 +166,7 @@ func loadAll(cache: *Shader.Cache, sources: [..] const Shader.Source)->u64
     let sources: [3] Shader.Source = [{text: textA, stage: .Compute, fileName: "a"},
                                       {text: textB, stage: .Compute, fileName: "b"},
                                       {text: textC, stage: .Compute, fileName: "c"}]
-    let roots: [1] string = [headers]
+    let roots: [1] string    = [headers]
     let local = Path.combine(directory, "cache")
     let tiers: [1] Cook.Tier = [{path: local}]
 
@@ -235,7 +239,7 @@ func loadAll(cache: *Shader.Cache, sources: [..] const Shader.Source)->u64
     scope
     {
         let local = Path.combine(directory, "second")
-        let tiers: [2] Cook.Tier = [{path: local}, {path: shared, shared: true}]
+        let tiers:  [2] Cook.Tier = [{path: local}, {path: shared, shared: true}]
         var second: Shader.Cache
         second.open({cook: {tiers: tiers}})
         Swag.require(second.find(source).origin == .Found)

@@ -22,12 +22,12 @@ struct DynamicResolution
 {
     public readonly
     {
-        scale: f32 = 1          // Render scale of the frames to come.
+        scale: f32 = 1     // Render scale of the frames to come.
     }
 
-    averageMs: f32              // Smoothed frame time at the current scale; zero for none yet.
+    averageMs: f32     // Smoothed frame time at the current scale; zero for none yet.
     settle:    u32 = DynamicResolution.SettleFrames     // Frames whose time is ignored: the first ones, which compile pipelines, then those measured before a change.
-    roomy:     u32              // Consecutive frames that had room for a larger scale.
+    roomy:     u32     // Consecutive frames that had room for a larger scale.
 }
 
 impl DynamicResolution

@@ -227,15 +227,18 @@ impl KeyFileField
         case VaultCommands.AddKeyFile:
             name = texts.ui_AddKeyFiles
             icon = .Plus
+
         case VaultCommands.GenerateKeyFile:
             name         = texts.ui_GenerateKeyFile
             icon         = .SaveAs
             evt.hidden   = not .generate.isLocallyVisible()
             evt.disabled = evt.hidden
+
         case VaultCommands.RemoveKeyFile:
             name         = texts.ui_RemoveKeyFile
             icon         = .Remove
             evt.disabled = not .remove.isEnabled()
+
         default:
             return false
         }

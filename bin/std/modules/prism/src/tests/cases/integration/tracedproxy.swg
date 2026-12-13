@@ -38,8 +38,8 @@ func writeRoomDocument(files: *DocumentFiles)->String
 func probeRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: string, counts: [3] u32, spacing: f32, environment: f32 = 0, proxyError: f32 = 0.5)->Prism.Renderer
 {
     var result = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
-    result.settings.screenSpace.enabled = false
-    result.settings.toneMapper           = .Clamp
+    result.settings.screenSpace.enabled  = false
+    result.settings.toneMapper = .Clamp
     result.settings.environmentIntensity = environment
     result.setMeshLevelFade(0)
     with ref result.settings.globalIllumination
@@ -106,8 +106,8 @@ func probeFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Pr
     var scene = expect Prism.Scene.load(path.toString())
     var world: Prism.RenderWorld
     world.extract(ref scene)
-    var imported  = probeRenderer(gpu, ref scene, directory.toString(), [5, 6, 5], 0.5)
-    let reference = probeFrames(gpu, ref imported, ref world, camera, target, Frames)
+    var imported      = probeRenderer(gpu, ref scene, directory.toString(), [5, 6, 5], 0.5)
+    let reference     = probeFrames(gpu, ref imported, ref world, camera, target, Frames)
     let fullTriangles = imported.rayScene.stats().triangles
 
     var streamedScene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
@@ -125,7 +125,7 @@ func probeFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Pr
     Console.printf("room: floor % streamed against % imported\n", fed, floor)
     Swag.require(floor > 0.1, "the glowing ceiling does not light the imported floor")
     Swag.require(Math.abs(fed - floor) < floor * 0.1, "the streamed room does not converge to the light of the imported one")
-    let bleed = (linearAt(reference, side, center, 0) - linearAt(reference, side, center, 1)) * (linearAt(reference, far, center, 0) - linearAt(reference, far, center, 1))
+    let bleed         = (linearAt(reference, side, center, 0) - linearAt(reference, side, center, 1)) * (linearAt(reference, far, center, 0) - linearAt(reference, far, center, 1))
     let streamedBleed = (linearAt(streamed, side, center, 0) - linearAt(streamed, side, center, 1)) * (linearAt(streamed, far, center, 0) - linearAt(streamed, far, center, 1))
     Swag.require(bleed < 0 and streamedBleed < 0, "the colored walls do not bleed onto the streamed floor")
 
@@ -195,7 +195,7 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
     var files     = documentFiles()
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
-    let path = writeWavesDocument(ref files, 48, 0.15)
+    let path  = writeWavesDocument(ref files, 48, 0.15)
     var scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
     scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0.5})
     scene.meshes[0].primitives[0].material = 0
@@ -208,11 +208,10 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
 
     // Renders the ground with the traced scene holding the level `proxyError` gives, the
     // instances carrying its error when `offsets`, and returns the frame and that error.
-    func groundFrame(gpu: Prism.IDevice, scene: *const Prism.Scene, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle,
-                     directory: string, proxyError: f32, offsets: bool)->{image: Pixel.Image, error: f32}
+    func groundFrame(gpu: Prism.IDevice, scene: *const Prism.Scene, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, directory: string, proxyError: f32, offsets: bool)->{image: Pixel.Image, error: f32}
     {
         var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
-        renderer.settings.toneMapper                = .Clamp
+        renderer.settings.toneMapper = .Clamp
         renderer.settings.environmentIntensity      = 0.3
         renderer.settings.screenSpace.enabled       = true
         renderer.settings.tracedReflections.enabled = true

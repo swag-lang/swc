@@ -3303,8 +3303,8 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
     cloneContext.rebindInlineReturnLiterals = isOrdinaryInline && !isCrossAstInline && !isAutoSelected && !attributes.hasRtFlag(RtAttributeFlagsE::CalleeReturn);
     cloneContext.implicitFieldReceiver      = implicitFieldReceiver;
     const AstNodeRef inlineRootRef          = isMixin
-                                               ? bodyRefForInline<AstNodeId::FunctionBody>(sema, *decl, cloneContext, materializedBindings.span())
-                                               : bodyRefForInline<AstNodeId::EmbeddedBlock>(sema, *decl, cloneContext, materializedBindings.span());
+                                                  ? bodyRefForInline<AstNodeId::FunctionBody>(sema, *decl, cloneContext, materializedBindings.span())
+                                                  : bodyRefForInline<AstNodeId::EmbeddedBlock>(sema, *decl, cloneContext, materializedBindings.span());
     if (inlineRootRef.isInvalid())
         return Result::Continue;
     sema.node(inlineRootRef).setCodeRef(sema.node(callRef).codeRef());

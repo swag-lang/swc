@@ -16,16 +16,16 @@ using Core, Core.Math
 // and the history restarts when it changes.
 struct EmissiveLighting
 {
-    pipeline:  PipelineHandle
-    surfaces:  [2] BufferHandle     // Surface of each pixel: this frame's and the previous one's.
-    temporal:  BufferHandle         // Reservoirs after the temporal reuse.
-    history:   BufferHandle         // Reservoirs after the spatial reuse, which the next frame reuses.
-    radiance:  BufferHandle         // Light and distance of each pixel, which the forward pass reads.
-    entries:   [5] Descriptor       // Entries of the two surface buffers, `temporal`, `history` and `radiance`.
-    width:     u32
-    height:    u32
-    frame:     u32                  // Frames since the history restarted.
-    current:   u32                  // Surface buffer of this frame.
+    pipeline: PipelineHandle
+    surfaces: [2] BufferHandle     // Surface of each pixel: this frame's and the previous one's.
+    temporal: BufferHandle         // Reservoirs after the temporal reuse.
+    history:  BufferHandle         // Reservoirs after the spatial reuse, which the next frame reuses.
+    radiance: BufferHandle         // Light and distance of each pixel, which the forward pass reads.
+    entries:  [5] Descriptor       // Entries of the two surface buffers, `temporal`, `history` and `radiance`.
+    width:    u32
+    height:   u32
+    frame:    u32     // Frames since the history restarted.
+    current:  u32     // Surface buffer of this frame.
     previousViewProjection: Matrix4x4
 
     // Recorder of the current frame's pass.
@@ -51,7 +51,7 @@ impl EmissiveLighting
         source += cast(string, RayScene.ShaderSource)
         source += cast(string, Shader)
         result.pipeline = try device.createComputePipeline({shaders: {glslCompute: source},
-                                                           pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+                                                            pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
         return result
     }
 
@@ -71,21 +71,17 @@ impl EmissiveLighting
         }
 
         .releaseBuffers(device)
-        let pixels = cast(u64, width) * height
+        let pixels         = cast(u64, width) * height
         let sizes: [5] u64 = [SurfaceTexels, SurfaceTexels, ReservoirTexels, ReservoirTexels, 1]
         for i in 5
         {
             let buffer = try device.createBuffer(BufferDesc{size: pixels * sizes[i] * #sizeof(Vector4), usage: .Storage | .CopySource}, [])
             switch i
             {
-            case 0, 1:
-                .surfaces[i] = buffer
-            case 2:
-                .temporal = buffer
-            case 3:
-                .history = buffer
-            default:
-                .radiance = buffer
+            case 0, 1: .surfaces[i] = buffer
+            case 2:    .temporal = buffer
+            case 3:    .history = buffer
+            default:   .radiance = buffer
             }
 
             .entries[i] = try device.createBufferDescriptor(buffer, 0, 0)
@@ -100,18 +96,18 @@ impl EmissiveLighting
     // surface buffer.
     mtd advance(scene: *const RayScene, viewProjection: Matrix4x4)
     {
-        .current = 1 - .current
-        .pass.pipeline  = .pipeline
-        .pass.constants = scene.constants()
-        .pass.surfaces  = [.entries[.current].index, .entries[1 - .current].index]
-        .pass.temporal  = .entries[2].index
-        .pass.history   = .entries[3].index
-        .pass.radiance  = .entries[4].index
-        .pass.width     = .width
-        .pass.height    = .height
-        .pass.frame     = .frame
+        .current                = 1 - .current
+        .pass.pipeline          = .pipeline
+        .pass.constants         = scene.constants()
+        .pass.surfaces          = [.entries[.current].index, .entries[1 - .current].index]
+        .pass.temporal          = .entries[2].index
+        .pass.history           = .entries[3].index
+        .pass.radiance          = .entries[4].index
+        .pass.width             = .width
+        .pass.height            = .height
+        .pass.frame             = .frame
         .previousViewProjection = viewProjection
-        .frame += 1
+        .frame                  += 1
     }
 
     // Returns the previous frame's view projection, or `viewProjection` when the history is new.

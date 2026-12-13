@@ -67,7 +67,7 @@ func redCube()->Prism.Scene
     renderer.settings.neutralLighting = true
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let preview = expect gpu.readTarget(target)
-    let bright = preview.pixelColor(32, 24)
+    let bright  = preview.pixelColor(32, 24)
     Swag.require(bright.r > 150 and bright.g > 65 and bright.b > 65 and bright.r > bright.g)
 
     // A colored lamp, the environment and manual exposure cannot change the neutral preview.
@@ -149,7 +149,7 @@ func distance(a, b: Pixel.Color)->s32
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
+    let gpu:   IDevice = device
     let scene = redCube()
     var world: RenderWorld
     world.extract(ref scene)
@@ -167,7 +167,7 @@ func distance(a, b: Pixel.Color)->s32
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        let image = expect gpu.readTarget(target)
+        let image  = expect gpu.readTarget(target)
         let center = image.pixelColor(48, 36)
         Swag.require(center.r > 60 and center.r > center.g and center.r > center.b)
         Swag.require(image.pixelColor(1, 1).r < center.r)

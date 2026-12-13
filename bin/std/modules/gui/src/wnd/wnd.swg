@@ -3263,8 +3263,8 @@ impl Wnd
 
         let safeCmdId = cmdId orelse ""
         let evt       = Event.create!{CommandEvent}()
-        evt.id       = safeCmdId
-        evt.source   = me
+        evt.id     = safeCmdId
+        evt.source = me
         evt.setArguments(arguments)
         .postEvent(evt)
     }
@@ -3427,7 +3427,7 @@ impl Wnd
     private mtd executeAction(evt: *CommandEvent)->bool
     {
         let arguments = CommandLine.argumentViews(evt.arguments.toSlice())
-        let cxt = ActionContext{me, evt.id orelse "", arguments.toSlice()}
+        let cxt       = ActionContext{me, evt.id orelse "", arguments.toSlice()}
 
         for act in .actions
         {

@@ -1066,13 +1066,13 @@ impl Writer
         }
 
         var pending: PendingChunk
-        pending.info.id              = id
-        pending.info.typeId          = options.typeId
-        pending.info.roleId          = options.roleId
-        pending.info.codecId         = options.codecId
-        pending.info.schemaVersion   = options.schemaVersion
-        pending.info.flags           = options.flags
-        pending.info.decodedSize     = source.count
+        pending.info.id            = id
+        pending.info.typeId        = options.typeId
+        pending.info.roleId        = options.roleId
+        pending.info.codecId       = options.codecId
+        pending.info.schemaVersion = options.schemaVersion
+        pending.info.flags         = options.flags
+        pending.info.decodedSize   = source.count
         if options.flags.has(.Mutable)
         {
             if not options.codecId.isNull()
@@ -1086,9 +1086,10 @@ impl Writer
         {
             pending.info.decodedChecksum = Hash.Crc32.compute(source)
         }
-        pending.alignment            = options.alignment ? options.alignment : 1
-        pending.bytes                = try encodePayload(.codecs, options.codecId, source)
-        pending.info.storedSize      = pending.bytes.count
+
+        pending.alignment       = options.alignment ? options.alignment : 1
+        pending.bytes           = try encodePayload(.codecs, options.codecId, source)
+        pending.info.storedSize = pending.bytes.count
         if pending.info.storedSize > .limits.maxStoredChunk
         {
             fail OverflowError{"SCC stored chunk exceeds the writer size limit"}
@@ -1196,7 +1197,7 @@ impl Writer
         pending.alignment            = options.alignment ? options.alignment : 1
         pending.sourceFile           = fileName
         pending.sourceFileSize       = size
-        pending.sourceChecksum      = checksum.value()
+        pending.sourceChecksum       = checksum.value()
         .chunkIndices.add(id, .chunks.count)
         .chunks.add(#move pending)
         return id
@@ -1251,8 +1252,10 @@ impl Writer
         }
 
         if info.flags.has(.Mutable) and
-           (not info.codecId.isNull() or info.decodedSize != info.storedSize or
-            info.storedChecksum or info.decodedChecksum)
+           (not info.codecId.isNull() or
+            info.decodedSize != info.storedSize or
+            info.storedChecksum or
+            info.decodedChecksum)
         {
             fail InvalidFormatError{"SCC mutable chunk metadata is invalid"}
         }
@@ -1328,7 +1331,7 @@ impl Writer
         if info.flags.has(.Mutable)
         {
             var checksum: Hash.Crc32
-            var buffer: [64 * 1024] u8
+            var buffer:   [64 * 1024] u8
             var copied = 0_u64
             while copied < info.storedSize
             {
@@ -1344,6 +1347,7 @@ impl Writer
 
             pending.sourceChecksum = checksum.value()
         }
+
         .chunkIndices.add(info.id, .chunks.count)
         .chunks.add(#move pending)
     }
@@ -1386,7 +1390,9 @@ impl Writer
             fail BadParameterError{"SCC mutable chunks must use patchMutableChunk"}
         }
 
-        if not replacement.count or offset > info.storedSize or replacement.count > info.storedSize - offset
+        if not replacement.count or
+           offset > info.storedSize or
+           replacement.count > info.storedSize - offset
         {
             fail BadParameterError{"SCC replacement range is empty or outside the chunk"}
         }
@@ -1415,8 +1421,8 @@ impl Writer
             }
 
             sourceChecksum.update(buffer[until count])
-            let blockEnd = copied + count
-            let patchEnd = offset + replacement.count
+            let blockEnd          = copied + count
+            let patchEnd          = offset + replacement.count
             let patchStartInBlock = Math.max(copied, offset)
             let patchEndInBlock   = Math.min(blockEnd, patchEnd)
             if patchStartInBlock < patchEndInBlock
@@ -1437,15 +1443,15 @@ impl Writer
         }
 
         var pending: PendingChunk
-        pending.info           = deref info
-        pending.alignment      = 8
-        pending.sourceFile     = reader.stream.name
-        pending.sourceOffset   = info.offset
-        pending.sourceFileSize = sourceFileSize
-        pending.sourceChecksum = sourceChecksum.value()
+        pending.info                 = deref info
+        pending.alignment            = 8
+        pending.sourceFile           = reader.stream.name
+        pending.sourceOffset         = info.offset
+        pending.sourceFileSize       = sourceFileSize
+        pending.sourceChecksum       = sourceChecksum.value()
         pending.info.storedChecksum  = patchedChecksum.value()
         pending.info.decodedChecksum = patchedChecksum.value()
-        pending.patchOffset = offset
+        pending.patchOffset          = offset
         pending.patchBytes.add(replacement)
         pending.hasPatch = true
         .chunkIndices.add(info.id, .chunks.count)
@@ -1630,7 +1636,7 @@ impl Writer
                     spanCount = 0
                 }
 
-                var source = try File.openRead(chunk.sourceFile.toString())
+                var source     = try File.openRead(chunk.sourceFile.toString())
                 let sourceSize = try source.size()
                 if sourceSize != chunk.sourceFileSize or
                    chunk.sourceOffset > sourceSize or
@@ -1644,7 +1650,7 @@ impl Writer
                 var sourceChecksum: Hash.Crc32
                 var copyChecksum:   Hash.Crc32
                 var buffer:         [64 * 1024] u8
-                var copied = 0_u64
+                var copied    = 0_u64
                 var remaining = chunk.info.storedSize
                 while remaining
                 {
@@ -1657,8 +1663,8 @@ impl Writer
                     sourceChecksum.update(buffer[until count])
                     if chunk.hasPatch
                     {
-                        let blockEnd = copied + count
-                        let patchEnd = chunk.patchOffset + chunk.patchBytes.count
+                        let blockEnd          = copied + count
+                        let patchEnd          = chunk.patchOffset + chunk.patchBytes.count
                         let patchStartInBlock = Math.max(copied, chunk.patchOffset)
                         let patchEndInBlock   = Math.min(blockEnd, patchEnd)
                         if patchStartInBlock < patchEndInBlock
@@ -1853,8 +1859,10 @@ impl Reader
             }
 
             if chunk.flags.has(.Mutable) and
-               (not chunk.codecId.isNull() or chunk.decodedSize != chunk.storedSize or
-                chunk.storedChecksum or chunk.decodedChecksum)
+               (not chunk.codecId.isNull() or
+                chunk.decodedSize != chunk.storedSize or
+                chunk.storedChecksum or
+                chunk.decodedChecksum)
             {
                 fail InvalidFormatError{"SCC mutable chunk metadata is invalid"}
             }
@@ -2107,6 +2115,7 @@ func patchMutableChunk(fileName: string,
     {
         fail BadParameterError{"SCC has no chunk with this identifier"}
     }
+
     if not info.flags.has(.Mutable)
     {
         fail BadParameterError{"SCC chunk is not mutable"}
@@ -2118,7 +2127,7 @@ func patchMutableChunk(fileName: string,
     }
 
     let absoluteOffset = info.offset + offset
-    let version = try reader.stream.version()
+    let version        = try reader.stream.version()
     reader.close()
 
     var output = try File.open(fileName, .Open, .ReadWrite, .ReadWrite | .Delete)

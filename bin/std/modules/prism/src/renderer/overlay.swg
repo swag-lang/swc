@@ -231,7 +231,7 @@ internal impl OverlayLatePasses
                 graph.use(pass, access.resource, access.usage)
             }
 
-            entry.draw.color = target
+            entry.draw.color      = target
             entry.draw.clearDepth = index == 0
             recorders.add(ref entry.draw)
         }

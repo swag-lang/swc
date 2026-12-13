@@ -119,7 +119,9 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
         if let menu = host.capturedPopupMenu()
         {
             deref choseGroup = true
-            Swag.require(menu.items.count == 4 and menu.items[3]!.id == Xlsx.WorkbookCommands.PivotGroup and menu.items[3]!.checked)
+            Swag.require(menu.items.count == 4 and
+                         menu.items[3]!.id == Xlsx.WorkbookCommands.PivotGroup and
+                         menu.items[3]!.checked)
             host.keyPress(.Home)
             host.keyPress(.Down)
             host.keyPress(.Return)

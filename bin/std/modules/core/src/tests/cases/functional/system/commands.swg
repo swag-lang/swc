@@ -24,17 +24,16 @@ func setValue(destination: *s32)->Commands.Binding
             {
                 try receive(CommandResult{value: input.value})
             }
-        },
-    }
+        }}
 }
 
 // Both the native API and the MCP adapter use the explicit target and the same typed operation.
 #test
 {
     var first, second: s32
-    let a: [1] Commands.Binding = [setValue(ref first)]
-    let b: [1] Commands.Binding = [setValue(ref second)]
-    var catalog: Commands.Catalog
+    let a:             [1] Commands.Binding = [setValue(ref first)]
+    let b:             [1] Commands.Binding = [setValue(ref second)]
+    var catalog:       Commands.Catalog
     expect catalog.add("a", "First", a)
     expect catalog.add("b", "Second", b)
     Swag.require(catalog.entries().count == 2 and catalog.entries("b")[0].label == "Second")
@@ -78,10 +77,10 @@ func setValue(destination: *s32)->Commands.Binding
 #test
 {
     var catalog: Commands.Catalog
-    var calls: u32
+    var calls:   u32
     scope
     {
-        var title = String.from("Read State")
+        var title   = String.from("Read State")
         let invoke: Commands.Invoke = func|ref calls|(_, _, _) fail { calls += 1 }
         let binding = Commands.Binding{spec: {name: "test.read", title: title}, disabled: true,
                                        reason: "The target is loading.", invoke: invoke}

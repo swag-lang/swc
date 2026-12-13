@@ -5,33 +5,33 @@ using Core, Core.Math
 // A node of an [[Prism.AnimationRig]] that places a mesh.
 internal struct RigMesh
 {
-    node:        u32     // Index of the node in the scene.
-    mesh:        u32     // Index of the mesh in the scene.
-    skin:        u32     // Index in the rig's skins, or `NoSkin` when the mesh is not skinned.
-    weightFirst: u32     // First morph weight of the node in an instance's weights.
-    weightCount: u32     // Morph targets of the mesh.
-    boxFirst:    u32     // First joint box in `jointBoxes` for a skinned mesh with tight boxes.
-    targetFirst: u32     // First target box in `targetBoxes`.
-    bounds:      Bounds  // Rest box of the mesh, in its own space.
-    tightBoxes:  bool    // Whether `jointBoxes` bound its skinned vertices joint by joint.
-    item:        u32     // Index of the placement in the rig's items.
+    node:        u32        // Index of the node in the scene.
+    mesh:        u32        // Index of the mesh in the scene.
+    skin:        u32        // Index in the rig's skins, or `NoSkin` when the mesh is not skinned.
+    weightFirst: u32        // First morph weight of the node in an instance's weights.
+    weightCount: u32        // Morph targets of the mesh.
+    boxFirst:    u32        // First joint box in `jointBoxes` for a skinned mesh with tight boxes.
+    targetFirst: u32        // First target box in `targetBoxes`.
+    bounds:      Bounds     // Rest box of the mesh, in its own space.
+    tightBoxes:  bool       // Whether `jointBoxes` bound its skinned vertices joint by joint.
+    item:        u32        // Index of the placement in the rig's items.
 }
 
 // Something a node of an [[Prism.AnimationRig]] places in a render world, and that the pose moves:
 // a placement of a mesh or a light.
 internal struct RigItem
 {
-    node:      u32              // Index of the node in the scene.
+    node:      u32     // Index of the node in the scene.
     kind:      NodeItemKind
-    source:    u32              // Index in the rig's `meshes` for an instance, in its `lights` for a light.
-    placement: u32              // Index among the placements of the node, see [[Prism.Node.instances]].
-    offset:    Matrix4x4        // Placement relative to the node, applied before the node's world transform.
+    source:    u32           // Index in the rig's `meshes` for an instance, in its `lights` for a light.
+    placement: u32           // Index among the placements of the node, see [[Prism.Node.instances]].
+    offset:    Matrix4x4     // Placement relative to the node, applied before the node's world transform.
 }
 
 // A joint hierarchy of an [[Prism.AnimationRig]].
 internal struct RigSkin
 {
-    joints:              Array!{u32}           // Scene nodes, `Swag.U32.Max` for an absent one.
+    joints: Array!{u32}     // Scene nodes, `Swag.U32.Max` for an absent one.
     inverseBindMatrices: Array!{Matrix4x4}
 }
 
@@ -53,24 +53,24 @@ internal struct RigSkin
 #[Swag.Opaque]
 struct AnimationRig
 {
-    parents:        Array!{u32}           // Parent of each scene node, `Swag.U32.Max` for a root.
-    order:          Array!{u32}           // Nodes the roots reach, parents before children.
-    translations:   Array!{Vector3}       // Rest translation of each node.
-    rotations:      Array!{Quaternion}    // Rest rotation of each node.
-    scales:         Array!{Vector3}       // Rest scale of each node.
-    restMatrices:   Array!{Matrix4x4}     // Local transform of nodes given as a matrix.
-    usesMatrix:     Array!{bool}          // Whether a node keeps its matrix: given as one and never animated.
-    nodeWeights:    Array!{u32}           // First morph weight of each node in an instance's weights, or `Swag.U32.Max`.
-    restWeights:    Array!{f32}           // Morph weights of the rest pose, per mesh node.
-    clips:          Array!{Animation}
-    durations:      Array!{f32}           // Length of each clip.
-    meshes:         Array!{RigMesh}
-    lights:         Array!{Light}         // Lights the nodes place, in the order of their items.
-    items:          Array!{RigItem}       // What the nodes place: mesh placements, then lights.
-    skins:          Array!{RigSkin}
-    jointBoxes:     Array!{WorldBox}      // Joint-space box of the vertices each joint moves.
-    targetBoxes:    Array!{Bounds}        // Box of the position offsets of each morph target.
-    maxJoints:      u32
+    parents:      Array!{u32}            // Parent of each scene node, `Swag.U32.Max` for a root.
+    order:        Array!{u32}            // Nodes the roots reach, parents before children.
+    translations: Array!{Vector3}        // Rest translation of each node.
+    rotations:    Array!{Quaternion}     // Rest rotation of each node.
+    scales:       Array!{Vector3}        // Rest scale of each node.
+    restMatrices: Array!{Matrix4x4}      // Local transform of nodes given as a matrix.
+    usesMatrix:   Array!{bool}           // Whether a node keeps its matrix: given as one and never animated.
+    nodeWeights:  Array!{u32}            // First morph weight of each node in an instance's weights, or `Swag.U32.Max`.
+    restWeights:  Array!{f32}            // Morph weights of the rest pose, per mesh node.
+    clips:        Array!{Animation}
+    durations:    Array!{f32}     // Length of each clip.
+    meshes:       Array!{RigMesh}
+    lights:       Array!{Light}       // Lights the nodes place, in the order of their items.
+    items:        Array!{RigItem}     // What the nodes place: mesh placements, then lights.
+    skins:        Array!{RigSkin}
+    jointBoxes:   Array!{WorldBox}     // Joint-space box of the vertices each joint moves.
+    targetBoxes:  Array!{Bounds}       // Box of the position offsets of each morph target.
+    maxJoints:    u32
 }
 
 impl AnimationRig
@@ -162,8 +162,8 @@ private impl AnimationRig
     // Records mesh node `index`, with the boxes that bound its deformation.
     mtd addMesh(scene: *const Scene, index: u32)
     {
-        let node = ref scene.nodes[index]
-        let mesh = ref scene.meshes[node.mesh]
+        let node  = ref scene.nodes[index]
+        let mesh  = ref scene.meshes[node.mesh]
         var entry = RigMesh{node: index, mesh: node.mesh, skin: NoSkin, bounds: mesh.bounds()}
 
         // Morph weights, the node's own or the mesh defaults.
@@ -173,7 +173,7 @@ private impl AnimationRig
             entry.weightFirst   = cast(u32, .restWeights.count)
             entry.weightCount   = cast(u32, targetCount)
             .nodeWeights[index] = entry.weightFirst
-            let weights         = scene.morphWeights(index)
+            let weights = scene.morphWeights(index)
             .restWeights.resize(.restWeights.count + targetCount)
             for weight, position in weights
             {
@@ -216,7 +216,7 @@ private impl AnimationRig
             {
                 for position, vertex in primitive.positions
                 {
-                    let weights = set.weights[vertex]
+                    let weights         = set.weights[vertex]
                     let weight: [4] f32 = [weights.x, weights.y, weights.z, weights.w]
                     for influence in 4 where weight[influence] > 0
                     {
@@ -243,11 +243,11 @@ private impl AnimationRig
         {
             var copy = entry
             copy.item = cast(u32, .items.count)
-            .items.add(RigItem{node:      entry.node,
-                               kind:      .Instance,
-                               source:    cast(u32, .meshes.count),
+            .items.add(RigItem{node: entry.node,
+                               kind: .Instance,
+                               source: cast(u32, .meshes.count),
                                placement: cast(u32, placement),
-                               offset:    node.instances.isEmpty() ? Matrix4x4.createIdentity() : node.instances[placement].toMatrix4x4()})
+                               offset: node.instances.isEmpty() ? Matrix4x4.createIdentity() : node.instances[placement].toMatrix4x4()})
             .meshes.add(copy)
         }
     }

@@ -7,10 +7,10 @@ impl ActionCaptureDelay
 {
     const CommandPrefix = "capture.delay."
 
-    const Delay = "capture.delay.delay"
-    const Delay0 = "capture.delay.delay0"
-    const Delay3 = "capture.delay.delay3"
-    const Delay5 = "capture.delay.delay5"
+    const Delay   = "capture.delay.delay"
+    const Delay0  = "capture.delay.delay0"
+    const Delay3  = "capture.delay.delay3"
+    const Delay5  = "capture.delay.delay5"
     const Delay10 = "capture.delay.delay10"
 }
 

@@ -42,8 +42,8 @@ impl ScreenContactShadows
         }
 
         var source = String.from("#version 450\n")
-        source += cast(string, CommonSource)
-        source += cast(string, ShadowSource)
+        source    += cast(string, CommonSource)
+        source    += cast(string, ShadowSource)
         .pipeline = try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         .prepared = true
     }
@@ -69,20 +69,20 @@ impl ScreenContactShadows
             return {}
         }
 
-        let scale = settings.resolution == .Half ? 2_u32 : 1_u32
-        let size = {width: Math.max((width + scale - 1) / scale, 1), height: Math.max((height + scale - 1) / scale, 1)}
+        let scale      = settings.resolution == .Half ? 2_u32 : 1_u32
+        let size       = {width: Math.max((width + scale - 1) / scale, 1), height: Math.max((height + scale - 1) / scale, 1)}
         let visibility = graph.createTexture("contact shadows", {width: size.width, height: size.height, format: .Rg16Float, mipmaps: false, storage: true})
-        let constants = ContactShadowConstants{view: viewIndex,
-                                               reserved: 0,
-                                               size: [size.width, size.height],
-                                               scale: scale,
-                                               samples: Math.clamp(settings.samples, 1, 24),
-                                               directionX: direction.x,
-                                               directionY: direction.y,
-                                               directionZ: direction.z,
-                                               maxDistance: settings.maxDistance,
-                                               thickness: Math.max(settings.thickness, 0.001),
-                                               strength: Math.clamp(settings.strength, 0, 1)}
+        let constants  = ContactShadowConstants{view: viewIndex,
+                                                reserved: 0,
+                                                size: [size.width, size.height],
+                                                scale: scale,
+                                                samples: Math.clamp(settings.samples, 1, 24),
+                                                directionX: direction.x,
+                                                directionY: direction.y,
+                                                directionZ: direction.z,
+                                                maxDistance: settings.maxDistance,
+                                                thickness: Math.max(settings.thickness, 0.001),
+                                                strength: Math.clamp(settings.strength, 0, 1)}
         var dispatch = ScreenDispatch.of(.pipeline, constants, size.width, size.height)
         dispatch.bind(#offsetof(ContactShadowConstants.depth), gbuffer, .Depth)
         dispatch.bind(#offsetof(ContactShadowConstants.destination), visibility, .Storage)

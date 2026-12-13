@@ -1425,7 +1425,7 @@ private impl View
         if not row.shortcut.isEmpty()
         {
             let shortcutColor = row.disabled ? colors.popupItem_DisabledText : (hot ? colors.popupItem_HotRightText : colors.popupItem_RightText)
-            var format = .textFormat(fadeColor(shortcutColor, opacity), .Right)
+            var format        = .textFormat(fadeColor(shortcutColor, opacity), .Right)
             format.font = theme.createDefaultFontFamilyFs(metrics.menuPopup_ShortcutSize)
             let line = row.detail.isEmpty() ? rect : Math.Rectangle{rect.x, rect.y + 2, rect.width, rect.height * 0.5}
             if row.kind == .Toggle or row.icon.isValid() and row.kind == .Choice

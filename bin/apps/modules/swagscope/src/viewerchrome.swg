@@ -357,7 +357,7 @@ struct ViewerErrorView
 struct ViewerErrorContent
 {
     using wnd: Wnd
-    owner: maybe *ViewerErrorView
+    owner:     maybe *ViewerErrorView
 }
 
 // Application-owned wait surface shared by every progressive viewer.
@@ -698,14 +698,14 @@ impl ViewerErrorView
 
     mtd layoutContent()
     {
-        let bounds = .scroll.view.clientRect()
-        let inset  = Math.min(24.0, bounds.width * 0.1)
-        let width  = Math.max(1.0, Math.floor(bounds.width - inset * 2))
-        let textWidth = Math.min(TextWidth, width)
-        let summaryWidth = Math.min(TextWidth, Math.max(1.0, Math.floor(bounds.width - 2 * (DotSize + DotGap))))
+        let bounds        = .scroll.view.clientRect()
+        let inset         = Math.min(24.0, bounds.width * 0.1)
+        let width         = Math.max(1.0, Math.floor(bounds.width - inset * 2))
+        let textWidth     = Math.min(TextWidth, width)
+        let summaryWidth  = Math.min(TextWidth, Math.max(1.0, Math.floor(bounds.width - 2 * (DotSize + DotGap))))
         let summaryHeight = Math.ceil(.summaryLabel.itf.measureContent({summaryWidth, 0}).y)
         let reasonHeight  = Math.ceil(.reasonLabel.itf.measureContent({textWidth, 0}).y)
-        let rowHeight = .themeMetrics().btnPush_Height
+        let rowHeight     = .themeMetrics().btnPush_Height
         const Gap = 8.0
         var actionsWidth  = 0.0
         var actionsHeight = 0.0
@@ -727,8 +727,8 @@ impl ViewerErrorView
         }
 
         let actionsGap = actionsHeight > 0 ? 24.0 : 0.0
-        let height = summaryHeight + Gap + reasonHeight + actionsGap + actionsHeight
-        let top = Math.max(12.0, (bounds.height - height) * 0.5)
+        let height     = summaryHeight + Gap + reasonHeight + actionsGap + actionsHeight
+        let top        = Math.max(12.0, (bounds.height - height) * 0.5)
         .summaryLabel.setPosition((bounds.width - summaryWidth) * 0.5, top, summaryWidth, summaryHeight, false)
         .reasonLabel.setPosition((bounds.width - textWidth) * 0.5, top + summaryHeight + Gap, textWidth, reasonHeight, false)
         .actions.setPosition((bounds.width - actionsWidth) * 0.5, top + summaryHeight + Gap + reasonHeight + actionsGap, actionsWidth, actionsHeight, false)
@@ -771,8 +771,8 @@ impl IWnd for ViewerErrorContent
     mtd impl onPaint(evt: *PaintEvent)
     {
         let painter = evt.paintContext.painter
-        let owner = unwrap .owner
-        let label = owner.summaryLabel
+        let owner   = unwrap .owner
+        let label   = owner.summaryLabel
         let font    = .theme().createDefaultFont(.themeMetrics().defaultFontSize + 2, .SemiBold)
         let width   = Math.min(Painter.measureString(label.text(), font).width, label.position.width)
         let rect    = label.surfaceRect()

@@ -21,7 +21,7 @@ impl ActionOptions
 {
     const CommandPrefix = "capture.options."
 
-    const Options = "capture.options.options"
+    const Options   = "capture.options.options"
     const Shortcuts = "capture.options.shortcuts"
 }
 
@@ -83,7 +83,7 @@ impl IActionUI for ActionOptions
             return true
         }
 
-        let dlg  = Dialog.create(main.workspaceSurface(), 800, 600, title: appStrings().dlg_TitleOptions, flags: .Resizable)
+        let dlg = Dialog.create(main.workspaceSurface(), 800, 600, title: appStrings().dlg_TitleOptions, flags: .Resizable)
         dlg.addButton(Gui.strings().dlg_Close, Dialog.BtnCancel, true)
         let shortcuts = PushButton.create(dlg, Gui.strings().shortcuts_Open, form: .Flat)
         shortcuts.fitWidthToLabel(main.themeMetrics().btnPush_Width)

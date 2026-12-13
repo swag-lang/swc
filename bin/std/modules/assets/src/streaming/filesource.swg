@@ -27,9 +27,9 @@ struct FileSourceOptions
     public
     {
         backend:    FileSourceBackend = .Automatic     // How the reads are performed.
-        threads:    u32               = 2              // I/O threads of the `Threads` backend, at least one.
-        queueDepth: u32               = 256            // Entries of the ring, one of which waits for new work.
-        direct:     bool                               // Whether the ring reads aligned ranges past the page cache.
+        threads:    u32 = 2       // I/O threads of the `Threads` backend, at least one.
+        queueDepth: u32 = 256     // Entries of the ring, one of which waits for new work.
+        direct:     bool          // Whether the ring reads aligned ranges past the page cache.
     }
 
     maxReadBytes: u64 = 1024 * 1024 * 1024     // Largest range of one ring operation; larger ones take several.
@@ -49,7 +49,7 @@ struct FileSource
 {
     options:   FileSourceOptions
     ring:      maybe *FileRing
-    ringError: String              // Why a required ring is unavailable.
+    ringError: String     // Why a required ring is unavailable.
     lanes:     Array!{*FileLane}
     next:      u32
 }
@@ -59,12 +59,12 @@ struct FileSource
 #[Swag.NoCopy]
 struct FileLane
 {
-    executor:    Executor
-    work:        Work
-    mutex:   Mutex
-    pending: Array!{FileLaneRead}
-    running: bool
-    files:   Array!{FileLaneFile}
+    executor: Executor
+    work:     Work
+    mutex:    Mutex
+    pending:  Array!{FileLaneRead}
+    running:  bool
+    files:    Array!{FileLaneFile}
 }
 
 // A read waiting on a [[Assets.Streaming.FileLane]], with the queue that receives it: batches of
@@ -200,6 +200,7 @@ private impl FileLane
             {
                 .pending.add(FileLaneRead{read, completions})
             }
+
             if .running
             {
                 return

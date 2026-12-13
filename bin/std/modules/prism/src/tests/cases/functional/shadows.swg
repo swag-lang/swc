@@ -79,10 +79,10 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
 
     // The local windows are centered on the eye and leave an inner border for blending.
     let toWorld = view.view.inverted()
-    let eye = toWorld.transformPoint({})
+    let eye     = toWorld.transformPoint({})
     for cascade in 3
     {
-        let guard = cast #bit (f32, grid.shadowViews[cascade].words[23])
+        let guard  = cast #bit (f32, grid.shadowViews[cascade].words[23])
         let center = maps.views[cascade].viewProjection.transformPoint(eye)
         Swag.require(guard > 0 and guard < 0.0625)
         Swag.require(Math.abs(center.x) < 0.002 and Math.abs(center.y) < 0.002)
@@ -92,8 +92,8 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     let far = grid.header.cascadeSplits[3]
     for corner in 4
     {
-        let x = corner & 1 ? grid.tanX : -grid.tanX
-        let y = corner & 2 ? grid.tanY : -grid.tanY
+        let x    = corner & 1 ? grid.tanX : -grid.tanX
+        let y    = corner & 2 ? grid.tanY : -grid.tanY
         let clip = maps.views[3].viewProjection.transformPoint(toWorld.transformPoint({x * far, y * far, -far}))
         Swag.require(Math.abs(clip.x) <= 1 and Math.abs(clip.y) <= 1)
     }
@@ -142,7 +142,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     let sun = Matrix4x4.createLookAt({}, {1, -1, 0.5}, {0, 1, 0}).inverted()
     discard world.addLight(Light{kind: .Directional, intensity: 3}, sun)
 
-    let bounds = Bounds{min: {-3, -1, -2}, max: {3, 2, 2}}
+    let bounds   = Bounds{min: {-3, -1, -2}, max: {3, 2, 2}}
     let settings = ShadowSettings{cascadeDistance: 40}
     var maps: ShadowMaps
     maps.atlasSize = settings.atlasSize
@@ -152,7 +152,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     maps.plan(ref grid, settings, bounds)
     Swag.require(maps.viewCount > 1 and maps.viewCount < settings.cascadeCount)
 
-    let last = maps.viewCount - 1
+    let last       = maps.viewCount - 1
     let projection = maps.views[last].viewProjection
     Swag.require(grid.header.cascadeSplits[last] == settings.cascadeDistance)
     let lightBounds = bounds.transformed(projection)
@@ -209,7 +209,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
 
     // All six faces of a light use one resolution and cover diagonals with a filter margin.
     let first = grid.gpuLights[0].words[11]
-    let side = maps.views[first].tile.size
+    let side  = maps.views[first].tile.size
     for face in first until first + 6
     {
         Swag.require(maps.views[face].tile.size == side)
@@ -229,7 +229,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     func addTriangle(scene: *Scene, corners: [3] Vector3, material: u32)
     {
         var primitive: Primitive
-        let indices: [3] u32 = [0, 1, 2]
+        let indices:   [3] u32 = [0, 1, 2]
         primitive.positions.add(corners)
         primitive.indices.add(indices)
         primitive.material = material
@@ -254,8 +254,8 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     scene.roots.add(cast(u32, scene.nodes.count - 1))
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -304,13 +304,16 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
             {
             case .SetUniforms:
                 frame = frame or command.slot == ForwardPass.FrameBinding
+
             case .SetPipeline:
                 let pipeline = device.pipeline(command.pipeline.id)
                 Swag.require(pipeline.cullMode == .None and not pipeline.colorWrite and pipeline.depthWrite)
                 Swag.require(pipeline.fragment.contains("#define PASS_SHADOW\n") and not pipeline.fragment.contains("#define PRISM_LIGHTS"))
+
             case .DrawIndexed:
                 Swag.require(frame and command.count == 3)
                 casters += 1
+
             default:
                 break
             }
@@ -335,8 +338,10 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
                 Swag.require(command.texture.id == atlas and device.sampler(command.sampler.id).compare)
                 lit = true
             }
+
         case .SetPipeline:
             Swag.require(device.pipeline(command.pipeline.id).fragment.contains("#define PRISM_LIGHTS\n"))
+
         default:
             break
         }
@@ -370,18 +375,18 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
 // filter measures, through both kinds of projection.
 #test
 {
-    let perspective = Matrix4x4.createPerspective(Math.ConstF32.Pi / 2, 1, 0.05, 12)
-    let toPerspective = ShadowMaps.depthToDistance(perspective, true)
-    let orthographic = Matrix4x4.createOrthographic(-5, 5, -5, 5, -3, 40)
-    let toOrthographic = ShadowMaps.depthToDistance(orthographic, false)
+    let perspective        = Matrix4x4.createPerspective(Math.ConstF32.Pi / 2, 1, 0.05, 12)
+    let toPerspective      = ShadowMaps.depthToDistance(perspective, true)
+    let orthographic       = Matrix4x4.createOrthographic(-5, 5, -5, 5, -3, 40)
+    let toOrthographic     = ShadowMaps.depthToDistance(orthographic, false)
     let distances: [5] f32 = [0.05, 0.3, 2, 7.5, 12]
     for distance in distances
     {
-        let clip = perspective.transformVector({0.01, -0.02, -distance, 1})
+        let clip  = perspective.transformVector({0.01, -0.02, -distance, 1})
         let depth = (clip.z / clip.w + 1) * 0.5
         Swag.require(Math.abs(1 / (toPerspective.x * depth + toPerspective.y) - distance) < distance * 1e-3)
 
-        let flat = orthographic.transformVector({1, 2, -distance, 1})
+        let flat      = orthographic.transformVector({1, 2, -distance, 1})
         let flatDepth = (flat.z / flat.w + 1) * 0.5
         Swag.require(Math.abs(toOrthographic.x * flatDepth + toOrthographic.y - distance) < 1e-4)
     }
@@ -451,7 +456,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     maps.plan(ref grid, settings, Bounds{min: {-100, -100, -100}, max: {100, 100, 100}})
     Swag.require(maps.viewCount == 1 and grid.header.cascadeSplits[0] == 40)
     let corner = view.view.inverted().transformPoint({grid.tanX * 40, grid.tanY * 40, -40})
-    let clip = maps.views[0].viewProjection.transformPoint(corner)
+    let clip   = maps.views[0].viewProjection.transformPoint(corner)
     Swag.require(Math.abs(clip.x) < 1 and Math.abs(clip.y) < 1)
 }
 

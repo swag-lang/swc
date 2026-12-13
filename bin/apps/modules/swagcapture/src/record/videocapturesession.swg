@@ -84,7 +84,7 @@ impl VideoCaptureSession
     // `sliceCount` divides a picture into 1 to 8 independently coded row bands.
     func create(path: string, area: Math.Rectangle, rate: FrameRate, drawCursor: bool, audioConfigs: [..] const Mp4.SoftwareAudioConfig = [], minimumFreeSpace: u64 = 64 * 1_024 * 1_024, quantizationQp: u32 = 0, sliceCount: u32 = 1, window: u64 = 0)->VideoCaptureSession fail
     {
-        let absolutePath = try Path.absolute(path)
+        let absolutePath    = try Path.absolute(path)
         let outputDirectory = unwrap Path.directoryName(absolutePath.toString())
         if (try Directory.freeSpace(outputDirectory)) < minimumFreeSpace
         {
@@ -94,9 +94,13 @@ impl VideoCaptureSession
         var result: #returntype
         result.outputDirectory  = outputDirectory
         result.minimumFreeSpace = minimumFreeSpace
-        result.source           = try ScreenFrameSource.create(drawCursor, cast(s32, area.x), cast(s32, area.y),
-                                                               cast(s32, area.width), cast(s32, area.height), window)
-        result.pacer            = try FramePacer.create(rate, 1_000_000, 90_000)
+        result.source = try ScreenFrameSource.create(drawCursor,
+                                                     cast(s32, area.x),
+                                                     cast(s32, area.y),
+                                                     cast(s32, area.width),
+                                                     cast(s32, area.height),
+                                                     window)
+        result.pacer = try FramePacer.create(rate, 1_000_000, 90_000)
         if window
         {
             result.source.width  &= ~1

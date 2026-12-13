@@ -27,19 +27,19 @@ impl LightHandle
 // order and the GPU copy is a direct conversion of the array.
 internal struct RenderLight
 {
-    position:   Vector3             // Center of a point, spot or area light.
-    range:      f32                 // Authored range, zero for none.
-    direction:  Vector3             // Unit direction the light travels, along the node's -Z axis.
+    position:   Vector3     // Center of a point, spot or area light.
+    range:      f32         // Authored range, zero for none.
+    direction:  Vector3     // Unit direction the light travels, along the node's -Z axis.
     kind:       LightKind
-    radiance:   Vector3             // Color times intensity: lux, candela or nits, by kind.
-    spotScale:  f32                 // Scale of the cosine to the axis in the spot falloff.
-    spotOffset: f32                 // Offset of the scaled cosine in the spot falloff.
-    axisX:      Vector3             // Unit node X axis: the tube axis, the width of a rectangle.
-    extentX:    f32                 // Sphere or disk radius, half tube length, half rectangle width, or sine of the sun's angular radius.
-    axisY:      Vector3             // Unit node Y axis: the height of a rectangle.
-    extentY:    f32                 // Tube radius, half rectangle height, disk radius, or cosine of the sun's angular radius.
-    twoSided:   bool                // Whether a rectangle or disk emits from both faces.
-    live:       bool                // Whether the slot holds a light.
+    radiance:   Vector3     // Color times intensity: lux, candela or nits, by kind.
+    spotScale:  f32         // Scale of the cosine to the axis in the spot falloff.
+    spotOffset: f32         // Offset of the scaled cosine in the spot falloff.
+    axisX:      Vector3     // Unit node X axis: the tube axis, the width of a rectangle.
+    extentX:    f32         // Sphere or disk radius, half tube length, half rectangle width, or sine of the sun's angular radius.
+    axisY:      Vector3     // Unit node Y axis: the height of a rectangle.
+    extentY:    f32         // Tube radius, half rectangle height, disk radius, or cosine of the sun's angular radius.
+    twoSided:   bool        // Whether a rectangle or disk emits from both faces.
+    live:       bool        // Whether the slot holds a light.
 }
 
 internal impl RenderLight
@@ -71,15 +71,20 @@ internal impl RenderLight
             let half = Math.clamp(light.angularDiameter.radians * 0.5, 0, Math.ConstF32.Pi / 4)
             result.extentX = Math.sin(half)
             result.extentY = Math.cos(half)
+
         case .Point, .Spot:
             result.extentX = radius
+
         case .Tube:
+
             // A tube is at least a millimeter thick, so that it has a surface to emit from.
             result.extentX = Math.max(light.length, 0) * 0.5
             result.extentY = Math.max(radius, MinTubeRadius)
+
         case .Rect:
             result.extentX = Math.max(light.width, 0) * 0.5
             result.extentY = Math.max(light.height, 0) * 0.5
+
         case .Disk:
             result.extentX = radius
             result.extentY = radius
@@ -134,12 +139,9 @@ internal impl RenderLight
         let peak = Math.max(.radiance.x, Math.max(.radiance.y, .radiance.z))
         switch .kind
         {
-        case .Rect:
-            return peak * 4 * .extentX * .extentY
-        case .Disk:
-            return peak * Math.ConstF32.Pi * .extentX * .extentX
-        default:
-            return peak
+        case .Rect: return peak * 4 * .extentX * .extentY
+        case .Disk: return peak * Math.ConstF32.Pi * .extentX * .extentX
+        default:    return peak
         }
     }
 
@@ -149,14 +151,10 @@ internal impl RenderLight
     {
         switch .kind
         {
-        case .Directional:
-            return 0
-        case .Tube:
-            return .extentX + .extentY
-        case .Rect:
-            return Math.sqrt(.extentX * .extentX + .extentY * .extentY)
-        default:
-            return .extentX
+        case .Directional: return 0
+        case .Tube:        return .extentX + .extentY
+        case .Rect:        return Math.sqrt(.extentX * .extentX + .extentY * .extentY)
+        default:           return .extentX
         }
     }
 
@@ -189,14 +187,10 @@ internal impl RenderLight
     {
         switch .kind
         {
-        case .Directional:
-            return .extentY > 0 ? .extentX / .extentY : 0
-        case .Tube:
-            return (.extentX + .extentY) * 0.5
-        case .Rect:
-            return Math.sqrt(4 * .extentX * .extentY / Math.ConstF32.Pi)
-        default:
-            return .extentX
+        case .Directional: return .extentY > 0 ? .extentX / .extentY : 0
+        case .Tube:        return (.extentX + .extentY) * 0.5
+        case .Rect:        return Math.sqrt(4 * .extentX * .extentY / Math.ConstF32.Pi)
+        default:           return .extentX
         }
     }
 }
@@ -230,7 +224,7 @@ internal impl WorldLights
         .records[slot] = RenderLight.from(light)
         .records[slot].place(transform)
         .generations[slot] += 1
-        .liveCount += 1
+        .liveCount         += 1
         return {slot, .generations[slot]}
     }
 
@@ -285,7 +279,7 @@ impl RenderWorld
         placed.direction = record.direction
         placed.axisX     = record.axisX
         placed.axisY     = record.axisY
-        deref record = placed
+        deref record     = placed
     }
 
     // Removes the light `light`; its handle no longer names anything.

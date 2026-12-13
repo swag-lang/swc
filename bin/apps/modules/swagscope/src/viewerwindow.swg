@@ -760,6 +760,7 @@ impl IWnd for ViewerWindow
         {
             .surface?.constrainPositionToScreen(topLeft: true, margin: 10)
         }
+
         .refreshHome()
         evt.accepted = true
     }
@@ -960,13 +961,13 @@ impl IWnd for ViewerWindow
         }
 
         var commands = .resolveViewerCommand(evt.id)
-        var state = commands.commandState(evt.id)
+        var state    = commands.commandState(evt.id)
         let accepted = state.accepted
         if accepted
         {
             state.base   = evt.base
             state.source = evt.source
-            deref evt = #move state
+            deref evt    = #move state
         }
 
         evt.accepted = accepted

@@ -38,15 +38,15 @@ impl ActionImage
 {
     const CommandPrefix = "capture.image."
 
-    const TrimCapture = "capture.image.trimCapture"
-    const ResizeImage = "capture.image.resizeImage"
-    const ExpandImage = "capture.image.expandImage"
-    const ExpandCapture = "capture.image.expandCapture"
-    const RestoreOrg = "capture.image.restoreOrg"
-    const FlipImage = "capture.image.flipImage"
-    const MirrorImage = "capture.image.mirrorImage"
+    const TrimCapture      = "capture.image.trimCapture"
+    const ResizeImage      = "capture.image.resizeImage"
+    const ExpandImage      = "capture.image.expandImage"
+    const ExpandCapture    = "capture.image.expandCapture"
+    const RestoreOrg       = "capture.image.restoreOrg"
+    const FlipImage        = "capture.image.flipImage"
+    const MirrorImage      = "capture.image.mirrorImage"
     const RotateImageRight = "capture.image.rotateImageRight"
-    const RotateImageLeft = "capture.image.rotateImageLeft"
+    const RotateImageLeft  = "capture.image.rotateImageLeft"
 }
 
 impl IActionUI for ActionImage

@@ -254,10 +254,12 @@ func openArchiveMember(host: *Testing.HeadlessHost, explorer: *Explorer, index: 
     for 16
     {
         let waitingForPreviews = explorer.pendingOpen != Swag.U64.Max
-        var pending            = waitingForPreviews
+        var pending = waitingForPreviews
         for preview in explorer.previews where preview.started and
-                                             (preview.opening or
-                                              (waitingForPreviews and preview.generation != explorer.generation and not preview.archivePath.isEmpty()))
+                                               (preview.opening or
+                                                (waitingForPreviews and
+                                                 preview.generation != explorer.generation and
+                                                 not preview.archivePath.isEmpty()))
         {
             preview.task.wait()
             pending = true
@@ -308,6 +310,7 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
             {
                 host.pump()
             }
+
             if window.activeChoiceIndex < window.instances.count
             {
                 let current = ref window.instances[window.activeChoiceIndex]
@@ -645,7 +648,7 @@ func clickScopeContextRadiusWhenShown(host: *Testing.HeadlessHost, radius: u64)
             for item in menu.items where item and item.name == title and not item.hidden and not item.disabled
             {
                 let client = menu.clientRect()
-                var point = menu.localToSurface(Math.Point{client.horzCenter(), item.pos + item.size * 0.5})
+                var point  = menu.localToSurface(Math.Point{client.horzCenter(), item.pos + item.size * 0.5})
                 menu.surface!.surfaceToScreen(ref point)
                 host.click(point)
                 return

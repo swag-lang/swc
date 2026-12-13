@@ -198,17 +198,17 @@ struct AppStrings
     act_SetImageKind:             string = "Set Image Kind"
     act_SetStepNumber:            string = "Set Step Number"
     act_SetTextAlignment:         string = "Set Text Alignment"
-    ui_PropColor:                 string = "Color"              // Stroke color swatch, for the forms that have no fill.
-    ui_PropStart:                 string = "Start"              // Start cap of a line or an arrow.
-    ui_PropEnd:                   string = "End"                // End cap of a line or an arrow.
-    ui_PropDash:                  string = "Dash"               // Dash pattern of a stroke.
-    ui_PropStyle:                 string = "Style"              // Section of the glyph choices: the kind of a shape, its dashes, the ends of a line.
-    ui_PropPosition:              string = "Position"           // Category of the position and size rows.
-    ui_PropTime:                  string = "Time"               // Category of an animation form's visible span.
-    ui_PropSize:                  string = "Size"               // Size row of the position category.
-    ui_ResetSteps:                string = "Reset"              // Restarts the numbered-step counter.
-    ui_OneObject:                 string = "1 object"           // Detail of the inspector title when one object is selected.
-    ui_Objects:                   string = "% objects"          // Inspector title when several objects are selected, with their count.
+    ui_PropColor:                 string = "Color"         // Stroke color swatch, for the forms that have no fill.
+    ui_PropStart:                 string = "Start"         // Start cap of a line or an arrow.
+    ui_PropEnd:                   string = "End"           // End cap of a line or an arrow.
+    ui_PropDash:                  string = "Dash"          // Dash pattern of a stroke.
+    ui_PropStyle:                 string = "Style"         // Section of the glyph choices: the kind of a shape, its dashes, the ends of a line.
+    ui_PropPosition:              string = "Position"      // Category of the position and size rows.
+    ui_PropTime:                  string = "Time"          // Category of an animation form's visible span.
+    ui_PropSize:                  string = "Size"          // Size row of the position category.
+    ui_ResetSteps:                string = "Reset"         // Restarts the numbered-step counter.
+    ui_OneObject:                 string = "1 object"      // Detail of the inspector title when one object is selected.
+    ui_Objects:                   string = "% objects"     // Inspector title when several objects are selected, with their count.
 
     // How many objects of one kind a selection holds, as "singular|plural" words around the count;
     // the inspector details a selection of several objects with them, such as "2 rectangles · 1 text".
@@ -292,13 +292,13 @@ struct AppStrings
     act_RecordActiveWindow:       string = "Record Active Window"        // Records the foreground window as an MP4.
     act_RecordMonitor:            string = "Record Screen %"             // Records one numbered screen.
     act_RecordMonitorSize:        string = "Record Screen % · % × %"     // Records one screen, with its size.
-    act_RecordingScreenChoice:   string = "Choose Recording Screen…"
-    act_StopRecording:            string = "Stop Recording"              // The same command while a recording runs.
-    lens_Timeline:                string = "Timeline"                    // Section of the lens holding the commands of an animation.
-    act_PlayAnimation:            string = "Play"                        // Plays an animation in the editor.
-    act_PauseAnimation:           string = "Pause"                       // Pauses an animation in the editor.
-    act_PreviousFrame:            string = "Previous Frame"              // Steps the playhead back one frame.
-    act_NextFrame:                string = "Next Frame"                  // Steps the playhead forward one frame.
+    act_RecordingScreenChoice:    string = "Choose Recording Screen…"
+    act_StopRecording:            string = "Stop Recording"     // The same command while a recording runs.
+    lens_Timeline:                string = "Timeline"           // Section of the lens holding the commands of an animation.
+    act_PlayAnimation:            string = "Play"               // Plays an animation in the editor.
+    act_PauseAnimation:           string = "Pause"              // Pauses an animation in the editor.
+    act_PreviousFrame:            string = "Previous Frame"     // Steps the playhead back one frame.
+    act_NextFrame:                string = "Next Frame"         // Steps the playhead forward one frame.
     act_SeekBackward:             string = "Back 10 Seconds"
     act_SeekForward:              string = "Forward 10 Seconds"
     act_ShowFromHere:             string = "Show From Here"           // The selected forms appear at the playhead.

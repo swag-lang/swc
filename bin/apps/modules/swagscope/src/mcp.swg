@@ -41,23 +41,23 @@ private struct FileInspection
 
 private struct ModelState
 {
-    path:             String
-    status:           String
-    commandTarget:    String
-    cameraRevision:   u64
+    path:              String
+    status:            String
+    commandTarget:     String
+    cameraRevision:    u64
     displayedRevision: u64
-    displayedRequest: u64
-    position:         Math.Vector3
-    target:           Math.Vector3
-    yawDegrees:       f32
-    pitchDegrees:     f32
-    verticalFov:      f32
-    distance:         f32
-    sceneRadius:      f32
-    frame:            u64
-    renderPending:    bool
-    animationPlaying: bool
-    rect:             WindowRect
+    displayedRequest:  u64
+    position:          Math.Vector3
+    target:            Math.Vector3
+    yawDegrees:        f32
+    pitchDegrees:      f32
+    verticalFov:       f32
+    distance:          f32
+    sceneRadius:       f32
+    frame:             u64
+    renderPending:     bool
+    animationPlaying:  bool
+    rect:              WindowRect
 }
 
 private var g_McpWorkspace: maybe *ViewerWorkspace
@@ -65,16 +65,15 @@ private var g_McpWorkspace: maybe *ViewerWorkspace
 func runScopeMcp() fail
 {
     let tools: [5] Mcp.Tool = [
-        {"inspect_file", "Report local file size, eligible Scope viewers, and available image or video metadata.", #raw """
+        {"inspect_file",  "Report local file size, eligible Scope viewers, and available image or video metadata.",                      #raw """
         {"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}
-        """, ref inspectMcpFile},
-        {"open_files", "Open local files or folders in a Scope window. Use list_commands to discover actions for the active viewer.", #raw """
+        """,                                                                                                                                                                                                                                                                                                                                                                                                                     ref inspectMcpFile},
+        {"open_files",    "Open local files or folders in a Scope window. Use list_commands to discover actions for the active viewer.", #raw """
         {"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":16},"layout":{"enum":["auto","side_by_side","grid"]},"rect":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"width":{"type":"integer","minimum":1,"maximum":65535},"height":{"type":"integer","minimum":1,"maximum":65535}},"required":["width","height"],"additionalProperties":false},"activate":{"type":"boolean","default":true}},"required":["paths"],"additionalProperties":false}
         """, ref openMcpFiles},
-        {"get_camera", "Report the active 3D model's load state, camera pose and last displayed frame.", EmptyInput, ref getMcpCamera},
-        {"list_commands", "Discover Swag Scope commands and their targets, with help and arguments.", Lens.ListCommandSchema, ref listScopeCommands},
-        {"run_command", "Run a named command in Swag Scope, optionally on an explicit target.", Lens.RunCommandSchema, ref runScopeCommand}
-    ]
+        {"get_camera",    "Report the active 3D model's load state, camera pose and last displayed frame.",                              EmptyInput,                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    ref getMcpCamera},
+        {"list_commands", "Discover Swag Scope commands and their targets, with help and arguments.",                                    Lens.ListCommandSchema,                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        ref listScopeCommands},
+        {"run_command",   "Run a named command in Swag Scope, optionally on an explicit target.",                                        Lens.RunCommandSchema,                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         ref runScopeCommand}]
     try Mcp.serve("swagscope", tools, ref pumpScope)
 }
 
@@ -96,7 +95,7 @@ private func scopeMcpLens()->*Lens.View fail
         return workspace.activeDocument().lens
     }
 
-    var index = createViewerPluginRegistry()
+    var index     = createViewerPluginRegistry()
     let workspace = try createScopeWorkspace(#move index, {}, automation: true)
     g_McpWorkspace = workspace
     workspace.surface!.show()
@@ -111,14 +110,14 @@ private func scopeMcpLens()->*Lens.View fail
 
 private func listScopeCommands(args: string)->String fail
 {
-    let lens = try scopeMcpLens()
+    let lens    = try scopeMcpLens()
     let catalog = try scopeCommandCatalog()
     return try lens.listMcpCommands(args, modules: ref catalog)
 }
 
 private func runScopeCommand(args: string)->String fail
 {
-    let lens = try scopeMcpLens()
+    let lens    = try scopeMcpLens()
     let catalog = try scopeCommandCatalog()
     return try lens.runMcpCommand(args, modules: ref catalog)
 }

@@ -43,7 +43,7 @@ impl BitReader
             let bytes = (63 - .bits) / 8
             .window |= (Core.BIG_ENDIAN ? Swag.byteSwap(word) : word) << .bits
             .offset += bytes
-            .bits += bytes * 8
+            .bits   += bytes * 8
             return
         }
 
@@ -52,7 +52,7 @@ impl BitReader
             let value = .offset < .source.count ? cast(u64, .source[.offset]) : 0
             .window |= value << .bits
             .offset += 1
-            .bits += 8
+            .bits   += 8
         }
     }
 
@@ -63,6 +63,7 @@ impl BitReader
         {
             .refill()
         }
+
         return cast(u32, .window & ((1_u64 << count) - 1))
     }
 
@@ -70,7 +71,7 @@ impl BitReader
     mtd skip(count: u32)
     {
         .window >>= count
-        .bits -= count
+        .bits   -= count
     }
 
     #[Swag.Inline]
@@ -90,11 +91,12 @@ impl BitReader
         {
             let chunk = .read(chunkBits + 1)
             result |= (chunk & (chunkSize - 1)) << shift
-            shift += chunkBits
+            shift  += chunkBits
             if not (chunk & chunkSize)
             {
                 break
             }
+
             if shift >= 32
             {
                 fail InvalidFormatError{"BasisLZ variable-length integer is too long"}
@@ -137,7 +139,7 @@ impl BitReader
 
             index += count
             first = (first + count) << 1
-            code <<= 1
+            code  <<= 1
         }
 
         fail InvalidFormatError{"BasisLZ Huffman code is invalid"}
@@ -180,8 +182,10 @@ impl BitReader
             {
             case 17:
                 cursor += .read(3) + 3
+
             case 18:
                 cursor += .read(7) + 11
+
             case 19, 20:
                 let repeat = code == 19 ? .read(2) + 3 : .read(7) + 7
                 if not cursor or not sizes[cursor - 1] or repeat > symbolCount - cursor
@@ -193,12 +197,12 @@ impl BitReader
                 for repeat
                 {
                     sizes[cursor] = previous
-                    cursor += 1
+                    cursor        += 1
                 }
 
             default:
                 sizes[cursor] = cast(u8, code)
-                cursor += 1
+                cursor        += 1
             }
         }
 
@@ -240,7 +244,7 @@ impl HuffmanTable
             }
 
             result.counts[size] += 1
-            used += 1
+            used    += 1
             longest = Math.max(longest, cast(u32, size))
         }
 
@@ -257,13 +261,13 @@ impl HuffmanTable
         }
 
         var nextCode, offsets: [17] u32
-        var code, offset: u32
+        var code, offset:      u32
         for length in 1 to MaxCodeLength
         {
             nextCode[length] = code
             offsets[length]  = offset
-            code = (code + result.counts[length]) << 1
-            offset += result.counts[length]
+            code             = (code + result.counts[length]) << 1
+            offset           += result.counts[length]
         }
 
         result.sorted.resize(used)

@@ -304,7 +304,7 @@ impl SceneTabs
         let menu = MenuCtrl.createPopup(me, owner: .workspace.activeDocument())
         for scene in .hidden
         {
-            let icon = .hasGlyph(scene) ? .glyph(scene) : Icon{}
+            let icon   = .hasGlyph(scene) ? .glyph(scene) : Icon{}
             let option = Format.toString("--tab=%", scene + 1)
             menu.addItem(.label(scene), TabCommands.Select, icon: icon).setArguments([option.toString()])
         }

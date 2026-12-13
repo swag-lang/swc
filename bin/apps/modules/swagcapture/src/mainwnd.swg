@@ -282,7 +282,7 @@ struct MainWnd
     }
 
     optionsSurface: maybe *Surface
-    takenHotKeys: Array!{String}     // Capture keys the desktop did not grant this process.
+    takenHotKeys:   Array!{String}     // Capture keys the desktop did not grant this process.
 
     // The timeline floating under the canvas while a timed capture is edited.
     timeline:                  maybe *TimelineBar
@@ -3257,7 +3257,7 @@ impl MainWnd
 
             with let picture = section.addPicture(name)
             {
-                .id       = ActionFile.OpenRecent
+                .id = ActionFile.OpenRecent
                 .arguments.add(item.file)
                 .paint = func|preview = item.preview|(painter, rect) { paintLensRecent(painter, rect, preview) }
             }

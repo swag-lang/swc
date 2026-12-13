@@ -10,9 +10,9 @@ using Core
 // runs unchanged on one.
 enum QueueKind
 {
-    Graphics    // Draws, dispatches and copies.
-    Compute     // Dispatches and copies, beside the graphics work.
-    Transfer    // Copies only, such as streaming uploads, beside the graphics work.
+    Graphics     // Draws, dispatches and copies.
+    Compute      // Dispatches and copies, beside the graphics work.
+    Transfer     // Copies only, such as streaming uploads, beside the graphics work.
 }
 
 // A point on the timeline of a queue, reached when the work of one submission is complete.
@@ -42,8 +42,8 @@ struct SubmitDesc
 {
     public
     {
-        queue: QueueKind = .Graphics                // Queue that runs the lists.
-        lists: [..] *const CommandList              // Lists to run, in order.
-        waits: [..] const SubmitTicket = []         // Work of other queues that must complete first.
+        queue: QueueKind = .Graphics            // Queue that runs the lists.
+        lists: [..] *const CommandList          // Lists to run, in order.
+        waits: [..] const SubmitTicket = []     // Work of other queues that must complete first.
     }
 }

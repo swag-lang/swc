@@ -211,10 +211,10 @@ struct MeshEntry
 
 struct SkinEntry
 {
-    name:                String
-    joints:              Array!{u32}
+    name:     String
+    joints:   Array!{u32}
     inverseBindMatrices: u32 = Missing
-    skeleton:            u32 = Missing
+    skeleton: u32 = Missing
 }
 
 struct ChannelTargetEntry

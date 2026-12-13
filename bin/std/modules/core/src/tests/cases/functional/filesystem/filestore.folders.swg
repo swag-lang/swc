@@ -8,7 +8,7 @@ using Swag
 {
     let root = CoreTests.makeFilesystemTestPath("core_file_store_folders")
     defer discard catch Directory.delete(root, recurse: true)
-    var catalog = expect FileStore.Catalog.open(root)
+    var catalog    = expect FileStore.Catalog.open(root)
     let userTypeId = expect Serialization.tagBinTypeId(#typeof(FileStore.UserInfo))
     Swag.require(not userTypeId.isNull())
 
@@ -17,9 +17,9 @@ using Swag
     Swag.require(expect catalog.listFolder(empty).isEmpty())
     Swag.require(expect catalog.displayPath(empty) == "Empty")
 
-    let parent = expect catalog.createFolder("Projects", Guid128{})
+    let parent      = expect catalog.createFolder("Projects", Guid128{})
     let childFolder = expect catalog.createFolder("Drafts", parent)
-    let file = expect catalog.createFile("scene.scc", childFolder)
+    let file        = expect catalog.createFile("scene.scc", childFolder)
     Swag.require(catalog.count == 4)
     Swag.require(expect catalog.displayPath(file) == "Projects/Drafts/scene.scc")
     Swag.require(expect catalog.listFolder(Guid128{}).count == 2)
@@ -54,16 +54,16 @@ using Swag
 {
     let root = CoreTests.makeFilesystemTestPath("core_file_store_folder_validation")
     defer discard catch Directory.delete(root, recurse: true)
-    var catalog = expect FileStore.Catalog.open(root)
-    let folder = expect catalog.createFolder("Assets", Guid128{})
-    let file = expect catalog.createFile("notes.txt", Guid128{})
-    let child = expect catalog.createFile("inside", folder)
+    var catalog    = expect FileStore.Catalog.open(root)
+    let folder     = expect catalog.createFolder("Assets", Guid128{})
+    let file       = expect catalog.createFile("notes.txt", Guid128{})
+    let child      = expect catalog.createFile("inside", folder)
     let childEntry = unwrap catalog.find(child)
     Swag.require(childEntry.info.parentId == folder)
 
-    var failure: Swag.Error
+    var failure:       Swag.Error
     var duplicateInfo: FileStore.UserInfo
-    duplicateInfo.id = folder
+    duplicateInfo.id   = folder
     duplicateInfo.name = "Replacement"
     discard catch catalog.createFile(#move duplicateInfo) into failure
     Swag.require(failure.value() is Errors.BadParameterError)

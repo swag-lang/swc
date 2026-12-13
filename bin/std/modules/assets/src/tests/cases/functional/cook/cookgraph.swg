@@ -30,11 +30,11 @@ struct TestCooker
 #[Swag.NoCopy]
 struct TestAssets
 {
-    assets:   HashTable!{String, TestAsset}
-    cookers:  [3] TestCooker
-    mutex:    Mutex
-    cooks:    HashTable!{String, u32}
-    absent:   bool     // Whether the material cooker is unavailable, as a compiler a shipped program lacks.
+    assets:  HashTable!{String, TestAsset}
+    cookers: [3] TestCooker
+    mutex:   Mutex
+    cooks:   HashTable!{String, u32}
+    absent:  bool     // Whether the material cooker is unavailable, as a compiler a shipped program lacks.
 }
 
 impl TestAssets
@@ -110,7 +110,7 @@ impl Cook.ICooker for TestCooker
 
     mtd impl cook(context: *Cook.CookContext) fail
     {
-        let content = try context.read(0)
+        let content        = try context.read(0)
         var result: String = cast(string, content.toSlice())
         switch .kind
         {
@@ -121,6 +121,7 @@ impl Cook.ICooker for TestCooker
             }
 
         case .Material:
+
             // The textures are known once the file is read.
             for line in Tokenize.splitLines(cast(string, content.toSlice()))
             {
@@ -188,7 +189,10 @@ func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: C
 
     let cold = cookAsset(ref cache, ref assets, "scene")
     Swag.require(cold.result.state == .Done and cold.result.cooked)
-    Swag.require(cold.stats.assets == 6 and cold.stats.cooked == 6 and cold.stats.found == 0 and cold.stats.restarts >= 2)
+    Swag.require(cold.stats.assets == 6 and
+                 cold.stats.cooked == 6 and
+                 cold.stats.found == 0 and
+                 cold.stats.restarts >= 2)
     for name in ["texA", "texB", "texShared", "matA", "matB", "scene"]
     {
         Swag.require(assets.cooked(name) == 1)

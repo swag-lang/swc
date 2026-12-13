@@ -69,8 +69,8 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
 // far the surface moved, and gives the same triangles every time.
 #test
 {
-    let sphere = icosphere(4)
-    let source = sphere.positions.toSlice()
+    let sphere     = icosphere(4)
+    let source     = sphere.positions.toSlice()
     var simplifier = MeshSimplifier.create(source, sphere.indices.toSlice())
     Swag.require(simplifier.triangles().count == sphere.indices.count and simplifier.error() == 0)
 
@@ -104,7 +104,7 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
 // error stops early, with that error at most.
 #test
 {
-    let sphere = icosphere(3)
+    let sphere     = icosphere(3)
     var simplifier = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
     Swag.require(not simplifier.reduce(0, 0.02))
     Swag.require(simplifier.error() <= 0.02 and simplifier.triangles().count < sphere.indices.count)
@@ -140,11 +140,11 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     {
         for x in Side
         {
-            let right = x >= 8
-            let a     = vertexAt(x, y, right)
-            let b     = vertexAt(x + 1, y, right)
-            let c     = vertexAt(x, y + 1, right)
-            let d     = vertexAt(x + 1, y + 1, right)
+            let right         = x >= 8
+            let a             = vertexAt(x, y, right)
+            let b             = vertexAt(x + 1, y, right)
+            let c             = vertexAt(x, y + 1, right)
+            let d             = vertexAt(x + 1, y + 1, right)
             let quad: [6] u32 = [a, b, d, a, d, c]
             indices.add(quad)
         }
@@ -162,9 +162,9 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     var area = 0_f32
     for triangle in triangles.count / 3
     {
-        let a = positions[triangles[triangle * 3]]
-        let b = positions[triangles[triangle * 3 + 1]]
-        let c = positions[triangles[triangle * 3 + 2]]
+        let a      = positions[triangles[triangle * 3]]
+        let b      = positions[triangles[triangle * 3 + 1]]
+        let c      = positions[triangles[triangle * 3 + 2]]
         let normal = (b - a).cross(c - a)
         Swag.require(normal.z > 0, "a triangle turned over")
         area += normal.z * 0.5
@@ -190,7 +190,7 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     var seamLeft, seamRight = 0
     for y in 0 to Side
     {
-        seamLeft += used.contains(vertexAt(8, y, false)) ? 1 : 0
+        seamLeft  += used.contains(vertexAt(8, y, false)) ? 1 : 0
         seamRight += used.contains(vertexAt(8, y, true)) ? 1 : 0
     }
 

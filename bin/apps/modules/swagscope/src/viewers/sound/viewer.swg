@@ -1801,33 +1801,42 @@ impl Panel
     // Gives the lens the transport and the sound of the recording.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
-        entries.addPositionCommand("scope.sound.goToLandmark", Sound.texts().cmd_NextLandmark, .GoTo, func|view = me|(position)
-        {
-            let index = catch StrConv.toU64(position) { return; }
-            if index and index <= view.landmarks.count
-            {
-                view.seekLandmark(index - 1)
-            }
-        }, list: false)
+        entries.addPositionCommand("scope.sound.goToLandmark",
+                                   Sound.texts().cmd_NextLandmark,
+                                   .GoTo,
+                                   func|view = me|(position)
+                                   {
+                                       let index = catch StrConv.toU64(position) { return; }
+                                       if index and index <= view.landmarks.count
+                                       {
+                                           view.seekLandmark(index - 1)
+                                       }
+                                   },
+                                   list: false)
 
         let texts   = appStrings()
         let strings = Sound.texts()
         let ready   = .playButton.isEnabled()
 
-        entries.addPositionCommand("scope.sound.goToTime", strings.cmd_GoToTime, .GoTo, func|view = me|(position)
-        {
-            if not position.count
-            {
-                view.promptGoToTime()
-                return
-            }
+        entries.addPositionCommand("scope.sound.goToTime",
+                                   strings.cmd_GoToTime,
+                                   .GoTo,
+                                   func|view = me|(position)
+                                   {
+                                       if not position.count
+                                       {
+                                           view.promptGoToTime()
+                                           return
+                                       }
 
-            let target = Viewer.parseTimeAddress(position, cast(f64, view.elapsed), cast(f64, view.duration))
-            if target >= 0
-            {
-                view.jumpTo(cast(f32, target))
-            }
-        }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G})
+                                       let target = Viewer.parseTimeAddress(position, cast(f64, view.elapsed), cast(f64, view.duration))
+                                       if target >= 0
+                                       {
+                                           view.jumpTo(cast(f32, target))
+                                       }
+                                   },
+                                   disabled: not ready,
+                                   defaultKey: {modifiers: .Control, key: .G})
 
         // `:` and an instant, or a displacement in seconds, go there.
         if entries.prefix == .Line

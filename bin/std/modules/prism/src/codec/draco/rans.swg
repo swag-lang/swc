@@ -139,7 +139,7 @@ impl RansSymbolDecoder
             while slot < end
             {
                 lookup[slot] = symbol
-                slot += 1
+                slot         += 1
             }
 
             total = end
@@ -182,7 +182,7 @@ impl RansSymbolDecoder
             while state < base and offset > 0
             {
                 offset -= 1
-                state = state * 256 + data[offset]
+                state  = state * 256 + data[offset]
             }
 
             let remainder = state & mask
@@ -201,7 +201,7 @@ impl RansSymbolDecoder
         while .state < .base and .offset > 0
         {
             .offset -= 1
-            .state = .state * 256 + .data[.offset]
+            .state  = .state * 256 + .data[.offset]
         }
 
         let quotient  = .state >> .precisionBits
@@ -232,7 +232,7 @@ impl RansBitDecoder
             fail InvalidFormatError{"Draco bit block is larger than its stream"}
         }
 
-        .data = reader.source[reader.position until reader.position + size]
+        .data  = reader.source[reader.position until reader.position + size]
         .state = try ransInitialState(.data, size, 3, 4096, ref .offset)
         try reader.skip(size)
     }
@@ -245,7 +245,7 @@ impl RansBitDecoder
         if .state < 4096 and .offset > 0
         {
             .offset -= 1
-            .state = .state * 256 + .data[.offset]
+            .state  = .state * 256 + .data[.offset]
         }
 
         let state     = .state
@@ -269,15 +269,15 @@ impl RansBitDecoder
             if state < 4096 and offset > 0
             {
                 offset -= 1
-                state = state * 256 + data[offset]
+                state  = state * 256 + data[offset]
             }
 
             let quotient  = state >> 8
             let remainder = state & 255
             let product   = quotient * probOne
             let isOne     = remainder < probOne
-            state         = isOne ? product + remainder : state - product - probOne
-            bits[index]   = isOne
+            state       = isOne ? product + remainder : state - product - probOne
+            bits[index] = isOne
         }
 
         .state  = state

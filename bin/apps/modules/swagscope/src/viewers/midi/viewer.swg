@@ -176,6 +176,7 @@ private impl Panel
                 item.icon = {}
             }
         }
+
         menu.addItem("25 %", "scope.midi.zoom25", checked: percent == 25)
         menu.addItem("50 %", "scope.midi.zoom50", checked: percent == 50)
         menu.addItem("100 %", "scope.midi.zoom100", checked: percent == 100)
@@ -251,11 +252,15 @@ impl Panel
     {
         .describeOptionCommands(entries)
         const levels = [25, 50, 100, 200]
-        const ids = ["scope.midi.zoom25", "scope.midi.zoom50", "scope.midi.zoom100", "scope.midi.zoom200"]
+        const ids    = ["scope.midi.zoom25", "scope.midi.zoom50", "scope.midi.zoom100", "scope.midi.zoom200"]
         for level, index in levels
         {
-            entries.add(Viewer.zoomText(cast(u32, level)), .ZoomLevels, func|view = me, level|() { view.roll.applyZoom(cast(f32, level) / 100) },
-                        checked: .hasRoll() and .zoomPercent() == level, disabled: not .hasRoll(), bindId: ids[index])
+            entries.add(Viewer.zoomText(cast(u32, level)),
+                        .ZoomLevels,
+                        func|view = me, level|() { view.roll.applyZoom(cast(f32, level) / 100) },
+                        checked: .hasRoll() and .zoomPercent() == level,
+                        disabled: not .hasRoll(),
+                        bindId: ids[index])
         }
 
         let missing = not .hasRoll()

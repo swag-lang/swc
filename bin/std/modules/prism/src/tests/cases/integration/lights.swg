@@ -95,7 +95,7 @@ func overhead(target: Vector3)->OrbitCamera
 func renderLinear(gpu: IDevice, scene: *const Scene, camera: OrbitCamera, shadows: bool = true, size: u32 = LitSize, maps = ShadowSettings{})->Pixel.Image fail
 {
     var renderer = try Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    renderer.settings.screenSpace.enabled  = false
     renderer.settings.toneMapper           = .Clamp
     renderer.settings.environmentIntensity = 0
     renderer.settings.shadows              = maps
@@ -121,16 +121,16 @@ func linearRed(image: Pixel.Image, x, y: s32)->f32
 // illuminance `illuminance` from `l`, as the glTF Sample Viewer computes it.
 func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
 {
-    let h  = (l + v).normalized()
-    let nl = Math.clamp(n.dot(l), 0, 1)
-    let nv = Math.clamp(n.dot(v), 0, 1)
-    let nh = Math.clamp(n.dot(h), 0, 1)
-    let vh = Math.clamp(v.dot(h), 0, 1)
-    let a2: f32 = 1
-    let f  = nh * nh * (a2 - 1) + 1
-    let d  = a2 / (Math.ConstF32.Pi * f * f)
-    let gv = nl * Math.sqrt(nv * nv * (1 - a2) + a2)
-    let gl = nv * Math.sqrt(nl * nl * (1 - a2) + a2)
+    let h        = (l + v).normalized()
+    let nl       = Math.clamp(n.dot(l), 0, 1)
+    let nv       = Math.clamp(n.dot(v), 0, 1)
+    let nh       = Math.clamp(n.dot(h), 0, 1)
+    let vh       = Math.clamp(v.dot(h), 0, 1)
+    let a2: f32  = 1
+    let f        = nh * nh * (a2 - 1) + 1
+    let d        = a2 / (Math.ConstF32.Pi * f * f)
+    let gv       = nl * Math.sqrt(nv * nv * (1 - a2) + a2)
+    let gl       = nv * Math.sqrt(nl * nl * (1 - a2) + a2)
     let fresnel  = 0.04 + 0.96 * Math.pow(1 - vh, 5)
     let diffuse  = 1 / Math.ConstF32.Pi
     let specular = 0.5 / (gv + gl) * d
@@ -148,12 +148,12 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     let shadowMap = expect gpu.createTexture({width: 4, height: 4, format: .Depth32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(shadowMap)
     let blocks: [1] string = ["Depth"]
-    let depthPipeline = expect gpu.createPipeline({shaders: {CoverVertex, EmptyFragment},
-                                                   uniformBlocks: blocks,
-                                                   cullMode: .None,
-                                                   attachments: {noColor: true, samples: 1},
-                                                   depthBias: 1,
-                                                   slopeBias: 1})
+    let depthPipeline      = expect gpu.createPipeline({shaders: {CoverVertex, EmptyFragment},
+                                                        uniformBlocks: blocks,
+                                                        cullMode: .None,
+                                                        attachments: {noColor: true, samples: 1},
+                                                        depthBias: 1,
+                                                        slopeBias: 1})
     defer gpu.destroyPipeline(depthPipeline)
 
     // The whole map is cleared to one, then the right half gets a depth of a quarter; the bias of
@@ -179,10 +179,10 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     let sampler = expect gpu.createSampler({compare: true, magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
     defer gpu.destroySampler(sampler)
     let samplers: [1] string = ["shadowMap"]
-    let comparePipeline = expect gpu.createPipeline({shaders: {FullVertex, CompareFragment},
-                                                     samplers: samplers,
-                                                     cullMode: .None,
-                                                     depthTest: false})
+    let comparePipeline      = expect gpu.createPipeline({shaders: {FullVertex, CompareFragment},
+                                                          samplers: samplers,
+                                                          cullMode: .None,
+                                                          depthTest: false})
     defer gpu.destroyPipeline(comparePipeline)
     let target = expect gpu.createTarget({width: 4, height: 4})
     defer gpu.destroyTarget(target)
@@ -236,28 +236,28 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let camera = overhead({})
-    let eye    = camera.position()
+    let camera       = overhead({})
+    let eye          = camera.position()
 
     // Height, intensity and range of each case: the light sits straight above the center.
-    let heights: [4] f32     = [1, 2, 3, 2]
+    let heights:     [4] f32 = [1, 2, 3, 2]
     let intensities: [4] f32 = [0.3, 1.2, 2.7, 2.4]
-    let ranges: [4] f32      = [0, 0, 0, 2.5]
+    let ranges:      [4] f32 = [0, 0, 0, 2.5]
     for index in 4
     {
-        let light = Light{kind: .Point, intensity: intensities[index], range: ranges[index]}
-        let place = Matrix4x4.createTranslation({0, heights[index], 0})
-        let one: [1] Light       = [light]
-        let two: [2] Light       = [light, light]
+        let light                = Light{kind: .Point, intensity: intensities[index], range: ranges[index]}
+        let place                = Matrix4x4.createTranslation({0, heights[index], 0})
+        let one:   [1] Light     = [light]
+        let two:   [2] Light     = [light, light]
         let atOne: [1] Matrix4x4 = [place]
         let atTwo: [2] Matrix4x4 = [place, place]
-        let lonely = litGround(one, atOne)
-        let paired = litGround(two, atTwo)
-        let single = expect renderLinear(gpu, ref lonely, camera)
-        let double = expect renderLinear(gpu, ref paired, camera)
-        let share  = linearRed(double, 16, 16) - linearRed(single, 16, 16)
+        let lonely               = litGround(one, atOne)
+        let paired               = litGround(two, atTwo)
+        let single               = expect renderLinear(gpu, ref lonely, camera)
+        let double               = expect renderLinear(gpu, ref paired, camera)
+        let share                = linearRed(double, 16, 16) - linearRed(single, 16, 16)
 
-        let distance = heights[index]
+        let distance    = heights[index]
         var window: f32 = 1
         if ranges[index] > 0
         {
@@ -279,13 +279,14 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     defer closeTestDevice(device)
     let gpu: IDevice = device
 
-    let sun: [1] Light       = [Light{kind: .Directional, intensity: 1}]
+    let sun:   [1] Light     = [Light{kind: .Directional, intensity: 1}]
     let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({0, 0, 0}, {1, -1, 0}, {0, 1, 0}).inverted()]
-    let scene  = litGround(sun, place, occluder: true)
-    let camera = overhead({0, 0, 0})
+    let scene                = litGround(sun, place, occluder: true)
+    let camera               = overhead({0, 0, 0})
 
     // The pixels where the ground at x = 1 and x = -1 shows.
     let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+
     func pixelOf(viewProjection: Matrix4x4, point: Vector3)->(s32, s32)
     {
         let ndc = viewProjection.transformPoint(point)
@@ -308,10 +309,10 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     // The same square transmits half the red light, and blocks green and blue.
     scene.materials.add(Material{metallic: 0, diffuseTransmission: {factor: 0.5, color: {1, 0, 0}}})
     scene.meshes[0].primitives[1].material = 1
-    let filtered = expect renderLinear(gpu, ref scene, camera)
+    let filtered    = expect renderLinear(gpu, ref scene, camera)
     let transmitted = linearRed(filtered, shadedX, shadedY) - inShadow
-    let color = filtered.pixelColor(shadedX, shadedY)
-    let blocked = shadowed.pixelColor(shadedX, shadedY)
+    let color       = filtered.pixelColor(shadedX, shadedY)
+    let blocked     = shadowed.pixelColor(shadedX, shadedY)
     Console.printf("filtered shadow, red % of %, green % vs %, blue % vs %\n", transmitted, sunShare, color.g, blocked.g, color.b, blocked.b)
     Swag.require(Math.abs(transmitted - 0.5 * sunShare) < 0.014)
     Swag.require(color.g == blocked.g and color.b == blocked.b)
@@ -324,7 +325,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     let caster = ref coverage.meshes[0].primitives[1]
     caster.material = 1
     let coords: [4] Vector2 = [{0, 0}, {0, 0}, {1, 0}, {1, 0}]
-    var uv: Array!{Vector2}
+    var uv:     Array!{Vector2}
     uv.add(coords)
     caster.texCoordSets.add(#move uv)
     let texels: [12] u8 = [255, 255, 255, 0, 255, 255, 255, 128, 255, 255, 255, 255]
@@ -335,15 +336,15 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     blended.setTexture(.BaseColor, {texture: 0})
     coverage.materials.add(blended)
 
-    let covered = expect renderLinear(gpu, ref coverage, camera)
-    let withoutCoverage = expect renderLinear(gpu, ref coverage, camera, shadows: false)
-    let lands: [3] f32 = [-0.37, 0, 0.37]
+    let covered            = expect renderLinear(gpu, ref coverage, camera)
+    let withoutCoverage    = expect renderLinear(gpu, ref coverage, camera, shadows: false)
+    let lands:     [3] f32 = [-0.37, 0, 0.37]
     let opacities: [3] f32 = [0, 128.0 / 255.0, 1]
     for z, i in lands
     {
-        let (x, y) = pixelOf(viewProjection, {1, 0, z})
+        let (x, y)    = pixelOf(viewProjection, {1, 0, z})
         let unblocked = linearRed(withoutCoverage, x, y)
-        let received = linearRed(covered, x, y)
+        let received  = linearRed(covered, x, y)
         Swag.require(unblocked > 0.12 and Math.abs(received - unblocked * (1 - opacities[i])) < 0.025,
                      "a blended caster's shadow does not follow its opacity")
     }
@@ -353,7 +354,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     var behind = square(0.8, 0.65, {-0.35, 0, 0})
     behind.material = 2
     coverage.meshes[0].primitives.add(#move behind)
-    let coveredGap = expect renderLinear(gpu, ref coverage, camera)
+    let coveredGap   = expect renderLinear(gpu, ref coverage, camera)
     let (gapX, gapY) = pixelOf(viewProjection, {1, 0, lands[0]})
     Swag.require(Math.abs(linearRed(coveredGap, gapX, gapY) - linearRed(covered, gapX, gapY) * 0.5) < 0.025,
                  "a clear fragment hides the shadow of a caster behind it")
@@ -369,7 +370,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     let cloth = litGround(sun, below)
     cloth.materials[0] = scene.materials[1]
     let backlit = expect renderLinear(gpu, ref cloth, camera)
-    let back = backlit.pixelColor(cast(s32, LitSize / 2), cast(s32, LitSize / 2))
+    let back    = backlit.pixelColor(cast(s32, LitSize / 2), cast(s32, LitSize / 2))
     Swag.require(back.r > 60 and back.g < 5 and back.b < 5)
 }
 
@@ -380,8 +381,8 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
-    let lights: [2] Light = [{kind: .Directional, intensity: 1}, {kind: .Point, intensity: 8, range: 20}]
+    let gpu:    IDevice       = device
+    let lights: [2] Light     = [{kind: .Directional, intensity: 1}, {kind: .Point, intensity: 8, range: 20}]
     let places: [2] Matrix4x4 = [Matrix4x4.createLookAt({}, {1, -1, 0}, {0, 1, 0}).inverted(),
                                  Matrix4x4.createTranslation({-2, 3, 0})]
     let scene = litGround(lights, places, occluder: true)
@@ -392,21 +393,21 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
 
     var renderer = expect Renderer.create(gpu)
     renderer.retainShadowAtlas = true
-    renderer.settings.screenSpace.enabled = false
+    renderer.settings.screenSpace.enabled  = false
     renderer.settings.environmentIntensity = 0
     with ref renderer.settings.shadows
     {
-        .atlasSize = 1024
-        .cascadeSize = 256
+        .atlasSize       = 1024
+        .cascadeSize     = 256
         .cascadeDistance = 10
-        .localMinSize = 128
-        .localMaxSize = 128
+        .localMinSize    = 128
+        .localMaxSize    = 128
     }
 
     expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: 96, height: 64})
     defer gpu.destroyTarget(target)
-    let black = Vector4{0, 0, 0, 1}
+    let black  = Vector4{0, 0, 0, 1}
     var camera = overhead({})
     expect renderer.render(ref world, camera, target, black)
     let first = expect gpu.readTarget(target)
@@ -416,7 +417,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
 
     camera.target.x += 3
     expect renderer.render(ref world, camera, target, black)
-    let moved = expect gpu.readTarget(target)
+    let moved  = expect gpu.readTarget(target)
     var reused = 0_u64
     for i in renderer.shadows.viewCount where renderer.shadows.views[i].retained
     {
@@ -444,7 +445,7 @@ func groundUnderEmitter(v: Vector3, luminance, halfX, halfZ, height: f32, disk: 
         let z = -half + (cast(f32, j) + 0.5) * cell
         for i in Steps
         {
-            let x = -half + (cast(f32, i) + 0.5) * cell
+            let x      = -half + (cast(f32, i) + 0.5) * cell
             let inside = disk ? x * x + z * z <= halfX * halfX : Math.abs(x) <= halfX and Math.abs(z) <= halfZ
             if not inside
             {
@@ -466,13 +467,13 @@ func centerShare(gpu: IDevice, light: Light, place: Matrix4x4, camera: OrbitCame
 {
     var dark = light
     dark.intensity = 0
-    let lit: [1] Light       = [light]
+    let lit:   [1] Light     = [light]
     let unlit: [1] Light     = [dark]
-    let at: [1] Matrix4x4    = [place]
-    let shown  = litGround(lit, at)
-    let hidden = litGround(unlit, at)
-    let bright = try renderLinear(gpu, ref shown, camera, shadows: false)
-    let black  = try renderLinear(gpu, ref hidden, camera, shadows: false)
+    let at:    [1] Matrix4x4 = [place]
+    let shown                = litGround(lit, at)
+    let hidden               = litGround(unlit, at)
+    let bright               = try renderLinear(gpu, ref shown, camera, shadows: false)
+    let black                = try renderLinear(gpu, ref hidden, camera, shadows: false)
     return linearRed(bright, 16, 16) - linearRed(black, 16, 16)
 }
 
@@ -486,14 +487,14 @@ func centerShare(gpu: IDevice, light: Light, place: Matrix4x4, camera: OrbitCame
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let camera = overhead({})
-    let v      = camera.position().normalized()
-    let down   = Matrix4x4.createLookAt({0, 1, 0}, {0, 0, 0}, {0, 0, 1}).inverted()
-    let up     = Matrix4x4.createLookAt({0, 1, 0}, {0, 2, 0}, {0, 0, 1}).inverted()
+    let camera       = overhead({})
+    let v            = camera.position().normalized()
+    let down         = Matrix4x4.createLookAt({0, 1, 0}, {0, 0, 0}, {0, 0, 1}).inverted()
+    let up           = Matrix4x4.createLookAt({0, 1, 0}, {0, 2, 0}, {0, 0, 1}).inverted()
 
-    let rect     = Light{kind: .Rect, intensity: 0.4, width: 1.5, height: 1}
-    let rectGpu  = expect centerShare(gpu, rect, down, camera)
-    let rectCpu  = groundUnderEmitter(v, 0.4, 0.75, 0.5, 1, false)
+    let rect    = Light{kind: .Rect, intensity: 0.4, width: 1.5, height: 1}
+    let rectGpu = expect centerShare(gpu, rect, down, camera)
+    let rectCpu = groundUnderEmitter(v, 0.4, 0.75, 0.5, 1, false)
     Swag.require(Math.abs(rectGpu - rectCpu) < 0.012 + rectCpu * 0.04, "a rect light differs from the integral of the BRDF over it")
 
     let disk    = Light{kind: .Disk, intensity: 0.5, radius: 0.6}
@@ -515,13 +516,13 @@ func centerShare(gpu: IDevice, light: Light, place: Matrix4x4, camera: OrbitCame
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
-    let sun: [1] Light = [Light{kind: .Directional, intensity: 1000, angularDiameter: Angle.fromDegrees(0.53)}]
+    let gpu:   IDevice       = device
+    let sun:   [1] Light     = [Light{kind: .Directional, intensity: 1000, angularDiameter: Angle.fromDegrees(0.53)}]
     let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({0, 0, 0}, {1, 0, 0}, {0, 1, 0}).inverted()]
     var scene = litGround(sun, place)
     scene.materials[0].specular.factor = 0
-    let image = expect renderLinear(gpu, ref scene, overhead({}), shadows: false)
-    let pi = Math.ConstF32.Pi
+    let image    = expect renderLinear(gpu, ref scene, overhead({}), shadows: false)
+    let pi       = Math.ConstF32.Pi
     let expected = sun[0].intensity * sun[0].angularDiameter.radians / (3 * pi * pi)
     Swag.require(Math.abs(linearRed(image, 16, 16) - expected) < 0.012, "the horizon clipped the sun incorrectly")
 }
@@ -534,8 +535,8 @@ func centerShare(gpu: IDevice, light: Light, place: Matrix4x4, camera: OrbitCame
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let camera = overhead({})
-    let v      = camera.position().normalized()
+    let camera       = overhead({})
+    let v            = camera.position().normalized()
 
     let place   = Matrix4x4.createTranslation({0, 1.5, 0})
     let point   = expect centerShare(gpu, Light{kind: .Point, intensity: 1.5}, place, camera)
@@ -547,7 +548,7 @@ func centerShare(gpu: IDevice, light: Light, place: Matrix4x4, camera: OrbitCame
     // A thin tube of intensity I along X emits 4 pi I lumens from its side, a Lambertian
     // cylinder: each length dx sends 4 I dx / (pi length) toward its broadside direction, times
     // the cosine from it.
-    let tube   = Light{kind: .Tube, intensity: 1.2, radius: 0.01, length: 2}
+    let tube    = Light{kind: .Tube, intensity: 1.2, radius: 0.01, length: 2}
     let tubeGpu = expect centerShare(gpu, tube, Matrix4x4.createTranslation({0, 1, 0}), camera)
     var tubeCpu: f32
     const Steps = 2000
@@ -614,8 +615,8 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     const Size = 129_u32
 
     let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({0, 0, 0}, {1, -1, 0}, {0, 1, 0}).inverted()]
-    let camera = overhead({1, 0, 0})
-    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let camera               = overhead({1, 0, 0})
+    let viewProjection       = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
 
     var sun: [1] Light = [Light{kind: .Directional, intensity: 1}]
     let hard  = litGround(sun, place, occluder: true)
@@ -636,7 +637,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     // When the penumbra cannot exceed the minimum filter, the sized
     // emitter keeps its lighting but its shadow must match fixed PCF.
     var limited = ShadowSettings{maxPenumbra: 1}
-    let capped = expect renderLinear(gpu, ref soft, camera, size: Size, maps: limited)
+    let capped  = expect renderLinear(gpu, ref soft, camera, size: Size, maps: limited)
     limited.softShadows = false
     let fixed = expect renderLinear(gpu, ref soft, camera, size: Size, maps: limited)
     Swag.require(capped.pixels.toSlice() == fixed.pixels.toSlice())
@@ -657,23 +658,23 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     let gpu: IDevice = device
     const Size = 65_u32
 
-    let sun: [1] Light = [Light{kind: .Directional, intensity: 1}]
+    let sun:   [1] Light     = [Light{kind: .Directional, intensity: 1}]
     let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({0, 0, 0}, {1, -0.3, 0}, {0, 1, 0}).inverted()]
-    var ground = litGround(sun, place)
-    let smooth = Vector3{-0.42, 0.9, 0}.normalized()
+    var ground               = litGround(sun, place)
+    let smooth               = Vector3{-0.42, 0.9, 0}.normalized()
     for ref normal in ground.meshes[0].primitives[0].normals
     {
         deref normal = smooth
     }
 
-    let maps = ShadowSettings{atlasSize: 512, cascadeSize: 128, cascadeDistance: 24, filterRadius: 3, normalOffset: 0.75}
+    let maps   = ShadowSettings{atlasSize: 512, cascadeSize: 128, cascadeDistance: 24, filterRadius: 3, normalOffset: 0.75}
     var camera = overhead({})
     for angle in [0.0_f32, 24.0, 48.0]
     {
         camera.yaw = Angle.fromDegrees(angle)
-        let open = expect renderLinear(gpu, ref ground, camera, shadows: false, size: Size)
+        let open     = expect renderLinear(gpu, ref ground, camera, shadows: false, size: Size)
         let filtered = expect renderLinear(gpu, ref ground, camera, size: Size, maps: maps)
-        let center = cast(s32, Size / 2)
+        let center   = cast(s32, Size / 2)
         for x in center - 6 until center + 7
         {
             let expected = linearRed(open, x, center)
@@ -695,8 +696,8 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     const Size = 129_u32
 
     let place: [1] Matrix4x4 = [Matrix4x4.createTranslation({0, 3, 0})]
-    let camera = overhead({0.75, 0, 0})
-    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let camera               = overhead({0.75, 0, 0})
+    let viewProjection       = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
 
     var lamp: [1] Light = [Light{kind: .Point, intensity: 4}]
     let hard  = litGround(lamp, place, occluder: true)
@@ -726,7 +727,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     scene.nodes.add(Node{light: 0, translation: {0, 1, 0}})
     scene.roots.add(1)
 
-    var clip: Animation
+    var clip:      Animation
     var move = AnimationSampler{components: 3}
     let times:     [2] f32 = [0, 2]
     let positions: [6] f32 = [-1, 0, 0, 1, 0, 0]
@@ -737,7 +738,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     scene.animations.add(#move clip)
 
     var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    renderer.settings.screenSpace.enabled  = false
     renderer.settings.toneMapper           = .Clamp
     renderer.settings.environmentIntensity = 0
     renderer.settings.shadows.enabled      = false
@@ -750,6 +751,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     pose.players.add(AnimationPlayer{clip: 0, looping: false})
 
     let camera = overhead({0, 0, 0})
+
     // Keep the images in flight together. Reading after each render would hide a light upload
     // that overwrites the preceding frame's storage while its draws are still on the GPU.
     var targets: [3] TargetHandle
@@ -773,8 +775,8 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
-    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
-    var levels: [3, 3] f32
+    let viewProjection   = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    var levels:  [3, 3] f32
     let grounds: [3] f32 = [-1, 0, 1]
     for target, frame in targets
     {
@@ -809,27 +811,27 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         return
     }
 
-    let sun: [1] Light       = [Light{kind: .Directional, intensity: 2}]
+    let sun:   [1] Light     = [Light{kind: .Directional, intensity: 2}]
     let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({}, {2, -1, 0}, {0, 1, 0}).inverted()]
     var scene = litGround(sun, place)
     scene.meshes[0].primitives.add(square(0.45, 0.18))
     var renderer = expect Renderer.create(gpu)
-    renderer.settings.samples = 1
-    renderer.settings.shadows.enabled = false
-    renderer.settings.environmentIntensity = 0
-    renderer.settings.toneMapper = .Clamp
-    renderer.settings.screenSpace.enabled = true
-    renderer.settings.screenSpace.occlusion.enabled = false
+    renderer.settings.samples                         = 1
+    renderer.settings.shadows.enabled                 = false
+    renderer.settings.environmentIntensity            = 0
+    renderer.settings.toneMapper                      = .Clamp
+    renderer.settings.screenSpace.enabled             = true
+    renderer.settings.screenSpace.occlusion.enabled   = false
     renderer.settings.screenSpace.reflections.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
     const Size = 129_u32
-    let camera = overhead({})
-    let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
-    let (x, y) = pixelOf(projection, {0.375, 0, 0}, Size)
+    let camera         = overhead({})
+    let projection     = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let (x, y)         = pixelOf(projection, {0.375, 0, 0}, Size)
     let (openX, openY) = pixelOf(projection, {-0.6, 0, 0}, Size)
-    let target = expect gpu.createTarget({width: Size, height: Size})
+    let target         = expect gpu.createTarget({width: Size, height: Size})
     defer gpu.destroyTarget(target)
     for resolution in [ScreenSpaceResolution.Half, .Full]
     {
@@ -839,7 +841,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         renderer.settings.contactShadows.maxDistance = 0.5
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let longRay = expect gpu.readTarget(target)
-        let lit = linearRed(shortRay, x, y)
+        let lit     = linearRed(shortRay, x, y)
         Swag.require(lit > 0.1 and Math.abs(linearRed(longRay, x, y) / lit - 0.3) < 0.04)
         Swag.require(Math.abs(linearRed(longRay, openX, openY) - linearRed(shortRay, openX, openY)) < 0.005)
     }
@@ -856,17 +858,17 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     const Size = 65_u32
     let place: [1] Matrix4x4 = [Matrix4x4.createTranslation({-3, 1, 0})]
     let camera = overhead({})
-    let maps = ShadowSettings{atlasSize: 512, localMaxSize: 128, localMinSize: 128, filterRadius: 4, normalOffset: 0.5}
+    let maps   = ShadowSettings{atlasSize: 512, localMaxSize: 128, localMinSize: 128, filterRadius: 4, normalOffset: 0.5}
     for radius in [0.0_f32, 0.2_f32]
     {
         let lamp: [1] Light = [Light{kind: .Point, intensity: 16, range: 6, radius: radius}]
-        let ground = litGround(lamp, place)
-        let open = expect renderLinear(gpu, ref ground, camera, shadows: false, size: Size)
-        let filtered = expect renderLinear(gpu, ref ground, camera, size: Size, maps: maps)
+        let ground          = litGround(lamp, place)
+        let open            = expect renderLinear(gpu, ref ground, camera, shadows: false, size: Size)
+        let filtered        = expect renderLinear(gpu, ref ground, camera, size: Size, maps: maps)
         for x in 24 until 41
         {
             let expected = linearRed(open, x, 32)
-            let actual = linearRed(filtered, x, 32)
+            let actual   = linearRed(filtered, x, 32)
             Swag.require(expected > 0.04 and actual >= expected * 0.98, "a local shadow darkens its own receiver")
         }
     }

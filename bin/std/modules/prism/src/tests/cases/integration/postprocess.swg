@@ -272,6 +272,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     var settings: RenderSettings
     settings.bloom = {intensity: 1, levels: 6}
+
     // A flat field must also survive sharpening at radiances above 1000.
     settings.resolution.sharpness = 1
     let paint = PaintPass{pipeline: pipeline, uniforms: {outside: {4096, 0.25, 0.5, 1}}}

@@ -25,8 +25,8 @@ struct SkinInfluences
 {
     public
     {
-        joints:  Array!{u16}        // Four joint indices per vertex.
-        weights: Array!{Vector4}    // Weight of each of the four joints, per vertex.
+        joints:  Array!{u16}         // Four joint indices per vertex.
+        weights: Array!{Vector4}     // Weight of each of the four joints, per vertex.
     }
 }
 
@@ -152,9 +152,9 @@ struct Mesh
 {
     public
     {
-        name:       String     // Name given by the source file, possibly empty.
+        name:       String                // Name given by the source file, possibly empty.
         primitives: Array!{Primitive}     // Parts of the mesh, one per material.
-        weights:    Array!{f32}     // Default morph target weights, one per target, or empty for zeros.
+        weights:    Array!{f32}           // Default morph target weights, one per target, or empty for zeros.
     }
 }
 

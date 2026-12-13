@@ -39,13 +39,15 @@ func readCookedResource(path: string, cooker: Cook.Cooker, key: Cook.Key, sectio
     }
 
     let resource = index.find(name)
-    if index.producer != cooker.producer() or index.key != key.value64() or resource == Streaming.Pack.NoResource or
+    if index.producer != cooker.producer() or
+       index.key != key.value64() or
+       resource == Streaming.Pack.NoResource or
        index.resourceKind(resource) != cast(u32, section)
     {
         return result
     }
 
-    var files  = Streaming.FileSource.create({threads: 1})
+    var files = Streaming.FileSource.create({threads: 1})
     var source: Streaming.Pack.Source
     source.open(index, path, ref files)
     return catch source.readResource(name) orelse Array!{u8}{}

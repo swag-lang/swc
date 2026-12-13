@@ -56,9 +56,9 @@ struct PrimitiveFile
 {
     public
     {
-        bounds:      Bounds                    // Box of the positions in the node's local space.
-        vertexCount: u64                       // Vertices the decoded primitive holds, before any split of generated tangents.
-        indexCount:  u64                       // Triangle indices the decoded primitive holds.
+        bounds:      Bounds     // Box of the positions in the node's local space.
+        vertexCount: u64        // Vertices the decoded primitive holds, before any split of generated tangents.
+        indexCount:  u64        // Triangle indices the decoded primitive holds.
         ranges:      Array!{GeometryRange}     // Byte ranges read to build it; empty when the primitive is not deferred.
     }
 

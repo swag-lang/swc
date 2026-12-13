@@ -144,7 +144,7 @@ const ModeFloors: [19] f64 = [44, 53, 48, 42, 52, 45, 53, 40, 100, 41, 43, 51, 4
     Swag.require(source.data().count == 16 * 16 * 16)
     let transcoded = expect source.decode()
     let decoded    = expect reader.read(0)
-    var worst = 100.0
+    var worst      = 100.0
     for row in 16
     {
         worst = Math.min(worst, rowsPsnr(transcoded, decoded, cast(s32, row * 4)))
@@ -195,8 +195,8 @@ const ModeFloors: [19] f64 = [44, 53, 48, 42, 52, 45, 53, 40, 100, 41, 43, 51, 4
 // An RGB descriptor marks the transcoded texture opaque, an sRGB transfer function marks it sRGB.
 #test
 {
-    var state = 7_u64
-    let block = randomBlock(0, ref state)
+    var state  = 7_u64
+    let block  = randomBlock(0, ref state)
     let file   = uastcBc7Fixture(block, 4, 4, channels: 0, transfer: 2)
     var reader = expect ImageReader.decode("srgb.ktx2", nnBytes(file.toSlice()))
     let source = expect reader.readCompressedTexture(0)
@@ -207,7 +207,7 @@ const ModeFloors: [19] f64 = [44, 53, 48, 42, 52, 45, 53, 40, 100, 41, 43, 51, 4
 // either transcode or fail with a format error.
 #test
 {
-    var state = 0x2545F4914F6CDD1D_u64
+    var state    = 0x2545F4914F6CDD1D_u64
     var reserved = randomBlock(1, ref state)
     reserved[0] = 0x45
     let invalid = uastcBc7Fixture(reserved, 4, 4)
@@ -225,7 +225,7 @@ const ModeFloors: [19] f64 = [44, 53, 48, 42, 52, 45, 53, 40, 100, 41, 43, 51, 4
             blocks.add(randomBlock(cast(u32, nextRandom(ref state) % Uastc.ModeCount), ref state))
         }
 
-        let file  = uastcBc7Fixture(blocks.toSlice(), 16, 16)
+        let file = uastcBc7Fixture(blocks.toSlice(), 16, 16)
         var bytes: Array!{u8}
         bytes.add(nnBytes(file.toSlice()))
         for 1 + nextRandom(ref state) % 4

@@ -12,7 +12,7 @@ struct Layout
     {
         bindings:      Array!{Binding}       // Bindings of every stage, sorted by set and binding.
         pushConstants: PushConstantRange     // Union of the push-constant ranges; size zero when none.
-        setCount:      u32                   // One more than the highest set index used, or zero.
+        setCount:      u32     // One more than the highest set index used, or zero.
     }
 }
 
@@ -25,8 +25,8 @@ impl Layout
     func merge(stages: [..] const Reflection)->Layout fail
     {
         var result: #returntype
-        var first   = Swag.U32.Max
-        var end     = 0_u32
+        var first = Swag.U32.Max
+        var end   = 0_u32
         for stage in stages
         {
             for binding in stage.bindings

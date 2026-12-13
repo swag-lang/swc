@@ -16,9 +16,9 @@ struct Tier
 {
     public
     {
-        path:   string = ""                       // Directory of the results.
-        access: TierAccess = .ReadWrite           // What the cache does with it.
-        shared: bool                              // Whether other machines use it too, as a directory on a network volume.
+        path:   string     = ""             // Directory of the results.
+        access: TierAccess = .ReadWrite     // What the cache does with it.
+        shared: bool     // Whether other machines use it too, as a directory on a network volume.
     }
 }
 
@@ -27,13 +27,13 @@ struct CacheOptions
 {
     public
     {
-        tiers:         [..] const Tier = []           // Where results are kept, looked up in order; none keeps nothing.
-        localBudget:   u64 = 4 * 1024 * 1024 * 1024   // Bytes each writable local tier keeps, the least recently used evicted beyond; zero for no bound.
-        sharedTimeout: u32 = 2000                     // Milliseconds a lookup waits for a shared tier before it counts as a miss.
-        sharedRetry:   u32 = 30_000                   // Milliseconds a shared tier is skipped after it timed out.
-        copyShared:    bool = true                    // Whether a result found in a shared tier is copied to the first writable local one, rather than read where it is.
-        verifySources: bool                           // Whether every input is hashed each time, rather than trusted to the source index while its file is unchanged.
-        racyWindow:    u32 = 2000                     // Milliseconds a source must be older than for its digest to be remembered (the precision of write times).
+        tiers:         [..] const Tier = []     // Where results are kept, looked up in order; none keeps nothing.
+        localBudget:   u64  = 4 * 1024 * 1024 * 1024     // Bytes each writable local tier keeps, the least recently used evicted beyond; zero for no bound.
+        sharedTimeout: u32  = 2000              // Milliseconds a lookup waits for a shared tier before it counts as a miss.
+        sharedRetry:   u32  = 30_000            // Milliseconds a shared tier is skipped after it timed out.
+        copyShared:    bool = true              // Whether a result found in a shared tier is copied to the first writable local one, rather than read where it is.
+        verifySources: bool                     // Whether every input is hashed each time, rather than trusted to the source index while its file is unchanged.
+        racyWindow:    u32  = 2000              // Milliseconds a source must be older than for its digest to be remembered (the precision of write times).
     }
 }
 
@@ -42,15 +42,15 @@ struct CacheStats
 {
     public
     {
-        localHits:       u64                  // Lookups found in a local tier.
-        sharedHits:      u64                  // Lookups found in a shared tier.
-        misses:          u64                  // Lookups found nowhere.
-        damaged:         u64                  // Files found damaged, cut or of another producer, and treated as misses.
-        published:       u64                  // Results written to a local tier.
-        sharedPublished: u64                  // Results written to a shared tier.
-        sharedTimeouts:  u64                  // Shared lookups that did not answer in time.
-        evicted:         u64                  // Files evicted from local tiers.
-        evictedBytes:    u64                  // Bytes of them.
+        localHits:       u64     // Lookups found in a local tier.
+        sharedHits:      u64     // Lookups found in a shared tier.
+        misses:          u64     // Lookups found nowhere.
+        damaged:         u64     // Files found damaged, cut or of another producer, and treated as misses.
+        published:       u64     // Results written to a local tier.
+        sharedPublished: u64     // Results written to a shared tier.
+        sharedTimeouts:  u64     // Shared lookups that did not answer in time.
+        evicted:         u64     // Files evicted from local tiers.
+        evictedBytes:    u64     // Bytes of them.
         sources:         SourceIndexStats     // Counters of the source index.
     }
 }
@@ -60,9 +60,9 @@ struct Lookup
 {
     public
     {
-        key:  Key                 // Key the lookup searched for.
-        path: String              // File of the result; empty for a miss.
-        tier: u32 = NoTier        // Tier of the file.
+        key:  Key              // Key the lookup searched for.
+        path: String           // File of the result; empty for a miss.
+        tier: u32 = NoTier     // Tier of the file.
     }
 }
 
@@ -101,11 +101,11 @@ struct CacheEntry
 {
     public
     {
-        path:    String              // File of the result.
-        cooker:  String              // Name of its cooker.
-        key:     Key                 // Key of its content.
-        size:    u64                 // Bytes of the file.
-        lastUse: Time.DateTime       // Last time it was written or found, in a local tier.
+        path:    String            // File of the result.
+        cooker:  String            // Name of its cooker.
+        key:     Key               // Key of its content.
+        size:    u64               // Bytes of the file.
+        lastUse: Time.DateTime     // Last time it was written or found, in a local tier.
     }
 }
 
@@ -162,22 +162,22 @@ if not cache.lookup(cooker, key).isHit()
 #[Swag.NoCopy]
 struct Cache
 {
-    options: CacheOptions
-    tiers:   Array!{*CacheTier}
-    sources: SourceIndex
-    mutex:   Mutex
+    options:  CacheOptions
+    tiers:    Array!{*CacheTier}
+    sources:  SourceIndex
+    mutex:    Mutex
     counters: CacheStats
-    cookers:  HashTable!{String, u32}      // Version of each registered cooker.
+    cookers:  HashTable!{String, u32}     // Version of each registered cooker.
 }
 
 #[Swag.NoDoc]
 #[Swag.NoCopy]
 struct CacheTier
 {
-    path:     String
-    access:   TierAccess
-    shared:   bool
-    used:     u64                      // Bytes of the results of a local tier, as last counted.
+    path:   String
+    access: TierAccess
+    shared: bool
+    used:   u64     // Bytes of the results of a local tier, as last counted.
 
     // A shared tier runs its I/O on a thread of its own, so that a slow volume holds no worker.
     executor:     Executor
@@ -185,7 +185,7 @@ struct CacheTier
     mutex:        Mutex
     jobs:         Array!{*TierJob}
     running:      bool
-    offlineUntil: u64                  // Ticks of the monotonic clock until which the tier is skipped.
+    offlineUntil: u64     // Ticks of the monotonic clock until which the tier is skipped.
 }
 
 #[Swag.NoDoc]
@@ -204,8 +204,8 @@ struct TierJob
     path:      String
     producer:  u64
     key:       u64
-    whole:     bool                    // Whether a find reads and checks the whole file, to copy it.
-    bytes:     Array!{u8}              // What a write writes; the file a find read whole.
+    whole:     bool           // Whether a find reads and checks the whole file, to copy it.
+    bytes:     Array!{u8}     // What a write writes; the file a find read whole.
     found:     bool
     mutex:     Mutex
     done:      Condition
@@ -405,7 +405,7 @@ impl Cache
             let files = catch Directory.enumerateFiles(tier.path, ManifestExtension) orelse Array!{File.FileInfo}{}
             for file in files
             {
-                let bytes = catch File.readAllBytes(file.fullName) orelse Array!{u8}{}
+                let bytes    = catch File.readAllBytes(file.fullName) orelse Array!{u8}{}
                 let manifest = catch Manifest.decode(bytes.toSlice()) orelse Manifest{}
                 if manifest.cooker.count
                 {
@@ -526,7 +526,7 @@ impl Cache
                 input.offset = try reader.value!{u64}()
                 input.size   = try reader.value!{u64}()
                 input.path   = String.from(cast(string, context.parameters[reader.offset to]))
-                let digest   = cache.sources.digestRead(input, stamp, context.input, when)
+                let digest = cache.sources.digestRead(input, stamp, context.input, when)
                 context.output.add(digest)
             }
 
@@ -632,7 +632,7 @@ internal impl Cache
     {
         var result: #returntype
         result.tier = Lookup.NoTier
-        let copyTo  = .copyTarget()
+        let copyTo = .copyTarget()
         for tier, index in .tiers where tier.access != .Write
         {
             let path = Path.combine(tier.path, name)
@@ -762,7 +762,7 @@ internal impl Cache
             .mutex.lock()
             defer .mutex.unlock()
             tier.used += bytes
-            over = .options.localBudget and tier.used > .options.localBudget
+            over      = .options.localBudget and tier.used > .options.localBudget
         }
 
         if over
@@ -778,7 +778,7 @@ internal impl Cache
         var files = catch Directory.enumerateFiles(tier.path) orelse Array!{File.FileInfo}{}
         let now   = Time.Timestamp.utcNow()
         var kept: Array!{File.FileInfo}
-        var used = 0_u64
+        var used  = 0_u64
         for file in files
         {
             let extension = Path.extension(file.fullName) orelse ""
@@ -818,7 +818,7 @@ internal impl Cache
 
                 used -= file.size
                 .mutex.lock()
-                .counters.evicted += 1
+                .counters.evicted      += 1
                 .counters.evictedBytes += file.size
                 .mutex.unlock()
             }

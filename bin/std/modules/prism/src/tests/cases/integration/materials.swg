@@ -7,19 +7,19 @@ using Core, Core.Math
 // texture coordinate set maps the image upright; the second mirrors it left to right.
 func square(material: Prism.Material)->Prism.Scene
 {
-    var result: #returntype
+    var result:    #returntype
     var primitive: Prism.Primitive
-    let corners: [4] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}]
+    let corners:   [4] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}]
     primitive.positions.add(corners)
     for 4
     {
         primitive.normals.add({0, 0, 1})
     }
 
-    let upright: [4] Vector2  = [{0, 1}, {1, 1}, {1, 0}, {0, 0}]
+    let upright:  [4] Vector2 = [{0, 1}, {1, 1}, {1, 0}, {0, 0}]
     let mirrored: [4] Vector2 = [{1, 1}, {0, 1}, {0, 0}, {1, 0}]
-    var first:  Array!{Vector2}
-    var second: Array!{Vector2}
+    var first:    Array!{Vector2}
+    var second:   Array!{Vector2}
     first.add(upright)
     second.add(mirrored)
     primitive.texCoordSets.add(#move first)
@@ -77,8 +77,8 @@ func whiteFurnace()->Pixel.Image
 {
     const Width  = 64
     const Height = 32
-    var result   = Pixel.Image.create(Width, Height, .RGBF32)
-    let texels   = cast([*] f32, result.pixels.storage())
+    var result = Pixel.Image.create(Width, Height, .RGBF32)
+    let texels = cast([*] f32, result.pixels.storage())
     for index in Width * Height * 3
     {
         texels[index] = 1
@@ -105,10 +105,13 @@ func whiteFurnace()->Pixel.Image
     expect renderer.setEnvironment(whiteFurnace(), {cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 256,
                                                     irradianceSize: 16, sheenSize: 16, sheenSamples: 16})
 
-    var unlit = square(Prism.Material{unlit: true})
-    let white = expect drawn(gpu, ref renderer, ref unlit)
+    var unlit     = square(Prism.Material{unlit: true})
+    let white     = expect drawn(gpu, ref renderer, ref unlit)
     let reference = white.pixelColor(32, 32)
-    Swag.require(reference.r > 150 and reference.r < 230 and reference.r == reference.g and reference.g == reference.b)
+    Swag.require(reference.r > 150 and
+                 reference.r < 230 and
+                 reference.r == reference.g and
+                 reference.g == reference.b)
 
     var dielectric = square(Prism.Material{metallic: 0, roughness: 0.5})
     let diffuse    = expect drawn(gpu, ref renderer, ref dielectric)
@@ -204,8 +207,7 @@ func whiteFurnace()->Pixel.Image
     let plain = expect drawn(gpu, ref renderer, ref scene)
     let left  = plain.pixelColor(22, 32)
     let right = plain.pixelColor(42, 32)
-    Swag.require(left.r > 200 and left.g < 40 and right.g > 200 and right.r < 40 or
-                 left.g > 200 and left.r < 40 and right.r > 200 and right.g < 40)
+    Swag.require(left.r > 200 and left.g < 40 and right.g > 200 and right.r < 40 or left.g > 200 and left.r < 40 and right.r > 200 and right.g < 40)
 
     scene.materials[0].setTexture(.BaseColor, {texture: 0, transform: {offset: {0.5, 0}}})
     let shifted = expect drawn(gpu, ref renderer, ref scene)
@@ -245,10 +247,10 @@ func whiteFurnace()->Pixel.Image
 // its face; otherwise the halves share the fold and have no normals.
 func fold(flat: bool)->Prism.Scene
 {
-    var result: #returntype
+    var result:    #returntype
     var primitive: Prism.Primitive
-    let left:  [4] Vector3 = [{-1, -1, -0.5}, {0, -1, 0.5}, {0, 1, 0.5}, {-1, 1, -0.5}]
-    let right: [4] Vector3 = [{0, -1, 0.5}, {1, -1, -0.5}, {1, 1, -0.5}, {0, 1, 0.5}]
+    let left:      [4] Vector3 = [{-1, -1, -0.5}, {0, -1, 0.5}, {0, 1, 0.5}, {-1, 1, -0.5}]
+    let right:     [4] Vector3 = [{0, -1, 0.5}, {1, -1, -0.5}, {1, 1, -0.5}, {0, 1, 0.5}]
     if flat
     {
         primitive.positions.add(left)
@@ -298,10 +300,10 @@ func fold(flat: bool)->Prism.Scene
     renderer.settings.screenSpace.enabled = false
     renderer.settings.headlight = 0.5
 
-    var faces    = fold(true)
-    var computed = fold(false)
-    let expected = expect drawn(gpu, ref renderer, ref faces)
-    let shaded   = expect drawn(gpu, ref renderer, ref computed)
+    var faces            = fold(true)
+    var computed         = fold(false)
+    let expected         = expect drawn(gpu, ref renderer, ref faces)
+    let shaded           = expect drawn(gpu, ref renderer, ref computed)
     let samples: [4] s32 = [20, 26, 38, 44]
     for x in samples
     {
@@ -320,16 +322,16 @@ func fold(flat: bool)->Prism.Scene
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
-    renderer.settings.headlight = 2
+    renderer.settings.screenSpace.enabled  = false
+    renderer.settings.headlight            = 2
     renderer.settings.environmentIntensity = 0
-    renderer.settings.toneMapper = .Clamp
+    renderer.settings.toneMapper           = .Clamp
 
     var colors: [2] Pixel.Color
     for i in 2
     {
         var scene = square(Prism.Material{metallic: 0, roughness: 0.7})
-        let sign = i == 0 ? 1.0_f32 : -1.0_f32
+        let sign  = i == 0 ? 1.0_f32 : -1.0_f32
         for 4
         {
             scene.meshes[0].primitives[0].tangents.add({1, 0, 0, sign})
@@ -357,21 +359,21 @@ func fold(flat: bool)->Prism.Scene
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
-    renderer.settings.headlight = 0.2
+    renderer.settings.screenSpace.enabled  = false
+    renderer.settings.headlight            = 0.2
     renderer.settings.environmentIntensity = 0
-    renderer.settings.toneMapper = .Clamp
+    renderer.settings.toneMapper           = .Clamp
 
-    let material = Prism.Material{metallic: 1, roughness: 0.35, anisotropy: {strength: 0.7}}
+    let material      = Prism.Material{metallic: 1, roughness: 0.35, anisotropy: {strength: 0.7}}
     let texel: [4] u8 = [99, 177, 242, 255]
-    var mapped = square(material)
+    var mapped        = square(material)
     mapped.images.add(Pixel.Image.create(1, 1, .RGBA8, texel))
     mapped.textures.add(Prism.Texture{image: 0})
     mapped.materials[0].setTexture(.Normal, {texture: 0})
 
     var tilted = square(material)
-    let n = Vector3{-57, 99, 229}.normalized()
-    let t = Vector3{1, 0, 0} - Vector3{n.x, n.y, 1 + n.z} * (n.x / (1 + n.z))
+    let n      = Vector3{-57, 99, 229}.normalized()
+    let t      = Vector3{1, 0, 0} - Vector3{n.x, n.y, 1 + n.z} * (n.x / (1 + n.z))
     for i in 4
     {
         mapped.meshes[0].primitives[0].tangents.add({1, 0, 0, 1})
@@ -380,7 +382,7 @@ func fold(flat: bool)->Prism.Scene
     }
 
     let reference = expect drawn(gpu, ref renderer, ref tilted)
-    let image = expect drawn(gpu, ref renderer, ref mapped)
+    let image     = expect drawn(gpu, ref renderer, ref mapped)
     Swag.require(reference.pixelColor(32, 32).r > 60)
     for x in 16 until 48
     {
@@ -397,13 +399,13 @@ func fold(flat: bool)->Prism.Scene
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    renderer.settings.screenSpace.enabled  = false
     renderer.settings.environmentIntensity = 0
     renderer.settings.toneMapper = .Clamp
-    var plain = square(Prism.Material{unlit: true, baseColor: {0.48, 0.24, 0.12, 1}})
+    var plain     = square(Prism.Material{unlit: true, baseColor: {0.48, 0.24, 0.12, 1}})
     let reference = (expect drawn(gpu, ref renderer, ref plain)).pixelColor(32, 32)
-    var coated = square(Prism.Material{metallic: 0.5, roughness: 0.4, emissive: {0.5, 0.25, 0.125},
-                                      clearcoat: {factor: 1}, iridescence: {factor: 1}})
+    var coated    = square(Prism.Material{metallic: 0.5, roughness: 0.4, emissive: {0.5, 0.25, 0.125},
+                                          clearcoat: {factor: 1}, iridescence: {factor: 1}})
     let actual = (expect drawn(gpu, ref renderer, ref coated)).pixelColor(32, 32)
     Swag.require(reference.r > 100 and channelDistance(actual, reference) <= 1)
 }

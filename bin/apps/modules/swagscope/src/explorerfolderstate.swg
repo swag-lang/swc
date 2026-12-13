@@ -56,17 +56,18 @@ impl ExplorerFolderState
 
     mtd const apply(explorer: *Explorer)
     {
-        explorer.mode            = cast(u32, .mode) < ExplorerModeValues.count ? .mode : .Medium
-        explorer.forced          = .forced
-        explorer.forcedBoard     = cast(u32, .board) < ExplorerBoardValues.count ? .board : .Grid
-        explorer.artworkSource   = cast(u32, .artwork) < ExplorerArtworkSourceValues.count ? .artwork : .Online
-        explorer.thumbnailCrop   = cast(u32, .crop) < ThumbnailCropModes.count ? .crop : .Attention
-        explorer.kindFilter      = cast(u32, .kind) < ExplorerKindFilterValues.count ? .kind : .All
+        explorer.mode                  = cast(u32, .mode) < ExplorerModeValues.count ? .mode : .Medium
+        explorer.forced                = .forced
+        explorer.forcedBoard           = cast(u32, .board) < ExplorerBoardValues.count ? .board : .Grid
+        explorer.artworkSource         = cast(u32, .artwork) < ExplorerArtworkSourceValues.count ? .artwork : .Online
+        explorer.thumbnailCrop         = cast(u32, .crop) < ThumbnailCropModes.count ? .crop : .Attention
+        explorer.kindFilter            = cast(u32, .kind) < ExplorerKindFilterValues.count ? .kind : .All
         explorer.additionalKindFilters = .additionalKinds
         if explorer.kindFilter != .All
         {
             explorer.additionalKindFilters &= ~explorer.kindFilterBit(explorer.kindFilter)
         }
+
         explorer.sortColumn      = .sortColumn < ExplorerColumnValues.count and explorerColumnSortable(ExplorerColumnValues[.sortColumn]) ? .sortColumn : 0
         explorer.descending      = .descending
         explorer.showTileCaption = .showTileCaption

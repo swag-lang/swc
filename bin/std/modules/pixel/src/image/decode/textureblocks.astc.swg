@@ -340,7 +340,7 @@ private func unquantizeAstcWeight(range, value: u32)->u32
 private func astcBlockMode(mode: u32)->AstcBlockMode
 {
     var result: #returntype
-    var range: u32
+    var range:  u32
     let a = (mode >> 5) & 3
     result.dualPlane = ((mode >> 10) & 1) != 0
     var precise = ((mode >> 9) & 1) != 0
@@ -353,12 +353,15 @@ private func astcBlockMode(mode: u32)->AstcBlockMode
         case 0:
             result.width  = b + 4
             result.height = a + 2
+
         case 1:
             result.width  = b + 8
             result.height = a + 2
+
         case 2:
             result.width  = a + 2
             result.height = b + 8
+
         default:
             if mode & 0x100
             {
@@ -380,14 +383,17 @@ private func astcBlockMode(mode: u32)->AstcBlockMode
         case 0:
             result.width  = 12
             result.height = a + 2
+
         case 1:
             result.width  = a + 2
             result.height = 12
+
         case 2:
             result.width     = a + 6
             result.height    = ((mode >> 9) & 3) + 6
             result.dualPlane = false
             precise          = false
+
         default:
             if a >= 2
             {
@@ -431,7 +437,10 @@ private func astcVoidExtentColor(block: AstcBits)->u32
     }
 
     // Keep the top eight bits of each UNORM16 channel.
-    return block.field(72, 8) | (block.field(88, 8) << 8) | (block.field(104, 8) << 16) | (block.field(120, 8) << 24)
+    return block.field(72, 8) |
+           (block.field(88, 8) << 8) |
+           (block.field(104, 8) << 16) |
+           (block.field(120, 8) << 24)
 }
 
 private func isAstcHdrEndpointMode(mode: u32)->bool
@@ -488,6 +497,7 @@ private func astcEndpoints(mode: u32, v: [*] s32)->AstcEndpointPair
         return {packAstcColor(v[0], v[0], v[0], v[2]), packAstcColor(high, high, high, v[2] + v[3])}
 
     case 6, 10:
+
         // The base color scaled by the fourth value gives the first endpoint.
         let alpha0 = mode == 10 ? v[4] : 255
         let alpha1 = mode == 10 ? v[5] : 255
@@ -595,10 +605,10 @@ private func astcTexelWeight(grid: [*] const u32, plane, width, height, x, y: u3
 {
     // A 4x4 footprint scales texel coordinates by (1024 + 2) / 3 before mapping them to the grid.
     const Scale = (1024 + AstcBlockSize / 2) / (AstcBlockSize - 1)
-    let gridX  = (Scale * x * (width - 1) + 32) >> 6
-    let gridY  = (Scale * y * (height - 1) + 32) >> 6
-    let fracX  = gridX & 15
-    let fracY  = gridY & 15
+    let gridX    = (Scale * x * (width - 1) + 32) >> 6
+    let gridY    = (Scale * y * (height - 1) + 32) >> 6
+    let fracX    = gridX & 15
+    let fracY    = gridY & 15
     let weight11 = (fracX * fracY + 8) >> 4
     let weight10 = fracY - weight11
     let weight01 = fracX - weight11
@@ -688,7 +698,7 @@ func decodeAstcBlock(source: [*] const u8, pixels: *[16] u32)
     var planeChannel = 4_u32
     if layout.dualPlane
     {
-        colorEnd -= 2
+        colorEnd     -= 2
         planeChannel = block.field(colorEnd, 2)
     }
 

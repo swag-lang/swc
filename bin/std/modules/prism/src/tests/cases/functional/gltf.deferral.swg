@@ -102,7 +102,7 @@ func requireDeferredLoad(path: string)->u64
 func writeCube(files: *DocumentFiles, edits: [..] const {pattern: string, replacement: string} = [])->String
 {
     const Prefix = "data:application/octet-stream;base64,"
-    var json = expect File.readAllText(testFixturePath("cube.gltf"))
+    var json    = expect File.readAllText(testFixturePath("cube.gltf"))
     let start   = Utf8.indexOf(json, Prefix)
     let payload = start + Prefix.count
     let end     = Utf8.indexOf(json, '"', payload)
@@ -154,9 +154,9 @@ func writeCube(files: *DocumentFiles, edits: [..] const {pattern: string, replac
     Swag.require(inline.meshes[0].primitives[0].deferred.isEmpty() and inline.meshes[0].primitives[0].positions.count == 24)
 
     let white: [4] u8 = [128, 128, 255, 255]
-    let png     = expect Pixel.Image.create(1, 1, .RGBA8, white).encodeToBytes("normal.png")
-    let texture = Format.toString("\"textures\": [{\"source\": 0}], \"images\": [{\"uri\": \"data:image/png;base64,%\"}], \"accessors\"", Base64.encode(png.toSlice()))
-    let mapped  = writeCube(ref files, [{pattern: "\"doubleSided\": true", replacement: "\"doubleSided\": true, \"normalTexture\": {\"index\": 0}"}, {pattern: "\"accessors\"", replacement: texture}])
+    let png           = expect Pixel.Image.create(1, 1, .RGBA8, white).encodeToBytes("normal.png")
+    let texture       = Format.toString("\"textures\": [{\"source\": 0}], \"images\": [{\"uri\": \"data:image/png;base64,%\"}], \"accessors\"", Base64.encode(png.toSlice()))
+    let mapped        = writeCube(ref files, [{pattern: "\"doubleSided\": true", replacement: "\"doubleSided\": true, \"normalTexture\": {\"index\": 0}"}, {pattern: "\"accessors\"", replacement: texture}])
     Swag.require(requireDeferredLoad(mapped) == 1)
     let scene = expect Prism.Scene.load(mapped, {deferMeshBuffers: true})
     Swag.require(readDeferred(scene.meshes[0].primitives[0].deferred).tangents.count == 24)

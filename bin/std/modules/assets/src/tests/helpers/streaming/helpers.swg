@@ -13,9 +13,9 @@ struct FakeSource
     failing:     HashTable!{String, bool}       // Resources whose reads fail.
     delays:      HashTable!{String, u32}        // Advances the reads of a resource wait, beyond `latency`.
     held:        Array!{FakeRead}
-    latency:     u32                            // Advances a new read waits before it completes.
-    submitted:   Array!{String}                 // Resource and offset of each read, in submission order.
-    batches:     u32                            // Batches received.
+    latency:     u32     // Advances a new read waits before it completes.
+    submitted:   Array!{String}     // Resource and offset of each read, in submission order.
+    batches:     u32     // Batches received.
     completions: maybe *Streaming.CompletionQueue
 }
 
@@ -112,7 +112,7 @@ impl Streaming.ISource for FakeSource
     mtd impl submit(reads: [..] *Streaming.Read, completions: *Streaming.CompletionQueue)
     {
         .completions = completions
-        .batches += 1
+        .batches     += 1
         for read in reads
         {
             .submitted.add(Format.toString("%@%", read.resource, read.offset))

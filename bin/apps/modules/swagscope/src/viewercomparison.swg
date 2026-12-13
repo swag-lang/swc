@@ -301,17 +301,17 @@ impl SceneComparison
         }
 
         let argument = Latin1.trim(results.query.toString())
-        let number = catch StrConv.toU64(argument) { return; }
+        let number   = catch StrConv.toU64(argument) { return; }
         if .lineRow(number) == Swag.U64.Max
         {
             return
         }
 
-        let section = results.addSection(appStrings().lens_InFile)
+        let section    = results.addSection(appStrings().lens_InFile)
         with let entry = section.addEntry(Format.toString(appStrings().lens_GoToLine, number))
         {
-            .lead     = Format.toString("%", number)
-            .id       = ViewerCommands.GoToLine
+            .lead = Format.toString("%", number)
+            .id   = ViewerCommands.GoToLine
             .arguments.add(Format.toString("--position=%", argument))
         }
     }

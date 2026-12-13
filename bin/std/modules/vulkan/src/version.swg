@@ -19,9 +19,12 @@ func makeApiVersion(variant, major, minor, patch: u32)->u32
 
 // Returns the variant of a packed version number, as `VK_API_VERSION_VARIANT`.
 func apiVersionVariant(version: u32)->u32 => version >> 29
+
 // Returns the major number of a packed version number, as `VK_API_VERSION_MAJOR`.
 func apiVersionMajor(version: u32)->u32 => (version >> 22) & 0x7F
+
 // Returns the minor number of a packed version number, as `VK_API_VERSION_MINOR`.
 func apiVersionMinor(version: u32)->u32 => (version >> 12) & 0x3FF
+
 // Returns the patch number of a packed version number, as `VK_API_VERSION_PATCH`.
 func apiVersionPatch(version: u32)->u32 => version & 0xFFF

@@ -84,7 +84,9 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
 
     let commands = passes[1].commands
     Swag.require(commands.count > 2)
-    Swag.require(commands[0].kind == .BeginPass and commands[0].keep and commands[0].target.id == prepass[0].target.id)
+    Swag.require(commands[0].kind == .BeginPass and
+                 commands[0].keep and
+                 commands[0].target.id == prepass[0].target.id)
     Swag.require(commands[commands.count - 1].kind == .EndPass)
 
     var pipeline:      u32

@@ -64,16 +64,16 @@ struct Specimen
         // a workbook, the rows of a byte dump, or a caption.
         text: string = ""
 
-        datum:  string = ""     // One measure the file declares, written at the foot: a size, a length, a count.
-        remark: string = ""     // Why the picture is missing, written over the upper trailing corner.
-        aspect: f32             // Width over height of the picture, film or page; zero keeps the kind's own.
-        count:  u64             // Pages, slides or panels; more than one stacks sheets behind the first.
-        seconds: f32            // Length of a recording, which marks its rule once a minute.
-        marked:  u64            // Leading bytes of the first line written in full ink, such as a signature.
-        faded:   bool           // Drawn weaker, because the file could not be read.
+        datum:   string = ""     // One measure the file declares, written at the foot: a size, a length, a count.
+        remark:  string = ""     // Why the picture is missing, written over the upper trailing corner.
+        aspect:  f32             // Width over height of the picture, film or page; zero keeps the kind's own.
+        count:   u64             // Pages, slides or panels; more than one stacks sheets behind the first.
+        seconds: f32             // Length of a recording, which marks its rule once a minute.
+        marked:  u64             // Leading bytes of the first line written in full ink, such as a signature.
+        faded:   bool            // Drawn weaker, because the file could not be read.
 
-        keywords: [..] const string = []                  // Words a line of code starts with that take the kind's hue.
-        notes:    [..] const SpecimenNote = []            // Notes of a score, in the order they start.
+        keywords: [..] const string       = []     // Words a line of code starts with that take the kind's hue.
+        notes:    [..] const SpecimenNote = []     // Notes of a score, in the order they start.
     }
 }
 
@@ -265,50 +265,28 @@ func paintSpecimen(host: *Wnd, painter: *Painter, rect: Math.Rectangle, specimen
 
     switch #complete specimen.kind
     {
-    case .None:
-        break
-    case .Picture:
-        paintPicture(ref sketch, specimen)
-    case .Film:
-        paintFilm(ref sketch, specimen)
-    case .Sound:
-        paintSound(ref sketch, specimen)
-    case .Score:
-        paintScore(ref sketch, specimen)
-    case .Model:
-        paintModel(ref sketch, specimen)
-    case .Typeface:
-        paintTypeface(ref sketch, specimen)
-    case .Pages:
-        paintPages(ref sketch, specimen)
-    case .Document:
-        paintDocument(ref sketch, specimen)
-    case .Book:
-        paintBook(ref sketch, specimen)
-    case .Comic:
-        paintComic(ref sketch, specimen)
-    case .Sheet:
-        paintSheet(ref sketch, specimen)
-    case .Table:
-        paintTable(ref sketch, specimen)
-    case .Slides:
-        paintSlides(ref sketch, specimen)
-    case .Drawing:
-        paintDrawing(ref sketch, specimen)
-    case .Code:
-        paintCode(ref sketch, specimen)
-    case .Markdown:
-        paintMarkdown(ref sketch, specimen)
-    case .Web:
-        paintWeb(ref sketch, specimen)
-    case .Notebook:
-        paintNotebook(ref sketch, specimen)
-    case .Captions:
-        paintCaptions(ref sketch, specimen)
-    case .Archive:
-        paintArchive(ref sketch, specimen)
-    case .Bytes:
-        paintBytes(ref sketch, specimen)
+    case .None:     break
+    case .Picture:  paintPicture(ref sketch, specimen)
+    case .Film:     paintFilm(ref sketch, specimen)
+    case .Sound:    paintSound(ref sketch, specimen)
+    case .Score:    paintScore(ref sketch, specimen)
+    case .Model:    paintModel(ref sketch, specimen)
+    case .Typeface: paintTypeface(ref sketch, specimen)
+    case .Pages:    paintPages(ref sketch, specimen)
+    case .Document: paintDocument(ref sketch, specimen)
+    case .Book:     paintBook(ref sketch, specimen)
+    case .Comic:    paintComic(ref sketch, specimen)
+    case .Sheet:    paintSheet(ref sketch, specimen)
+    case .Table:    paintTable(ref sketch, specimen)
+    case .Slides:   paintSlides(ref sketch, specimen)
+    case .Drawing:  paintDrawing(ref sketch, specimen)
+    case .Code:     paintCode(ref sketch, specimen)
+    case .Markdown: paintMarkdown(ref sketch, specimen)
+    case .Web:      paintWeb(ref sketch, specimen)
+    case .Notebook: paintNotebook(ref sketch, specimen)
+    case .Captions: paintCaptions(ref sketch, specimen)
+    case .Archive:  paintArchive(ref sketch, specimen)
+    case .Bytes:    paintBytes(ref sketch, specimen)
     }
 
     if specimen.remark.count != 0
@@ -346,7 +324,7 @@ private func paintPicture(sketch: *Sketch, specimen: *const Specimen)
     sketch.painter.drawRoundRect(edge, 2, 2, sketch.ink(colors.fileTile_SpecimenRule), 1)
 
     // A hill and a sun, drawn in line, scaled to the frame.
-    let s = Math.min(frame.width / 104, frame.height / 78)
+    let s  = Math.min(frame.width / 104, frame.height / 78)
     let ox = frame.horzCenter()
     let oy = frame.vertCenter()
     var hill: LinePath
@@ -455,7 +433,7 @@ private func paintModel(sketch: *Sketch, specimen: *const Specimen)
     sketch.painter.drawEllipse(sketch.x(90), sketch.y(98), 56 * sketch.scale, 11 * sketch.scale, sketch.ink(colors.line), 1)
 
     // The hidden edges first, in the faint ink, then the cube as it is seen.
-    let p = func|sketch|(x, y: f32)->Math.Vector2 => Math.Vector2{sketch.x(x), sketch.y(y)}
+    let p      = func|sketch|(x, y: f32)->Math.Vector2 => Math.Vector2{sketch.x(x), sketch.y(y)}
     let hidden = sketch.ink(colors.faintText)
     sketch.painter.drawLine(p(90, 66), p(56, 80), Pen.createDash(.Dash, hidden))
     sketch.painter.drawLine(p(90, 66), p(124, 80), Pen.createDash(.Dash, hidden))
@@ -585,8 +563,8 @@ private impl Sketch
 
             (deref ends)[count]   = end
             (deref starts)[count] = start
-            count         += 1
-            start         = end + 1
+            count                 += 1
+            start                 = end + 1
         }
 
         return count

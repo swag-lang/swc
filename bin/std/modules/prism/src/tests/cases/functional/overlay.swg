@@ -18,7 +18,7 @@ impl IRenderOverlay for ProbeOverlay
     {
         .declared += 1
         .slot     = context.frameSlot
-        .context = deref context
+        .context  = deref context
         discard graph.addDraw("probe", me)
     }
 

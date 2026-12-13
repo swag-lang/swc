@@ -69,7 +69,7 @@ func writeLevelsFile(tint: u32 = 0)->String
         let level = LevelsFileLevels - 1 - index
         let side  = cast(u64, LevelsFileSide >> level)
         offsets[level] = offset
-        offset += side * side * 4
+        offset         += side * side * 4
     }
 
     for level in LevelsFileLevels
@@ -115,14 +115,14 @@ func texturedSquares(count: u32, sampler: Prism.Sampler)->Prism.Scene
     for square in count
     {
         var primitive: Prism.Primitive
-        let corners: [4] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}]
+        let corners:   [4] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}]
         primitive.positions.add(corners)
         for 4
         {
             primitive.normals.add({0, 0, 1})
         }
 
-        let upright: [4] Vector2 = [{0, 1}, {1, 1}, {1, 0}, {0, 0}]
+        let upright:     [4] Vector2 = [{0, 1}, {1, 1}, {1, 0}, {0, 0}]
         var coordinates: Array!{Vector2}
         coordinates.add(upright)
         primitive.texCoordSets.add(#move coordinates)

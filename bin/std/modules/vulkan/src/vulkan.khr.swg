@@ -46,7 +46,7 @@ const VK_KHR_EXTERNAL_SEMAPHORE_FD_SPEC_VERSION             = 1_u32
 const VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME           = "VK_KHR_external_semaphore_fd"
 const VK_KHR_EXTERNAL_MEMORY_CAPABILITIES_SPEC_VERSION      = 1_u32
 const VK_KHR_EXTERNAL_MEMORY_CAPABILITIES_EXTENSION_NAME    = "VK_KHR_external_memory_capabilities"
-const VK_LUID_SIZE_KHR                                      = VK_LUID_SIZE
+const VK_LUID_SIZE_KHR = VK_LUID_SIZE
 const VK_KHR_EXTERNAL_SEMAPHORE_CAPABILITIES_SPEC_VERSION   = 1_u32
 const VK_KHR_EXTERNAL_SEMAPHORE_CAPABILITIES_EXTENSION_NAME = "VK_KHR_external_semaphore_capabilities"
 const VK_KHR_EXTERNAL_MEMORY_SPEC_VERSION                   = 1_u32
@@ -60,11 +60,11 @@ const VK_KHR_EXTERNAL_SEMAPHORE_WIN32_SPEC_VERSION          = 1_u32
 const VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME        = "VK_KHR_external_semaphore_win32"
 
 #[Swag.Strict]
-alias VkSurfaceKHR = u64
+alias VkSurfaceKHR               = u64
 #[Swag.Strict]
-alias VkSwapchainKHR = u64
+alias VkSwapchainKHR             = u64
 #[Swag.Strict]
-alias VkDeferredOperationKHR = u64
+alias VkDeferredOperationKHR     = u64
 #[Swag.Strict]
 alias VkAccelerationStructureKHR = u64
 
@@ -109,29 +109,29 @@ enum VkCompositeAlphaFlagBitsKHR: u32
 enum VkSwapchainCreateFlagBitsKHR: u32
 {
     VK_SWAPCHAIN_CREATE_SPLIT_INSTANCE_BIND_REGIONS_BIT_KHR = 0x1
-    VK_SWAPCHAIN_CREATE_PROTECTED_BIT_KHR                   = 0x2
+    VK_SWAPCHAIN_CREATE_PROTECTED_BIT_KHR = 0x2
 }
 
 #[Swag.EnumFlags]
 enum VkDeviceGroupPresentModeFlagBitsKHR: u32
 {
-    VK_DEVICE_GROUP_PRESENT_MODE_LOCAL_BIT_KHR              = 0x1
-    VK_DEVICE_GROUP_PRESENT_MODE_REMOTE_BIT_KHR             = 0x2
-    VK_DEVICE_GROUP_PRESENT_MODE_SUM_BIT_KHR                = 0x4
+    VK_DEVICE_GROUP_PRESENT_MODE_LOCAL_BIT_KHR  = 0x1
+    VK_DEVICE_GROUP_PRESENT_MODE_REMOTE_BIT_KHR = 0x2
+    VK_DEVICE_GROUP_PRESENT_MODE_SUM_BIT_KHR    = 0x4
     VK_DEVICE_GROUP_PRESENT_MODE_LOCAL_MULTI_DEVICE_BIT_KHR = 0x8
 }
 
-alias VkRenderingFlagBitsKHR = VkRenderingFlagBits
+alias VkRenderingFlagBitsKHR      = VkRenderingFlagBits
 
 alias VkPipelineStageFlagBits2KHR = VkPipelineStageFlagBits2
 
-alias VkAccessFlagBits2KHR = VkAccessFlagBits2
+alias VkAccessFlagBits2KHR        = VkAccessFlagBits2
 
-alias VkSubmitFlagBitsKHR = VkSubmitFlagBits
+alias VkSubmitFlagBitsKHR         = VkSubmitFlagBits
 
-alias VkSemaphoreTypeKHR = VkSemaphoreType
+alias VkSemaphoreTypeKHR          = VkSemaphoreType
 
-alias VkSemaphoreWaitFlagBitsKHR = VkSemaphoreWaitFlagBits
+alias VkSemaphoreWaitFlagBitsKHR  = VkSemaphoreWaitFlagBits
 
 #[Swag.EnumFlags]
 enum VkPipelineCreateFlagBits2: u64
@@ -157,32 +157,32 @@ enum VkPipelineCreateFlagBits2: u64
 #[Swag.EnumFlags]
 enum VkBufferUsageFlagBits2: u64
 {
-    VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT                                     = 0x1
-    VK_BUFFER_USAGE_2_TRANSFER_DST_BIT                                     = 0x2
-    VK_BUFFER_USAGE_2_UNIFORM_TEXEL_BUFFER_BIT                             = 0x4
-    VK_BUFFER_USAGE_2_STORAGE_TEXEL_BUFFER_BIT                             = 0x8
-    VK_BUFFER_USAGE_2_UNIFORM_BUFFER_BIT                                   = 0x10
-    VK_BUFFER_USAGE_2_STORAGE_BUFFER_BIT                                   = 0x20
-    VK_BUFFER_USAGE_2_INDEX_BUFFER_BIT                                     = 0x40
-    VK_BUFFER_USAGE_2_VERTEX_BUFFER_BIT                                    = 0x80
-    VK_BUFFER_USAGE_2_INDIRECT_BUFFER_BIT                                  = 0x100
-    VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT_KHR                                 = 0x1
-    VK_BUFFER_USAGE_2_TRANSFER_DST_BIT_KHR                                 = 0x2
-    VK_BUFFER_USAGE_2_UNIFORM_TEXEL_BUFFER_BIT_KHR                         = 0x4
-    VK_BUFFER_USAGE_2_STORAGE_TEXEL_BUFFER_BIT_KHR                         = 0x8
-    VK_BUFFER_USAGE_2_UNIFORM_BUFFER_BIT_KHR                               = 0x10
-    VK_BUFFER_USAGE_2_STORAGE_BUFFER_BIT_KHR                               = 0x20
-    VK_BUFFER_USAGE_2_INDEX_BUFFER_BIT_KHR                                 = 0x40
-    VK_BUFFER_USAGE_2_VERTEX_BUFFER_BIT_KHR                                = 0x80
-    VK_BUFFER_USAGE_2_INDIRECT_BUFFER_BIT_KHR                              = 0x100
-    VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT_KHR                        = 0x20000
+    VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT              = 0x1
+    VK_BUFFER_USAGE_2_TRANSFER_DST_BIT              = 0x2
+    VK_BUFFER_USAGE_2_UNIFORM_TEXEL_BUFFER_BIT      = 0x4
+    VK_BUFFER_USAGE_2_STORAGE_TEXEL_BUFFER_BIT      = 0x8
+    VK_BUFFER_USAGE_2_UNIFORM_BUFFER_BIT            = 0x10
+    VK_BUFFER_USAGE_2_STORAGE_BUFFER_BIT            = 0x20
+    VK_BUFFER_USAGE_2_INDEX_BUFFER_BIT              = 0x40
+    VK_BUFFER_USAGE_2_VERTEX_BUFFER_BIT             = 0x80
+    VK_BUFFER_USAGE_2_INDIRECT_BUFFER_BIT           = 0x100
+    VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT_KHR          = 0x1
+    VK_BUFFER_USAGE_2_TRANSFER_DST_BIT_KHR          = 0x2
+    VK_BUFFER_USAGE_2_UNIFORM_TEXEL_BUFFER_BIT_KHR  = 0x4
+    VK_BUFFER_USAGE_2_STORAGE_TEXEL_BUFFER_BIT_KHR  = 0x8
+    VK_BUFFER_USAGE_2_UNIFORM_BUFFER_BIT_KHR        = 0x10
+    VK_BUFFER_USAGE_2_STORAGE_BUFFER_BIT_KHR        = 0x20
+    VK_BUFFER_USAGE_2_INDEX_BUFFER_BIT_KHR          = 0x40
+    VK_BUFFER_USAGE_2_VERTEX_BUFFER_BIT_KHR         = 0x80
+    VK_BUFFER_USAGE_2_INDIRECT_BUFFER_BIT_KHR       = 0x100
+    VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT_KHR = 0x20000
     VK_BUFFER_USAGE_2_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR = 0x80000
-    VK_BUFFER_USAGE_2_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR               = 0x100000
+    VK_BUFFER_USAGE_2_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR = 0x100000
 }
 
-alias VkPipelineCreateFlagBits2KHR = VkPipelineCreateFlagBits2
+alias VkPipelineCreateFlagBits2KHR         = VkPipelineCreateFlagBits2
 
-alias VkBufferUsageFlagBits2KHR = VkBufferUsageFlagBits2
+alias VkBufferUsageFlagBits2KHR            = VkBufferUsageFlagBits2
 
 alias VkShaderFloatControlsIndependenceKHR = VkShaderFloatControlsIndependence
 
@@ -227,7 +227,7 @@ enum VkGeometryTypeKHR: s32
 #[Swag.EnumFlags]
 enum VkGeometryFlagBitsKHR: u32
 {
-    VK_GEOMETRY_OPAQUE_BIT_KHR                          = 0x1
+    VK_GEOMETRY_OPAQUE_BIT_KHR = 0x1
     VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR = 0x2
 }
 
@@ -260,42 +260,42 @@ enum VkAccelerationStructureCompatibilityKHR: s32
     VK_ACCELERATION_STRUCTURE_COMPATIBILITY_INCOMPATIBLE_KHR = 1
 }
 
-alias VkExternalMemoryHandleTypeFlagBitsKHR = VkExternalMemoryHandleTypeFlagBits
+alias VkExternalMemoryHandleTypeFlagBitsKHR    = VkExternalMemoryHandleTypeFlagBits
 
-alias VkExternalMemoryFeatureFlagBitsKHR = VkExternalMemoryFeatureFlagBits
+alias VkExternalMemoryFeatureFlagBitsKHR       = VkExternalMemoryFeatureFlagBits
 
 alias VkExternalSemaphoreHandleTypeFlagBitsKHR = VkExternalSemaphoreHandleTypeFlagBits
 
-alias VkExternalSemaphoreFeatureFlagBitsKHR = VkExternalSemaphoreFeatureFlagBits
+alias VkExternalSemaphoreFeatureFlagBitsKHR    = VkExternalSemaphoreFeatureFlagBits
 
-alias VkSemaphoreImportFlagBitsKHR = VkSemaphoreImportFlagBits
+alias VkSemaphoreImportFlagBitsKHR             = VkSemaphoreImportFlagBits
 
-alias VkCompositeAlphaFlagsKHR = VkCompositeAlphaFlagBitsKHR
-alias VkSurfaceTransformFlagsKHR = VkSurfaceTransformFlagBitsKHR
-alias VkWin32SurfaceCreateFlagsKHR = VkFlags
-alias VkXcbSurfaceCreateFlagsKHR = VkFlags
-alias VkXlibSurfaceCreateFlagsKHR = VkFlags
-alias VkWaylandSurfaceCreateFlagsKHR = VkFlags
-alias VkSwapchainCreateFlagsKHR = VkSwapchainCreateFlagBitsKHR
-alias VkDeviceGroupPresentModeFlagsKHR = VkDeviceGroupPresentModeFlagBitsKHR
-alias VkRenderingFlagsKHR = VkRenderingFlags
-alias VkPipelineStageFlags2KHR = VkPipelineStageFlags2
-alias VkAccessFlags2KHR = VkAccessFlags2
-alias VkSubmitFlagsKHR = VkSubmitFlags
-alias VkSemaphoreWaitFlagsKHR = VkSemaphoreWaitFlags
-alias VkPipelineCreateFlags2KHR = VkPipelineCreateFlags2
-alias VkPipelineCreateFlags2 = VkPipelineCreateFlagBits2
-alias VkBufferUsageFlags2KHR = VkBufferUsageFlags2
-alias VkBufferUsageFlags2 = VkBufferUsageFlagBits2
-alias VkBuildAccelerationStructureFlagsKHR = VkBuildAccelerationStructureFlagBitsKHR
-alias VkGeometryFlagsKHR = VkGeometryFlagBitsKHR
-alias VkGeometryInstanceFlagsKHR = VkGeometryInstanceFlagBitsKHR
-alias VkAccelerationStructureCreateFlagsKHR = VkAccelerationStructureCreateFlagBitsKHR
-alias VkExternalMemoryHandleTypeFlagsKHR = VkExternalMemoryHandleTypeFlags
-alias VkExternalMemoryFeatureFlagsKHR = VkExternalMemoryFeatureFlags
-alias VkExternalSemaphoreHandleTypeFlagsKHR = VkExternalSemaphoreHandleTypeFlags
-alias VkExternalSemaphoreFeatureFlagsKHR = VkExternalSemaphoreFeatureFlags
-alias VkSemaphoreImportFlagsKHR = VkSemaphoreImportFlags
+alias VkCompositeAlphaFlagsKHR                 = VkCompositeAlphaFlagBitsKHR
+alias VkSurfaceTransformFlagsKHR               = VkSurfaceTransformFlagBitsKHR
+alias VkWin32SurfaceCreateFlagsKHR             = VkFlags
+alias VkXcbSurfaceCreateFlagsKHR               = VkFlags
+alias VkXlibSurfaceCreateFlagsKHR              = VkFlags
+alias VkWaylandSurfaceCreateFlagsKHR           = VkFlags
+alias VkSwapchainCreateFlagsKHR                = VkSwapchainCreateFlagBitsKHR
+alias VkDeviceGroupPresentModeFlagsKHR         = VkDeviceGroupPresentModeFlagBitsKHR
+alias VkRenderingFlagsKHR                      = VkRenderingFlags
+alias VkPipelineStageFlags2KHR                 = VkPipelineStageFlags2
+alias VkAccessFlags2KHR                        = VkAccessFlags2
+alias VkSubmitFlagsKHR                         = VkSubmitFlags
+alias VkSemaphoreWaitFlagsKHR                  = VkSemaphoreWaitFlags
+alias VkPipelineCreateFlags2KHR                = VkPipelineCreateFlags2
+alias VkPipelineCreateFlags2                   = VkPipelineCreateFlagBits2
+alias VkBufferUsageFlags2KHR                   = VkBufferUsageFlags2
+alias VkBufferUsageFlags2                      = VkBufferUsageFlagBits2
+alias VkBuildAccelerationStructureFlagsKHR     = VkBuildAccelerationStructureFlagBitsKHR
+alias VkGeometryFlagsKHR                       = VkGeometryFlagBitsKHR
+alias VkGeometryInstanceFlagsKHR               = VkGeometryInstanceFlagBitsKHR
+alias VkAccelerationStructureCreateFlagsKHR    = VkAccelerationStructureCreateFlagBitsKHR
+alias VkExternalMemoryHandleTypeFlagsKHR       = VkExternalMemoryHandleTypeFlags
+alias VkExternalMemoryFeatureFlagsKHR          = VkExternalMemoryFeatureFlags
+alias VkExternalSemaphoreHandleTypeFlagsKHR    = VkExternalSemaphoreHandleTypeFlags
+alias VkExternalSemaphoreFeatureFlagsKHR       = VkExternalSemaphoreFeatureFlags
+alias VkSemaphoreImportFlagsKHR                = VkSemaphoreImportFlags
 
 struct VkSurfaceCapabilitiesKHR
 {
@@ -327,7 +327,7 @@ struct VkWin32SurfaceCreateInfoKHR
 {
     public
     {
-        sType:     VkStructureType              = .VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR
+        sType:     VkStructureType = .VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR
         pNext:     maybe *const void
         flags:     VkWin32SurfaceCreateFlagsKHR
         hinstance: maybe *void
@@ -339,7 +339,7 @@ struct VkXcbSurfaceCreateInfoKHR
 {
     public
     {
-        sType:      VkStructureType            = .VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR
+        sType:      VkStructureType = .VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR
         pNext:      maybe *const void
         flags:      VkXcbSurfaceCreateFlagsKHR
         connection: maybe *void
@@ -351,7 +351,7 @@ struct VkXlibSurfaceCreateInfoKHR
 {
     public
     {
-        sType:  VkStructureType             = .VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR
+        sType:  VkStructureType = .VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR
         pNext:  maybe *const void
         flags:  VkXlibSurfaceCreateFlagsKHR
         dpy:    maybe *void
@@ -363,7 +363,7 @@ struct VkWaylandSurfaceCreateInfoKHR
 {
     public
     {
-        sType:   VkStructureType                = .VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR
+        sType:   VkStructureType = .VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR
         pNext:   maybe *const void
         flags:   VkWaylandSurfaceCreateFlagsKHR
         display: maybe *void
@@ -375,7 +375,7 @@ struct VkSwapchainCreateInfoKHR
 {
     public
     {
-        sType:                 VkStructureType               = .VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR
+        sType:                 VkStructureType = .VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR
         pNext:                 maybe *const void
         flags:                 VkSwapchainCreateFlagsKHR
         surface:               VkSurfaceKHR
@@ -400,7 +400,7 @@ struct VkPresentInfoKHR
 {
     public
     {
-        sType:              VkStructureType                = .VK_STRUCTURE_TYPE_PRESENT_INFO_KHR
+        sType:              VkStructureType = .VK_STRUCTURE_TYPE_PRESENT_INFO_KHR
         pNext:              maybe *const void
         waitSemaphoreCount: u32
         pWaitSemaphores:    maybe [*] const VkSemaphore
@@ -415,7 +415,7 @@ struct VkImageSwapchainCreateInfoKHR
 {
     public
     {
-        sType:     VkStructureType   = .VK_STRUCTURE_TYPE_IMAGE_SWAPCHAIN_CREATE_INFO_KHR
+        sType:     VkStructureType = .VK_STRUCTURE_TYPE_IMAGE_SWAPCHAIN_CREATE_INFO_KHR
         pNext:     maybe *const void
         swapchain: VkSwapchainKHR
     }
@@ -425,7 +425,7 @@ struct VkBindImageMemorySwapchainInfoKHR
 {
     public
     {
-        sType:      VkStructureType   = .VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_SWAPCHAIN_INFO_KHR
+        sType:      VkStructureType = .VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_SWAPCHAIN_INFO_KHR
         pNext:      maybe *const void
         swapchain:  VkSwapchainKHR
         imageIndex: u32
@@ -436,7 +436,7 @@ struct VkAcquireNextImageInfoKHR
 {
     public
     {
-        sType:      VkStructureType   = .VK_STRUCTURE_TYPE_ACQUIRE_NEXT_IMAGE_INFO_KHR
+        sType:      VkStructureType = .VK_STRUCTURE_TYPE_ACQUIRE_NEXT_IMAGE_INFO_KHR
         pNext:      maybe *const void
         swapchain:  VkSwapchainKHR
         timeout:    u64
@@ -450,7 +450,7 @@ struct VkDeviceGroupPresentCapabilitiesKHR
 {
     public
     {
-        sType:       VkStructureType                  = .VK_STRUCTURE_TYPE_DEVICE_GROUP_PRESENT_CAPABILITIES_KHR
+        sType:       VkStructureType = .VK_STRUCTURE_TYPE_DEVICE_GROUP_PRESENT_CAPABILITIES_KHR
         pNext:       maybe *void
         presentMask: [VK_MAX_DEVICE_GROUP_SIZE] u32
         modes:       VkDeviceGroupPresentModeFlagsKHR
@@ -461,7 +461,7 @@ struct VkDeviceGroupPresentInfoKHR
 {
     public
     {
-        sType:          VkStructureType                     = .VK_STRUCTURE_TYPE_DEVICE_GROUP_PRESENT_INFO_KHR
+        sType:          VkStructureType = .VK_STRUCTURE_TYPE_DEVICE_GROUP_PRESENT_INFO_KHR
         pNext:          maybe *const void
         swapchainCount: u32
         pDeviceMasks:   maybe [*] const u32
@@ -473,81 +473,81 @@ struct VkDeviceGroupSwapchainCreateInfoKHR
 {
     public
     {
-        sType: VkStructureType                  = .VK_STRUCTURE_TYPE_DEVICE_GROUP_SWAPCHAIN_CREATE_INFO_KHR
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_DEVICE_GROUP_SWAPCHAIN_CREATE_INFO_KHR
         pNext: maybe *const void
         modes: VkDeviceGroupPresentModeFlagsKHR
     }
 }
 
-alias VkRenderingInfoKHR = VkRenderingInfo
+alias VkRenderingInfoKHR                             = VkRenderingInfo
 
-alias VkRenderingAttachmentInfoKHR = VkRenderingAttachmentInfo
+alias VkRenderingAttachmentInfoKHR                   = VkRenderingAttachmentInfo
 
-alias VkPipelineRenderingCreateInfoKHR = VkPipelineRenderingCreateInfo
+alias VkPipelineRenderingCreateInfoKHR               = VkPipelineRenderingCreateInfo
 
-alias VkPhysicalDeviceDynamicRenderingFeaturesKHR = VkPhysicalDeviceDynamicRenderingFeatures
+alias VkPhysicalDeviceDynamicRenderingFeaturesKHR    = VkPhysicalDeviceDynamicRenderingFeatures
 
-alias VkCommandBufferInheritanceRenderingInfoKHR = VkCommandBufferInheritanceRenderingInfo
+alias VkCommandBufferInheritanceRenderingInfoKHR     = VkCommandBufferInheritanceRenderingInfo
 
-alias VkMemoryBarrier2KHR = VkMemoryBarrier2
+alias VkMemoryBarrier2KHR                            = VkMemoryBarrier2
 
-alias VkBufferMemoryBarrier2KHR = VkBufferMemoryBarrier2
+alias VkBufferMemoryBarrier2KHR                      = VkBufferMemoryBarrier2
 
-alias VkImageMemoryBarrier2KHR = VkImageMemoryBarrier2
+alias VkImageMemoryBarrier2KHR                       = VkImageMemoryBarrier2
 
-alias VkDependencyInfoKHR = VkDependencyInfo
+alias VkDependencyInfoKHR                            = VkDependencyInfo
 
-alias VkSubmitInfo2KHR = VkSubmitInfo2
+alias VkSubmitInfo2KHR                               = VkSubmitInfo2
 
-alias VkSemaphoreSubmitInfoKHR = VkSemaphoreSubmitInfo
+alias VkSemaphoreSubmitInfoKHR                       = VkSemaphoreSubmitInfo
 
-alias VkCommandBufferSubmitInfoKHR = VkCommandBufferSubmitInfo
+alias VkCommandBufferSubmitInfoKHR                   = VkCommandBufferSubmitInfo
 
-alias VkPhysicalDeviceSynchronization2FeaturesKHR = VkPhysicalDeviceSynchronization2Features
+alias VkPhysicalDeviceSynchronization2FeaturesKHR    = VkPhysicalDeviceSynchronization2Features
 
-alias VkPhysicalDeviceTimelineSemaphoreFeaturesKHR = VkPhysicalDeviceTimelineSemaphoreFeatures
+alias VkPhysicalDeviceTimelineSemaphoreFeaturesKHR   = VkPhysicalDeviceTimelineSemaphoreFeatures
 
 alias VkPhysicalDeviceTimelineSemaphorePropertiesKHR = VkPhysicalDeviceTimelineSemaphoreProperties
 
-alias VkSemaphoreTypeCreateInfoKHR = VkSemaphoreTypeCreateInfo
+alias VkSemaphoreTypeCreateInfoKHR                   = VkSemaphoreTypeCreateInfo
 
-alias VkTimelineSemaphoreSubmitInfoKHR = VkTimelineSemaphoreSubmitInfo
+alias VkTimelineSemaphoreSubmitInfoKHR               = VkTimelineSemaphoreSubmitInfo
 
-alias VkSemaphoreWaitInfoKHR = VkSemaphoreWaitInfo
+alias VkSemaphoreWaitInfoKHR                         = VkSemaphoreWaitInfo
 
-alias VkSemaphoreSignalInfoKHR = VkSemaphoreSignalInfo
+alias VkSemaphoreSignalInfoKHR                       = VkSemaphoreSignalInfo
 
-alias VkPhysicalDevicePushDescriptorPropertiesKHR = VkPhysicalDevicePushDescriptorProperties
+alias VkPhysicalDevicePushDescriptorPropertiesKHR    = VkPhysicalDevicePushDescriptorProperties
 
 struct VkPhysicalDevicePushDescriptorProperties
 {
     public
     {
-        sType:              VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR
-        pNext:              maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR
+        pNext: maybe *void
         maxPushDescriptors: u32
     }
 }
 
 alias VkPhysicalDeviceBufferDeviceAddressFeaturesKHR = VkPhysicalDeviceBufferDeviceAddressFeatures
 
-alias VkBufferDeviceAddressInfoKHR = VkBufferDeviceAddressInfo
+alias VkBufferDeviceAddressInfoKHR                   = VkBufferDeviceAddressInfo
 
-alias VkBufferOpaqueCaptureAddressCreateInfoKHR = VkBufferOpaqueCaptureAddressCreateInfo
+alias VkBufferOpaqueCaptureAddressCreateInfoKHR      = VkBufferOpaqueCaptureAddressCreateInfo
 
-alias VkMemoryOpaqueCaptureAddressAllocateInfoKHR = VkMemoryOpaqueCaptureAddressAllocateInfo
+alias VkMemoryOpaqueCaptureAddressAllocateInfoKHR    = VkMemoryOpaqueCaptureAddressAllocateInfo
 
-alias VkDeviceMemoryOpaqueCaptureAddressInfoKHR = VkDeviceMemoryOpaqueCaptureAddressInfo
+alias VkDeviceMemoryOpaqueCaptureAddressInfoKHR      = VkDeviceMemoryOpaqueCaptureAddressInfo
 
-alias VkPhysicalDeviceMaintenance4FeaturesKHR = VkPhysicalDeviceMaintenance4Features
+alias VkPhysicalDeviceMaintenance4FeaturesKHR        = VkPhysicalDeviceMaintenance4Features
 
-alias VkPhysicalDeviceMaintenance4PropertiesKHR = VkPhysicalDeviceMaintenance4Properties
+alias VkPhysicalDeviceMaintenance4PropertiesKHR      = VkPhysicalDeviceMaintenance4Properties
 
-alias VkDeviceBufferMemoryRequirementsKHR = VkDeviceBufferMemoryRequirements
+alias VkDeviceBufferMemoryRequirementsKHR            = VkDeviceBufferMemoryRequirements
 
-alias VkDeviceImageMemoryRequirementsKHR = VkDeviceImageMemoryRequirements
+alias VkDeviceImageMemoryRequirementsKHR             = VkDeviceImageMemoryRequirements
 
-alias VkPhysicalDeviceMaintenance5FeaturesKHR = VkPhysicalDeviceMaintenance5Features
+alias VkPhysicalDeviceMaintenance5FeaturesKHR        = VkPhysicalDeviceMaintenance5Features
 
 struct VkPhysicalDeviceMaintenance5Features
 {
@@ -580,7 +580,7 @@ struct VkRenderingAreaInfo
 {
     public
     {
-        sType:                   VkStructureType          = .VK_STRUCTURE_TYPE_RENDERING_AREA_INFO_KHR
+        sType:                   VkStructureType = .VK_STRUCTURE_TYPE_RENDERING_AREA_INFO_KHR
         pNext:                   maybe *const void
         viewMask:                u32
         colorAttachmentCount:    u32
@@ -596,7 +596,7 @@ struct VkDeviceImageSubresourceInfo
 {
     public
     {
-        sType:        VkStructureType                  = .VK_STRUCTURE_TYPE_DEVICE_IMAGE_SUBRESOURCE_INFO_KHR
+        sType:        VkStructureType = .VK_STRUCTURE_TYPE_DEVICE_IMAGE_SUBRESOURCE_INFO_KHR
         pNext:        maybe *const void
         pCreateInfo:  maybe *const VkImageCreateInfo
         pSubresource: maybe *const VkImageSubresource2
@@ -607,8 +607,8 @@ struct VkImageSubresource2
 {
     public
     {
-        sType:            VkStructureType    = .VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2_KHR
-        pNext:            maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2_KHR
+        pNext: maybe *void
         imageSubresource: VkImageSubresource
     }
 }
@@ -617,17 +617,17 @@ struct VkSubresourceLayout2
 {
     public
     {
-        sType:             VkStructureType     = .VK_STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2_KHR
-        pNext:             maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2_KHR
+        pNext: maybe *void
         subresourceLayout: VkSubresourceLayout
     }
 }
 
-alias VkDeviceImageSubresourceInfoKHR = VkDeviceImageSubresourceInfo
+alias VkDeviceImageSubresourceInfoKHR     = VkDeviceImageSubresourceInfo
 
-alias VkImageSubresource2KHR = VkImageSubresource2
+alias VkImageSubresource2KHR              = VkImageSubresource2
 
-alias VkSubresourceLayout2KHR = VkSubresourceLayout2
+alias VkSubresourceLayout2KHR             = VkSubresourceLayout2
 
 alias VkPipelineCreateFlags2CreateInfoKHR = VkPipelineCreateFlags2CreateInfo
 
@@ -635,7 +635,7 @@ struct VkPipelineCreateFlags2CreateInfo
 {
     public
     {
-        sType: VkStructureType        = .VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR
         pNext: maybe *const void
         flags: VkPipelineCreateFlags2
     }
@@ -647,7 +647,7 @@ struct VkBufferUsageFlags2CreateInfo
 {
     public
     {
-        sType: VkStructureType     = .VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO_KHR
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO_KHR
         pNext: maybe *const void
         usage: VkBufferUsageFlags2
     }
@@ -683,7 +683,7 @@ struct VkAccelerationStructureGeometryTrianglesDataKHR
 {
     public
     {
-        sType:         VkStructureType               = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR
+        sType:         VkStructureType = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR
         pNext:         maybe *const void
         vertexFormat:  VkFormat
         vertexData:    VkDeviceOrHostAddressConstKHR
@@ -707,7 +707,7 @@ struct VkAccelerationStructureBuildGeometryInfoKHR
 {
     public
     {
-        sType:                    VkStructureType                                                 = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR
+        sType:                    VkStructureType = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR
         pNext:                    maybe *const void
         type:                     VkAccelerationStructureTypeKHR
         flags:                    VkBuildAccelerationStructureFlagsKHR
@@ -725,7 +725,7 @@ struct VkAccelerationStructureGeometryKHR
 {
     public
     {
-        sType:        VkStructureType                        = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
+        sType:        VkStructureType = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
         pNext:        maybe *const void
         geometryType: VkGeometryTypeKHR
         geometry:     VkAccelerationStructureGeometryDataKHR
@@ -737,7 +737,7 @@ struct VkAccelerationStructureGeometryAabbsDataKHR
 {
     public
     {
-        sType:  VkStructureType               = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR
+        sType:  VkStructureType = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR
         pNext:  maybe *const void
         data:   VkDeviceOrHostAddressConstKHR
         stride: VkDeviceSize
@@ -748,10 +748,10 @@ struct VkAccelerationStructureGeometryInstancesDataKHR
 {
     public
     {
-        sType:           VkStructureType               = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR
-        pNext:           maybe *const void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR
+        pNext: maybe *const void
         arrayOfPointers: VkBool32
-        data:            VkDeviceOrHostAddressConstKHR
+        data:  VkDeviceOrHostAddressConstKHR
     }
 }
 
@@ -759,10 +759,10 @@ struct VkAccelerationStructureInstanceKHR
 {
     public
     {
-        transform:                                      VkTransformMatrixKHR
-        instanceCustomIndexAndMask:                     u32
+        transform: VkTransformMatrixKHR
+        instanceCustomIndexAndMask:     u32
         instanceShaderBindingTableRecordOffsetAndFlags: u32
-        accelerationStructureReference:                 u64
+        accelerationStructureReference: u64
     }
 }
 
@@ -770,7 +770,7 @@ struct VkAccelerationStructureCreateInfoKHR
 {
     public
     {
-        sType:         VkStructureType                       = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR
+        sType:         VkStructureType = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR
         pNext:         maybe *const void
         createFlags:   VkAccelerationStructureCreateFlagsKHR
         buffer:        VkBuffer
@@ -785,7 +785,7 @@ struct VkWriteDescriptorSetAccelerationStructureKHR
 {
     public
     {
-        sType:                      VkStructureType                            = .VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR
+        sType:                      VkStructureType = .VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR
         pNext:                      maybe *const void
         accelerationStructureCount: u32
         pAccelerationStructures:    maybe [*] const VkAccelerationStructureKHR
@@ -796,12 +796,12 @@ struct VkPhysicalDeviceAccelerationStructureFeaturesKHR
 {
     public
     {
-        sType:                                                 VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR
-        pNext:                                                 maybe *void
-        accelerationStructure:                                 VkBool32
-        accelerationStructureCaptureReplay:                    VkBool32
-        accelerationStructureIndirectBuild:                    VkBool32
-        accelerationStructureHostCommands:                     VkBool32
+        sType:                              VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR
+        pNext:                              maybe *void
+        accelerationStructure:              VkBool32
+        accelerationStructureCaptureReplay: VkBool32
+        accelerationStructureIndirectBuild: VkBool32
+        accelerationStructureHostCommands:  VkBool32
         descriptorBindingAccelerationStructureUpdateAfterBind: VkBool32
     }
 }
@@ -827,8 +827,8 @@ struct VkAccelerationStructureDeviceAddressInfoKHR
 {
     public
     {
-        sType:                 VkStructureType            = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR
-        pNext:                 maybe *const void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR
+        pNext: maybe *const void
         accelerationStructure: VkAccelerationStructureKHR
     }
 }
@@ -837,7 +837,7 @@ struct VkAccelerationStructureVersionInfoKHR
 {
     public
     {
-        sType:        VkStructureType    = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_VERSION_INFO_KHR
+        sType:        VkStructureType = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_VERSION_INFO_KHR
         pNext:        maybe *const void
         pVersionData: maybe [*] const u8
     }
@@ -847,7 +847,7 @@ struct VkCopyAccelerationStructureToMemoryInfoKHR
 {
     public
     {
-        sType: VkStructureType                    = .VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_TO_MEMORY_INFO_KHR
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_TO_MEMORY_INFO_KHR
         pNext: maybe *const void
         src:   VkAccelerationStructureKHR
         dst:   VkDeviceOrHostAddressKHR
@@ -859,7 +859,7 @@ struct VkCopyMemoryToAccelerationStructureInfoKHR
 {
     public
     {
-        sType: VkStructureType                    = .VK_STRUCTURE_TYPE_COPY_MEMORY_TO_ACCELERATION_STRUCTURE_INFO_KHR
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_COPY_MEMORY_TO_ACCELERATION_STRUCTURE_INFO_KHR
         pNext: maybe *const void
         src:   VkDeviceOrHostAddressConstKHR
         dst:   VkAccelerationStructureKHR
@@ -871,7 +871,7 @@ struct VkCopyAccelerationStructureInfoKHR
 {
     public
     {
-        sType: VkStructureType                    = .VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR
         pNext: maybe *const void
         src:   VkAccelerationStructureKHR
         dst:   VkAccelerationStructureKHR
@@ -883,7 +883,7 @@ struct VkAccelerationStructureBuildSizesInfoKHR
 {
     public
     {
-        sType:                     VkStructureType   = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR
+        sType:                     VkStructureType = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR
         pNext:                     maybe *const void
         accelerationStructureSize: VkDeviceSize
         updateScratchSize:         VkDeviceSize
@@ -905,7 +905,7 @@ struct VkImportMemoryFdInfoKHR
 {
     public
     {
-        sType:      VkStructureType                    = .VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR
+        sType:      VkStructureType = .VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR
         pNext:      maybe *const void
         handleType: VkExternalMemoryHandleTypeFlagBits
         fd:         s32
@@ -916,8 +916,8 @@ struct VkMemoryFdPropertiesKHR
 {
     public
     {
-        sType:          VkStructureType = .VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR
-        pNext:          maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR
+        pNext: maybe *void
         memoryTypeBits: u32
     }
 }
@@ -926,7 +926,7 @@ struct VkMemoryGetFdInfoKHR
 {
     public
     {
-        sType:      VkStructureType                    = .VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR
+        sType:      VkStructureType = .VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR
         pNext:      maybe *const void
         memory:     VkDeviceMemory
         handleType: VkExternalMemoryHandleTypeFlagBits
@@ -937,7 +937,7 @@ struct VkImportSemaphoreFdInfoKHR
 {
     public
     {
-        sType:      VkStructureType                       = .VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_FD_INFO_KHR
+        sType:      VkStructureType = .VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_FD_INFO_KHR
         pNext:      maybe *const void
         semaphore:  VkSemaphore
         flags:      VkSemaphoreImportFlags
@@ -950,42 +950,42 @@ struct VkSemaphoreGetFdInfoKHR
 {
     public
     {
-        sType:      VkStructureType                       = .VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR
+        sType:      VkStructureType = .VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR
         pNext:      maybe *const void
         semaphore:  VkSemaphore
         handleType: VkExternalSemaphoreHandleTypeFlagBits
     }
 }
 
-alias VkExternalMemoryPropertiesKHR = VkExternalMemoryProperties
+alias VkExternalMemoryPropertiesKHR              = VkExternalMemoryProperties
 
 alias VkPhysicalDeviceExternalImageFormatInfoKHR = VkPhysicalDeviceExternalImageFormatInfo
 
-alias VkExternalImageFormatPropertiesKHR = VkExternalImageFormatProperties
+alias VkExternalImageFormatPropertiesKHR         = VkExternalImageFormatProperties
 
-alias VkPhysicalDeviceExternalBufferInfoKHR = VkPhysicalDeviceExternalBufferInfo
+alias VkPhysicalDeviceExternalBufferInfoKHR      = VkPhysicalDeviceExternalBufferInfo
 
-alias VkExternalBufferPropertiesKHR = VkExternalBufferProperties
+alias VkExternalBufferPropertiesKHR              = VkExternalBufferProperties
 
-alias VkPhysicalDeviceIDPropertiesKHR = VkPhysicalDeviceIDProperties
+alias VkPhysicalDeviceIDPropertiesKHR            = VkPhysicalDeviceIDProperties
 
-alias VkPhysicalDeviceExternalSemaphoreInfoKHR = VkPhysicalDeviceExternalSemaphoreInfo
+alias VkPhysicalDeviceExternalSemaphoreInfoKHR   = VkPhysicalDeviceExternalSemaphoreInfo
 
-alias VkExternalSemaphorePropertiesKHR = VkExternalSemaphoreProperties
+alias VkExternalSemaphorePropertiesKHR           = VkExternalSemaphoreProperties
 
-alias VkExternalMemoryImageCreateInfoKHR = VkExternalMemoryImageCreateInfo
+alias VkExternalMemoryImageCreateInfoKHR         = VkExternalMemoryImageCreateInfo
 
-alias VkExternalMemoryBufferCreateInfoKHR = VkExternalMemoryBufferCreateInfo
+alias VkExternalMemoryBufferCreateInfoKHR        = VkExternalMemoryBufferCreateInfo
 
-alias VkExportMemoryAllocateInfoKHR = VkExportMemoryAllocateInfo
+alias VkExportMemoryAllocateInfoKHR              = VkExportMemoryAllocateInfo
 
-alias VkExportSemaphoreCreateInfoKHR = VkExportSemaphoreCreateInfo
+alias VkExportSemaphoreCreateInfoKHR             = VkExportSemaphoreCreateInfo
 
 struct VkImportMemoryWin32HandleInfoKHR
 {
     public
     {
-        sType:      VkStructureType                    = .VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR
+        sType:      VkStructureType = .VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR
         pNext:      maybe *const void
         handleType: VkExternalMemoryHandleTypeFlagBits
         handle:     maybe *void
@@ -997,7 +997,7 @@ struct VkExportMemoryWin32HandleInfoKHR
 {
     public
     {
-        sType:       VkStructureType   = .VK_STRUCTURE_TYPE_EXPORT_MEMORY_WIN32_HANDLE_INFO_KHR
+        sType:       VkStructureType = .VK_STRUCTURE_TYPE_EXPORT_MEMORY_WIN32_HANDLE_INFO_KHR
         pNext:       maybe *const void
         pAttributes: maybe *const void
         dwAccess:    u32
@@ -1009,8 +1009,8 @@ struct VkMemoryWin32HandlePropertiesKHR
 {
     public
     {
-        sType:          VkStructureType = .VK_STRUCTURE_TYPE_MEMORY_WIN32_HANDLE_PROPERTIES_KHR
-        pNext:          maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_MEMORY_WIN32_HANDLE_PROPERTIES_KHR
+        pNext: maybe *void
         memoryTypeBits: u32
     }
 }
@@ -1019,7 +1019,7 @@ struct VkMemoryGetWin32HandleInfoKHR
 {
     public
     {
-        sType:      VkStructureType                    = .VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR
+        sType:      VkStructureType = .VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR
         pNext:      maybe *const void
         memory:     VkDeviceMemory
         handleType: VkExternalMemoryHandleTypeFlagBits
@@ -1030,7 +1030,7 @@ struct VkImportSemaphoreWin32HandleInfoKHR
 {
     public
     {
-        sType:      VkStructureType                       = .VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_WIN32_HANDLE_INFO_KHR
+        sType:      VkStructureType = .VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_WIN32_HANDLE_INFO_KHR
         pNext:      maybe *const void
         semaphore:  VkSemaphore
         flags:      VkSemaphoreImportFlags
@@ -1044,7 +1044,7 @@ struct VkExportSemaphoreWin32HandleInfoKHR
 {
     public
     {
-        sType:       VkStructureType   = .VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_WIN32_HANDLE_INFO_KHR
+        sType:       VkStructureType = .VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_WIN32_HANDLE_INFO_KHR
         pNext:       maybe *const void
         pAttributes: maybe *const void
         dwAccess:    u32
@@ -1056,7 +1056,7 @@ struct VkD3D12FenceSubmitInfoKHR
 {
     public
     {
-        sType:                      VkStructureType     = .VK_STRUCTURE_TYPE_D3D12_FENCE_SUBMIT_INFO_KHR
+        sType:                      VkStructureType = .VK_STRUCTURE_TYPE_D3D12_FENCE_SUBMIT_INFO_KHR
         pNext:                      maybe *const void
         waitSemaphoreValuesCount:   u32
         pWaitSemaphoreValues:       maybe [*] const u64
@@ -1069,7 +1069,7 @@ struct VkSemaphoreGetWin32HandleInfoKHR
 {
     public
     {
-        sType:      VkStructureType                       = .VK_STRUCTURE_TYPE_SEMAPHORE_GET_WIN32_HANDLE_INFO_KHR
+        sType:      VkStructureType = .VK_STRUCTURE_TYPE_SEMAPHORE_GET_WIN32_HANDLE_INFO_KHR
         pNext:      maybe *const void
         semaphore:  VkSemaphore
         handleType: VkExternalSemaphoreHandleTypeFlagBits
@@ -1105,141 +1105,141 @@ union VkAccelerationStructureGeometryDataKHR
 }
 
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroySurfaceKHR = func(instance: VkInstance, surface: VkSurfaceKHR, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroySurfaceKHR                               = func(instance: VkInstance, surface: VkSurfaceKHR, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDeviceSurfaceSupportKHR = func(physicalDevice: VkPhysicalDevice, queueFamilyIndex: u32, surface: VkSurfaceKHR, pSupported: maybe *VkBool32)->VkResult
+alias PFN_vkGetPhysicalDeviceSurfaceSupportKHR              = func(physicalDevice: VkPhysicalDevice, queueFamilyIndex: u32, surface: VkSurfaceKHR, pSupported: maybe *VkBool32)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR = func(physicalDevice: VkPhysicalDevice, surface: VkSurfaceKHR, pSurfaceCapabilities: maybe *VkSurfaceCapabilitiesKHR)->VkResult
+alias PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR         = func(physicalDevice: VkPhysicalDevice, surface: VkSurfaceKHR, pSurfaceCapabilities: maybe *VkSurfaceCapabilitiesKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDeviceSurfaceFormatsKHR = func(physicalDevice: VkPhysicalDevice, surface: VkSurfaceKHR, pSurfaceFormatCount: maybe *u32, pSurfaceFormats: maybe [*] VkSurfaceFormatKHR)->VkResult
+alias PFN_vkGetPhysicalDeviceSurfaceFormatsKHR              = func(physicalDevice: VkPhysicalDevice, surface: VkSurfaceKHR, pSurfaceFormatCount: maybe *u32, pSurfaceFormats: maybe [*] VkSurfaceFormatKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDeviceSurfacePresentModesKHR = func(physicalDevice: VkPhysicalDevice, surface: VkSurfaceKHR, pPresentModeCount: maybe *u32, pPresentModes: maybe [*] VkPresentModeKHR)->VkResult
+alias PFN_vkGetPhysicalDeviceSurfacePresentModesKHR         = func(physicalDevice: VkPhysicalDevice, surface: VkSurfaceKHR, pPresentModeCount: maybe *u32, pPresentModes: maybe [*] VkPresentModeKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateWin32SurfaceKHR = func(instance: VkInstance, pCreateInfo: maybe *const VkWin32SurfaceCreateInfoKHR, pAllocator: maybe *const VkAllocationCallbacks, pSurface: maybe *VkSurfaceKHR)->VkResult
+alias PFN_vkCreateWin32SurfaceKHR                           = func(instance: VkInstance, pCreateInfo: maybe *const VkWin32SurfaceCreateInfoKHR, pAllocator: maybe *const VkAllocationCallbacks, pSurface: maybe *VkSurfaceKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDeviceWin32PresentationSupportKHR = func(physicalDevice: VkPhysicalDevice, queueFamilyIndex: u32)->VkBool32
+alias PFN_vkGetPhysicalDeviceWin32PresentationSupportKHR    = func(physicalDevice: VkPhysicalDevice, queueFamilyIndex: u32)->VkBool32
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateXcbSurfaceKHR = func(instance: VkInstance, pCreateInfo: maybe *const VkXcbSurfaceCreateInfoKHR, pAllocator: maybe *const VkAllocationCallbacks, pSurface: maybe *VkSurfaceKHR)->VkResult
+alias PFN_vkCreateXcbSurfaceKHR                             = func(instance: VkInstance, pCreateInfo: maybe *const VkXcbSurfaceCreateInfoKHR, pAllocator: maybe *const VkAllocationCallbacks, pSurface: maybe *VkSurfaceKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDeviceXcbPresentationSupportKHR = func(physicalDevice: VkPhysicalDevice, queueFamilyIndex: u32, connection: maybe *void, visual_id: u32)->VkBool32
+alias PFN_vkGetPhysicalDeviceXcbPresentationSupportKHR      = func(physicalDevice: VkPhysicalDevice, queueFamilyIndex: u32, connection: maybe *void, visual_id: u32)->VkBool32
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateXlibSurfaceKHR = func(instance: VkInstance, pCreateInfo: maybe *const VkXlibSurfaceCreateInfoKHR, pAllocator: maybe *const VkAllocationCallbacks, pSurface: maybe *VkSurfaceKHR)->VkResult
+alias PFN_vkCreateXlibSurfaceKHR                            = func(instance: VkInstance, pCreateInfo: maybe *const VkXlibSurfaceCreateInfoKHR, pAllocator: maybe *const VkAllocationCallbacks, pSurface: maybe *VkSurfaceKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDeviceXlibPresentationSupportKHR = func(physicalDevice: VkPhysicalDevice, queueFamilyIndex: u32, dpy: maybe *void, visualID: u64)->VkBool32
+alias PFN_vkGetPhysicalDeviceXlibPresentationSupportKHR     = func(physicalDevice: VkPhysicalDevice, queueFamilyIndex: u32, dpy: maybe *void, visualID: u64)->VkBool32
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateWaylandSurfaceKHR = func(instance: VkInstance, pCreateInfo: maybe *const VkWaylandSurfaceCreateInfoKHR, pAllocator: maybe *const VkAllocationCallbacks, pSurface: maybe *VkSurfaceKHR)->VkResult
+alias PFN_vkCreateWaylandSurfaceKHR                         = func(instance: VkInstance, pCreateInfo: maybe *const VkWaylandSurfaceCreateInfoKHR, pAllocator: maybe *const VkAllocationCallbacks, pSurface: maybe *VkSurfaceKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDeviceWaylandPresentationSupportKHR = func(physicalDevice: VkPhysicalDevice, queueFamilyIndex: u32, display: maybe *void)->VkBool32
+alias PFN_vkGetPhysicalDeviceWaylandPresentationSupportKHR  = func(physicalDevice: VkPhysicalDevice, queueFamilyIndex: u32, display: maybe *void)->VkBool32
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateSwapchainKHR = func(device: VkDevice, pCreateInfo: maybe *const VkSwapchainCreateInfoKHR, pAllocator: maybe *const VkAllocationCallbacks, pSwapchain: maybe *VkSwapchainKHR)->VkResult
+alias PFN_vkCreateSwapchainKHR                              = func(device: VkDevice, pCreateInfo: maybe *const VkSwapchainCreateInfoKHR, pAllocator: maybe *const VkAllocationCallbacks, pSwapchain: maybe *VkSwapchainKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroySwapchainKHR = func(device: VkDevice, swapchain: VkSwapchainKHR, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroySwapchainKHR                             = func(device: VkDevice, swapchain: VkSwapchainKHR, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetSwapchainImagesKHR = func(device: VkDevice, swapchain: VkSwapchainKHR, pSwapchainImageCount: maybe *u32, pSwapchainImages: maybe [*] VkImage)->VkResult
+alias PFN_vkGetSwapchainImagesKHR                           = func(device: VkDevice, swapchain: VkSwapchainKHR, pSwapchainImageCount: maybe *u32, pSwapchainImages: maybe [*] VkImage)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkAcquireNextImageKHR = func(device: VkDevice, swapchain: VkSwapchainKHR, timeout: u64, semaphore: VkSemaphore, fence: VkFence, pImageIndex: maybe *u32)->VkResult
+alias PFN_vkAcquireNextImageKHR                             = func(device: VkDevice, swapchain: VkSwapchainKHR, timeout: u64, semaphore: VkSemaphore, fence: VkFence, pImageIndex: maybe *u32)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkQueuePresentKHR = func(queue: VkQueue, pPresentInfo: maybe *const VkPresentInfoKHR)->VkResult
+alias PFN_vkQueuePresentKHR                                 = func(queue: VkQueue, pPresentInfo: maybe *const VkPresentInfoKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetDeviceGroupPresentCapabilitiesKHR = func(device: VkDevice, pDeviceGroupPresentCapabilities: maybe *VkDeviceGroupPresentCapabilitiesKHR)->VkResult
+alias PFN_vkGetDeviceGroupPresentCapabilitiesKHR            = func(device: VkDevice, pDeviceGroupPresentCapabilities: maybe *VkDeviceGroupPresentCapabilitiesKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetDeviceGroupSurfacePresentModesKHR = func(device: VkDevice, surface: VkSurfaceKHR, pModes: maybe *VkDeviceGroupPresentModeFlagsKHR)->VkResult
+alias PFN_vkGetDeviceGroupSurfacePresentModesKHR            = func(device: VkDevice, surface: VkSurfaceKHR, pModes: maybe *VkDeviceGroupPresentModeFlagsKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDevicePresentRectanglesKHR = func(physicalDevice: VkPhysicalDevice, surface: VkSurfaceKHR, pRectCount: maybe *u32, pRects: maybe [*] VkRect2D)->VkResult
+alias PFN_vkGetPhysicalDevicePresentRectanglesKHR           = func(physicalDevice: VkPhysicalDevice, surface: VkSurfaceKHR, pRectCount: maybe *u32, pRects: maybe [*] VkRect2D)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkAcquireNextImage2KHR = func(device: VkDevice, pAcquireInfo: maybe *const VkAcquireNextImageInfoKHR, pImageIndex: maybe *u32)->VkResult
-alias PFN_vkCmdBeginRenderingKHR = PFN_vkCmdBeginRendering
-alias PFN_vkCmdEndRenderingKHR = PFN_vkCmdEndRendering
-alias PFN_vkCmdSetEvent2KHR = PFN_vkCmdSetEvent2
-alias PFN_vkCmdResetEvent2KHR = PFN_vkCmdResetEvent2
-alias PFN_vkCmdWaitEvents2KHR = PFN_vkCmdWaitEvents2
-alias PFN_vkCmdPipelineBarrier2KHR = PFN_vkCmdPipelineBarrier2
-alias PFN_vkCmdWriteTimestamp2KHR = PFN_vkCmdWriteTimestamp2
-alias PFN_vkQueueSubmit2KHR = PFN_vkQueueSubmit2
-alias PFN_vkGetSemaphoreCounterValueKHR = PFN_vkGetSemaphoreCounterValue
-alias PFN_vkWaitSemaphoresKHR = PFN_vkWaitSemaphores
-alias PFN_vkSignalSemaphoreKHR = PFN_vkSignalSemaphore
-alias PFN_vkCmdPushDescriptorSetKHR = PFN_vkCmdPushDescriptorSet
+alias PFN_vkAcquireNextImage2KHR                            = func(device: VkDevice, pAcquireInfo: maybe *const VkAcquireNextImageInfoKHR, pImageIndex: maybe *u32)->VkResult
+alias PFN_vkCmdBeginRenderingKHR                            = PFN_vkCmdBeginRendering
+alias PFN_vkCmdEndRenderingKHR                              = PFN_vkCmdEndRendering
+alias PFN_vkCmdSetEvent2KHR                                 = PFN_vkCmdSetEvent2
+alias PFN_vkCmdResetEvent2KHR                               = PFN_vkCmdResetEvent2
+alias PFN_vkCmdWaitEvents2KHR                               = PFN_vkCmdWaitEvents2
+alias PFN_vkCmdPipelineBarrier2KHR                          = PFN_vkCmdPipelineBarrier2
+alias PFN_vkCmdWriteTimestamp2KHR                           = PFN_vkCmdWriteTimestamp2
+alias PFN_vkQueueSubmit2KHR                                 = PFN_vkQueueSubmit2
+alias PFN_vkGetSemaphoreCounterValueKHR                     = PFN_vkGetSemaphoreCounterValue
+alias PFN_vkWaitSemaphoresKHR                               = PFN_vkWaitSemaphores
+alias PFN_vkSignalSemaphoreKHR                              = PFN_vkSignalSemaphore
+alias PFN_vkCmdPushDescriptorSetKHR                         = PFN_vkCmdPushDescriptorSet
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdPushDescriptorSet = func(commandBuffer: VkCommandBuffer, pipelineBindPoint: VkPipelineBindPoint, layout: VkPipelineLayout, set: u32, descriptorWriteCount: u32, pDescriptorWrites: maybe [*] const VkWriteDescriptorSet)
-alias PFN_vkCmdPushDescriptorSetWithTemplateKHR = PFN_vkCmdPushDescriptorSetWithTemplate
+alias PFN_vkCmdPushDescriptorSet                            = func(commandBuffer: VkCommandBuffer, pipelineBindPoint: VkPipelineBindPoint, layout: VkPipelineLayout, set: u32, descriptorWriteCount: u32, pDescriptorWrites: maybe [*] const VkWriteDescriptorSet)
+alias PFN_vkCmdPushDescriptorSetWithTemplateKHR             = PFN_vkCmdPushDescriptorSetWithTemplate
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdPushDescriptorSetWithTemplate = func(commandBuffer: VkCommandBuffer, descriptorUpdateTemplate: VkDescriptorUpdateTemplate, layout: VkPipelineLayout, set: u32, pData: maybe *const void)
-alias PFN_vkGetBufferDeviceAddressKHR = PFN_vkGetBufferDeviceAddress
-alias PFN_vkGetBufferOpaqueCaptureAddressKHR = PFN_vkGetBufferOpaqueCaptureAddress
-alias PFN_vkGetDeviceMemoryOpaqueCaptureAddressKHR = PFN_vkGetDeviceMemoryOpaqueCaptureAddress
-alias PFN_vkGetDeviceBufferMemoryRequirementsKHR = PFN_vkGetDeviceBufferMemoryRequirements
-alias PFN_vkGetDeviceImageMemoryRequirementsKHR = PFN_vkGetDeviceImageMemoryRequirements
-alias PFN_vkGetDeviceImageSparseMemoryRequirementsKHR = PFN_vkGetDeviceImageSparseMemoryRequirements
-alias PFN_vkCmdBindIndexBuffer2KHR = PFN_vkCmdBindIndexBuffer2
+alias PFN_vkCmdPushDescriptorSetWithTemplate                = func(commandBuffer: VkCommandBuffer, descriptorUpdateTemplate: VkDescriptorUpdateTemplate, layout: VkPipelineLayout, set: u32, pData: maybe *const void)
+alias PFN_vkGetBufferDeviceAddressKHR                       = PFN_vkGetBufferDeviceAddress
+alias PFN_vkGetBufferOpaqueCaptureAddressKHR                = PFN_vkGetBufferOpaqueCaptureAddress
+alias PFN_vkGetDeviceMemoryOpaqueCaptureAddressKHR          = PFN_vkGetDeviceMemoryOpaqueCaptureAddress
+alias PFN_vkGetDeviceBufferMemoryRequirementsKHR            = PFN_vkGetDeviceBufferMemoryRequirements
+alias PFN_vkGetDeviceImageMemoryRequirementsKHR             = PFN_vkGetDeviceImageMemoryRequirements
+alias PFN_vkGetDeviceImageSparseMemoryRequirementsKHR       = PFN_vkGetDeviceImageSparseMemoryRequirements
+alias PFN_vkCmdBindIndexBuffer2KHR                          = PFN_vkCmdBindIndexBuffer2
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdBindIndexBuffer2 = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, size: VkDeviceSize, indexType: VkIndexType)
-alias PFN_vkGetRenderingAreaGranularityKHR = PFN_vkGetRenderingAreaGranularity
+alias PFN_vkCmdBindIndexBuffer2                             = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, size: VkDeviceSize, indexType: VkIndexType)
+alias PFN_vkGetRenderingAreaGranularityKHR                  = PFN_vkGetRenderingAreaGranularity
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetRenderingAreaGranularity = func(device: VkDevice, pRenderingAreaInfo: maybe *const VkRenderingAreaInfo, pGranularity: maybe *VkExtent2D)
-alias PFN_vkGetDeviceImageSubresourceLayoutKHR = PFN_vkGetDeviceImageSubresourceLayout
+alias PFN_vkGetRenderingAreaGranularity                     = func(device: VkDevice, pRenderingAreaInfo: maybe *const VkRenderingAreaInfo, pGranularity: maybe *VkExtent2D)
+alias PFN_vkGetDeviceImageSubresourceLayoutKHR              = PFN_vkGetDeviceImageSubresourceLayout
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetDeviceImageSubresourceLayout = func(device: VkDevice, pInfo: maybe *const VkDeviceImageSubresourceInfo, pLayout: maybe *VkSubresourceLayout2)
-alias PFN_vkGetImageSubresourceLayout2KHR = PFN_vkGetImageSubresourceLayout2
+alias PFN_vkGetDeviceImageSubresourceLayout                 = func(device: VkDevice, pInfo: maybe *const VkDeviceImageSubresourceInfo, pLayout: maybe *VkSubresourceLayout2)
+alias PFN_vkGetImageSubresourceLayout2KHR                   = PFN_vkGetImageSubresourceLayout2
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetImageSubresourceLayout2 = func(device: VkDevice, image: VkImage, pSubresource: maybe *const VkImageSubresource2, pLayout: maybe *VkSubresourceLayout2)
+alias PFN_vkGetImageSubresourceLayout2                      = func(device: VkDevice, image: VkImage, pSubresource: maybe *const VkImageSubresource2, pLayout: maybe *VkSubresourceLayout2)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateDeferredOperationKHR = func(device: VkDevice, pAllocator: maybe *const VkAllocationCallbacks, pDeferredOperation: maybe *VkDeferredOperationKHR)->VkResult
+alias PFN_vkCreateDeferredOperationKHR                      = func(device: VkDevice, pAllocator: maybe *const VkAllocationCallbacks, pDeferredOperation: maybe *VkDeferredOperationKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyDeferredOperationKHR = func(device: VkDevice, operation: VkDeferredOperationKHR, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyDeferredOperationKHR                     = func(device: VkDevice, operation: VkDeferredOperationKHR, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetDeferredOperationMaxConcurrencyKHR = func(device: VkDevice, operation: VkDeferredOperationKHR)->u32
+alias PFN_vkGetDeferredOperationMaxConcurrencyKHR           = func(device: VkDevice, operation: VkDeferredOperationKHR)->u32
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetDeferredOperationResultKHR = func(device: VkDevice, operation: VkDeferredOperationKHR)->VkResult
+alias PFN_vkGetDeferredOperationResultKHR                   = func(device: VkDevice, operation: VkDeferredOperationKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDeferredOperationJoinKHR = func(device: VkDevice, operation: VkDeferredOperationKHR)->VkResult
+alias PFN_vkDeferredOperationJoinKHR                        = func(device: VkDevice, operation: VkDeferredOperationKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateAccelerationStructureKHR = func(device: VkDevice, pCreateInfo: maybe *const VkAccelerationStructureCreateInfoKHR, pAllocator: maybe *const VkAllocationCallbacks, pAccelerationStructure: maybe *VkAccelerationStructureKHR)->VkResult
+alias PFN_vkCreateAccelerationStructureKHR                  = func(device: VkDevice, pCreateInfo: maybe *const VkAccelerationStructureCreateInfoKHR, pAllocator: maybe *const VkAllocationCallbacks, pAccelerationStructure: maybe *VkAccelerationStructureKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyAccelerationStructureKHR = func(device: VkDevice, accelerationStructure: VkAccelerationStructureKHR, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyAccelerationStructureKHR                 = func(device: VkDevice, accelerationStructure: VkAccelerationStructureKHR, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdBuildAccelerationStructuresKHR = func(commandBuffer: VkCommandBuffer, infoCount: u32, pInfos: maybe [*] const VkAccelerationStructureBuildGeometryInfoKHR, ppBuildRangeInfos: maybe [*] const maybe *const VkAccelerationStructureBuildRangeInfoKHR)
+alias PFN_vkCmdBuildAccelerationStructuresKHR               = func(commandBuffer: VkCommandBuffer, infoCount: u32, pInfos: maybe [*] const VkAccelerationStructureBuildGeometryInfoKHR, ppBuildRangeInfos: maybe [*] const maybe *const VkAccelerationStructureBuildRangeInfoKHR)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdBuildAccelerationStructuresIndirectKHR = func(commandBuffer: VkCommandBuffer, infoCount: u32, pInfos: maybe [*] const VkAccelerationStructureBuildGeometryInfoKHR, pIndirectDeviceAddresses: maybe [*] const VkDeviceAddress, pIndirectStrides: maybe [*] const u32, ppMaxPrimitiveCounts: maybe [*] const maybe *const u32)
+alias PFN_vkCmdBuildAccelerationStructuresIndirectKHR       = func(commandBuffer: VkCommandBuffer, infoCount: u32, pInfos: maybe [*] const VkAccelerationStructureBuildGeometryInfoKHR, pIndirectDeviceAddresses: maybe [*] const VkDeviceAddress, pIndirectStrides: maybe [*] const u32, ppMaxPrimitiveCounts: maybe [*] const maybe *const u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkBuildAccelerationStructuresKHR = func(device: VkDevice, deferredOperation: VkDeferredOperationKHR, infoCount: u32, pInfos: maybe [*] const VkAccelerationStructureBuildGeometryInfoKHR, ppBuildRangeInfos: maybe [*] const maybe *const VkAccelerationStructureBuildRangeInfoKHR)->VkResult
+alias PFN_vkBuildAccelerationStructuresKHR                  = func(device: VkDevice, deferredOperation: VkDeferredOperationKHR, infoCount: u32, pInfos: maybe [*] const VkAccelerationStructureBuildGeometryInfoKHR, ppBuildRangeInfos: maybe [*] const maybe *const VkAccelerationStructureBuildRangeInfoKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCopyAccelerationStructureKHR = func(device: VkDevice, deferredOperation: VkDeferredOperationKHR, pInfo: maybe *const VkCopyAccelerationStructureInfoKHR)->VkResult
+alias PFN_vkCopyAccelerationStructureKHR                    = func(device: VkDevice, deferredOperation: VkDeferredOperationKHR, pInfo: maybe *const VkCopyAccelerationStructureInfoKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCopyAccelerationStructureToMemoryKHR = func(device: VkDevice, deferredOperation: VkDeferredOperationKHR, pInfo: maybe *const VkCopyAccelerationStructureToMemoryInfoKHR)->VkResult
+alias PFN_vkCopyAccelerationStructureToMemoryKHR            = func(device: VkDevice, deferredOperation: VkDeferredOperationKHR, pInfo: maybe *const VkCopyAccelerationStructureToMemoryInfoKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCopyMemoryToAccelerationStructureKHR = func(device: VkDevice, deferredOperation: VkDeferredOperationKHR, pInfo: maybe *const VkCopyMemoryToAccelerationStructureInfoKHR)->VkResult
+alias PFN_vkCopyMemoryToAccelerationStructureKHR            = func(device: VkDevice, deferredOperation: VkDeferredOperationKHR, pInfo: maybe *const VkCopyMemoryToAccelerationStructureInfoKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkWriteAccelerationStructuresPropertiesKHR = func(device: VkDevice, accelerationStructureCount: u32, pAccelerationStructures: maybe [*] const VkAccelerationStructureKHR, queryType: VkQueryType, dataSize: u64, pData: maybe *void, stride: u64)->VkResult
+alias PFN_vkWriteAccelerationStructuresPropertiesKHR        = func(device: VkDevice, accelerationStructureCount: u32, pAccelerationStructures: maybe [*] const VkAccelerationStructureKHR, queryType: VkQueryType, dataSize: u64, pData: maybe *void, stride: u64)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdCopyAccelerationStructureKHR = func(commandBuffer: VkCommandBuffer, pInfo: maybe *const VkCopyAccelerationStructureInfoKHR)
+alias PFN_vkCmdCopyAccelerationStructureKHR                 = func(commandBuffer: VkCommandBuffer, pInfo: maybe *const VkCopyAccelerationStructureInfoKHR)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdCopyAccelerationStructureToMemoryKHR = func(commandBuffer: VkCommandBuffer, pInfo: maybe *const VkCopyAccelerationStructureToMemoryInfoKHR)
+alias PFN_vkCmdCopyAccelerationStructureToMemoryKHR         = func(commandBuffer: VkCommandBuffer, pInfo: maybe *const VkCopyAccelerationStructureToMemoryInfoKHR)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdCopyMemoryToAccelerationStructureKHR = func(commandBuffer: VkCommandBuffer, pInfo: maybe *const VkCopyMemoryToAccelerationStructureInfoKHR)
+alias PFN_vkCmdCopyMemoryToAccelerationStructureKHR         = func(commandBuffer: VkCommandBuffer, pInfo: maybe *const VkCopyMemoryToAccelerationStructureInfoKHR)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetAccelerationStructureDeviceAddressKHR = func(device: VkDevice, pInfo: maybe *const VkAccelerationStructureDeviceAddressInfoKHR)->VkDeviceAddress
+alias PFN_vkGetAccelerationStructureDeviceAddressKHR        = func(device: VkDevice, pInfo: maybe *const VkAccelerationStructureDeviceAddressInfoKHR)->VkDeviceAddress
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdWriteAccelerationStructuresPropertiesKHR = func(commandBuffer: VkCommandBuffer, accelerationStructureCount: u32, pAccelerationStructures: maybe [*] const VkAccelerationStructureKHR, queryType: VkQueryType, queryPool: VkQueryPool, firstQuery: u32)
+alias PFN_vkCmdWriteAccelerationStructuresPropertiesKHR     = func(commandBuffer: VkCommandBuffer, accelerationStructureCount: u32, pAccelerationStructures: maybe [*] const VkAccelerationStructureKHR, queryType: VkQueryType, queryPool: VkQueryPool, firstQuery: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetDeviceAccelerationStructureCompatibilityKHR = func(device: VkDevice, pVersionInfo: maybe *const VkAccelerationStructureVersionInfoKHR, pCompatibility: maybe *VkAccelerationStructureCompatibilityKHR)
+alias PFN_vkGetDeviceAccelerationStructureCompatibilityKHR  = func(device: VkDevice, pVersionInfo: maybe *const VkAccelerationStructureVersionInfoKHR, pCompatibility: maybe *VkAccelerationStructureCompatibilityKHR)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetAccelerationStructureBuildSizesKHR = func(device: VkDevice, buildType: VkAccelerationStructureBuildTypeKHR, pBuildInfo: maybe *const VkAccelerationStructureBuildGeometryInfoKHR, pMaxPrimitiveCounts: maybe [*] const u32, pSizeInfo: maybe *VkAccelerationStructureBuildSizesInfoKHR)
+alias PFN_vkGetAccelerationStructureBuildSizesKHR           = func(device: VkDevice, buildType: VkAccelerationStructureBuildTypeKHR, pBuildInfo: maybe *const VkAccelerationStructureBuildGeometryInfoKHR, pMaxPrimitiveCounts: maybe [*] const u32, pSizeInfo: maybe *VkAccelerationStructureBuildSizesInfoKHR)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetMemoryFdKHR = func(device: VkDevice, pGetFdInfo: maybe *const VkMemoryGetFdInfoKHR, pFd: maybe *s32)->VkResult
+alias PFN_vkGetMemoryFdKHR                                  = func(device: VkDevice, pGetFdInfo: maybe *const VkMemoryGetFdInfoKHR, pFd: maybe *s32)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetMemoryFdPropertiesKHR = func(device: VkDevice, handleType: VkExternalMemoryHandleTypeFlagBits, fd: s32, pMemoryFdProperties: maybe *VkMemoryFdPropertiesKHR)->VkResult
+alias PFN_vkGetMemoryFdPropertiesKHR                        = func(device: VkDevice, handleType: VkExternalMemoryHandleTypeFlagBits, fd: s32, pMemoryFdProperties: maybe *VkMemoryFdPropertiesKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkImportSemaphoreFdKHR = func(device: VkDevice, pImportSemaphoreFdInfo: maybe *const VkImportSemaphoreFdInfoKHR)->VkResult
+alias PFN_vkImportSemaphoreFdKHR                            = func(device: VkDevice, pImportSemaphoreFdInfo: maybe *const VkImportSemaphoreFdInfoKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetSemaphoreFdKHR = func(device: VkDevice, pGetFdInfo: maybe *const VkSemaphoreGetFdInfoKHR, pFd: maybe *s32)->VkResult
-alias PFN_vkGetPhysicalDeviceExternalBufferPropertiesKHR = PFN_vkGetPhysicalDeviceExternalBufferProperties
+alias PFN_vkGetSemaphoreFdKHR                               = func(device: VkDevice, pGetFdInfo: maybe *const VkSemaphoreGetFdInfoKHR, pFd: maybe *s32)->VkResult
+alias PFN_vkGetPhysicalDeviceExternalBufferPropertiesKHR    = PFN_vkGetPhysicalDeviceExternalBufferProperties
 alias PFN_vkGetPhysicalDeviceExternalSemaphorePropertiesKHR = PFN_vkGetPhysicalDeviceExternalSemaphoreProperties
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetMemoryWin32HandleKHR = func(device: VkDevice, pGetWin32HandleInfo: maybe *const VkMemoryGetWin32HandleInfoKHR, pHandle: maybe *maybe *void)->VkResult
+alias PFN_vkGetMemoryWin32HandleKHR                         = func(device: VkDevice, pGetWin32HandleInfo: maybe *const VkMemoryGetWin32HandleInfoKHR, pHandle: maybe *maybe *void)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetMemoryWin32HandlePropertiesKHR = func(device: VkDevice, handleType: VkExternalMemoryHandleTypeFlagBits, handle: maybe *void, pMemoryWin32HandleProperties: maybe *VkMemoryWin32HandlePropertiesKHR)->VkResult
+alias PFN_vkGetMemoryWin32HandlePropertiesKHR               = func(device: VkDevice, handleType: VkExternalMemoryHandleTypeFlagBits, handle: maybe *void, pMemoryWin32HandleProperties: maybe *VkMemoryWin32HandlePropertiesKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkImportSemaphoreWin32HandleKHR = func(device: VkDevice, pImportSemaphoreWin32HandleInfo: maybe *const VkImportSemaphoreWin32HandleInfoKHR)->VkResult
+alias PFN_vkImportSemaphoreWin32HandleKHR                   = func(device: VkDevice, pImportSemaphoreWin32HandleInfo: maybe *const VkImportSemaphoreWin32HandleInfoKHR)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetSemaphoreWin32HandleKHR = func(device: VkDevice, pGetWin32HandleInfo: maybe *const VkSemaphoreGetWin32HandleInfoKHR, pHandle: maybe *maybe *void)->VkResult
+alias PFN_vkGetSemaphoreWin32HandleKHR                      = func(device: VkDevice, pGetWin32HandleInfo: maybe *const VkSemaphoreGetWin32HandleInfoKHR, pHandle: maybe *maybe *void)->VkResult

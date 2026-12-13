@@ -11,34 +11,34 @@ struct LightView
 {
     public
     {
-        view:       Matrix4x4                       // World to camera space, for row vectors; the camera looks along -Z.
-        projection: Matrix4x4                       // Perspective projection of the camera.
-        nearPlane:  f32 = 0.1                       // Distance of the near clip plane, positive.
-        farPlane:   f32 = 100                       // Distance of the far clip plane, beyond `nearPlane`.
-        width:      u32 = 1                         // Viewport width in pixels.
-        height:     u32 = 1                         // Viewport height in pixels.
-        exposure:   f32 = 1                         // Exposure scale of the frame, which sets how far a light counts.
+        view:       Matrix4x4     // World to camera space, for row vectors; the camera looks along -Z.
+        projection: Matrix4x4     // Perspective projection of the camera.
+        nearPlane:  f32 = 0.1     // Distance of the near clip plane, positive.
+        farPlane:   f32 = 100     // Distance of the far clip plane, beyond `nearPlane`.
+        width:      u32 = 1       // Viewport width in pixels.
+        height:     u32 = 1       // Viewport height in pixels.
+        exposure:   f32 = 1       // Exposure scale of the frame, which sets how far a light counts.
     }
 }
 
 // The first texels of the light data: what the shaders need before any light.
 internal struct LightHeader
 {
-    viewDepth:     Vector4          // Dotted with a world point and one, gives its distance along the view axis.
-    clusterScale:  Vector4          // Tiles per pixel in X and Y, then the scale and bias of the slice of a log depth.
-    clusterCounts: [4] u32          // Tiles across, tiles down, slices, directional lights.
-    sections:      [4] u32          // First texel of the lights, the shadow views, the clusters and the light indices.
-    directional:   [16] u32         // Per directional light: light index, first shadow view, cascade count, unused.
-    cascadeSplits: [16] f32         // Per directional light, four by four: the far view depth of each cascade.
-    shadowAtlas:   Vector4          // One over the atlas size, the atlas size, the PCF radius in texels, the widest soft shadow filter in texels.
+    viewDepth:     Vector4      // Dotted with a world point and one, gives its distance along the view axis.
+    clusterScale:  Vector4      // Tiles per pixel in X and Y, then the scale and bias of the slice of a log depth.
+    clusterCounts: [4] u32      // Tiles across, tiles down, slices, directional lights.
+    sections:      [4] u32      // First texel of the lights, the shadow views, the clusters and the light indices.
+    directional:   [16] u32     // Per directional light: light index, first shadow view, cascade count, unused.
+    cascadeSplits: [16] f32     // Per directional light, four by four: the far view depth of each cascade.
+    shadowAtlas:   Vector4      // One over the atlas size, the atlas size, the PCF radius in texels, the widest soft shadow filter in texels.
 }
 
 // Push constants of a pipeline that reads the light data, as [[Prism.LightGrid.bind]] sets them.
 internal struct LightConstants
 {
-    lightData:   u32      // Index of the light data in the buffer table.
-    probeVolume: u32      // Index of the constants of the probe volume, zero when shading does not read it.
-    probeData:   u32      // Index of the data of its probes.
+    lightData:   u32     // Index of the light data in the buffer table.
+    probeVolume: u32     // Index of the constants of the probe volume, zero when shading does not read it.
+    probeData:   u32     // Index of the data of its probes.
     unused:      u32
 }
 
@@ -84,16 +84,16 @@ internal struct LightBound
     plane:      Vector4     // Normal toward the lit side and offset of the plane; zero for none.
     firstSlice: u32
     lastSlice:  u32
-    visible:    bool        // Whether some slice of the view may see it.
+    visible:    bool     // Whether some slice of the view may see it.
 }
 
 // What one slice job produces: the lights of each of its clusters, cluster after cluster.
 internal struct LightSlice
 {
-    lights:  Array!{u32}         // Bound indices of the lights crossing the slice.
-    pairs:   Array!{u64}         // Cluster in the slice, high bits, and light, low bits, of every hit.
-    counts:  Array!{u32}         // Hits per cluster of the slice, then their prefix sums.
-    indices: Array!{u32}         // GPU light indices, cluster by cluster.
+    lights:  Array!{u32}     // Bound indices of the lights crossing the slice.
+    pairs:   Array!{u64}     // Cluster in the slice, high bits, and light, low bits, of every hit.
+    counts:  Array!{u32}     // Hits per cluster of the slice, then their prefix sums.
+    indices: Array!{u32}     // GPU light indices, cluster by cluster.
 }
 
 // Assigns the lights of a [[Prism.RenderWorld]] to the clusters of a view, so that a shader
@@ -125,10 +125,10 @@ internal struct LightSlice
 struct LightGrid
 {
     // Inputs of the current build.
-    view:        LightView
-    tanX:        f32                     // Half width of the view at depth one.
-    tanY:        f32                     // Half height of the view at depth one.
-    cutoff:      f32                     // Illuminance below which a light is ignored, before exposure.
+    view:   LightView
+    tanX:   f32     // Half width of the view at depth one.
+    tanY:   f32     // Half height of the view at depth one.
+    cutoff: f32     // Illuminance below which a light is ignored, before exposure.
 
     // Lights in GPU order: every live light of the world, in slot order.
     gpuLights:   Array!{GpuLight}
@@ -138,23 +138,23 @@ struct LightGrid
     bounds:      Array!{LightBound}      // One per local light.
     directional: Array!{u32}             // GPU indices of the directional lights.
     slices:      Array!{LightSlice}
-    clusters:    Array!{u32}             // Per cluster: first index and count.
-    indices:     Array!{u32}             // Light indices of every cluster, in cluster order.
+    clusters:    Array!{u32}     // Per cluster: first index and count.
+    indices:     Array!{u32}     // Light indices of every cluster, in cluster order.
     shadowViews: Array!{GpuShadowView}
     header:      LightHeader
-    parallelAt:  u64 = ParallelLights    // Local lights from which the build runs as jobs.
+    parallelAt:  u64 = ParallelLights     // Local lights from which the build runs as jobs.
 
     // Device copy.
-    buffer:      BufferHandle            // Device storage read by the shaders.
-    descriptor:  Descriptor              // Entry of `buffer` in the buffer table.
-    capacity:    u64                     // Bytes of `buffer`.
-    staging:     Array!{u32}             // Words uploaded to `buffer`.
-    emptyAtlas:  TextureHandle           // One texel at the far depth, bound when no atlas is given.
-    compare:     SamplerHandle           // Comparison sampler of the shadow atlas.
-    nearest:     SamplerHandle           // Plain sampler of the shadow atlas depths, for the soft shadow caster search.
-    ltcTable:    TextureHandle           // The table of linearly transformed cosines of area lights.
-    ltcSampler:  SamplerHandle           // Bilinear sampler of `ltcTable`.
-    shadowAtlas: TextureHandle           // Atlas the shadow views point into, or none.
+    buffer:      BufferHandle      // Device storage read by the shaders.
+    descriptor:  Descriptor        // Entry of `buffer` in the buffer table.
+    capacity:    u64               // Bytes of `buffer`.
+    staging:     Array!{u32}       // Words uploaded to `buffer`.
+    emptyAtlas:  TextureHandle     // One texel at the far depth, bound when no atlas is given.
+    compare:     SamplerHandle     // Comparison sampler of the shadow atlas.
+    nearest:     SamplerHandle     // Plain sampler of the shadow atlas depths, for the soft shadow caster search.
+    ltcTable:    TextureHandle     // The table of linearly transformed cosines of area lights.
+    ltcSampler:  SamplerHandle     // Bilinear sampler of `ltcTable`.
+    shadowAtlas: TextureHandle     // Atlas the shadow views point into, or none.
 }
 
 impl LightGrid
@@ -300,7 +300,7 @@ impl LightGrid
 
         // Sections, each a whole number of texels: header, lights, shadow views, clusters, indices.
         .fillSections()
-        let pad: [3] u32 = [0, 0, 0]
+        let pad:   [3] u32 = [0, 0, 0]
         let parts: [6] [..] const u32 = [
             Swag.makeSlice(cast([*] const u32, ref .header), cast(u64, HeaderTexels) * 4),
             Swag.makeSlice(cast([*] const u32, .gpuLights.toSlice().buffer), .gpuLights.count * LightTexels * 4),
@@ -321,7 +321,7 @@ impl LightGrid
         var start = 0_u64
         for part in parts
         {
-            let end = start + part.count
+            let end    = start + part.count
             let staged = .staging.toSlice()[start until end]
             if part.count and (resized or staged != part)
             {
@@ -365,7 +365,7 @@ impl LightGrid
 
         let far: [1] f32 = [1]
         .emptyAtlas = try device.createTexture({width: 1, height: 1, format: .Depth32Float, mipmaps: false},
-                                              Swag.makeSlice(cast([*] const u8, far.buffer), 4))
+                                               Swag.makeSlice(cast([*] const u8, far.buffer), 4))
         .compare    = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None, compare: true})
         .nearest    = try device.createSampler({minFilter: .Nearest, magFilter: .Nearest, addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None})
         .ltcTable   = try LtcTable.createTexture(device)
@@ -444,7 +444,7 @@ internal impl LightGrid
         .locals.clear()
         .directional.clear()
         .shadowViews.clear()
-        let lights = world.lights.records.toSlice()
+        let lights  = world.lights.records.toSlice()
         let sunSlot = solarLightSlot(lights, sun)
         .slotIndices.resize(lights.count)
         let count = lights.count + cast(u64, sunSlot == lights.count)
@@ -462,6 +462,7 @@ internal impl LightGrid
             {
                 .slotIndices[slot] = index
             }
+
             var gpu: GpuLight
             let kind = cast(u32, light.kind) | (light.twoSided ? 0x100 : 0)
             gpu.words = [bits(light.position.x), bits(light.position.y), bits(light.position.z), bits(light.range),
@@ -486,6 +487,7 @@ internal impl LightGrid
         if .directional.count > MaxDirectionalLights
         {
             let records = ref .gpuLights
+
             func brightness(records: *Array!{GpuLight}, index: u32)->f32
             {
                 let words = records[index].words
@@ -513,7 +515,7 @@ internal impl LightGrid
     mtd const boundOf(light: RenderLight)->LightBound
     {
         var result: #returntype
-        let reach = light.reach(.cutoff)
+        let reach  = light.reach(.cutoff)
         var center = light.position
         result.radius = reach
         if light.kind == .Spot and light.extentX == 0
@@ -551,7 +553,7 @@ internal impl LightGrid
             result.plane = {facing.x, facing.y, facing.z, -facing.dot(point)}
         }
 
-        let nearest = result.center.z - result.radius
+        let nearest  = result.center.z - result.radius
         let farthest = result.center.z + result.radius
         result.visible = farthest > .view.nearPlane and nearest < .view.farPlane and result.radius > 0
         if result.visible
@@ -613,8 +615,8 @@ internal impl LightGrid
 
             // Screen rectangle of the sphere within the slab of the slice: X over depth is
             // monotonic in depth for a fixed X, so the extremes are at the slab's two depths.
-            let a = Math.max(near, c.z - r)
-            let b = Math.min(far, c.z + r)
+            let a  = Math.max(near, c.z - r)
+            let b  = Math.min(far, c.z + r)
             var x0 = 0_u32
             var y0 = 0_u32
             var x1 = TilesX - 1
@@ -683,7 +685,7 @@ internal impl LightGrid
         {
             let hits = deref count
             deref count = total
-            total += hits
+            total       += hits
         }
 
         slice.indices.resize(total)
@@ -698,8 +700,8 @@ internal impl LightGrid
     // Joins only the light grid's own work at each stage.
     mtd buildParallel()
     {
-        let grid = me
-        let count = .bounds.count
+        let grid   = me
+        let count  = .bounds.count
         let chunks = (count + BoundChunk - 1) / BoundChunk
         parallel for |grid, count| chunk in chunks
         {
@@ -752,11 +754,11 @@ internal impl LightGrid
         let range = Math.log(.view.farPlane / .view.nearPlane)
         with ref .header
         {
-            .viewDepth     = {-m[0, 2], -m[1, 2], -m[2, 2], -m[3, 2]}
-            .clusterScale  = {cast(f32, TilesX) / me.view.width,
-                              cast(f32, TilesY) / me.view.height,
-                              Slices / range,
-                              -cast(f32, Slices) * Math.log(me.view.nearPlane) / range}
+            .viewDepth    = {-m[0, 2], -m[1, 2], -m[2, 2], -m[3, 2]}
+            .clusterScale = {cast(f32, TilesX) / me.view.width,
+                             cast(f32, TilesY) / me.view.height,
+                             Slices / range,
+                             -cast(f32, Slices) * Math.log(me.view.nearPlane) / range}
             .clusterCounts = [TilesX, TilesY, Slices, cast(u32, me.directional.count)]
         }
 
@@ -764,7 +766,7 @@ internal impl LightGrid
         for light, index in .directional
         {
             .header.directional[index * 4] = light
-            .gpuLights[light].words[15]      = cast(u32, index)
+            .gpuLights[light].words[15]    = cast(u32, index)
         }
     }
 }

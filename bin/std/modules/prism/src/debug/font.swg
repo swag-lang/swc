@@ -28,18 +28,18 @@ struct FontAtlas
     pixels:     Array!{u8}     // RGBA8 texels, rows from the top.
     width:      u32
     height:     u32
-    glyphs:     [AtlasGlyphCount] FontGlyph     // One range per text face, then the icons.
+    glyphs:     [AtlasGlyphCount] FontGlyph      // One range per text face, then the icons.
     advances:   [GlyphCount * FaceCount] f32     // Pen advances of the text faces, in atlas pixels.
-    ascender:   f32                        // Height above the baseline, in atlas pixels.
-    descender:  f32                        // Depth below the baseline, positive, in atlas pixels.
-    lineHeight: f32                        // Distance between baselines, in atlas pixels.
-    ready:      bool                       // Whether the font was built.
+    ascender:   f32                              // Height above the baseline, in atlas pixels.
+    descender:  f32                              // Depth below the baseline, positive, in atlas pixels.
+    lineHeight: f32                              // Distance between baselines, in atlas pixels.
+    ready:      bool                             // Whether the font was built.
 }
 
 // First character of the font, and the number of characters it holds.
-const FirstChar  = 32_u32
-const GlyphCount = 95_u32
-const FaceCount  = 3_u32
+const FirstChar       = 32_u32
+const GlyphCount      = 95_u32
+const FaceCount       = 3_u32
 const AtlasGlyphCount = GlyphCount * FaceCount + IconCount
 
 // Character drawn in place of one the font does not hold.
@@ -50,8 +50,8 @@ const AtlasEm     = 32_u32
 const AtlasSpread = 4_u32
 const AtlasWidth  = 512_u32
 
-private const FontBytes = #include("fonts/robotomono-ascii.ttf")
-private const BoldBytes = #include("fonts/robotomono-bold-ascii.ttf")
+private const FontBytes   = #include("fonts/robotomono-ascii.ttf")
+private const BoldBytes   = #include("fonts/robotomono-bold-ascii.ttf")
 private const ItalicBytes = #include("fonts/robotomono-italic-ascii.ttf")
 
 private var g_FontMutex: Swag.Mutex
@@ -97,7 +97,10 @@ private func buildFont(atlas: *FontAtlas) fail
     {
         bakeIcon(icon, pixels)
         let extent = cast(u16, IconBitmapSize)
-        packer.add(atlas, iconGlyph(icon), cast([*] const u8, ref pixels[0]), cast(s32, IconBitmapSize * 4),
+        packer.add(atlas,
+                   iconGlyph(icon),
+                   cast([*] const u8, ref pixels[0]),
+                   cast(s32, IconBitmapSize * 4),
                    {width: extent, height: extent, left: -cast(f32, AtlasSpread), top: cast(f32, AtlasSpread)})
     }
 
@@ -140,9 +143,8 @@ private impl AtlasPacker
                 continue
             }
 
-            .add(atlas, index, bitmap.buffer, bitmap.pitch,
-                 {width: cast(u16, bitmap.width), height: cast(u16, bitmap.rows),
-                  left: cast(f32, face.glyph.bitmapLeft), top: cast(f32, face.glyph.bitmapTop)})
+            .add(atlas, index, bitmap.buffer, bitmap.pitch, {width: cast(u16, bitmap.width), height: cast(u16, bitmap.rows),
+                                                             left: cast(f32, face.glyph.bitmapLeft), top: cast(f32, face.glyph.bitmapTop)})
         }
     }
 
@@ -151,8 +153,8 @@ private impl AtlasPacker
     {
         if .x + glyph.width > AtlasWidth
         {
-            .x = 0
-            .y += .rowHeight + 1
+            .x         = 0
+            .y         += .rowHeight + 1
             .rowHeight = 0
         }
 
@@ -172,7 +174,7 @@ private impl AtlasPacker
         atlas.glyphs[index]   = glyph
         atlas.glyphs[index].x = cast(u16, .x)
         atlas.glyphs[index].y = cast(u16, .y)
-        .x += glyph.width + 1
-        .rowHeight = Math.max(.rowHeight, cast(u32, glyph.height))
+        .x                    += glyph.width + 1
+        .rowHeight            = Math.max(.rowHeight, cast(u32, glyph.height))
     }
 }

@@ -5,17 +5,17 @@ using Core, Core.Errors
 // GPU block format preserved by a compressed texture source.
 public enum CompressedTextureFormat
 {
-    BC1          // Four-by-four DXT1 blocks with optional one-bit alpha.
-    BC2          // Four-by-four DXT3 blocks with explicit alpha.
-    BC3          // Four-by-four DXT5 blocks with interpolated alpha.
-    BC4          // Four-by-four unsigned single-channel blocks.
-    BC5          // Four-by-four unsigned two-channel blocks.
-    BC6HUnsigned // Four-by-four 16-byte HDR RGB blocks of unsigned half floats.
-    BC6HSigned   // Four-by-four 16-byte HDR RGB blocks of signed half floats.
-    BC7          // Four-by-four mode-coded RGBA blocks.
-    ASTC4x4      // Four-by-four 16-byte ASTC LDR blocks.
-    ETC2RGB      // Four-by-four 8-byte ETC2 RGB blocks, which include ETC1 blocks.
-    ETC2RGBA     // Four-by-four 16-byte blocks: an 8-byte EAC alpha block, then an 8-byte ETC2 RGB block.
+    BC1              // Four-by-four DXT1 blocks with optional one-bit alpha.
+    BC2              // Four-by-four DXT3 blocks with explicit alpha.
+    BC3              // Four-by-four DXT5 blocks with interpolated alpha.
+    BC4              // Four-by-four unsigned single-channel blocks.
+    BC5              // Four-by-four unsigned two-channel blocks.
+    BC6HUnsigned     // Four-by-four 16-byte HDR RGB blocks of unsigned half floats.
+    BC6HSigned       // Four-by-four 16-byte HDR RGB blocks of signed half floats.
+    BC7              // Four-by-four mode-coded RGBA blocks.
+    ASTC4x4          // Four-by-four 16-byte ASTC LDR blocks.
+    ETC2RGB          // Four-by-four 8-byte ETC2 RGB blocks, which include ETC1 blocks.
+    ETC2RGBA         // Four-by-four 16-byte blocks: an 8-byte EAC alpha block, then an 8-byte ETC2 RGB block.
 }
 
 // Owns one validated compressed texture subresource extracted from a container.
@@ -48,7 +48,7 @@ private func compressedBlockSize(format: CompressedTextureFormat)->u64
 {
     switch #complete format
     {
-    case .BC1, .BC4, .ETC2RGB:                       return 8
+    case .BC1, .BC4, .ETC2RGB: return 8
     case .BC2, .BC3, .BC5, .BC6HUnsigned, .BC6HSigned, .BC7, .ASTC4x4, .ETC2RGBA: return 16
     }
 }
@@ -140,10 +140,8 @@ impl CompressedTextureSource
     {
         switch #complete .format
         {
-        case .BC1, .BC2, .BC3, .BC4, .BC5:
-            return .height % 4 == 0
-        case .BC6HUnsigned, .BC6HSigned, .BC7, .ASTC4x4, .ETC2RGB, .ETC2RGBA:
-            return false
+        case .BC1, .BC2, .BC3, .BC4, .BC5: return .height % 4 == 0
+        case .BC6HUnsigned, .BC6HSigned, .BC7, .ASTC4x4, .ETC2RGB, .ETC2RGBA: return false
         }
     }
 
@@ -316,9 +314,9 @@ impl CompressedTextureSource
         case .BC6HUnsigned: format = .BC6HUnsigned
         case .BC6HSigned:   format = .BC6HSigned
         case .BC7:          format = .BC7
-        case .ASTC4x4:  format = .ASTC4x4
-        case .ETC2RGB:  format = .ETC2RGB
-        case .ETC2RGBA: format = .ETC2RGBA
+        case .ASTC4x4:      format = .ASTC4x4
+        case .ETC2RGB:      format = .ETC2RGB
+        case .ETC2RGBA:     format = .ETC2RGBA
         }
 
         var image: #returntype

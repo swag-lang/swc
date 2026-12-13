@@ -39,11 +39,10 @@ private const CaptureInput = #raw """
 func runCaptureMcp() fail
 {
     let tools: [4] Mcp.Tool = [
-        {"capture", "Save a PNG screenshot or silent MP4 from a physical screen rectangle or a Windows window.", CaptureInput, ref captureMcp},
-        {"get_foreground_window", "Get the foreground window identity and its physical screen rectangle.", #raw """{"type":"object","additionalProperties":false}""", ref foregroundMcp},
-        {"list_commands", "Discover Swag Capture GUI commands by their stable names, with help and arguments.", Lens.ListCommandSchema, ref listCaptureCommands},
-        {"run_command", "Queue a GUI command by its stable name in Swag Capture.", Lens.RunCommandSchema, ref runCaptureCommand}
-    ]
+        {"capture",               "Save a PNG screenshot or silent MP4 from a physical screen rectangle or a Windows window.", CaptureInput,                                              ref captureMcp},
+        {"get_foreground_window", "Get the foreground window identity and its physical screen rectangle.",                     #raw """{"type":"object","additionalProperties":false}""", ref foregroundMcp},
+        {"list_commands",         "Discover Swag Capture GUI commands by their stable names, with help and arguments.",        Lens.ListCommandSchema,                                    ref listCaptureCommands},
+        {"run_command",           "Queue a GUI command by its stable name in Swag Capture.",                                   Lens.RunCommandSchema,                                     ref runCaptureCommand}]
     try Mcp.serve("swagcapture", tools, ref pumpCaptureMcp)
 }
 

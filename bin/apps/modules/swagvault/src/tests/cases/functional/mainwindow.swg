@@ -1442,6 +1442,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     {
         window.sendCommandEvent(VaultCommands.UnmountOnIdle)
     }
+
     Swag.require(window.sendComputeCommandStateEvent(id).disabled)
     let previous = window.autoUnmount.idleMinutes
     window.sendCommandEvent(id, ["--minutes=60"])
@@ -1457,7 +1458,10 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     Swag.require(window.autoUnmount.idleMinutes == MainWindow.IdleChoices[3])
     window.lens.open(Format.toString(">%", Format.toString(appStrings().ui_Minutes, 60)))
     let row = unwrap window.lens.chosenEntry()
-    Swag.require(row.commandId() == id and row.checked and row.arguments.count == 1 and row.arguments[0] == "--minutes=60")
+    Swag.require(row.commandId() == id and
+                 row.checked and
+                 row.arguments.count == 1 and
+                 row.arguments[0] == "--minutes=60")
     window.lens.close()
 }
 

@@ -5,12 +5,12 @@ struct ActionRecording {}
 
 impl ActionRecording
 {
-    const Start = "capture.recording.start"
-    const Pause = "capture.recording.pause"
-    const Stop = "capture.recording.stop"
-    const ScreenMenu = "capture.recording.screenMenu"
+    const Start        = "capture.recording.start"
+    const Pause        = "capture.recording.pause"
+    const Stop         = "capture.recording.stop"
+    const ScreenMenu   = "capture.recording.screenMenu"
     const SelectScreen = "capture.recording.selectScreen"
-    const Configure = "capture.recording.configure"
+    const Configure    = "capture.recording.configure"
 
     const Ids = [Start, Pause, Stop, ScreenMenu]
 }
@@ -36,7 +36,9 @@ impl IActionUI for ActionRecording
     mtd impl accept(cxt: ActionContext)->bool
     {
         return cxt.id == ActionCapture.CancelRecording or
-               cxt.id == SelectScreen or cxt.id == Configure or Slice.contains(Ids, cxt.id)
+               cxt.id == SelectScreen or
+               cxt.id == Configure or
+               Slice.contains(Ids, cxt.id)
     }
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
@@ -58,7 +60,7 @@ impl IActionUI for ActionRecording
             evt.hidden = not prepared
 
         case .Pause:
-            let paused   = recorder and recorder.state == .Paused
+            let paused = recorder and recorder.state == .Paused
             evt.name     = paused ? texts.tip_ResumeRecording : texts.tip_PauseRecording
             icon         = paused ? ThemeIcons.Play : ThemeIcons.Pause
             evt.hidden   = not recorder or recorder.videoMode or prepared
@@ -75,15 +77,15 @@ impl IActionUI for ActionRecording
             evt.hidden = not recorder or not prepared or not recorder.screenSelection
 
         case ActionCapture.CancelRecording:
-            evt.name           = texts.act_CancelRecording
-            icon               = .WndClose
-            evt.hidden         = not recorder
+            evt.name          = texts.act_CancelRecording
+            icon              = .WndClose
+            evt.hidden        = not recorder
             evt.renderingHint |= .Critical
             evt.updatedFields.add(.RenderingHint)
         }
 
-        evt.icon      = cxt.wnd!.theme().icon(icon)
-        evt.disabled = evt.disabled or evt.hidden
+        evt.icon          = cxt.wnd!.theme().icon(icon)
+        evt.disabled      = evt.disabled or evt.hidden
         evt.updatedFields |= .Name | .Icon | .Hidden | .Disabled
         return true
     }

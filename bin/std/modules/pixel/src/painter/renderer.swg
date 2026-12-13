@@ -38,15 +38,15 @@ struct ExternalImage
 {
     public
     {
-        handleType:        ExternalImageHandleType     // Native handle representation used by all three handles.
-        memoryHandle:      maybe *void     // Native handle of one dedicated RGBA8 image allocation.
-        memorySize:        u64             // Size of the dedicated Vulkan allocation.
-        readyHandle:       maybe *void     // Signaled by Vulkan when the image is ready to sample.
-        reusableHandle:    maybe *void     // Signaled by OpenGL after the frame has sampled it.
-        deviceUuid:        [16] u8         // UUID of the Vulkan physical device.
-        driverUuid:        [16] u8         // UUID of the Vulkan driver.
-        width:             s32             // Image width, in texels.
-        height:            s32             // Image height, in texels.
+        handleType:     ExternalImageHandleType     // Native handle representation used by all three handles.
+        memoryHandle:   maybe *void     // Native handle of one dedicated RGBA8 image allocation.
+        memorySize:     u64             // Size of the dedicated Vulkan allocation.
+        readyHandle:    maybe *void     // Signaled by Vulkan when the image is ready to sample.
+        reusableHandle: maybe *void     // Signaled by OpenGL after the frame has sampled it.
+        deviceUuid:     [16] u8         // UUID of the Vulkan physical device.
+        driverUuid:     [16] u8         // UUID of the Vulkan driver.
+        width:          s32             // Image width, in texels.
+        height:         s32             // Image height, in texels.
     }
 }
 

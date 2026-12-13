@@ -124,8 +124,8 @@ func holdsPattern(bytes: [..] const u8, seed, offset: u64)->bool
     for backend in fileSourceBackends()
     {
         var files = Streaming.FileSource.create({backend: backend, direct: true})
-        var arena: Streaming.StagingArena
-        var reads: Array!{Streaming.Read}
+        var arena:  Streaming.StagingArena
+        var reads:  Array!{Streaming.Read}
         var blocks: Array!{Streaming.StagingBlock}
         for range in ranges
         {
@@ -140,7 +140,7 @@ func holdsPattern(bytes: [..] const u8, seed, offset: u64)->bool
             batch.add(read)
         }
 
-        var queue: Streaming.CompletionQueue
+        var queue:  Streaming.CompletionQueue
         let source: Streaming.ISource = ref files
         source.submit(batch.toSlice(), ref queue)
         discard harvest(ref queue, batch.count)
@@ -196,7 +196,7 @@ func holdsPattern(bytes: [..] const u8, seed, offset: u64)->bool
     for backend in fileSourceBackends()
     {
         var files = Streaming.FileSource.create({backend: backend, queueDepth: 32})
-        var batch: RangeBatch
+        var batch:  RangeBatch
         var random: Random.Generator
         random.seedU32(5)
         for 3000

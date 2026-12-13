@@ -24,12 +24,12 @@ struct ViewPick
 {
     public
     {
-        frameRequest: u64           // Serial of the snapshot offered by the target.
-        width, height: u32          // Size of the snapshot in output pixels.
-        available: bool             // Whether the requested snapshot is available.
-        inBounds:  bool             // Whether the pixel is inside that snapshot.
-        hit:       bool             // Whether the pixel contains a surface.
-        surface:   PickingHit       // Valid when `hit` is true.
+        frameRequest:  u64            // Serial of the snapshot offered by the target.
+        width, height: u32            // Size of the snapshot in output pixels.
+        available:     bool           // Whether the requested snapshot is available.
+        inBounds:      bool           // Whether the pixel is inside that snapshot.
+        hit:           bool           // Whether the pixel contains a surface.
+        surface:       PickingHit     // Valid when `hit` is true.
     }
 }
 
@@ -59,13 +59,15 @@ impl PickingBuffer
     mtd const sample(x, y: u32, frameRequest, expectedFrame: u64)->ViewPick
     {
         var result = ViewPick{frameRequest: frameRequest, width: .width, height: .height,
-                              available: frameRequest != 0 and .width != 0 and .height != 0 and
+                              available: frameRequest != 0 and
+                                         .width != 0 and
+                                         .height != 0 and
                                          (expectedFrame == 0 or frameRequest == expectedFrame)}
         result.inBounds = result.available and x < .width and y < .height
         if result.inBounds
         {
             result.surface = .hit(x, y)
-            result.hit = result.surface.isValid()
+            result.hit     = result.surface.isValid()
         }
 
         return result

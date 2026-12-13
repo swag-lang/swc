@@ -28,9 +28,9 @@ struct UploadRing
     buffer:     BufferHandle
     mapped:     [..] u8
     regionSize: u64
-    region:     u64          // Byte offset of the current region.
-    used:       u64          // Bytes allocated in the current region.
-    flushed:    u64          // Bytes of the current region already flushed.
+    region:     u64     // Byte offset of the current region.
+    used:       u64     // Bytes allocated in the current region.
+    flushed:    u64     // Bytes of the current region already flushed.
 }
 
 impl UploadRing

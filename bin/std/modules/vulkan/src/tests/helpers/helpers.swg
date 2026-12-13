@@ -131,8 +131,8 @@ func createTestContext()->TestContext
     Swag.require(result.loader.instanceVersion() >= VK_API_VERSION_1_3, "the Vulkan loader is older than 1.3")
 
     // The validation layer must be installed: tests fail on its errors instead of skipping it.
-    let globalTable = result.loader.globalTable
-    let layers = expect Vulkan.enumerate!{VkLayerProperties}(func|globalTable|(count: *u32, items: maybe [*] VkLayerProperties)->VkResult => globalTable.vkEnumerateInstanceLayerProperties(count, items))
+    let globalTable   = result.loader.globalTable
+    let layers        = expect Vulkan.enumerate!{VkLayerProperties}(func|globalTable|(count: *u32, items: maybe [*] VkLayerProperties)->VkResult => globalTable.vkEnumerateInstanceLayerProperties(count, items))
     var hasValidation = false
     for layer in layers where Vulkan.toString(layer.layerName) == ValidationLayerName
     {
@@ -154,11 +154,11 @@ func createTestContext()->TestContext
         .apiVersion       = VK_API_VERSION_1_3
     }
 
-    let layerNames: [1] maybe [*] const u8     = [ValidationLayerName.buffer]
-    let extensionNames: [1] maybe [*] const u8 = [VK_EXT_DEBUG_UTILS_EXTENSION_NAME.buffer]
+    let layerNames:        [1] maybe [*] const u8 = [ValidationLayerName.buffer]
+    let extensionNames:    [1] maybe [*] const u8 = [VK_EXT_DEBUG_UTILS_EXTENSION_NAME.buffer]
     with var instanceInfo: VkInstanceCreateInfo
     {
-        .pNext                   = ref messengerInfo
+        .pNext = ref messengerInfo
         .pApplicationInfo        = ref application
         .enabledLayerCount       = 1
         .ppEnabledLayerNames     = layerNames.buffer
@@ -217,7 +217,7 @@ func createTestContext()->TestContext
 
     with var deviceInfo: VkDeviceCreateInfo
     {
-        .pNext                = ref features13
+        .pNext = ref features13
         .queueCreateInfoCount = 1
         .pQueueCreateInfos    = ref queueInfo
     }

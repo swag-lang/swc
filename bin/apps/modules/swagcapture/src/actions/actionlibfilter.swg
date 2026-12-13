@@ -5,28 +5,28 @@ struct ActionLibFilter {}
 
 impl ActionLibFilter
 {
-    const Menu = "capture.library.filter.menu"
-    const Reset = "capture.library.filter.reset"
-    const Date = "capture.library.filter.date"
-    const Application = "capture.library.filter.application"
-    const Tag = "capture.library.filter.tag"
-    const AllItems = "capture.library.filter.allItems"
-    const Captures = "capture.library.filter.captures"
-    const ScreenCaptures = "capture.library.filter.screenCaptures"
-    const ImportedCaptures = "capture.library.filter.importedCaptures"
-    const Images = "capture.library.filter.images"
-    const Animations = "capture.library.filter.animations"
-    const FavoritesOnly = "capture.library.filter.favoritesOnly"
-    const RatingAny = "capture.library.filter.ratingAny"
-    const Rating1 = "capture.library.filter.rating1"
-    const Rating2 = "capture.library.filter.rating2"
-    const Rating3 = "capture.library.filter.rating3"
-    const Rating4 = "capture.library.filter.rating4"
-    const Rating5 = "capture.library.filter.rating5"
+    const Menu                = "capture.library.filter.menu"
+    const Reset               = "capture.library.filter.reset"
+    const Date                = "capture.library.filter.date"
+    const Application         = "capture.library.filter.application"
+    const Tag                 = "capture.library.filter.tag"
+    const AllItems            = "capture.library.filter.allItems"
+    const Captures            = "capture.library.filter.captures"
+    const ScreenCaptures      = "capture.library.filter.screenCaptures"
+    const ImportedCaptures    = "capture.library.filter.importedCaptures"
+    const Images              = "capture.library.filter.images"
+    const Animations          = "capture.library.filter.animations"
+    const FavoritesOnly       = "capture.library.filter.favoritesOnly"
+    const RatingAny           = "capture.library.filter.ratingAny"
+    const Rating1             = "capture.library.filter.rating1"
+    const Rating2             = "capture.library.filter.rating2"
+    const Rating3             = "capture.library.filter.rating3"
+    const Rating4             = "capture.library.filter.rating4"
+    const Rating5             = "capture.library.filter.rating5"
     const UpToDateLinkedImage = "capture.library.filter.upToDateLinkedImage"
-    const LinkedImage = "capture.library.filter.linkedImage"
-    const UnSavedLinkedImage = "capture.library.filter.unSavedLinkedImage"
-    const UnLinkedImage = "capture.library.filter.unLinkedImage"
+    const LinkedImage         = "capture.library.filter.linkedImage"
+    const UnSavedLinkedImage  = "capture.library.filter.unSavedLinkedImage"
+    const UnLinkedImage       = "capture.library.filter.unLinkedImage"
 }
 
 private struct NamedFilterOptions
@@ -59,13 +59,15 @@ impl IActionUI for ActionLibFilter
             switch cxt.id
             {
             case .Date:
-                evt.name = texts.lens_Dates
+                evt.name         = texts.lens_Dates
                 evt.argumentHelp = "Use --date with a date filter identifier from the examples. Omit it to clear the filter."
+
             case .Application:
-                evt.name = texts.act_Application
+                evt.name         = texts.act_Application
                 evt.argumentHelp = "Use --name with an application name. Omit it to clear the filter."
+
             case .Tag:
-                evt.name = texts.act_Tags
+                evt.name         = texts.act_Tags
                 evt.argumentHelp = "Use --name with a tag. Omit it to clear the filter."
             }
 

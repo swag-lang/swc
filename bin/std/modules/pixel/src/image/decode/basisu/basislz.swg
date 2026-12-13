@@ -143,12 +143,9 @@ impl BasisLz
 
         switch target
         {
-        case .BC7:
-            return .codebook.transcodeBc7(color.toSlice(), alpha.toSlice())
-        case .ASTC4x4:
-            return .codebook.transcodeAstc(color.toSlice(), alpha.toSlice())
-        case .ETC2:
-            return .codebook.transcodeEtc2(color.toSlice(), alpha.toSlice())
+        case .BC7:     return .codebook.transcodeBc7(color.toSlice(), alpha.toSlice())
+        case .ASTC4x4: return .codebook.transcodeAstc(color.toSlice(), alpha.toSlice())
+        case .ETC2:    return .codebook.transcodeEtc2(color.toSlice(), alpha.toSlice())
         }
     }
 }
@@ -212,8 +209,8 @@ func decodeKtx2(file: [..] const u8,
         fail UnsupportedFormatError{"BasisLZ 3D textures are not supported"}
     }
 
-    let width  = Math.max(baseWidth >> levelIndex, 1_u32)
-    let height = Math.max(Math.max(baseHeight, 1_u32) >> levelIndex, 1_u32)
+    let width          = Math.max(baseWidth >> levelIndex, 1_u32)
+    let height         = Math.max(Math.max(baseHeight, 1_u32) >> levelIndex, 1_u32)
     let imagesPerLevel = layers * faces
     try options.checkFrameCount(imagesPerLevel)
     if imageIndex >= imagesPerLevel

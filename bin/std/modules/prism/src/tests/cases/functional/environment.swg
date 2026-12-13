@@ -141,14 +141,14 @@ func constantImage(radiance: Vector3)->Pixel.Image
 {
     var device: RecordingDevice
     let gpu:    Prism.IDevice = ref device
-    var baker = expect Prism.EnvironmentBaker.create(gpu, {brdfTableSize: 8, brdfTableSamples: 8})
+    var baker       = expect Prism.EnvironmentBaker.create(gpu, {brdfTableSize: 8, brdfTableSamples: 8})
     let environment = expect baker.bake(Pixel.Image.create(1024, 512, .RGBF32))
     Swag.require(environment.specular.size == 256 and environment.specular.levels == 5)
 
     // Samples taken by the draws into the specular cube, per level; the second integer of the
     // `Filter` block of a filter pass is its sample count.
     var perLevel: [5] u64
-    var level     = Swag.U32.Max
+    var level = Swag.U32.Max
     for command in device.commands
     {
         if command.kind == .BeginTexturePass

@@ -52,9 +52,9 @@ impl ScreenFrameSource
         if window
         {
             let source = try WindowFrameSource.open(window, drawCursor)
-            result.width  = source.size.width
-            result.height = source.size.height
-            result.windowSource = Memory.new!{WindowFrameSource}()
+            result.width              = source.size.width
+            result.height             = source.size.height
+            result.windowSource       = Memory.new!{WindowFrameSource}()
             deref result.windowSource = #move source
         }
 

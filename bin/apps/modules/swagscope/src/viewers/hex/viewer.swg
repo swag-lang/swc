@@ -331,23 +331,23 @@ struct Panel
     formatIndex:     u32      // Hexadecimal, unsigned, signed, or float for the wide values.
     bigEndian:       bool     // Whether multi-byte values read their most significant byte first.
 
-    searchPattern:     SearchPattern
-    bookmarkOffset:    u64
-    hasBookmark:       bool     // One session-local byte offset; set after the lens stores it.
-    baseAddress:       u64      // Virtual address mapped to file offset zero for Go To expressions.
-    navigationHistory: Array!{u64}
-    navigationIndex:   u64 = Swag.U64.Max
-    navigatingHistory: bool
-    analysis:          AnalysisOperation
+    searchPattern:         SearchPattern
+    bookmarkOffset:        u64
+    hasBookmark:           bool     // One session-local byte offset; set after the lens stores it.
+    baseAddress:           u64      // Virtual address mapped to file offset zero for Go To expressions.
+    navigationHistory:     Array!{u64}
+    navigationIndex:       u64 = Swag.U64.Max
+    navigatingHistory:     bool
+    analysis:              AnalysisOperation
     syncingAnalysisToggle: bool
-    analysisTimer:     maybe *Timer     // Refreshes the progress of a running analysis.
-    fileName:          String
-    fileVersion:       File.Version
-    details:           String
-    structure:         Structure     // What the binary readers recognized; the tabs and the inspector read it.
-    load:              Viewer.BackgroundLoad!{Loaded}
-    services:          Viewer.HostServices
-    failureReason:     String
+    analysisTimer:         maybe *Timer     // Refreshes the progress of a running analysis.
+    fileName:              String
+    fileVersion:           File.Version
+    details:               String
+    structure:             Structure     // What the binary readers recognized; the tabs and the inspector read it.
+    load:                  Viewer.BackgroundLoad!{Loaded}
+    services:              Viewer.HostServices
+    failureReason:         String
 }
 
 private impl IWnd for Panel
@@ -689,18 +689,22 @@ impl Panel
     {
         .describeReadingCommands(entries)
         Viewer.describeZoomPresets(entries, "scope.hex.setZoom", .zoomPercent(), me, func(view, percent) { view.setZoomPercent(percent) })
-        entries.addPositionCommand("scope.hex.copyReading", texts().ui_CopyValue, .Copy, func|view = me|(position)
-        {
-            let index = catch StrConv.toU64(position) { return; }
-            if index and index <= view.inspectorView.readings.count
-            {
-                let reading = view.inspectorView.readings[index - 1]
-                if not reading.value.isEmpty()
-                {
-                    Clipboard.setString(reading.value)
-                }
-            }
-        }, list: false)
+        entries.addPositionCommand("scope.hex.copyReading",
+                                   texts().ui_CopyValue,
+                                   .Copy,
+                                   func|view = me|(position)
+                                   {
+                                       let index = catch StrConv.toU64(position) { return; }
+                                       if index and index <= view.inspectorView.readings.count
+                                       {
+                                           let reading = view.inspectorView.readings[index - 1]
+                                           if not reading.value.isEmpty()
+                                           {
+                                               Clipboard.setString(reading.value)
+                                           }
+                                       }
+                                   },
+                                   list: false)
 
         if entries.prefix != .Line
         {
@@ -714,8 +718,7 @@ impl Panel
             if target != Swag.U64.Max
             {
                 let value = formatDigits(target, .grid.offsetDigits)
-                entries.addOptionInvocation(Action.GoTo, "position", entries.query,
-                                            Viewer.jumpRowText(appStrings().lens_GoToOffset, value, entries.query), .GoTo)
+                entries.addOptionInvocation(Action.GoTo, "position", entries.query, Viewer.jumpRowText(appStrings().lens_GoToOffset, value, entries.query), .GoTo)
             }
 
             return
@@ -964,7 +967,7 @@ impl Panel
     // Selects the bytes of the structure behind tab `index`, the caret on its first byte.
     mtd selectStructure(index: u64)
     {
-        let tab = ref .structure.tabs[index]
+        let tab    = ref .structure.tabs[index]
         let offset = Format.toString("--offset=%", tab.offset)
         let length = Format.toString("--length=%", tab.length)
         .grid.sendCommandEvent(Action.GoTo, [offset.toString(), length.toString(), "--select"])

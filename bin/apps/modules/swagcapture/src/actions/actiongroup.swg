@@ -7,7 +7,7 @@ impl ActionGroup
 {
     const CommandPrefix = "capture.group."
 
-    const Group = "capture.group.group"
+    const Group   = "capture.group.group"
     const Ungroup = "capture.group.ungroup"
 }
 

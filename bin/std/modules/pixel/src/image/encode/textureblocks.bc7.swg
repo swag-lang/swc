@@ -39,9 +39,9 @@ const Bc7PartitionTries = 1
 // How the parity bits of the endpoints of a mode are stored.
 enum Bc7Parity
 {
-    None        // No parity bit.
-    Shared      // One bit for both endpoints of a subset.
-    Unique      // One bit per endpoint.
+    None       // No parity bit.
+    Shared     // One bit for both endpoints of a subset.
+    Unique     // One bit per endpoint.
 }
 
 // The endpoints of one subset of a block as stored: codes without their parity bits.
@@ -58,9 +58,9 @@ struct Bc7Candidate
 {
     mode:         s32
     partition:    s32
-    subsets:      [2] Bc7Endpoints      // For mode 5, the colors in channels zero to two and alpha in channel three of the first.
+    subsets:      [2] Bc7Endpoints     // For mode 5, the colors in channels zero to two and alpha in channel three of the first.
     indices:      [16] s32
-    alphaIndices: [16] s32              // The separate alpha indices of mode 5.
+    alphaIndices: [16] s32     // The separate alpha indices of mode 5.
     error:        s32 = Swag.S32.Max
 }
 
@@ -189,7 +189,7 @@ impl Bc7Block
                                quantizeBc7Channels!{FIRST, COUNT}(high, bits, bit, ref highCodes)
                 if distance < best
                 {
-                    best = distance
+                    best        = distance
                     result.low  = lowCodes
                     result.high = highCodes
                     result.lowBit, result.highBit = bit
@@ -216,8 +216,8 @@ impl Bc7Block
             let distance = quantizeBc7Channels!{FIRST, COUNT}(value, bits, bit, ref candidate)
             if distance < best
             {
-                best    = distance
-                bestBit = bit
+                best        = distance
+                bestBit     = bit
                 deref codes = candidate
             }
         }
@@ -356,7 +356,7 @@ impl Bc7Block
             }
 
             var aa, ab, bb: f32
-            var ax, bx: [4] f32
+            var ax, bx:     [4] f32
             for texel in 16 where (mask >> texel) & 1
             {
                 let b = cast(f32, weights[(deref indices)[texel]]) / 64
@@ -392,7 +392,7 @@ impl Bc7Block
                 break
             }
 
-            error = refitError
+            error           = refitError
             deref endpoints = refit
             deref indices   = refitIndex
         }
@@ -538,7 +538,7 @@ impl Bc7Block
 
                 lengthSquared += result.axis[row] * result.axis[row]
                 dot  += result.axis[row] * next[row]
-                size  = Math.max(size, Math.abs(next[row]))
+                size = Math.max(size, Math.abs(next[row]))
             }
 
             if size <= 0
@@ -637,7 +637,7 @@ impl Bc7Block
         var result: #returntype
         result.mode      = mode
         result.partition = partition
-        let second = Bc7PartitionMasks[partition]
+        let second         = Bc7PartitionMasks[partition]
         let masks: [2] u16 = [~second, second]
         result.error = 0
         for subset in 2
@@ -759,8 +759,9 @@ func encodeBc7Block(pixels: [16] u32, target: [*] u8)
 // by channel, the parity bits, then the indices, one bit shorter at each anchor texel.
 func writeBc7Block(block: Bc7Candidate, target: [*] u8)
 {
-    var bits:     [2] u64
+    var bits: [2] u64
     var position = 0_u32
+
     #[Swag.Inline]
     func put(bits: *[2] u64, position: *u32, value: s32, count: s32)
     {
@@ -785,14 +786,18 @@ func writeBc7Block(block: Bc7Candidate, target: [*] u8)
         colorBits = 6
         indexBits = 3
         parity    = .Shared
+
     case 3:
         subsets = 2
+
     case 5:
         alphaBits = 8
         parity    = .None
+
     case 6:
         alphaBits = 7
         indexBits = 4
+
     case 7:
         subsets   = 2
         colorBits = 5
@@ -825,9 +830,11 @@ func writeBc7Block(block: Bc7Candidate, target: [*] u8)
         {
         case .Shared:
             put(ref bits, ref position, block.subsets[subset].lowBit, 1)
+
         case .Unique:
             put(ref bits, ref position, block.subsets[subset].lowBit, 1)
             put(ref bits, ref position, block.subsets[subset].highBit, 1)
+
         default:
             break
         }

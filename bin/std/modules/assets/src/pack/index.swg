@@ -20,7 +20,7 @@ struct Index
     resources:   Array!{ResourceEntry}
     parts:       Array!{Range}
     chunks:      Array!{ChunkEntry}
-    chunkStarts: Array!{u64}                 // Offset of each chunk in its resource.
+    chunkStarts: Array!{u64}     // Offset of each chunk in its resource.
     strings:     Array!{u8}
     byName:      HashTable!{String, u32}
 }
@@ -282,8 +282,10 @@ private impl Index
         var nextFile  = indexSize
         for entry, index in .resources
         {
-            if entry.firstPart > .parts.count or entry.partCount > .parts.count - entry.firstPart or
-               entry.firstChunk != nextChunk or entry.chunkCount > .chunks.count - entry.firstChunk or
+            if entry.firstPart > .parts.count or
+               entry.partCount > .parts.count - entry.firstPart or
+               entry.firstChunk != nextChunk or
+               entry.chunkCount > .chunks.count - entry.firstChunk or
                cast(u64, entry.nameOffset) + entry.nameSize > .strings.count or
                cast(u64, entry.descriptorOffset) + entry.descriptorSize > .strings.count
             {
@@ -303,14 +305,17 @@ private impl Index
             for chunk in entry.firstChunk until entry.firstChunk + entry.chunkCount
             {
                 let stored = .chunks[chunk]
-                if stored.outputSize == 0 or stored.outputSize > ChunkSize or stored.fileOffset < nextFile or
-                   stored.fileOffset % Alignment or stored.codec > cast(u32, Codec.BcPack)
+                if stored.outputSize == 0 or
+                   stored.outputSize > ChunkSize or
+                   stored.fileOffset < nextFile or
+                   stored.fileOffset % Alignment or
+                   stored.codec > cast(u32, Codec.BcPack)
                 {
                     fail Errors.InvalidFormatError{"a pack chunk is not valid"}
                 }
 
                 .chunkStarts.add(start)
-                start += stored.outputSize
+                start    += stored.outputSize
                 nextFile = stored.fileOffset + stored.storedSize
             }
 

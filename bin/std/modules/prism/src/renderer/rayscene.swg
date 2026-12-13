@@ -6,9 +6,9 @@ using Core, Core.Math
 struct BvhNode
 {
     lo:    Vector3
-    first: u32         // First item of a leaf; for an inner node, its left child, which the right one follows.
+    first: u32     // First item of a leaf; for an inner node, its left child, which the right one follows.
     hi:    Vector3
-    count: u32         // Items of a leaf; zero for an inner node.
+    count: u32     // Items of a leaf; zero for an inner node.
 }
 
 // One vertex of a traced primitive as the shaders read it: 48 bytes.
@@ -43,29 +43,29 @@ struct TracedPrimitive
 // One material as the shaders read it: eight four-word texels.
 struct TracedMaterial
 {
-    baseColor: Vector4     // Linear base color and opacity.
-    emission:  Vector3     // Emitted radiance, the emissive strength applied.
-    flags:     u32         // Alpha, sidedness, lighting and diffuse transmission flags.
-    surface:   Vector4     // Metallic, roughness, normal scale, specular factor.
-    textures:  [4] u32     // Texture entries of the base color, metallic-roughness, normal and emissive maps.
-    samplers:  [4] u32     // Their sampler entries.
-    alphaCutoff:    f32
-    opacityTexture: u32
-    opacitySampler: u32
-    reserved:       u32
-    transmission: Vector4         // Diffuse transmission color and factor.
+    baseColor:        Vector4     // Linear base color and opacity.
+    emission:         Vector3     // Emitted radiance, the emissive strength applied.
+    flags:            u32         // Alpha, sidedness, lighting and diffuse transmission flags.
+    surface:          Vector4     // Metallic, roughness, normal scale, specular factor.
+    textures:         [4] u32     // Texture entries of the base color, metallic-roughness, normal and emissive maps.
+    samplers:         [4] u32     // Their sampler entries.
+    alphaCutoff:      f32
+    opacityTexture:   u32
+    opacitySampler:   u32
+    reserved:         u32
+    transmission:     Vector4     // Diffuse transmission color and factor.
     transmissionMaps: [4] u32     // Factor texture and sampler, then color texture and sampler.
 }
 
 // One instance of a primitive in the world: 112 bytes.
 struct TracedInstance
 {
-    toWorld:    [3] Vector4     // Rows of the affine transform to the world, for column vectors.
-    toObject:   [3] Vector4     // Rows of its inverse.
-    primitive:  u32
-    padding:    u32
-    offset:     f32             // How far the traced surface may lie from the drawn one, in world units: the error of a proxy level times the instance's largest scale.
-    deforming:  u32             // The raster surface uses a skin or morph pose: probe traces skip it.
+    toWorld:   [3] Vector4     // Rows of the affine transform to the world, for column vectors.
+    toObject:  [3] Vector4     // Rows of its inverse.
+    primitive: u32
+    padding:   u32
+    offset:    f32     // How far the traced surface may lie from the drawn one, in world units: the error of a proxy level times the instance's largest scale.
+    deforming: u32     // The raster surface uses a skin or morph pose: probe traces skip it.
 }
 
 // Where the geometry of one primitive lies in the arrays of a [[RayScene]].
@@ -83,7 +83,7 @@ struct TracedSpan
 struct StagedProxy
 {
     primitive: u32
-    error:     f32                      // How far its surface may lie from the primitive's, in local units.
+    error:     f32     // How far its surface may lie from the primitive's, in local units.
     vertices:  Array!{TracedVertex}
     indices:   Array!{u32}
 }
@@ -202,6 +202,7 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
 
     let root = cast(u32, nodes.count)
     nodes.add(BvhNode{})
+
     // Depth first, the pending tasks are at most one per level plus one.
     var tasks: [BvhMaxDepth + 2] Task
     var pending = 1_u64
@@ -209,7 +210,7 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
     while pending
     {
         pending -= 1
-        let task = tasks[pending]
+        let task  = tasks[pending]
         let count = task.end - task.start
         let leaf  = count <= BvhLeafItems or task.depth >= BvhMaxDepth
         var bounds, centers: Bounds
@@ -268,18 +269,18 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
             var leftAreas:  [Splits] f32
             var leftCounts: [Splits] u64
             var running:    Bounds
-            var seen        = 0_u64
+            var seen = 0_u64
             for k in Splits
             {
                 running.add(binBoxes[k])
-                seen += binCounts[k]
+                seen          += binCounts[k]
                 leftAreas[k]  = boxArea(running)
                 leftCounts[k] = seen
             }
 
-            var best     = Swag.F32.Max
-            var bestBin  = Bins
-            var right:   Bounds
+            var best       = Swag.F32.Max
+            var bestBin    = Bins
+            var right: Bounds
             var rightCount = 0_u64
             for k in reversed(Splits)
             {
@@ -337,9 +338,9 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
         nodes.add(BvhNode{})
         nodes[task.node].first = left
         nodes[task.node].count = 0
-        tasks[pending]     = Task{left + 1, split, task.end, task.depth + 1}
-        tasks[pending + 1] = Task{left, task.start, split, task.depth + 1}
-        pending += 2
+        tasks[pending]         = Task{left + 1, split, task.end, task.depth + 1}
+        tasks[pending + 1]     = Task{left, task.start, split, task.depth + 1}
+        pending                += 2
     }
 
     return root
@@ -396,64 +397,64 @@ func elementsOf!{T}(values: [..] const T)->[..] const Vector4
 struct RayScene
 {
     // Built at upload, then extended by the proxies of streamed primitives.
-    blasNodes:     Array!{BvhNode}
-    vertices:      Array!{TracedVertex}
-    triangles:     Array!{TracedTriangle}
-    primitives:    Array!{TracedPrimitive}
-    deformation:   Array!{u8}                 // Skin and morph topology present in each primitive.
-    materials:     Array!{TracedMaterial}
-    emission:      Array!{Array!{Vector3}}     // Emitted radiance of each triangle of each primitive; empty for none.
-    descriptors:   Array!{Descriptor}          // Table entries of the material textures and samplers.
-    described:     Array!{u64}                 // Handle each entry of `descriptors` names, textures then samplers by kind bit.
+    blasNodes:   Array!{BvhNode}
+    vertices:    Array!{TracedVertex}
+    triangles:   Array!{TracedTriangle}
+    primitives:  Array!{TracedPrimitive}
+    deformation: Array!{u8}     // Skin and morph topology present in each primitive.
+    materials:   Array!{TracedMaterial}
+    emission:    Array!{Array!{Vector3}}     // Emitted radiance of each triangle of each primitive; empty for none.
+    descriptors: Array!{Descriptor}          // Table entries of the material textures and samplers.
+    described:   Array!{u64}                 // Handle each entry of `descriptors` names, textures then samplers by kind bit.
 
     // Streamed primitives, which enter and leave through their proxy levels.
-    errors:          Array!{f32}               // Error of the geometry each primitive is traced with, in local units; zero when exact.
-    spans:           Array!{TracedSpan}        // Where each primitive's geometry lies in the arrays.
-    staged:          Array!{StagedProxy}       // Proxies waiting for the next update.
+    errors:          Array!{f32}             // Error of the geometry each primitive is traced with, in local units; zero when exact.
+    spans:           Array!{TracedSpan}      // Where each primitive's geometry lies in the arrays.
+    staged:          Array!{StagedProxy}     // Proxies waiting for the next update.
     stagedTriangles: u64
-    leaving:         Array!{u32}               // Primitives that leave at the next update.
-    entered:         Array!{u32}               // Primitives the last update added, for the acceleration structures.
-    left:            Array!{u32}               // Primitives the last update removed.
-    waited:          u32                       // Frames the oldest staged change has waited.
-    baseVertices:    u64                       // Ends of the arrays after the upload: a compaction moves only what follows.
+    leaving:         Array!{u32}     // Primitives that leave at the next update.
+    entered:         Array!{u32}     // Primitives the last update added, for the acceleration structures.
+    left:            Array!{u32}     // Primitives the last update removed.
+    waited:          u32             // Frames the oldest staged change has waited.
+    baseVertices:    u64             // Ends of the arrays after the upload: a compaction moves only what follows.
     baseNodes:       u64
     baseTriangles:   u64
-    garbage:         u64                       // Triangles of departed proxies the arrays still hold.
-    emptyNode:       u32                       // An empty hierarchy, the root of a primitive without triangles.
-    revision:        u64                       // Changes with every update of the geometry.
-    offsets:         bool = true               // Whether instances carry the error of their proxy; off only to measure what it prevents.
+    garbage:         u64             // Triangles of departed proxies the arrays still hold.
+    emptyNode:       u32             // An empty hierarchy, the root of a primitive without triangles.
+    revision:        u64             // Changes with every update of the geometry.
+    offsets:         bool = true     // Whether instances carry the error of their proxy; off only to measure what it prevents.
     counters:        TracedSceneStats
 
     // Per frame: built by `prepareFrame`.
-    tlasNodes:     Array!{BvhNode}
-    instances:     Array!{TracedInstance}
-    instanceBoxes: Array!{Bounds}
-    instanceOrder: Array!{u32}
-    instanceRevision: u64                    // Changes when the instance records or their leaf order may have changed.
-    ordered:       Array!{TracedInstance}     // `instances` in the order of the leaves of `tlasNodes`.
-    lights:        Array!{EmissiveTriangle}
-    lightWeights:  Array!{f32}
-    lightTable:    AliasTable
-    punctual:      Array!{TracedLight}
-    frame:         TraceFrameData
+    tlasNodes:        Array!{BvhNode}
+    instances:        Array!{TracedInstance}
+    instanceBoxes:    Array!{Bounds}
+    instanceOrder:    Array!{u32}
+    instanceRevision: u64     // Changes when the instance records or their leaf order may have changed.
+    ordered:          Array!{TracedInstance}     // `instances` in the order of the leaves of `tlasNodes`.
+    lights:           Array!{EmissiveTriangle}
+    lightWeights:     Array!{f32}
+    lightTable:       AliasTable
+    punctual:         Array!{TracedLight}
+    frame:            TraceFrameData
 
     // GPU copies.
-    blasNodeArray:   ElementArray
-    vertexArray:     ElementArray
-    triangleArray:   ElementArray
-    primitiveArray:  ElementArray
-    materialArray:   ElementArray
-    materialsDirty:  DirtyRecords     // Entries of `materials` that `materialArray` does not hold yet.
-    tlasNodeArray:   ElementArray
-    instanceArray:   ElementArray
-    lightArray:      ElementArray
-    lightTableArray: ElementArray
-    punctualArray:   ElementArray
-    frameArray:      ElementArray
-    environmentCube:  Descriptor
+    blasNodeArray:      ElementArray
+    vertexArray:        ElementArray
+    triangleArray:      ElementArray
+    primitiveArray:     ElementArray
+    materialArray:      ElementArray
+    materialsDirty:     DirtyRecords     // Entries of `materials` that `materialArray` does not hold yet.
+    tlasNodeArray:      ElementArray
+    instanceArray:      ElementArray
+    lightArray:         ElementArray
+    lightTableArray:    ElementArray
+    punctualArray:      ElementArray
+    frameArray:         ElementArray
+    environmentCube:    Descriptor
     environmentSampler: Descriptor
-    environmentShown: maybe *const Environment     // Environment whose radiance cube is bound.
-    uploaded:         bool                         // Whether `upload` ran since the last release.
+    environmentShown:   maybe *const Environment     // Environment whose radiance cube is bound.
+    uploaded:           bool     // Whether `upload` ran since the last release.
 }
 
 impl RayScene
@@ -461,14 +462,14 @@ impl RayScene
     const ShaderSource = #include("shaders/raytrace.glsl")
 
     // Flags of `TracedMaterial.flags`.
-    const UnlitFlag       = 1_u32
-    const DoubleSidedFlag = 2_u32
-    const MaskedFlag      = 4_u32
-    const DiffuseTransmissionFlag = 8_u32
-    const ShadowFilterFlag = 16_u32
-    const BlendedFlag      = 32_u32
-    const AlphaFlags       = MaskedFlag | BlendedFlag
-    const RayCandidateFlags = AlphaFlags | ShadowFilterFlag
+    const UnlitFlag                = 1_u32
+    const DoubleSidedFlag          = 2_u32
+    const MaskedFlag               = 4_u32
+    const DiffuseTransmissionFlag  = 8_u32
+    const ShadowFilterFlag         = 16_u32
+    const BlendedFlag              = 32_u32
+    const AlphaFlags               = MaskedFlag | BlendedFlag
+    const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag
     private const SkinDeformation  = 1_u8
     private const MorphDeformation = 2_u8
 
@@ -553,7 +554,7 @@ impl RayScene
         {
             for primitive in mesh.primitives
             {
-                let material = primitive.material < defaultMaterial ? primitive.material : defaultMaterial
+                let material    = primitive.material < defaultMaterial ? primitive.material : defaultMaterial
                 let firstVertex = cast(u32, .vertices.count)
                 for vertex in buildVertices(primitive)
                 {
@@ -583,7 +584,7 @@ impl RayScene
                 }
 
                 .primitives.add(TracedPrimitive{root, firstTriangle, material, cast(u32, triangleCount)})
-                let skin = primitive.influences.isEmpty() ? 0_u8 : SkinDeformation
+                let skin  = primitive.influences.isEmpty() ? 0_u8 : SkinDeformation
                 let morph = primitive.targets.isEmpty() ? 0_u8 : MorphDeformation
                 .deformation.add(skin | morph)
                 .emission.add(emissionOf(scene, primitive, material < defaultMaterial ? scene.materials[material] : Material{}))
@@ -631,6 +632,7 @@ impl RayScene
     {
         Swag.assert(.uploaded, "upload a scene before tracing it")
         .frame = frame
+
         // Camera and light changes alone leave the top level and instance table intact.
         // Compare both inputs exactly: a rotation can preserve the box but change the hit.
         var changed = .tlasNodes.isEmpty()
@@ -670,7 +672,8 @@ impl RayScene
                     .instanceBoxes.add(box)
                     changed = true
                 }
-                else if changed or Memory.compare(ref .instances[count], ref instance, #sizeof(TracedInstance)) != 0 or
+                else if changed or
+                        Memory.compare(ref .instances[count], ref instance, #sizeof(TracedInstance)) != 0 or
                         Memory.compare(ref .instanceBoxes[count], ref box, #sizeof(Bounds)) != 0
                 {
                     .instances[count]     = instance
@@ -709,8 +712,8 @@ impl RayScene
 
         // Punctual lights as the world places them.
         .punctual.clear()
-        let lights = world.lights.records.toSlice()
-        let sunSlot = solarLightSlot(lights, sun)
+        let lights      = world.lights.records.toSlice()
+        let sunSlot     = solarLightSlot(lights, sun)
         let countLights = lights.count + cast(u64, sunSlot == lights.count)
         for slot in countLights
         {
@@ -742,7 +745,7 @@ impl RayScene
         try .prepareEnvironment(device, environment, cubeSampler)
         let table = try .describe(device, brdfTable.id, false)
         .frame.environmentRotation = environment.uniforms().rotation
-        .frame.environment = {environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), cast #bit (f32, table)}
+        .frame.environment         = {environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), cast #bit (f32, table)}
         try .lightArray.write(device, elementsOf(.lights.toSlice()))
         try .lightTableArray.write(device, elementsOf(.lightTable.entries.toSlice()))
         try .punctualArray.write(device, elementsOf(.punctual.toSlice()))
@@ -912,7 +915,7 @@ internal impl RayScene
         .staged.clear()
         .leaving.clear()
         .stagedTriangles = 0
-        .waited          = 0
+        .waited = 0
 
         // Departed proxies are dropped once they hold as many triangles as the live ones.
         let streamedTriangles = .triangles.count - .baseTriangles
@@ -932,8 +935,8 @@ internal impl RayScene
         }
 
         try .primitiveArray.write(device, elementsOf(.primitives.toSlice()))
-        .revision += 1
-        .counters.updates += 1
+        .revision            += 1
+        .counters.updates    += 1
         .counters.lastUpdate = clock.elapsedMicroseconds()
         .counters.updateTime += .counters.lastUpdate
         return true
@@ -1003,7 +1006,7 @@ private impl RayScene
         // primitive is not read on the CPU.
         let primitive = proxy.primitive
         let record    = ref .primitives[primitive]
-        record.root          = root
+        record.root = root
         record.firstTriangle = firstTriangle
         record.triangleCount = cast(u32, triangleCount)
         let material = .materials[record.material]
@@ -1032,8 +1035,8 @@ private impl RayScene
         }
 
         let record = ref .primitives[primitive]
-        .garbage += record.triangleCount
-        record.root          = .emptyNode
+        .garbage    += record.triangleCount
+        record.root = .emptyNode
         record.triangleCount = 0
         .emission[primitive].clear()
         .errors[primitive] = 0
@@ -1108,9 +1111,9 @@ private impl RayScene
     mtd tracedMaterial(device: IDevice, renderer: *const Renderer, index: u32, material: Material)->TracedMaterial fail
     {
         var result: #returntype
-        result.baseColor = material.baseColor
-        result.emission  = material.emissive * material.emissiveStrength
-        result.surface   = {material.metallic, material.roughness, material.normalScale, material.specular.factor}
+        result.baseColor   = material.baseColor
+        result.emission    = material.emissive * material.emissiveStrength
+        result.surface     = {material.metallic, material.roughness, material.normalScale, material.specular.factor}
         result.alphaCutoff = material.alphaCutoff
         if material.unlit
         {
@@ -1138,7 +1141,10 @@ private impl RayScene
             result.opacitySampler = try .describe(device, sampler.id, true)
         }
 
-        if not material.unlit and material.alphaMode != .Blend and material.transmission == 0 and material.diffuseTransmission.factor > 0
+        if not material.unlit and
+           material.alphaMode != .Blend and
+           material.transmission == 0 and
+           material.diffuseTransmission.factor > 0
         {
             result.flags |= DiffuseTransmissionFlag
             if renderer.materials[index].filtersLight
@@ -1184,7 +1190,9 @@ private impl RayScene
         let texCoords = primitive.texCoords()
         let count     = primitive.triangleCount()
         result.resize(count)
-        if image >= scene.images.count or texCoords.count != primitive.positions.count or scene.images[image].width == 0
+        if image >= scene.images.count or
+           texCoords.count != primitive.positions.count or
+           scene.images[image].width == 0
         {
             for index in result.count
             {
@@ -1196,6 +1204,7 @@ private impl RayScene
 
         // The average of the map at the corners and the center, decoded from sRGB.
         let map = ref scene.images[image]
+
         func decode(value: u8)->f32
         {
             let x = cast(f32, value) / 255
@@ -1204,20 +1213,20 @@ private impl RayScene
 
         func fetch(map: *const Pixel.Image, uv: Vector2)->Vector3
         {
-            let u = uv.x - Math.floor(uv.x)
-            let v = uv.y - Math.floor(uv.y)
-            let x = Math.min(cast(s32, u * cast(f32, map.width)), map.width - 1)
-            let y = Math.min(cast(s32, v * cast(f32, map.height)), map.height - 1)
+            let u     = uv.x - Math.floor(uv.x)
+            let v     = uv.y - Math.floor(uv.y)
+            let x     = Math.min(cast(s32, u * cast(f32, map.width)), map.width - 1)
+            let y     = Math.min(cast(s32, v * cast(f32, map.height)), map.height - 1)
             let color = map.pixelColor(x, y)
             return {decode(color.r), decode(color.g), decode(color.b)}
         }
 
         for t in result.count
         {
-            let a = texCoords[primitive.indices[t * 3]]
-            let b = texCoords[primitive.indices[t * 3 + 1]]
-            let c = texCoords[primitive.indices[t * 3 + 2]]
-            let sum = fetch(map, a) + fetch(map, b) + fetch(map, c) + fetch(map, (a + b + c) * (1 / 3.0))
+            let a       = texCoords[primitive.indices[t * 3]]
+            let b       = texCoords[primitive.indices[t * 3 + 1]]
+            let c       = texCoords[primitive.indices[t * 3 + 2]]
+            let sum     = fetch(map, a) + fetch(map, b) + fetch(map, c) + fetch(map, (a + b + c) * (1 / 3.0))
             let average = sum * 0.25
 
             // A small floor keeps a triangle whose samples miss a bright detail reachable.
@@ -1243,12 +1252,12 @@ private impl RayScene
         for i in record.firstTriangle until record.firstTriangle + record.triangleCount
         {
             let triangle = .triangles[i]
-            let va = .vertices[triangle.a]
-            var vb = .vertices[triangle.b]
-            var vc = .vertices[triangle.c]
-            let a  = transform.transformPoint(va.position)
-            var b  = transform.transformPoint(vb.position)
-            var c  = transform.transformPoint(vc.position)
+            let va       = .vertices[triangle.a]
+            var vb       = .vertices[triangle.b]
+            var vc       = .vertices[triangle.c]
+            let a        = transform.transformPoint(va.position)
+            var b        = transform.transformPoint(vb.position)
+            var c        = transform.transformPoint(vc.position)
 
             // The front of the light is the side its vertex normals face.
             let cross  = (b - a).cross(c - a)
@@ -1263,7 +1272,7 @@ private impl RayScene
                 vc = swappedVertex
             }
 
-            let area = cross.length() * 0.5
+            let area     = cross.length() * 0.5
             let radiance = emission[triangle.original]
             .lights[first + triangle.original] = EmissiveTriangle{a, area, b, record.material, c, material.flags,
                                                                   {va.u, va.v}, {vb.u, vb.v}, {vc.u, vc.v}, {}}

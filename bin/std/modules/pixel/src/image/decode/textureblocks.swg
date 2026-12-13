@@ -30,7 +30,7 @@ internal func blockBytes(format: Format)->u64
 {
     switch #complete format
     {
-    case .None:                unreachable
+    case .None: unreachable
     case .BC1, .BC4, .ETC2RGB: return 8
     case .BC2, .BC3, .BC5, .BC6HUnsigned, .BC6HSigned, .BC7, .UASTC, .ASTC4x4, .ETC2RGBA: return 16
     }

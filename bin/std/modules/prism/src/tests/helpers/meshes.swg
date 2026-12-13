@@ -9,7 +9,7 @@ using Core, Core.Math
 // position held by one vertex.
 func icosphere(levels: u32)->{positions: Array!{Vector3}, indices: Array!{u32}}
 {
-    var result: #returntype
+    var result:  #returntype
     let t = (1 + Math.sqrt(5_f32)) / 2
     let corners: [12] Vector3 = [{-1, t, 0}, {1, t, 0}, {-1, -t, 0}, {1, -t, 0},
                                  {0, -1, t}, {0, 1, t}, {0, -1, -t}, {0, 1, -t},
@@ -78,7 +78,7 @@ func writeSpheresDocument(files: *DocumentFiles, count: u32, levels: u32)->Strin
     let vertexBytes = floats.count * #sizeof(f32)
     let indexBytes  = sphere.indices.count * #sizeof(u32)
     let stride      = vertexBytes * 2 + indexBytes
-    var bytes: Array!{u8}
+    var bytes:     Array!{u8}
     var nodes:     String
     var meshes:    String
     var accessors: String
@@ -91,10 +91,10 @@ func writeSpheresDocument(files: *DocumentFiles, count: u32, levels: u32)->Strin
         bytes.add(Swag.makeSlice(cast([*] const u8, sphere.indices.storage()), indexBytes))
         let separator = index ? ", " : ""
         let first     = index * 3
-        nodes += separator
-        nodes += Format.toString("{\"mesh\": %, \"translation\": [%, 0, 0]}", index, cast(f32, index) * SphereSpacing)
-        meshes += separator
-        meshes += Format.toString("{\"primitives\": [{\"attributes\": {\"POSITION\": %, \"NORMAL\": %}, \"indices\": %}]}", first, first + 1, first + 2)
+        nodes     += separator
+        nodes     += Format.toString("{\"mesh\": %, \"translation\": [%, 0, 0]}", index, cast(f32, index) * SphereSpacing)
+        meshes    += separator
+        meshes    += Format.toString("{\"primitives\": [{\"attributes\": {\"POSITION\": %, \"NORMAL\": %}, \"indices\": %}]}", first, first + 1, first + 2)
         accessors += separator
         accessors += Format.toString("{\"bufferView\": %, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\", \"min\": [-1, -1, -1], \"max\": [1, 1, 1]}, ", first, sphere.positions.count)
         accessors += Format.toString("{\"bufferView\": %, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\"}, ", first + 1, sphere.positions.count)
@@ -115,7 +115,12 @@ func writeSpheresDocument(files: *DocumentFiles, count: u32, levels: u32)->Strin
     }
 
     let json = Format.toString("{\"asset\": {\"version\": \"2.0\"}, \"scenes\": [{\"nodes\": [%]}], \"nodes\": [%], \"meshes\": [%], \"accessors\": [%], \"bufferViews\": [%], \"buffers\": [{\"byteLength\": %, \"uri\": \"spheres.bin\"}]}",
-                               roots, nodes, meshes, accessors, views, bytes.count)
+                               roots,
+                               nodes,
+                               meshes,
+                               accessors,
+                               views,
+                               bytes.count)
     return files.write("spheres.gltf", json.toSlice())
 }
 
@@ -198,7 +203,13 @@ func drawMeshesUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld,
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         let stats = renderer.meshStreamingStats().loader
-        if frame >= 2 and done(renderer) and stats.queued == 0 and stats.reading == 0 and stats.waiting == 0 and stats.decoding == 0 and stats.ready == 0 and
+        if frame >= 2 and
+           done(renderer) and
+           stats.queued == 0 and
+           stats.reading == 0 and
+           stats.waiting == 0 and
+           stats.decoding == 0 and
+           stats.ready == 0 and
            renderer.meshStreamingStats().fading == 0
         {
             return
@@ -241,8 +252,8 @@ func writeFacesDocument(files: *DocumentFiles, faces: [..] const DocumentFace, c
         {
             for i in side
             {
-                let s = cast(f32, i) * 2 / cells - 1
-                let t = cast(f32, j) * 2 / cells - 1
+                let s        = cast(f32, i) * 2 / cells - 1
+                let t        = cast(f32, j) * 2 / cells - 1
                 let position = face.center + face.u * s + face.v * t
                 positions.add([position.x, position.y, position.z])
                 normals.add([normal.x, normal.y, normal.z])
@@ -270,15 +281,22 @@ func writeFacesDocument(files: *DocumentFiles, faces: [..] const DocumentFace, c
         let separator   = index ? ", " : ""
         primitives += separator
         primitives += Format.toString("{\"attributes\": {\"POSITION\": %, \"NORMAL\": %}, \"indices\": %, \"material\": %}", first, first + 1, first + 2, face.material)
-        accessors += separator
-        accessors += Format.toString("{\"bufferView\": %, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\", \"min\": [%, %, %], \"max\": [%, %, %]}, ",
-                                     first, side * side, box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z)
+        accessors  += separator
+        accessors  += Format.toString("{\"bufferView\": %, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\", \"min\": [%, %, %], \"max\": [%, %, %]}, ",
+                                      first,
+                                      side * side,
+                                      box.min.x,
+                                      box.min.y,
+                                      box.min.z,
+                                      box.max.x,
+                                      box.max.y,
+                                      box.max.z)
         accessors += Format.toString("{\"bufferView\": %, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\"}, ", first + 1, side * side)
         accessors += Format.toString("{\"bufferView\": %, \"componentType\": 5125, \"count\": %, \"type\": \"SCALAR\"}", first + 2, indices.count)
-        views += separator
-        views += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}, ", base, vertexBytes)
-        views += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}, ", base + vertexBytes, vertexBytes)
-        views += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}", base + vertexBytes * 2, indices.count * #sizeof(u32))
+        views     += separator
+        views     += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}, ", base, vertexBytes)
+        views     += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}, ", base + vertexBytes, vertexBytes)
+        views     += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}", base + vertexBytes * 2, indices.count * #sizeof(u32))
     }
 
     var listed: String
@@ -290,6 +308,10 @@ func writeFacesDocument(files: *DocumentFiles, faces: [..] const DocumentFace, c
 
     discard files.write("faces.bin", bytes.toSlice())
     let json = Format.toString("{\"asset\": {\"version\": \"2.0\"}, \"extensionsUsed\": [\"KHR_materials_emissive_strength\"], \"scenes\": [{\"nodes\": [0]}], \"nodes\": [{\"mesh\": 0}], \"meshes\": [{\"primitives\": [%]}], \"materials\": [%], \"accessors\": [%], \"bufferViews\": [%], \"buffers\": [{\"byteLength\": %, \"uri\": \"faces.bin\"}]}",
-                               primitives, listed, accessors, views, bytes.count)
+                               primitives,
+                               listed,
+                               accessors,
+                               views,
+                               bytes.count)
     return files.write("faces.gltf", json.toSlice())
 }

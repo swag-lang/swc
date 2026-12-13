@@ -49,7 +49,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     let view = assume cast(*ModelView, window.currentView)
     Swag.require(window.readingLine.isLocallyVisible())
     Swag.require(view.optionsButton.isLocallyVisible() and view.optionsButton.parent == view.info)
-    let fit = unwrap view.info.childById(ModelCommands.Recenter)
+    let fit  = unwrap view.info.childById(ModelCommands.Recenter)
     let grid = unwrap view.info.childById(ModelCommands.Grid)
     Swag.require(fit.position.right() <= grid.position.x)
     Swag.require(Utf8.contains(fit.sendComputeCommandStateEvent(fit.id).toolTip, "Right drag"))
@@ -64,7 +64,9 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     Swag.require(view.nodeCount == 2 and view.meshCount == 2 and view.triangleCount == 20)
     let daylight = Viewers.Model.renderSettings(ref view.settings, view.hasSceneLights, .None)
-    Swag.require(daylight.solarSky.enabled and daylight.solarSky.hour == 12 and daylight.environmentIntensity == 1)
+    Swag.require(daylight.solarSky.enabled and
+                 daylight.solarSky.hour == 12 and
+                 daylight.environmentIntensity == 1)
 
     // The frame-rate reading is available once the renderer measured its first frame.
     view.view!.setHud({style: {veil: {0.25, 0.07, 0.4, 1}}})
@@ -99,13 +101,13 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     host.clickWnd(grid)
     Swag.require(view.settings.gridVisible and grid.sendComputeCommandStateEvent(grid.id).checked)
 
-    let eye = view.camera.position()
-    let startPt = Math.Point{rect.horzCenter() + 38, rect.vertCenter() + 24}
-    let localPt = view.surfaceToLocal(startPt)
+    let eye      = view.camera.position()
+    let startPt  = Math.Point{rect.horzCenter() + 38, rect.vertCenter() + 24}
+    let localPt  = view.surfaceToLocal(startPt)
     var screenPt = startPt
     view.surface!.surfaceToScreen(ref screenPt)
-    let pivot = view.cursorPivot(localPt)
-    let aspect = rect.width / rect.height
+    let pivot     = view.cursorPivot(localPt)
+    let aspect    = rect.width / rect.height
     let projected = view.camera.viewMatrix().multiplied(view.camera.projectionMatrix(aspect)).transformPoint(pivot)
     host.drag(screenPt, screenPt + {80, 10})
     Swag.require((view.camera.position() - eye).length() > 0.1)
@@ -144,7 +146,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(view.hasFocus())
     Swag.require((view.camera.position() - eye).length() < 1e-5)
     Swag.require(view.frameCamera().depthRange().nearPlane < view.camera.depthRange().nearPlane)
-    let aiming = view.camera.yaw
+    let aiming    = view.camera.yaw
     let beforePan = view.orbitPivot
     host.drag(screenPt, screenPt + {35, 18}, .Middle)
     let pan = view.camera.position() - eye
@@ -157,7 +159,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     for cadence, index in [30, 120]
     {
         view.stopNavigation()
-        view.camera = start
+        view.camera     = start
         view.orbitPivot = start.target
         host.setKeyState(.Z, true)
         for cadence
@@ -200,8 +202,12 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     let fresh = openTestViewer(viewerPlugin(), ref host.root, path)
     let other = assume cast(*ModelView, fresh.view)
     Swag.require(other.settings.solarSky and other.settings.solarMinute == 12 * 60)
-    Swag.require(other.settings.exposureStops == 0 and other.settings.quality == .High and not other.settings.gridVisible)
-    Swag.require(not view.settings.solarSky and view.settings.solarMinute == 18 * 60 and view.settings.gridVisible)
+    Swag.require(other.settings.exposureStops == 0 and
+                 other.settings.quality == .High and
+                 not other.settings.gridVisible)
+    Swag.require(not view.settings.solarSky and
+                 view.settings.solarMinute == 18 * 60 and
+                 view.settings.gridVisible)
 }
 
 // A file that is not a scene fails in the background, and the viewer keeps the reason.
@@ -223,6 +229,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     var failure: ModelFailureCapture
     view.userData = ref failure
     completeViewerBackgroundLoad(ref host, ref view.load)
+
     // The failure is published after the renderer has shut down in the background.
     Swag.drainWork()
     host.pump()
@@ -272,7 +279,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     }
 
     // The first presented image can precede the material pipelines and the streamed texture.
-    let deadline = Time.monotonicMilliseconds() + 10_000
+    let deadline    = Time.monotonicMilliseconds() + 10_000
     var testedFrame = Swag.U64.Max
     var counts: {green, brown: u32}
     while Time.monotonicMilliseconds() < deadline

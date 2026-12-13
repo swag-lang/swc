@@ -380,7 +380,7 @@ struct ZoomButton
 
     late
     {
-        view:          *Markdown.View
+        view: *Markdown.View
         optionsButton: *IconButton
     }
 
@@ -531,7 +531,7 @@ impl ZoomButton
         {
             .view          = view
             .optionsButton = optionsButton
-            .zoomPercent = Viewer.clampZoom(g_ViewerSettings.zoomPercent)
+            .zoomPercent   = Viewer.clampZoom(g_ViewerSettings.zoomPercent)
             Viewer.configureZoomButton(result, texts().ui_ZoomMenu, .zoomPercent)
             .sigPressed += func(button) { button.sendCommandEvent("scope.markdown.zoomMenu") }
         }

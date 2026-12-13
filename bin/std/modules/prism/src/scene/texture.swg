@@ -63,11 +63,11 @@ struct ImageFile
 {
     public
     {
-        path:     String                 // File holding the encoded image; empty when the image was decoded at import.
-        offset:   u64                    // First byte of the encoded image in the file.
-        size:     u64                    // Bytes of the encoded image.
+        path:     String     // File holding the encoded image; empty when the image was decoded at import.
+        offset:   u64        // First byte of the encoded image in the file.
+        size:     u64        // Bytes of the encoded image.
         modified: Core.Time.DateTime     // When the file was last written; with the path and range, it identifies the cooked copy.
-        ktx2:     bool                   // Whether this range holds KTX2 levels, even when the file has another extension.
+        ktx2:     bool       // Whether this range holds KTX2 levels, even when the file has another extension.
     }
 }
 
@@ -81,9 +81,9 @@ struct CompressedImage
     public
     {
         format: TextureFormat = .Bc7     // Block-compressed format of `blocks`, linear.
-        width:  u32                      // Width of the first level, in texels.
-        height: u32                      // Height of the first level, in texels.
-        levels: u32                      // Mip levels in `blocks`, or zero.
-        blocks: Array!{u8}               // The blocks of every level.
+        width:  u32            // Width of the first level, in texels.
+        height: u32            // Height of the first level, in texels.
+        levels: u32            // Mip levels in `blocks`, or zero.
+        blocks: Array!{u8}     // The blocks of every level.
     }
 }

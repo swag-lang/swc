@@ -373,21 +373,21 @@ struct ThemeMetrics
         richEdit_Padding: f32 = 5     // Inset of the text of a rich editor.
 
         // Virtualized file cells share their preview framing and caption rhythm.
-        fileTile_Inset:         f32 = 12     // Inset around a whole preview or between metadata fields.
-        fileTile_NameGap:       f32 = 8      // Gap between the image and its caption.
-        fileTile_NameHeight:    f32 = 20     // Height of the display-name line.
-        fileTile_FactsHeight:   f32 = 18     // Height of the metadata line.
-        fileTile_FactsFontSize: u32 = 11     // Fixed-width metadata and badge font size.
-        fileTile_RingWidth:     f32 = 2      // Weight of a reading thread along the foot of a preview.
-        fileTile_CellPadding:   f32 = 6      // Air between a cell's edge and its preview and caption.
-        fileTile_SelectionLine: f32 = 1.5    // Weight of the Arc line inside a selected cell.
-        fileTile_BadgePadding:  f32 = 6      // Horizontal inset of a label over the image.
-        fileTile_FolderTab:     f32 = 7      // Depth of a folder's tab, whose end is cut at 45 degrees.
-        fileTile_FolderShare:   f32 = 0.3    // Share of a folder's width that its tab spans.
-        fileTile_FolderInset:   f32 = 6      // Air between a folder's outline and the items it shows.
-        fileTile_FolderGap:     f32 = 3      // Gap between the items a folder shows.
-        fileTile_SpecimenTitleSize: u32 = 11     // Size of the bold title a specimen writes, such as a document's heading.
-        fileTile_SpecimenTextSize:  u32 = 9      // Size of the lines a specimen quotes, and of the measure at its foot.
+        fileTile_Inset:             f32 = 12      // Inset around a whole preview or between metadata fields.
+        fileTile_NameGap:           f32 = 8       // Gap between the image and its caption.
+        fileTile_NameHeight:        f32 = 20      // Height of the display-name line.
+        fileTile_FactsHeight:       f32 = 18      // Height of the metadata line.
+        fileTile_FactsFontSize:     u32 = 11      // Fixed-width metadata and badge font size.
+        fileTile_RingWidth:         f32 = 2       // Weight of a reading thread along the foot of a preview.
+        fileTile_CellPadding:       f32 = 6       // Air between a cell's edge and its preview and caption.
+        fileTile_SelectionLine:     f32 = 1.5     // Weight of the Arc line inside a selected cell.
+        fileTile_BadgePadding:      f32 = 6       // Horizontal inset of a label over the image.
+        fileTile_FolderTab:         f32 = 7       // Depth of a folder's tab, whose end is cut at 45 degrees.
+        fileTile_FolderShare:       f32 = 0.3     // Share of a folder's width that its tab spans.
+        fileTile_FolderInset:       f32 = 6       // Air between a folder's outline and the items it shows.
+        fileTile_FolderGap:         f32 = 3       // Gap between the items a folder shows.
+        fileTile_SpecimenTitleSize: u32 = 11      // Size of the bold title a specimen writes, such as a document's heading.
+        fileTile_SpecimenTextSize:  u32 = 9       // Size of the lines a specimen quotes, and of the measure at its foot.
 
         // A tool tip is exactly as large as the words it holds. It wraps rather than grow past
         // `toolTip_MaxWidth`, it ends its last line with an ellipsis rather than grow past

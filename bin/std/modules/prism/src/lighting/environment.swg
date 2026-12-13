@@ -34,14 +34,14 @@ struct EnvironmentOptions
 {
     public
     {
-        cubeSize:            u32                            // Face size of the radiance cube; zero picks the largest power of two up to a quarter of the image width, from 16 to 1024.
-        specularSize:        u32 = 256                      // Face size of the first level of the specular cube, at most `cubeSize`.
-        specularLowestSize:  u32 = 16                       // Face size of the last level of the specular cube, the roughest.
-        specularSamples:     u32 = 256                      // GGX samples per texel of the sharpest prefiltered level of the specular cube; each rougher level, a quarter of the texels, takes twice as many.
-        irradianceSize:      u32 = 32                       // Largest face size of the radiance level projected for diffuse light.
-        sheenSize:           u32 = 128                      // Face size of the first level of the sheen cube, at most `cubeSize`; its last level is `specularLowestSize`.
-        sheenSamples:        u32 = 64                       // Charlie samples per texel of the sheen cube.
-        format:              TextureFormat = .Rgba16Float   // Format of the cubes, `Rgba16Float` or `Rgba32Float`.
+        cubeSize:           u32           // Face size of the radiance cube; zero picks the largest power of two up to a quarter of the image width, from 16 to 1024.
+        specularSize:       u32 = 256     // Face size of the first level of the specular cube, at most `cubeSize`.
+        specularLowestSize: u32 = 16      // Face size of the last level of the specular cube, the roughest.
+        specularSamples:    u32 = 256     // GGX samples per texel of the sharpest prefiltered level of the specular cube; each rougher level, a quarter of the texels, takes twice as many.
+        irradianceSize:     u32 = 32      // Largest face size of the radiance level projected for diffuse light.
+        sheenSize:          u32 = 128     // Face size of the first level of the sheen cube, at most `cubeSize`; its last level is `specularLowestSize`.
+        sheenSamples:       u32 = 64      // Charlie samples per texel of the sheen cube.
+        format:             TextureFormat = .Rgba16Float     // Format of the cubes, `Rgba16Float` or `Rgba32Float`.
     }
 }
 
@@ -72,7 +72,7 @@ struct EnvironmentUniforms
 #[Swag.NoCopy]
 struct Environment
 {
-    device: maybe IDevice     // Null for an environment that holds nothing.
+    device:           maybe IDevice     // Null for an environment that holds nothing.
     internal sun:     Vector4
     internal sunDisk: Vector4
 
@@ -371,6 +371,7 @@ internal impl EnvironmentBaker
         reportViewCook(.activity, .Environment, .Started)
         defer #fail reportViewCook(.activity, .Environment, .Failed)
         defer #nofail reportViewCook(.activity, .Environment, .Finished)
+
         // Rows go to the device first row first, as they go to the screen.
         var pixels = image.convertedTo(.RGBAF32)
         pixels.flip()
@@ -382,9 +383,9 @@ internal impl EnvironmentBaker
         defer .device.destroyTexture(equirect)
 
         var result = Environment{device: .device}
-        result.radiance = try createCube(.device, cubeSize, 0, options.format)
-        result.specular = try createSpecularCube(.device, Math.min(options.specularSize, cubeSize), options.specularLowestSize, options.format)
-        result.sheen    = try createSpecularCube(.device, Math.min(options.sheenSize, cubeSize), options.specularLowestSize, options.format)
+        result.radiance   = try createCube(.device, cubeSize, 0, options.format)
+        result.specular   = try createSpecularCube(.device, Math.min(options.specularSize, cubeSize), options.specularLowestSize, options.format)
+        result.sheen      = try createSpecularCube(.device, Math.min(options.sheenSize, cubeSize), options.specularLowestSize, options.format)
         result.irradiance = try createIrradiance(.device)
 
         let maxValue = options.format == .Rgba16Float ? HalfMax : Swag.F32.Max
@@ -493,8 +494,9 @@ impl EnvironmentBaker
                 commands.beginTexturePass({destination.texture, level, face}, {})
                 commands.setPipeline(.sheenPipeline)
                 commands.setTexture(0, source.texture, .cubeSampler)
-                commands.setUniforms(0, FilterUniforms{[cast(s32, face), cast(s32, Math.max(samples, 1)), cast(s32, source.size), 0],
-                                                       {roughness, 0, cast(f32, size), Swag.F32.Max}})
+                commands.setUniforms(0,
+                                     FilterUniforms{[cast(s32, face), cast(s32, Math.max(samples, 1)), cast(s32, source.size), 0],
+                                                    {roughness, 0, cast(f32, size), Swag.F32.Max}})
                 commands.draw(3)
                 commands.endPass()
             }
@@ -601,7 +603,7 @@ internal impl EnvironmentBaker
     mtd const environmentKey(image: Pixel.Image, options: EnvironmentOptions)->Cook.Key
     {
         let shape: [3] u32 = [cast(u32, image.width), cast(u32, image.height), cast(u32, image.pixelFormat)]
-        var result = Cook.KeyBuilder.create(EnvironmentCache.cookerFor(.Environment))
+        var result         = Cook.KeyBuilder.create(EnvironmentCache.cookerFor(.Environment))
         result.add("pixels", image.pixels.toSlice())
         result.add("shape", bytesOf(shape))
         result.add("options", Swag.makeSlice(cast([*] const u8, ref options), #sizeof(EnvironmentOptions)))
@@ -724,7 +726,7 @@ internal impl EnvironmentBaker
     // cache under `key`; does nothing when the device cannot read it back.
     mtd writeEnvironment(key: Cook.Key, environment: *const Environment, format: TextureFormat)
     {
-        let cubes: [3] CubeMap = [environment.radiance, environment.specular, environment.sheen]
+        let cubes:   [3] CubeMap = [environment.radiance, environment.specular, environment.sheen]
         var payload: Array!{u8}
         payload.reserve(LayoutBytes + IrradianceBytes + cubeBytes(cubes[0], format) + cubeBytes(cubes[1], format) + cubeBytes(cubes[2], format))
         appendValue(ref payload, layoutOf(environment, format))
@@ -776,8 +778,8 @@ private impl EnvironmentBaker
         // Every block and sampler the source declares is listed, the environment ones unbound.
         let blocks:   [2] string = ["Filter", Environment.UniformBlockName]
         let samplers: [5] string = ["source", Environment.SamplerNames[0], Environment.SamplerNames[1], Environment.SamplerNames[2], Environment.SamplerNames[3]]
-        let blockCount   = withIbl ? blocks.count : 1
-        let samplerCount = withIbl ? samplers.count : 1
+        let blockCount           = withIbl ? blocks.count : 1
+        let samplerCount         = withIbl ? samplers.count : 1
         return try .device.createPipeline({shaders: {cast(string, VertexShader), source},
                                            uniformBlocks: blocks[0 until blockCount],
                                            samplers: samplers[0 until samplerCount],

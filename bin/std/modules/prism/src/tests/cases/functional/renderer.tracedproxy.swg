@@ -45,7 +45,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
 #test
 {
     let bytes: [4] u64 = [800, 400, 200, 100]
-    let levels = proxiedMesh(bytes, 0, 3, NoLevel).levels
+    let levels         = proxiedMesh(bytes, 0, 3, NoLevel).levels
     Swag.require(proxyLevelOf(levels.toSlice(), 0.5) == 3)
     Swag.require(proxyLevelOf(levels.toSlice(), 0.2) == 2, "a level whose error equals the bound is not below it")
     Swag.require(proxyLevelOf(levels.toSlice(), 0.05) == 2)
@@ -95,20 +95,20 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
 // nothing changes.
 #test
 {
-    var files = documentFiles()
-    let path  = writeSpheresDocument(ref files, 4, 1)
-    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var files           = documentFiles()
+    let path            = writeSpheresDocument(ref files, 4, 1)
+    var scene           = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(ref device)
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(ref device)
     renderer.settings.globalIllumination.enabled = true
     expect renderer.upload(ref scene)
     let traced = ref renderer.rayScene
     Swag.require(traced.uploaded and traced.primitives.count == 4 and traced.stats().proxies == 0)
     Swag.require(not expect traced.update(gpu), "an update without staged proxies changed the scene")
 
-    let small = sphereStreams(1)
-    let large = sphereStreams(6)
+    let small          = sphereStreams(1)
+    let large          = sphereStreams(6)
     let smallTriangles = cast(u32, small.indices.count / 3)
     let largeTriangles = cast(u32, large.indices.count / 3)
     Swag.require(cast(u64, largeTriangles) >= RayScene.BatchTriangles)
@@ -138,7 +138,9 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     // A batch of enough triangles enters at once.
     traced.stage(2, large.streams.view(large.indices.toSlice()), 0)
     Swag.require(expect traced.update(gpu), "a full batch waited")
-    Swag.require(traced.entered.count == 1 and traced.entered[0] == 2 and traced.primitives[2].triangleCount == largeTriangles)
+    Swag.require(traced.entered.count == 1 and
+                 traced.entered[0] == 2 and
+                 traced.primitives[2].triangleCount == largeTriangles)
 
     // The geometry of primitive 0 as the triangles reach it, to compare after the compaction.
     func positionsOf(scene: *const RayScene, primitive: u32)->Array!{Vector3}
@@ -165,7 +167,10 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
         }
     }
 
-    Swag.require(traced.left.count == 1 and traced.entered.count == 1 and traced.errors[1] == 0.3 and traced.stats().proxies == 3)
+    Swag.require(traced.left.count == 1 and
+                 traced.entered.count == 1 and
+                 traced.errors[1] == 0.3 and
+                 traced.stats().proxies == 3)
     Swag.require(traced.garbage == smallTriangles and traced.stats().compactions == 0)
 
     // The large proxy leaves: its triangles outnumber the live ones, so the arrays are compacted.
@@ -223,7 +228,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     world.extract(ref scene)
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
+    let gpu:    IDevice = ref device
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     var camera: OrbitCamera
@@ -233,7 +238,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
 
     const Spacing = 0.2_f32
     var renderer = expect Renderer.create(ref device, {cook: {directory: directory, racyWindow: 0}})
-    renderer.settings.screenSpace.enabled = false
+    renderer.settings.screenSpace.enabled             = false
     renderer.settings.globalIllumination.enabled      = true
     renderer.settings.globalIllumination.probeSpacing = Spacing
     renderer.setMeshLevelFade(0)
@@ -243,7 +248,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     let stats = renderer.meshStreamingStats()
     Swag.require(stats.cooked == 2 and stats.tracedUpdates >= 1 and stats.stagedProxies == 0)
     let scales: [2] f32 = [1, 2]
-    var anyFiner = false
+    var anyFiner        = false
     for index in 2
     {
         let streamed = ref (unwrap renderer.meshStreaming).meshes[index]
@@ -286,7 +291,9 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     plain.settings.screenSpace.enabled = false
     expect plain.upload(ref scene)
     drawMeshesUntil(ref plain, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 2)
-    Swag.require(not plain.rayScene.uploaded and plain.meshStreamingStats().proxies == 0 and plain.meshStreamingStats().proxyBytes == 0)
+    Swag.require(not plain.rayScene.uploaded and
+                 plain.meshStreamingStats().proxies == 0 and
+                 plain.meshStreamingStats().proxyBytes == 0)
     for streamed in (unwrap plain.meshStreaming).meshes
     {
         Swag.require(streamed.proxy == streamed.levels.count - 1)

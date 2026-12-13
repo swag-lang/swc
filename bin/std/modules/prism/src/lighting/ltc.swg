@@ -22,9 +22,7 @@ using Core, Core.Math
 // beside the file records how. Row `j` is the view angle whose cosine is `1 - (j / 63)^2`,
 // column `i` the perceptual roughness `i / 63`, and each entry the inverse matrix divided by its
 // middle element, as the elements m00, m02, m20 and m22 of column vectors.
-struct LtcTable
-{
-}
+struct LtcTable {}
 
 impl LtcTable
 {
@@ -60,6 +58,7 @@ impl LtcTable
         let col  = Math.min(cast(u32, y), Size - 2)
         let fx   = x - row
         let fy   = y - col
+
         func at(row, col: u32)->Vector4
         {
             let table = LtcTable.entries()
@@ -124,21 +123,21 @@ impl LtcTable
             distance = -distance
         }
 
-        let dualA = axisB.cross(normal) / axisA.cross(axisB).dot(normal)
-        let dualB = normal.cross(axisA) / axisA.cross(axisB).dot(normal)
-        let g1v   = dualA * distance - normal * center.dot(dualA)
-        let g2v   = dualB * distance - normal * center.dot(dualB)
-        let g1: [3] f32 = [g1v.x, g1v.y, g1v.z]
-        let g2: [3] f32 = [g2v.x, g2v.y, g2v.z]
-        let nn: [3] f32 = [normal.x, normal.y, normal.z]
-        var q: [3, 3] f32
-        var largest: f32 = 0
+        let dualA            = axisB.cross(normal) / axisA.cross(axisB).dot(normal)
+        let dualB            = normal.cross(axisA) / axisA.cross(axisB).dot(normal)
+        let g1v              = dualA * distance - normal * center.dot(dualA)
+        let g2v              = dualB * distance - normal * center.dot(dualB)
+        let g1:      [3] f32 = [g1v.x, g1v.y, g1v.z]
+        let g2:      [3] f32 = [g2v.x, g2v.y, g2v.z]
+        let nn:      [3] f32 = [normal.x, normal.y, normal.z]
+        var q:       [3, 3] f32
+        var largest: f32     = 0
         for row in 3
         {
             for col in 3
             {
                 q[row, col] = g1[row] * g1[col] + g2[row] * g2[col] - nn[row] * nn[col]
-                largest = Math.max(largest, Math.abs(q[row, col]))
+                largest     = Math.max(largest, Math.abs(q[row, col]))
             }
         }
 
@@ -151,7 +150,7 @@ impl LtcTable
         }
 
         var axis: Vector3
-        var best: f32 = -1
+        var best: f32         = -1
         let rows: [3] Vector3 = [{q[0, 0] / largest - values.x, q[0, 1] / largest, q[0, 2] / largest},
                                  {q[1, 0] / largest, q[1, 1] / largest - values.x, q[1, 2] / largest},
                                  {q[2, 0] / largest, q[2, 1] / largest, q[2, 2] / largest - values.x}]
@@ -181,11 +180,11 @@ impl LtcTable
     // (Snyder, "Area Light Sources for Real-Time Graphics", 1996).
     func sphereFormFactor(sin2Sigma, cosOmega: f32)->f32
     {
-        let sin2  = Math.clamp(sin2Sigma, 0, 1)
-        let cosW  = Math.clamp(cosOmega, -1, 1)
-        let sinS  = Math.sqrt(sin2)
-        let sigma = Math.asin(sinS)
-        let omega = Math.acos(cosW)
+        let sin2   = Math.clamp(sin2Sigma, 0, 1)
+        let cosW   = Math.clamp(cosOmega, -1, 1)
+        let sinS   = Math.sqrt(sin2)
+        let sigma  = Math.asin(sinS)
+        let omega  = Math.acos(cosW)
         let halfPi = Math.ConstF32.Pi / 2
         if omega >= halfPi + sigma
         {
@@ -198,16 +197,16 @@ impl LtcTable
         }
 
         // Partly below the horizon.
-        let sin2W    = Math.max(1 - cosW * cosW, 1e-12)
-        let cos2S    = 1 - sin2
-        let sin2G    = Math.min(cos2S / sin2W, 1)
-        let cos2G    = 1 - sin2G
-        let sinG     = Math.sqrt(sin2G)
-        let cosG     = Math.sqrt(cos2G)
-        let gamma    = Math.asin(sinG)
-        let g        = (-2 * Math.sqrt(sin2W * cos2S) + sinG) * cosG + (halfPi - gamma)
-        let h        = cosW * (cosG * Math.sqrt(Math.max(sin2 - cos2G, 0)) + sin2 * Math.asin(Math.min(cosG / Math.max(sinS, 1e-6), 1)))
-        let lit      = omega < halfPi ? sin2 * cosW + (g - h) / Math.ConstF32.Pi : (g + h) / Math.ConstF32.Pi
+        let sin2W = Math.max(1 - cosW * cosW, 1e-12)
+        let cos2S = 1 - sin2
+        let sin2G = Math.min(cos2S / sin2W, 1)
+        let cos2G = 1 - sin2G
+        let sinG  = Math.sqrt(sin2G)
+        let cosG  = Math.sqrt(cos2G)
+        let gamma = Math.asin(sinG)
+        let g     = (-2 * Math.sqrt(sin2W * cos2S) + sinG) * cosG + (halfPi - gamma)
+        let h     = cosW * (cosG * Math.sqrt(Math.max(sin2 - cos2G, 0)) + sin2 * Math.asin(Math.min(cosG / Math.max(sinS, 1e-6), 1)))
+        let lit   = omega < halfPi ? sin2 * cosW + (g - h) / Math.ConstF32.Pi : (g + h) / Math.ConstF32.Pi
         return Math.max(lit, 0)
     }
 
@@ -288,14 +287,14 @@ private impl LtcTable
         }
 
         // The trigonometric solution of the characteristic cubic of the shifted, scaled matrix.
-        let b00 = (a[0, 0] - mean) / p
-        let b11 = (a[1, 1] - mean) / p
-        let b22 = (a[2, 2] - mean) / p
-        let b01 = a[0, 1] / p
-        let b02 = a[0, 2] / p
-        let b12 = a[1, 2] / p
-        let det = b00 * (b11 * b22 - b12 * b12) - b01 * (b01 * b22 - b12 * b02) + b02 * (b01 * b12 - b11 * b02)
-        let phi = Math.acos(Math.clamp(det / 2, -1, 1)) / 3
+        let b00  = (a[0, 0] - mean) / p
+        let b11  = (a[1, 1] - mean) / p
+        let b22  = (a[2, 2] - mean) / p
+        let b01  = a[0, 1] / p
+        let b02  = a[0, 2] / p
+        let b12  = a[1, 2] / p
+        let det  = b00 * (b11 * b22 - b12 * b12) - b01 * (b01 * b22 - b12 * b02) + b02 * (b01 * b12 - b11 * b02)
+        let phi  = Math.acos(Math.clamp(det / 2, -1, 1)) / 3
         let high = mean + 2 * p * Math.cos(phi)
         let low  = mean + 2 * p * Math.cos(phi + 2 * Math.ConstF32.Pi / 3)
         return {low, 3 * mean - high - low, high}

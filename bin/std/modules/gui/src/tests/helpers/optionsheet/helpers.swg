@@ -41,8 +41,11 @@ func sheetRoot(model: *SheetModel)->OptionSheet.Builder
         {
             for name, index in SheetTracks
             {
-                tracks.addChoice(name, index == model.track, func|model, index|() { model.track = cast(u32, index) },
-                                 detail: "Stereo · 48 kHz", shortcut: Format.toString("Ctrl %", index + 1))
+                tracks.addChoice(name,
+                                 index == model.track,
+                                 func|model, index|() { model.track = cast(u32, index) },
+                                 detail: "Stereo · 48 kHz",
+                                 shortcut: Format.toString("Ctrl %", index + 1))
             }
         })
 

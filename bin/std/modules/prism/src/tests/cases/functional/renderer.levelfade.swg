@@ -145,7 +145,7 @@ func plannedMesh(bytes: [4] u64, scale: f32, resident: u32, seen: bool = true)->
 #test
 {
     let bytes: [4] u64 = [800, 400, 200, 100]
-    var streaming = MeshStreaming.create(null, false)
+    var streaming      = MeshStreaming.create(null, false)
     defer Memory.delete(streaming)
 
     // Near (level 0 wanted) and farther (level 2 wanted), nothing resident beyond the coarsest.

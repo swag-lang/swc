@@ -32,24 +32,24 @@ using Core, Core.Math
 struct MeshSimplifier
 {
     positions: [..] const Vector3
-    indices:   Array!{u32}               // Current triangles over the vertices of the source.
-    canonical: Array!{u32}               // First vertex of each vertex's position, in position order.
-    wedges:    Array!{u32}               // The other vertex of a position two vertices hold, `NoWedge` otherwise.
-    locked:    Array!{bool}              // Whether each canonical vertex may not move.
-    quadrics:  Array!{SimplifyQuadric}   // Quadric of each canonical vertex.
-    largest:   f64                       // Largest error of a collapse made, squared.
+    indices:   Array!{u32}      // Current triangles over the vertices of the source.
+    canonical: Array!{u32}      // First vertex of each vertex's position, in position order.
+    wedges:    Array!{u32}      // The other vertex of a position two vertices hold, `NoWedge` otherwise.
+    locked:    Array!{bool}     // Whether each canonical vertex may not move.
+    quadrics:  Array!{SimplifyQuadric}     // Quadric of each canonical vertex.
+    largest:   f64              // Largest error of a collapse made, squared.
 
     // Work arrays of a pass, kept between passes.
-    adjacency:  Array!{u32}       // Triangles around each canonical vertex, as runs of `firsts`.
-    firsts:     Array!{u32}       // First entry of each vertex in `adjacency`, then the count of entries.
-    cursors:    Array!{u32}       // Next entry of each vertex while `adjacency` is filled.
-    candidates: Array!{u64}       // Each possible collapse, as `from << 32 | onto`.
-    keys:       Array!{u64}       // Candidates by error, as `error bits << 32 | candidate`.
-    touched:    Array!{bool}      // Vertices a collapse of the pass already involves.
-    collapse:   Array!{u32}       // Vertex each vertex moves onto in the pass, itself when it stays.
-    edges:      Array!{u64}       // Edges between vertices, as `low << 32 | high`, then the edges of one triangle both ways.
-    seamFirsts: Array!{u32}       // First entry of each vertex in `seamEnds`, then the count of entries.
-    seamEnds:   Array!{u32}       // Vertices each vertex shares an edge of one triangle with: its seam or border neighbours.
+    adjacency:  Array!{u32}      // Triangles around each canonical vertex, as runs of `firsts`.
+    firsts:     Array!{u32}      // First entry of each vertex in `adjacency`, then the count of entries.
+    cursors:    Array!{u32}      // Next entry of each vertex while `adjacency` is filled.
+    candidates: Array!{u64}      // Each possible collapse, as `from << 32 | onto`.
+    keys:       Array!{u64}      // Candidates by error, as `error bits << 32 | candidate`.
+    touched:    Array!{bool}     // Vertices a collapse of the pass already involves.
+    collapse:   Array!{u32}      // Vertex each vertex moves onto in the pass, itself when it stays.
+    edges:      Array!{u64}      // Edges between vertices, as `low << 32 | high`, then the edges of one triangle both ways.
+    seamFirsts: Array!{u32}      // First entry of each vertex in `seamEnds`, then the count of entries.
+    seamEnds:   Array!{u32}      // Vertices each vertex shares an edge of one triangle with: its seam or border neighbours.
     ringA:      Array!{u32}
     ringB:      Array!{u32}
 }
@@ -78,15 +78,15 @@ impl SimplifyQuadric
     func of(p0, p1, p2: Vector3)->SimplifyQuadric
     {
         var result: #returntype
-        let ux = cast(f64, p1.x) - p0.x
-        let uy = cast(f64, p1.y) - p0.y
-        let uz = cast(f64, p1.z) - p0.z
-        let vx = cast(f64, p2.x) - p0.x
-        let vy = cast(f64, p2.y) - p0.y
-        let vz = cast(f64, p2.z) - p0.z
-        var nx = uy * vz - uz * vy
-        var ny = uz * vx - ux * vz
-        var nz = ux * vy - uy * vx
+        let ux     = cast(f64, p1.x) - p0.x
+        let uy     = cast(f64, p1.y) - p0.y
+        let uz     = cast(f64, p1.z) - p0.z
+        let vx     = cast(f64, p2.x) - p0.x
+        let vy     = cast(f64, p2.y) - p0.y
+        let vz     = cast(f64, p2.z) - p0.z
+        var nx     = uy * vz - uz * vy
+        var ny     = uz * vx - ux * vz
+        var nz     = ux * vy - uy * vx
         let length = Math.sqrt(nx * nx + ny * ny + nz * nz)
         if length <= 0
         {
@@ -120,11 +120,11 @@ impl SimplifyQuadric
         .a11 += other.a11
         .a12 += other.a12
         .a22 += other.a22
-        .b0 += other.b0
-        .b1 += other.b1
-        .b2 += other.b2
-        .c += other.c
-        .w += other.w
+        .b0  += other.b0
+        .b1  += other.b1
+        .b2  += other.b2
+        .c   += other.c
+        .w   += other.w
     }
 
     // Returns the mean squared distance from `point` to the planes of the quadric.
@@ -385,7 +385,7 @@ private impl MeshSimplifier
             if end - start == 1
             {
                 .edges[single] = .edges[start]
-                single += 1
+                single         += 1
             }
 
             start = end
@@ -397,7 +397,7 @@ private impl MeshSimplifier
         {
             let low  = cast(u32, .edges[edge] >> 32)
             let high = cast(u32, .edges[edge] & 0xFFFF_FFFF)
-            .seamFirsts[low + 1] += 1
+            .seamFirsts[low + 1]  += 1
             .seamFirsts[high + 1] += 1
         }
 
@@ -417,10 +417,10 @@ private impl MeshSimplifier
         {
             let low  = cast(u32, .edges[edge] >> 32)
             let high = cast(u32, .edges[edge] & 0xFFFF_FFFF)
-            .seamEnds[.cursors[low]] = high
-            .cursors[low] += 1
+            .seamEnds[.cursors[low]]  = high
+            .cursors[low]             += 1
             .seamEnds[.cursors[high]] = low
-            .cursors[high] += 1
+            .cursors[high]            += 1
         }
     }
 
@@ -522,7 +522,7 @@ private impl MeshSimplifier
             {
                 let vertex = .indices[triangle * 3 + corner]
                 let common = .canonical[vertex]
-                holds = holds or common == onto
+                holds           = holds or common == onto
                 corners[corner] = .positions[vertex]
                 moved[corner]   = common == from ? target : corners[corner]
             }
@@ -641,7 +641,7 @@ private impl MeshSimplifier
             .largest = Math.max(.largest, .quadrics[from].error(.positions[vertex]))
             .quadrics[onto].add(.quadrics[from])
             collapsed = true
-            removed += 2
+            removed   += 2
             if removed >= removable
             {
                 break

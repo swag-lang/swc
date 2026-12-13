@@ -79,7 +79,7 @@ func topDownDds(fourCc: u32, width, height: u32, blocks: [..] const u8)->Array!{
         }
 
         var file = topDownDds(0x30315844, 8, 8, blocks.toSlice())
-        let dx10: [5] u32 = [95 + variant, 3, 0, 1, 0]
+        let dx10:  [5] u32 = [95 + variant, 3, 0, 1, 0]
         var bytes: Array!{u8}
         bytes.add(file.toSlice()[until 128])
         bytes.add(Swag.makeSlice(cast([*] const u8, dx10.buffer), 20))

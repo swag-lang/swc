@@ -56,8 +56,7 @@ func runVaultMcp() fail
         {"list_commands", "Discover the running Vault GUI's named commands, with help and arguments.",
          Lens.ListCommandSchema, func(args: string)->String fail => try sendMcpRequest(.ListCommands, args)},
         {"run_command", "Queue a named GUI command in the running Vault application.",
-         Lens.RunCommandSchema, func(args: string)->String fail => try sendMcpRequest(.RunCommand, args)}
-    ]
+         Lens.RunCommandSchema, func(args: string)->String fail => try sendMcpRequest(.RunCommand, args)}]
     try Mcp.serve("swagvault", tools)
 }
 

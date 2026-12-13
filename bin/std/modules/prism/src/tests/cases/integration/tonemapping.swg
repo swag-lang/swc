@@ -56,12 +56,13 @@ func agx(color: Vector3, punchy = false)->Vector3
         return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232
     }
 
-    func display(value: f32)->f32 => Math.pow(Math.max(value, 0), 2.2)
+    func display(value: f32)->f32    => Math.pow(Math.max(value, 0), 2.2)
     func look(value, luma: f32)->f32 => luma + 1.4 * (Math.pow(Math.max(value, 0), 1.35) - luma)
 
     var v = Vector3{curve(0.842479062253094 * color.x + 0.0784335999999992 * color.y + 0.0792237451477643 * color.z),
                     curve(0.0423282422610123 * color.x + 0.878468636469772 * color.y + 0.0791661274605434 * color.z),
                     curve(0.0423756549057051 * color.x + 0.0784336 * color.y + 0.879142973793104 * color.z)}
+
     // Blender's Punchy look: an ASC CDL power of 1.35, then a saturation of 1.4 around the
     // luminance of the encoded value before the power.
     if punchy
@@ -110,7 +111,7 @@ impl IRenderPass for FillPass
 
     var renderer = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
-    let display  = expect gpu.createTarget({width: 4, height: 4})
+    let display = expect gpu.createTarget({width: 4, height: 4})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph
     defer graph.release(gpu)
@@ -158,8 +159,8 @@ impl IRenderPass for FillPass
     // The Punchy look deepens a dark gray and strengthens the hue of a colored pixel.
     let dark = Vector4{0.05, 0.05, 0.05, 1}
     Swag.require(show(ref graph, gpu, renderer.toneMapPipeline, display, dark, .AgxPunchy).r < show(ref graph, gpu, renderer.toneMapPipeline, display, dark, .Agx).r)
-    let red = Vector4{0.4, 0.08, 0.04, 1}
-    let plain = show(ref graph, gpu, renderer.toneMapPipeline, display, red, .Agx)
+    let red    = Vector4{0.4, 0.08, 0.04, 1}
+    let plain  = show(ref graph, gpu, renderer.toneMapPipeline, display, red, .Agx)
     let punchy = show(ref graph, gpu, renderer.toneMapPipeline, display, red, .AgxPunchy)
     Swag.require(cast(s32, punchy.r) - cast(s32, punchy.g) > cast(s32, plain.r) - cast(s32, plain.g))
 

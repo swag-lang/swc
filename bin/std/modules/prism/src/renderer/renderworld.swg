@@ -208,34 +208,34 @@ struct RenderWorld
     generations:    Array!{u32}           // Generation of the handle naming each slot.
     freeSlots:      Array!{u32}
     liveCount:      u64
-    localBoxes:     Array!{WorldBox}        // Box of each instance in its own space: its mesh's, or the deformed one.
+    localBoxes:     Array!{WorldBox}     // Box of each instance in its own space: its mesh's, or the deformed one.
 
     // Deformation of each slot, as a range of `deformation` (renderworld.deform.swg).
-    deformFirst:    Array!{u32}             // First element of the slot's range.
-    deformCapacity: Array!{u32}             // Elements the range holds.
-    jointCounts:    Array!{u32}             // Joint matrices of the slot, zero when not skinned.
-    weightCounts:   Array!{u32}             // Morph weights of the slot, zero when not morphed.
-    deformation:    Array!{Vector4}         // Joint matrices and morph weights of every slot.
+    deformFirst:    Array!{u32}         // First element of the slot's range.
+    deformCapacity: Array!{u32}         // Elements the range holds.
+    jointCounts:    Array!{u32}         // Joint matrices of the slot, zero when not skinned.
+    weightCounts:   Array!{u32}         // Morph weights of the slot, zero when not morphed.
+    deformation:    Array!{Vector4}     // Joint matrices and morph weights of every slot.
 
     // Local boxes of the meshes the instances place.
     meshBoxes:      Array!{WorldBox}
     meshFirst:      Array!{u32}     // First primitive of each mesh, then the primitive count.
     primitiveBoxes: Array!{WorldBox}
-    targetFirst:    Array!{u32}             // First box of each mesh in `targetBoxes`, then their count.
-    targetBoxes:    Array!{Bounds}          // Box of the position offsets of each morph target.
+    targetFirst:    Array!{u32}        // First box of each mesh in `targetBoxes`, then their count.
+    targetBoxes:    Array!{Bounds}     // Box of the position offsets of each morph target.
 
     // Extraction state of the last extracted scene, indexed like its nodes, except `placements`
     // and `placementNodes`: the instances of each node that places a mesh, one per placement.
     placements:     Array!{InstanceHandle}
     placementNodes: Array!{u32}     // Node of each entry of `placements`.
     nodePlacements: Array!{u32}     // First entry of each node in `placements`, or `NoPlacement`.
-    nodeParents:   Array!{u32}
-    nodeWorlds:    Array!{Matrix4x4}
-    nodeReached:   Array!{bool}
-    deformedNodes: Array!{u32}     // Nodes whose instance is deformed.
-    nodeShown:     Array!{bool}    // Whether the node and its ancestors are visible.
+    nodeParents:    Array!{u32}
+    nodeWorlds:     Array!{Matrix4x4}
+    nodeReached:    Array!{bool}
+    deformedNodes:  Array!{u32}      // Nodes whose instance is deformed.
+    nodeShown:      Array!{bool}     // Whether the node and its ancestors are visible.
 
-    lights:        WorldLights     // Lights placed by nodes or added, see `lights.swg`.
+    lights: WorldLights     // Lights placed by nodes or added, see `lights.swg`.
 }
 
 impl RenderWorld
@@ -501,6 +501,7 @@ internal impl RenderWorld
         case .Instance:
             let instances = .instancesOf(node)
             return NodeItem.of(placement < instances.count ? instances[placement] : InstanceHandle{})
+
         case .Light:
             return NodeItem.of(.lightOf(node))
         }
@@ -511,10 +512,8 @@ internal impl RenderWorld
     {
         switch item.kind
         {
-        case .Instance:
-            return .contains(item.instance())
-        case .Light:
-            return .lights.contains(item.light())
+        case .Instance: return .contains(item.instance())
+        case .Light:    return .lights.contains(item.light())
         }
     }
 
@@ -532,10 +531,8 @@ internal impl RenderWorld
 
         switch item.kind
         {
-        case .Instance:
-            .place(item.slot, offset.multiplied(nodeWorld))
-        case .Light:
-            .lights.records[item.slot].place(offset.multiplied(nodeWorld))
+        case .Instance: .place(item.slot, offset.multiplied(nodeWorld))
+        case .Light:    .lights.records[item.slot].place(offset.multiplied(nodeWorld))
         }
     }
 
@@ -549,10 +546,8 @@ internal impl RenderWorld
 
         switch item.kind
         {
-        case .Instance:
-            .remove(item.instance())
-        case .Light:
-            .lights.remove(item.light())
+        case .Instance: .remove(item.instance())
+        case .Light:    .lights.remove(item.light())
         }
     }
 

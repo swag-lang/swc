@@ -21,20 +21,20 @@ struct AnimationInstance
 {
     public
     {
-        players: Array!{AnimationPlayer}      // Clips blended into the pose.
-        root:    Matrix4x4                    // Placement of the scene roots in the world, for row vectors; the identity after `create`.
+        players: Array!{AnimationPlayer}     // Clips blended into the pose.
+        root:    Matrix4x4     // Placement of the scene roots in the world, for row vectors; the identity after `create`.
     }
 
     rig:          maybe *const AnimationRig     // Set by `create`.
-    translations: Array!{Vector3}       // Pose: local translation of each node.
-    rotations:    Array!{Quaternion}    // Pose: local rotation of each node.
-    scales:       Array!{Vector3}       // Pose: local scale of each node.
-    weights:      Array!{f32}           // Pose: morph weights of every mesh node.
-    coverage:     Array!{Vector4}       // Weight of the players that set translation, rotation, scale and morph weights of each node.
-    worlds:       Array!{Matrix4x4}     // World transform of each node.
-    palette:      Array!{Matrix4x4}     // Joint matrices of the skin being written.
-    samples:      Array!{f32}           // Morph weights of one sample.
-    items:        Array!{NodeItem}      // Render world item of each item of the rig.
+    translations: Array!{Vector3}               // Pose: local translation of each node.
+    rotations:    Array!{Quaternion}            // Pose: local rotation of each node.
+    scales:       Array!{Vector3}               // Pose: local scale of each node.
+    weights:      Array!{f32}                   // Pose: morph weights of every mesh node.
+    coverage:     Array!{Vector4}               // Weight of the players that set translation, rotation, scale and morph weights of each node.
+    worlds:       Array!{Matrix4x4}             // World transform of each node.
+    palette:      Array!{Matrix4x4}             // Joint matrices of the skin being written.
+    samples:      Array!{f32}                   // Morph weights of one sample.
+    items:        Array!{NodeItem}              // Render world item of each item of the rig.
 }
 
 impl AnimationInstance
@@ -75,6 +75,7 @@ impl AnimationInstance
                 let mesh       = ref rig.meshes[item.source]
                 let jointCount = mesh.skin != NoSkin ? cast(u32, rig.skins[mesh.skin].joints.count) : 0
                 .items[index] = NodeItem.of(world.addDeformed(mesh.mesh, placed, jointCount, mesh.weightCount))
+
             case .Light:
                 .items[index] = NodeItem.of(world.addLight(rig.lights[item.source], placed))
             }
@@ -250,9 +251,10 @@ private impl AnimationInstance
                 var value: [3] f32
                 sampleValues(sampler, time, value)
                 .scales[node] += Vector3{value[0], value[1], value[2]} * weight
-                covered.z += weight
+                covered.z     += weight
 
             case .Rotation:
+
                 // Keep every sample on the hemisphere of the first one, so the mean is a rotation.
                 var value = sampleRotation(sampler, time)
                 let sum   = ref .rotations[node]

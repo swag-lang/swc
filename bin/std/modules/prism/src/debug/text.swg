@@ -41,8 +41,8 @@ struct TextStyle
         padding:    f32          = 3                // Pixels between the text and the edge of its box.
         align:      TextAlign    = .Left            // Where the box lies across the anchor.
         vertical:   TextVertical = .Top             // Where the box lies along the anchor.
-        offset:     Vector2     // Pixels the box moves from the anchor, right and down.
-        face:       TextFace    // Face used for measurement and drawing.
+        offset:     Vector2                         // Pixels the box moves from the anchor, right and down.
+        face:       TextFace                        // Face used for measurement and drawing.
     }
 }
 
@@ -156,8 +156,10 @@ impl Writer
     {
         if icon != .None and size > 0
         {
-            .add(.Glyph, Style.onScreen(), Record{a: {x, y, 0}, color: packColor(color),
-                                                 b: {0, 0, cast #bit (f32, iconGlyph(icon))}, width: size})
+            .add(.Glyph,
+                 Style.onScreen(),
+                 Record{a: {x, y, 0}, color: packColor(color),
+                        b: {0, 0, cast #bit (f32, iconGlyph(icon))}, width: size})
         }
     }
 

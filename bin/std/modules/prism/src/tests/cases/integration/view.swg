@@ -186,7 +186,7 @@ func differentPixels(a, b: Pixel.Image)->u32
     let studio = expect view.render(camera, 16, 16, {0, 0, 0, 1})
 
     // `Image.create` leaves the pixels uninitialized: every channel is written.
-    var red = Pixel.Image.create(32, 16, .RGBF32)
+    var red    = Pixel.Image.create(32, 16, .RGBF32)
     let texels = cast([*] f32, red.pixels.storage())
     for index in 32 * 16
     {
@@ -215,7 +215,7 @@ func differentPixels(a, b: Pixel.Image)->u32
     defer VulkanDevice.close(device)
     let gpu: IDevice = device
 
-    var scene = triangleScene()
+    var scene    = triangleScene()
     var renderer = expect Renderer.create(gpu)
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -223,9 +223,9 @@ func differentPixels(a, b: Pixel.Image)->u32
     let target = expect gpu.createTarget({width: 32, height: 24})
     defer gpu.destroyTarget(target)
 
-    let overlay = Memory.new!{DebugDraw.Overlay}()
-    let grid = Memory.new!{DebugDraw.Grid}()
-    let drawn: IRenderOverlay = overlay
+    let overlay                   = Memory.new!{DebugDraw.Overlay}()
+    let grid                      = Memory.new!{DebugDraw.Grid}()
+    let drawn:     IRenderOverlay = overlay
     let drawnGrid: IRenderOverlay = grid
     defer
     {
@@ -234,10 +234,11 @@ func differentPixels(a, b: Pixel.Image)->u32
         Memory.delete(overlay)
         Memory.delete(grid)
     }
+
     var settings: DebugDraw.GridSettings
     settings.visible = true
     grid.set(settings)
-    let frame = overlay.begin()
+    let frame  = overlay.begin()
     var writer = frame.writer()
     writer.line({-1, 0, 0}, {1, 0, 0}, {1, 0, 0, 1}, 2)
     overlay.publish()
@@ -250,7 +251,6 @@ func differentPixels(a, b: Pixel.Image)->u32
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     }
 }
-
 
 // Exercises buffer reuse and resize through real Vulkan and OpenGL contexts. The readback is
 // an assertion on what OpenGL drew, after the frame has already crossed APIs on the GPU.
@@ -268,14 +268,14 @@ func differentPixels(a, b: Pixel.Image)->u32
     var window = expect Env.createWindow({identifier: "prism-sharing-test", title: "Prism sharing test", width: 64, height: 48})
     expect window.showOffScreen()
     var renderer: Pixel.RenderOgl
-    let gpu: Pixel.IRenderer = ref renderer
+    let gpu:      Pixel.IRenderer = ref renderer
     var context = expect gpu.createContext(window.nativeRenderHandle(), 64, 48)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
     var shown = gpu.createRenderTarget(64, 48)
     defer gpu.deleteRenderTarget(ref shown)
-    var textures: [2] Pixel.Texture
+    var textures:  [2] Pixel.Texture
     var displayed: u32
     defer
     {
@@ -296,7 +296,7 @@ func differentPixels(a, b: Pixel.Image)->u32
         let width = index < 4 ? 64_u32 : 48_u32
         let color = index % 2 ? Vector4{1, 0, 0, 1} : Vector4{0, 0, 1, 1}
         view.request(camera, width, 48, color)
-        var frame: SharedViewFrame
+        var frame:   SharedViewFrame
         var waiting: Time.Stopwatch
         waiting.restart()
         while waiting.elapsedMilliseconds() < 15000
@@ -333,6 +333,7 @@ func differentPixels(a, b: Pixel.Image)->u32
                 Swag.require(Env.variable("SWAG_TEST_REQUIRE_GPU_SHARING") != "1")
                 return
             }
+
             imports += 1
         }
 
@@ -342,6 +343,7 @@ func differentPixels(a, b: Pixel.Image)->u32
             expect gpu.releaseExternalImage(textures[displayed - 1])
             view.releaseSharedFrame(displayed)
         }
+
         displayed = frame.slot
 
         // Repaint twice while the image remains held. The upper and lower parts of the
@@ -357,9 +359,9 @@ func differentPixels(a, b: Pixel.Image)->u32
             painter.unbindRenderTarget()
             painter.end()
             expect gpu.draw(ref painter)
-            let image = gpu.readRenderTarget(ref shown, 0, 0, 64, 48)
+            let image      = gpu.readRenderTarget(ref shown, 0, 0, 64, 48)
             let background = index % 2 ? Pixel.Argb.Red : Pixel.Argb.Blue
-            let corner = image.pixelColor(1, 1)
+            let corner     = image.pixelColor(1, 1)
             Swag.require(corner.argb == background, Format.toString("shared frame %: corner % % % %", index, corner.r, corner.g, corner.b, corner.a))
             Swag.require(image.pixelColor(32, 24).argb != background)
             var upper, lower: u32

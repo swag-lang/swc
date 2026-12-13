@@ -1813,10 +1813,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Measure higher probe-ray budgets with hardware ray queries on a mid-range GPU, against the
   pinned offline reference and an interactive frame-time budget. Render the pinned 1280x720,
   1024-sample reference once on a workstation and keep its cache.
-- In the Bistro street-level comparison, the shaded pavement is close to Cycles with probes alone
-  and becomes brighter with screen-space lighting and traced reflections. Shaded facades and
-  planters are also brighter than the reference. Isolate the diffuse and glossy contributions
-  at the fixed camera and sky to separate the remaining transport error from the resolve.
+- In the Bistro comparison, shaded facades and planters are brighter than Cycles. On the oblique
+  view, screen-space reflections alone keep the rough stone close to the probes, while the
+  geometry-traced reflections cause most of its excess brightness. Measure the incident glossy
+  lobe at the same camera and sky, including sky misses and the light returned by second hits.
   The original GLB's black material occlusion maps expose gaps in traced coverage wherever the
   renderer falls back to the environment.
   [Bistro fixture and public renders](../tools/render-benchmark/README.md#external-scenes)

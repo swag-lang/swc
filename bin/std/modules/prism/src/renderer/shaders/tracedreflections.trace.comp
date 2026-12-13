@@ -93,10 +93,12 @@ void main()
         return;
     }
 
-    // Start off the surface in proportion to its distance, as the depth it comes from is coarser
-    // far away; the screen tracer covers nothing from a surface rougher than its own limit.
-    float depth   = linearDepth(view, d);
-    vec3  origin  = position + n * (0.002 * depth + 1e-3);
+    // Move toward the camera by the world-space uncertainty of the stored depth before
+    // applying the surface offset used by the rest of the world-space rays.
+    float depth = linearDepth(view, d);
+    float nextDepth = linearDepth(view, uintBitsToFloat(floatBitsToUint(d) + 1u));
+    float positionError = max(nextDepth - depth, 0.0) * (length(view.camera.xyz - position) / depth);
+    vec3 origin = traceOffset(position + v * (4.0 * positionError), n, l);
     bool  covered = surface.roughness <= parameters.screenRoughness;
     traceGuard    = vec4(n, 1.0);
     TraceHit hit  = traceClosest(origin, l, parameters.distance);

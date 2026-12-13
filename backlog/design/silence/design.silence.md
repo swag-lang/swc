@@ -59,18 +59,15 @@ chrome where specified in the charter.
 ### design.silence.019 — Give the explorer listing its charter measures
 
 - Evidence: `Explorer.PageMargin` is 72 and `layoutTools` insets the page by
-  `clamp(width / 16, 12, 72)`, so a 1280 window loses 146 px to side air. `HeaderHeight` is 48
-  and the foot line stays under the listing, so the first tile starts 110 below the window top and
-  30 px more go to "1 sélectionnés". The French `explore_Selected` has no singular form, and
-  `StrConv.toDisplaySize` prints `KB` and `MB` in a French listing. The charter now places the
-  count on the header line and raises the foot only for several chosen items.
-- Next: apply `clamp(width / 40, 16, 32)` to the header, listing, archive header and scroll
-  margins, set the header line to 40 with the listing 6 under it, move the count and its filter
-  form to the header line as its first part to give way, raise the foot only for a multiple
-  choice, and give the count and sizes localized units and singular forms.
+  `clamp(width / 16, 12, 72)`, so a 1280 window loses 146 px to side air, and the 48 px header
+  line puts the first tile 110 below the window top. The French `explore_Selected` has no
+  singular form, and `StrConv.toDisplaySize` prints `KB` and `MB` in a French listing.
+- Next: apply `clamp(width / 40, 16, 32)` to the header, foot, listing, archive header and scroll
+  margins, set the header line to 40 with the listing 6 under it, and give the foot's count,
+  total size and selection localized units and singular forms.
 - Done when: a 1280 by 800 Medium thumbnails listing shows seven columns from 98 px below the
-  window top, a single choice shows no foot, and goldens cover one and several tabs, a narrow
-  tiled cell, a filtered count and a multiple choice with Open and Compare.
+  window top with its foot inset 32, and goldens cover one and several tabs, a narrow tiled cell,
+  a filtered count and a multiple choice with Open and Compare.
 - Related: design.silence.020
 
 ### design.silence.020 — Draw file tile hover, focus and selection as whole cells
@@ -89,15 +86,12 @@ chrome where specified in the charter.
   refreshed with the same cell measures.
 - Related: design.silence.019
 
-### design.silence.021 — Preview folders and 3D models in explorer tiles
+### design.silence.021 — Draw folder tiles as folders holding their previews
 
-- Evidence: a folder tile shows its glyph alone in an empty 4:3 picture. Model thumbnails pass
-  through the attention or entropy crop of `ThumbnailFraming`, which cuts the cube of
-  `bin/std/modules/prism/src/tests/fixtures/glb/cube.glb` at its foot.
-- Next: draw a folder tile as a folder silhouette holding one to four cached previews of its
-  first children, with "+N" beyond four, and frame a model render on its bounding box with fixed
-  air under the whole-image fit.
+- Evidence: a folder tile shows its glyph alone in an empty 4:3 picture on the tile ground.
+- Next: draw a folder tile as one hairline silhouette with a low tab cut at 45 degrees, in place
+  of the picture ground, holding one to four cached previews of its first children, with "+N"
+  beyond four and small silhouettes for subfolders.
 - Done when: folders of photos, films, music, documents, code, models and subfolders read as
-  folders before their contents in a Scope golden, an empty folder shows "empty", and every
-  model in the prism `glb` fixtures folder shows its whole render in a Scope golden.
+  folders before their contents in a Scope golden, and an empty folder shows "empty".
 - Related: design.silence.020

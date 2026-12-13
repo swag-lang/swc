@@ -633,15 +633,14 @@ the screen to its work.
   and reading details. A quiet outline glyph in the top strip, `Ctrl Shift O` and the lens open
   the full outline on demand. It remains a scrollable list beside the page, without an
   information card.
-- Explorer: every cell carries its own header line; the window strip holds its tabs and none of
-  the explorer's navigation. The page keeps `clamp(width / 40, 16, 32)` of air at each side, its
-  header line is 40 high and the listing starts 6 under it. The header reads, from the start:
+- Explorer: every cell carries its own header line and its own foot line; the window strip
+  holds its tabs and none of the explorer's navigation. The page keeps `clamp(width / 40, 16,
+  32)` of air at each side, its header line is 40 high and the listing starts 6 under it. The header reads, from the start:
   the cell's Back, Forward and Parent Folder buttons as one group (a very narrow cell drops
   Forward, then Back); the breadcrumb on the same line, without a folder icon, which keeps the
-  last levels, sends earlier ancestors to its overflow and stays editable (`Ctrl L`); the count
-  of the listing in quiet mono ("10 items · 6.1 MB", "4 of 10 items" while a filter is in
-  force), the first part of the line to give way; the filter as a search glyph; then, at the end
-  of the line, the **View** button. The folder name appears only in the breadcrumb, as its last
+  last levels, sends earlier ancestors to its overflow and stays editable (`Ctrl L`); the filter
+  as a search glyph; then, at the end of the line, the **View** button. The header carries
+  controls only: counts and sizes belong to the foot. The folder name appears only in the breadcrumb, as its last
   and strongest level. A chosen item is selected as a cell (see Pointing, focus and selection),
   its details belonging to the sheet.
   - **Search.** There is no permanent filter field. The search glyph, `Ctrl F` or `/` (or a
@@ -661,16 +660,15 @@ the screen to its work.
     **Framing** (crop by attention, by entropy, centre crop, or the whole image); **Artwork**
     (online or local pictures) where the thumbnails show films or music; the thumbnail **Captions** switch; **Columns** in
     Details (the columns to show, fit to the width, reset); and **Refresh** at the foot.
-  - **Foot.** None while at most one item is chosen: the count lives on the header line. With
-    several items chosen, a single quiet line rises under the listing with what is chosen
-    ("3 selected, 24 MB") and **Open** and **Compare** as links at its end, and leaves with the
-    multiple choice. It carries no key reminder.
+  - **Foot.** A single quiet line under the listing, inset like the page: the count of its
+    items and their total size, then what is chosen ("1 selected", "3 selected, 24 MB"), or
+    "N of M items" while a filter is in force. With several files chosen, **Open** and
+    **Compare** stand as links at its end. The foot carries no key reminder.
 - The cell takes the shape of what the folder holds, as a media player would show it:
   - **A mixed folder**: one even grid of 4:3 cells on the raised ground. Each cell shows what its
     file is: a picture its picture, a PDF its first page on a paper card, code a few lines in
     mono, Markdown its heading and lines, a sound its waveform, a film a frame with its duration
-    in a mono chip, a font "Aa" in its face, a 3D model its whole render framed on its bounds
-    with air and never cropped, a folder its own silhouette in place of the picture ground, one
+    in a mono chip, a font "Aa" in its face, a folder its own silhouette in place of the picture ground, one
     hairline around a low tab cut at 45 degrees and its body, holding the previews of its first
     items: one, two or three cells for that many items, four
     cells up to four, three and a mono "+N" beyond, a quiet "empty" when it holds nothing and

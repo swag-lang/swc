@@ -61,6 +61,12 @@ private struct FadeDraw
     key:    u64     // Sort key of the source, without its index.
 }
 
+// First changed draw record and one past the last, zero when nothing changed.
+private struct DrawTableRange
+{
+    first, end: u64
+}
+
 // An environment the renderer baked, kept for when it is asked for again.
 internal struct CachedEnvironment
 {
@@ -219,6 +225,7 @@ struct Renderer
     materialsDirty:     DirtyRecords                // Records of `materialTable` that `materialBuffer` does not hold yet.
     drawTable:          ElementArray                // Each instance's `DrawRecord` for the frame.
     drawRecords:        Array!{DrawRecord}          // Staging of `drawTable`, as last uploaded, kept between frames.
+    drawTableRanges:    Array!{DrawTableRange}       // Changed records reported by each update job.
     multisample:        bool                        // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:        DeformationResources        // Skinning and morphing data of the primitives and of the frame.
     frames:             FrameRing                   // Frames the GPU may still run, whose slot the overlays index.
@@ -2395,23 +2402,41 @@ private impl Renderer
         // Records past the previous count are new; the others change when their transform does.
         let uploaded = .drawRecords.count
         .drawRecords.resize(count)
-        var first = count
-        var last  = 0_u64
-        for index in count
+        // A failed GPU write invalidates the snapshot used to detect changes on the next frame.
+        defer #fail .drawRecords.clear()
+        let draws   = .drawRecords.toSlice()
+        var changed = DrawTableRange{count, 0}
+
+        const BatchSize = 32768_u64
+        let workers = cast(u64, Swag.workerCount())
+        if count >= 2 * BatchSize and workers > 1
         {
-            let record = DrawRecord{world.transforms[index], world.normalMatrices[index]}
-            let target = ref .drawRecords[index]
-            if index < uploaded and Memory.compare(target, ref record, #sizeof(DrawRecord)) == 0
+            let jobs   = Math.min((count + BatchSize - 1) / BatchSize, workers * 2)
+            let stride = (count + jobs - 1) / jobs
+            if .drawTableRanges.count < jobs
             {
-                continue
+                .drawTableRanges.resize(jobs)
             }
 
-            deref target = record
-            first        = Math.min(first, index)
-            last         = index
+            let ranges = .drawTableRanges.toSlice()[0 until jobs]
+            parallel for |world, draws, uploaded, ranges, stride, count| job in jobs
+            {
+                let first = job * stride
+                ranges[job] = refreshDrawRecords(world, draws, uploaded, first, Math.min(first + stride, count))
+            }
+
+            for range in ranges
+            {
+                changed.first = Math.min(changed.first, range.first)
+                changed.end   = Math.max(changed.end, range.end)
+            }
+        }
+        else
+        {
+            changed = refreshDrawRecords(world, draws, uploaded, 0, count)
         }
 
-        if first == count
+        if not changed.end
         {
             return
         }
@@ -2425,7 +2450,30 @@ private impl Renderer
             return
         }
 
-        try .drawTable.writeAt(.device, first * PerRecord, records[first * PerRecord until (last + 1) * PerRecord])
+        let first = changed.first * PerRecord
+        try .drawTable.writeAt(.device, first, records[first until changed.end * PerRecord])
+    }
+
+    // Updates one range of slots. The normal matrix changes with the model, so unchanged
+    // records compare only the model and leave the other matrix untouched.
+    func refreshDrawRecords(world: *const RenderWorld, draws: [..] DrawRecord, uploaded, first, end: u64)->DrawTableRange
+    {
+        var changed = DrawTableRange{draws.count, 0}
+        for index in first until end
+        {
+            let model  = ref world.transforms[index]
+            let target = ref draws[index]
+            if index < uploaded and Memory.bytesEqual(ref target.model, model)
+            {
+                continue
+            }
+
+            deref target = {deref model, world.normalMatrices[index]}
+            changed.first = Math.min(changed.first, index)
+            changed.end   = index + 1
+        }
+
+        return changed
     }
 
     // Returns what the passes read for `material`.

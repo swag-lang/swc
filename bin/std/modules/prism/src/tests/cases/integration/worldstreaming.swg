@@ -299,7 +299,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
     renderer.settings.screenSpace.enabled = false
-    renderer.settings.neutralLighting = true
+    renderer.settings.solarSky.enabled = false
     renderer.settings.toneMapper = .Clamp
     let scene: Scene = {}
     expect renderer.upload(ref scene)
@@ -420,7 +420,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {enabled: false}})
     renderer.settings.screenSpace.enabled = false
-    renderer.settings.neutralLighting = true
+    renderer.settings.solarSky.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

@@ -483,8 +483,16 @@ public impl IWnd for MenuCtrl
                 .timer.restart()
             }
 
-            .hotIdx      = hit
-            .selectedIdx = Swag.U32.Max
+            let keepSubmenuSelection = hit == Swag.U32.Max and
+                                       .subVisible and
+                                       .selectedIdx < .items.count and
+                                       .items[.selectedIdx]!.popup == .subVisible
+            .hotIdx = hit
+            if not keepSubmenuSelection
+            {
+                .selectedIdx = Swag.U32.Max
+            }
+
             .invalidate()
 
             if hit != Swag.U32.Max
@@ -1712,7 +1720,7 @@ public impl MenuCtrl
             .owner       = owner orelse parent
             .setAllPaddings(.themeMetrics().menuPopup_Padding)
             .style.addStyleSheetColors("frameWnd_Border $menuPopup_Border")
-            .wndFlags |= .Hidden
+            .wndFlags |= WndFlags.Hidden | .TopMost
         }
 
         return res

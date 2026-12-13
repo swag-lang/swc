@@ -608,6 +608,13 @@ internal impl LightGrid
     #[Swag.Inline]
     func tile(ndc: f32, count: u32)->u32 => cast(u32, Math.clamp(Math.floor((ndc + 1) * 0.5 * count), 0, cast(f32, count - 1)))
 
+    func tileBounds(tile, count: u32, tangent, near, far: f32)->Vector2
+    {
+        let low  = (cast(f32, tile) / count * 2 - 1) * tangent
+        let high = (cast(f32, tile + 1) / count * 2 - 1) * tangent
+        return {Math.min(low * near, low * far), Math.max(high * near, high * far)}
+    }
+
     // Finds the clusters of slice `slice` that each of its lights reaches.
     //
     // Writes only the lists of that slice, so slices can be filled by parallel jobs.
@@ -628,6 +635,18 @@ internal impl LightGrid
 
         let near = .sliceDepth(sliceIndex)
         let far  = .sliceDepth(sliceIndex + 1)
+        var columns: [TilesX] Vector2
+        var rows:    [TilesY] Vector2
+        for x in TilesX
+        {
+            columns[x] = tileBounds(x, TilesX, .tanX, near, far)
+        }
+
+        for y in TilesY
+        {
+            rows[y] = tileBounds(y, TilesY, .tanY, near, far)
+        }
+
         for boundIndex in slice.lights
         {
             let bound = .bounds[boundIndex]
@@ -659,34 +678,36 @@ internal impl LightGrid
                 y1 = tile(maxY, TilesY)
             }
 
+            let dz        = Math.max(Math.max(near - c.z, c.z - far), 0)
+            let dzSquared = dz * dz
+            let radiusSq  = r * r
+            let plane     = bound.plane
+            let oneSided  = plane.w != 0 or plane.x != 0 or plane.y != 0 or plane.z != 0
+            let depthEdge = plane.z > 0 ? far : near
+
             // Each cluster of the rectangle is a box in view space; keep those the sphere touches.
             for y in y0 to y1
             {
-                let bottom = cast(f32, y) / TilesY * 2 - 1
-                let top    = cast(f32, y + 1) / TilesY * 2 - 1
-                let minY   = Math.min(bottom * .tanY * near, bottom * .tanY * far)
-                let maxY   = Math.max(top * .tanY * near, top * .tanY * far)
-                let dy     = Math.max(Math.max(minY - c.y, c.y - maxY), 0)
+                let minY = rows[y].x
+                let maxY = rows[y].y
+                let dy   = Math.max(Math.max(minY - c.y, c.y - maxY), 0)
+                let dySq = dy * dy
                 for x in x0 to x1
                 {
-                    let left  = cast(f32, x) / TilesX * 2 - 1
-                    let right = cast(f32, x + 1) / TilesX * 2 - 1
-                    let minX  = Math.min(left * .tanX * near, left * .tanX * far)
-                    let maxX  = Math.max(right * .tanX * near, right * .tanX * far)
-                    let dx    = Math.max(Math.max(minX - c.x, c.x - maxX), 0)
-                    let dz    = Math.max(Math.max(near - c.z, c.z - far), 0)
-                    if dx * dx + dy * dy + dz * dz > r * r
+                    let minX = columns[x].x
+                    let maxX = columns[x].y
+                    let dx   = Math.max(Math.max(minX - c.x, c.x - maxX), 0)
+                    if dx * dx + dySq + dzSquared > radiusSq
                     {
                         continue
                     }
 
-                    // The corner of the box farthest along the plane normal is behind it: unlit.
-                    let plane = bound.plane
-                    if plane.w != 0 or plane.x != 0 or plane.y != 0 or plane.z != 0
+                    // The corner of the box farthest along the plane normal is behind it.
+                    if oneSided
                     {
                         let front = (plane.x > 0 ? maxX : minX) * plane.x +
                                     (plane.y > 0 ? maxY : minY) * plane.y +
-                                    (plane.z > 0 ? far : near) * plane.z + plane.w
+                                    depthEdge * plane.z + plane.w
                         if front < 0
                         {
                             continue

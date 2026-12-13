@@ -15,6 +15,8 @@ private struct GpuPrimitive
     material:    u32          // Index in `Renderer.materials`, never `NoMaterial`.
     key:         u64          // Shader key bits of the material and the vertex streams.
     center:      Vector3      // Center of the local box, for sorting transparent draws.
+    drawBounds:  WorldBox
+    occluder:    OccluderSurface     // A small part of the actual opaque geometry.
     pipelines:   [28] u32     // Pipeline cache index by pass, mirroring and deformation, once resolved.
 
     // A cooked primitive draws levels of detail instead of the buffers above: entries
@@ -23,6 +25,7 @@ private struct GpuPrimitive
     levelFirst:    u32
     levelCount:    u32
     levelResident: u32
+    levelCapacity: u32
 }
 
 // Entry of `Renderer.meshLevels` of a draw that uses the buffers of its primitive.
@@ -31,13 +34,11 @@ internal const NoLevel = Swag.U32.Max
 // What the passes read for one material.
 private struct GpuMaterial
 {
-    textures:     [TextureSlotCount] TextureHandle     // Texture of each slot, invalid for none.
-    samplers:     [TextureSlotCount] SamplerHandle     // Sampler of each slot's texture.
-    maps:         [TextureSlotCount] MaterialMap       // Table entries of each slot's texture and sampler.
-    key:          u64                                  // Shader key bits of the material.
-    viewTextures: u64                                  // Texture slot bits overridden by the current view.
-    transparent:  bool                                 // Whether it is drawn by the transparent pass.
-    filtersLight: bool                                 // Whether the shadow filter draws this material.
+    maps:         [TextureSlotCount] MaterialMap     // Table entries of each slot's texture and sampler.
+    key:          u64      // Shader key bits of the material.
+    viewTextures: u64      // Texture slot bits overridden by the current view.
+    transparent:  bool     // Whether it is drawn by the transparent pass.
+    filtersLight: bool     // Whether the shadow filter draws this material.
 }
 
 // Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.
@@ -116,6 +117,12 @@ struct RendererOptions
         //
         // While a material's pipelines are pending, frames omit its affected draws and continue.
         deferMaterialPipelines: bool
+
+        // Starts file-backed geometry and image streaming for each uploaded scene.
+        //
+        // Set to false when the engine selects the resources of active world cells with
+        // [[Prism.Renderer.setMeshStreamingActive]] and [[Prism.Renderer.setImageStreamingActive]].
+        streamOnUpload: bool = true
     }
 }
 
@@ -227,6 +234,11 @@ struct Renderer
     samplerEntries:     Array!{Descriptor}          // Sampler table entry of each of `samplers`.
     colorEntries:       Array!{Descriptor}          // Texture table entry of each of `colorTextures`.
     dataEntries:        Array!{Descriptor}          // Texture table entry of each of `dataTextures`.
+    imagePlaceholders:  [4] ImageReplacement       // Shared neutral textures of file-backed images.
+    packSources:         Array!{*Streaming.Pack.Source}
+    packFiles:           maybe *Streaming.FileSource
+    defaultMaterial:    u32
+    streamingProxyBound: f32 = -1
     filterSamplerEntry: Descriptor                  // Linear clamped reads of thin shadow maps.
     defaultEntry:       Descriptor                  // Sampler table entry of `defaultSampler`.
     materialBuffer:     ElementArray                // `materialTable` on the GPU, read by the forward shaders.
@@ -254,9 +266,14 @@ struct Renderer
     internal activity:  maybe *ViewActivityLog
     cooking:            CookChoices                   // What is cooked into `cookCache`.
     deferredPipelines:  maybe *VulkanDevice           // Builds material permutations off the render thread.
+    streamOnUpload:     bool = true
     imageStreaming:     maybe *ImageStreaming         // Images streamed from their files, created by the first upload that has one.
     imageUploadBudget:  u64  = 64 * 1024 * 1024       // Bytes of streamed image levels a frame writes, beyond its first change.
     meshStreaming:      maybe *MeshStreaming          // Primitives streamed from their files, created by the first upload that has one.
+    streamUploads:      Array!{StreamingUpload}
+    streamTrim:         bool                          // Base uploads were refused by the device memory ceiling.
+    streamVisible:      Array!{DrawItem}              // Camera draws whose bounds the feedback did not occlude.
+    streamDepth:        PipelineHandle
     meshUploadBudget:   u64  = 64 * 1024 * 1024       // Bytes of streamed geometry a frame writes, beyond its first primitive.
     imageMemoryBudget:  u64  = 1024 * 1024 * 1024     // Bytes of GPU memory the streamed images hold.
     meshLevels:         Array!{GpuMeshLevel}          // Levels of detail of the cooked primitives, a run per primitive.
@@ -281,6 +298,7 @@ struct Renderer
     drawKeys:        Array!{u64}     // Opaque draws: pipeline, material, then index in `drawItems`.
     transparentKeys: Array!{u64}     // Transparent draws: distance, farthest first, then index.
     drawSortScratch, transparentSortScratch: Array!{u64}
+    drawOccluders: Array!{DrawOccluder}
 }
 
 impl Renderer
@@ -349,6 +367,7 @@ impl Renderer
                                baker: try EnvironmentBaker.create(device, {cache: options.cook.environments ? cookCache : null}),
                                cookCache: cookCache,
                                cooking: cooking,
+                               streamOnUpload: options.streamOnUpload,
                                frames: FrameRing.create(2),
                                viewState: RenderViewState.create()}
         owned = true
@@ -481,6 +500,7 @@ impl Renderer
 
         .device.destroyDescriptor(.defaultEntry)
         .device.destroySampler(.defaultSampler)
+        .device.destroyPipeline(.streamDepth)
         .materialBuffer.release(.device)
         .drawTable.release(.device)
         .device.destroyDescriptor(.filterSamplerEntry)
@@ -643,6 +663,7 @@ impl Renderer
     // Releases the GPU copy of the uploaded scene.
     mtd release()
     {
+        .streamTrim  = false
         .thinShadows = false
         .viewState.resetGeometry(.device)
         for slot in .views where slot.state
@@ -660,6 +681,24 @@ impl Renderer
             .meshStreaming.clear()
         }
 
+        if .packFiles
+        {
+            if let images = .imageStreaming
+            {
+                let streams: *ImageStreaming = images
+                Swag.helpUntil(func|streams|()->bool => streams.loader.isIdle())
+            }
+
+            for pack in .packSources
+            {
+                Memory.delete(pack)
+            }
+
+            .packSources.clear()
+            Memory.delete(.packFiles)
+            .packFiles = null
+        }
+
         for primitive in .primitives
         {
             .device.destroyBuffer(primitive.vertices)
@@ -675,29 +714,26 @@ impl Renderer
         .meshLevels.clear()
         .meshLevelBytes = 0
 
-        for entry in .colorEntries
+        for texture, index in .colorTextures
         {
-            .device.destroyDescriptor(entry)
+            .releaseImageTexture(texture, .colorEntries[index])
         }
 
-        for entry in .dataEntries
+        for texture, index in .dataTextures
         {
-            .device.destroyDescriptor(entry)
+            .releaseImageTexture(texture, .dataEntries[index])
+        }
+
+        for ref placeholder in .imagePlaceholders
+        {
+            .device.destroyDescriptor(placeholder.entry)
+            .device.destroyTexture(placeholder.texture)
+            deref placeholder = {}
         }
 
         for entry in .samplerEntries
         {
             .device.destroyDescriptor(entry)
-        }
-
-        for texture in .colorTextures
-        {
-            .device.destroyTexture(texture)
-        }
-
-        for texture in .dataTextures
-        {
-            .device.destroyTexture(texture)
         }
 
         for sampler in .samplers
@@ -769,33 +805,10 @@ impl Renderer
             .samplerEntries.add(try .device.createSamplerDescriptor(.samplers[.samplers.count - 1]))
         }
 
-        // An image holds sRGB values where a material reads it as a color, linear data elsewhere.
-        // One read both ways gets two textures.
-        var colorUse: Array!{bool}
-        var dataUse:  Array!{bool}
-        var greenUse: Array!{bool}
-        colorUse.resize(scene.images.count)
-        dataUse.resize(scene.images.count)
-        greenUse.resize(scene.images.count)
-        for material in scene.materials
-        {
-            for reference, slot in material.textures
-            {
-                let image = scene.imageOf(reference)
-                if image < scene.images.count
-                {
-                    greenUse[image] = greenUse[image] or not isRedSlot(slot)
-                    if isColorSlot(slot)
-                    {
-                        colorUse[image] = true
-                    }
-                    else
-                    {
-                        dataUse[image] = true
-                    }
-                }
-            }
-        }
+        let usage    = imageUsage(scene)
+        let colorUse = usage.color.toSlice()
+        let dataUse  = usage.data.toSlice()
+        let greenUse = usage.green.toSlice()
 
         .colorTextures.resize(scene.images.count)
         .dataTextures.resize(scene.images.count)
@@ -854,7 +867,7 @@ impl Renderer
         }
 
         // Images the importer left in their files stream in over the following frames.
-        try .startStreaming(scene, colorUse.toSlice(), dataUse.toSlice(), greenUse.toSlice())
+        try .startStreaming(scene, colorUse, dataUse, greenUse)
 
         // Scene materials keep their index; the default material moves after them.
         .materials.clear()
@@ -865,7 +878,7 @@ impl Renderer
         }
 
         .addMaterial(scene, {})
-        let defaultMaterial = cast(u32, scene.materials.count)
+        .defaultMaterial = cast(u32, scene.materials.count)
 
         for mesh in scene.meshes
         {
@@ -874,7 +887,7 @@ impl Renderer
             {
                 // Listed before its buffers exist, so that a failure releases the ones created. A
                 // deferred primitive is not drawn until its geometry arrives.
-                let material = primitive.material < defaultMaterial ? primitive.material : defaultMaterial
+                let material = primitive.material < .defaultMaterial ? primitive.material : .defaultMaterial
                 .primitives.add(GpuPrimitive{material: material, center: primitive.bounds().center()})
                 .primitives.backPtr().pipelines = Unresolved
                 if primitive.deferred.isEmpty()
@@ -930,6 +943,7 @@ impl Renderer
 
         // Primitives the importer left in their files stream in over the following frames; a
         // traced scene takes their proxy levels as they arrive.
+        .streamingProxyBound = proxyBound
         .startMeshStreaming(scene, proxyBound)
         if traced
         {
@@ -961,6 +975,109 @@ impl Renderer
         }
     }
 
+    internal mtd mountWorldPack(pack: *const WorldPack) fail
+    {
+        let scene = ref pack.scene
+        if pack.path.isEmpty() or scene.meshes.isEmpty()
+        {
+            fail Errors.BadParameterError{"a mounted world pack needs a loaded mesh catalog"}
+        }
+
+        var primitiveCount = .primitives.count
+        for mesh in scene.meshes
+        {
+            primitiveCount += mesh.primitives.count
+        }
+
+        if primitiveCount >= Swag.U32.Max or
+           .meshFirst.count + scene.meshes.count >= Swag.U32.Max or
+           .materials.count + scene.materials.count >= Swag.U32.Max or
+           .colorTextures.count + scene.images.count >= Swag.U32.Max or
+           .samplers.count + scene.samplers.count >= Swag.U32.Max
+        {
+            fail Errors.OverflowError{"the mounted world catalog exceeds the renderer index range"}
+        }
+
+        // Prepare the only GPU objects needed to register the catalog. A failed preparation
+        // leaves the renderer catalogs and existing instance indices untouched.
+        let usage = imageUsage(scene)
+        if scene.images.count
+        {
+            for kind in TexturePlaceholder
+            {
+                discard try .imagePlaceholder(kind)
+            }
+        }
+
+        var samplers: Array!{SamplerHandle}
+        var entries:  Array!{Descriptor}
+        defer #fail
+        {
+            for entry in entries
+            {
+                .device.destroyDescriptor(entry)
+            }
+
+            for sampler in samplers
+            {
+                .device.destroySampler(sampler)
+            }
+        }
+
+        for sampler in scene.samplers
+        {
+            let handle = try .device.createSampler(samplerDesc(sampler))
+            samplers.add(handle)
+            entries.add(try .device.createSamplerDescriptor(handle))
+        }
+
+        if not .packFiles
+        {
+            .packFiles = Memory.new!{Streaming.FileSource}()
+            deref .packFiles = Streaming.FileSource.create()
+        }
+
+        let source = Memory.new!{Streaming.Pack.Source}()
+        source.open(pack.index, pack.path.toString(), .packFiles)
+        .packSources.add(source)
+
+        let firstImage     = cast(u32, .colorTextures.count)
+        let firstSampler   = cast(u32, .samplers.count)
+        let firstMaterial  = cast(u32, .materials.count)
+        let firstPrimitive = cast(u32, .primitives.count)
+        .colorTextures.resize(firstImage + scene.images.count)
+        .dataTextures.resize(firstImage + scene.images.count)
+        .colorEntries.resize(firstImage + scene.images.count)
+        .dataEntries.resize(firstImage + scene.images.count)
+        try .startStreaming(scene, usage.color.toSlice(), usage.data.toSlice(), usage.green.toSlice(), firstImage, firstMaterial, firstPrimitive, source)
+        .samplers.add(samplers.toSlice())
+        .samplerEntries.add(entries.toSlice())
+        for material in scene.materials
+        {
+            .addMaterial(scene, material, firstImage, firstSampler)
+        }
+
+        discard .meshFirst.popBack()
+        for mesh in scene.meshes
+        {
+            .meshFirst.add(cast(u32, .primitives.count))
+            for primitive in mesh.primitives
+            {
+                let material = primitive.material < scene.materials.count ? firstMaterial + primitive.material : .defaultMaterial
+                .primitives.add(GpuPrimitive{material: material, center: primitive.bounds().center()})
+                .primitives.backPtr().pipelines = Unresolved
+                .deformation.primitives.add({})
+            }
+        }
+
+        .meshFirst.add(cast(u32, .primitives.count))
+        .startMeshStreaming(scene, .streamingProxyBound, firstPrimitive, source)
+        if .rayScene.uploaded
+        {
+            .rayScene.appendStreamedCatalog(me, scene, firstPrimitive, firstMaterial)
+        }
+    }
+
     // Writes the vertex streams and the indices of primitive `index` to the GPU, and derives its
     // shader key from the streams it has. The primitive is drawn from then on.
     internal mtd writeGeometry(index: u32, geometry: GeometryView) fail
@@ -972,6 +1089,14 @@ impl Renderer
         gpu.indices  = buffers.indices
         .setStreams(gpu, geometry)
         gpu.indexCount = cast(u32, geometry.indices.count)
+        if .device is VulkanDevice
+        {
+            gpu.drawBounds = geometry.drawBounds()
+            if not .materials[gpu.material].transparent and ShaderKey{gpu.key}.alphaMode() == .Opaque
+            {
+                gpu.occluder = OccluderSurface.of(geometry)
+            }
+        }
     }
 
     // Creates the buffers of the vertex streams and the indices of `geometry`; further coordinate
@@ -1039,8 +1164,8 @@ impl Renderer
     // Fails when an overlay fails, when a pipeline the frame needs does not compile, or when the
     // device fails.
     //
-    // A frame first raises the resident levels of the streamed images whose next levels are
-    // ready, within [[Prism.Renderer.setImageUploadBudget]].
+    // The camera's visible draws set the priorities of streamed images and meshes before
+    // uploading ready data within the frame's streaming budgets.
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
         let desc = try .device.targetDesc(target)
@@ -1079,14 +1204,20 @@ impl Renderer
         let features = .device.features()
         let prepare  = .frameJobs.addCaller(func|renderer, ref frame, picking|(_) fail
         {
-            try renderer.beginStreamingFrame()
             if picking
             {
                 try renderer.preparePickingTarget(frame.outputWidth, frame.outputHeight)
             }
         })
-        let upload   = .scheduleDrawTable(world, ref .frameProfiler)
+        let profiler = ref .frameProfiler
+        let upload   = .scheduleDrawTable(world, profiler)
         let cull = scheduleCamera(ref .frameJobs, world, input, ref .viewState, ref frame, ref features, .lighting, 1)
+        let streaming = .scheduleStreaming(world, Swag.makeSlice(input, 1), Swag.makeSlice(ref frame, 1), profiler, false)
+        if .hasStreamingDemand()
+        {
+            .frameJobs.precede(cull, streaming)
+        }
+
         var bounds: Bounds
         var lightingBounds: Threading.TaskNode
         if world.instanceCount() and .needsLightingBounds(ref request.settings, world.lightCount() != 0)
@@ -1099,6 +1230,7 @@ impl Renderer
             let pickingTarget = picking ? renderer.pickingTarget : TargetHandle{}
             try renderer.renderView(world, input, ref frame, ref bounds, pickingTarget)
         })
+        .frameJobs.precede(streaming, prepare)
         .frameJobs.precede(prepare, upload)
         .frameJobs.precede(cull, draw)
         .frameJobs.precede(upload, draw)
@@ -1238,8 +1370,8 @@ impl Renderer
         // Casters with opacity sample their textures at the frame's texture bias. Streaming
         // can also replace caster geometry or texture levels independently of the world's pose.
         let mipBias         = temporalUpscaling ? Math.log2(cast(f32, width) / outputWidth) : 0
-        let streamingImages = .imageStreaming and .imageStreaming.images.count != 0
-        let streamingMeshes = .meshStreaming and .meshStreaming.meshes.count != 0
+        let streamingImages = .imageStreaming and .imageStreaming.active.items.count != 0
+        let streamingMeshes = .meshStreaming and .meshStreaming.active.items.count != 0
         let retainShadows   = .retainShadowAtlas and
                               not .activeView.isValid() and
                               not streamingImages and
@@ -1386,11 +1518,14 @@ impl Renderer
             }
         }
 
+        let depthSlot = try .prepareStreamingDepth(world, cameraFrame, camera)
+        var depthFeedback, depthReadback: StreamingDepthPass
         let sceneColorDesc = TargetDesc{width: width,
                                         height: height,
                                         samples: Math.max(.settings.samples, 1),
                                         format: .Rgba16Float,
-                                        sampled: true}
+                                        sampled: true,
+                                        sampledDepth: depthSlot != null and not screenSpace}
 
         // One recorder per declared pass, in order: the shadow views first, as the shading passes
         // read the atlas they draw. The passes borrow this frame's locals, so their lists live in
@@ -1421,7 +1556,7 @@ impl Renderer
         with let graph = ref .graph
         {
             .itemsPerList = me.settings.drawsPerList
-            let sceneColor = .createTarget("scene color", sceneColorDesc, antiAliasing or upscaling)
+            let sceneColor = .createTarget("scene color", sceneColorDesc, antiAliasing or upscaling or sceneColorDesc.sampledDepth)
             let display    = .importTarget("display", target)
             var inputs:       Array!{GraphResource}
             var inputTargets: Array!{TargetHandle}
@@ -1595,6 +1730,24 @@ impl Renderer
                 .write(prepass, sceneColor)
                 .splitPass(prepass, depthPass.itemCount())
                 recorders.add(ref depthPass)
+            }
+
+            if depthSlot
+            {
+                let depth  = gbuffer.isValid() ? gbuffer : sceneColor
+                let output = .importBuffer("streaming depth tiles", depthSlot.output)
+                let target = .importBuffer("streaming depth readback", depthSlot.readback, .CopyDest)
+                let reduce = .addPass("streaming depth tiles", .Compute)
+                .use(reduce, depth, .DepthRead)
+                .write(reduce, output)
+                depthFeedback = {pipeline: me.streamDepth, sampler: me.defaultEntry, depth, output, slot: depthSlot}
+                recorders.add(ref depthFeedback)
+
+                let copy = .addPass("streaming depth readback", .Copy)
+                .use(copy, output, .CopySource)
+                .use(copy, target, .CopyDest)
+                depthReadback = {output, target, slot: depthSlot, copy: true}
+                recorders.add(ref depthReadback)
             }
 
             // Then the screen-space passes that read the G-buffer, whose results the forward pass
@@ -1890,7 +2043,7 @@ impl Renderer
 
         profiler.endJob(declaring)
 
-        try .executeViewGraph(recorders.toSlice(), profiler)
+        try .executeViewGraph(recorders.toSlice(), profiler, depthSlot)
         if emissive or reflects or traces
         {
             .rayStructures.submitted()
@@ -1956,6 +2109,7 @@ impl Renderer
 
     // Renders several cameras of the same world in submission order, using one streaming budget.
     //
+    // The cameras in this batch set streaming priorities together before any view draws.
     // Each draw uses a distinct live view and a distinct target. Give a producer before its
     // consumers when a view samples another view from this batch. For feedback, use a
     // separate source containing a previous frame. Input slices are borrowed only during this
@@ -1985,13 +2139,15 @@ impl Renderer
         let renderer = me
         let prepare  = .frameJobs.addCaller(func|renderer, views|(_) fail
         {
-            try renderer.beginStreamingFrame(true)
             renderer.graph.advancePool()
             try renderer.beginViewBatch(views)
         })
         let features = .device.features()
         let profiler = ref (unwrap .stateOf(views[0].view)).frameProfiler
+        let needsDemand  = .hasStreamingDemand()
+        let streaming    = .scheduleStreaming(world, views, .cameraFrames.toSlice(), profiler, true)
         var previous = .scheduleDrawTable(world, profiler)
+        .frameJobs.precede(streaming, prepare)
         .frameJobs.precede(prepare, previous)
 
         var submitted = 0_u64
@@ -2016,6 +2172,11 @@ impl Renderer
 
             let frame = ref .cameraFrames[index]
             let cull  = scheduleCamera(ref .frameJobs, world, input, state, frame, ref features, .lighting, views.count)
+            if needsDemand
+            {
+                .frameJobs.precede(cull, streaming)
+            }
+
             let draw  = .frameJobs.addCaller(func|renderer, world, input, state, frame, region, ref submitted|(_) fail
             {
                 try renderer.renderViewRequest(world, input, state, frame, region)
@@ -2217,35 +2378,130 @@ internal impl Renderer
         .graph.beginView()
     }
 
-    mtd executeViewGraph(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler) fail
+    mtd executeViewGraph(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler, feedback: maybe *StreamingDepthSlot = null) fail
     {
         .graph.profiler = profiler
+        var published = false
         defer
         {
             .graph.profiler = null
             for ticket in .graph.submissions()
             {
                 .frames.track(ticket)
+                if feedback and ticket.queue == .Graphics
+                {
+                    feedback.ticket = ticket
+                    feedback.published = published
+                }
             }
         }
 
         defer #fail .graph.release(.device)
         try .graph.execute(.device, recorders)
+        published = true
     }
 
-    mtd measureViewDemand(world: *const RenderWorld, camera: OrbitCamera, frame: *const CameraFrame)
+    mtd const hasStreamingDemand()->bool
     {
-        .meshPageDrawLevels.clear()
-        .lodEye    = camera.position()
-        .lodPixels = cast(f32, frame.outputHeight) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
-        if .imageStreaming or .meshStreaming
+        return (.imageStreaming and .imageStreaming.active.items.count != 0) or
+               (.meshStreaming and .meshStreaming.active.items.count != 0)
+    }
+
+    // The same cull lists serve both streaming and drawing. The upload plan can see every
+    // camera in the batch even when draws must run in a particular order.
+    private mtd scheduleStreaming(world: *const RenderWorld, views: [..] const RenderView, frames: [..] const CameraFrame, profiler: *FrameProfiler, viewDemandOnly: bool)->Threading.TaskNode
+    {
+        let renderer    = me
+        let needsDemand = .hasStreamingDemand()
+        return .frameJobs.addCaller(func|renderer, world, views, frames, profiler, needsDemand, viewDemandOnly|(_) fail
         {
-            let profiler   = ref .frameProfiler
-            let measuring  = profiler.beginJob("streaming demand")
-            let screenArea = cast(f32, frame.outputWidth) * frame.outputHeight
-            .measureImageDemand(world, screenArea)
-            .measureMeshDemand(world, frame.viewProjection, .lodPixels, screenArea)
-            profiler.endJob(measuring)
+            renderer.meshStreaming?.resetRegionDemand()
+            if needsDemand
+            {
+                let measuring = profiler.beginJob("streaming demand")
+                renderer.measureViewDemand(world, views, frames)
+                profiler.endJob(measuring)
+            }
+
+            try renderer.beginStreamingFrame(profiler, viewDemandOnly)
+        })
+    }
+
+    private mtd measureViewDemand(world: *const RenderWorld, views: [..] const RenderView, frames: [..] const CameraFrame)
+    {
+        .imageStreaming?.resetDemand()
+        .meshStreaming?.resetCameraDemand()
+        var area = 0_f32
+        for frame in frames
+        {
+            area += cast(f32, frame.outputWidth) * frame.outputHeight
+        }
+
+        for request, index in views
+        {
+            let frame = ref frames[index]
+            let size  = cast(f32, frame.outputWidth) * frame.outputHeight
+            let state = .stateOf(request.view) orelse ref .viewState
+            state.occlusion.poll(.device, world, frame, request.camera)
+            var items: [..] const DrawItem = state.drawItems.toSlice()
+            if state.occlusion.usable
+            {
+                .streamVisible.clear()
+                for draw in items
+                {
+                    let box = world.isDeformed(draw.instance) ? world.boxes[draw.instance] :
+                              world.primitiveBoxes[draw.primitive].transformed(world.transforms[draw.instance])
+                    if state.occlusion.occludes(box)
+                    {
+                        state.occlusion.hidden += 1
+                        discard state.occlusion.candidates.add(draw.id())
+                    }
+                    else
+                    {
+                        .streamVisible.add(draw)
+                    }
+                }
+
+                items = .streamVisible.toSlice()
+            }
+
+            let eye   = request.camera.position()
+            let scale = viewPixels(request.camera, frame.outputHeight)
+            .viewSlots.clear()
+            for binding in request.textures
+            {
+                discard .viewSlots.add((cast(u64, binding.material) << 32) | cast(u32, binding.slot))
+            }
+
+            .measureImageDemand(world, items, eye, scale, size, size / area)
+            .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area)
+        }
+    }
+
+    private func viewPixels(camera: OrbitCamera, height: u32)->f32 => cast(f32, height) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
+
+    private mtd prepareStreamingDepth(world: *const RenderWorld, frame: *const CameraFrame, camera: OrbitCamera)->maybe *StreamingDepthSlot fail
+    {
+        if not .hasStreamingDemand() or not (.device is VulkanDevice) or
+           not .device.features().sampledDepth or (.settings.samples > 1 and not frame.screenSpace)
+        {
+            return null
+        }
+
+        if not .streamDepth.isValid()
+        {
+            .streamDepth = try .device.createComputePipeline({shaders: {glslCompute: cast(string, StreamingOcclusion.Source)},
+                                                              pushConstantBytes: cast(u32, #sizeof(StreamingDepthConstants))})
+        }
+
+        return catch .viewState.occlusion.capture(.device, world, frame, camera) as error
+        {
+            if not (error is GpuMemoryBudgetError)
+            {
+                fail error
+            }
+
+            return null
         }
     }
 
@@ -2433,35 +2689,40 @@ private impl Renderer
         try .renderView(world, request, frame, bounds)
     }
 
-    mtd beginStreamingFrame(viewDemandOnly: bool = false) fail
+    mtd beginStreamingFrame(profiler: *FrameProfiler, viewDemandOnly: bool) fail
     {
-        let profiler  = ref .frameProfiler
         let streaming = profiler.beginJob("streaming")
         defer profiler.endJob(streaming)
         .deferredPipelines?.swapCooked()
         if .imageStreaming
         {
-            .imageStreaming.viewDemandOnly = viewDemandOnly
+            .imageStreaming.viewDemandOnly = viewDemandOnly or not .streamOnUpload
         }
 
-        try .pumpImages()
-        try .pumpMeshes()
+        if .device is VulkanDevice as vulkan
+        {
+            let device: *VulkanDevice = vulkan
+            device.beginStreamingUploads()
+            defer device.endStreamingUploads()
+            try .pumpStreaming(.imageStreaming, .meshStreaming, capped: device.options.memoryBudget != 0)
+        }
+        else
+        {
+            try .pumpStreaming(.imageStreaming, .meshStreaming)
+        }
+        if .rayScene.uploaded
+        {
+            try .rayScene.writeMaterials(.device)
+        }
+
         try .updateTracedScene()
-        if .imageStreaming
-        {
-            .imageStreaming.resetDemand()
-        }
-
-        if .meshStreaming
-        {
-            .meshStreaming.resetDemand()
-        }
+        .meshStreaming?.resetDrawDemand()
     }
 
     // Adds `material` of `scene` to the materials and to the material table.
-    mtd addMaterial(scene: *const Scene, material: Material)
+    mtd addMaterial(scene: *const Scene, material: Material, imageFirst: u32 = 0, samplerFirst: u32 = 0)
     {
-        let gpu = .gpuMaterial(scene, material)
+        let gpu = .gpuMaterial(scene, material, imageFirst, samplerFirst)
         .thinShadows = .thinShadows or gpu.filtersLight
         var record = MaterialRecord.from(material)
         record.maps = gpu.maps
@@ -2572,7 +2833,7 @@ private impl Renderer
     }
 
     // Returns what the passes read for `material`.
-    mtd const gpuMaterial(scene: maybe *const Scene, material: Material)->GpuMaterial
+    mtd const gpuMaterial(scene: maybe *const Scene, material: Material, imageFirst: u32 = 0, samplerFirst: u32 = 0)->GpuMaterial
     {
         var result: #returntype
         var mask = 0_u32
@@ -2580,7 +2841,13 @@ private impl Renderer
         {
             for reference, slot in material.textures
             {
-                let image   = scene.imageOf(reference)
+                let local = scene.imageOf(reference)
+                if local >= scene.images.count
+                {
+                    continue
+                }
+
+                let image   = imageFirst + local
                 let color   = isColorSlot(slot)
                 let texture = .texture(color ? .colorTextures : .dataTextures, image)
                 if not texture.isValid()
@@ -2590,15 +2857,12 @@ private impl Renderer
 
                 // Only the textures that were uploaded are read: the shader key lists them.
                 mask |= 1 << cast(u32, slot)
-                result.textures[slot]     = texture
-                result.samplers[slot]     = .defaultSampler
                 result.maps[slot].texture = color ? .colorEntries[image].index : .dataEntries[image].index
                 result.maps[slot].sampler = .defaultEntry.index
                 let sampler = scene.textures[reference.texture].sampler
-                if sampler < .samplers.count
+                if sampler < scene.samplers.count
                 {
-                    result.samplers[slot]     = .samplers[sampler]
-                    result.maps[slot].sampler = .samplerEntries[sampler].index
+                    result.maps[slot].sampler = .samplerEntries[samplerFirst + sampler].index
                 }
             }
         }
@@ -2922,12 +3186,15 @@ private impl Renderer
         let cameraDraws = jobs.addCaller(func|renderer, profiler, world, request, frame, picking|(_) fail
         {
             let camera = request.camera
-            renderer.measureViewDemand(world, camera, frame)
-            let eye     = renderer.lodEye
+            let eye     = camera.position()
             let forward = (camera.target - eye).normalized()
+            renderer.lodEye    = eye
+            renderer.lodPixels = viewPixels(camera, frame.outputHeight)
             let mark    = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
+            renderer.expandRegionalDraws(world, frame.viewProjection)
             try renderer.prepareDraws(world, eye, forward, picking)
+            renderer.cullOccludedDraws(world, frame, picking)
         })
         let upload = jobs.addCaller(func|renderer, profiler, world|(_) fail
         {
@@ -3329,13 +3596,6 @@ private impl Renderer
         return {true, backgroundDraws}
     }
 
-    // Returns the texture of `slot` of material `material` and its sampler, invalid for none.
-    internal mtd const materialTexture(material: u32, slot: TextureSlot)->(TextureHandle, SamplerHandle)
-    {
-        let gpu = .materials[material]
-        return (gpu.textures[cast(u32, slot)], gpu.samplers[cast(u32, slot)])
-    }
-
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
     mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, picking: bool) fail
     {
@@ -3440,6 +3700,102 @@ private impl Renderer
             }
         }
     }
+
+    // Historical depth nominates candidates. Only an opaque draw retained in this
+    // frame may prove that a candidate's entire projected bounds remain hidden.
+    mtd cullOccludedDraws(world: *const RenderWorld, frame: *const CameraFrame, picking: bool)
+    {
+        .viewState.occludedDraws = 0
+        let feedback = ref .viewState.occlusion
+        if picking or feedback.candidates.isEmpty() or not .hasStreamingDemand()
+        {
+            return
+        }
+
+        const MaxOccluders = 32
+        .drawOccluders.clear()
+        var smallest = 0_u64
+        for key in .drawKeys
+        {
+            let index = key & DrawIndexMask
+            let item  = .drawItems[index]
+            let gpu   = ref .primitives[item.primitive]
+            if not gpu.occluder.count or
+               world.isDeformed(item.instance) or
+               .drawPipelines[index].level != NoLevel or
+               feedback.candidates.contains(item.id())
+            {
+                continue
+            }
+
+            let proof = gpu.occluder.project(world.transforms[item.instance], frame.viewProjection,
+                                            world.mirrored[item.instance], ShaderKey{gpu.key}.has(ShaderKey.DoubleSidedBit))
+            if proof.score <= 0
+            {
+                continue
+            }
+
+            if .drawOccluders.count < MaxOccluders
+            {
+                if .drawOccluders.isEmpty() or proof.score < .drawOccluders[smallest].score
+                {
+                    smallest = .drawOccluders.count
+                }
+
+                .drawOccluders.add(proof)
+                continue
+            }
+
+            // Most surfaces lose to the retained ones. Find a new cutoff only on replacement.
+            if proof.score > .drawOccluders[smallest].score
+            {
+                .drawOccluders[smallest] = proof
+                smallest = 0
+                for existing, i in .drawOccluders where existing.score < .drawOccluders[smallest].score
+                {
+                    smallest = i
+                }
+            }
+        }
+
+        if .drawOccluders.isEmpty()
+        {
+            return
+        }
+
+        let padding = Vector2{4_f32 / frame.width, 4_f32 / frame.height}
+        var kept    = 0_u64
+        for key in .drawKeys
+        {
+            let index = key & DrawIndexMask
+            let item  = .drawItems[index]
+            if feedback.candidates.contains(item.id()) and not world.isDeformed(item.instance)
+            {
+                let gpu   = ref .primitives[item.primitive]
+                let level = .drawPipelines[index].level
+                let box   = level == NoLevel ? gpu.drawBounds : .meshLevels[level].drawBounds
+                let bounds = OccludedDrawBounds.of(box, world.transforms[item.instance], frame.viewProjection)
+                var covered = false
+                for ref proof in .drawOccluders where proof.covers(bounds, padding)
+                {
+                    covered = true
+                    break
+                }
+
+                if covered
+                {
+                    .viewState.occludedDraws += 1
+                    .drawnTriangles -= (level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount) / 3
+                    continue
+                }
+            }
+
+            .drawKeys[kept] = key
+            kept += 1
+        }
+
+        .drawKeys.resize(kept)
+    }
 }
 
 // Draw indices fill the low 32 bits and are assigned in order. A stable radix sort of the high
@@ -3534,6 +3890,36 @@ internal func isColorSlot(slot: u64)->bool
                        (1_u64 << cast(u64, TextureSlot.SpecularColor)) |
                        (1_u64 << cast(u64, TextureSlot.DiffuseTransmissionColor))
     return (ColorSlots & (1_u64 << slot)) != 0
+}
+
+// An image read both as color and linear data gets one GPU variant for each interpretation.
+private func imageUsage(scene: *const Scene)->{color: Array!{bool}, data: Array!{bool}, green: Array!{bool}}
+{
+    var result: #returntype
+    result.color.resize(scene.images.count)
+    result.data.resize(scene.images.count)
+    result.green.resize(scene.images.count)
+    for material in scene.materials
+    {
+        for reference, slot in material.textures
+        {
+            let image = scene.imageOf(reference)
+            if image < scene.images.count
+            {
+                result.green[image] = result.green[image] or not isRedSlot(slot)
+                if isColorSlot(slot)
+                {
+                    result.color[image] = true
+                }
+                else
+                {
+                    result.data[image] = true
+                }
+            }
+        }
+    }
+
+    return result
 }
 
 // Reports whether a material slot reads only the red channel of its texture.

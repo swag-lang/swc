@@ -82,6 +82,8 @@ impl IDevice for VulkanDevice
             .state      = me.restingState(owned)
         }
 
+        let device: IDevice = me
+        defer #fail device.destroyBuffer({id})
         if desc.deviceAddress or structureInput
         {
             var info = VkBufferDeviceAddressInfo{buffer: buffer}
@@ -322,7 +324,7 @@ impl IDevice for VulkanDevice
 
         let aspect = depth ? VkImageAspectFlagBits.VK_IMAGE_ASPECT_DEPTH_BIT : .VK_IMAGE_ASPECT_COLOR_BIT
         var image  = try .createImage(info, viewType, aspect)
-        defer #fail .destroyImage(ref image)
+        defer #fail .retireImage(ref image)
 
         if pixels.count and compressed
         {

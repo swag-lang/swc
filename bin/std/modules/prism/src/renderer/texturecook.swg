@@ -522,10 +522,12 @@ internal impl ImageStreaming
         image.pack = Memory.new!{Streaming.Pack.Source}()
         image.pack.open(index, image.cookPath, ref .source)
         .startLevels(image, levels)
+        .loader.release(image.head)
+        image.head = {}
     }
 
     // Requests `count` cooked levels of an image from `first` down, read as one range of its pack.
-    mtd requestCookedRange(image: *StreamedImage, first, count: u32, after: [..] const Streaming.Request)->Streaming.Request
+    mtd requestCookedRange(image: *StreamedImage, first, count: u32)->Streaming.Request
     {
         let low    = image.levels.range(first + count - 1).offset
         let high   = image.levels.range(first).offset + image.levels.range(first).size
@@ -540,7 +542,6 @@ internal impl ImageStreaming
                                 offset: low,
                                 size: high - low,
                                 priority: .levelPriority(image, first, count),
-                                after: after,
                                 decode: decode})
     }
 }

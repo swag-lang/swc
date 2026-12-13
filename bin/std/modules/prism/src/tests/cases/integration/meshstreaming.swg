@@ -187,6 +187,8 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     var result = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
     result.settings.toneMapper = .Clamp
     result.settings.screenSpace.enabled = false
+    result.settings.solarSky.enabled = false
+    result.settings.solarSky.enabled = false
     expect result.upload(scene)
     return result
 }

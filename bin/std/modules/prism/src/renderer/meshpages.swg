@@ -161,7 +161,7 @@ private impl Renderer
     // Plans the camera's draws of a dense primitive. When the visible subset would save
     // enough triangles to justify several draws, ask for its regions. Switch only once
     // all visible regions have a resident level. The classic mesh covers the wait.
-    mtd measureMeshRegions(world: *const RenderWorld, item: DrawItem, viewProjection: Matrix4x4, meshIndex: u32, scale: f32)->bool
+    mtd measureMeshRegions(world: *const RenderWorld, item: DrawItem, viewProjection: Matrix4x4, meshIndex: u32, scale: f32, eye: Vector3, pixels: f32, draw: bool = false)->bool
     {
         let streaming = unwrap .meshStreaming
         let streamed  = ref streaming.meshes[meshIndex]
@@ -171,7 +171,6 @@ private impl Renderer
            streamed.priority <= 0 or
            .materials[.primitives[item.primitive].material].transparent
         {
-            .addMeshPageDraw(item)
             return false
         }
 
@@ -205,9 +204,9 @@ private impl Renderer
 
                 let bounds   = region.bounds.transformed(transform)
                 let radius   = bounds.radius()
-                let nearest  = Math.max((bounds.center() - .lodEye).length() - radius, 0.0001)
-                let measure  = .lodPixels * worldScale / nearest
-                let priority = .lodPixels * radius / nearest * streamed.priority
+                let nearest  = Math.max((bounds.center() - eye).length() - radius, 0.0001)
+                let measure  = pixels * worldScale / nearest
+                let priority = pixels * radius / nearest * streamed.priority
                 var level    = 0_u32
                 while level + 1 < region.levels.count and (error == 0 or region.levels[level].error * measure > error)
                 {
@@ -218,7 +217,6 @@ private impl Renderer
                 minimum += region.levels[0].part.size
                 if minimum + fallbackBytes > .meshMemoryBudget or indices > indexLimit
                 {
-                    .addMeshPageDraw(item)
                     return false
                 }
 
@@ -227,9 +225,19 @@ private impl Renderer
             }
         }
 
-        if not ready
+        if draw
         {
-            .addMeshPageDraw(item)
+            if not ready
+            {
+                return false
+            }
+
+            for demand in .meshPageDemand
+            {
+                .addMeshPageDraw(item, streamed.regions[demand.region].slot)
+            }
+
+            return true
         }
 
         for demand in .meshPageDemand
@@ -246,13 +254,42 @@ private impl Renderer
             }
 
             region.priority = Math.max(demand.priority, region.priority)
-            if ready
-            {
-                .addMeshPageDraw(item, region.slot)
-            }
         }
 
         return true
+    }
+
+    mtd expandRegionalDraws(world: *const RenderWorld, viewProjection: Matrix4x4)
+    {
+        .meshPageDrawLevels.clear()
+        if not .meshStreaming or not .meshStreaming.hasRegions
+        {
+            return
+        }
+
+        let streaming = .meshStreaming
+        .meshPageDraws.clear()
+        for item in .drawItems
+        {
+            if item.primitive < streaming.byPrimitive.count
+            {
+                let index = streaming.byPrimitive[item.primitive]
+                if index != MeshStreaming.NotStreamed
+                {
+                    let view = .screenMeasure(world, item.instance, item.primitive, .lodEye, .lodPixels, 1)
+                    if view.seen and .measureMeshRegions(world, deref item, viewProjection, index, view.scale, .lodEye, .lodPixels, draw: true)
+                    {
+                        continue
+                    }
+                }
+            }
+
+            .addMeshPageDraw(deref item)
+        }
+
+        var original   = #move .drawItems
+        .drawItems     = #move .meshPageDraws
+        .meshPageDraws = #move original
     }
 
     // Gives visible region levels the space left by the existing mesh plan, most needed

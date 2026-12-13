@@ -231,7 +231,7 @@ impl ViewCommands
     }
 }
 
-private func requireNoArguments(name: string, arguments: [..] const string) fail
+internal func requireNoArguments(name: string, arguments: [..] const string) fail
 {
     if arguments.count
     {

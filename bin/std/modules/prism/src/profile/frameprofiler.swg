@@ -479,14 +479,14 @@ internal impl FrameProfiler
         var work: [MaxJobs] CpuJobInterval
         var workCount = 0_u32
         var longestChild: [MaxJobs] u32
-        stats.jobsMs = 0
-        stats.waitMs = 0
+        var workTime, waitTime: u64
         for index in count
         {
             let record = .records[index]
             let finish = record.end ? record.end : end
-            let parent = record.parent <= count ? record.parent : 0
-            let elapsed = milliseconds(record.start, finish)
+            let parent   = record.parent <= count ? record.parent : 0
+            let duration = finish - Math.min(record.start, finish)
+            let elapsed  = milliseconds(0, duration)
             first = Math.min(first, record.start)
             last  = Math.max(last, finish)
             stats.jobs.add(JobTiming{name: .intern(record.name),
@@ -508,11 +508,11 @@ internal impl FrameProfiler
             }
             else if record.waits
             {
-                stats.waitMs += elapsed
+                waitTime += duration
             }
             else
             {
-                stats.jobsMs += elapsed
+                workTime += duration
 
                 // Workers can publish a later timestamp in an earlier record.
                 var slot = workCount
@@ -547,6 +547,9 @@ internal impl FrameProfiler
             }
         }
 
+        // The union and the totals use the same units until the final conversion.
+        stats.jobsMs         = milliseconds(0, workTime)
+        stats.waitMs         = milliseconds(0, waitTime)
         stats.cpuMs          = count ? milliseconds(first, last) : 0
         stats.criticalPathMs = milliseconds(0, active)
     }

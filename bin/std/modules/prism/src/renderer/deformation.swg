@@ -28,10 +28,7 @@ impl ElementArray
         let bytes = Swag.makeSlice(cast([*] const u8, elements.buffer), elements.count * #sizeof(Vector4))
         if elements.count > .count
         {
-            .release(device)
-            .buffer     = try device.createBuffer(BufferDesc{size: bytes.count, usage: .Storage}, bytes)
-            .descriptor = try device.createBufferDescriptor(.buffer, 0, 0)
-            .count      = elements.count
+            try .replace(device, elements.count, bytes)
             return
         }
 
@@ -55,9 +52,18 @@ impl ElementArray
 
         let capacity = Math.max(elements.count, .count * 2)
         let bytes    = Swag.makeSlice(cast([*] const u8, elements.buffer), elements.count * #sizeof(Vector4))
+        try .replace(device, capacity, bytes)
+    }
+
+    // Keeps the current storage valid until the replacement and its descriptor are ready.
+    mtd replace(device: IDevice, capacity: u64, bytes: [..] const u8) fail
+    {
+        let buffer = try device.createBuffer(BufferDesc{size: capacity * #sizeof(Vector4), usage: .Storage}, bytes)
+        defer #fail device.destroyBuffer(buffer)
+        let descriptor = try device.createBufferDescriptor(buffer, 0, 0)
         .release(device)
-        .buffer     = try device.createBuffer(BufferDesc{size: capacity * #sizeof(Vector4), usage: .Storage}, bytes)
-        .descriptor = try device.createBufferDescriptor(.buffer, 0, 0)
+        .buffer     = buffer
+        .descriptor = descriptor
         .count      = capacity
     }
 

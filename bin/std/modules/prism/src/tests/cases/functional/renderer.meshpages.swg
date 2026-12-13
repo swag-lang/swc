@@ -134,6 +134,10 @@ func checkRegionSeams(mesh: *StreamedMesh)
         Swag.require(close.drawnTriangles > 0 and close.drawnTriangles < mesh.levels[0].indexCount / 3)
         Swag.require(close.loader.bytesRead - coarse.loader.bytesRead < mesh.levels[0].part.size * 2 / 3, "the close view read whole-mesh detail")
 
+        let demand = ref (unwrap renderer.meshStreaming).pageDemand[0]
+        let region = ref mesh.regions[demand.region]
+        let damagedChunk = region.levels[region.wanted].chunk
+
         var expected: Array!{bool}
         expected.resize(mesh.regions.count)
         for region, index in mesh.regions
@@ -210,10 +214,7 @@ func checkRegionSeams(mesh: *StreamedMesh)
         {
             // Damage a chunk that the near view will request next. The pack's classic
             // levels are separate, so they can still cover the view.
-            expect renderer.render(ref world, near, target, {0, 0, 0, 1})
-            let demand = ref (unwrap renderer.meshStreaming).pageDemand[0]
-            let region = ref mesh.regions[demand.region]
-            let chunk  = (unwrap mesh.pack).packIndex().chunk(region.levels[region.wanted].chunk)
+            let chunk = (unwrap mesh.pack).packIndex().chunk(damagedChunk)
             var bytes  = expect File.readAllBytes(mesh.cookPath.toString())
             bytes[chunk.fileOffset] ^= 0x80
             discard expect File.writeAllBytes(mesh.cookPath.toString(), bytes.toSlice())

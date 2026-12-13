@@ -9,6 +9,7 @@ struct ImageStreamingStats
     public
     {
         images:         u32     // Images the renderer streams.
+        active:         u32     // Images currently allowed to load and reside.
         drawable:       u32     // Of them, those with levels read from their file on the GPU.
         complete:       u32     // Those with every level on the GPU.
         failed:         u32     // Those that stopped on an error; their resident levels stay.
@@ -30,6 +31,7 @@ internal enum StreamedStage
     Levels       // Its levels are read, the tail first, then one finer level at a time.
     Whole        // Its whole file is read and decoded at once.
     Paused       // Its finer levels are not wanted: what is resident stays.
+    Dormant      // The engine released its loads and resident levels.
     Complete     // Every level is resident.
     Failed       // It could not be read or decoded: what is resident stays.
 }
@@ -53,6 +55,22 @@ internal struct StreamedLevels
     width:  u32     // Width of the largest level.
     height: u32     // Height of the largest level.
     levels: u32     // Levels held; zero for one image whose chain the device builds.
+}
+
+// One texture and its descriptor, staged before replacing an image's current copies.
+internal struct ImageReplacement
+{
+    texture: TextureHandle
+    entry:   Descriptor
+}
+
+// The neutral texel an image reads before its first level is resident.
+internal enum TexturePlaceholder: u32
+{
+    ColorWhite
+    ColorBlack
+    DataWhite
+    DataNormal
 }
 
 // Where the levels of a streamed texture lie in what it is read from, largest first: a KTX2
@@ -88,6 +106,7 @@ internal impl LevelIndex
 internal struct StreamedImage
 {
     path:      String
+    backing:   maybe Streaming.ISource           // Mounted world pack, when the range is in its GLB.
     offset:    u64     // Offset of the encoded image within the file.
     size:      u64     // Bytes of the file.
     ktx2:      bool
@@ -96,6 +115,7 @@ internal struct StreamedImage
     colorUse:  bool
     dataUse:   bool
     greenUse:  bool
+    placeholders: [2] TexturePlaceholder        // Neutral color and data textures shared by the renderer.
     head:      Streaming.Request                // Header, level index and metadata, held while levels load.
     headSize:  u64                              // Bytes of the file the level decodes read, to read them again.
     whole:     Streaming.Request                // The whole file, for images that do not stream by level.
@@ -130,6 +150,8 @@ internal struct ImageStreaming
     loader:      Streaming.Loader
     source:      Streaming.FileSource
     images:      Array!{StreamedImage}     // Indexed like the scene images; `Idle` for the others.
+    active:      StreamingIndices
+    imageCount:  u32
     delivered:   Array!{Streaming.Request}
     sampled:     u64
     compression: TextureCompression
@@ -140,17 +162,21 @@ internal struct ImageStreaming
     evicted:     u64
 
     // Residency (imageresidency.swg), kept between frames to allocate nothing in a steady state.
-    viewDemandOnly: bool                      // A view batch requests finer mips only for its measured demand.
-    frame:          u64                       // Frames pumped since creation.
-    residentBytes:  u64                       // GPU bytes the textures of every image hold.
-    evictable:      u64                       // Of them, those of levels finer than their image's target.
-    uses:           Array!{ImageUse}          // Streamed images each scene material reads, material by material.
-    useFirst:       Array!{u32}               // First of `uses` of each scene material, then their count.
-    texelScales:    Array!{[2] f32}           // Texture units per local unit of each primitive, by coordinate set.
-    steps:          Array!{PlanStep}          // Finer levels the plan weighs.
-    keys:           Array!{u64}               // Order of `steps`, or of the raises of a frame.
-    raises:         Array!{PlannedRaise}      // Raises of the current frame.
-    parts:          Array!{[..] const u8}     // Data of the levels `raises` gain, largest first per raise.
+    viewDemandOnly: bool                            // A view batch requests finer mips only for its measured demand.
+    frame:          u64                             // Frames pumped since creation.
+    residentBytes:  u64                             // GPU bytes the textures of every image hold.
+    evictable:      u64                             // Of them, those of levels finer than their image's target.
+    uses:           Array!{ImageUse}                // Streamed images each scene material reads, material by material.
+    useFirst:       Array!{u32}                     // First of `uses` of each scene material, then their count.
+    bindings:       Array!{ImageBinding}            // Material slots that read streamed images, image by image.
+    bindingFirst:   Array!{u32}                     // First of `bindings` of each image, then their count.
+    texelScales:    Array!{[2] f32}                 // Texture units per local unit of each primitive, by coordinate set.
+    steps:          Array!{PlanStep}                // Finer levels the plan weighs.
+    keys:           Array!{u64}                     // Order of `steps`.
+    raises:         Array!{PlannedRaise}            // Raises of the current frame.
+    parts:          Array!{[..] const u8}           // Data of the levels `raises` gain, largest first per raise.
+    drops:          PriorityQueue!{PlannedDrop}     // Finest resident levels beyond their plan, least needed first.
+    ready:          PriorityQueue!{ImageDelivery}   // Next available upload per image, most urgent first.
 }
 
 internal impl ImageStreaming
@@ -209,8 +235,12 @@ internal impl ImageStreaming
         }
 
         .images.clear()
+        .active.clear()
+        .imageCount = 0
         .uses.clear()
         .useFirst.clear()
+        .bindings.clear()
+        .bindingFirst.clear()
         .texelScales.clear()
         .changes       = 0
         .evicted       = 0
@@ -232,7 +262,7 @@ internal impl ImageStreaming
     }
 
     // Starts streaming `file` as image `index`.
-    mtd add(index: u32, file: ImageFile, colorUse, dataUse, greenUse: bool)
+    mtd add(index: u32, file: ImageFile, colorUse, dataUse, greenUse: bool, active: bool = true, backing: maybe Streaming.ISource = null)
     {
         if .images.count <= index
         {
@@ -240,14 +270,16 @@ internal impl ImageStreaming
         }
 
         let image = ref .images[index]
+        .imageCount += 1
         image.path     = file.path
+        image.backing  = backing
         image.offset   = file.offset
         image.size     = file.size
         image.ktx2     = (file.ktx2 or Utf8.endsWith(file.path, ".ktx2", .Latin1NoCase)) and file.size > Pixel.Ktx2Levels.HeaderSize
         image.colorUse = colorUse
         image.dataUse  = dataUse
         image.greenUse = greenUse
-        if not image.ktx2
+        if not image.ktx2 and not backing
         {
             let bc7    = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7))) != 0
             let srgb   = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7Srgb))) != 0
@@ -265,7 +297,15 @@ internal impl ImageStreaming
             image.cook = TextureCook.create(.cache != null, format, linearLight: colorUse and not dataUse)
         }
 
-        .begin(image)
+        if active
+        {
+            .active.add(index)
+            .begin(image)
+        }
+        else
+        {
+            image.stage = .Dormant
+        }
     }
 
     // Requests what an image reads first: the start of a KTX2 file, or the whole of another.
@@ -284,7 +324,16 @@ internal impl ImageStreaming
     mtd requestHead(image: *StreamedImage, size: u64)
     {
         .loader.release(image.head)
-        image.head = .loader.request({source: ref .source, resource: image.path.toString(), offset: image.offset, size: size, priority: .headPriority(image)})
+        var desc = .fileRead(image)
+        desc.size     = size
+        desc.priority = .headPriority(image)
+        image.head = .loader.request(desc)
+    }
+
+    mtd fileRead(image: *const StreamedImage)->Streaming.RequestDesc
+    {
+        let files: Streaming.ISource = ref .source
+        return {source: image.backing orelse files, resource: image.backing ? WorldPack.Resource : image.path.toString(), offset: image.offset, size: image.size}
     }
 
     mtd requestWhole(image: *StreamedImage)
@@ -312,7 +361,10 @@ internal impl ImageStreaming
             }
         }
 
-        image.whole = .loader.request({source: ref .source, resource: image.path.toString(), offset: image.offset, size: image.size, priority: .headPriority(image), decode: decode})
+        var desc = .fileRead(image)
+        desc.priority = .headPriority(image)
+        desc.decode   = decode
+        image.whole = .loader.request(desc)
     }
 
     // Parses the header an image read, then requests its levels; reads more of the header when
@@ -351,7 +403,7 @@ internal impl ImageStreaming
         .startLevels(image, LevelIndex.fromKtx2(levels))
     }
 
-    // Requests the levels of an image whose level index is read.
+    // Records the level index and the first level the plan can request.
     mtd startLevels(image: *StreamedImage, levels: LevelIndex)
     {
         // The tail is every level no larger than `TailSize`, or the smallest level alone.
@@ -372,7 +424,6 @@ internal impl ImageStreaming
         image.levels   = levels
         image.requests.resize(image.levels.levelCount)
         image.stage = .Levels
-        .requestLevels(image)
     }
 
     // Parses the level index of a KTX2 file of `size` bytes from the start of the file in `data`.
@@ -422,7 +473,7 @@ internal impl ImageStreaming
             return
         }
 
-        if not image.head.isValid()
+        if not image.pack and not image.head.isValid()
         {
             .requestHead(image, image.headSize)
         }
@@ -433,9 +484,21 @@ internal impl ImageStreaming
             image.requests[image.tailFirst] = .requestRange(image, image.tailFirst, image.levels.levelCount - image.tailFirst, after)
         }
 
-        for level in image.target until image.tailFirst where level < image.resident and not image.requests[level].isValid()
+        let end = Math.min(image.tailFirst, image.resident)
+        if image.target >= end
         {
-            image.requests[level] = .requestRange(image, level, 1, after)
+            return
+        }
+
+        // A request can start reading immediately; give the coarser levels that unlock the
+        // others the first available slots.
+        for offset in reversed(end - image.target)
+        {
+            let level = image.target + cast(u32, offset)
+            if not image.requests[level].isValid()
+            {
+                image.requests[level] = .requestRange(image, level, 1, after)
+            }
         }
     }
 
@@ -444,7 +507,7 @@ internal impl ImageStreaming
     {
         if image.pack
         {
-            return .requestCookedRange(image, first, count, after)
+            return .requestCookedRange(image, first, count)
         }
 
         let low    = image.levels.range(first + count - 1).offset
@@ -455,13 +518,13 @@ internal impl ImageStreaming
             try decodeLevels(context, job)
         }
 
-        return .loader.request({source: ref .source,
-                                resource: image.path.toString(),
-                                offset: image.offset + low,
-                                size: high - low,
-                                priority: .levelPriority(image, first, count),
-                                after: after,
-                                decode: decode})
+        var desc = .fileRead(image)
+        desc.offset   += low
+        desc.size      = high - low
+        desc.priority  = .levelPriority(image, first, count)
+        desc.after     = after
+        desc.decode    = decode
+        return .loader.request(desc)
     }
 
     // Urgency of the range of levels from `first`: the tails come first, then the finer levels of
@@ -528,9 +591,12 @@ internal impl ImageStreaming
     mtd stats()->ImageStreamingStats
     {
         var result: #returntype
-        for image in .images where image.stage != .Idle
+        result.images  = .imageCount
+        result.active  = cast(u32, .active.items.count)
+        result.settled = result.images - result.active
+        for index in .active.items
         {
-            result.images += 1
+            let image = ref .images[index]
             if image.stage == .Complete or (image.levels.levelCount and image.resident < image.levels.levelCount)
             {
                 result.drawable += 1
@@ -722,14 +788,81 @@ impl Renderer
             streaming.setPriority(image, priority)
         }
     }
+
+    // Controls whether the file-backed image at `index` in the uploaded scene can reside.
+    //
+    // Deactivation cancels its reads and replaces every resident level with a neutral texel.
+    // GPU allocations are reclaimed after queued frames finish using them. Activation resumes
+    // streaming at the priority last set with [[Prism.Renderer.setImagePriority]]. Call on the
+    // renderer's thread between frames. The engine can keep shared images active until the last
+    // cell using them leaves. Unknown images and images decoded at import are ignored.
+    mtd setImageStreamingActive(index: u32, active: bool)
+    {
+        let streaming = .imageStreaming
+        if not streaming or index >= streaming.images.count
+        {
+            return
+        }
+
+        let image = ref streaming.images[index]
+        if image.stage == .Idle or active == (image.stage != .Dormant)
+        {
+            return
+        }
+
+        if active
+        {
+            streaming.active.add(index)
+            image.stage = .Paused
+            streaming.setPriority(index, image.priority)
+            return
+        }
+
+        streaming.stop(image)
+        streaming.active.remove(index)
+        streaming.loader.release(image.head)
+        image.head = {}
+        .releaseImageLevels(index, image)
+        image.demand   = UnseenDemand
+        image.coverage = 0
+        image.stage    = .Dormant
+    }
 }
 
 internal impl Renderer
 {
-    // Gives each image the importer left in its file a one-texel neutral texture, then starts
-    // streaming it: called by `upload` before the materials are built, so that they read the
-    // texture from the start and never change their shader key.
-    mtd startStreaming(scene: *const Scene, colorUse, dataUse, greenUse: [..] const bool) fail
+    // Restores the neutral descriptors without making a new allocation.
+    mtd releaseImageLevels(index: u32, image: *StreamedImage)
+    {
+        let streaming = unwrap .imageStreaming
+        if image.residentBytes
+        {
+            var placeholders: [2] ImageReplacement
+            if image.colorUse
+            {
+                placeholders[0] = .imagePlaceholders[cast(u32, image.placeholders[0])]
+            }
+
+            if image.dataUse
+            {
+                placeholders[1] = .imagePlaceholders[cast(u32, image.placeholders[1])]
+            }
+
+            .swapImageTextures(index, placeholders)
+            streaming.residentBytes -= image.residentBytes
+            streaming.changes += 1
+        }
+
+        image.residentBytes = 0
+        image.resident      = image.levels.levelCount
+        image.target        = image.tailFirst
+        image.formatKnown   = false
+    }
+
+    // Starts streaming the images the importer left in their files and gives each a one-texel
+    // neutral texture. The materials can read the placeholder from their first frame without
+    // changing shader key when the image arrives.
+    mtd startStreaming(scene: *const Scene, colorUse, dataUse, greenUse: [..] const bool, imageFirst: u32 = 0, materialFirst: u32 = 0, primitiveFirst: u32 = 0, backing: maybe Streaming.ISource = null) fail
     {
         for file, index in scene.imageFiles where not file.path.isEmpty() and (colorUse[index] or dataUse[index])
         {
@@ -739,137 +872,120 @@ internal impl Renderer
                 .imageStreaming.activity = .activity
             }
 
-            for pass in 2
-            {
-                let color = pass == 0
-                if (color and not colorUse[index]) or (not color and not dataUse[index])
-                {
-                    continue
-                }
-
-                let neutral = neutralTexel(scene, cast(u32, index), color)
-                let texture = try .device.createTexture({width: 1, height: 1, format: color ? .Rgba8Srgb : .Rgba8}, neutral)
-                let entry   = try .device.createTextureDescriptor(texture)
-                if color
-                {
-                    .colorTextures[index] = texture
-                    .colorEntries[index]  = entry
-                }
-                else
-                {
-                    .dataTextures[index] = texture
-                    .dataEntries[index]  = entry
-                }
-            }
-
-            .imageStreaming.add(cast(u32, index), file, colorUse[index], dataUse[index], greenUse[index])
+            .imageStreaming.add(imageFirst + cast(u32, index), file, colorUse[index], dataUse[index], greenUse[index], .streamOnUpload, backing)
         }
 
-        if .imageStreaming
-        {
-            .imageStreaming.describeScene(scene)
-        }
-    }
-
-    // Advances the images the renderer streams, at the start of a frame. Parses the headers that
-    // arrived, plans the levels each image keeps within the memory budget from the demand the
-    // previous frame measured, requests the levels the plan wants and cancels the others, then
-    // changes the resident levels: the images whose next levels are ready gain them in one change
-    // each, the most urgent first, within the upload budget of the frame, once the levels beyond
-    // their plan that other images hold made room for them where the memory budget asks for it.
-    mtd pumpImages() fail
-    {
         let streaming = .imageStreaming
         if not streaming
         {
             return
         }
 
-        streaming.frame += 1
-        streaming.delivered.clear()
-        streaming.loader.pump(ref streaming.delivered)
-
-        // Headers and whole files: neither waits for the plan.
-        var spent = 0_u64
-        for index in streaming.images.count
+        streaming.images.resize(imageFirst + scene.images.count)
+        streaming.describeScene(scene, imageFirst, materialFirst, primitiveFirst)
+        for index in imageFirst until streaming.images.count where streaming.images[index].stage != .Idle
         {
             let image = ref streaming.images[index]
-            switch image.stage
+            for pass in 2
             {
-            case .Header:
-                switch streaming.loader.state(image.head)
+                let color = pass == 0
+                if color ? not image.colorUse : not image.dataUse
                 {
-                case .Ready: streaming.readHeader(image)
-                case .Failed, .Released: streaming.headerFailed(image)
-                default:     break
+                    continue
                 }
 
-            case .Whole:
-                switch streaming.loader.state(image.whole)
+                let kind        = neutralKind(streaming.bindingsOf(cast(u32, index)), color)
+                let placeholder = try .imagePlaceholder(kind)
+                image.placeholders[pass] = kind
+
+                if color
                 {
-                case .Ready:
-                    var parts: [1] [..] const u8 = [streaming.loader.data(image.whole)]
-                    if not spent or spent + parts[0].count <= .imageUploadBudget
-                    {
-                        try .raiseResidency(cast(u32, index), image, parts)
-                        spent += parts[0].count
-                        streaming.stop(image)
-                        image.stage = .Complete
-                        streaming.account(image)
-                        streaming.changes += 1
-                    }
-
-                case .Failed, .Released:
-                    streaming.stop(image)
-                    image.stage = .Failed
-
-                default:
-                    break
+                    .releaseImageTexture(.colorTextures[index], .colorEntries[index])
+                    .colorTextures[index] = placeholder.texture
+                    .colorEntries[index]  = placeholder.entry
                 }
-
-            default:
-                break
+                else
+                {
+                    .releaseImageTexture(.dataTextures[index], .dataEntries[index])
+                    .dataTextures[index] = placeholder.texture
+                    .dataEntries[index]  = placeholder.entry
+                }
             }
-        }
-
-        streaming.plan(.imageMemoryBudget)
-        for ref image in streaming.images
-        {
-            switch image.stage
-            {
-            case .Levels:         streaming.updateRequests(image)
-            case .Header, .Whole: streaming.followDemand(image)
-            default:              break
-            }
-        }
-
-        let needed = streaming.planRaises(.imageUploadBudget, .imageMemoryBudget, spent)
-        try .dropLevels(streaming, needed)
-        for raise in streaming.raises
-        {
-            try .raiseLevels(streaming, raise)
-        }
-
-        // An image that waits for no level lets its header go; a later level reads it again.
-        for ref image in streaming.images where image.stage != .Header and image.head.isValid() and not streaming.isLoading(image)
-        {
-            streaming.loader.release(image.head)
-            image.head = {}
-        }
-
-        if .rayScene.uploaded
-        {
-            try .rayScene.writeMaterials(.device)
         }
     }
 
-    // Raises the resident levels of a streamed KTX2 image as `raise` plans: to its tail, then to
-    // each finer level ready in a row, down to its target.
+    mtd imagePlaceholder(kind: TexturePlaceholder)->ImageReplacement fail
+    {
+        let placeholder = ref .imagePlaceholders[cast(u32, kind)]
+        if not placeholder.texture.isValid()
+        {
+            let color   = kind == .ColorWhite or kind == .ColorBlack
+            let texture = try .device.createTexture({width: 1, height: 1, format: color ? .Rgba8Srgb : .Rgba8}, neutralTexel(kind))
+            defer #fail .device.destroyTexture(texture)
+            placeholder.entry   = try .device.createTextureDescriptor(texture)
+            placeholder.texture = texture
+        }
+
+        return deref placeholder
+    }
+
+    // Plans image deliveries before the shared upload scheduler admits them.
+    mtd prepareImageUploads(streaming: *ImageStreaming, trim: bool) fail
+    {
+        streaming.frame += 1
+        let memoryBudget = trim ? 0_u64 : .imageMemoryBudget
+        let images: *ImageStreaming = streaming
+        images.loader.batch(func|images, memoryBudget|()
+        {
+            images.delivered.clear()
+            images.loader.pump(ref images.delivered)
+            images.readDeliveries()
+            images.plan(memoryBudget)
+            for index in images.active.items
+            {
+                let image = ref images.images[index]
+                switch image.stage
+                {
+                case .Levels:         images.updateRequests(image)
+                case .Header, .Whole: images.followDemand(image)
+                default:              break
+                }
+            }
+        })
+
+        let needed = streaming.planRaises(.imageUploadBudget, memoryBudget)
+        try .dropLevels(streaming, needed)
+    }
+
+    mtd finishImageUploads(streaming: *ImageStreaming)
+    {
+        // An image that waits for no level lets its header go; a later level reads it again.
+        for index in streaming.active.items
+        {
+            let image = ref streaming.images[index]
+            if image.stage != .Header and image.head.isValid() and not streaming.isLoading(image)
+            {
+                streaming.loader.release(image.head)
+                image.head = {}
+            }
+        }
+    }
+
+    // Writes the whole image or raises the resident levels as the plan requests.
     mtd raiseLevels(streaming: *ImageStreaming, raise: PlannedRaise) fail
     {
         let image = ref streaming.images[raise.image]
         let parts = Swag.makeSlice(streaming.parts.buffer + raise.partFirst, raise.partCount)
         try .raiseResidency(raise.image, image, parts)
+        if image.stage == .Whole
+        {
+            streaming.stop(image)
+            image.stage = .Complete
+            streaming.account(image)
+            streaming.changes += 1
+            return
+        }
+
         for level in raise.first until image.levels.levelCount where image.requests[level].isValid()
         {
             streaming.loader.release(image.requests[level])
@@ -916,37 +1032,37 @@ internal impl Renderer
         }
 
         let top = heads[0]
-        image.format      = top.format
-        image.formatKnown = true
-        if not image.levels.levelCount
+        var replacements: [2] ImageReplacement
+        defer #fail
         {
-            // Its full chain, built by the device or delivered whole by a cook.
-            image.wholeWidth  = top.width
-            image.wholeHeight = top.height
+            for replacement in replacements
+            {
+                .device.destroyDescriptor(replacement.entry)
+                .device.destroyTexture(replacement.texture)
+            }
         }
 
         for pass in 2
         {
             let color = pass == 0
-            if (color and not image.colorUse) or (not color and not image.dataUse)
+            if color ? not image.colorUse : not image.dataUse
             {
                 continue
             }
 
-            let format = color ? top.format.srgbVariant() : top.format
-            let old    = color ? .colorTextures[index] : .dataTextures[index]
-            var texture: TextureHandle
+            let format      = color ? top.format.srgbVariant() : top.format
+            let replacement = ref replacements[pass]
             if not top.levels
             {
                 let payload = Swag.makeSlice(parts[0].buffer + #sizeof(StreamedLevels), parts[0].count - #sizeof(StreamedLevels))
-                texture = try .device.createTexture({width: top.width, height: top.height, format: format}, payload)
+                replacement.texture = try .device.createTexture({width: top.width, height: top.height, format: format}, payload)
             }
             else
             {
                 // The new texture holds the delivered levels, then those the old one held.
+                let old  = color ? .colorTextures[index] : .dataTextures[index]
                 let held = image.resident < image.levels.levelCount ? image.levels.levelCount - image.resident : 0
-                texture = try .device.createTexture({width: top.width, height: top.height, format: format, levels: delivered + held}, [])
-                defer #fail .device.destroyTexture(texture)
+                replacement.texture = try .device.createTexture({width: top.width, height: top.height, format: format, levels: delivered + held}, [])
                 var level = 0_u32
                 for part, i in parts
                 {
@@ -960,7 +1076,7 @@ internal impl Renderer
                             fail Errors.InvalidFormatError{"a streamed image delivered levels that do not match its texture"}
                         }
 
-                        try .device.writeTexture({texture, level, 0, 0}, Swag.makeSlice(part.buffer + offset, size))
+                        try .device.writeTexture({replacement.texture, level, 0, 0}, Swag.makeSlice(part.buffer + offset, size))
                         offset += size
                         level  += 1
                     }
@@ -968,91 +1084,109 @@ internal impl Renderer
 
                 if held
                 {
-                    try .device.copyTextureLevels(old, 0, texture, delivered, held)
+                    try .device.copyTextureLevels(old, 0, replacement.texture, delivered, held)
                 }
             }
 
-            defer #fail .device.destroyTexture(texture)
-            let entry = try .device.createTextureDescriptor(texture)
-            try .swapTexture(index, color, texture, entry)
+            replacement.entry = try .device.createTextureDescriptor(replacement.texture)
+        }
+
+        .swapImageTextures(index, replacements)
+        image.format      = top.format
+        image.formatKnown = true
+        if not image.levels.levelCount
+        {
+            // Its full chain, built by the device or delivered whole by a cook.
+            image.wholeWidth  = top.width
+            image.wholeHeight = top.height
         }
     }
 
-    // Makes every material that reads the color or data texture of image `index` read `texture`
-    // through `entry` instead, then destroys the old texture and its entry.
-    mtd swapTexture(index: u32, color: bool, texture: TextureHandle, entry: Descriptor) fail
+    // Publishes both copies of an image once every replacement texture and descriptor is ready.
+    mtd swapImageTextures(index: u32, replacements: [..] const ImageReplacement)
     {
-        let old      = color ? .colorTextures[index] : .dataTextures[index]
-        let oldEntry = color ? .colorEntries[index] : .dataEntries[index]
-        if color
-        {
-            .colorTextures[index] = texture
-            .colorEntries[index]  = entry
-        }
-        else
-        {
-            .dataTextures[index] = texture
-            .dataEntries[index]  = entry
-        }
-
         // Each frame reads the material table written in queue order: frames already recorded
         // keep the old entry, which is destroyed once they complete.
-        for material in .materials.count
+        let streaming = unwrap .imageStreaming
+        for binding in streaming.bindingsOf(index)
         {
-            let gpu = ref .materials[material]
-            for slot in TextureSlotCount where gpu.textures[slot].id == old.id
+            let slot     = binding.slot
+            let material = binding.material
+            let pass     = isColorSlot(slot) ? 0 : 1
+            let entry    = replacements[pass].entry.index
+            .materials[material].maps[slot].texture     = entry
+            .materialTable[material].maps[slot].texture = entry
+            .materialsDirty.mark(material)
+            if .rayScene.uploaded
             {
-                gpu.textures[slot]     = texture
-                gpu.maps[slot].texture = entry.index
-                .materialTable[material].maps[slot].texture = entry.index
-                .materialsDirty.mark(material)
+                .rayScene.retexture(material, slot, entry)
             }
         }
 
-        if .rayScene.uploaded
+        if replacements[0].texture.isValid()
         {
-            try .rayScene.retexture(.device, old, texture)
+            .releaseImageTexture(.colorTextures[index], .colorEntries[index])
+            .colorTextures[index] = replacements[0].texture
+            .colorEntries[index]  = replacements[0].entry
         }
 
-        .device.destroyDescriptor(oldEntry)
-        .device.destroyTexture(old)
+        if replacements[1].texture.isValid()
+        {
+            .releaseImageTexture(.dataTextures[index], .dataEntries[index])
+            .dataTextures[index] = replacements[1].texture
+            .dataEntries[index]  = replacements[1].entry
+        }
+    }
+
+    // Scene textures own their GPU handles. A neutral placeholder is owned by the shared pool.
+    mtd releaseImageTexture(texture: TextureHandle, entry: Descriptor)
+    {
+        for placeholder in .imagePlaceholders where placeholder.texture.id == texture.id and texture.isValid()
+        {
+            return
+        }
+
+        .device.destroyDescriptor(entry)
+        .device.destroyTexture(texture)
     }
 }
 
 // Returns the texel that stands for image `image` until its levels are resident: what a material
 // reads where it has no texture. Black for an image only emissive slots read as color, the flat
 // normal for one normal slots read as data, white otherwise.
-private func neutralTexel(scene: *const Scene, image: u32, color: bool)->[..] const u8
+private func neutralKind(bindings: [..] const ImageBinding, color: bool)->TexturePlaceholder
+{
+    var special = false
+    for binding in bindings where isColorSlot(binding.slot) == color
+    {
+        let slot = binding.slot
+        if color ? slot == cast(u32, TextureSlot.Emissive) : slot == cast(u32, TextureSlot.Normal) or slot == cast(u32, TextureSlot.ClearcoatNormal)
+        {
+            special = true
+        }
+        else
+        {
+            return color ? .ColorWhite : .DataWhite
+        }
+    }
+
+    if special
+    {
+        return color ? .ColorBlack : .DataNormal
+    }
+
+    return color ? .ColorWhite : .DataWhite
+}
+
+private func neutralTexel(kind: TexturePlaceholder)->[..] const u8
 {
     const White:  [4] u8 = [255, 255, 255, 255]
     const Black:  [4] u8 = [0, 0, 0, 255]
     const Normal: [4] u8 = [128, 128, 255, 255]
-    var special = false
-    var other   = false
-    for material in scene.materials
+    switch #complete kind
     {
-        for reference, slot in material.textures where scene.imageOf(reference) == image
-        {
-            let textureSlot = slot
-            if color and textureSlot == cast(u64, TextureSlot.Emissive)
-            {
-                special = true
-            }
-            else if not color and (textureSlot == cast(u64, TextureSlot.Normal) or textureSlot == cast(u64, TextureSlot.ClearcoatNormal))
-            {
-                special = true
-            }
-            else if isColorSlot(textureSlot) == color
-            {
-                other = true
-            }
-        }
+    case .ColorWhite, .DataWhite: return White
+    case .ColorBlack:             return Black
+    case .DataNormal:              return Normal
     }
-
-    if special and not other
-    {
-        return color ? Black : Normal
-    }
-
-    return White
 }

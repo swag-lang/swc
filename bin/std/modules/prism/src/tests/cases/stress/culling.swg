@@ -138,3 +138,144 @@ func gridScene()->Scene
     Swag.require(world.refresh(ref scene, moved) == 64)
     requireVector(world.transform(world.instanceOf(4096)).transformPoint({0, 0, 0}), {2, 1, 0})
 }
+
+// Scalar reference for the SIMD plane test. Transform every corner into homogeneous clip
+// space and count corners outside each of the six clip planes.
+func classifyClipCorners(box: WorldBox, viewProjection: Matrix4x4)->Containment
+{
+    var excluded: [6] u32
+    for corner in 8
+    {
+        let x = corner & 1 ? box.extent.x : -box.extent.x
+        let y = corner & 2 ? box.extent.y : -box.extent.y
+        let z = corner & 4 ? box.extent.z : -box.extent.z
+        let p = box.center + Vector3{x, y, z}
+        // Keep the far-plane subtraction precise even when clip Z is almost equal to W.
+        let m = viewProjection.m
+        var clip: [4] f64
+        for axis in 4
+        {
+            clip[axis] = cast(f64, m[0, axis]) * p.x + cast(f64, m[1, axis]) * p.y +
+                         cast(f64, m[2, axis]) * p.z + m[3, axis]
+        }
+
+        let distances = [clip[3] + clip[0], clip[3] - clip[0], clip[3] + clip[1], clip[3] - clip[1], clip[3] + clip[2], clip[3] - clip[2]]
+        for distance, plane in distances where distance < 0
+        {
+            excluded[plane] += 1
+        }
+    }
+
+    var partial = false
+    for count in excluded
+    {
+        if count == 8
+        {
+            return .Outside
+        }
+
+        partial = partial or count != 0
+    }
+
+    return partial ? .Partial : .Inside
+}
+
+// Two differently shaped views exercise the clip planes of a moving and a teleported camera.
+// Compare the prepared draw order, including per-part rejection, with the scalar reference.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Placements = 16385
+    let offsets: [3] Vector3 = [{-5, 0, 0}, {0, 0, 0}, {5, 0, 0}]
+    let indices: [3] u32 = [0, 1, 2]
+    var parts: Mesh
+    for offset in offsets
+    {
+        var primitive: Primitive
+        let a = offset + Vector3{-0.5, -0.5, -0.25}
+        let b = offset + Vector3{0.5, -0.5, 0.25}
+        let c = offset + Vector3{0, 0.5, 0.25}
+        primitive.positions.add([a, b, c])
+        primitive.indices.add(indices)
+        parts.primitives.add(#move primitive)
+    }
+
+    var scene: Scene
+    var noise: TestNoise
+    scene.meshes.add(#move parts)
+    for index in Placements
+    {
+        let axis     = Vector3{0.4, 0.6, 0.9}.normalized()
+        let rotation = Quaternion.fromAxisAngle(axis, noise.range(0, 6))
+        let scale    = Vector3{noise.range(0.5, 2), noise.range(0.1, 0.5), 1}
+        let node     = Node{mesh: 0, rotation: rotation, scale: index & 1 ? scale : Vector3{-scale.x, scale.y, scale.z},
+                            translation: {noise.range(-48, 48), noise.range(-32, 32), noise.range(-48, 48)}}
+        scene.nodes.add(node)
+        scene.roots.add(cast(u32, index))
+    }
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    var jobs: Threading.TaskGraph
+    var profiler: FrameProfiler
+    var culling: [2] ViewCulling
+    var draws, references: [2] Array!{DrawItem}
+    var cameras: [2] OrbitCamera = [{distance: 9, sceneRadius: 22}, {distance: 11, sceneRadius: 34}]
+    let aspects: [2] f32 = [16_f32 / 9, 0.75]
+    var planes: [2] CullPlanes
+    var rejectedParts = 0_u64
+    for step in 4
+    {
+        cameras[0].target.x += 0.1875
+        cameras[1].target   += step == 2 ? Vector3{32, 0, -30} : Vector3{0, 0.25, 0}
+        cameras[0].orbit(Angle.fromDegrees(5), Angle.fromDegrees(2))
+        cameras[1].orbit(Angle.fromDegrees(-7), Angle.fromDegrees(4))
+        jobs.reset()
+        for ref camera, view in cameras
+        {
+            let matrix = camera.viewMatrix().multiplied(camera.projectionMatrix(aspects[view]))
+            planes[view] = CullPlanes.from(matrix)
+            draws[view].clear()
+            references[view].clear()
+            for box, slot in world.boxes
+            {
+                let containment = classifyClipCorners(box, matrix)
+                let actual = planes[view].classify(box)
+                Swag.require(actual == containment,
+                             Format.toString("step %, view %, slot %, expected %, got %", step, view, slot, containment, actual))
+                if containment == .Outside
+                {
+                    continue
+                }
+
+                for part in offsets.count
+                {
+                    let partBox = world.primitiveBoxes[part].transformed(world.transforms[slot])
+                    if containment == .Partial and classifyClipCorners(partBox, matrix) == .Outside
+                    {
+                        rejectedParts += 1
+                        continue
+                    }
+
+                    references[view].add(DrawItem{cast(u32, slot), cast(u32, part)})
+                }
+            }
+
+            discard culling[view].schedule(ref jobs, ref world, ref planes[view], ref draws[view], ref profiler, 2)
+        }
+
+        expect jobs.run()
+        for view in cameras.count
+        {
+            Swag.require(draws[view].count == references[view].count and draws[view].count > 0)
+            for item, index in references[view]
+            {
+                Swag.require(draws[view][index].id() == item.id())
+            }
+        }
+    }
+
+    Swag.require(rejectedParts > Placements / 4)
+    Console.printf("frustum: % tested placements across two views, % parts rejected inside intersecting instances\n",
+                   Placements * 8, rejectedParts)
+}

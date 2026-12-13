@@ -184,6 +184,11 @@ internal struct DrawItem
     primitive: u32     // Index of the primitive across every mesh, mesh by mesh.
 }
 
+internal impl DrawItem
+{
+    mtd const id()->u64 => (cast(u64, .instance) << 32) | .primitive
+}
+
 // What a renderer draws, extracted from a [[Prism.Scene]] into flat arrays.
 //
 // A frame never reads the authored scene: [[Prism.RenderWorld.extract]] copies what drawing needs
@@ -217,6 +222,7 @@ struct RenderWorld
     generations:    Array!{u32}           // Generation of the handle naming each slot.
     freeSlots:      Array!{u32}
     liveCount:      u64
+    depthRevision:  u64     // Changes when the instance set or a directly placed transform changes.
     localBoxes:     Array!{WorldBox}     // Box of each instance in its own space: its mesh's, or the deformed one.
 
     // Deformation of each slot, as a range of `deformation` (renderworld.deform.swg).
@@ -257,20 +263,7 @@ impl RenderWorld
     {
         .clear()
 
-        // Mesh and primitive boxes, flattened mesh by mesh as the renderer uploads them.
-        for mesh in scene.meshes
-        {
-            .addTargetBoxes(mesh)
-            .meshBoxes.add(WorldBox.from(mesh.bounds()))
-            .meshFirst.add(cast(u32, .primitiveBoxes.count))
-            for primitive in mesh.primitives
-            {
-                .primitiveBoxes.add(WorldBox.from(primitive.bounds()))
-            }
-        }
-
-        .meshFirst.add(cast(u32, .primitiveBoxes.count))
-        .targetFirst.add(cast(u32, .targetBoxes.count))
+        .appendMeshCatalog(scene)
 
         // Walk the hierarchy from the roots, parents before children.
         let nodeCount = scene.nodes.count
@@ -347,6 +340,7 @@ impl RenderWorld
         if result
         {
             .noteTransformChange()
+            .depthRevision += 1
         }
 
         return result
@@ -398,6 +392,7 @@ impl RenderWorld
 
         .generations[slot] += 1
         .liveCount         += 1
+        .depthRevision     += 1
         .place(slot, transform)
         return {slot, .generations[slot]}
     }
@@ -408,6 +403,7 @@ impl RenderWorld
         Swag.assert(.contains(instance), "the instance was removed")
         .place(instance.slot, transform)
         .noteTransformChange()
+        .depthRevision += 1
     }
 
     // Removes the instance `instance`; its handle no longer names anything.
@@ -418,6 +414,7 @@ impl RenderWorld
         .boxes[instance.slot]  = WorldBox.from({})
         .freeSlots.add(instance.slot)
         .liveCount -= 1
+        .depthRevision += 1
     }
 
     // Reports whether `instance` names a live instance of this world.
@@ -481,6 +478,7 @@ impl RenderWorld
     // Forgets every instance and mesh.
     mtd clear()
     {
+        .depthRevision += 1
         .transforms.clear()
         .transformRevision = 0
         .normalMatrices.clear()
@@ -522,6 +520,33 @@ internal impl RenderWorld
         Swag.atomicStore(ref .transformRevision, g_TransformRevision.add(1) + 1)
     }
 
+    // Adds only asset bounds, keeping existing instance slots and authored node placements.
+    mtd appendMeshCatalog(scene: *const Scene)
+    {
+        if .meshFirst.count
+        {
+            discard .meshFirst.popBack()
+            discard .targetFirst.popBack()
+        }
+
+        for mesh in scene.meshes
+        {
+            .addTargetBoxes(mesh)
+            .meshBoxes.add(WorldBox.from(mesh.bounds()))
+            .meshFirst.add(cast(u32, .primitiveBoxes.count))
+            for primitive in mesh.primitives
+            {
+                .primitiveBoxes.add(WorldBox.from(primitive.bounds()))
+            }
+        }
+
+        .meshFirst.add(cast(u32, .primitiveBoxes.count))
+        .targetFirst.add(cast(u32, .targetBoxes.count))
+    }
+}
+
+internal impl RenderWorld
+{
     // Returns the number of instance slots, live or free.
     mtd const slotCount()->u64 => .meshes.count
 

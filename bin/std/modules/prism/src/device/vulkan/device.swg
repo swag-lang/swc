@@ -33,6 +33,14 @@ struct VulkanDeviceOptions
         sharedShaders:   string = ""       // Shared tier of cooked shaders, read and written, such as a directory on a network volume; empty for none.
         compileShaders:  bool   = true     // Whether a shader that no tier holds is compiled with shaderc, when the library is installed.
         shaderFallbacks: bool   = true     // Whether a pipeline whose shaders no tier holds draws with its fallback while they cook; off, they compile at once, as a frame read back must be exact.
+
+        // Maximum bytes of Vulkan device memory this device may allocate. Zero allows any size.
+        //
+        // Counts whole allocator blocks, upload staging and allocations held by queued work.
+        // Driver-private memory and memory allocated by other devices are outside this limit.
+        memoryBudget: u64
+        // Bytes of `memoryBudget` reserved for allocations outside streaming uploads.
+        renderMemoryReserve: u64
     }
 }
 
@@ -46,6 +54,9 @@ struct VulkanDeviceStats
         stateMismatches:    u32     // Explicit barriers whose `before` state differs from the device's record.
         allocatedBytes:     u64     // Bytes of device memory allocated from the driver.
         usedBytes:          u64     // Bytes of that memory given to resources.
+        retiringBytes:      u64     // Of `usedBytes`, bytes awaiting queued GPU work before reclamation.
+        peakAllocatedBytes: u64     // Highest `allocatedBytes` since opening the device.
+        budgetDenials:      u64     // Allocation attempts refused by the device memory budget.
 
         // What the translation of command lists recorded, since the device opened.
         draws:              u64     // Draw commands.
@@ -66,6 +77,12 @@ struct VulkanDeviceStats
         swappedPipelines:  u32     // Pipelines whose cooked shaders replaced the fallback.
         failedCooks:       u32     // Pipelines whose own shaders did not compile: they keep the fallback.
     }
+}
+
+// Reports a Vulkan allocation that would exceed [[Prism.VulkanDeviceOptions.memoryBudget]].
+struct GpuMemoryBudgetError
+{
+    public using base: Swag.BaseError     // Embedded base state.
 }
 
 // The Vulkan 1.3 implementation of [[Prism.IDevice]], the one backend of Prism.
@@ -105,6 +122,7 @@ struct VulkanDevice
     vkd:              DeviceTable
     limits:           VkPhysicalDeviceLimits
     memory:           VulkanMemory
+    lastStreamingDenials: u64
     queues:           Array!{VulkanQueue}     // Distinct queues; the first is the graphics queue.
     kindQueue:        [3] u32     // Queue index of each queue kind.
     caps:             DeviceFeatures
@@ -211,6 +229,8 @@ impl VulkanDevice
         var result = .counters
         result.allocatedBytes = .memory.allocatedBytes
         result.usedBytes      = .memory.usedBytes
+        result.peakAllocatedBytes = .memory.peakAllocatedBytes
+        result.budgetDenials      = .memory.budgetDenials
         let shaders = .shaderCache.stats()
         result.shaderCompiles   = shaders.compiled
         result.shadersFound     = shaders.found
@@ -611,7 +631,7 @@ internal impl VulkanDevice
 
         var memoryProperties: VkPhysicalDeviceMemoryProperties
         .vki.vkGetPhysicalDeviceMemoryProperties(.physical, ref memoryProperties)
-        .memory = VulkanMemory{vkd: ref .vkd, device: .device, properties: memoryProperties, atomSize: properties.limits.nonCoherentAtomSize, deviceAddress: .deviceAddress}
+        .memory = VulkanMemory{vkd: ref .vkd, device: .device, properties: memoryProperties, atomSize: properties.limits.nonCoherentAtomSize, deviceAddress: .deviceAddress, budget: .options.memoryBudget, renderReserve: .options.renderMemoryReserve}
 
         // Queues, each with its timeline and its command pool.
         for index in queueCount

@@ -119,7 +119,7 @@ struct Parser
     baseDirectory:     maybe string
     binaryChunk:       [..] const u8 = ""     // Binary payload when the document was given in memory.
     binary:            GlbRange
-    glbStream:         maybe *File.FileStream     // Open only during import. Deferred resources retain file ranges.
+    glbRead:           maybe func||(u64, [..] u8)->bool fail     // Range reader borrowed for the import.
     loadedBytes:       u64                        // Input bytes read so far, checked against `options.maxInputBytes`.
     decodedBytes:      u64                        // Bytes of decompressed views and materialized accessors.
     storage:           Array!{Array!{u8}}         // Owned bytes of decoded data URIs, external files and decoders.
@@ -336,7 +336,7 @@ impl Parser
             fail invalidError("glTF buffer % declares % bytes but holds %", 0, .document.buffers[0].byteLength, .binary.size)
         }
 
-        if .options.deferMeshBuffers or .glbStream
+        if .options.deferMeshBuffers or .glbRead
         {
             return
         }
@@ -397,7 +397,7 @@ impl Parser
             fail invalidError("glTF buffer view % refers to missing buffer %", view, buffer)
         }
 
-        if let stream = .glbStream
+        if let read = .glbRead
         {
             if buffer == 0 and .document.buffers[0].uri.isEmpty() and .binary.offset
             {
@@ -414,7 +414,7 @@ impl Parser
 
                 var bytes: Array!{u8}
                 bytes.resize(byteLength)
-                if not try stream.readExactAt(.binary.offset + byteOffset, bytes.toSlice())
+                if not try read(.binary.offset + byteOffset, bytes.toSlice())
                 {
                     fail invalidError("GLB buffer view % is truncated", view)
                 }
@@ -451,7 +451,7 @@ impl Parser
         }
 
         .viewLoaded.resize(.document.bufferViews.count)
-        if .options.deferMeshBuffers or .glbStream
+        if .options.deferMeshBuffers or .glbRead
         {
             return
         }
@@ -794,7 +794,7 @@ impl Parser
         .imageDecodes.setup(.document.images.count, imageOptions, me.options.textureCompression)
         .imageFiles.resize(.document.images.count)
         var glbModified: Time.DateTime
-        if .options.deferImageFiles and .glbStream
+        if .options.deferImageFiles and .glbRead
         {
             glbModified = (try File.info(.options.documentPath)).lastWriteTime
         }
@@ -835,7 +835,7 @@ impl Parser
                     fail invalidError("glTF image % refers to missing buffer view %", index, image.bufferView)
                 }
 
-                if .options.deferImageFiles and .glbStream and .imageDecodings[index] != .Decoder
+                if .options.deferImageFiles and .glbRead and .imageDecodings[index] != .Decoder
                 {
                     let view = ref .document.bufferViews[image.bufferView]
                     if view.buffer == 0 and compressedView(view) == null

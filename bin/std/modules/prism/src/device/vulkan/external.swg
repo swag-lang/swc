@@ -52,8 +52,9 @@ impl VulkanDevice
         let export    = VkExportMemoryAllocateInfo{pNext: ref dedicated, handleTypes: ExternalMemoryType}
         let info      = VkMemoryAllocateInfo{pNext: ref export, allocationSize: requirements.size, memoryTypeIndex: kind}
         var result    = VulkanAllocation{size: requirements.size}
+        try .memory.checkBudget(result.size)
         try check(.vkd.vkAllocateMemory(.device, ref info, null, ref result.memory), "vkAllocateMemory")
-        .memory.allocatedBytes += result.size
+        .memory.accountAllocation(result.size)
         .memory.usedBytes      += result.size
         return result
     }

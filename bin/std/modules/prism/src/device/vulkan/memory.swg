@@ -55,6 +55,11 @@ struct VulkanMemory
     blocks:         Array!{VulkanMemoryBlock}     // Blocks by index; a released block has no memory.
     allocatedBytes: u64      // Bytes of every live `VkDeviceMemory`.
     usedBytes:      u64      // Bytes handed out to resources.
+    budget:         u64
+    renderReserve:  u64
+    streaming:      bool
+    peakAllocatedBytes: u64
+    budgetDenials:      u64
 }
 
 impl VulkanMemory
@@ -128,7 +133,8 @@ impl VulkanMemory
         let coherent  = (flags & .VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0
         let alignment = Math.max(requirements.alignment, 1)
 
-        if requirements.size >= VulkanBlockSize / 2
+        let blockSize = .budget ? Math.clamp(.budget / 16, 64 * 1024_u64, VulkanBlockSize) : VulkanBlockSize
+        if requirements.size >= blockSize / 2
         {
             var result = try .allocateMemory(requirements.size, typeIndex)
             result.coherent = coherent
@@ -156,27 +162,55 @@ impl VulkanMemory
             break
         }
 
+        let size      = Math.max(requirements.size, Math.min(blockSize, .available()))
+        let fresh     = try .allocateMemory(size, typeIndex)
         if slot == .blocks.count
         {
             .blocks.add(VulkanMemoryBlock{})
         }
 
-        let fresh = try .allocateMemory(VulkanBlockSize, typeIndex)
         with ref .blocks[slot]
         {
             .memory    = fresh.memory
-            .size      = VulkanBlockSize
+            .size      = size
             .typeIndex = typeIndex
             .linear    = linear
             .mapped    = fresh.mapped
             .free.clear()
-            .free.add(VulkanFreeRange{0, VulkanBlockSize})
+            .free.add(VulkanFreeRange{0, size})
         }
 
         var allocation: VulkanAllocation
         discard .take(ref .blocks[slot], cast(u32, slot), requirements.size, alignment, ref allocation)
         allocation.coherent = coherent
         return allocation
+    }
+
+    // Checks a new driver commitment, including allocations pending GPU retirement.
+    mtd checkBudget(size: u64) fail
+    {
+        if size > .available()
+        {
+            .budgetDenials += 1
+            fail GpuMemoryBudgetError{"the Vulkan device memory budget is exhausted"}
+        }
+    }
+
+    mtd const available()->u64
+    {
+        if not .budget
+        {
+            return Swag.U64.Max
+        }
+
+        let limit = .streaming ? .budget - Math.min(.budget, .renderReserve) : .budget
+        return limit - Math.min(limit, .allocatedBytes)
+    }
+
+    mtd accountAllocation(size: u64)
+    {
+        .allocatedBytes += size
+        .peakAllocatedBytes = Math.max(.peakAllocatedBytes, .allocatedBytes)
     }
 
     // Returns a range to its block, or frees a dedicated allocation.
@@ -258,6 +292,7 @@ private impl VulkanMemory
     // Allocates one `VkDeviceMemory` of `size` bytes, mapped when it is host visible.
     mtd allocateMemory(size: u64, typeIndex: u32)->VulkanAllocation fail
     {
+        try .checkBudget(size)
         var flagsInfo = VkMemoryAllocateFlagsInfo{flags: .VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT}
         with var info: VkMemoryAllocateInfo
         {
@@ -268,8 +303,8 @@ private impl VulkanMemory
 
         var result: VulkanAllocation
         try check(.vkd.vkAllocateMemory(.device, ref info, null, ref result.memory), "vkAllocateMemory")
+        defer #fail .vkd.vkFreeMemory(.device, result.memory, null)
         result.size     = size
-        .allocatedBytes += size
         if .properties.memoryTypes[typeIndex].propertyFlags & .VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
         {
             var mapped: maybe *void
@@ -277,6 +312,7 @@ private impl VulkanMemory
             result.mapped = cast(maybe [*] u8, mapped)
         }
 
+        .accountAllocation(size)
         return result
     }
 

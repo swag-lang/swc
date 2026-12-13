@@ -607,6 +607,16 @@ impl VulkanDevice
         deref image = {}
     }
 
+    // Retires an image that may already be named by a recorded upload.
+    mtd retireImage(image: *VulkanImage)
+    {
+        var garbage: VulkanGarbage
+        garbage.images.add(image.image)
+        garbage.views.add(image.view)
+        garbage.allocations.add(image.allocation)
+        .discardLater(#move garbage)
+    }
+
     // Returns the values every queue has submitted so far.
     mtd retirement()->VulkanRetirement
     {
@@ -620,10 +630,15 @@ impl VulkanDevice
     }
 
     // Returns whether every queue has completed the values of `retirement`.
-    mtd isRetired(retirement: VulkanRetirement)->bool
+    mtd isRetired(retirement: VulkanRetirement, refresh: bool = true)->bool
     {
         for ref queue, index in .queues where retirement.values[index] > queue.completed
         {
+            if not refresh
+            {
+                return false
+            }
+
             var value: u64
             discard .vkd.vkGetSemaphoreCounterValue(.device, queue.timeline, ref value)
             queue.completed = value
@@ -642,6 +657,11 @@ impl VulkanDevice
         var item = garbage
         item.retirement   = .retirement()
         item.afterUploads = .uploads != cast(VkCommandBuffer, 0)
+        for allocation in item.allocations
+        {
+            .counters.retiringBytes += allocation.size
+        }
+
         .garbage.add(#move item)
     }
 
@@ -649,19 +669,7 @@ impl VulkanDevice
     // buffers, chunks and descriptor pools likewise.
     mtd collect(all: bool)
     {
-        var index = 0_u64
-        while index < .garbage.count
-        {
-            if not all and (.garbage[index].afterUploads or not .isRetired(.garbage[index].retirement))
-            {
-                index += 1
-                continue
-            }
-
-            .destroyGarbage(ref .garbage[index])
-            .garbage.removeAt(index)
-        }
-
+        // Share one timeline sample per queue across all objects considered during collection.
         for ref queue in .queues
         {
             var value: u64
@@ -681,12 +689,25 @@ impl VulkanDevice
             }
         }
 
-        for ref chunk in .chunks where not chunk.active and chunk.used and .isRetired(chunk.retirement)
+        var index = 0_u64
+        while index < .garbage.count
+        {
+            if not all and (.garbage[index].afterUploads or not .isRetired(.garbage[index].retirement, false))
+            {
+                index += 1
+                continue
+            }
+
+            .destroyGarbage(ref .garbage[index])
+            .garbage.removeAt(index)
+        }
+
+        for ref chunk in .chunks where not chunk.active and chunk.used and .isRetired(chunk.retirement, false)
         {
             chunk.used = 0
         }
 
-        for ref pool in .descriptorPools where not pool.active and pool.full and .isRetired(pool.retirement)
+        for ref pool in .descriptorPools where not pool.active and pool.full and .isRetired(pool.retirement, false)
         {
             discard .vkd.vkResetDescriptorPool(.device, pool.pool, cast(VkDescriptorPoolResetFlags, 0))
             pool.full = false
@@ -732,6 +753,7 @@ impl VulkanDevice
         .vkd.vkDestroyQueryPool(.device, garbage.queryPool, null)
         for allocation in garbage.allocations
         {
+            .counters.retiringBytes -= allocation.size
             .memory.free(allocation)
         }
 
@@ -756,7 +778,8 @@ impl VulkanDevice
             }
         }
 
-        var chunk = try .createChunk(Math.max(VulkanChunkSize, size))
+        let preferred = Math.min(VulkanChunkSize, .memory.available())
+        var chunk = try .createChunk(Math.max(preferred, size))
         chunk.used   = size
         chunk.active = true
         .chunks.add(chunk)
@@ -766,18 +789,46 @@ impl VulkanDevice
     // Creates a host-visible buffer for transfers, uniforms and indirect arguments.
     mtd createChunk(size: u64)->VulkanChunk fail
     {
-        var result: VulkanChunk
         let usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
                     .VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                     .VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT
-        var info = VkBufferCreateInfo{size: size, usage: usage, sharingMode: .VK_SHARING_MODE_EXCLUSIVE}
-        try check(.vkd.vkCreateBuffer(.device, ref info, null, ref result.buffer), "vkCreateBuffer")
-        var requirements: VkMemoryRequirements
-        .vkd.vkGetBufferMemoryRequirements(.device, result.buffer, ref requirements)
-        result.allocation = try .memory.allocate(requirements, .Upload, true)
-        try check(.vkd.vkBindBufferMemory(.device, result.buffer, result.allocation.memory, result.allocation.offset), "vkBindBufferMemory")
-        result.size = size
-        return result
+        let raw = try .createRawBuffer(size, usage, .Upload)
+        return {buffer: raw.buffer, allocation: raw.allocation, size: size}
+    }
+
+    // Reclaims completed resources before admitting new streamed uploads. An idle staging
+    // buffer may be released after a denial, so a large earlier transfer cannot pin the pool.
+    mtd beginStreamingUploads()
+    {
+        if .memory.budget
+        {
+            .collect(false)
+            if .lastStreamingDenials != .memory.budgetDenials
+            {
+                .lastStreamingDenials = .memory.budgetDenials
+                var index = 0_u64
+                while index < .chunks.count
+                {
+                    let chunk = ref .chunks[index]
+                    if chunk.active or chunk.used
+                    {
+                        index += 1
+                        continue
+                    }
+
+                    .vkd.vkDestroyBuffer(.device, chunk.buffer, null)
+                    .memory.free(chunk.allocation)
+                    .chunks.removeAt(index)
+                }
+            }
+        }
+
+        .memory.streaming = true
+    }
+
+    mtd endStreamingUploads()
+    {
+        .memory.streaming = false
     }
 
     // Returns the command buffer that collects work recorded outside lists, beginning it.

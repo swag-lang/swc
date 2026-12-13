@@ -22,6 +22,7 @@ struct RenderViewState
     dynamicResolution:  DynamicResolution     // Render scale of the frames to come.
     measuredFrame:      u64                   // Profiler frame whose time the render scale last took.
     culling:            ViewCulling            // Slot-ordered camera visibility for the current frame.
+    occlusion:          StreamingOcclusion     // GPU depth feedback for streaming priority.
     drawItems:          Array!{DrawItem}       // Camera draws followed by the casters of each shadow view.
     shadowPipelines:    PipelineCache         // Shadow variants of a view with its own bias.
     shadowBias:         Vector2               // Constant and slope bias baked into shadow pipelines.
@@ -37,6 +38,7 @@ struct RenderViewState
     tracedReflections:  TracedReflections        // Reflections traced through `rayStructures`, beside the screen-space ones.
     levelFades:         LevelFades               // Level each draw of a primitive with levels shows, and its crossfades.
     drawnTriangles:     u64                      // Triangles of the camera's draws of the last frame.
+    occludedDraws:      u64                      // Camera draws omitted after verifying current occlusion.
     shadowTriangles:    u64                      // Triangles of the casters of every shadow view of the last frame.
     requestedScale:     f32                      // Override of the settings for the renderer's default view.
 }
@@ -53,6 +55,7 @@ impl RenderViewState
         .post.resetExposure()
         .levelFades.clear()
         .shadows.resetCascadeEye()
+        .occlusion.reset()
     }
 
     mtd resetScene(device: IDevice)
@@ -60,6 +63,7 @@ impl RenderViewState
         .restart()
         .shadows.release(device)
         .globalIllumination.release(device)
+        .occlusion.release(device)
     }
 
     mtd resetGeometry(device: IDevice)
@@ -76,6 +80,7 @@ impl RenderViewState
     mtd release(device: IDevice)
     {
         .frameProfiler.release(device)
+        .occlusion.release(device)
         .histories.release(device)
         .screenSpace.release(device)
         .upscaler.release(device)

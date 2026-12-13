@@ -163,7 +163,6 @@ func requireStable(early, settled: *const Pixel.Image)
     var renderer = expect Renderer.create(gpu)
     renderer.settings.setQuality(.High)
     renderer.settings.environmentIntensity = 0
-    renderer.settings.autoExposure.lockAfterFrames = 16
     expect renderer.upload(ref scene)
 
     // At thumbnail sizes a five-pixel neighborhood covers several unrelated pieces of masonry.
@@ -217,15 +216,12 @@ func requireStable(early, settled: *const Pixel.Image)
     }
 
     let travelled = expect gpu.readTarget(target)
-    let movingExposure = readFloats(gpu, renderer.post.exposure, 0, 4)
     for 47
     {
         expect renderer.render(ref world, camera, target, black)
     }
 
     let stopped = expect gpu.readTarget(target)
-    let stoppedExposure = readFloats(gpu, renderer.post.exposure, 0, 4)
-    Swag.require(movingExposure[1] == stoppedExposure[1], "metered exposure changed during inspection")
     requireStable(ref travelled, ref stopped)
 }
 
@@ -257,7 +253,6 @@ func requireStable(early, settled: *const Pixel.Image)
     renderer.settings.toneMapper = .Agx
     renderer.settings.autoExposure.lowPercentile = 0.30
     renderer.settings.autoExposure.highPercentile = 0.98
-    renderer.settings.autoExposure.lockAfterFrames = 16
     expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: 960, height: 540})
     defer gpu.destroyTarget(target)

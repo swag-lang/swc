@@ -355,8 +355,6 @@ func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, displ
     // The studio previews models without a lighting rig. Authored lights supply all radiance
     // for a lit scene, including the input to both indirect-lighting passes.
     result.environmentIntensity = hasSceneLights ? 0 : 1
-    // Meter the initial framing and keep the result while judging the model from other angles.
-    result.autoExposure.lockAfterFrames = 16
     let solar = settings.solarSky and not result.neutralLighting
     result.solarSky = {solar, cast(f32, settings.solarMinute) / 60}
     if solar

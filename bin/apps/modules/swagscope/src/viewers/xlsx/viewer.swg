@@ -70,6 +70,12 @@ struct Panel
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.xlsx.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
         .fitGridMargins()
@@ -999,7 +1005,7 @@ private impl Panel
 
         let controls = host.createCommandGroup(Viewer.pageArrowsWidth(result.themeMetrics()))
         result.steps.createArrows(controls, .Sheet, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showSheet(view.visible[index]) })
-        result.sheetStrip = SheetStrip.create(host.createInfoGroup(SheetStrip.MaxWidth), func|view = result|(index) { view.showSheet(index) })
+        result.sheetStrip = SheetStrip.create(host.createInfoGroup(SheetStrip.MaxWidth), result)
         result.sheetStrip.hide()
 
         result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
@@ -1082,7 +1088,7 @@ func createWorkbookViewer(host: Viewer.Host, loader: func(string)->Workbook fail
     host.attachView(view)
     host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
     view.outline = DocumentOutline.create(host)
-    view.outline.sigSelected += func|view|(_, index) { view.showSheet(index) }
+    view.outline.sigSelected += func|view|(_, index) { view.sendCommandEvent(WorkbookCommands.Sheet, [Format.toString("--sheet=%", index + 1).toString()]) }
     host.setLensSource(func|view|(entries) { view.describeLens(entries) })
     host.setSearch({
         collectMatches: func|view|(query, options, progress, matches) => view.collectCellMatches(query, options, progress, matches),

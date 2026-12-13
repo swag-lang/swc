@@ -250,6 +250,12 @@ struct Panel
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.epub.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onStateEvent(evt: *StateEvent)
     {
         if evt.kind == .Hide and .overlayPlaying
@@ -1622,14 +1628,14 @@ private impl Panel
         {
             .dockStyle  = .Left
             .toolTip    = texts().ui_ReadAloudTip
-            .sigPressed += func|view = result|(_) { view.toggleOverlay() }
+            .sigPressed += func|view = result|(_) { view.sendCommandEvent("scope.epub.readAloud") }
         }
 
         result.chapterLabel = result.steps.createReading(commands, readings, "scope.epub.page", .Chapter, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.selectStep(index) })
 
         with result.zoomLabel = Viewer.createZoomButton(readings, "scope.epub.zoom", appStrings().cmd_ZoomMenu)
         {
-            .sigPressed += func|view = result|(_) { view.showZoomMenu() }
+            .sigPressed += func|view = result|(_) { view.sendCommandEvent("scope.epub.zoomMenu") }
         }
 
         result.zoomLabel.setText(Viewer.zoomText(result.zoomPercent))

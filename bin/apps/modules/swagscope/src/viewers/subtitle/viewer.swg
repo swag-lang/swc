@@ -658,6 +658,12 @@ struct Panel
 
 impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.subtitle.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
         if evt.kind == .LanguageChanged
@@ -1554,7 +1560,7 @@ impl Panel
             .dockStyle = .Right
             .toolTip   = texts().ui_GoToTime
             .style.setFont(result.theme().createDefaultFontFs(12), .Regular)
-            .sigPressed += func|view = result|(_) { view.promptGoToTime() }
+            .sigPressed += func|view = result|(_) { view.sendCommandEvent("scope.subtitle.goToTime") }
         }
 
         result.timeButton.setQuietText(Viewer.durationText(result.duration))

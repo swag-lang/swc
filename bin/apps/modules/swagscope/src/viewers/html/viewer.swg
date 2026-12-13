@@ -80,6 +80,12 @@ const ReadingColumn = 680.0
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.html.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
         if evt.kind == .LanguageChanged
@@ -187,7 +193,7 @@ private impl Panel
     mtd createZoomControl(info: *Wnd)
     {
         .zoomLabel = Viewer.createZoomButton(info, "scope.html.zoom", texts().ui_ZoomMenu)
-        .zoomLabel.sigPressed += func|viewer = me|(_) { viewer.showZoomMenu() }
+        .zoomLabel.sigPressed += func|viewer = me|(_) { viewer.sendCommandEvent("scope.html.zoomMenu") }
     }
 
     // Routes the zoom shortcuts to the page, wherever the keyboard focus is inside it.

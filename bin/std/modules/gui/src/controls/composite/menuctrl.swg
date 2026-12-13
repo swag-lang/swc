@@ -1991,8 +1991,13 @@ public impl MenuCtrl
     // menu entries; icon-only buttons centre the menu. Window margins take priority over that
     // alignment. A [[Gui.IconButtonArrowPosition.RightUpward]] marker prefers the upper side;
     // other markers prefer the lower side. When `autoDestroy` is true, the menu destroys
-    // itself and its submenu tree after the modal loop.
-    mtd doModal(button: *IconButton, autoDestroy: bool = false)->maybe WndId => .doModalImpl({}, .TopLeft, autoDestroy, button, true)
+    // itself and its submenu tree after the modal loop. By default the menu also posts the
+    // selected command. Pass `dispatchCommand: false` when the selected identifier is a modal
+    // answer that the caller uses to build a command invocation.
+    mtd doModal(button: *IconButton, autoDestroy: bool = false, dispatchCommand = true)->maybe WndId
+    {
+        return .doModalImpl({}, .TopLeft, autoDestroy, button, dispatchCommand)
+    }
 
     // Runs a popup menu modally at `surfacePos` and returns its selected command, or null when dismissed.
     //

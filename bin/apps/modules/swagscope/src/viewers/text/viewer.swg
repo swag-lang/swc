@@ -1959,13 +1959,13 @@ impl Panel
         .info = host.createInfoGroup(Viewer.InfoOptionsWidth + Viewer.ZoomSlotWidth)
         with .optionsButton = Viewer.createInfoOptionsButton(.info)
         {
-            .sigPressed += func|view = me|(_) { view.showOptions() }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.text.options") }
         }
 
         with .zoomLabel = Viewer.createZoomButton(.info, "scope.text.zoom", texts().ui_ZoomMenu)
         {
             .dockStyle  = .Right
-            .sigPressed += func|view = me|(_) { view.showZoomMenu() }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.text.zoomMenu") }
         }
     }
 

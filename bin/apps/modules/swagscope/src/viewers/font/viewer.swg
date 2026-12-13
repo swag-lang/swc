@@ -407,6 +407,11 @@ func queriedGlyphIndex(query: string)->u32
 
 // The font viewer: a specimen of the face, a sample field, and the glyph pages browsed from the
 // command bar.
+private struct FaceOptions
+{
+    face: u32
+}
+
 struct FontMapPosition
 {
     pageStart: u32
@@ -642,24 +647,37 @@ private impl Panel
             for name, index in names
             {
                 let label = index == selectedFace ? Format.toString("✓ %", deref name) : deref name
-                .addItem(label, Format.toString("scope.font.face.%", index), icon)
+                .addItem(label, Format.toString("%", index + 1), icon)
             }
         }
 
-        let selected = menu.doModal(.faceButton.surfaceRect().center(), autoDestroy: true) orelse ""
-        for index in 0 until .faceCount
+        let selected = menu.doModal(.faceButton.surfaceRect().center(), autoDestroy: true, dispatchCommand: false) orelse ""
+        if selected.count
         {
-            if selected == Format.toString("scope.font.face.%", index)
-            {
-                var error: Swag.Error
-                catch .selectFace(index) into error
-                if error.value() != null
-                {
-                    .services.failed(me, Viewer.failureText(error.value()))
-                }
+            .sendCommandEvent("scope.font.chooseFace", ["--face", selected])
+        }
+    }
 
-                return
-            }
+    mtd chooseFace(arguments: [..] const string)
+    {
+        if not arguments.count
+        {
+            .showFaceMenu()
+            return
+        }
+
+        var options: FaceOptions
+        discard catch CommandLine.parse(ref options, arguments) { return; }
+        if not options.face or options.face > .faceCount
+        {
+            return
+        }
+
+        var error: Swag.Error
+        catch .selectFace(options.face - 1) into error
+        if error.value() != null
+        {
+            .services.failed(me, Viewer.failureText(error.value()))
         }
     }
 
@@ -784,6 +802,16 @@ private impl Panel
         }, list: false)
 
         let strings = texts()
+        entries.addArgumentCommand("scope.font.chooseFace", strings.ui_ChooseFace, .GoTo, func|view = me|(args) { view.chooseFace(args) }, disabled: .faceCount < 2)
+        if entries.query.count and .faceCount > 1
+        {
+            for name, index in .faceNames
+            {
+                let option = Format.toString("--face=%", index + 1)
+                entries.addInvocation("scope.font.chooseFace", [option.toString()], deref name, .GoTo, checked: .faceIndex == index)
+            }
+        }
+
         .steps.addPageJump(entries, "scope.font.goToPage")
         entries.add(strings.ui_FontTables, .File, func|view = me|() { view.showFontTables() }, disabled: .document == null, bindId: "scope.font.tables")
         entries.add(strings.ui_CharacterRange, .GoTo, func|view = me|() { view.showRangeMenu() }, disabled: .document == null, bindId: "scope.font.range")
@@ -1046,7 +1074,7 @@ impl Panel
             .hide()
             .sigPressed += func|view = me|(_)
             {
-                view.showFaceMenu()
+                view.sendCommandEvent("scope.font.chooseFace")
             }
         }
 

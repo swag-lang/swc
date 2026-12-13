@@ -1607,26 +1607,26 @@ private impl Panel
         .playButton.enable(false)
         .playButton.sigPressed += func|view = me|(_)
         {
-            view.requestPlaybackToggle()
+            view.sendCommandEvent("scope.video.playPause")
             view.notePlaybackGesture()
         }
 
         .bottomVeil.timeButton.toolTip    = strings.ui_TipTime
-        .bottomVeil.timeButton.sigPressed += func|view = me|(_) { view.promptGoToTime() }
+        .bottomVeil.timeButton.sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.video.goToTime") }
 
         .muteButton.toolTip = strings.ui_TipMute
         .muteButton.enable(false)
-        .muteButton.sigCheckedChanged += func|view = me|(button) { view.setMuted(button.isChecked) }
+        .muteButton.sigCheckedChanged += func|view = me|(_) { view.sendCommandEvent("scope.video.mute") }
 
         .volumeSlider.toolTip    = strings.ui_TipVolume
         .volumeSlider.sigChanged += func|view = me|(slider) { view.setVolume(slider.value()) }
 
         .tracksButton.toolTip = strings.ui_TipTracks
         .tracksButton.enable(false)
-        .tracksButton.sigPressed += func|view = me|(_) { view.showTracks() }
+        .tracksButton.sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.video.tracks") }
 
         .optionsButton.toolTip    = strings.ui_TipOptions
-        .optionsButton.sigPressed += func|view = me|(_) { view.showOptions() }
+        .optionsButton.sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.video.options") }
 
         // A drag may cross hundreds of frames. Decode its final position once instead of
         // serially decoding every intermediate value queued by the pointer movement.

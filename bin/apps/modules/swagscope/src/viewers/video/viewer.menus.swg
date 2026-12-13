@@ -558,10 +558,10 @@ impl Panel
 
         .services.playback.addOptionRows(page, me)
         page.addLink(strings.ui_OptionSpeed, Viewer.playbackRateText(.playbackRate), func|view = me|(speeds) { view.describeSpeeds(speeds) }, theme.icon(.PlaybackSpeed, iconSize))
-        page.addAction(strings.cmd_GoToTime, func|view = me|() { view.promptGoToTime() }, disabled: not .hasFrame, closesSheet: true, icon: theme.icon(.GoTo, iconSize))
-        page.addAction(strings.cmd_GoToFrame, func|view = me|() { view.promptGoToFrame() }, disabled: not .canGoToFrame(), closesSheet: true, icon: theme.icon(.GoTo, iconSize))
-        page.addAction(strings.cmd_UndoSeek, func|view = me|() { view.undoSeek() }, disabled: .previousSeek < 0, icon: theme.icon(.ChevronLeft, iconSize))
-        page.addAction(strings.cmd_PlaybackHelp, func|view = me|() { view.showPlaybackHelp() }, closesSheet: true, icon: theme.icon(.Information, iconSize))
+        page.addAction(strings.cmd_GoToTime, func|view = me|() { view.sendCommandEvent("scope.video.goToTime") }, disabled: not .hasFrame, closesSheet: true, icon: theme.icon(.GoTo, iconSize))
+        page.addAction(strings.cmd_GoToFrame, func|view = me|() { view.sendCommandEvent("scope.video.goToFrame") }, disabled: not .canGoToFrame(), closesSheet: true, icon: theme.icon(.GoTo, iconSize))
+        page.addAction(strings.cmd_UndoSeek, func|view = me|() { view.sendCommandEvent("scope.video.undoSeek") }, disabled: .previousSeek < 0, icon: theme.icon(.ChevronLeft, iconSize))
+        page.addAction(strings.cmd_PlaybackHelp, func|view = me|() { view.sendCommandEvent("scope.video.playbackHelp") }, closesSheet: true, icon: theme.icon(.Information, iconSize))
     }
 
     // Describes the available sound track and subtitle choices.

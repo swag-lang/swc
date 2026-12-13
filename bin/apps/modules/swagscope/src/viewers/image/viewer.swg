@@ -1331,6 +1331,7 @@ impl Panel
     {
         let texts = texts()
         let lens  = appStrings()
+        entries.add(lens.cmd_Options, .Settings, func|view = me|() { view.showCompactOptions() }, bindId: "scope.image.options")
         entries.add(texts.ui_TipPrevious, .ChevronLeft, func|view = me|() { view.navigate(-1) }, disabled: not .previousButton.isEnabled(), defaultKey: {modifiers: .None, key: .Left}, bindId: "scope.image.tipPrevious")
         entries.add(texts.ui_TipNext, .ChevronRight, func|view = me|() { view.navigate(1) }, disabled: not .nextButton.isEnabled(), defaultKey: {modifiers: .None, key: .Right}, bindId: "scope.image.tipNext")
         entries.add(texts.ui_TipTransform, .Redo, func|view = me|() { view.showTransformMenu() }, bindId: "scope.image.transform")
@@ -1859,7 +1860,7 @@ private impl Panel
         {
             .dockStyle = .Right
             .hide()
-            .sigPressed += func|view = me|(_) { view.showCompactOptions() }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.image.options") }
         }
 
         with .previousButton = Viewer.createActionButton(.actions, .ChevronLeft)
@@ -1867,7 +1868,7 @@ private impl Panel
             .dockStyle = .Left
             .toolTip   = texts().ui_TipPrevious
             .enable(me.services.navigateFile != null)
-            .sigPressed += func|view = me|(_) { view.navigate(-1) }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.image.tipPrevious") }
         }
 
         with .nextButton = Viewer.createActionButton(.actions, .ChevronRight)
@@ -1875,7 +1876,7 @@ private impl Panel
             .dockStyle = .Left
             .toolTip   = texts().ui_TipNext
             .enable(me.services.navigateFile != null)
-            .sigPressed += func|view = me|(_) { view.navigate(1) }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.image.tipNext") }
         }
 
         with .transformButton = Viewer.createActionDropDown(.actions, .Redo)
@@ -1884,7 +1885,7 @@ private impl Panel
             .margin.x  = 8
             .toolTip   = texts().ui_TipTransform
             .setArrowPosition(.RightUpward)
-            .sigPressed += func|view = me|(_) { view.showTransformMenu() }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.image.transform") }
         }
 
         with .playModeButton = Viewer.PlaybackButton.create(.actions, me, playback, showSlideDuration: true)
@@ -1903,7 +1904,7 @@ private impl Panel
             .margin.x  = 10
             .toolTip   = texts().ui_TipPlay
             .hide()
-            .sigPressed += func|view = me|(_) { view.toggleAnimation() }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.image.playPause") }
         }
 
         with .timeline = Slider.create(.actions, {0, 0, 128, 36})
@@ -1983,7 +1984,7 @@ private impl Panel
     {
         .zoomLabel            = Viewer.createZoomButton(.info, "scope.image.zoom", texts().ui_ZoomMenu)
         .zoomLabel.margin     = {6, 0, 6, 0}
-        .zoomLabel.sigPressed += func|view = me|(_) { view.showZoomMenu() }
+        .zoomLabel.sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.image.zoomMenu") }
     }
 
     // Returns the reading of the content under `local`, a point of the picture view: the pixel

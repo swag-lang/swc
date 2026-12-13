@@ -1876,6 +1876,7 @@ impl Panel
         entries.add(strings.cmd_VolumeUp, .Volume, func|view = me|() { view.stepVolume(1) }, disabled: not .canStepVolume(1), defaultKey: {key: .Up}, bindId: "scope.sound.volumeUp")
         entries.add(strings.cmd_VolumeDown, .Volume, func|view = me|() { view.stepVolume(-1) }, disabled: not .canStepVolume(-1), defaultKey: {key: .Down}, bindId: "scope.sound.volumeDown")
 
+        entries.add(texts.cmd_Options, .Settings, func|view = me|() { view.showCompactOptions() }, bindId: "scope.sound.options")
         entries.add(texts.cmd_PlayMode,
                     .RepeatAll,
                     func|view = me|()
@@ -2428,7 +2429,7 @@ impl Panel
         with .optionsButton = Viewer.createOptionsButton(.commands)
         {
             .dockStyle  = .Right
-            .sigPressed += func|view = me|(_) { view.showCompactOptions() }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.sound.options") }
             .hide()
         }
 
@@ -2443,7 +2444,7 @@ impl Panel
             .dockStyle = .Left
             .toolTip   = texts().ui_TipPlay
             .enable(false)
-            .sigPressed += func|view = me|(_) { view.requestPlaybackToggle() }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.sound.playPause") }
         }
 
         with .stopButton = Viewer.createActionButton(.commands, .Stop)
@@ -2452,7 +2453,7 @@ impl Panel
             .margin.x  = 8
             .toolTip   = texts().ui_TipStop
             .enable(false)
-            .sigPressed += func|view = me|(_) { view.requestPlaybackStop() }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.sound.stop") }
         }
 
         with .backwardButton = Viewer.createActionButton(.commands, .SeekBackward)
@@ -2461,7 +2462,7 @@ impl Panel
             .margin.x  = 8
             .toolTip   = texts().ui_TipBackward
             .enable(false)
-            .sigPressed += func|view = me|(_) { view.seekRelative(-SeekSeconds) }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.sound.seekBackward") }
         }
 
         with .forwardButton = Viewer.createActionButton(.commands, .SeekForward)
@@ -2470,7 +2471,7 @@ impl Panel
             .margin.x  = 8
             .toolTip   = texts().ui_TipForward
             .enable(false)
-            .sigPressed += func|view = me|(_) { view.seekRelative(SeekSeconds) }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.sound.seekForward") }
         }
 
         with .volumeSlider = Slider.create(.commands, {0, 0, 96, 36})
@@ -2491,7 +2492,7 @@ impl Panel
             .toolTip   = texts().ui_TipMute
             .setCheckIndicator(.Ink)
             .enable(false)
-            .sigCheckedChanged += func|view = me|(button) { view.setMuted(button.isChecked) }
+            .sigCheckedChanged += func|view = me|(_) { view.sendCommandEvent("scope.sound.mute") }
         }
 
         with .timeLabel = Label.create(.commands, "", {0, 0, 128, 36}, null, .SecondaryText)

@@ -105,14 +105,23 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(view.sheet == 0 and strip.active == 0)
     Swag.require(strip.names[0].themeColors().btnIcon_Text == colors.label_Text)
 
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Sheet, ["--sheet", "2"])
+    Swag.require(view.sheet == 0)
     view.setShowHidden(true)
-    view.showSheet(2)
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Sheet, ["--sheet", "2"])
+    Swag.require(view.sheet == 1 and strip.active == 1)
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Sheet, ["--sheet=3"])
+    Swag.require(view.sheet == 2 and strip.active == 2)
     strip.resize(strip.names[0].position.width + strip.names[2].position.width, strip.position.height)
     let others = strip.overflowSheets()
     Swag.require(strip.more.isLocallyVisible() and strip.names[2].isLocallyVisible())
     Swag.require(others.count and not others.contains(2_u64))
     Swag.require(strip.more.text() == Format.toString(appStrings().ui_MoreSheets, others.count))
     Swag.require(strip.more.surfaceRect().right() <= strip.surfaceRect().right() + 1)
+    host.clickPopupMenuItemWhenShown(others[0] == 0 ? "0" : "1")
+    window.sendCommandEvent(Xlsx.WorkbookCommands.MoreSheets)
+    Swag.require(host.autoHandled)
+    Swag.require(view.sheet == others[0] and strip.active == others[0])
 }
 
 // A colon and a cell address in the lens select that cell of the sheet in view, from the reading

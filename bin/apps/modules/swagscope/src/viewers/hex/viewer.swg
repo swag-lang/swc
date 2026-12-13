@@ -1364,7 +1364,7 @@ impl Panel
             .enable(false)
             .sigPressed += func|view = result|(_)
             {
-                view.grid.promptGoToOffset()
+                view.sendCommandEvent("scope.hex.goTo")
             }
         }
 
@@ -1374,7 +1374,7 @@ impl Panel
             .enable(false)
             .sigPressed += func|view = result|(_)
             {
-                view.grid.copySelection(.Bytes)
+                view.sendCommandEvent("scope.hex.copyBytes")
             }
         }
 
@@ -1457,13 +1457,13 @@ impl Panel
         let info = host.createInfoGroup(Viewer.InfoOptionsWidth + Viewer.ZoomSlotWidth)
         with .optionsButton = Viewer.createInfoOptionsButton(info)
         {
-            .sigPressed += func|view = me|(_) { view.showOptions() }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.hex.options") }
         }
 
         with .zoomLabel = Viewer.createZoomButton(info, "scope.hex.zoom", texts().ui_ZoomMenu)
         {
             .dockStyle  = .Right
-            .sigPressed += func|view = me|(_) { view.showZoomMenu() }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.hex.zoomMenu") }
         }
     }
 

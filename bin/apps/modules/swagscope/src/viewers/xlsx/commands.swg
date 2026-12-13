@@ -5,6 +5,8 @@ using Core, Gui
 
 namespace WorkbookCommands
 {
+    const Sheet        = "scope.xlsx.goToSheet"
+    const MoreSheets   = "scope.xlsx.moreSheets"
     const Cell         = "scope.xlsx.goToCell"
     const Pivot        = "scope.xlsx.goToPivot"
     const PivotGroup   = "scope.xlsx.pivotGroup"
@@ -12,6 +14,11 @@ namespace WorkbookCommands
     const PivotStatus  = "scope.xlsx.pivotStatus"
     const PivotValues  = "scope.xlsx.choosePivotValues"
     const PivotPage    = "scope.xlsx.pivotPage"
+}
+
+private struct SheetOptions
+{
+    sheet: u64
 }
 
 private struct CellOptions
@@ -51,6 +58,7 @@ impl Panel
     mtd addWorkbookCommands(entries: *Viewer.LensEntries)
     {
         let local = texts()
+        .addSheetCommands(entries)
         entries.addArgumentCommand(WorkbookCommands.Cell, local.cmd_GoToCell, .GoTo, func|view = me|(args) { view.goToCellCommand(args) }, disabled: .visible.isEmpty())
         entries.addArgumentCommand(WorkbookCommands.Pivot, local.ui_PivotTable, .GoTo, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.Pivot, args) }, list: false)
         entries.addArgumentCommand(WorkbookCommands.PivotGroup, local.ui_AllPivotGroups, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotGroup, args) }, list: false)
@@ -58,6 +66,33 @@ impl Panel
         entries.addArgumentCommand(WorkbookCommands.PivotStatus, local.ui_ChoosePivotValues, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotStatus, args) }, disabled: .pivotLoad.started, list: false)
         entries.addArgumentCommand(WorkbookCommands.PivotValues, local.ui_ChoosePivotValues, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotValues, args) }, disabled: .pivotLoad.started, list: false)
         entries.addArgumentCommand(WorkbookCommands.PivotPage, local.ui_ApplyFilter, .Filter, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotPage, args) }, disabled: .pivotLoad.started, list: false)
+    }
+
+    mtd addSheetCommands(entries: *Viewer.LensEntries)
+    {
+        entries.addArgumentCommand(WorkbookCommands.Sheet, appStrings().ui_MoreSheetsTip, .GoTo, func|view = me|(args) { view.goToSheetCommand(args) }, list: false)
+        entries.add(appStrings().ui_MoreSheetsTip, .GoTo, func|view = me|() { view.sheetStrip.showMore() }, disabled: not .sheetStrip.more.isLocallyVisible(), bindId: WorkbookCommands.MoreSheets)
+        if entries.query.isEmpty() and entries.prefix == .None
+        {
+            return
+        }
+
+        for index in .visible
+        {
+            let name   = .workbook.sheets[index].name
+            let option = Format.toString("--sheet=%", index + 1)
+            entries.addInvocation(WorkbookCommands.Sheet, [option.toString()], name, .File, checked: .sheet == index)
+        }
+    }
+
+    mtd goToSheetCommand(arguments: [..] const string)
+    {
+        var options: SheetOptions
+        discard catch CommandLine.parse(ref options, arguments) { return; }
+        if options.sheet and Slice.contains(.visible.toSlice(), options.sheet - 1)
+        {
+            .showSheet(options.sheet - 1)
+        }
     }
 
     mtd goToCellCommand(arguments: [..] const string)

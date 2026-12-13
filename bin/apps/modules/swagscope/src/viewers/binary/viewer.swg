@@ -954,6 +954,12 @@ impl IActionUI for Action
 
 impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.binary.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
         switch evt.kind
@@ -1294,7 +1300,7 @@ impl Panel
             .toolTip   = texts.ui_MenuBack
             .enable(false)
             .hide()
-            .sigPressed += func|view = me|(_) { discard view.navigateHistory(-1) }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.binary.menuBack") }
         }
 
         with .forwardButton = Viewer.createActionButton(.commands, .ChevronRight)
@@ -1303,7 +1309,7 @@ impl Panel
             .toolTip   = texts.ui_MenuForward
             .enable(false)
             .hide()
-            .sigPressed += func|view = me|(_) { discard view.navigateHistory(1) }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.binary.menuForward") }
         }
     }
 

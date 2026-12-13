@@ -12,7 +12,7 @@ struct SheetStrip
 {
     using wnd: Wnd
 
-    late select: func||(u64)     // Shows the sheet at a workbook index.
+    late commandTarget: *Wnd     // The viewer that owns the sheet commands.
     late more:   *IconButton     // Opens the sheets the line has no room for.
 
     names:  Array!{*IconButton}     // One quiet control per sheet the reader can visit, in workbook order.
@@ -49,14 +49,14 @@ impl SheetStrip
     // Widest the names grow on the reading line before the others go into the `+N` menu.
     const MaxWidth = 360.0
 
-    // Creates an empty strip in the information group `info`; a click on a name calls `select`.
-    func create(info: *Wnd, select: func||(u64))->*SheetStrip
+    // Creates an empty strip in the information group `info`; a click on a name selects the sheet in `commandTarget`.
+    func create(info, commandTarget: *Wnd)->*SheetStrip
     {
         with let result = Wnd.create!{SheetStrip}(info, "scope.xlsx.sheets")
         {
             .dockStyle       = .Center
             .backgroundStyle = .Transparent
-            .select          = select
+            .commandTarget   = commandTarget
         }
 
         with result.more = IconButton.createQuiet(result, "scope.xlsx.moreSheets")
@@ -64,7 +64,7 @@ impl SheetStrip
             .toolTip = appStrings().ui_MoreSheetsTip
             .style.setFont(result.theme().createDefaultFontFs(12), .Regular)
             .style.addStyleSheetColors("btnIcon_Text $label_TextFaint")
-            .sigPressed += func|strip = result|(_) { strip.showMore() }
+            .sigPressed += func|strip = result|(_) { strip.commandTarget.sendCommandEvent(WorkbookCommands.MoreSheets) }
             .hide()
         }
 
@@ -87,7 +87,7 @@ impl SheetStrip
             with let name = IconButton.createQuiet(me, "scope.xlsx.sheet", menu: false)
             {
                 .style.setFont(me.theme().createDefaultFontFs(12), .Regular)
-                .sigPressed += func|strip = me, index|(_) { strip.select(index) }
+                .sigPressed += func|strip = me, index|(_) { strip.selectSheet(index) }
                 .setQuietText(page.hidden ? Format.toString(texts().ui_Hidden, page.name) : String.from(page.name))
             }
 
@@ -197,6 +197,12 @@ impl SheetStrip
         }
     }
 
+    private mtd selectSheet(index: u64)
+    {
+        let option = Format.toString("--sheet=%", index + 1)
+        .commandTarget.sendCommandEvent(WorkbookCommands.Sheet, [option.toString()])
+    }
+
     // Offers the sheets the line has no room for, and shows the one chosen.
     mtd showMore()
     {
@@ -207,15 +213,15 @@ impl SheetStrip
             {
                 for index, i in me.sheets where index == sheet
                 {
-                    .addItem(me.names[i].text(), Format.toString("scope.xlsx.sheet.%", sheet))
+                    .addItem(me.names[i].text(), Format.toString("%", sheet))
                 }
             }
         }
 
-        let chosen = menu.doModal(.more, autoDestroy: true) orelse ""
-        for sheet in others where Format.toString("scope.xlsx.sheet.%", sheet) == chosen
+        let chosen = menu.doModal(.more, autoDestroy: true, dispatchCommand: false) orelse ""
+        for sheet in others where Format.toString("%", sheet) == chosen
         {
-            .select(sheet)
+            .selectSheet(sheet)
         }
     }
 }

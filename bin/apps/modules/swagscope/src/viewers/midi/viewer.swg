@@ -169,6 +169,13 @@ private impl Panel
 
         let menu    = MenuCtrl.createPopup(me, owner: me)
         let percent = .zoomPercent()
+        menu.onPrepareItem = func(_, item)
+        {
+            if Utf8.startsWith(item.id orelse "", "scope.midi.zoom")
+            {
+                item.icon = {}
+            }
+        }
         menu.addItem("25 %", "scope.midi.zoom25", checked: percent == 25)
         menu.addItem("50 %", "scope.midi.zoom50", checked: percent == 50)
         menu.addItem("100 %", "scope.midi.zoom100", checked: percent == 100)
@@ -418,13 +425,13 @@ impl Panel
 
         with result.optionsButton = Viewer.createInfoOptionsButton(result.info)
         {
-            .sigPressed += func|view = result|(_) { view.showOptions() }
+            .sigPressed += func|view = result|(_) { view.sendCommandEvent("scope.midi.options") }
         }
 
         with result.zoomLabel = Viewer.createZoomButton(result.info, "scope.midi.zoom", texts().ui_ZoomMenu)
         {
             .dockStyle  = .Right
-            .sigPressed += func|view = result|(_) { view.showZoomMenu() }
+            .sigPressed += func|view = result|(_) { view.sendCommandEvent("scope.midi.zoomMenu") }
         }
 
         result.applyLayout()

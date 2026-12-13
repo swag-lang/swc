@@ -378,7 +378,11 @@ struct ZoomButton
 {
     using button: IconButton
 
-    late view: *Markdown.View
+    late
+    {
+        view:          *Markdown.View
+        optionsButton: *IconButton
+    }
 
     zoomPercent:    u32 = 100
     statisticsLoad: Viewer.BackgroundLoad!{TextStatistics}
@@ -391,6 +395,11 @@ struct ZoomButton
 
 impl IWnd for ZoomButton
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Viewer.executeCommand(func|zoom = me|(entries) { zoom.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
         if not .statisticsLoad.claim(evt)
@@ -497,25 +506,38 @@ impl ZoomButton
         return direction != 0
     }
 
+    mtd describeLens(entries: *Viewer.LensEntries)
+    {
+        .describeReadingCommands(entries)
+        entries.addZoom(.In, .zoomPercent, func|zoom = me, percent = Viewer.zoomTarget(.In, .zoomPercent)|() { zoom.applyZoom(percent) })
+        entries.addZoom(.Out, .zoomPercent, func|zoom = me, percent = Viewer.zoomTarget(.Out, .zoomPercent)|() { zoom.applyZoom(percent) })
+        entries.addZoom(.Reset, .zoomPercent, func|zoom = me, percent = Viewer.zoomTarget(.Reset, .zoomPercent)|() { zoom.applyZoom(percent) })
+        entries.add(appStrings().cmd_ZoomMenu, .ZoomLevels, func|zoom = me|() { zoom.showZoomMenu() }, bindId: "scope.markdown.zoomMenu")
+        entries.add(texts().ui_Back, .ChevronLeft, func|zoom = me|() { zoom.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.markdown.back")
+        entries.add(texts().ui_Forward, .ChevronRight, func|zoom = me|() { zoom.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.markdown.forward")
+        entries.add(appStrings().cmd_Options, .Settings, func|zoom = me|() { showOptions(zoom.optionsButton, zoom.view, zoom) }, bindId: "scope.markdown.options")
+    }
+
     // The zoom menu opens from the same readout whether reached by pointer or lens.
     mtd showZoomMenu()
     {
         let percent = Viewer.pickZoom(.view, me, .zoomPercent)
         if percent
         {
-            .applyZoom(percent)
+            .sendCommandEvent(ConfigureReading, [Format.toString("--zoom=%", percent).toString()])
         }
     }
 
     // Creates the zoom menu of `view` at the persisted zoom, in the persisted measure and appearance.
-    func create(parent: *Wnd, view: *Markdown.View)->*ZoomButton
+    func create(parent: *Wnd, view: *Markdown.View, optionsButton: *IconButton)->*ZoomButton
     {
         with let result = Wnd.create!{ZoomButton}(parent, null, {0, 0, Viewer.ZoomButtonWidth, 32}, "scope.markdown.zoom")
         {
-            .view        = view
+            .view          = view
+            .optionsButton = optionsButton
             .zoomPercent = Viewer.clampZoom(g_ViewerSettings.zoomPercent)
             Viewer.configureZoomButton(result, texts().ui_ZoomMenu, .zoomPercent)
-            .sigPressed += func(button) { button.showZoomMenu() }
+            .sigPressed += func(button) { button.sendCommandEvent("scope.markdown.zoomMenu") }
         }
 
         return result
@@ -544,8 +566,8 @@ func themeName(index: u32)->string
     return index ? Names[Math.min(index - 1, Names.count - 1)] : texts().ui_ThemeApp
 }
 
-const WidthCount = 4_u32
-const ThemeCount = 6_u32
+const WidthCount = cast(u32, ReadingWidths.count)
+const ThemeCount = cast(u32, ReadingThemes.count)
 
 // Opens how the document reads: its measure and its appearance. Both choices are remembered, and
 // the keyboard returns to the document when it opened the sheet from there.
@@ -566,15 +588,14 @@ func describeOptions(page: *OptionSheet.Page, view: *Markdown.View, zoom: *ZoomB
 {
     page.addLink(texts().ui_Width,
                  widthName(g_ViewerSettings.widthIndex),
-                 func|view, zoom|(widths)
+                 func|zoom|(widths)
                  {
                      for index in WidthCount
                      {
-                         widths.addChoice(widthName(index), index == g_ViewerSettings.widthIndex, func|view, zoom, index|()
+                         widths.addChoice(widthName(index), index == g_ViewerSettings.widthIndex, func|zoom, index|()
                          {
-                             g_ViewerSettings.widthIndex = index
-                             applyViewerStyle(view, g_ViewerSettings.themeIndex, index, zoom.zoomPercent, applyColors: false)
-                             catch g_App.saveState()
+                             let option = Viewer.enumOption("width", ReadingWidths[index])
+                             zoom.sendCommandEvent(ConfigureReading, [option.toString()])
                          })
                      }
                  },
@@ -582,17 +603,14 @@ func describeOptions(page: *OptionSheet.Page, view: *Markdown.View, zoom: *ZoomB
 
     page.addLink(texts().ui_Theme,
                  themeName(g_ViewerSettings.themeIndex),
-                 func|view, zoom|(themes)
+                 func|zoom|(themes)
                  {
                      for index in ThemeCount
                      {
-                         themes.addChoice(themeName(index), index == g_ViewerSettings.themeIndex, func|view, zoom, index|()
+                         themes.addChoice(themeName(index), index == g_ViewerSettings.themeIndex, func|zoom, index|()
                          {
-                             g_ViewerSettings.themeIndex = index
-                             applyViewerStyle(view, index, g_ViewerSettings.widthIndex, zoom.zoomPercent)
-                             zoom.outline?.setDocumentThemeColors(viewerColors(index))
-                             zoom.services.informationChanged(view)
-                             catch g_App.saveState()
+                             let option = Viewer.enumOption("theme", ReadingThemes[index])
+                             zoom.sendCommandEvent(ConfigureReading, [option.toString()])
                          })
                      }
                  },
@@ -649,7 +667,7 @@ func createViewer(host: Viewer.Host)
     let optionsButton = Viewer.createInfoOptionsButton(actionGroup)
     optionsButton.dockStyle = .Right
 
-    with let zoomButton = ZoomButton.create(host.createInfoGroup(Viewer.ZoomSlotWidth), view)
+    with let zoomButton = ZoomButton.create(host.createInfoGroup(Viewer.ZoomSlotWidth), view, optionsButton)
     {
         .outline = DocumentOutline.create(host)
 
@@ -661,21 +679,8 @@ func createViewer(host: Viewer.Host)
         .outline.bindMarkdown(view, host.fileName())
     }
 
-    optionsButton.sigPressed += func|view, zoomButton|(button)
-    {
-        showOptions(button, view, zoomButton)
-    }
-
-    host.setLensSource(func|view, zoomButton, optionsButton|(entries)
-    {
-        entries.addZoom(.In, zoomButton.zoomPercent, func|zoomButton, percent = Viewer.zoomTarget(.In, zoomButton.zoomPercent)|() { zoomButton.applyZoom(percent) })
-        entries.addZoom(.Out, zoomButton.zoomPercent, func|zoomButton, percent = Viewer.zoomTarget(.Out, zoomButton.zoomPercent)|() { zoomButton.applyZoom(percent) })
-        entries.addZoom(.Reset, zoomButton.zoomPercent, func|zoomButton, percent = Viewer.zoomTarget(.Reset, zoomButton.zoomPercent)|() { zoomButton.applyZoom(percent) })
-        entries.add(appStrings().cmd_ZoomMenu, .ZoomLevels, func|zoomButton|() { zoomButton.showZoomMenu() }, bindId: "scope.markdown.zoomMenu")
-        entries.add(texts().ui_Back, .ChevronLeft, func|zoomButton|() { zoomButton.goBack() }, disabled: not zoomButton.history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.markdown.back")
-        entries.add(texts().ui_Forward, .ChevronRight, func|zoomButton|() { zoomButton.goForward() }, disabled: not zoomButton.history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.markdown.forward")
-        entries.add(appStrings().cmd_Options, .Settings, func|view, zoomButton, optionsButton|() { showOptions(optionsButton, view, zoomButton) }, bindId: "scope.markdown.options")
-    })
+    optionsButton.sigPressed += func|zoomButton|(_) { zoomButton.sendCommandEvent("scope.markdown.options") }
+    host.setLensSource(func|zoomButton|(entries) { zoomButton.describeLens(entries) })
 
     view.hookOnEvent = func|optionsButton, zoomButton|(_, evt)
     {

@@ -941,6 +941,7 @@ private impl Panel
         entries.add(strings.ui_Previous, .ChevronLeft, func|view = me|() { view.pdfView.previousPage() }, disabled: not .previousButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.pdf.previous")
         entries.add(strings.ui_Next, .ChevronRight, func|view = me|() { view.pdfView.nextPage() }, disabled: not .nextButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.pdf.next")
         entries.add(strings.ui_ShowPages, .Grid, func|view = me|() { view.openPages() }, disabled: not .pdfView.pageCount(), bindId: "scope.pdf.thumbnails")
+        entries.add(strings.ui_ExportPageShort, .Export, func|view = me|() { view.showExportMenu() }, disabled: not .pdfView.pageCount() or .pageExporting, bindId: "scope.pdf.exportMenu")
         entries.add(strings.ui_ExportPage, .SaveAs, func|view = me|() { view.promptExportPage() }, disabled: not .pdfView.pageCount() or .pageExporting, bindId: "scope.pdf.exportPage")
         entries.add(strings.ui_ExportRange, .Export, func|view = me|() { view.promptExportRange() }, disabled: not .pdfView.pageCount() or .pageExporting, bindId: "scope.pdf.exportRange")
         entries.add(strings.ui_ExportXmpPacket,
@@ -1115,7 +1116,7 @@ private impl Panel
         menu.addItem(texts().ui_ExportDpi150, "scope.pdf.exportDpi150", .theme().icon(.SaveAs, themeRowIconSize(.themeMetrics())))
         menu.addItem(texts().ui_ExportDpi300, "scope.pdf.exportDpi300", .theme().icon(.SaveAs, themeRowIconSize(.themeMetrics())), checked: true)
         menu.addItem(texts().ui_ExportDpi600, "scope.pdf.exportDpi600", .theme().icon(.SaveAs, themeRowIconSize(.themeMetrics())))
-        switch menu.doModal(.exportPageButton, autoDestroy: true) orelse ""
+        switch menu.doModal(.exportPageButton, autoDestroy: true, dispatchCommand: false) orelse ""
         {
         case "scope.pdf.exportDpi150": return 150
         case "scope.pdf.exportDpi300": return 300
@@ -1236,6 +1237,13 @@ private impl Panel
     {
         let menu    = MenuCtrl.createPopup(me, owner: me)
         let percent = .zoomPercent()
+        menu.onPrepareItem = func(_, item)
+        {
+            if Utf8.startsWith(item.id orelse "", "scope.pdf.zoom")
+            {
+                item.icon = {}
+            }
+        }
         menu.addItem("50 %", "scope.pdf.zoom50", checked: percent == 50)
         menu.addItem("100 %", "scope.pdf.zoomActual", checked: percent == 100)
         menu.addItem("125 %", "scope.pdf.zoom125", checked: percent == 125)
@@ -1356,7 +1364,7 @@ private impl Panel
             .dockStyle = .Left
             .toolTip   = texts().ui_ExportPageShort
             .enable(false)
-            .sigPressed += func|view = me|(_) { view.showExportMenu() }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.pdf.exportMenu") }
         }
     }
 
@@ -1368,7 +1376,7 @@ private impl Panel
             .dockStyle       = .Right
             .preferredSize.x = Viewer.ZoomButtonWidth
             .margin          = {Viewer.ZoomButtonInset, 0, Viewer.ZoomButtonInset, 0}
-            .sigPressed      += func|view = me|(_) { view.showZoomMenu() }
+            .sigPressed      += func|view = me|(_) { view.sendCommandEvent("scope.pdf.zoomMenu") }
         }
     }
 

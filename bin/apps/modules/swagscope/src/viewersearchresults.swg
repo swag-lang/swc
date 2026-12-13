@@ -149,7 +149,7 @@ impl ViewerSearchResults
                 {
                     if evt.modifiers == .Control
                     {
-                        pane.toggleContext()
+                        pane.window.sendCommandEvent(ContextCommand)
                     }
                     else
                     {
@@ -171,7 +171,7 @@ impl ViewerSearchResults
                 }
                 else if evt.key == .Escape
                 {
-                    pane.window.closeSearchResults()
+                    pane.window.sendCommandEvent(pane.projected ? ViewerCommands.SearchProjection : ViewerCommands.SearchResults)
                     evt.accepted = true
                 }
             }
@@ -363,9 +363,27 @@ impl ViewerSearchResults
         return ""
     }
 
+    mtd canShowContext()->bool => .isLocallyVisible() and .list.focusIndex < .list.lineCount()
+
+    mtd isContextExpanded()->bool => .canShowContext() and .contextIndex == .list.focusIndex
+
+    mtd setContextRadius(radius: u64)
+    {
+        if not .canShowContext() or not contextRadiusCommand(radius).count
+        {
+            return
+        }
+
+        if radius != .contextRadius or not .isContextExpanded()
+        {
+            .contextRadius = radius
+            .expandContext()
+        }
+    }
+
     mtd showContextMenu(surfacePos: Math.Point)
     {
-        if .list.focusIndex >= .list.lineCount()
+        if not .canShowContext()
         {
             return
         }
@@ -381,21 +399,17 @@ impl ViewerSearchResults
             menu.addRadioItem(Format.toString(texts.ui_SearchResultContextRadius, choice.radius), choice.id, checked: choice.radius == .contextRadius)
         }
 
-        let picked = menu.doModal(surfacePos, .TopLeft, autoDestroy: true) orelse ""
+        let picked = menu.doModal(surfacePos, .TopLeft, autoDestroy: true, dispatchCommand: false) orelse ""
         if picked == ContextCommand
         {
-            .toggleContext()
+            .window.sendCommandEvent(ContextCommand)
             return
         }
 
         for choice in ContextRadiusChoices where picked == choice.id
         {
-            if choice.radius != .contextRadius or .contextIndex != .list.focusIndex
-            {
-                .contextRadius = choice.radius
-                .expandContext()
-            }
-
+            let option = Format.toString("--radius=%", choice.radius)
+            .window.sendCommandEvent(ContextCommand, [option.toString()])
             return
         }
     }
@@ -415,7 +429,7 @@ impl ViewerSearchResults
         }
     }
 
-    private mtd toggleContext()
+    mtd toggleContext()
     {
         if .contextIndex != Swag.U32.Max and .contextIndex == .list.focusIndex
         {

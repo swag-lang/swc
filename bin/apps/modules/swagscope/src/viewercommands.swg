@@ -225,6 +225,7 @@ impl ViewerWindow
                                                                     ViewerCommands.FindPrevious, ViewerCommands.SearchResults, ViewerCommands.SearchProjection, ViewerCommands.SearchMatch])
             .addCommands(func()->string => appStrings().lens_Find,
                          [ViewerCommands.SearchMode, ViewerCommands.FilterMode, ViewerCommands.MatchCase,
+                          ViewerSearchResults.ContextCommand,
                           ViewerCommands.WholeWord, ViewerCommands.RegularExpression],
                          inMenu: false)
             .addCommand(func()->string => appStrings().lens_View, ViewerCommands.FullScreen, func()->string => appStrings().search_FullScreen)
@@ -1145,6 +1146,10 @@ impl ViewerWindow
             icon     = .commandGlyph(.GoTo)
             disabled = not .canOpenSearchResults()
 
+        case ViewerSearchResults.ContextCommand:
+            name   = .searchResults.isContextExpanded() ? texts.ui_HideSearchResultContext : texts.ui_ShowSearchResultContext
+            hidden = not .searchResults.canShowContext()
+
         case ViewerCommands.SearchProjection:
             name    = texts.cmd_SearchProjection
             icon    = .commandGlyph(.Search)
@@ -1770,6 +1775,9 @@ impl ViewerWindow
                 .toggleSearchResults()
             }
 
+        case ViewerSearchResults.ContextCommand:
+            .searchResults.toggleContext()
+
         case ViewerCommands.SearchProjection:
             .toggleSearchProjection()
 
@@ -2118,6 +2126,7 @@ private struct ViewerOptions { viewer: String }
 private struct OffsetOptions { offset, length: u64 }
 private struct TabOptions { tab: u64 }
 private struct SearchMatchOptions { match: u64 }
+private struct SearchContextOptions { radius: u64 }
 
 impl ViewerWindow
 {
@@ -2173,6 +2182,11 @@ impl ViewerWindow
             {
                 .searchResults.revealMatch(options.match - 1)
             }
+
+        case ViewerSearchResults.ContextCommand:
+            var options: SearchContextOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            .searchResults.setContextRadius(options.radius)
 
         case TabCommands.Select:
             var options: TabOptions

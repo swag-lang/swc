@@ -1027,13 +1027,13 @@ impl Panel
     {
         with .optionsButton = Viewer.createInfoOptionsButton(info)
         {
-            .sigPressed += func|view = me|(_) { view.showOptions() }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.code.options") }
         }
 
         with .zoomLabel = Viewer.createZoomButton(info, "scope.code.zoom", texts().ui_ZoomMenu)
         {
             .dockStyle  = .Right
-            .sigPressed += func|view = me|(_) { view.showZoomMenu() }
+            .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.code.zoomMenu") }
         }
     }
 

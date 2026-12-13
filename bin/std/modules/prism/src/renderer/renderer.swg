@@ -277,6 +277,11 @@ struct Renderer
     meshUploadBudget:   u64  = 64 * 1024 * 1024       // Bytes of streamed geometry a frame writes, beyond its first primitive.
     imageMemoryBudget:  u64  = 1024 * 1024 * 1024     // Bytes of GPU memory the streamed images hold.
     meshLevels:         Array!{GpuMeshLevel}          // Levels of detail of the cooked primitives, a run per primitive.
+    drawnRegions:       u32
+    meshPageDraws:      Array!{DrawItem}
+    meshPageDrawLevels: Array!{u32}
+    meshPageDemand:     Array!{MeshRegionDemand}
+    meshPageKeys:       Array!{u64}
     meshLevelBytes:     u64                           // Bytes of the buffers of `meshLevels`.
     meshLevelError:     f32  = 1                      // Screen pixels the error of a drawn level of detail may cover.
     meshShadowError:    f32  = 1                      // Shadow texels the error of a caster's level of detail may cover.
@@ -2442,6 +2447,7 @@ internal impl Renderer
         let needsDemand = .hasStreamingDemand()
         return .frameJobs.addCaller(func|renderer, world, views, frames, profiler, needsDemand, viewDemandOnly|(_) fail
         {
+            renderer.meshStreaming?.resetRegionDemand()
             if needsDemand
             {
                 let measuring = profiler.beginJob("streaming demand")
@@ -2500,7 +2506,7 @@ internal impl Renderer
             }
 
             .measureImageDemand(world, items, eye, scale, size, size / area)
-            .measureMeshDemand(world, items, eye, scale, size, size / area)
+            .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area)
         }
     }
 
@@ -3225,6 +3231,7 @@ private impl Renderer
             renderer.lodPixels = viewPixels(camera, frame.outputHeight)
             let mark    = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
+            renderer.expandRegionalDraws(world, frame.viewProjection)
             try renderer.prepareDraws(world, eye, forward, picking)
             renderer.cullOccludedDraws(world, frame, picking)
         })
@@ -3697,9 +3704,10 @@ private impl Renderer
         .fadeDraws.clear()
         .levelFades.beginFrame()
         .drawnTriangles  = 0
+        .drawnRegions    = 0
         .shadowTriangles = 0
         var kept = 0_u64
-        for item in .drawItems where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
+        for item, index in .drawItems where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
         {
             let gpu         = ref .primitives[item.primitive]
             let material    = gpu.material
@@ -3716,7 +3724,13 @@ private impl Renderer
                 continue
             }
 
-            let choice = .cameraLevels(world, item.instance, item.primitive)
+            let pageLevel = .meshPageDrawLevels.isEmpty() ? NoLevel : .meshPageDrawLevels[index]
+            if pageLevel != NoLevel
+            {
+                .drawnRegions += 1
+            }
+
+            let choice = pageLevel == NoLevel ? .cameraLevels(world, item.instance, item.primitive) : LevelChoice{level: pageLevel}
             let level  = choice.level
             let fading = choice.next != NoLevel
             .drawnTriangles  += (level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount) / 3

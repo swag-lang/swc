@@ -117,7 +117,7 @@ impl ViewCommands
     const Status = Commands.Spec{
         name: "prism.view.status",
         title: "View Status",
-        description: "Read render request progress and the latest failure."}
+        description: "Read render request progress, regional mesh draws and the latest failure."}
 
     // Reads the current scene's [[Prism.ViewCookStats]].
     const CookStats = Commands.Spec{

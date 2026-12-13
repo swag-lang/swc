@@ -188,6 +188,7 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     result.settings.toneMapper = .Clamp
     result.settings.screenSpace.enabled = false
     result.settings.solarSky.enabled = false
+    result.settings.solarSky.enabled = false
     expect result.upload(scene)
     return result
 }
@@ -421,4 +422,39 @@ func darkerPixels(image, reference: Pixel.Image, size: u32, step: u8)->u32
     Console.printf("waves: % levels, % pixels darker without the offset, % with it\n", levels, acne, remained)
     Swag.require(acne > Size * Size / 50, "coarse casters without an offset do not shadow the ground: the test shows nothing")
     Swag.require(remained * 10 < acne, "coarse casters shadow the finer ground they stand for")
+}
+
+// Full detail from a subset of a dense primitive's pages covers the same pixels as the whole
+// primitive at full detail, including where two independently stored regions meet.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let target       = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path   = writeWavesDocument(ref files, 144, 0.025)
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 0.12, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+
+    let plain     = expect Scene.load(path.toString())
+    var reference = streamingRenderer(gpu, ref plain, directory.toString())
+    reference.settings.shadows.enabled = false
+    let expected  = drawFrames(gpu, ref reference, ref plain, camera, target, 2)
+
+    let deferred = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref deferred)
+    var renderer = streamingRenderer(gpu, ref deferred, directory.toString())
+    renderer.settings.shadows.enabled = false
+    renderer.setMeshLevelError(0)
+    renderer.setMeshLevelFade(0)
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+
+    let stats = renderer.meshStreamingStats()
+    Swag.require(stats.drawnTriangles > 0 and stats.drawnTriangles < plain.meshes[0].primitives[0].indices.count / 12)
+    requireSameFrame(drawFrames(gpu, ref renderer, ref deferred, camera, target, 1), expected)
 }

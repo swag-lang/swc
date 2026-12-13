@@ -151,6 +151,37 @@ impl MeshSimplifier
     // which the simplifier reads until it is dropped. Triangles whose corners share a position
     // are left out.
     func create(positions: [..] const Vector3, indices: [..] const u32)->MeshSimplifier
+        => createLocked(positions, indices, [])
+
+    // Returns the current triangles, three indices of source vertices each.
+    mtd const triangles()->[..] const u32 => .indices.toSlice()
+
+    // Returns the largest error of the collapses made so far, in position units: how far the
+    // surface may have moved from the source.
+    mtd const error()->f32 => cast(f32, Math.sqrt(.largest))
+
+    // Collapses edges, cheapest first, until the mesh holds at most `targetIndexCount` indices,
+    // or until no collapse is left whose error stays within `maxError` position units. Returns
+    // whether it reached the target.
+    mtd reduce(targetIndexCount: u64, maxError: f32)->bool
+    {
+        let limit = cast(f64, maxError) * maxError
+        while .indices.count > targetIndexCount
+        {
+            if not .pass(targetIndexCount, limit)
+            {
+                break
+            }
+        }
+
+        return .indices.count <= targetIndexCount
+    }
+}
+
+internal impl MeshSimplifier
+{
+    // Also locks every position marked by the caller, including all its attribute wedges.
+    func createLocked(positions: [..] const Vector3, indices: [..] const u32, locked: [..] const bool)->MeshSimplifier
     {
         var result = MeshSimplifier{positions: positions}
         result.groupPositions()
@@ -176,6 +207,11 @@ impl MeshSimplifier
         }
 
         result.lockBorders()
+        for fixed, vertex in locked where fixed
+        {
+            result.locked[result.canonical[vertex]] = true
+        }
+
         result.quadrics.resize(positions.count)
         for triangle in result.indices.count / 3
         {
@@ -189,30 +225,6 @@ impl MeshSimplifier
         }
 
         return result
-    }
-
-    // Returns the current triangles, three indices of source vertices each.
-    mtd const triangles()->[..] const u32 => .indices.toSlice()
-
-    // Returns the largest error of the collapses made so far, in position units: how far the
-    // surface may have moved from the source.
-    mtd const error()->f32 => cast(f32, Math.sqrt(.largest))
-
-    // Collapses edges, cheapest first, until the mesh holds at most `targetIndexCount` indices,
-    // or until no collapse is left whose error stays within `maxError` position units. Returns
-    // whether it reached the target.
-    mtd reduce(targetIndexCount: u64, maxError: f32)->bool
-    {
-        let limit = cast(f64, maxError) * maxError
-        while .indices.count > targetIndexCount
-        {
-            if not .pass(targetIndexCount, limit)
-            {
-                break
-            }
-        }
-
-        return .indices.count <= targetIndexCount
     }
 }
 
@@ -339,7 +351,7 @@ private impl MeshSimplifier
     // attribute vertices so each side of the seam stays linked to its own neighbours.
     mtd buildSeams()
     {
-        let count = .positions.count
+        let count   = .positions.count
         var hasSeam = false
         for vertex in count where .movableSeamVertex(cast(u32, vertex))
         {

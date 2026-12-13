@@ -17,6 +17,7 @@ using Core, Core.Math, Assets
 struct MeshCook
 {
     enabled: bool         // Whether the primitive is cooked into a pack.
+    paged:   bool         // Whether the pack also has independently streamable regions.
     key:     Cook.Key     // Key of the pack, once the lookup computed it.
 }
 
@@ -64,7 +65,7 @@ impl MeshCook
 
     // Returns the recipe of the cook of the primitive stored as `file`: the content of its ranges
     // and how they are decoded, not where they lie.
-    func recipe(file: *const PrimitiveFile)->Cook.Recipe
+    func recipe(file: *const PrimitiveFile, paged: bool)->Cook.Recipe
     {
         var result = Cook.Recipe.create(cooker())
         for range in file.ranges
@@ -74,6 +75,11 @@ impl MeshCook
             result.addParameter("encoding", Swag.makeSlice(cast([*] const u8, ref numbers), #sizeof(numbers)))
             result.addParameter("mode", range.encoding.mode.toSlice())
             result.addParameter("filter", range.encoding.filter.toSlice())
+        }
+
+        if paged
+        {
+            result.addNumber("regions", 2)
         }
 
         result.addNumber("recipe", file.recipe.identity(0))
@@ -128,14 +134,21 @@ impl MeshCook
     // simplification halves the triangles within the error allowed.
     func cook(primitive: *const Primitive)->CookedMesh
     {
+        let streams = GeometryStreams.build(primitive)
+        let head    = geometryHead(primitive, streams)
+        let radius  = primitive.bounds().radius()
+        return cookLevels(head, streams, primitive.indices.toSlice(), radius, [])
+    }
+
+    // Cooks an already prepared set of streams, keeping the positions marked by `locked` fixed.
+    func cookLevels(head: StreamedGeometry, streams: GeometryStreams, sourceIndices: [..] const u32, radius: f32, locked: [..] const bool)->CookedMesh
+    {
         var result: #returntype
-        let streams     = GeometryStreams.build(primitive)
-        let head        = geometryHead(primitive, streams)
         let extraStride = streams.vertices.count ? streams.extras.count / streams.vertices.count : 0
         var level0: Array!{u8}
-        encodeGeometry(ref level0, head, streams.view(primitive.indices.toSlice()))
+        encodeGeometry(ref level0, head, streams.view(sourceIndices))
         result.levels.add(#move level0)
-        let originalCount = primitive.indices.count
+        let originalCount = sourceIndices.count
         result.infos.add(CookedMeshLevel{result.levels[0].count, cast(u32, originalCount), 0})
         if originalCount / 6 < MinTriangles
         {
@@ -144,7 +157,7 @@ impl MeshCook
 
         // Vertices that differ in nothing are one vertex for the simplifier, so that only true
         // seams lock it.
-        let welded = weldedIndices(streams, primitive.indices.toSlice(), extraStride)
+        let welded = weldedIndices(streams, sourceIndices, extraStride)
         var positions: Array!{Vector3}
         positions.resize(streams.vertices.count)
         for vertex, index in streams.vertices
@@ -152,8 +165,8 @@ impl MeshCook
             positions[index] = vertex.position
         }
 
-        let maxError   = primitive.bounds().radius() * MaxRelativeError
-        var simplifier = MeshSimplifier.create(positions.toSlice(), welded.toSlice())
+        let maxError   = radius * MaxRelativeError
+        var simplifier = MeshSimplifier.createLocked(positions.toSlice(), welded.toSlice(), locked)
         var previous   = originalCount
         while result.levels.count < MaxLevels
         {
@@ -189,7 +202,7 @@ impl MeshCook
 
     // Publishes `cooked` as the pack of the cook in `cache`; failures are ignored, as the next run
     // cooks the primitive again.
-    mtd const write(cooked: CookedMesh, cache: *Cook.Cache)
+    mtd const write(cooked: CookedMesh, primitive: *const Primitive, cache: *Cook.Cache)->bool fail
     {
         var parts: Array!{[..] const u8}
         for index in cooked.levels.count
@@ -200,8 +213,16 @@ impl MeshCook
         let descriptor = descriptorOf(cooked)
         var writer     = Streaming.Pack.Writer.create(cooker().producer(), .key.value64())
         writer.add(cast(u32, CookedSection.MeshBuffers), Resource, parts.toSlice(), descriptor.toSlice())
+        let paged = .paged and MeshPageCook.supports(primitive)
+        if paged
+        {
+            let geometry = try geometryOf(cooked.levels[0].toSlice())
+            MeshPageCook.write(ref writer, primitive, geometry.head, geometry.view)
+        }
+
         let bytes = writer.finish()
         cache.publish(cooker(), .key, bytes.toSlice())
+        return paged and File.exists(cache.localPath(cooker(), .key).toString())
     }
 }
 
@@ -240,18 +261,15 @@ func weldedIndices(streams: GeometryStreams, indices: [..] const u32, extraStrid
         }
 
         remap[vertex] = cast(u32, vertex)
-        if let found = first.tryFind(hash)
+        let found = first.findOrAdd(hash)
+        if not found.value
         {
-            let other = found.value
-            if sameVertex(streams, other, cast(u32, vertex), extraStride)
-            {
-                remap[vertex] = other
-            }
-
-            continue
+            found.value = cast(u32, vertex + 1)
         }
-
-        first.add(hash, cast(u32, vertex))
+        else if sameVertex(streams, found.value - 1, cast(u32, vertex), extraStride)
+        {
+            remap[vertex] = found.value - 1
+        }
     }
 
     var result: #returntype
@@ -338,9 +356,10 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
 
     let primitive = try file.decode(ranges.toSlice())
     let cooked    = MeshCook.cook(ref primitive)
+    var published = false
     if cook.enabled and not cook.key.isEmpty() and not context.isCancelled()
     {
-        cook.write(cooked, cache)
+        published = try cook.write(cooked, ref primitive, cache)
     }
 
     let descriptor = MeshCook.descriptorOf(cooked)
@@ -350,10 +369,14 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
         context.output.resize(aligned(context.output.count))
         context.output.add(cooked.levels[cooked.levels.count - 1 - index].toSlice())
     }
+
+    // Only the in-memory delivery has this footer. A published regional pack lets the
+    // renderer upload its classic fallback first and choose which detail to stream next.
+    context.output.add(cast(u8, published))
 }
 
 // Returns the levels a cooking decode delivered in `data`, coarsest first, and their parts.
-func cookedLevelsOf(data: [..] const u8)->{levels: [..] const CookedMeshLevel, parts: Array!{[..] const u8}} fail
+func cookedLevelsOf(data: [..] const u8)->{levels: [..] const CookedMeshLevel, parts: Array!{[..] const u8}, published: bool} fail
 {
     var head: CookedMeshDescriptor
     if data.count < #sizeof(CookedMeshDescriptor)
@@ -389,7 +412,8 @@ func cookedLevelsOf(data: [..] const u8)->{levels: [..] const CookedMeshLevel, p
     }
 
     var result: #returntype
-    result.levels = levels
-    result.parts  = #move parts
+    result.levels    = levels
+    result.parts     = #move parts
+    result.published = offset < data.count and data[offset] == 1
     return result
 }

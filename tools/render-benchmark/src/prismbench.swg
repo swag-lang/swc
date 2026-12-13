@@ -525,6 +525,8 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     var meshes  = first
     var placed  = false
     var levels  = 0_u32
+    var regions = 0_u32
+    var meshIdleFrames = 0_u32
     var traced  = 0_u64
     var proxied = false
     for
@@ -538,15 +540,18 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
         }
 
         let meshLoads = meshStats.loader.queued + meshStats.loader.reading + meshStats.loader.waiting + meshStats.loader.decoding + meshStats.loader.ready
-        let settled   = meshStats.residentLevels == levels
-        levels = meshStats.residentLevels
-        // The levels a frame measures are requested by the next one: the meshes settle once their
-        // loads stay idle and their levels unchanged after two frames.
+        let settled = meshStats.residentLevels == levels and meshStats.residentRegions == regions
+        levels  = meshStats.residentLevels
+        regions = meshStats.residentRegions
+
+        // A newly opened pack can select pages before their requests reach the loader.
+        // Confirm that both kinds of mesh detail stay settled across two frames.
+        meshIdleFrames = meshLoads == 0 and settled ? meshIdleFrames + 1 : 0
         if not placed and meshStats.primitives == 0
         {
             placed = true
         }
-        else if not placed and meshStats.resident + meshStats.failed == meshStats.primitives and meshLoads == 0 and settled and frames > 2
+        else if not placed and meshStats.resident + meshStats.failed == meshStats.primitives and meshIdleFrames >= 2 and frames > 2
         {
             meshes = watch.elapsedMicroseconds()
             placed = true
@@ -577,7 +582,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     }
 
     let full          = frames > 1 ? watch.elapsedMicroseconds() : first
-    let fullTriangles = renderer.meshStreamingStats().drawnTriangles
+    let fullMeshStats = renderer.meshStreamingStats()
 
     // The permutations drawn with their fallback until their shaders cooked off the frame: the
     // saved frame draws with their own.
@@ -635,7 +640,8 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
                     " meshes_ready_us=", meshes, " streamed_primitives=", meshStats.primitives, " failed_primitives=", meshStats.failed,
                     " mesh_bytes_read=", meshStats.loader.bytesRead, " cooked_primitives=", meshStats.cooked, " mesh_levels=", meshStats.levels,
                     " mesh_resident_levels=", meshStats.residentLevels, " mesh_resident_bytes=", meshStats.residentBytes,
-                    " drawn_triangles=", fullTriangles, " shadow_triangles=", meshStats.shadowTriangles, " mesh_budget=", meshStats.memoryBudget, " mesh_peak_resident=", meshPeak,
+                    " mesh_regions=", meshStats.regions, " mesh_resident_regions=", meshStats.residentRegions, " mesh_drawn_regions=", fullMeshStats.drawnRegions,
+                    " drawn_triangles=", fullMeshStats.drawnTriangles, " shadow_triangles=", meshStats.shadowTriangles, " mesh_budget=", meshStats.memoryBudget, " mesh_peak_resident=", meshPeak,
                     " proxies=", meshStats.proxies, " proxies_traced_us=", traced, " proxy_bytes=", meshStats.proxyBytes,
                     " traced_triangles=", meshStats.tracedTriangles, " traced_bytes=", meshStats.tracedBytes,
                     " traced_updates=", meshStats.tracedUpdates, " traced_update_us=", meshStats.tracedUpdateTime,

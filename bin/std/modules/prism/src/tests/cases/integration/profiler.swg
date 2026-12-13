@@ -223,7 +223,9 @@ func profiledCube()->Prism.Scene
     }
 
     Swag.require(status.requestedFrame == moved.frameRequest and status.completedFrame == moved.frameRequest)
-    Swag.require(status.failure.isEmpty())
+    Swag.require(status.failure.isEmpty() and status.drawnMeshRegions == 0)
+    let statusJson = expect Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.status"}""")
+    Swag.require(Utf8.contains(statusJson, "drawnMeshRegions"))
     let pixel = expect Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.pick","arguments":["--x=32","--y=24"]}""")
     Swag.require(Utf8.contains(pixel, #raw """"hit":true"""))
     let stale = view.pick(32, 24, moved.frameRequest + 1)

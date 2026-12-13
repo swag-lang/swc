@@ -15,6 +15,9 @@ struct MeshStreamingStats
         cooked:           u32     // Active primitives streamed by level of detail from a cooked pack.
         levels:           u32     // Levels of detail of the cooked primitives, resident or not.
         residentLevels:   u32     // Of them, those on the GPU.
+        regions:          u32     // Independently streamable regions of dense cooked primitives, resident or not.
+        residentRegions:  u32     // Regions with a level of detail on the GPU.
+        drawnRegions:     u32     // Regional draws of the last camera, including instances.
         bytes:            u64     // Bytes of vertex streams and indices written for them since the upload.
         residentBytes:    u64     // Bytes of vertex streams and indices they hold on the GPU now.
         drawnTriangles:   u64     // Triangles the camera's draws of the last frame held, every primitive included, both levels of a crossfade.
@@ -186,6 +189,10 @@ internal struct StreamedMesh
     packless:   bool                             // Whether its pack could not be found after its cook: its levels are never read again.
     proxyBound: f32 = -1                         // Largest error, in local units, of the level the traced scene takes; negative when nothing is traced.
     proxy:      u32 = NoLevel                    // Level the traced scene takes, the coarsest when nothing is traced: it and those coarser stay resident.
+    regions:         Array!{MeshRegion}               // Optional spatial regions of a dense primitive.
+    regionGroups:    Array!{Bounds3}                  // Consecutive groups of the spatially sorted regions.
+    awaitingRegions: bool                             // A cold cook uploaded only its fallback before opening the regional pack.
+    regionsFailed:   bool                             // A bad region falls back to the classic mesh.
 }
 
 // One delivery waiting for a frame with room in the upload budget: a level of a primitive, or
@@ -226,6 +233,11 @@ internal struct MeshStreaming
     keys:        Array!{u64}     // `steps` by need, most needed first.
     evicted:     u32             // Levels dropped for the memory budget since the upload.
     released:    u32             // Levels dropped as finer than the screen needs since the upload.
+    residentRegions: u32             // Spatial regions currently on the GPU.
+    hasRegions:      bool            // At least one pack supplies spatial regions.
+    pageDemand:      Array!{MeshRegionLoad}     // Regions touched by the views of the last batch.
+    previousPages:   Array!{MeshRegionLoad}     // Regions planned for the previous batch.
+    pageBudget:      u64             // Bytes the classic level plan leaves for spatial regions.
 }
 
 // One level finer than the coarsest of a primitive, as the memory plan weighs it.
@@ -324,10 +336,14 @@ internal impl MeshStreaming
         .owners.clear()
         .ready.clear()
         .byPrimitive.clear()
-        .bytes      = 0
-        .wholeBytes = 0
-        .evicted    = 0
-        .released   = 0
+        .pageDemand.clear()
+        .previousPages.clear()
+        .bytes           = 0
+        .wholeBytes      = 0
+        .hasRegions      = false
+        .residentRegions = 0
+        .evicted         = 0
+        .released        = 0
     }
 
     // Starts loading every streamed primitive, once `meshes` holds them all: the index of its
@@ -344,7 +360,7 @@ internal impl MeshStreaming
         for index in firstStream until .meshes.count
         {
             let streamed = ref .meshes[index]
-            streamed.cook = MeshCook{enabled: .cache != null and not streamed.backing}
+            streamed.cook.enabled = .cache != null and not streamed.backing
             .byPrimitive[streamed.primitive] = cast(u32, index)
             if not active
             {
@@ -379,7 +395,7 @@ internal impl MeshStreaming
         streamed.looking   = true
         streamed.requested = .coarsePriority(streamed)
         .forget(streamed.head)
-        streamed.head = (unwrap .cache).requestLookup(ref .loader, ref .source, MeshCook.recipe(unwrap streamed.file), streamed.requested)
+        streamed.head = (unwrap .cache).requestLookup(ref .loader, ref .source, MeshCook.recipe(unwrap streamed.file, streamed.cook.paged), streamed.requested)
         .owners.add(streamed.head.id(), index)
     }
 
@@ -406,6 +422,12 @@ internal impl MeshStreaming
             streamed.reopen   = false
             streamed.packless = true
             streamed.stage    = .Resident
+            if streamed.awaitingRegions
+            {
+                streamed.awaitingRegions = false
+                .loadWhole(index, true)
+            }
+
             return
         }
 
@@ -523,6 +545,13 @@ internal impl MeshStreaming
             level.ready   = false
         }
 
+        for ref region in streamed.regions
+        {
+            .loader.release(region.request)
+            region.request   = {}
+            region.requested = NoLevel
+        }
+
     }
 
     // Cooks a primitive again from its ranges, when its pack is missing, is not the one it needs,
@@ -602,6 +631,21 @@ internal impl MeshStreaming
         streamed.levels = #move parsed
         streamed.pack   = Memory.new!{Streaming.Pack.Source}()
         streamed.pack.open(pack, streamed.cookPath, ref .source)
+        if streamed.cook.paged and streamed.regions.isEmpty()
+        {
+            streamed.regions      = readMeshRegions(streamed.pack.packIndex(), streamed.levels[0].indexCount)
+            streamed.regionGroups = meshRegionGroups(streamed.regions.toSlice())
+            if not streamed.regions.isEmpty()
+            {
+                .hasRegions = true
+
+                // Demand measured before the index arrived named the whole mesh. Wait
+                // for this frame's view before requesting any classic detail.
+                streamed.scale = 0
+            }
+        }
+
+        streamed.awaitingRegions = false
         streamed.stage = .Levels
     }
 
@@ -617,6 +661,7 @@ internal impl MeshStreaming
             streamed.pack = null
         }
 
+        streamed.regionsFailed = true
         (unwrap .cache).remove(MeshCook.cooker(), streamed.cook.key)
         .loadWhole(index, true)
     }
@@ -705,6 +750,21 @@ internal impl MeshStreaming
         }
     }
 
+    mtd resetRegionDemand()
+    {
+        for load in .pageDemand
+        {
+            let region = ref .meshes[load.mesh].regions[load.region]
+            region.wanted   = NoLevel
+            region.priority = 0
+        }
+
+        var previous   = #move .previousPages
+        .previousPages = #move .pageDemand
+        .pageDemand    = #move previous
+        .pageDemand.clear()
+    }
+
     // Keep the last draws until after planning, so a fading level can survive a view change.
     mtd resetDrawDemand()
     {
@@ -714,6 +774,7 @@ internal impl MeshStreaming
             streamed.shadow = 0
             streamed.drawn  = NoLevel
         }
+
     }
 
     // Returns how much the screen needs a primitive: the log2 of the share of the screen its
@@ -859,6 +920,8 @@ internal impl MeshStreaming
                 room -= bytes
             }
         }
+
+        .pageBudget = room
     }
 
     // Requests the levels the plan gives a primitive and it does not hold, coarsest first, at the
@@ -988,6 +1051,7 @@ internal impl MeshStreaming
         for index in .active.items
         {
             let streamed = ref .meshes[index]
+            result.regions += cast(u32, streamed.regions.count)
             if streamed.whole or streamed.resident < streamed.levels.count
             {
                 result.resident += 1
@@ -1011,10 +1075,11 @@ internal impl MeshStreaming
             }
         }
 
-        result.bytes    = .bytes
-        result.evicted  = .evicted
-        result.released = .released
-        result.loader   = .loader.stats()
+        result.residentRegions = .residentRegions
+        result.bytes           = .bytes
+        result.evicted         = .evicted
+        result.released        = .released
+        result.loader          = .loader.stats()
         return result
     }
 }
@@ -1091,7 +1156,14 @@ internal func geometryOf(data: [..] const u8)->{head: StreamedGeometry, view: Ge
     }
 
     Memory.copy(ref result.head, data.buffer, #sizeof(StreamedGeometry))
-    let head        = result.head
+    let head = result.head
+    if head.vertexCount > data.count / #sizeof(Vertex) or
+       head.extraCount > data.count / #sizeof(f32) or
+       head.indexCount > data.count / #sizeof(u32)
+    {
+        fail Errors.InvalidFormatError{"a streamed primitive delivered fewer vertex or index bytes than it declares"}
+    }
+
     let vertexStart = aligned(#sizeof(StreamedGeometry))
     let extraStart  = aligned(vertexStart + head.vertexCount * #sizeof(Vertex))
     let indexStart  = aligned(extraStart + head.extraCount * #sizeof(f32))
@@ -1134,6 +1206,7 @@ impl Renderer
         }
 
         result.drawnTriangles  = .drawnTriangles
+        result.drawnRegions    = .drawnRegions
         result.shadowTriangles = .shadowTriangles
         result.fading          = .levelFades.fading
         result.memoryBudget    = .meshMemoryBudget
@@ -1375,9 +1448,13 @@ internal impl Renderer
                     }
 
                     let proxyBound = bound >= 0 ? bound / scales[meshIndex] : -1
+                    let paged      = primitive.deferred.indexCount / 3 >= MeshPageCook.MinTriangles and
+                                     not mesh.isSkinned() and
+                                     not mesh.targetCount() and
+                                     not .materials[.primitives[index].material].transparent
                     let file = Memory.new!{PrimitiveFile}()
                     deref file = primitive.deferred
-                    .meshStreaming.meshes.add(StreamedMesh{primitive: index, file: file, backing: backing, proxyBound: proxyBound})
+                    .meshStreaming.meshes.add(StreamedMesh{primitive: index, file: file, backing: backing, proxyBound: proxyBound, cook: {paged: paged}})
                 }
 
                 index += 1
@@ -1395,7 +1472,7 @@ internal impl Renderer
     // Measures, for each streamed primitive a draw of the frame shows, the screen pixels one of
     // its local units covers at the nearest point of its box, and the share of the screen its
     // boxes cover across the outputs in the view batch.
-    mtd measureMeshDemand(world: *const RenderWorld, items: [..] const DrawItem, eye: Vector3, pixels, screenArea, weight: f32)
+    mtd measureMeshDemand(world: *const RenderWorld, items: [..] const DrawItem, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea, weight: f32)
     {
         let streaming = .meshStreaming
         if not streaming
@@ -1405,7 +1482,7 @@ internal impl Renderer
 
         for item in items where item.primitive < streaming.byPrimitive.count
         {
-            let index = streaming.byPrimitive[item.primitive]
+            let index = item.primitive < streaming.byPrimitive.count ? streaming.byPrimitive[item.primitive] : MeshStreaming.NotStreamed
             if index == MeshStreaming.NotStreamed
             {
                 continue
@@ -1418,10 +1495,14 @@ internal impl Renderer
             }
 
             let streamed = ref streaming.meshes[index]
-            streamed.scale    = Math.max(streamed.scale, view.scale)
             streamed.coverage = Math.min(streamed.coverage + view.coverage * weight, 1)
             streamed.seen     = true
+            if not streaming.hasRegions or not .measureMeshRegions(world, deref item, viewProjection, index, view.scale, eye, pixels)
+            {
+                streamed.scale = Math.max(streamed.scale, view.scale)
+            }
         }
+
     }
 
     // Returns, for primitive `primitive` drawn by instance `instance`, the screen pixels one
@@ -1785,12 +1866,13 @@ internal impl Renderer
                 streamed.cookedDelivery = delivery.request
             }
 
+            streamed.awaitingRegions = cooked.published and not streamed.packless
             let wanted = streaming.wantedLevel(streamed)
             for level in reversed(streamed.resident)
             {
                 let part  = cooked.levels.count - 1 - level
                 let bytes = cooked.parts[part].count
-                if level < streamed.proxy and (baseOnly or .streamTrim or level < wanted or .meshResidentBytes() + bytes > .meshMemoryBudget)
+                if level < streamed.proxy and (baseOnly or .streamTrim or streamed.awaitingRegions or level < wanted or .meshResidentBytes() + bytes > .meshMemoryBudget)
                 {
                     break
                 }
@@ -1811,6 +1893,11 @@ internal impl Renderer
 
         streaming.forget(streamed.request)
         streamed.request = {}
+        if streamed.cook.enabled and streamed.cook.paged and not streamed.packless
+        {
+            streamed.reopen = true
+            streaming.begin(delivery.mesh)
+        }
     }
 
     // Collects ready mesh deliveries and drops levels outside the current plan.

@@ -77,6 +77,12 @@ and texture mips. The same resident mesh can draw a fine LOD in one view and a c
 another. Materials sample texture mips according to each view's pixel footprint. Omit an inactive
 camera from the batch to drop its demand while keeping its history for later use.
 
+For dense static primitives imported with [[Prism.ImportOptions.deferMeshBuffers]], Prism can
+cook both whole-mesh LODs and independent spatial regions. Each camera uses regional draws when
+the visible regions save enough triangles. Whole-mesh LODs cover the view while the pages load
+and serve broad views where a single draw costs less. The mesh budget covers both paths.
+[[Prism.Renderer.meshStreamingStats]] reports regional residency and draws.
+
 ## Control a view from a tool
 
 Bind a [[Prism.ViewCommands]] provider to the camera and view owned by the host. Register
@@ -104,7 +110,7 @@ when those pixels appear. The same target exposes the following operations.
 |---|---|
 | `prism.view.camera.get` | Current world-space pose in scene units and degrees. |
 | `prism.view.camera.move` | Frame scheduling after applying orbit, translation, or dolly changes. |
-| `prism.view.status` | Requested and completed frame serials and the latest failure. |
+| `prism.view.status` | Requested and completed frame serials, regional mesh draws and the latest failure. |
 | `prism.view.cookStats` | Counts of shader, environment, mesh and texture preparation. |
 | `prism.view.frameStats` | Last frame measured by the profiler, which can trail the current image. |
 | `prism.view.pick` | Instance, world position and device depth at an output pixel. |

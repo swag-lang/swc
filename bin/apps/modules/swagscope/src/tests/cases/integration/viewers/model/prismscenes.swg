@@ -18,10 +18,6 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
         return
     }
 
-    let settings = Viewers.Model.g_ViewerSettings
-    defer Viewers.Model.g_ViewerSettings = settings
-    Viewers.Model.g_ViewerSettings = {gridVisible: false, debugDisplayVisible: false, frameRateVisible: false}
-
     var host: Testing.HeadlessHost
     let window = openFramedViewerWindow(ref host, path, false, width: 640, height: 480)
     let index = window.activeChoiceIndex
@@ -39,13 +35,17 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
     }
 
     let view = assume cast(*Viewers.Model.ModelView, window.currentView)
+    view.restoreSceneLighting()
+    view.setSwitch(.Grid, false)
+    view.setSwitch(.DebugDisplay, false)
+    view.setSwitch(.FrameRate, false)
     Swag.check(view.nodeCount > 0 and view.meshCount > 0 and view.triangleCount > 0 and (not triangles or view.triangleCount == triangles),
                Format.toString("%: imported % nodes, % meshes, % triangles", name, view.nodeCount, view.meshCount, view.triangleCount))
     Swag.check(view.clipNames.count >= clips, Format.toString("%: expected at least % animation clips, found %", name, clips, view.clipNames.count))
     if eye
     {
         Swag.check((view.camera.position() - deref eye).length() < 0.01, Format.toString("%: the authored camera was not used", name))
-        let lighting = Viewers.Model.renderSettings(view.hasSceneLights, .Raster, .None)
+        let lighting = Viewers.Model.renderSettings(ref view.settings, view.hasSceneLights, .Raster, .None)
         Swag.check(view.hasSceneLights and lighting.autoExposure.enabled and lighting.autoExposure.lockAfterFrames > 0,
                    Format.toString("%: the authored light rig did not keep fixed exposure", name))
         Swag.check(lighting.toneMapper == .Agx and lighting.environmentIntensity == 0,

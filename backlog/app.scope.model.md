@@ -34,10 +34,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   plane, and Shift+arrows orbit around the current target. Translation scales with the scene
   radius.
 - Next: add pointer pan, zoom to the pointer, fit all, fit the selection, the six axis views and an
-  isometric view, perspective and orthographic projection, and a reset. Save the camera per file
-  with the other viewer state.
+  isometric view, perspective and orthographic projection, and a reset.
 - Done when: every movement is reachable from the keyboard and the lens, navigation never loses
-  the model, and reopening a file restores its camera.
+  the model, and opening a file starts with its authored or fitted camera.
 - Related: app.scope.model.001, app.scope.viewers.003
 
 ### app.scope.model.003 — Inspect the scene structure and statistics
@@ -64,8 +63,8 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   quality, frame rate) and Animation
   when the scene has clips. Every on-off option is a `ViewSwitch` with a toggle and
   a Show/Hide lens command (G, B, N and W for the grid, bounds, normals and wireframe), the
-  exposure and the environment rotation are lens commands each way, and the settings persist
-  with the main window. Debug Display gates all inspection drawings and text while remembering
+  exposure and the environment rotation are lens commands each way. Debug Display gates all
+  inspection drawings and text while remembering
   the individual switches. The grid and frame rate are on by default. The timing line shows
   the display cadence and Prism's measured CPU work and GPU pass time. Text uses six viewport
   anchors. Each log holds five lines, positions the newest line nearest its anchor, and expires
@@ -113,8 +112,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Evidence: a model floating on the background gives no sense of its scale or orientation.
 - Progress: the options sheet and the lens (G) show or hide the infinite grid of
   std.prism.027. The options set the minor cell, on a 1-2-5 series or Auto, which follows the
-  scene radius, and the minor cells per major cell. These preferences persist with the main
-  window.
+  scene radius, and the minor cells per major cell for the open view.
 - Done when: the grid appears under every glTF fixture at a readable density, and a viewer test
   checks the toggle and the settings.
 - Related: std.prism.027
@@ -125,11 +123,11 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   default studio, with no way to judge a material under other light or exposure.
 - Progress: the options sheet shows the environment as the background, compensates the exposure
   in half stops within six stops either way, and turns the environment in steps of 15 degrees.
-  These preferences persist with the main window and reach the render thread through
+  These settings belong to the open model and reach the render thread through
   `Prism.View.setRenderSettings`. `Prism.View.setEnvironment` lights the view with any
   equirectangular panorama and goes back to the studio with an empty image.
 - Next: offer the HDR and EXR panoramas of the folder, or a dropped one, as the environment,
-  and keep the chosen panorama per window.
+  for the open view.
 - Done when: a panorama chosen in the viewer lights and surrounds the model, and a viewer test
   checks the background, exposure and rotation settings.
 - Related: std.prism.019

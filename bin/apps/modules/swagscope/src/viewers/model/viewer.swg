@@ -15,7 +15,6 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Model)
         .create       = ref createViewer
-        .options      = ref addViewerOptions
         .thumbnail    = ref loadThumbnail
         .smokeFixture = "glb/scene.glb"
         for format in Prism.Scene.importableFormats()
@@ -27,46 +26,28 @@ func viewerPlugin()->Viewer.Plugin
     return result
 }
 
-// Rendering and display preferences of the 3D model viewer, persisted with the main window.
+// Rendering and display settings for one open model.
 struct ViewerSettings
 {
-    #[Properties.Category("Rendering"), Properties.Name("Render Mode")]
     displayView: Prism.ScreenSpaceDebugView = .None
-    #[Properties.Hidden]
     neutralLighting: bool
-    #[Properties.Category("Performance"), Properties.Name("Render Engine")]
     renderMode: Prism.RenderMode = .Raster
-    #[Properties.Category("Light"), Properties.Name("Environment Background"), Properties.Description("Shows the light around the scene instead of the theme color.")]
     environmentBackground: bool
-    #[Properties.Category("Light"), Properties.Name("Exposure"), Properties.Description("Stops above or below the scene's own light."), Properties.MinMax(-6, 6)]
     exposureStops: f32
-    #[Properties.Category("Light"), Properties.Name("Environment Rotation"), Properties.Description("Degrees, counter-clockwise seen from above."), Properties.MinMax(-180, 180)]
     environmentRotation: f32
-    #[Properties.Hidden]
-    solarMinute: s32                         // Zero follows the scene's lighting.
-    #[Properties.Category("Inspection"), Properties.Name("Debug Display"), Properties.Description("Shows the selected inspection drawings and readings.")]
+    solarSky:    bool = true
+    solarMinute: s32  = SolarTimeNoon
     debugDisplayVisible: bool = true
-    #[Properties.Category("Grid"), Properties.Name("Grid")]
     gridVisible: bool = true
-    #[Properties.Category("Grid"), Properties.Name("Grid Cell Size"), Properties.Description("Zero follows the size of the scene.")]
-    gridCellSize: f32
-    #[Properties.Category("Grid"), Properties.Name("Grid Cells per Major Cell"), Properties.MinMax(2, 100)]
+    gridCellSize: f32       // Zero follows the size of the scene.
     gridMajorEvery: u32 = 10
-    #[Properties.Category("Inspection"), Properties.Name("Bounds"), Properties.Description("Draws the box of each placed mesh and of the whole scene.")]
     boundsVisible: bool
-    #[Properties.Category("Inspection"), Properties.Name("Normals"), Properties.Description("Draws a short line along the normal of the vertices.")]
     normalsVisible: bool
-    #[Properties.Category("Inspection"), Properties.Name("Wireframe"), Properties.Description("Draws the outline and the creases of each placed mesh.")]
     wireframeVisible: bool
-    #[Properties.Category("Display"), Properties.Name("Frame Rate"), Properties.Description("Shows the frame rate and the CPU and GPU times.")]
     frameRateVisible: bool = true
-    #[Properties.Category("Inspection"), Properties.Name("Mode Label")]
     modeVisible: bool
-    #[Properties.Category("Inspection"), Properties.Name("Debug Log")]
     logVisible: bool
-    #[Properties.Category("Performance"), Properties.Name("Render Quality"), Properties.Description("Trades frame rate for anti-aliasing, screen-space effects and shadow detail.")]
     quality: Prism.RenderQuality = .High
-    #[Properties.Category("Inspection"), Properties.Name("Render Diagnostics")]
     renderDebugView: Prism.ProbeDebugView
 }
 
@@ -157,19 +138,6 @@ impl ViewerSettings
         case .DebugDisplay: .debugDisplayVisible = on
         }
     }
-
-    // Brings values read from an older or edited profile back within what the options offer.
-    mtd sanitize()
-    {
-        .exposureStops       = Math.clamp(.exposureStops, -ExposureMax, ExposureMax)
-        .environmentRotation = Math.clamp(.environmentRotation, -180, 180)
-        if .solarMinute != 0
-        {
-            .solarMinute = Math.clamp(.solarMinute, SolarTimeStart, SolarTimeEnd)
-        }
-        .gridCellSize        = Math.max(.gridCellSize, 0)
-        .gridMajorEvery      = Math.clamp(.gridMajorEvery, 2, 100)
-    }
 }
 
 // How a switch is named in the options and in the lens, and what flips it.
@@ -231,10 +199,6 @@ func exposureText(stops: f32)->String
     return Format.toString(stops > 0 ? strings.ui_ExposureRaised : strings.ui_ExposureStops, stops)
 }
 
-var g_ViewerSettings: ViewerSettings
-
-private func addViewerOptions(grid: *PropertiesCtrl, section: string) => grid.addStruct(g_ViewerSettings, section)
-
 // Sizes a grid cell steps through, a 1-2-5 series; zero follows the scene.
 private const CellSizes: [?] f32 = [0, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]
 
@@ -247,10 +211,7 @@ private const SolarTimeNoon  = 12 * 60
 private const SolarTimeEnd   = 18 * 60
 private const SolarTimeStep  = 30
 
-private func solarTimeText(minute: s32)->String
-{
-    return minute == 0 ? String.from(texts().ui_SceneLighting) : Format.toString("%:%{02}", minute / 60, minute % 60)
-}
+private func solarTimeText(minute: s32)->String => Format.toString("%:%{02}", minute / 60, minute % 60)
 
 // Minor cells along the side of a major cell the stepper offers.
 private const MajorSteps: [?] u32 = [2, 4, 5, 8, 10, 16, 20, 25, 50, 100]
@@ -343,13 +304,13 @@ private func qualityLabel(quality: Prism.RenderQuality)->string
     }
 }
 
-// Returns how the render thread lights and exposes the frames, from the persisted settings.
-func renderSettings(hasSceneLights: bool, mode: Prism.RenderMode, displayView: Prism.ScreenSpaceDebugView)->Prism.RenderSettings
+// Returns how the render thread lights and exposes the frames.
+func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, mode: Prism.RenderMode, displayView: Prism.ScreenSpaceDebugView)->Prism.RenderSettings
 {
     var result: #returntype
-    result.setQuality(g_ViewerSettings.quality)
+    result.setQuality(settings.quality)
     result.mode = mode
-    result.neutralLighting = mode == .Raster and displayView == .None and g_ViewerSettings.neutralLighting
+    result.neutralLighting = mode == .Raster and displayView == .None and settings.neutralLighting
     result.screenSpace.debugView = displayView
     switch displayView
     {
@@ -360,24 +321,24 @@ func renderSettings(hasSceneLights: bool, mode: Prism.RenderMode, displayView: P
     default:
         break
     }
-    result.background          = g_ViewerSettings.environmentBackground ? .Environment : .Color
-    result.exposure            = Prism.Exposure{}.compensated(g_ViewerSettings.exposureStops)
+    result.background          = settings.environmentBackground ? .Environment : .Color
+    result.exposure            = Prism.Exposure{}.compensated(settings.exposureStops)
     // The studio previews models without a lighting rig. Authored lights supply all radiance
     // for a lit scene, including the input to both indirect-lighting passes.
     result.environmentIntensity = hasSceneLights ? 0 : 1
     // Meter the initial framing and keep the result while judging the model from other angles.
     result.autoExposure.lockAfterFrames = 16
-    result.environmentRotation = Angle.fromDegrees(g_ViewerSettings.environmentRotation)
-    let solar = g_ViewerSettings.solarMinute != 0 and not result.neutralLighting
+    result.environmentRotation = Angle.fromDegrees(settings.environmentRotation)
+    let solar = settings.solarSky and not result.neutralLighting
+    result.solarSky = {solar, cast(f32, settings.solarMinute) / 60}
     if solar
     {
-        result.solarSky = {true, cast(f32, g_ViewerSettings.solarMinute) / 60}
         result.background = .Environment
         result.environmentIntensity = 1
     }
-    if g_ViewerSettings.debugDisplayVisible and not result.neutralLighting and displayView == .None
+    if settings.debugDisplayVisible and not result.neutralLighting and displayView == .None
     {
-        result.globalIllumination.debugView = g_ViewerSettings.renderDebugView
+        result.globalIllumination.debugView = settings.renderDebugView
     }
 
     // Keep detail and hue in the highlights of a naturally lit scene.
@@ -427,6 +388,7 @@ struct ModelView
     }
 
     view:          maybe *Prism.View
+    settings:      ViewerSettings    // A fresh set of controls for each opened model.
     debug:         maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
     grid:          maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
     views:         DebugViews     // Bounds, normals, wireframe and frame rate over the scene.
@@ -607,7 +569,7 @@ impl ModelView
         .authoredView = .camera.fitScene(ref scene)
         .orbitClock.reset()
         .sceneRadius = .camera.sceneRadius
-        .views.build(scene, .sceneRadius, g_ViewerSettings)
+        .views.build(scene, .sceneRadius, .settings)
         .prepareAnimation(scene)
         .view!.setRenderSettings(.frameSettings())
         .view.setScene(#move scene)
@@ -622,10 +584,10 @@ impl ModelView
     {
         if not .orbitPreview
         {
-            return renderSettings(.hasSceneLights, .renderMode(), .renderView())
+            return renderSettings(ref .settings, .hasSceneLights, .renderMode(), .renderView())
         }
 
-        var result = renderSettings(.hasSceneLights, .Raster, .previewScreen)
+        var result = renderSettings(ref .settings, .hasSceneLights, .Raster, .previewScreen)
         result.neutralLighting = false
         result.globalIllumination.debugView = .previewProbes
         if .previewDirect
@@ -660,7 +622,7 @@ impl ModelView
         let ground     = .themeColors().view_Bk
         let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
         .grid!.set(.gridSettings())
-        .views.show(g_ViewerSettings)
+        .views.show(.settings)
         .updateFrameTiming(width, height)
         .updateDebugDisplay(density)
         .view!.setRenderSettings(.frameSettings())
@@ -781,7 +743,7 @@ impl ModelView
 
     mtd updateFrameTiming(width, height: u32)
     {
-        let showTiming = g_ViewerSettings.shows(.FrameRate)
+        let showTiming = .settings.shows(.FrameRate)
         let view = unwrap .view
         view.setProfiling(showTiming or .profilePreview)
         if showTiming or .profilePreview
@@ -818,7 +780,7 @@ impl ModelView
 
     mtd updateDebugDisplay(density: f32)
     {
-        if not g_ViewerSettings.debugDisplayVisible
+        if not .settings.debugDisplayVisible
         {
             return
         }
@@ -837,9 +799,9 @@ impl ModelView
         switch
         {
         case .dragging: return strings.mode_Orbit
-        case g_ViewerSettings.wireframeVisible: return strings.mode_Wireframe
-        case g_ViewerSettings.normalsVisible: return strings.ui_Normals
-        case g_ViewerSettings.boundsVisible: return strings.mode_Bounds
+        case .settings.wireframeVisible: return strings.mode_Wireframe
+        case .settings.normalsVisible: return strings.ui_Normals
+        case .settings.boundsVisible: return strings.mode_Bounds
         case .player.clip != Prism.NoAnimation: return .isAnimationPlaying() ? strings.ui_Animation : strings.mode_Paused
         default: return strings.mode_Orbit
         }
@@ -934,14 +896,14 @@ impl ModelView
         }
     }
 
-    // Returns the grid the render thread draws: the persisted settings, with a cell that
+    // Returns the grid the render thread draws: the view settings, with a cell that
     // follows the scene when none is chosen.
     mtd gridSettings()->Prism.DebugDraw.GridSettings
     {
         var result: #returntype
-        result.visible    = g_ViewerSettings.shows(.Grid)
+        result.visible    = .settings.shows(.Grid)
         result.cellSize   = .gridCellSize()
-        result.majorEvery = Math.max(g_ViewerSettings.gridMajorEvery, 2)
+        result.majorEvery = Math.max(.settings.gridMajorEvery, 2)
         return result
     }
 
@@ -949,9 +911,9 @@ impl ModelView
     // scene radius into about ten cells.
     mtd gridCellSize()->f32
     {
-        if g_ViewerSettings.gridCellSize > 0
+        if .settings.gridCellSize > 0
         {
-            return g_ViewerSettings.gridCellSize
+            return .settings.gridCellSize
         }
 
         let radius = Math.max(.sceneRadius, 1e-3)
@@ -961,16 +923,16 @@ impl ModelView
     // Moves the cell size `step` entries along the 1-2-5 series, where the first entry follows the scene.
     mtd stepGridCellSize(step: s32)
     {
-        let index = cast(s32, nearestStep(CellSizes, g_ViewerSettings.gridCellSize)) + step
-        g_ViewerSettings.gridCellSize = CellSizes[Math.clamp(index, 0, cast(s32, CellSizes.count) - 1)]
+        let index = cast(s32, nearestStep(CellSizes, .settings.gridCellSize)) + step
+        .settings.gridCellSize = CellSizes[Math.clamp(index, 0, cast(s32, CellSizes.count) - 1)]
         .gridChanged()
     }
 
     // Moves the number of cells per major cell `step` entries along the offered counts.
     mtd stepGridMajor(step: s32)
     {
-        let index = cast(s32, nearestStep(MajorSteps, g_ViewerSettings.gridMajorEvery)) + step
-        g_ViewerSettings.gridMajorEvery = MajorSteps[Math.clamp(index, 0, cast(s32, MajorSteps.count) - 1)]
+        let index = cast(s32, nearestStep(MajorSteps, .settings.gridMajorEvery)) + step
+        .settings.gridMajorEvery = MajorSteps[Math.clamp(index, 0, cast(s32, MajorSteps.count) - 1)]
         .gridChanged()
     }
 
@@ -1054,35 +1016,35 @@ impl ModelView
             return String.from(renderViewLabel(.renderView(), .showsNeutralLighting()))
 
         case .Light:
-            return g_ViewerSettings.solarMinute != 0 ? solarTimeText(g_ViewerSettings.solarMinute) : exposureText(g_ViewerSettings.exposureStops)
+            return .settings.solarSky ? solarTimeText(.settings.solarMinute) : exposureText(.settings.exposureStops)
 
         case .Display:
-            return String.from(g_ViewerSettings.shows(.FrameRate) ? strings.ui_FrameRate : "")
+            return String.from(.settings.shows(.FrameRate) ? strings.ui_FrameRate : "")
 
         case .Grid:
-            return g_ViewerSettings.shows(.Grid) ? .gridCellText() : String.from(strings.ui_Off)
+            return .settings.shows(.Grid) ? .gridCellText() : String.from(strings.ui_Off)
 
         case .Performance:
             let mode = .renderMode()
-            return String.from(mode == .Raster ? .qualityLabel(g_ViewerSettings.quality) : renderEngineLabel(mode))
+            return String.from(mode == .Raster ? .qualityLabel(.settings.quality) : renderEngineLabel(mode))
 
         case .Animation:
             return .clipLabel(.player.clip)
 
         case .Debug:
-            if not g_ViewerSettings.debugDisplayVisible
+            if not .settings.debugDisplayVisible
             {
                 return String.from(strings.ui_Off)
             }
 
-            if g_ViewerSettings.renderDebugView != .None
+            if .settings.renderDebugView != .None
             {
-                return String.from(renderDebugLabel(g_ViewerSettings.renderDebugView))
+                return String.from(renderDebugLabel(.settings.renderDebugView))
             }
 
             var count: u32
             var last:  ViewSwitch
-            for each in DisplaySwitches where pageOf(each) == option and g_ViewerSettings.shows(each)
+            for each in DisplaySwitches where pageOf(each) == option and .settings.shows(each)
             {
                 count += 1
                 last  = each
@@ -1109,7 +1071,7 @@ impl ModelView
     // Reports the mode this view will use with its current device.
     mtd renderMode()->Prism.RenderMode
     {
-        return g_ViewerSettings.renderMode == .PathTraced and .canPathTrace() ? .PathTraced : .Raster
+        return .settings.renderMode == .PathTraced and .canPathTrace() ? .PathTraced : .Raster
     }
 
     mtd canPathTrace()->bool => .view and .view.supportsPathTracing()
@@ -1121,13 +1083,13 @@ impl ModelView
 
     mtd renderView()->Prism.ScreenSpaceDebugView
     {
-        let view = g_ViewerSettings.displayView
+        let view = .settings.displayView
         return .renderMode() == .Raster and not .showsNeutralLighting() and .canShowRenderView(view) ? view : .None
     }
 
     mtd showsNeutralLighting()->bool
     {
-        return .renderMode() == .Raster and g_ViewerSettings.neutralLighting and g_ViewerSettings.displayView == .None
+        return .renderMode() == .Raster and .settings.neutralLighting and .settings.displayView == .None
     }
 
     mtd describeRenderViews(page: *OptionSheet.Page)
@@ -1155,13 +1117,12 @@ impl ModelView
             return
         }
 
-        g_ViewerSettings.displayView = view
-        g_ViewerSettings.neutralLighting = neutral
-        g_ViewerSettings.renderMode = .Raster
+        .settings.displayView = view
+        .settings.neutralLighting = neutral
+        .settings.renderMode = .Raster
         .nextTimingAt = 0
         .timing.clear()
         .gridChanged()
-        catch .app().saveState()
     }
 
     mtd applyLightingShortcut(evt: *const KeyEvent)->bool
@@ -1207,22 +1168,21 @@ impl ModelView
 
     mtd setRenderMode(mode: Prism.RenderMode)
     {
-        if mode == g_ViewerSettings.renderMode or (mode == .PathTraced and not .canPathTrace())
+        if mode == .settings.renderMode or (mode == .PathTraced and not .canPathTrace())
         {
             return
         }
 
-        g_ViewerSettings.renderMode = mode
+        .settings.renderMode = mode
         if mode == .PathTraced
         {
-            g_ViewerSettings.displayView = .None
-            g_ViewerSettings.neutralLighting = false
+            .settings.displayView = .None
+            .settings.neutralLighting = false
         }
 
         .nextTimingAt = 0
         .timing.clear()
         .gridChanged()
-        catch .app().saveState()
     }
 
     // Adds the rendering engine and its interactive quality presets.
@@ -1236,7 +1196,7 @@ impl ModelView
             for quality in RenderQualities
             {
                 page.addChoice(.qualityLabel(quality),
-                               quality == g_ViewerSettings.quality,
+                               quality == .settings.quality,
                                func|view = me, quality|() { view.setQuality(quality) })
             }
         }
@@ -1254,7 +1214,7 @@ impl ModelView
     {
         .addSwitchRow(page, .DebugDisplay)
         page.addLink(texts().ui_RenderDiagnostics,
-                     renderDebugLabel(g_ViewerSettings.renderDebugView),
+                     renderDebugLabel(.settings.renderDebugView),
                      func|view = me|(opened) { view.describeRenderDiagnostics(opened) })
         .addSwitchRows(page, .Debug)
     }
@@ -1275,7 +1235,7 @@ impl ModelView
             }
 
             page.addChoice(renderDebugLabel(mode),
-                           g_ViewerSettings.renderDebugView == mode,
+                           .settings.renderDebugView == mode,
                            func|view = me, mode|() { view.setRenderDebugView(mode) },
                            detail: detail)
         }
@@ -1283,28 +1243,26 @@ impl ModelView
 
     mtd setRenderDebugView(mode: Prism.ProbeDebugView)
     {
-        g_ViewerSettings.renderDebugView = mode
+        .settings.renderDebugView = mode
         if mode != .None
         {
-            g_ViewerSettings.debugDisplayVisible = true
+            .settings.debugDisplayVisible = true
         }
 
         .gridChanged()
-        catch .app().saveState()
     }
 
     // Chooses a Prism render-quality preset and draws the scene again.
     mtd setQuality(quality: Prism.RenderQuality)
     {
-        g_ViewerSettings.quality = quality
+        .settings.quality = quality
         .gridChanged()
-        catch .app().saveState()
     }
 
     // Returns the size of a grid cell as the options write it.
     mtd gridCellText()->String
     {
-        if g_ViewerSettings.gridCellSize > 0
+        if .settings.gridCellSize > 0
         {
             return Format.toString("%", .gridCellSize())
         }
@@ -1316,25 +1274,26 @@ impl ModelView
     mtd describeLightOptions(page: *OptionSheet.Page)
     {
         let strings  = texts()
-        let stops    = g_ViewerSettings.exposureStops
-        let rotation = g_ViewerSettings.environmentRotation
-        let minute   = g_ViewerSettings.solarMinute
-        page.addStepper(strings.ui_SolarTime, solarTimeText(minute),
-                        func|view = me|(step) { view.stepSolarTime(step) }, minute > SolarTimeStart, minute < SolarTimeEnd)
-        if minute == 0
+        let stops    = .settings.exposureStops
+        let rotation = .settings.environmentRotation
+        let minute   = .settings.solarMinute
+        let solar   = .settings.solarSky
+        page.addStepper(strings.ui_SolarTime, solar ? solarTimeText(minute) : String.from(strings.ui_SceneLighting),
+                        func|view = me|(step) { view.stepSolarTime(step) }, not solar or minute > SolarTimeStart, not solar or minute < SolarTimeEnd)
+        if not solar
         {
             .addSwitchRow(page, .EnvironmentBackground)
         }
         else
         {
-            page.addAction(strings.cmd_RestoreSceneLighting, func|view = me|() { view.setSolarTime(0) })
+            page.addAction(strings.cmd_RestoreSceneLighting, func|view = me|() { view.restoreSceneLighting() })
         }
         page.addStepper(strings.ui_Exposure,
                         exposureText(stops),
                         func|view = me|(step) { view.stepExposure(step) },
                         stops > -ExposureMax,
                         stops < ExposureMax)
-        if minute == 0
+        if not solar
         {
             page.addStepper(strings.ui_EnvironmentRotation, Format.toString(strings.ui_Degrees, rotation), func|view = me|(step) { view.stepEnvironmentRotation(step) })
         }
@@ -1344,12 +1303,12 @@ impl ModelView
     mtd describeGridOptions(page: *OptionSheet.Page)
     {
         let strings   = texts()
-        let cellStep  = cast(s32, nearestStep(CellSizes, g_ViewerSettings.gridCellSize))
-        let majorStep = cast(s32, nearestStep(MajorSteps, g_ViewerSettings.gridMajorEvery))
+        let cellStep  = cast(s32, nearestStep(CellSizes, .settings.gridCellSize))
+        let majorStep = cast(s32, nearestStep(MajorSteps, .settings.gridMajorEvery))
         .addSwitchRows(page, .Grid)
         page.addStepper(strings.ui_GridCellSize, .gridCellText(), func|view = me|(step) { view.stepGridCellSize(step) }, cellStep > 0, cellStep + 1 < CellSizes.count)
         page.addStepper(strings.ui_GridMajorEvery,
-                        Format.toString("%", g_ViewerSettings.gridMajorEvery),
+                        Format.toString("%", .settings.gridMajorEvery),
                         func|view = me|(step) { view.stepGridMajor(step) },
                         majorStep > 0,
                         majorStep + 1 < MajorSteps.count)
@@ -1362,31 +1321,30 @@ impl ModelView
         let icon    = .theme().icon(wording.icon, themeRowIconSize(.themeMetrics()))
         let fallback = wording.key == .None ? String{} : Input.formatKeyShortcut(.None, wording.key)
         let shortcut = .keyShortcutName(wording.bindId, fallback)
-        page.addToggle(wording.label, g_ViewerSettings.isOn(option), func|view = me, option|(on) { view.setSwitch(option, on) },
+        page.addToggle(wording.label, .settings.isOn(option), func|view = me, option|(on) { view.setSwitch(option, on) },
                        icon: icon, shortcut: shortcut)
     }
 
     // Turns `option` on or off, and draws the scene again.
     mtd setSwitch(option: ViewSwitch, on: bool)
     {
-        g_ViewerSettings.setOn(option, on)
-        .views.show(g_ViewerSettings)
+        .settings.setOn(option, on)
+        .views.show(.settings)
         .gridChanged()
-        catch .app().saveState()
     }
 
     // Brightens or darkens the frames by `step` half stops.
     mtd stepExposure(step: s32)
     {
-        let stops = g_ViewerSettings.exposureStops + cast(f32, step) * ExposureStep
-        g_ViewerSettings.exposureStops = Math.clamp(stops, -ExposureMax, ExposureMax)
+        let stops = .settings.exposureStops + cast(f32, step) * ExposureStep
+        .settings.exposureStops = Math.clamp(stops, -ExposureMax, ExposureMax)
         .gridChanged()
     }
 
     // Turns the environment by `step` increments, wrapping within half a turn either way.
     mtd stepEnvironmentRotation(step: s32)
     {
-        var degrees = g_ViewerSettings.environmentRotation + cast(f32, step) * RotationStep
+        var degrees = .settings.environmentRotation + cast(f32, step) * RotationStep
         if degrees > 180
         {
             degrees -= 360
@@ -1396,32 +1354,34 @@ impl ModelView
             degrees += 360
         }
 
-        g_ViewerSettings.environmentRotation = degrees
+        .settings.environmentRotation = degrees
         .gridChanged()
     }
 
     mtd setSolarTime(minute: s32)
     {
-        if g_ViewerSettings.solarMinute == minute and (minute == 0 or not g_ViewerSettings.neutralLighting)
+        let time = Math.clamp(minute, SolarTimeStart, SolarTimeEnd)
+        if .settings.solarSky and .settings.solarMinute == time and not .settings.neutralLighting
         {
             return
         }
 
-        g_ViewerSettings.solarMinute = minute
-        if minute != 0
-        {
-            g_ViewerSettings.neutralLighting = false
-        }
-
+        .settings.solarSky        = true
+        .settings.solarMinute     = time
+        .settings.neutralLighting = false
         .gridChanged()
-        catch .app().saveState()
+    }
+
+    mtd restoreSceneLighting()
+    {
+        .settings.solarSky = false
+        .gridChanged()
     }
 
     mtd stepSolarTime(step: s32)
     {
-        let minute = g_ViewerSettings.solarMinute
-        let next = minute == 0 ? SolarTimeNoon : Math.clamp(minute + step * SolarTimeStep, SolarTimeStart, SolarTimeEnd)
-        .setSolarTime(next)
+        let minute = .settings.solarMinute
+        .setSolarTime(.settings.solarSky ? minute + step * SolarTimeStep : minute)
     }
 
     // Gives the lens every option, in the order of the options sheet: a switch reads as the
@@ -1429,7 +1389,7 @@ impl ModelView
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         let strings = texts()
-        let stops   = g_ViewerSettings.exposureStops
+        let stops   = .settings.exposureStops
         entries.add(appStrings().cmd_Options, .Settings, func|view = me|() { view.showOptions() }, bindId: "scope.model.options")
         let selected = .renderView()
         for choice in RenderViews
@@ -1448,17 +1408,17 @@ impl ModelView
                     checked: .renderMode() == .Raster, bindId: "scope.model.useRaster")
         entries.add(strings.cmd_UsePathTracing, .Options, func|view = me|() { view.setRenderMode(.PathTraced) },
                     checked: .renderMode() == .PathTraced, disabled: not .canPathTrace(), bindId: "scope.model.usePathTracing")
-        let minute = g_ViewerSettings.solarMinute
-        if minute == 0
+        let minute = .settings.solarMinute
+        if not .settings.solarSky
         {
-            entries.add(strings.cmd_EnableSolarSky, .Appearance, func|view = me|() { view.setSolarTime(SolarTimeNoon) }, bindId: "scope.model.enableSolarSky")
+            entries.add(strings.cmd_EnableSolarSky, .Appearance, func|view = me|() { view.setSolarTime(view.settings.solarMinute) }, bindId: "scope.model.enableSolarSky")
             .addSwitchEntry(entries, .EnvironmentBackground)
             entries.add(strings.cmd_TurnEnvironmentLeft, .Undo, func|view = me|() { view.stepEnvironmentRotation(1) }, bindId: "scope.model.environmentLeft")
             entries.add(strings.cmd_TurnEnvironmentRight, .Redo, func|view = me|() { view.stepEnvironmentRotation(-1) }, bindId: "scope.model.environmentRight")
         }
         else
         {
-            entries.add(strings.cmd_RestoreSceneLighting, .Appearance, func|view = me|() { view.setSolarTime(0) }, bindId: "scope.model.restoreSceneLighting")
+            entries.add(strings.cmd_RestoreSceneLighting, .Appearance, func|view = me|() { view.restoreSceneLighting() }, bindId: "scope.model.restoreSceneLighting")
             entries.add(strings.cmd_EarlierSolarTime, .Minus, func|view = me|() { view.stepSolarTime(-1) }, disabled: minute <= SolarTimeStart, bindId: "scope.model.earlierSolarTime")
             entries.add(strings.cmd_LaterSolarTime, .Plus, func|view = me|() { view.stepSolarTime(1) }, disabled: minute >= SolarTimeEnd, bindId: "scope.model.laterSolarTime")
         }
@@ -1475,10 +1435,10 @@ impl ModelView
     mtd addSwitchEntry(entries: *Viewer.LensEntries, option: ViewSwitch)
     {
         let wording = switchWording(option)
-        let on      = g_ViewerSettings.isOn(option)
+        let on      = .settings.isOn(option)
         entries.add(on ? wording.hide : wording.show,
                     wording.icon,
-                    func|view = me, option|() { view.setSwitch(option, not g_ViewerSettings.isOn(option)) },
+                    func|view = me, option|() { view.setSwitch(option, not view.settings.isOn(option)) },
                     checked: on,
                     defaultKey: {modifiers: .None, key: wording.key},
                     bindId: wording.bindId)
@@ -1563,7 +1523,7 @@ impl IWnd for ModelView
         {
             // Until the frame of a new size arrives, the previous one is stretched over the window.
             evt.paintContext.painter.drawTexture(.clientRect(), texture)
-            if g_ViewerSettings.frameRateVisible and not .timing.isEmpty()
+            if .settings.frameRateVisible and not .timing.isEmpty()
             {
                 .paintTiming(evt.paintContext.painter)
             }
@@ -1595,7 +1555,7 @@ impl IWnd for ModelView
 
         for option in DisplaySwitches where switchWording(option).key == evt.key
         {
-            .setSwitch(option, not g_ViewerSettings.isOn(option))
+            .setSwitch(option, not .settings.isOn(option))
             evt.accepted = true
             return
         }

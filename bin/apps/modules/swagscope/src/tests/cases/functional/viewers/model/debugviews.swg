@@ -187,39 +187,6 @@ func debugViewScene()->Prism.Scene
     Swag.require(views.display.modes and views.display.logs)
 }
 
-// Persisting a disabled debug display keeps the individual drawings selected.
-#test
-{
-    var before = Viewers.Model.ViewerSettings{displayView: .AmbientOcclusion, debugDisplayVisible: false, frameRateVisible: false,
-                                             modeVisible: true, logVisible: true, quality: .Low,
-                                             renderDebugView: .ProbeState}
-    var fields: Serialization.Value
-    var writer: Serialization.Serializer
-    expect writer.startNamed(ref fields, true)
-    expect writer.beginSection(.Unordered)
-    expect writer.serialize("ViewerWindow.model", ref before)
-    expect writer.endSection()
-    expect writer.end()
-
-    let schema = expect Guid128.parse("d388dd30-7075-44bc-8380-ae84e55b5fdb")
-    var record = expect Serialization.Value.record(schema, 1)
-    expect record.addField(1, fields)
-    let saved = expect Serialization.TagBin.encode(ref record)
-    let decoded = expect Serialization.TagBin.decode(saved.toSlice())
-    var restored = expect decoded.field(0)
-    var after: Viewers.Model.ViewerSettings
-    var reader: Serialization.Serializer
-    expect reader.startNamed(ref restored.value, false)
-    expect reader.beginSection(.Unordered)
-    expect reader.serialize("ViewerWindow.model", ref after)
-    expect reader.endSection()
-    expect reader.end()
-
-    Swag.require(not after.debugDisplayVisible and not after.frameRateVisible)
-    Swag.require(after.gridVisible and after.modeVisible and after.logVisible and after.quality == .Low)
-    Swag.require(after.displayView == .AmbientOcclusion and after.renderDebugView == .ProbeState)
-}
-
 // Insets and text alignment follow all six anchors as the viewport changes.
 #test
 {

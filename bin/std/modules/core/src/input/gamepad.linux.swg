@@ -7,12 +7,12 @@ private struct EvdevDevice
     number:     u32
 }
 
-private func evdevHasBit(bits: [..] const u8, bit: u32)->bool
+internal func evdevHasBit(bits: [..] const u8, bit: u32)->bool
 {
     return bit / 8 < bits.count and (bits[bit / 8] & (1 << (bit % 8))) != 0
 }
 
-private func evdevIoctl(fd: s32, request: u64, destination: *void)->s32 fail
+internal func evdevIoctl(fd: s32, request: u64, destination: *void)->s32 fail
 {
     for
     {
@@ -31,7 +31,7 @@ private func evdevIoctl(fd: s32, request: u64, destination: *void)->s32 fail
 }
 
 // Enumeration always uses read permission. Asking for rumble must not renumber read-only pads.
-private func openEvdevGamepad(padIndex: u32, writable: bool = false)->EvdevDevice fail
+internal func openEvdevGamepad(padIndex: u32, writable: bool = false)->EvdevDevice fail
 {
     let directory = Linux.opendir("/dev/input".buffer)
     if not directory

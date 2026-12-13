@@ -221,7 +221,7 @@ internal impl FrameTrace
 }
 
 // One command-line marker and the value that followed its '='.
-private struct Marker
+internal struct Marker
 {
     found: bool
     value: string = ""

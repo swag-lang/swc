@@ -56,6 +56,10 @@ namespace Match
 
     Result match(Sema& sema, MatchContext& lookUpCxt, IdentifierRef idRef);
     void   collectVisibleNames(Sema& sema, const SourceCodeRef& codeRef, std::vector<Utf8>& out);
+
+    // The file-private declaration of another file that a lookup of 'idRef' at 'codeRef' skipped,
+    // in 'memberScope' when it is set. Explains a name that exists but is not visible here.
+    const Symbol* findForeignPrivate(Sema& sema, const SourceCodeRef& codeRef, IdentifierRef idRef, const SymbolMap* memberScope);
     Result matchCallFallbackSymbols(Sema& sema, const SemaNodeView& nodeCallee, SmallVector<Symbol*>& outSymbols);
 
     Result ghosting(Sema& sema, const Symbol& sym);

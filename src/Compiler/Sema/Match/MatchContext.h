@@ -5,6 +5,8 @@
 
 SWC_BEGIN_NAMESPACE();
 
+class CompilerInstance;
+class SourceFile;
 class Symbol;
 class SymbolMap;
 
@@ -46,6 +48,15 @@ public:
     // Skip members brought in by a struct's using fields. Walking those fields is safe
     // only after completion, when other jobs can no longer add fields.
     bool skipUsingFieldMembers = false;
+
+    // The file the lookup is written in. A top-level 'private' declaration belongs to its file,
+    // but one placed in a namespace lives in the namespace map every file shares: lookup must
+    // not let another file's private symbol shadow, or stand in for, what this file can see.
+    const CompilerInstance* compiler        = nullptr;
+    const SourceFile*       privateSiteFile = nullptr;
+
+    // Whether 'symbol' is a file-private declaration of a file other than the lookup site.
+    bool isForeignPrivate(const Symbol* symbol) const;
 
     void clear();
     void resetCandidates();

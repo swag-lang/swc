@@ -2,7 +2,7 @@
 #global namespace Env
 
 // Native allocation survives a caller's allocator/context after its Process owner closes.
-private struct LinuxProcessState
+internal struct LinuxProcessState
 {
     pid:  s32
     next: maybe *LinuxProcessState
@@ -77,7 +77,7 @@ private func processReaperEntry(_: maybe *void)->maybe *void
     }
 }
 
-private func ensureProcessReaperNative() fail
+internal func ensureProcessReaperNative() fail
 {
     g_ProcessReaperMutex.lock()
     defer g_ProcessReaperMutex.unlock()
@@ -101,7 +101,7 @@ private func ensureProcessReaperNative() fail
 }
 
 // Only closed owners enter the queue. No background thread can steal an active owner's status.
-private func releaseProcessNative(state: *LinuxProcessState)
+internal func releaseProcessNative(state: *LinuxProcessState)
 {
     if state.pid == 0
     {

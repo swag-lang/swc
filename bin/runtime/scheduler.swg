@@ -416,8 +416,8 @@ internal func leaveWorkerContext(context: *Context)
     releaseAllocatorThreadCache()
 }
 
-// Runs one node and publishes its completion.
-private func runWork(sched: *Scheduler, node: *WorkNode, accounted: bool)
+// Runs one node and publishes its completion. The executor runs its dedicated nodes here too.
+internal func runWork(sched: *Scheduler, node: *WorkNode, accounted: bool)
 {
     // The address is kept before the work runs, because the registry below is consulted after
     // this node may already belong to someone else.

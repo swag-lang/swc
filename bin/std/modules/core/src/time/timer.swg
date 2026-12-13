@@ -23,7 +23,7 @@ struct Timer
     }
 }
 
-private func timerEntry(param: maybe *void)
+internal func timerEntry(param: maybe *void)
 {
     let timer = cast(*Timer, unwrap param)
 

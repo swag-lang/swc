@@ -248,6 +248,7 @@ SWC_DIAG_DEF(sema_err_assign_to_let, Error, "cannot assign to 'let' variable '{s
 SWC_DIAG_DEF(sema_err_assign_to_let, Error, "cannot assign to a 'let' variable; [help] declare it with 'var' if reassignment is needed")
 SWC_DIAG_DEF(sema_err_field_private, Error, "field '{sym}' is private to '{type}'; [help] reach it from an 'impl {type}' in the module that declares the type, or ask for a public accessor")
 SWC_DIAG_DEF(sema_err_method_private, Error, "method '{sym}' is private to '{type}'; [help] call it from an 'impl {type}' in the module that declares the type, or declare the method 'internal'")
+SWC_DIAG_DEF(sema_err_symbol_private, Error, "'{sym}' is private to file '{value}'; [help] declare it 'internal' to share it with the other files of the module")
 SWC_DIAG_DEF(sema_err_field_internal, Error, "field '{sym}' of '{type}' is internal to the module that declares it; [help] use the public surface of '{type}', or declare the field 'public'")
 SWC_DIAG_DEF(sema_err_field_readonly, Error, "field '{sym}' of '{type}' is read-only outside the type that declares it; [help] read it here, and write it from an 'impl {type}' or through a public method")
 SWC_DIAG_DEF(sema_err_readonly_on_private, Error, "'private' already restricts writes to the declaring type; [help] remove 'readonly', or write 'internal readonly' to keep reads inside the module")

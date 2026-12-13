@@ -66,7 +66,7 @@ private func packetBits(bytes: [..] const u8, offset: u64, bitPosition, count: u
     return result
 }
 
-private func dolbySpeakerMask(acmod: u32, lfeon: bool)->u32
+internal func dolbySpeakerMask(acmod: u32, lfeon: bool)->u32
 {
     const Masks: [8] u32 = [0x0003, 0x0004, 0x0003, 0x0007, 0x0103, 0x0107, 0x0033, 0x0037]
     return Masks[acmod] | (lfeon ? 0x0008 : 0)

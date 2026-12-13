@@ -15,7 +15,7 @@ private const MaxLpcOrder = 32_u32
 
 // FLAC carries at most eight channels, and the escape codes that mean "raw bits" are the
 // largest value each Rice parameter field can hold.
-private const MaxChannels = 8_u32
+internal const MaxChannels = 8_u32
 private const RiceEscape  = 15_u32
 private const Rice2Escape = 31_u32
 
@@ -30,7 +30,7 @@ private const CodedDepths: [8] u32 = [0, 8, 12, 0, 16, 20, 24, 32]
 //
 // Reading past the end returns zeros and records the overrun rather than failing on the spot,
 // so the residual loops carry no failure path; the decoder checks [[overran]] once per frame.
-private struct BitReader
+internal struct BitReader
 {
     data:    maybe [*] const u8
     size:    u64
@@ -418,7 +418,7 @@ private struct FrameHeader
 // per-channel scratch it reuses. Output is interleaved 16-bit PCM: a stream wider than that is
 // reduced on the way out, which is what the mixer accepts.
 // Size of the stream information block, clause 8.2.
-private const StreamInfoSize = 34_u64
+internal const StreamInfoSize = 34_u64
 
 internal struct Codec
 {

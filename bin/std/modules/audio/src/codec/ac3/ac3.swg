@@ -17,7 +17,7 @@ private struct Ac3Bsi
     lfeon:     bool
 }
 
-private struct Ac3Block
+internal struct Ac3Block
 {
     blockSwitch: [MaxFullBandwidthChannels] bool
     dither:      [MaxFullBandwidthChannels] bool
@@ -308,7 +308,7 @@ private func decodeExponentGroups!{GroupSize: u32}(reader: *BitReader, groups, a
     }
 }
 
-private func decodeExponents(reader: *BitReader, strategy, groups, absolute, skip: u32, destination: [*] s32) fail
+internal func decodeExponents(reader: *BitReader, strategy, groups, absolute, skip: u32, destination: [*] s32) fail
 {
     switch strategy
     {
@@ -990,7 +990,7 @@ internal struct FrameInfo
 }
 
 // The channels each `acmod` names, before the low frequency effects channel is counted.
-private const AcmodChannels: [8] u32 = [2, 1, 2, 3, 3, 4, 4, 5]
+internal const AcmodChannels: [8] u32 = [2, 1, 2, 3, 3, 4, 4, 5]
 
 // Reads the shape of one AC-3 sync frame without decoding it, clause 5.3.
 internal func ac3FrameInfo(packet: [..] const u8)->FrameInfo fail

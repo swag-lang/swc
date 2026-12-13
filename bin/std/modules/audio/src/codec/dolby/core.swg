@@ -7,12 +7,12 @@
 
 using Core, Core.Errors, Core.Math
 
-private const MaxChannels              = 6
-private const MaxFullBandwidthChannels = 5
-private const SamplesPerBlock          = 256
-private const BlocksPerAc3Frame        = 6
+internal const MaxChannels              = 6
+internal const MaxFullBandwidthChannels = 5
+internal const SamplesPerBlock          = 256
+internal const BlocksPerAc3Frame        = 6
 
-private func dolbySpeakerMask(acmod: u32, lfe: bool)->u32
+internal func dolbySpeakerMask(acmod: u32, lfe: bool)->u32
 {
     var mask: u32
     switch acmod
@@ -43,7 +43,7 @@ private func dolbySpeakerMask(acmod: u32, lfe: bool)->u32
 }
 
 // Maps AC-3 bit-stream channel order to ascending WAVE speaker-mask order.
-private func dolbySourceChannel(destination, acmod, nfchans: u32, lfeon: bool)->u32
+internal func dolbySourceChannel(destination, acmod, nfchans: u32, lfeon: bool)->u32
 {
     switch acmod
     {
@@ -102,9 +102,9 @@ private func dolbySourceChannel(destination, acmod, nfchans: u32, lfeon: bool)->
 // At the start of mantissas, the cursor is still within the packet. A block
 // can read up to 256 16-bit mantissas per channel plus shared coupling.
 // Leave four more bytes for the last unaligned word.
-private const MantissaReadPadding = (MaxChannels + 1) * SamplesPerBlock * 2 + 4
+internal const MantissaReadPadding = (MaxChannels + 1) * SamplesPerBlock * 2 + 4
 
-private struct BitReader
+internal struct BitReader
 {
     data:    [*] const u8
     size:    u64
@@ -233,7 +233,7 @@ private impl BitReader
     }
 }
 
-private struct Imdct
+internal struct Imdct
 {
     delay: [SamplesPerBlock] f64
 }
@@ -578,7 +578,7 @@ private func imdctShort(coefficients: [*] const f64, output: [*] f64)
 
 // The long stereo kernel keeps its overlap in PCM channel order.
 // Stereo, dual mono, and mono with LFE already have that order in the bitstream.
-private struct StereoImdct
+internal struct StereoImdct
 {
     delay:  [2 * SamplesPerBlock] f32
     active: bool
@@ -799,7 +799,7 @@ private const SurroundWaveChannels: [MaxChannels] u32 = #run
     return result
 }
 
-private struct SurroundImdct
+internal struct SurroundImdct
 {
     pairs:          [MaxChannels / 2] StereoImdct
     sourceChannels: [MaxChannels] u32
@@ -923,7 +923,7 @@ impl Imdct
     }
 }
 
-private struct DeltaAllocation
+internal struct DeltaAllocation
 {
     mode:   u32
     count:  u32
@@ -1004,14 +1004,14 @@ private const DitherQuads: [3] DitherSteps = #run
 }
 
 // A block reusing its bit allocation also reuses the matching dequantization gains.
-private struct PreparedMantissaGains
+internal struct PreparedMantissaGains
 {
     channel:  [MaxFullBandwidthChannels, SamplesPerBlock] f64
     coupling: [SamplesPerBlock] f64
     lfe:      [7] f64
 }
 
-private struct DitherGenerator
+internal struct DitherGenerator
 {
     state: u32
 }
@@ -1147,7 +1147,7 @@ private const AllocationHearingThresholds: [9, 50] s32 = #run
     return result
 }
 
-private func bitAllocation(rateIndex: u32, start, end: s32, exponents: [*] const s32, fastGain, slowGain, fastDecay, slowDecay, dbKnee, floor, snrOffset, fastLeak, slowLeak: s32, delta: maybe *const DeltaAllocation, result: [*] s32, gains: [*] f64) fail
+internal func bitAllocation(rateIndex: u32, start, end: s32, exponents: [*] const s32, fastGain, slowGain, fastDecay, slowDecay, dbKnee, floor, snrOffset, fastLeak, slowLeak: s32, delta: maybe *const DeltaAllocation, result: [*] s32, gains: [*] f64) fail
 {
     if start < 0 or end <= start or end > 253
     {
@@ -1455,7 +1455,7 @@ private func readChannelMantissas!{Guarded: bool, WideDither: bool, Dither: bool
     }
 }
 
-private func readPreparedMantissas!{Guarded: bool, WideDither: bool}(reader: *BitReader, block: *const Ac3Block, channelCount: u32, lfe: bool, coefficients: [*] f64, prepared: *const PreparedMantissaGains, noise: *DitherGenerator)
+internal func readPreparedMantissas!{Guarded: bool, WideDither: bool}(reader: *BitReader, block: *const Ac3Block, channelCount: u32, lfe: bool, coefficients: [*] f64, prepared: *const PreparedMantissaGains, noise: *DitherGenerator)
 {
     var mantissas    = MantissaReader.create(reader)
     var couplingRead = false
@@ -1561,7 +1561,7 @@ private func readPreparedMantissas!{Guarded: bool, WideDither: bool}(reader: *Bi
     }
 }
 
-private func initializeDolbyCore()
+internal func initializeDolbyCore()
 {
     for index in g_FftReverse.count
     {

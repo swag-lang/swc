@@ -167,14 +167,14 @@ private func isValidRequestPath(path: string)->bool
     return true
 }
 
-private struct ResponseHeaderParser
+internal struct ResponseHeaderParser
 {
     lastHeaderIndex:     u64
     locationHeaderIndex: u64
     overflow:            bool
 }
 
-private func appendResponseHeader(response: *Response, parser: *ResponseHeaderParser, line: string)->bool
+internal func appendResponseHeader(response: *Response, parser: *ResponseHeaderParser, line: string)->bool
 {
     var end = line.count
     while end > 0 and (line[end - 1] == '\r' or line[end - 1] == '\n')
@@ -299,7 +299,7 @@ private func appendResponseHeader(response: *Response, parser: *ResponseHeaderPa
     return true
 }
 
-private func parseResponseHeaders(raw: string, response: *Response) fail
+internal func parseResponseHeaders(raw: string, response: *Response) fail
 {
     if raw.count > 65536
     {

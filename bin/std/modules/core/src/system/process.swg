@@ -112,7 +112,7 @@ private func validateEnvironmentVariableName(name: string) fail
     }
 }
 
-private func validEnvironmentVariableName(name: string)->bool
+internal func validEnvironmentVariableName(name: string)->bool
 {
     if not name.count
     {

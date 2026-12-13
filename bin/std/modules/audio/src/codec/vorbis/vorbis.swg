@@ -58,7 +58,7 @@ private func unpackFloat(raw: u32)->f32
 // Reading past the end returns zeros and records the overrun; the format treats running out of
 // data inside the audio of a packet as a normal event, so the decoder checks the flag where it
 // matters rather than failing on the spot.
-private struct BitReader
+internal struct BitReader
 {
     data:    maybe [*] const u8
     size:    u64

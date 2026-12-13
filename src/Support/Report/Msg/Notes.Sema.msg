@@ -92,3 +92,4 @@ SWC_DIAG_DEF(sema_note_loop_finishes_continues, Note, "when this loop finishes, 
 SWC_DIAG_DEF(sema_note_binding_match_continues, Note, "when this binding succeeds, the function can reach its end")
 SWC_DIAG_DEF(sema_note_borrow_destination_declared_here, Note, "destination '{value}' is declared here")
 SWC_DIAG_DEF(sema_note_parameter_declared_here, Note, "parameter '{param}' of '{sym}' is declared here")
+SWC_DIAG_DEF(sema_note_private_symbol_declared_here, Note, "private '{sym}' is declared here")

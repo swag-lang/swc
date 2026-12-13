@@ -15,7 +15,7 @@ private struct TimerWorker
 }
 
 #[Swag.CallingConvention(.C)]
-private func timerWorkerEntry(param: maybe *void)->u32
+internal func timerWorkerEntry(param: maybe *void)->u32
 {
     let state = cast(*TimerWorker, unwrap param)
     defer Swag.releaseAllocatorThreadCache()
@@ -58,7 +58,7 @@ private func timerWorkerEntry(param: maybe *void)->u32
     }
 }
 
-private func createTimerWorker(timer: *Timer, delayMilliseconds: u32, periodic: bool)->TimerHandle fail
+internal func createTimerWorker(timer: *Timer, delayMilliseconds: u32, periodic: bool)->TimerHandle fail
 {
     let allocator = unwrap Swag.getContext().allocator
     let state     = cast(*TimerWorker, Memory.alloc(#sizeof(TimerWorker), allocator))
@@ -79,7 +79,7 @@ private func createTimerWorker(timer: *Timer, delayMilliseconds: u32, periodic: 
     return state
 }
 
-private func releaseTimerWorker(handle: TimerHandle)
+internal func releaseTimerWorker(handle: TimerHandle)
 {
     let state = cast #unconst (*TimerWorker, unwrap handle)
     state.mutex.lock()

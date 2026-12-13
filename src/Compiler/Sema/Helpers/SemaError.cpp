@@ -8,6 +8,7 @@
 #include "Compiler/Sema/Generic/SemaGeneric.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Sema/Helpers/SemaInline.h"
+#include "Compiler/Sema/Match/Match.h"
 #include "Compiler/Sema/Symbol/Symbol.Enum.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Impl.h"
@@ -616,6 +617,33 @@ DiagnosticId SemaError::unknownMemberDiagnosticId(const Sema& sema, const Symbol
         return DiagnosticId::sema_err_unknown_public_member;
 
     return DiagnosticId::sema_err_unknown_symbol;
+}
+
+bool SemaError::reportForeignPrivate(Sema& sema, TaskContext& ctx, const SourceCodeRef& codeRef, IdentifierRef idRef, const SymbolMap* memberScope)
+{
+    const Symbol* hidden = Match::findForeignPrivate(sema, codeRef, idRef, memberScope);
+    if (!hidden || !hidden->srcViewRef().isValid())
+        return false;
+
+    const SourceFile* declFile = sema.compiler().owningSourceFile(sema.compiler().srcView(hidden->srcViewRef()));
+    if (!declFile)
+        return false;
+
+    auto diag = report(sema, DiagnosticId::sema_err_symbol_private, codeRef);
+    diag.addArgument(Diagnostic::ARG_SYM, idRef);
+    diag.addArgument(Diagnostic::ARG_VALUE, Utf8{declFile->path().filename().string()});
+
+    const SourceCodeRef declRef = hidden->codeRef();
+    if (declRef.isValid())
+    {
+        diag.addNote(DiagnosticId::sema_note_private_symbol_declared_here);
+        diag.last().addArgument(Diagnostic::ARG_SYM, idRef);
+        const SourceView& srcView = sema.compiler().srcView(declRef.srcViewRef);
+        diag.last().addSpan(srcView.tokenCodeRange(sema.ctx(), declRef.tokRef));
+    }
+
+    diag.report(ctx);
+    return true;
 }
 
 Utf8 SemaError::formatStructMemberList(Sema& sema, TypeRef typeRef)

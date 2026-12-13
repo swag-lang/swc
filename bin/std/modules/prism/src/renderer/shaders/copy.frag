@@ -1,6 +1,6 @@
 #version 450
 
-// Copies the resolved opaque scene color into the source of transmission, the uncovered samples
+// Copies the resolved scene behind the glass into the source of transmission, the uncovered samples
 // filled with the background radiance.
 
 layout(std140) uniform Copy

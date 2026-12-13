@@ -192,6 +192,11 @@ Failure diagnosis and reruns
    intermittent failures with a bounded reproducer. Review a golden mismatch before any
    promotion.
 
+   Before retrying a pass, use the existing per-test results for the same host and program
+   configuration to select the failed and unvisited cases. Add previously passing cases only
+   when a specific change invalidated their result. For integration retries, use `--test-file`
+   or `--test-tag` to select that scope, including when a desktop input test was blocked.
+
 Host integrations
 
    Run these after the functional and golden passes. Use a compatible graphical session for

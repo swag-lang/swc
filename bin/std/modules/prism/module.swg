@@ -17,6 +17,10 @@ Use [[Prism.Renderer.renderViews]] to draw the same world from several cameras i
 Each view has its own render settings and histories. Sampled outputs can feed another
 view or share one display through [[Prism.Renderer.composeViews]].
 
+[[Prism.RenderSettings.setQuality]] sets the frame-time budget for volumetric fog as well as
+the screen-space effects and shadows. The public [[Prism.VolumetricFogSettings]] can then tune
+the height profile, detail, scattering directionality and history blend for a scene.
+
 ## Show a glTF scene
 
 ```swag

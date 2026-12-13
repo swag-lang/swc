@@ -13,6 +13,7 @@
         Swag.require(settings.screenSpace.occlusion.enabled == (quality != .Low))
         Swag.require(settings.bloom.intensity == 0.025 and settings.autoExposure.enabled)
         Swag.require(settings.contactShadows.enabled == (quality != .Low))
+        Swag.require(settings.volumetricFog.enabled)
     }
 }
 
@@ -22,6 +23,8 @@
 {
     let presets = [RenderQuality.Low, .Medium, .High, .UltraHigh]
     let widths  = [960_u32, 1280, 1920, 2560]
+    let fogSteps = [12_u32, 20, 40, 72]
+    let fogResolutions = [VolumetricResolution.Quarter, .Quarter, .Half, .Half]
     for previous in presets
     {
         for quality, index in presets
@@ -43,6 +46,9 @@
             Swag.require((settings.contactShadows.resolution == .Full) == (quality == .UltraHigh))
             Swag.require(settings.shadows.enabled == (quality != .Low))
             Swag.require(settings.shadows.softShadows == (index >= 2))
+            Swag.require(settings.volumetricFog.enabled)
+            Swag.require(settings.volumetricFog.steps == fogSteps[index])
+            Swag.require(settings.volumetricFog.resolution == fogResolutions[index])
         }
     }
 }
@@ -64,6 +70,8 @@
         Swag.require(livePasses(ref renderer, "diffuse trace") == 1)
         Swag.require(livePasses(ref renderer, "reflection trace") == (quality == .Low ? 0 : 1))
         Swag.require(livePasses(ref renderer, "ambient occlusion") == (quality == .Low ? 0 : 1))
+        Swag.require(livePasses(ref renderer, "volumetric fog") == 1)
+        Swag.require(livePasses(ref renderer, "volumetric fog composite") == 1)
 
         renderer.settings.resolution.maxScale = 0.5
         renderScreenSpace(ref device, ref renderer, 2, 64, 48)

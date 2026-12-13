@@ -61,6 +61,35 @@ struct BloomSettings
     }
 }
 
+// Quality budget for atmospheric scattering along the camera rays.
+enum VolumetricResolution
+{
+    Quarter     // One sample column per four scene pixels along each axis.
+    Half        // One sample column per two scene pixels along each axis.
+    Full        // One sample column per scene pixel.
+}
+
+// Participating media in the scene: height-shaped density, detail noise, sunlight scattering,
+// and temporal reconstruction of a low-resolution ray march. Requires compute and sampled-depth
+// support; enabling it also asks Prism for the G-buffer when screen-space lighting is off.
+// Sun occlusion uses visible screen depth, so off-screen and translucent blockers do not shadow it.
+struct VolumetricFogSettings
+{
+    public
+    {
+        enabled:          bool                        // Whether the renderer integrates the medium.
+        density:          f32           = 0.025      // Extinction per world unit at `baseHeight`.
+        baseHeight:       f32                       // World-space height where the density is `density`.
+        heightFalloff:    f32           = 0.08       // Density decay above `baseHeight`; zero keeps it uniform.
+        anisotropy:       f32           = 0.65       // Henyey-Greenstein bias toward light, from -0.95 to 0.95.
+        maxDistance:      f32           = 120        // Maximum camera-ray distance through empty space, in world units.
+        resolution:       VolumetricResolution = .Half // Ray-march grid scale before temporal reconstruction.
+        steps:            u32           = 48         // Samples along each ray, from 8 to 96.
+        temporalBlend:    f32           = 0.08       // Minimum current-frame share after reprojection, from 0 to 1.
+        noiseStrength:    f32           = 0.35       // Density variation from world-space detail noise, from 0 to 1.
+    }
+}
+
 // Exposure metered from the frame itself, as the eye or a camera adapts to the light of a scene.
 //
 // A center- and highlight-weighted histogram of the luminance of the frame, from 2^-16 to 2^16
@@ -168,8 +197,8 @@ impl ResolutionSettings
 //
 // [[Prism.RenderSettings.setQuality]] applies the preset to the largest render size, in pixels,
 // which the upscaler brings to the target's size ([[Prism.ResolutionSettings]]), to multisampling,
-// screen-space effects, temporal anti-aliasing and shadow budgets. The device may clamp
-// unsupported sample counts.
+// screen-space effects, volumetric scattering, temporal anti-aliasing and shadow budgets. The
+// device may clamp unsupported sample counts.
 enum RenderQuality
 {
     Low           // At most 960 by 540 pixels, single-sampled, without contact shadows, screen-space AO or reflections.
@@ -231,6 +260,7 @@ struct RenderSettings
         globalIllumination:   GlobalIlluminationSettings       // Diffuse indirect light from ray-traced probe volumes.
         screenSpace:          ScreenSpaceSettings              // Ambient occlusion, reflections and diffuse light from the screen (std.prism.023).
         contactShadows:       ContactShadowSettings            // Short screen-space shadows for the brightest directional scene light.
+        volumetricFog:        VolumetricFogSettings             // Height-shaped participating media with temporal ray marching and light scattering.
         tracedReflections:    TracedReflectionSettings         // Glossy reflections traced through the scene, beside the screen-space ones (std.prism.023).
         resolution:           ResolutionSettings               // Render size below the target's, and how the frame is upscaled to it.
         bloom:                BloomSettings                    // Glow around light brighter than the display.
@@ -248,8 +278,9 @@ impl RenderSettings
     // The preset sets the largest render size, in pixels, and the share of it dynamic resolution
     // may lower it to, without turning dynamic resolution on, and the sharpening of the upscaled
     // frame. A target smaller than the largest render size renders at its own size.
-    // All presets enable probe and screen-space diffuse global illumination, subtle bloom at 0.025 and metered
-    // exposure; all but Low enable contact shadows.
+    // All presets enable probe and screen-space diffuse global illumination, subtle bloom at 0.025
+    // and metered exposure; all but Low enable contact shadows. Every preset enables volumetric scattering and
+    // selects a ray-march resolution and sample budget appropriate to its frame-time target.
     // Use this before uploading the scene so the renderer can build its traced geometry.
     // Callers may override individual fields afterwards when a scene needs a different tradeoff.
     // Devices clamp multisampling to a supported count.
@@ -285,6 +316,9 @@ impl RenderSettings
         .screenSpace.reflections.resolution = ultra ? .Full : .Half
         .contactShadows.enabled             = not low
         .contactShadows.resolution          = ultra ? .Full : .Half
+        .volumetricFog.enabled              = true
+        .volumetricFog.temporalBlend        = ultra ? 0.04 : 0.08
+        .volumetricFog.noiseStrength        = 0.35
         .shadows.enabled                    = not low
         .shadows.softShadows                = advanced
         .shadows.atlasSize                  = advanced ? 4096 : 2048
@@ -305,6 +339,8 @@ impl RenderSettings
             .screenSpace.reflections.iterations = 32
             .screenSpace.reflections.samples    = 2
             .contactShadows.samples             = 6
+            .volumetricFog.resolution           = .Quarter
+            .volumetricFog.steps                = low ? 12 : 20
             .shadows.localViews                 = 24
             .shadows.maxPenumbra                = 8
 
@@ -318,6 +354,8 @@ impl RenderSettings
             .screenSpace.reflections.iterations = 64
             .screenSpace.reflections.samples    = 4
             .contactShadows.samples             = 8
+            .volumetricFog.resolution           = .Half
+            .volumetricFog.steps                = 40
             .shadows.localViews                 = 48
             .shadows.maxPenumbra                = 16
 
@@ -331,6 +369,8 @@ impl RenderSettings
             .screenSpace.reflections.iterations = 96
             .screenSpace.reflections.samples    = 8
             .contactShadows.samples             = 12
+            .volumetricFog.resolution           = .Half
+            .volumetricFog.steps                = 72
             .shadows.localViews                 = 96
             .shadows.maxPenumbra                = 24
         }

@@ -1,0 +1,158 @@
+// Height-shaped participating media integrated along a jittered camera ray. The reduced grid is
+// reprojected in world space and accumulated before the full-resolution composite.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint view;
+    uint depth;
+    uint destination;
+    uint history;
+    uvec2 size;
+    uint historyValid;
+    uint steps;
+    float density;
+    float baseHeight;
+    float heightFalloff;
+    float anisotropy;
+    float maxDistance;
+    float noiseStrength;
+    float temporalBlend;
+    uint padding;
+    vec4 sunDirection;
+    vec4 sunRadiance;
+} pc;
+
+float hashNoise(vec3 p)
+{
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+
+float densityNoise(vec3 p)
+{
+    vec3 cell = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = mix(hashNoise(cell), hashNoise(cell + vec3(1, 0, 0)), f.x);
+    float b = mix(hashNoise(cell + vec3(0, 1, 0)), hashNoise(cell + vec3(1, 1, 0)), f.x);
+    float c = mix(hashNoise(cell + vec3(0, 0, 1)), hashNoise(cell + vec3(1, 0, 1)), f.x);
+    float d = mix(hashNoise(cell + vec3(0, 1, 1)), hashNoise(cell + vec3(1, 1, 1)), f.x);
+    return mix(mix(a, b, f.y), mix(c, d, f.y), f.z);
+}
+
+float phaseHenyeyGreenstein(float cosine, float anisotropy)
+{
+    float g2 = anisotropy * anisotropy;
+    float denominator = max(1.0 + g2 - 2.0 * anisotropy * cosine, 1e-3);
+    return (1.0 - g2) / (4.0 * Pi * denominator * sqrt(denominator));
+}
+
+float sunVisibility(ScreenView view, vec3 position, vec3 towardSun)
+{
+    float visibility = 1.0;
+    for (int i = 1; i <= 4; ++i)
+    {
+        vec3 probe = position + towardSun * (float(i) * 3.0);
+        vec3 projected = projectWorld(view, probe);
+        if (any(lessThan(projected.xy, vec2(0.0))) || any(greaterThan(projected.xy, vec2(1.0))))
+            continue;
+
+        float blockerDepth = textureLod(prismTexture2D(d0, pc.depth, view.samplers.x), projected.xy, 0.0).x;
+        if (blockerDepth >= 1.0)
+            continue;
+
+        float blockerDistance = linearDepth(view, blockerDepth);
+        float probeDistance = -(view.view * vec4(probe, 1.0)).z;
+        if (blockerDistance + max(probeDistance * 0.025, 0.1) < probeDistance)
+            visibility = 0.0;
+    }
+
+    return visibility;
+}
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(cell), pc.size)))
+        return;
+
+    ScreenView view = SCREEN_VIEW(pc.view);
+    vec2 fullSize = view.viewport.xy;
+    vec2 uv = texelCenter(cell, vec2(pc.size));
+    ivec2 pixel = clamp(ivec2(uv * fullSize), ivec2(0), ivec2(fullSize) - 1);
+    float depth = fetchTexel(pc.depth, pixel, 0).x;
+
+    vec3 camera = view.camera.xyz;
+    vec3 endpoint;
+    float rayLength = pc.maxDistance;
+    if (depth < 1.0)
+    {
+        endpoint = worldPosition(view, texelCenter(pixel, fullSize), depth);
+        rayLength = min(length(endpoint - camera), pc.maxDistance);
+    }
+    else
+    {
+        vec2 ndc = uv * 2.0 - 1.0 - view.jitter.xy;
+        vec3 viewRay = normalize(vec3(ndc / view.projection.xy, -1.0));
+        endpoint = camera + mat3(view.inverseView) * viewRay * pc.maxDistance;
+    }
+
+    vec3 ray = normalize(endpoint - camera);
+    float stepLength = rayLength / float(max(pc.steps, 1u));
+    float jitter = interleavedGradientNoise(vec2(cell), uint(view.camera.w));
+    float transmittance = 1.0;
+    vec3 scattering = vec3(0.0);
+    vec3 towardSun = normalize(pc.sunDirection.xyz);
+    float phase = phaseHenyeyGreenstein(dot(ray, towardSun), clamp(pc.anisotropy, -0.95, 0.95));
+    float visibility = 1.0;
+
+    for (uint i = 0u; i < pc.steps; ++i)
+    {
+        float distanceAlongRay = (float(i) + jitter) * stepLength;
+        vec3 position = camera + ray * distanceAlongRay;
+        float heightDensity = pc.heightFalloff > 0.0
+            ? exp(-max(position.y - pc.baseHeight, 0.0) * pc.heightFalloff)
+            : 1.0;
+        vec3 noisePosition = position * 0.19;
+        float coarse = densityNoise(noisePosition);
+        float detail = hashNoise(noisePosition * 3.7 + 19.17);
+        float material = mix(1.0, mix(0.45, 1.55, coarse * 0.7 + detail * 0.3), pc.noiseStrength);
+        float extinction = pc.density * heightDensity * material;
+        float segmentTransmittance = exp(-extinction * stepLength);
+
+        if (pc.sunRadiance.w > 0.0)
+        {
+            if ((i & 3u) == 0u)
+                visibility = sunVisibility(view, position, towardSun);
+
+            float scatteringWeight = (1.0 - segmentTransmittance) / max(extinction, 1e-4);
+            scattering += transmittance * pc.sunRadiance.rgb * (phase * visibility * scatteringWeight * 0.0001);
+        }
+
+        transmittance *= segmentTransmittance;
+        if (transmittance < 0.015)
+            break;
+    }
+
+    vec4 current = vec4(scattering, transmittance);
+    if (pc.historyValid != 0u)
+    {
+        vec2 reprojection = previousCoordinates(view, camera + ray * max(rayLength * 0.6, 0.1));
+        bool insideHistory = all(greaterThanEqual(reprojection, vec2(0.0))) &&
+                             all(lessThan(reprojection, vec2(1.0)));
+        if (insideHistory)
+        {
+            vec4 old = textureLod(prismTexture2D(d0, pc.history, view.samplers.y), reprojection.xy, 0.0);
+            vec3 low = current.rgb * 0.65;
+            vec3 high = current.rgb * 1.35 + vec3(0.002);
+            old.rgb = clamp(old.rgb, low, high);
+            float currentWeight = max(pc.temporalBlend, 1.0 / 24.0);
+            current = mix(old, current, currentWeight);
+        }
+    }
+
+    imageStore(IMAGE_RGBA16F(pc.destination), cell, current);
+}

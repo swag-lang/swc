@@ -670,8 +670,9 @@ the screen to its work.
     file is: a picture its picture, a PDF its first page on a paper card, code a few lines in
     mono, Markdown its heading and lines, a sound its waveform, a film a frame with its duration
     in a mono chip, a font "Aa" in its face, a 3D model its whole render framed on its bounds
-    with air and never cropped, a folder its own silhouette, body and tab on the raised ground,
-    holding the previews of its first items: one, two or three cells for that many items, four
+    with air and never cropped, a folder its own silhouette in place of the picture ground, one
+    hairline around a low tab cut at 45 degrees and its body, holding the previews of its first
+    items: one, two or three cells for that many items, four
     cells up to four, three and a mono "+N" beyond, a quiet "empty" when it holds nothing and
     a small folder silhouette for a subfolder, anything else the page glyph of its kind with its extension in faint mono.
     Under it: the name, elided in its middle so its extension stays, then one mono line of facts

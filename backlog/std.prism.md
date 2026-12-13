@@ -3182,6 +3182,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   leaves them dark in Prism. Their occlusion maps are black and their alpha-blended surfaces
   bypass the opaque G-buffer used by screen-space occlusion. This makes the foliage a case
   for testing visibility of indirect light among overlapping leaf surfaces.
+- Evidence: a reduced-resolution ray-query grid restores nearby occlusion for the front
+  layers of alpha-blended surfaces. It samples up to two short diffuse visibility rays per
+  receiver, within half a probe spacing. The corridor test picks up the wall's indirect shadow
+  on the blended floor and keeps its open center lit. Bistro foliage farther behind the sampled
+  layer still draws light from the probes without local visibility, and the hedge remains much
+  brighter than in Cycles. Eevee with screen traces and fast GI also lights these regions more
+  strongly than Cycles under the matched camera, sun and sky.
+- Evidence: normalizing by attenuated weights restored almost all of the interpolated light when
+  every contributing probe was occluded. Bounding the divisor by the minimum unobstructed wrap
+  weight uses the same visibility data and lowers `sky-sealed` leakage from 0.0285 to 0.0209.
+  The daylight response error in Sponza's gallery falls from 0.529 to 0.517. In that gallery the
+  afternoon indirect error falls from 0.375 to 0.351, and the noon error rises from 0.349 to 0.361.
+  The interpolant still cannot recover the local bounce distribution at a shadow boundary.
 - Next: add a final gather with adaptive screen-space probes placed every 8 to 16 pixels, traced
   through the screen first and the traced scene beyond, importance-sampled from the previous
   frame's radiance, and interpolated per pixel with ReSTIR GI resampling of their hits. Measure

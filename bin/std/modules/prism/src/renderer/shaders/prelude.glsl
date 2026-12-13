@@ -24,6 +24,7 @@ BLOCK(0, 0) uniform Frame
     uvec4 screenTextures;    // Screen-space occlusion, reflections and diffuse light, then a clamped sampler, in the tables; zero for none (std.prism.023).
     uvec4 contactShadows;    // Contact visibility texture and the directional-light slot it shadows.
     uvec4 emissiveLighting;  // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
+    uvec4 indirectOcclusion; // Transparent visibility texture, sampler and near-field reach in float bits.
 };
 
 // The push constants of a forward draw, as Prism.ForwardConstants packs them. The light data

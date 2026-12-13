@@ -240,16 +240,14 @@ internal struct ShadowMaps
     retainedViews:    u64     // Valid prefix of the previous layout, zero after the casters change.
     mipBias:          f32     // Texture bias used to draw masked casters in that layout.
     requests:         Array!{ShadowRequest}
+    cullViews:        Array!{u64}     // Views whose tiles need to be drawn again.
+    cullBatches:      Array!{Array!{DrawItem}}     // Casters kept by each parallel job.
     cascadeEye:       Vector3
     cascadeEyePlaced: bool
 }
 
 internal impl ShadowMaps
 {
-    // Views culled per job, and the instance slots below which every view is culled on the
-    // calling thread.
-    const ParallelSlots = 32768_u64
-
     mtd opDrop()
     {
         Swag.assert(not .atlas.isValid(), "release the shadow maps before dropping them")
@@ -332,12 +330,36 @@ internal impl ShadowMaps
     // Culls `world` against the views whose tiles need drawing.
     mtd cull(world: *const RenderWorld)
     {
-        let slots = world.slotCount()
-        if slots * .viewCount < ParallelSlots
+        let views      = .views.toSlice()[0 until .viewCount]
+        var dirtyViews = 0_u64
+        for ref view in views where not view.retained
         {
-            for index in .viewCount where not .views[index].retained
+            dirtyViews += 1
+        }
+
+        if dirtyViews == 0
+        {
+            return
+        }
+
+        let slots         = world.slotCount()
+        let parallelSlots = 2 * RenderWorld.CullBatch
+        if slots >= parallelSlots
+        {
+            let workers = cast(u64, Swag.workerCount())
+            if dirtyViews < workers
             {
-                let view = ref .views[index]
+                // Give idle workers another range when a frustum crosses more casters in one part.
+                let parts = Math.min(slots / RenderWorld.CullBatch, (2 * workers + dirtyViews - 1) / dirtyViews)
+                .cullByRange(world, slots, parts)
+                return
+            }
+        }
+
+        if slots * dirtyViews < parallelSlots
+        {
+            for ref view in views where not view.retained
+            {
                 view.items.clear()
                 world.cull(view.planes, 0, slots, ref view.items)
             }
@@ -345,14 +367,57 @@ internal impl ShadowMaps
             return
         }
 
-        let active = .views.toSlice()[0 until .viewCount]
-        parallel for |active, world, slots| index in active.count
+        parallel for |views, world, slots| index in views.count
         {
-            let view = ref active[index]
+            let view = ref views[index]
             if not view.retained
             {
                 view.items.clear()
                 world.cull(view.planes, 0, slots, ref view.items)
+            }
+        }
+    }
+
+    private mtd cullByRange(world: *const RenderWorld, slots, parts: u64)
+    {
+        let views = .views.toSlice()[0 until .viewCount]
+        .cullViews.clear()
+        for ref view, index in views where not view.retained
+        {
+            .cullViews.add(index)
+        }
+
+        let active       = .cullViews.toSlice()
+        let jobs         = active.count * parts
+        let scratchCount = jobs - active.count
+        if .cullBatches.count < scratchCount
+        {
+            .cullBatches.resize(scratchCount)
+        }
+
+        let batches = .cullBatches.toSlice()
+        var work    = {views, active, world, slots, parts, batches}
+        parallel for |ref work| job in jobs
+        {
+            let activeIndex = job / work.parts
+            let view        = ref work.views[work.active[activeIndex]]
+            let part        = job % work.parts
+
+            // The first job writes directly to the destination and the others keep disjoint lists.
+            let items = part == 0 ? ref view.items : ref work.batches[job - activeIndex - 1]
+            items.clear()
+            work.world.cull(view.planes, part * work.slots / work.parts, (part + 1) * work.slots / work.parts, items)
+        }
+
+        // The sort key keeps the cull order within a material, so join by slot rather
+        // than by the order in which the jobs finished.
+        for viewIndex, activeIndex in active
+        {
+            let items = ref views[viewIndex].items
+            let first = activeIndex * (parts - 1)
+            for batch in first until first + parts - 1
+            {
+                items.add(batches[batch].toSlice())
             }
         }
     }

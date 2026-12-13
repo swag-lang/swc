@@ -15,6 +15,7 @@ struct FrameUniforms
     screenTextures:        [4] u32     // Screen-space occlusion, reflections and diffuse light, then a clamped sampler, in the tables; zero for none.
     contactShadows:        [4] u32     // Contact visibility texture, directional-light slot, then unused words.
     emissiveLighting:      [4] u32     // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
+    indirectOcclusion:     [4] u32     // Transparent visibility texture, sampler and near-field reach in float bits.
 }
 
 // Where one texture of a material reads: its coordinate set and its `KHR_texture_transform`, as

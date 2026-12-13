@@ -174,9 +174,9 @@ func giLinear(image: Pixel.Image, x, y: s32, channel: u32 = 0)->f32
     return code <= 0.04045 ? code / 12.92 : Math.pow((code + 0.055) / 1.055, 2.4)
 }
 
-// Every tile has isotropic irradiance 1.5 and clear visibility. For the orbit test the even
-// columns stay dark, so a change of spatial interpolation is visible.
-func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u32 = 2, alternateColumns = false)
+// Every tile has isotropic irradiance 1.5 and the supplied visibility moments. The defaults
+// describe clear visibility. For the orbit test the even columns stay dark.
+func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u32 = 2, alternateColumns = false, moments: [2] u16 = [0x5400, 0x6C00])
 {
     let gi     = ref renderer.globalIllumination
     let volume = ref gi.volume
@@ -209,7 +209,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     texels.clear()
     for visibility.width * visibility.height
     {
-        texels.add([0x5400, 0x6C00])
+        texels.add(moments)
     }
 
     assume gpu.writeTexture({texture: gi.visibility}, Swag.makeSlice(cast([*] const u8, texels.toSlice().buffer), texels.count * 2))
@@ -299,6 +299,13 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
     let lit = giLinear(expect gpu.readTarget(target), center, center)
     Swag.require(Math.abs(lit - 1.5 / Math.ConstF32.Pi) < 0.02, "the probes do not light the floor with their irradiance")
+
+    // The receiver lies midway between probes in X and Z. A small nonzero variance keeps the
+    // visibility weights positive, but the near depth blocks almost all of the irradiance.
+    fillProbes(gpu, ref renderer, .Active, moments: [0, 0x2400])
+    expect renderer.render(ref world, giCamera({0.5, 0, 0.5}), target, {0, 0, 0, 1})
+    let hidden = giLinear(expect gpu.readTarget(target), center, center)
+    Swag.require(hidden < lit * 0.05, "weight normalization restores light from obscured probes")
 
     fillProbes(gpu, ref renderer, .Inactive)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})

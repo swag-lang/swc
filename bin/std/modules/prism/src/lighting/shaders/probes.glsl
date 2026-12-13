@@ -209,6 +209,7 @@ vec2 probeAtlasUv(uint index, vec3 direction, uint texels, vec2 scale)
 vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffuseUv, vec2 specularUv,
                             bool sampleSpecular, out vec3 specular, out float coverage)
 {
+    const float minimumWrapWeight = 0.2;
     uvec4 atlases = probeAtlases();
     vec4  scale   = probeAtlasScale();
     float spacing = probeCascadeSpacing(cascade).x;
@@ -268,7 +269,7 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
 
         vec3 toCenter = vec3(grid) * spacing + uintBitsToFloat(placement.xyz) - position;
         float wrap = 0.5 * (dot(toCenter, normal) * inversesqrt(max(dot(toCenter, toCenter), 1e-12)) + 1.0);
-        float weight = wrap * wrap + 0.2;
+        float weight = wrap * wrap + minimumWrapWeight;
 
         // Only a receiver beyond the mean depth needs Chebyshev attenuation. Guard
         // zero variance and zero excess, which occur together at an unoccluded probe.
@@ -298,16 +299,17 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         weightSum += weight;
     }
 
-    if (weightSum <= 0.0)
-    {
-        coverage = 0.0;
+    if (coverage <= 0.0)
         return vec3(0.0);
-    }
-    // At a cell's edge, smoothly drop the last contribution as its influence vanishes.
+
+    // A normalization by weight alone cancels visibility when every active probe is hidden.
+    // Use the smallest weight of an unobstructed volume as a floor. Keep the coverage of
+    // blocked probes so shading does not replace their shadow with environment light.
+    float normalizer = max(weightSum, minimumWrapWeight * coverage);
     coverage /= max(eligible, 0.125);
-    specular /= weightSum;
+    specular /= normalizer;
     specular *= specular;
-    vec3 result = sum / weightSum;
+    vec3 result = sum / normalizer;
     return result * result;
 }
 

@@ -2975,8 +2975,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Measured at one sample per pixel, the original Bistro has up to 223 alpha fragments in the
   oblique street view and 234 in the front view at 640x360. The Stained Glass Lamp has up to six
   refractive fragments at 640x400. A bounded compositor needs an overflow strategy for the dense
-  cases. In a separate two-plane test, reversing the roots flips the color of the full
-  intersection in the center-sorted path; the physical front surface switches at the crossing.
+  cases. In a separate two-plane alpha test, reversing the roots changes 14,020 pixels at
+  256x256 in the center-sorted path. The physical front surface switches at the crossing.
 
 - Evidence: blending needs the surfaces behind a fragment to be drawn first, so transparent
   surfaces cannot share the opaque path. The glTF material extensions (clearcoat, sheen,
@@ -3017,6 +3017,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   test checks a crossing on both sides, reversed draw order, and a masked-out pane. Multiple
   refractive layers, alpha against alpha, and multisampled mixed coverage still need a layered
   technique.
+- The Vitrine stand uses two single-surface panes with glTF volume thickness. Blender's
+  import binds color absorption to the volume of each mesh. A control render in Cycles
+  at the same camera and daylight closed the panes at their declared 12 and 18 mm
+  thicknesses. A patch through the side pane went from RGB (14, 51, 55) to (83, 106, 116)
+  after PBR Neutral tone mapping. Closed-volume attenuation should be compared on A Beautiful
+  Game while the Vitrine keeps its original geometry for ordering.
 - Transmission reads the captured HDR color at the view's exposure and converts it back to
   scene radiance before shading the glass. With exposure set to 0.5, a half-opacity red card
   behind a pane transmitting half its red gives the expected display value 99; the green card

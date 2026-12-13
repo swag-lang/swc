@@ -211,6 +211,11 @@ skybox.material.reflectionTexture.rotationY = environment.rotationY;
 
 For Cycles use the HDR as the world environment at zero mapping rotation and convert
 the camera from glTF coordinates `(x, y, z)` to Blender coordinates `(x, -z, y)`.
+The Vitrine panes are single surfaces with glTF thickness values. The Blender importer
+attaches volume absorption to those open meshes. In a Cycles control, closed shells at
+the declared thicknesses of 12 and 18 mm transmit much more of the display. Use the
+original Vitrine for transparency ordering and A Beautiful Game for attenuation through
+closed glass.
 
 Check the films behind the frontage, the lamp through both panes, the refrigerator door,
 and the vase from each angle. The orbit checks whether the composition follows the

@@ -2,6 +2,8 @@
 
 using Core, Core.Math, Core.Math.Geometry
 
+private var g_TransformRevision: Swag.AtomicValue!{u64}
+
 // A node index that names no node.
 private const NoNode = Swag.U32.Max
 
@@ -207,6 +209,7 @@ struct RenderWorld
 {
     // One entry per instance slot. A free slot places `NoMesh`.
     transforms:     Array!{Matrix4x4}
+    transformRevision: u64                // Identifies the current contents of the draw table.
     normalMatrices: Array!{Matrix4x4}     // Inverse transpose of each transform.
     boxes:          Array!{WorldBox}      // World box of each instance.
     meshes:         Array!{u32}           // Mesh each instance places, or `NoMesh`.
@@ -309,6 +312,10 @@ impl RenderWorld
 
         // Skins read the world transforms of joints anywhere in the hierarchy.
         .deformNodes(scene)
+        if .transforms.count
+        {
+            .noteTransformChange()
+        }
     }
 
     // Updates the instances and lights of `nodes` and of every node under them after their local
@@ -337,6 +344,11 @@ impl RenderWorld
         }
 
         .deformNodes(scene)
+        if result
+        {
+            .noteTransformChange()
+        }
+
         return result
     }
 
@@ -350,6 +362,13 @@ impl RenderWorld
     // [[Prism.RenderWorld.setJointMatrices]] and [[Prism.RenderWorld.setMorphWeights]], and the box
     // the deformation keeps the mesh in with [[Prism.RenderWorld.setLocalBounds]].
     mtd addDeformed(mesh: u32, transform: Matrix4x4, jointCount, weightCount: u32)->InstanceHandle
+    {
+        let handle = .appendInstance(mesh, transform, jointCount, weightCount)
+        .noteTransformChange()
+        return handle
+    }
+
+    private mtd appendInstance(mesh: u32, transform: Matrix4x4, jointCount, weightCount: u32)->InstanceHandle
     {
         Swag.assert(mesh < .meshBoxes.count, "the world does not know this mesh")
         var slot: u32
@@ -388,6 +407,7 @@ impl RenderWorld
     {
         Swag.assert(.contains(instance), "the instance was removed")
         .place(instance.slot, transform)
+        .noteTransformChange()
     }
 
     // Removes the instance `instance`; its handle no longer names anything.
@@ -462,6 +482,7 @@ impl RenderWorld
     mtd clear()
     {
         .transforms.clear()
+        .transformRevision = 0
         .normalMatrices.clear()
         .boxes.clear()
         .meshes.clear()
@@ -494,6 +515,13 @@ impl RenderWorld
 
 internal impl RenderWorld
 {
+    // Publishes a new revision after changing a batch of model transforms. Disjoint writers
+    // can publish together. The renderer reads the revision once the writers are done.
+    mtd noteTransformChange()
+    {
+        Swag.atomicStore(ref .transformRevision, g_TransformRevision.add(1) + 1)
+    }
+
     // Returns the number of instance slots, live or free.
     mtd const slotCount()->u64 => .meshes.count
 
@@ -528,6 +556,7 @@ internal impl RenderWorld
     // `EXT_mesh_gpu_instancing` relative to its node, and is the identity for other items.
     //
     // Items write only their own slot, so jobs may place disjoint items at the same time.
+    // The caller publishes the transform revision for the batch.
     mtd placeItem(item: NodeItem, offset, nodeWorld: Matrix4x4)
     {
         if not .containsItem(item)
@@ -646,7 +675,7 @@ private impl RenderWorld
             }
             else
             {
-                .placements[first + placement] = .addDeformed(node.mesh, offset.multiplied(world), cast(u32, jointCount), cast(u32, weightCount))
+                .placements[first + placement] = .appendInstance(node.mesh, offset.multiplied(world), cast(u32, jointCount), cast(u32, weightCount))
                 if (jointCount or weightCount) and placement == 0
                 {
                     .deformedNodes.add(index)

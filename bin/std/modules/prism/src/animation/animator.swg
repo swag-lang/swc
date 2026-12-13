@@ -44,6 +44,21 @@ impl Animator
             discard .graph.add(func|context, job, seconds|(_) { context.evaluateBatch(job, seconds) })
         }
 
+        var movesInstances = false
+        for instance in instances where instance.animationRig().meshes.count
+        {
+            movesInstances = true
+            break
+        }
+
+        defer
+        {
+            if movesInstances
+            {
+                world.noteTransformChange()
+            }
+        }
+
         try .graph.run()
     }
 }
@@ -66,7 +81,7 @@ private impl Animator
                 player.advance(seconds, rig.duration(player.clip))
             }
 
-            instance.evaluate(world)
+            instance.evaluatePose(world)
         }
     }
 }

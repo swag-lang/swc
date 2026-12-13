@@ -154,6 +154,41 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 }
 
+// Returning to a copied world restores its model transforms in the shared draw table.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.settings.neutralLighting = true
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var scene = screenCube()
+    expect renderer.upload(ref scene)
+    var first: RenderWorld
+    first.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    let instance = first.instanceOf(0)
+    let initial  = first.transforms[instance.slot]
+    expect renderer.render(ref first, camera, target, {})
+    requireMatrix(renderer.drawRecords[instance.slot].model, initial, 0)
+
+    var second = first
+    let moved  = Matrix4x4.createTranslation({1, 2, 3})
+    second.setTransform(instance, moved)
+    expect renderer.render(ref second, camera, target, {})
+    requireMatrix(renderer.drawRecords[instance.slot].model, moved, 0)
+    expect renderer.render(ref first, camera, target, {})
+    requireMatrix(renderer.drawRecords[instance.slot].model, initial, 0)
+
+    scene.nodes[0].translation = {4, 5, 6}
+    discard first.refresh(ref scene, [0])
+    expect renderer.render(ref first, camera, target, {})
+    requireMatrix(renderer.drawRecords[instance.slot].model, Matrix4x4.createTranslation({4, 5, 6}), 0)
+}
+
 // Each image gets one texture per role materials read it in, sRGB for colors and linear for
 // data; a material binds only the textures it has, each with the device sampler of its glTF
 // sampler, and its shader is compiled for exactly those textures.

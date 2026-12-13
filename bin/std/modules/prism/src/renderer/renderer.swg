@@ -233,6 +233,7 @@ struct Renderer
     materialsDirty:     DirtyRecords                // Records of `materialTable` that `materialBuffer` does not hold yet.
     drawTable:          ElementArray                // Each instance's `DrawRecord` for the frame.
     drawRecords:        Array!{DrawRecord}          // Staging of `drawTable`, as last uploaded, kept between frames.
+    drawRevision:       u64                         // Transform revision mirrored by the draw table.
     drawTableRanges:    Array!{DrawTableRange}       // Changed records reported by each update job.
     multisample:        bool                        // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:        DeformationResources        // Skinning and morphing data of the primitives and of the frame.
@@ -2428,8 +2429,9 @@ private impl Renderer
     // Writes the changed instance transforms in one range, from the first edited slot to the last.
     mtd uploadDrawTable(world: *const RenderWorld) fail
     {
-        let count = world.transforms.count
-        if not count
+        let count    = world.transforms.count
+        let revision = world.transformRevision
+        if not count or (revision and revision == .drawRevision)
         {
             return
         }
@@ -2438,7 +2440,11 @@ private impl Renderer
         let uploaded = .drawRecords.count
         .drawRecords.resize(count)
         // A failed GPU write invalidates the snapshot used to detect changes on the next frame.
-        defer #fail .drawRecords.clear()
+        defer #fail
+        {
+            .drawRecords.clear()
+            .drawRevision = 0
+        }
         let draws   = .drawRecords.toSlice()
         var changed = DrawTableRange{count, 0}
 
@@ -2473,6 +2479,7 @@ private impl Renderer
 
         if not changed.end
         {
+            .drawRevision = revision
             return
         }
 
@@ -2482,11 +2489,14 @@ private impl Renderer
         if count * PerRecord > .drawTable.count
         {
             try .drawTable.write(.device, records)
-            return
+        }
+        else
+        {
+            let first = changed.first * PerRecord
+            try .drawTable.writeAt(.device, first, records[first until changed.end * PerRecord])
         }
 
-        let first = changed.first * PerRecord
-        try .drawTable.writeAt(.device, first, records[first until changed.end * PerRecord])
+        .drawRevision = revision
     }
 
     // Updates one range of slots. The normal matrix changes with the model, so unchanged

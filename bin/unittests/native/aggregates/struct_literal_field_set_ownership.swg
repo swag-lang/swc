@@ -76,6 +76,12 @@ func makeOwnedHolder()->Holder
     return Holder{owned: "returned"}
 }
 
+#[Swag.NoInline]
+func selectBorrowedField(source: *const Holder, useSource: bool)->Holder
+{
+    return Holder{owned: useSource ? source.owned : Owned{}}
+}
+
 // A conditional whose branch converts through 'opSet' owns its value: it adopts the selected
 // branch, and a branch that did not run leaves nothing to drop.
 func assignConditional(flag: bool)
@@ -122,6 +128,21 @@ func assertBalanced(sets: u32)
         Swag.require(holder.owned.addr == ref holder.owned)
     }
     assertBalanced(1)
+}
+
+#test
+{
+    resetCounts()
+    scope
+    {
+        let source = Holder{owned: "selected"}
+        let result = selectBorrowedField(ref source, true)
+        Swag.require(result.owned.value == "selected")
+        Swag.require(result.owned.addr == ref result.owned)
+        Swag.require(source.owned.addr == ref source.owned)
+        Swag.require(PostCopyCount == 1)
+    }
+    Swag.require(DropCount == 2 and StaleDropCount == 0)
 }
 
 #test

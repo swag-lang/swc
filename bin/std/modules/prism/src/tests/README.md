@@ -161,7 +161,7 @@ which are not included.
 
 ## McGuire's Crytek Sponza
 
-`glb/mcguire/crytek-sponza.glb` (55,370,924 bytes) combines the Crytek Sponza geometry from
+`glb/mcguire/crytek-sponza.glb` (63,950,716 bytes) combines the Crytek Sponza geometry from
 Morgan McGuire's Computer Graphics Archive with the PBR materials below in one GLB built by
 `tools/prism-sponza.py`. It has 381 mesh nodes, three light nodes and two perspective cameras.
 The 393 primitives use 25 materials and 64 embedded images (21 JPEG, 43 PNG), with 262,267
@@ -210,7 +210,7 @@ tools/std.bat test prism -bc release --test-file src/tests/cases/integration/spo
 - Rob Tuytel's Floor Tiles 02 supplies the 1k diffuse, OpenGL normal and combined
   occlusion/roughness/metalness PNGs for the paving, released under CC0.
   Its four-meter repeat matches the floor UVs. [Poly Haven material](https://polyhaven.com/a/floor_tiles_02)
-- GLB SHA-256: `993168051526ab792082dde821ce1d38efdb4a1adb01ebc83526cc75e09d3b7f`.
+- GLB SHA-256: `f899d1eb9ff0694f8912534a3dded9555431c9d63d3a53ff9b3ff5d2412c8016`.
 
 The conversion keeps every triangle and texture coordinate of the OBJ. Positions are scaled by
 0.01 (centimeters to meters), with the OBJ's +Y up kept. Each of the 24 textured materials
@@ -219,7 +219,18 @@ the metal thread, chains and decorative fittings from their dielectric surroundi
 woven fabrics also use `KHR_materials_sheen`. Three cutouts (`leaf`, `Material__57` and
 `chain`) retain the archive's alpha masks with a cutoff of 0.5 and render on both faces.
 `Material__47` keeps its untextured `Kd`. Identical encoded maps share a glTF texture.
-The checked-in file was generated with Python 3.10.11, numpy 2.2.6 and Pillow 12.3.0.
+
+The materials are then calibrated against a photograph of a sunlit stone courtyard, judged in
+Swag Scope under the solar sky. Thirteen masonry, paving and vase materials carry an occlusion
+map in the red channel of their metallic-roughness texture, integrated from their normal map,
+multiplied into the paving's own occlusion. The stone's base colors are brightened toward
+limestone, the vaults and arches desaturated from orange to cream, their joints darkened by the
+same map, and their normals deepened. The six fabrics take a sheen tinted by their own base
+color and a base color factor of 0.62. Texture sizes are unchanged.
+The file was converted with Python 3.10.11, numpy 2.2.6 and Pillow 12.3.0
+(SHA-256 `993168051526ab792082dde821ce1d38efdb4a1adb01ebc83526cc75e09d3b7f`, 55,370,924 bytes),
+then calibrated with `--refine` under Python 3.13.18, numpy 2.5.3 and Pillow 13.0.0. A conversion
+from the sources with `--pbr-source` applies the same calibration.
 
 ```sh
 curl -LO https://casual-effects.com/g3d/data10/common/model/crytek_sponza/sponza.zip
@@ -233,6 +244,12 @@ for channel in diff nor_gl arm; do
 done
 python3 tools/prism-sponza.py --source sponza --pbr-source SponzaPBR_textures \
     --floor-tiles tiles --normal-size 1024 --output crytek-sponza.glb
+```
+
+To calibrate a GLB converted before the calibration step, without the sources:
+
+```sh
+python3 tools/prism-sponza.py --refine converted.glb --output crytek-sponza.glb
 ```
 
 ## FlightHelmet BasisLZ texture

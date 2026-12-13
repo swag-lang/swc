@@ -9,6 +9,7 @@ enum ToneMapper
     Aces           // ACES filmic curve fitted by Stephen Hill, as the glTF Sample Viewer applies it.
     Clamp          // No curve: colors above one are clipped, for checking linear values.
     Agx            // AgX of Troy Sobotka, default look: bright saturated colors fade to white as on film, hues hold.
+    AgxPunchy      // AgX with its Punchy look: the same curve with deeper shadows and stronger color, for natural scenes.
 }
 
 // The exposure of a camera: the factor that scene radiance is multiplied by before tone mapping.

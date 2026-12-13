@@ -3363,3 +3363,21 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: a scene node marked invisible draws nothing, and showing it again draws it where it
   was.
 - Related: std.prism.034
+
+### std.prism.049 — Remove the bright green specks on Sponza's green curtain
+
+- Evidence: under the solar sky at noon, short vertical dashes one pixel wide, about twice as
+  bright as the cloth around them, appear on the green curtain of the east arcade, on a Windows
+  GPU and under lavapipe. All of them lie on parts of the curtain whose back faces the sun and
+  whose shadow lookup at the final frame reports the sun hidden. Setting the curtain's diffuse
+  transmission to zero removes them all, and so does dropping only the back-lit sun term of
+  `shadeLight` in `material.glsl`. Turning off contact shadows, the screen-space passes or the
+  sheen changes nothing. Forcing the coarsest shadow levels of detail, or turning off
+  `casterOffsets`, gives the same image. Measuring the transmitted light by the interpolated
+  normal instead of the mapped one leaves the specks as they are. Not flipping the shadow
+  normal for light from behind moves them without removing them.
+- Next: find which frames pass the shadow test at a speck pixel, for example by drawing the
+  opaque and filter visibility of each tap without temporal resolve. Then check whether the sun
+  crosses texel-wide gaps between the arcade's casters, or whether the self-test of the filter
+  atlas lets the sheet's own back through.
+- Done when: the green curtain shows no pixel brighter than its lit neighborhood at rest.

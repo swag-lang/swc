@@ -3,7 +3,7 @@
 layout(std140) uniform Output
 {
     vec4  background;     // Display color shown where nothing was drawn.
-    ivec4 options;        // Tone mapper in X: 0 PBR Neutral, 1 ACES, 2 clamp, 3 AgX; bloom levels in Y.
+    ivec4 options;        // Tone mapper in X: 0 PBR Neutral, 1 ACES, 2 clamp, 3 AgX, 4 AgX Punchy; bloom levels in Y.
     uvec4 resources;      // Bloom chain, first bloom texel, exposure state and local map entries.
     vec4  post;           // Bloom intensity, then the width and height of bloom level zero.
     vec4  local;          // Local strength, source width and height, then local map spacing.
@@ -63,7 +63,7 @@ vec3 toneMapAces(vec3 color)
 // degree fit of the AgX sigmoid, then the outset and the 2.2 display decoding, so the result is
 // linear display light like the other curves. Bright saturated colors desaturate toward white as
 // film does, instead of skewing in hue.
-vec3 toneMapAgx(vec3 color)
+vec3 toneMapAgx(vec3 color, bool punchy)
 {
     const mat3 inset  = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
                              0.0784335999999992, 0.878468636469772, 0.0784336,
@@ -79,6 +79,14 @@ vec3 toneMapAgx(vec3 color)
     vec3 x2 = x * x;
     vec3 x4 = x2 * x2;
     vec3 curve = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+    // The Punchy look of Blender's AgX: an ASC CDL power of 1.35 and saturation of 1.4 on the
+    // encoded curve, around its Rec. 709 luminance.
+    if (punchy)
+    {
+        float luma = dot(curve, vec3(0.2126, 0.7152, 0.0722));
+        curve = pow(max(curve, vec3(0.0)), vec3(1.35));
+        curve = luma + 1.4 * (curve - luma);
+    }
     return pow(max(outset * curve, vec3(0.0)), vec3(2.2));
 }
 
@@ -154,8 +162,8 @@ vec3 toneMap(vec3 color)
         return toneMapAces(color);
     if (options.x == 2)
         return color;
-    if (options.x == 3)
-        return toneMapAgx(color);
+    if (options.x >= 3)
+        return toneMapAgx(color, options.x == 4);
     return toneMapPbrNeutral(color);
 }
 

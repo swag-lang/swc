@@ -371,10 +371,12 @@ func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, displ
         result.globalIllumination.debugView = settings.renderDebugView
     }
 
-    // Keep detail and hue in the highlights of a naturally lit scene.
+    // Keep detail and hue in the highlights of a naturally lit scene, with the depth and color
+    // of a photograph. Local exposure keeps shaded surfaces readable beside sunlit ones.
     if (hasSceneLights or solar) and not result.neutralLighting and displayView == .None and result.globalIllumination.debugView == .None
     {
-        result.toneMapper = .Agx
+        result.toneMapper = .AgxPunchy
+        result.autoExposure.localStrength = 0.6
         // Deep unlit recesses can fill much of the opening view. Meter the visible lit
         // surfaces as well, including daylight that enters through a small opening.
         result.autoExposure.lowPercentile = 0.30

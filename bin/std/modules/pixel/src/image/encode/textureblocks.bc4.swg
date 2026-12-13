@@ -1,12 +1,12 @@
 //! Format: unsigned BC4 block compression.
-//! Role: Encodes the red samples of one four-by-four block.
+//! Role: Encodes one channel of one four-by-four block.
 
 #global namespace TextureBlocks
 
 using Core, Core.Math
 
 // Fits the given endpoints using the same interpolation as the decoder.
-private func fitBc4(pixels: [16] u32, first, second: u8)->{bits: u64, error: s32}
+private func fitBc4!{SHIFT: u32}(pixels: [16] u32, first, second: u8)->{bits: u64, error: s32}
 {
     let endpoints: [2] u8 = [first, second]
     var palette:   [8] u8
@@ -16,7 +16,7 @@ private func fitBc4(pixels: [16] u32, first, second: u8)->{bits: u64, error: s32
     result.bits = cast(u64, first) | (cast(u64, second) << 8)
     for pixel, texel in pixels
     {
-        let red       = cast(s32, pixel & 0xFF)
+        let red       = cast(s32, (pixel >> SHIFT) & 0xFF)
         var bestError = Swag.S32.Max
         var bestIndex = 0_u64
         for value, index in palette
@@ -37,9 +37,9 @@ private func fitBc4(pixels: [16] u32, first, second: u8)->{bits: u64, error: s32
     return result
 }
 
-// Writes one BC4 block, fitting an eight-value palette and, when there are extremes,
+// Writes the channel at bit offset `SHIFT` as one BC4 block, fitting an eight-value palette and, when there are extremes,
 // considering the palette that reserves two entries for 0 and 255.
-func encodeBc4Block(pixels: [16] u32, target: [*] u8)
+func encodeBc4Block!{SHIFT: u32}(pixels: [16] u32, target: [*] u8)
 {
     var low       = 255_u8
     var high      = 0_u8
@@ -47,7 +47,7 @@ func encodeBc4Block(pixels: [16] u32, target: [*] u8)
     var innerHigh = 0_u8
     for pixel in pixels
     {
-        let red = cast(u8, pixel & 0xFF)
+        let red = cast(u8, (pixel >> SHIFT) & 0xFF)
         low  = Math.min(low, red)
         high = Math.max(high, red)
         if red != 0 and red != 255
@@ -57,10 +57,10 @@ func encodeBc4Block(pixels: [16] u32, target: [*] u8)
         }
     }
 
-    var fit = fitBc4(pixels, high, low)
+    var fit = fitBc4!{SHIFT}(pixels, high, low)
     if fit.error and (low == 0 or high == 255) and innerLow <= innerHigh
     {
-        let alternate = fitBc4(pixels, innerLow, innerHigh)
+        let alternate = fitBc4!{SHIFT}(pixels, innerLow, innerHigh)
         if alternate.error < fit.error
         {
             fit = alternate

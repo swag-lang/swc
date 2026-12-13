@@ -673,6 +673,11 @@ impl Renderer
 
         if .imageStreaming
         {
+            for image in .imageStreaming.images
+            {
+                .releaseNormalZ(image.normalZ)
+            }
+
             .imageStreaming.clear()
         }
 
@@ -805,17 +810,14 @@ impl Renderer
             .samplerEntries.add(try .device.createSamplerDescriptor(.samplers[.samplers.count - 1]))
         }
 
-        let usage    = imageUsage(scene)
-        let colorUse = usage.color.toSlice()
-        let dataUse  = usage.data.toSlice()
-        let greenUse = usage.green.toSlice()
+        let uses = imageUsage(scene)
 
         .colorTextures.resize(scene.images.count)
         .dataTextures.resize(scene.images.count)
         .colorEntries.resize(scene.images.count)
         .dataEntries.resize(scene.images.count)
         let features = .device.features()
-        for image, index in scene.images where (colorUse[index] or dataUse[index]) and image.width > 0
+        for image, index in scene.images where (uses[index].color or uses[index].data) and image.width > 0
         {
             // Blocks the importer kept go up as they are where the device samples them. A color
             // read needs the sRGB variant the decoded image goes up as, which BC4, BC5 and BC6H
@@ -827,18 +829,18 @@ impl Renderer
                 let srgb       = compressed.format.srgbVariant() != compressed.format
                 if compressed.levels and
                    features.samplesFormat(compressed.format) and
-                   (srgb or not colorUse[index]) and
-                   (compressed.format != .Bc4 or not greenUse[index])
+                   (srgb or not uses[index].color) and
+                   (compressed.format != .Bc4 or not uses[index].nonRed)
                 {
                     var desc = TextureDesc{width: compressed.width, height: compressed.height, format: compressed.format, levels: compressed.levels}
-                    if colorUse[index]
+                    if uses[index].color
                     {
                         desc.format = compressed.format.srgbVariant()
                         .colorTextures[index] = try .device.createTexture(desc, compressed.blocks.toSlice())
                         .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
                     }
 
-                    if dataUse[index]
+                    if uses[index].data
                     {
                         desc.format          = compressed.format
                         .dataTextures[index] = try .device.createTexture(desc, compressed.blocks.toSlice())
@@ -852,13 +854,13 @@ impl Renderer
             var pixels = image.convertedTo(.RGBA8)
             pixels.flip()
             var desc = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}
-            if colorUse[index]
+            if uses[index].color
             {
                 .colorTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
                 .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
             }
 
-            if dataUse[index]
+            if uses[index].data
             {
                 desc.format          = .Rgba8
                 .dataTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
@@ -867,7 +869,7 @@ impl Renderer
         }
 
         // Images the importer left in their files stream in over the following frames.
-        try .startStreaming(scene, colorUse, dataUse, greenUse)
+        try .startStreaming(scene, uses.toSlice())
 
         // Scene materials keep their index; the default material moves after them.
         .materials.clear()
@@ -1049,7 +1051,7 @@ impl Renderer
         .dataTextures.resize(firstImage + scene.images.count)
         .colorEntries.resize(firstImage + scene.images.count)
         .dataEntries.resize(firstImage + scene.images.count)
-        try .startStreaming(scene, usage.color.toSlice(), usage.data.toSlice(), usage.green.toSlice(), firstImage, firstMaterial, firstPrimitive, source)
+        try .startStreaming(scene, usage.toSlice(), firstImage, firstMaterial, firstPrimitive, source)
         .samplers.add(samplers.toSlice())
         .samplerEntries.add(entries.toSlice())
         for material in scene.materials
@@ -3892,34 +3894,43 @@ internal func isColorSlot(slot: u64)->bool
     return (ColorSlots & (1_u64 << slot)) != 0
 }
 
-// An image read both as color and linear data gets one GPU variant for each interpretation.
-private func imageUsage(scene: *const Scene)->{color: Array!{bool}, data: Array!{bool}, green: Array!{bool}}
+// Records the channels and interpretation each material needs from its images.
+private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
 {
     var result: #returntype
-    result.color.resize(scene.images.count)
-    result.data.resize(scene.images.count)
-    result.green.resize(scene.images.count)
+    result.resize(scene.images.count)
     for material in scene.materials
     {
         for reference, slot in material.textures
         {
             let image = scene.imageOf(reference)
-            if image < scene.images.count
+            if image >= scene.images.count
             {
-                result.green[image] = result.green[image] or not isRedSlot(slot)
-                if isColorSlot(slot)
-                {
-                    result.color[image] = true
-                }
-                else
-                {
-                    result.data[image] = true
-                }
+                continue
+            }
+
+            let usage = ref result[image]
+            usage.nonRed = usage.nonRed or not isRedSlot(slot)
+            if isColorSlot(slot)
+            {
+                usage.color = true
+                usage.alpha = usage.alpha or (slot == cast(u64, TextureSlot.BaseColor) and material.alphaMode != .Opaque)
+            }
+            else
+            {
+                usage.data = true
+                usage.nonNormal = usage.nonNormal or not isNormalSlot(slot)
             }
         }
     }
 
     return result
+}
+
+// Reports whether a material slot reads a tangent-space normal.
+internal func isNormalSlot(slot: u64)->bool
+{
+    return slot == cast(u64, TextureSlot.Normal) or slot == cast(u64, TextureSlot.ClearcoatNormal)
 }
 
 // Reports whether a material slot reads only the red channel of its texture.

@@ -251,7 +251,8 @@ impl CompressedTextureSource
     // Encodes `image` as GPU blocks of `format`, the first row of blocks at the top of the image,
     // as GPU APIs read them.
     //
-    // BC4 encodes the red channel as unsigned linear samples. BC7 encodes all four channels.
+    // BC1 encodes RGB with opaque alpha, ignoring the source alpha. BC4 encodes red and BC5
+    // encodes red and green as unsigned linear samples. BC7 encodes all four channels.
     // Each BC7 block is fitted in mode 6, one line of RGBA colors along the
     // principal axis of its texels refined by least squares, which keeps smooth color and alpha
     // within a few codes; a block that line does not fit tries two lines of colors over a
@@ -265,9 +266,9 @@ impl CompressedTextureSource
     // [[Core.Errors.InvalidFormatError]].
     func encode(image: Image, format: CompressedTextureFormat)->CompressedTextureSource fail
     {
-        if format != .BC4 and format != .BC7
+        if format != .BC1 and format != .BC4 and format != .BC5 and format != .BC7
         {
-            fail UnsupportedFormatError{"the texture encoder only supports BC4 and BC7"}
+            fail UnsupportedFormatError{"the texture encoder supports BC1, BC4, BC5, and BC7"}
         }
 
         let byteCount = try compressedBlockByteCount(format, image.width, image.height)
@@ -294,13 +295,13 @@ impl CompressedTextureSource
 
     private func encodeBlocks(image: *const Image, format: CompressedTextureFormat, output: [..] u8)
     {
-        if format == .BC4
+        switch format
         {
-            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC4}(image, output)
-        }
-        else
-        {
-            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC7}(image, output)
+        case .BC1: TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC1}(image, output)
+        case .BC4: TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC4}(image, output)
+        case .BC5: TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC5}(image, output)
+        case .BC7: TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC7}(image, output)
+        default:   Swag.assert(false)
         }
     }
 

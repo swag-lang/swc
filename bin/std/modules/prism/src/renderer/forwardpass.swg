@@ -25,7 +25,7 @@ struct FrameUniforms
 struct TextureMapping
 {
     row0: Vector4     // U from U and V, plus the U offset, then the coordinate set in W.
-    row1: Vector4     // V from U and V, plus the V offset.
+    row1: Vector4     // V from U and V, plus the V offset, then the cooked normal Z descriptor index in W, or zero.
 }
 
 impl TextureMapping

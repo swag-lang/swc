@@ -36,6 +36,8 @@ struct ViewCookStats
         environment: ViewCookCount     // Environment bakes.
         meshes:      ViewCookCount     // Mesh level cooks.
         textures:    ViewCookCount     // Image level cooks.
+        bc1:         u32               // Successful image cooks that selected BC1, excluding cache hits.
+        bc5:         u32               // Successful image cooks that selected BC5, excluding cache hits.
     }
 }
 
@@ -67,6 +69,8 @@ internal struct ViewActivityLog
     pending: ViewActivity
     hud:     maybe *DebugDraw.Hud     // Where the cooking is logged, while `logs` is set.
     logs:    bool = true              // Follows [[Prism.ViewHud]]: the HUD shows, with its log.
+    bc1:     u32
+    bc5:     u32
     cooks:   [4] ViewCookCount        // Per [[Prism.ViewCook]], since the scene was set.
 }
 
@@ -80,7 +84,7 @@ internal func reportViewActivity(log: maybe *ViewActivityLog, activity: ViewActi
 }
 
 // Counts one cook event of `kind` and logs the counts of its kind on the HUD.
-internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event: ViewCookEvent)
+internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event: ViewCookEvent, format = TextureFormat.Rgba8)
 {
     if not log
     {
@@ -97,6 +101,12 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
     case .Finished:
         count.cooking -= Math.min(count.cooking, 1)
         count.cooked  += 1
+        switch format
+        {
+        case .Bc1: log.bc1 += 1
+        case .Bc5: log.bc5 += 1
+        default:   break
+        }
 
     case .Failed:
         count.cooking -= Math.min(count.cooking, 1)
@@ -131,6 +141,8 @@ internal func reportViewShaders(log: *ViewActivityLog, stats: Shader.CacheStats,
 internal func resetViewCooks(log: *ViewActivityLog)
 {
     Sync.scopedLock(ref log.mutex)
+    log.bc1 = 0
+    log.bc5 = 0
     for index in log.cooks.count
     {
         log.cooks[index] = {}
@@ -472,7 +484,8 @@ impl View
         return {shaders: .activity.cooks[cast(u32, ViewCook.Shaders)],
                 environment: .activity.cooks[cast(u32, ViewCook.Environment)],
                 meshes: .activity.cooks[cast(u32, ViewCook.Meshes)],
-                textures: .activity.cooks[cast(u32, ViewCook.Textures)]}
+                textures: .activity.cooks[cast(u32, ViewCook.Textures)],
+                bc1: .activity.bc1, bc5: .activity.bc5}
     }
 
     // Returns the reason startup or the last requested frame failed, or an empty string.

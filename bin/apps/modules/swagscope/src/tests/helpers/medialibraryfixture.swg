@@ -63,11 +63,9 @@ impl MediaLibraryFixture
             // Odd RGB widths expose upload alignment mistakes, with a different color per entry.
             var image = Image.create(37, 53, .RGB8)
             image.fill(Color.fromRgb(cast(u8, index), 127, 241))
-            var title: ImageMetadata
-            title.tag   = MovieTitleTag
-            title.value = Format.toString("Offline film %", index)
-            image.metadata.add(#move title)
-            let key = expect ThumbnailCache.key(entry.fullName, settings: settings)
+            let movie = OnlineMovie{title: Format.toString("Offline film %", index)}
+            movie.label(ref image)
+            let key = expect ThumbnailCache.key(entry.fullName, settings: ThumbnailSettings.cacheIdentity(settings, entry.fullName))
             expect ThumbnailCache.write(key, ref image)
         }
     }
@@ -80,7 +78,7 @@ impl MediaLibraryFixture
         let settings = ThumbnailSettings.capture(window)
         for ref entry in explorer.entries where entry.texture.isValid()
         {
-            let key      = ThumbnailCache.key(entry.path, settings: settings)
+            let key      = ThumbnailCache.key(entry.path, settings: ThumbnailSettings.cacheIdentity(settings, entry.path))
             let expected = ThumbnailCache.read(key).convertedTo(.RGBA8)
             let pixels   = window.app().renderer.readTexturePixels(entry.texture, .RGBA8)
             Swag.require(entry.texture.width == 37 and entry.texture.height == 53)

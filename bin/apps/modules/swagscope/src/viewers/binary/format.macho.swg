@@ -175,7 +175,7 @@ private func reportMachFat(image: *BinaryImage, report: *Report, wide: bool)
         let sliceAt = wide ? image.u64At(entryAt + 8) : cast(u64, image.u32At(entryAt + 8))
         let size    = wide ? image.u64At(entryAt + 16) : cast(u64, image.u32At(entryAt + 12))
         let label   = Format.toString(texts.mo_Slice, index)
-        let stored  = StrConv.toDisplaySize(size)
+        let stored  = displaySize(size)
 
         if not names.isEmpty()
         {
@@ -393,7 +393,7 @@ private func reportMachSections(image: *BinaryImage, report: *Report, imageAt, a
         let wideStep = wide ? 8_u64 : 4
         let size     = image.scalarAt(valueAt + wideStep, wideStep)
         let fileAt   = cast(u64, image.u32At(valueAt + wideStep * 2))
-        let stored   = StrConv.toDisplaySize(size)
+        let stored   = displaySize(size)
 
         report.beginGroup(name, segment, stored, offset: imageAt + fileAt, length: size)
         report.hexField(valueAt, wideStep, "addr", image.scalarAt(valueAt, wideStep))

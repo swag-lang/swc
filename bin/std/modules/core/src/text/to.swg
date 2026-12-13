@@ -1,44 +1,51 @@
 #global public
 #global namespace StrConv
 
+// Words [[Core.StrConv.toDisplaySize]] spells a size with, English by default.
+//
+// An application speaking another language passes its own, such as `Ko`, `Mo` and `Go` in French.
+struct DisplaySizeUnits
+{
+    public
+    {
+        byte:  string = "byte"      // A size of exactly one byte.
+        bytes: string = "bytes"     // Any other count of bytes.
+        kilo:  string = "KB"        // 1024 bytes.
+        mega:  string = "MB"        // 1024 kilobytes.
+        giga:  string = "GB"        // 1024 megabytes.
+        tera:  string = "TB"        // 1024 gigabytes.
+    }
+}
+
 // Returns the size `value`, in bytes, as a whole number of the largest 1024-based unit it reaches.
 //
-// The units are spelled `bytes` (`byte` for one), `KB`, `MB`, `GB` and `TB`, and the division
-// truncates: 1536 bytes give `"1 KB"`. See [[Core.Format.byteSize]] for a size with fractional
-// digits.
-func toDisplaySize(value: u64)->String
+// The units are spelled by `units`: `bytes` (`byte` for one), `KB`, `MB`, `GB` and `TB` by
+// default, and the division truncates: 1536 bytes give `"1 KB"`. See [[Core.Format.byteSize]] for
+// a size with fractional digits.
+func toDisplaySize(value: u64, units: DisplaySizeUnits = {})->String
 {
     var size = value
     if size == 1
     {
-        return "1 byte"
+        return Format.toString("1 %", units.byte)
     }
 
     if size < 1024
     {
-        return Format.toString("% bytes", size)
+        return Format.toString("% %", size, units.bytes)
     }
 
-    size /= 1024
-    if size < 1024
+    for unit in [units.kilo, units.mega, units.giga]
     {
-        return Format.toString("% KB", size)
+        size /= 1024
+        if size < 1024
+        {
+            return Format.toString("% %", size, unit)
+        }
     }
 
     size /= 1024
-    if size < 1024
-    {
-        return Format.toString("% MB", size)
-    }
-
-    size /= 1024
-    if size < 1024
-    {
-        return Format.toString("% GB", size)
-    }
-
-    size /= 1024
-    return Format.toString("% TB", size)
+    return Format.toString("% %", size, units.tera)
 }
 
 // Returns the bit rate `value`, in bits per second, as a whole number of the largest 1000-based unit it reaches.

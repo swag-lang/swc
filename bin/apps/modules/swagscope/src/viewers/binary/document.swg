@@ -154,12 +154,12 @@ impl Document
         var head: Report
         head.beginGroup(texts.rep_File, .report.formatName, .report.summary, offset: 0, length: .image.fileSize, open: true)
 
-        let size = StrConv.toDisplaySize(.image.fileSize)
+        let size = displaySize(.image.fileSize)
         head.derived(texts.rep_Size, size)
 
         if .image.isBounded()
         {
-            let read = StrConv.toDisplaySize(.image.bytes.count)
+            let read = displaySize(.image.bytes.count)
             head.derived(texts.rep_Read, read, texts.rep_Bounded)
         }
 
@@ -436,7 +436,7 @@ func reportUnknown(image: *BinaryImage, report: *Report)
     let name  = signatureName(image)
     if not name.isEmpty()
     {
-        report.summary    = Format.toString("% · %", name, StrConv.toDisplaySize(image.fileSize))
+        report.summary    = Format.toString("% · %", name, displaySize(image.fileSize))
         report.formatName = #move name
         return
     }

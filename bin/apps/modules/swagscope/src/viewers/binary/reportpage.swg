@@ -259,7 +259,7 @@ impl IWnd for ReportPage
             identity += " · "
         }
 
-        identity += StrConv.toDisplaySize(.document.image.fileSize)
+        identity += displaySize(.document.image.fileSize)
         painter.drawString(left, y, identity, mono, colors.faintText)
         y += mono.height + BandGap
 

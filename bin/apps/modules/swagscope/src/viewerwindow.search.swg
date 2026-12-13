@@ -664,10 +664,10 @@ impl ViewerWindow
             .searchCountLabel.toolTip = appStrings().ui_Searching
             if .searchStream.isOpen()
             {
-                let processed = StrConv.toDisplaySize(.searchProcessed)
+                let processed = displaySize(.searchProcessed)
                 .searchCountLabel.toolTip = Format.toString(appStrings().ui_SearchProgress,
                                                             processed,
-                                                            StrConv.toDisplaySize(.searchTotalBytes))
+                                                            displaySize(.searchTotalBytes))
             }
 
             if .searchMatchesCapped
@@ -764,7 +764,7 @@ impl ViewerWindow
             return String.from(appStrings().ui_SearchStopped)
         }
 
-        return Format.toString(appStrings().ui_SearchCancelled, StrConv.toDisplaySize(.searchProcessed))
+        return Format.toString(appStrings().ui_SearchCancelled, displaySize(.searchProcessed))
     }
 
     // Scrolls the active viewer to the current match and refreshes the readout and highlight, leaving
@@ -1242,7 +1242,7 @@ impl ViewerWindow
             .searchError = texts.ui_SearchRegexPatternLimit
 
         case .SourceLimit:
-            let size = StrConv.toDisplaySize(FileRegexSearch.SourceByteLimit)
+            let size = displaySize(FileRegexSearch.SourceByteLimit)
             .searchError = Format.toString(texts.ui_SearchRegexSourceLimit, size)
 
         case .WorkLimit:

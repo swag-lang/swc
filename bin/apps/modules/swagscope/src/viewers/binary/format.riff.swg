@@ -21,7 +21,7 @@ func reportRiffContainer(image: *BinaryImage, report: *Report)
     // The size counts bytes after the eight-byte chunk header, starting with the form.
     let end    = Math.min(size + 8, image.bytes.count)
     let form   = end >= 12 ? image.fixedTextAt(8, 4) : String{}
-    let stored = StrConv.toDisplaySize(size)
+    let stored = displaySize(size)
     image.truncated = image.truncated or image.bytes.count < 12
 
     report.beginGroup(texts.riff_Container, form, stored, offset: 0, length: end, open: true)
@@ -59,7 +59,7 @@ private func reportRiffChunks(image: *BinaryImage, report: *Report, at, end: u64
         let id     = image.fixedTextAt(scan, 4)
         let size   = cast(u64, image.u32At(scan + 4))
         let bodyAt = scan + 8
-        let stored = StrConv.toDisplaySize(size)
+        let stored = displaySize(size)
         if size > end - bodyAt
         {
             break

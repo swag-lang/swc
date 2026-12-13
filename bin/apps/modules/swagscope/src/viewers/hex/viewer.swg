@@ -692,7 +692,7 @@ impl Panel
         let strings      = texts()
         let hasSelection = .grid.hasSelection()
         let bounded      = .grid.selectionLength() > CopyLimit
-        let limit        = StrConv.toDisplaySize(CopyLimit)
+        let limit        = displaySize(CopyLimit)
         entries.add(strings.ui_GoTo, .GoTo, func|view = me|() { view.grid.promptGoToOffset() }, disabled: not .grid.doc.fileSize, defaultKey: {modifiers: .Control, key: .G}, bindId: "scope.hex.goTo")
         entries.add(strings.ui_SetBaseAddress, .Settings, func|view = me|() { view.promptBaseAddress() }, bindId: "scope.hex.setBaseAddress")
         let canGoBack    = .navigationIndex != Swag.U64.Max and .navigationIndex > 0

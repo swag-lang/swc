@@ -285,8 +285,8 @@ private impl Panel
         let entries = count == 1 ? String.from(texts().ui_OneEntry) : Format.toString(texts().ui_Entries, count)
         let text    = Format.toString(texts().ui_Details,
                                       entries,
-                                      StrConv.toDisplaySize(.archive.uncompressedSize),
-                                      StrConv.toDisplaySize(.archive.compressedSize))
+                                      displaySize(.archive.uncompressedSize),
+                                      displaySize(.archive.compressedSize))
         .facts.setText(text)
         .facts.toolTip = text
         .services.showDetails(me, text)
@@ -357,7 +357,7 @@ private impl Panel
 
                 let line = .list.createLine(parent)
                 line.setItem(0, part, .fileIcon(entry))
-                let size = line.setItem(1, StrConv.toDisplaySize(entry.uncompressedSize))
+                let size = line.setItem(1, displaySize(entry.uncompressedSize))
                 size.sortKey   = Format.toString("%{X016}", entry.uncompressedSize)
                 line.userData0 = cast(maybe *void, entryIndex + 1)
                 .entryLines[entryIndex] = line

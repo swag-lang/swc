@@ -41,7 +41,7 @@ func reportPngImage(image: *BinaryImage, report: *Report)
             break
         }
 
-        report.beginGroup(kind, StrConv.toDisplaySize(size), pngChunkMeaning(kind), offset: scan, length: size + PngChunkFrame)
+        report.beginGroup(kind, displaySize(size), pngChunkMeaning(kind), offset: scan, length: size + PngChunkFrame)
         switch kind.toString()
         {
         case "IHDR" where size >= 13:

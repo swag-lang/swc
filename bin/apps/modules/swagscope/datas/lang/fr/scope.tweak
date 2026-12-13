@@ -146,6 +146,15 @@ explore_Count % éléments
 explore_OfItems % sur % éléments
 explore_Selected % sélectionnés
 explore_SelectedSize % sélectionnés, %
+explore_OneSelected 1 sélectionné
+explore_OneSelectedSize 1 sélectionné, %
+explore_FolderEmpty vide
+size_Byte octet
+size_Bytes octets
+size_Kilo Ko
+size_Mega Mo
+size_Giga Go
+size_Tera To
 explore_ClearFilter Retirer ce filtre
 explore_NotFound Emplacement introuvable
 explore_CopyLocation Copier l’emplacement actuel

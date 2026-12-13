@@ -84,7 +84,7 @@ func reportWasmModule(image: *BinaryImage, report: *Report)
             break
         }
 
-        let stored = StrConv.toDisplaySize(size)
+        let stored = displaySize(size)
         report.beginGroup(wasmSectionName(kind), stored, "", offset: bodyAt, length: size)
         report.numField(scan, 1, "id", cast(u64, kind), wasmSectionName(kind))
         report.sizeField(scan + 1, bodyAt - scan - 1, "size", size)

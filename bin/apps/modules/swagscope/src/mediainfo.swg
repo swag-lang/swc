@@ -1389,7 +1389,7 @@ impl MediaInfoData
             }
             else
             {
-                text = StrConv.toDisplaySize(bytes.count)
+                text = displaySize(bytes.count)
             }
 
             .addText(tag, text)

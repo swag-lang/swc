@@ -223,7 +223,7 @@ private func reportMidiTrack(image: *BinaryImage, report: *Report, at, end: u64,
             let next = length.next + length.value
             if shown
             {
-                let value  = StrConv.toDisplaySize(length.value)
+                let value  = displaySize(length.value)
                 let detail = Format.toString(texts().midi_At, result.lastTick)
                 report.field(scan, next - scan, status == 0xF0 ? texts().midi_SysEx : texts().midi_SysExContinue, value, detail)
             }
@@ -333,7 +333,7 @@ private func reportMidiMetaEvent(image: *BinaryImage, report: *Report, track: *M
     default:
         if length
         {
-            value = StrConv.toDisplaySize(length)
+            value = displaySize(length)
         }
     }
 

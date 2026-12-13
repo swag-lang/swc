@@ -60,7 +60,7 @@ func reportArchive(image: *BinaryImage, report: *Report)
         let size    = arDecimalAt(image, at + 48, 10)
         let dataAt  = at + ArHeaderSize
         let name    = arMemberName(image, rawName, longNamesAt)
-        let stored  = StrConv.toDisplaySize(size)
+        let stored  = displaySize(size)
 
         report.beginGroup(name, stored, "", offset: dataAt, length: size)
         reportArHeader(image, report, at, size)

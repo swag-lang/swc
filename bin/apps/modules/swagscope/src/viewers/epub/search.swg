@@ -33,7 +33,7 @@ impl RegexSearchResult
 
         switch .sourceStatus
         {
-        case .Limit:       result.error = Format.toString(texts().ui_SearchSourceLimit, StrConv.toDisplaySize(RegexSearch.SourceByteLimit))
+        case .Limit:       result.error = Format.toString(texts().ui_SearchSourceLimit, displaySize(RegexSearch.SourceByteLimit))
         case .Unavailable: result.error = texts().ui_SearchIncomplete
         default:           result.error = viewerRegexSearchError(.matcherStatus) orelse ""
         }

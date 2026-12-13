@@ -114,7 +114,7 @@ impl Explorer
         defer .layingHeader = false
 
         let metrics = .themeMetrics()
-        let inset   = Math.clamp(.clientRect().width / 16, HeaderGap, PageMargin)
+        let inset   = Math.clamp(.clientRect().width / 40, MinPageMargin, PageMargin)
         .header.padding.x       = inset
         .header.padding.z       = inset
         .foot.padding.x         = inset
@@ -468,7 +468,15 @@ impl Explorer
             .chosenTotals(ref count, ref weight)
             if count
             {
-                let chosen = weight ? Format.toString(text.explore_SelectedSize, count, StrConv.toDisplaySize(weight)) : Format.toString(text.explore_Selected, count)
+                var chosen: String
+                switch
+                {
+                case count == 1 and weight != 0: chosen = Format.toString(text.explore_OneSelectedSize, displaySize(weight))
+                case count == 1:                 chosen = String.from(text.explore_OneSelected)
+                case weight != 0:                chosen = Format.toString(text.explore_SelectedSize, count, displaySize(weight))
+                default:                         chosen = Format.toString(text.explore_Selected, count)
+                }
+
                 line = Format.toString("% · %", .footCount, chosen)
             }
         }

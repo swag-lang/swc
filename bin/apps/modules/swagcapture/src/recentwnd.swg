@@ -1,9 +1,9 @@
 const MaxRecent = 15
 const RecentSpinnerDelay: Time.Duration = 200_ms
 
-// Air between two thumbnails, and around the strip. It holds the selection ring the shared
-// file tile draws outside the picture (`fileTile_RingWidth` and `fileTile_RingGap`).
-const RecentPadding = 8.0
+// Air between two thumbnails, and around the strip. It holds the cell the shared file tile
+// fills around the picture under the pointer or the choice (`fileTile_CellPadding` on each side).
+const RecentPadding = 12.0
 
 // The linked-image badge, at the inline-badge size of the application chart.
 const LinkBadgeSize  = 16.0
@@ -206,8 +206,8 @@ impl RecentView
     // Paints one capture of the recent strip in the cell `rect`.
     //
     // It is a file tile without a caption, as the library and the lens draw their captures: the
-    // cell shows the whole picture. A strong hairline marks it under the pointer, and the capture
-    // being edited is ringed in Arc outside its cell.
+    // cell shows the whole picture. The pointer lifts the cell around it, and the capture being
+    // edited is chosen as a cell washed and lined in Arc.
     func paintRecent(parent: *Wnd, painter: *Painter, texture: Texture, rect: Math.Rectangle, infos: RecentInfos)
     {
         var content: Gui.FileTile.Content

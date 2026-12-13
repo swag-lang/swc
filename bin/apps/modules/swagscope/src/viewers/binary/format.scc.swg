@@ -106,7 +106,7 @@ private func reportSccManifest(report: *Report, manifest: *const Scc.Manifest)
 
     if not manifest.profileData.isEmpty()
     {
-        let stored = StrConv.toDisplaySize(manifest.profileData.count)
+        let stored = displaySize(manifest.profileData.count)
         report.derived(texts.scc_Profile, stored)
     }
 
@@ -145,7 +145,7 @@ private func sccValueText(value: *const Scc.MetadataValue)->String
     case .Unsigned: return Format.toString("%", value.unsignedValue)
     case .Float:    return Format.toString("%", value.floatValue)
     case .Boolean:  return Format.toString("%", value.booleanValue)
-    case .Bytes:    return StrConv.toDisplaySize(value.bytesValue.count)
+    case .Bytes:    return displaySize(value.bytesValue.count)
     default:        return NoValue
     }
 }
@@ -205,7 +205,7 @@ private func reportSccChunks(report: *Report, chunks: [..] const Scc.ChunkInfo)
     for chunk in chunks
     {
         let identity = chunk.id.toString()
-        let stored   = StrConv.toDisplaySize(chunk.storedSize)
+        let stored   = displaySize(chunk.storedSize)
         let codec    = sccCodecName(chunk.codecId)
 
         // The group covers the payload itself, so a search hit inside a chunk lands on that chunk.

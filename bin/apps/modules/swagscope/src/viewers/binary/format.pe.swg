@@ -732,7 +732,7 @@ private func reportPeDirectories(image: *BinaryImage, report: *Report, at, count
         let entryAt = at + index * 8
         let rva     = image.u32At(entryAt)
         let size    = image.u32At(entryAt + 4)
-        let value   = rva ? Format.toString("% · %", hexText(cast(u64, rva), 8), StrConv.toDisplaySize(cast(u64, size))) : String.from(texts.pe_DirEmpty)
+        let value   = rva ? Format.toString("% · %", hexText(cast(u64, rva), 8), displaySize(cast(u64, size))) : String.from(texts.pe_DirEmpty)
         report.field(entryAt, 8, peDirectoryName(index), value, rva ? layout.sectionNameOf(rva) : "")
     }
 
@@ -765,7 +765,7 @@ private func reportPeSections(image: *BinaryImage, report: *Report, at: u64, cou
         let flags   = image.u32At(entryAt + 36)
         let names   = peSectionFlagsText(flags)
         let address = hexText(cast(u64, section.virtualAddr), 8)
-        let stored  = StrConv.toDisplaySize(cast(u64, section.rawSize))
+        let stored  = displaySize(cast(u64, section.rawSize))
 
         // The group covers the bytes the section stores rather than its header, so a search hit
         // anywhere inside a payload lands on the section that owns it.
@@ -1163,7 +1163,7 @@ private func reportPeResourceLevel(image: *BinaryImage, report: *Report, layout:
         let dataRva     = image.u32At(leafAt)
         let dataAt      = layout.offsetOf(dataRva)
         let dataLen     = cast(u64, image.u32At(leafAt + 4))
-        let value       = StrConv.toDisplaySize(dataLen)
+        let value       = displaySize(dataLen)
         let detail      = Format.toString(texts.pe_ResourceWhere, image.u32At(leafAt + 8), hexText(cast(u64, dataRva), 8))
         var fieldAt     = leafAt
         var fieldLength = 16_u64
@@ -1421,7 +1421,7 @@ private func reportPeDebug(image: *BinaryImage, report: *Report, layout: *PeLayo
         let dataAt  = cast(u64, image.u32At(entryAt + 24))
         let stamp   = epochText(cast(u64, image.u32At(entryAt + 4)))
         let version = Format.toString("%.%", image.u16At(entryAt + 8), image.u16At(entryAt + 10))
-        let stored  = StrConv.toDisplaySize(dataLen)
+        let stored  = displaySize(dataLen)
 
         report.beginGroup(peDebugTypeName(kind), "", "", offset: entryAt, length: 28, open: kind == 2)
         report.field(entryAt + 4, 4, "TimeDateStamp", stamp)
@@ -1568,7 +1568,7 @@ private func reportPeLoadConfig(image: *BinaryImage, report: *Report, layout: *P
     let guardAt  = at + (layout.is64 ? 144_u64 : 88)
     let stamp    = epochText(cast(u64, image.u32At(at + 4)))
     let version  = Format.toString("%.%", image.u16At(at + 8), image.u16At(at + 10))
-    let stored   = StrConv.toDisplaySize(declared)
+    let stored   = displaySize(declared)
 
     report.beginGroup(texts.pe_LoadConfig, stored, "", offset: at, length: Math.max(declared, cast(u64, size)))
     report.numField(at, 4, "Size", declared)
@@ -1628,7 +1628,7 @@ private func reportPeClr(image: *BinaryImage, report: *Report, layout: *PeLayout
     let metaRva = image.u32At(at + 8)
     let metaAt  = layout.offsetOf(metaRva)
     let runtime = Format.toString("%.%", image.u16At(at + 4), image.u16At(at + 6))
-    let meta    = Format.toString("% · %", hexText(cast(u64, metaRva), 8), StrConv.toDisplaySize(cast(u64, image.u32At(at + 12))))
+    let meta    = Format.toString("% · %", hexText(cast(u64, metaRva), 8), displaySize(cast(u64, image.u32At(at + 12))))
     let flags   = image.u32At(at + 16)
     let names   = peClrFlagsText(flags)
 
@@ -1673,7 +1673,7 @@ private func reportPeCertificates(image: *BinaryImage, report: *Report, layout: 
     let texts  = texts()
     let at     = cast(u64, rva)
     let end    = at + cast(u64, size)
-    let stored = StrConv.toDisplaySize(cast(u64, size))
+    let stored = displaySize(cast(u64, size))
     var scan   = at
     var count  = 0_u64
 
@@ -1688,7 +1688,7 @@ private func reportPeCertificates(image: *BinaryImage, report: *Report, layout: 
         }
 
         let label = Format.toString(texts.pe_Certificate, count)
-        let value = StrConv.toDisplaySize(length)
+        let value = displaySize(length)
         report.field(scan, length, label, value, peCertificateTypeName(image.u16At(scan + 6)))
         count += 1
         scan  += (length + 7) & ~7_u64
@@ -1740,7 +1740,7 @@ private func reportCoffSymbols(image: *BinaryImage, report: *Report, at, count: 
     let stringsAt = at + count * PeSymbolSize
     let shown     = Math.min(count, ListLimit)
     let symbols   = countText(count, texts.word_Symbol, texts.word_Symbols)
-    let strings   = StrConv.toDisplaySize(cast(u64, image.u32At(stringsAt)))
+    let strings   = displaySize(cast(u64, image.u32At(stringsAt)))
 
     report.beginGroup(texts.pe_Symbols, symbols, "", offset: at, length: count * PeSymbolSize)
     report.field(stringsAt, 4, texts.pe_StringTable, strings)

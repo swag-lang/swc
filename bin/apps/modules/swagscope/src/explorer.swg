@@ -271,15 +271,16 @@ func kindFilterIcon(filter: ExplorerKindFilter)->ThemeIcons
 
 impl Explorer
 {
-    // The air between the page and the edges of the document, the air between the line of the
-    // path and the page under it, and the size the title of an album is set in.
-    const PageMargin       = 72.0
+    // The air between the page and the edges of the cell, a fortieth of its width between the
+    // two bounds, and the size the title of an album is set in.
+    const PageMargin       = 32.0
+    const MinPageMargin    = 16.0
     const TitleFontSize    = 36_u32
     const MinTitleFontSize = 28_u32
 
-    // The header is one airy line: its controls are 28 high and its field 30, centred in 48. The
-    // foot under the listing is one quiet line, the row the reading line of a viewer cell is.
-    const HeaderHeight = 48.0
+    // The header is one line: its controls are 28 high and its field 30, centred in 40. The foot
+    // under the listing is one quiet line, the row the reading line of a viewer cell is.
+    const HeaderHeight = 40.0
     const ControlSize  = 28.0
     const FieldHeight  = 30.0
     const FootHeight   = ViewerReadingLine.Height
@@ -2058,6 +2059,10 @@ impl Explorer
         return parent.count != 0 and parent != .listing.path.toString()
     }
 
+    // A folder that is not an album is pictured by its first items, except among covers.
+    mtd showsFolderMosaic(entry: *const ExplorerEntry)->bool =>
+        entry.directory and entry.albumTrack.isEmpty() and not entry.archiveLink and .grid.board != .Covers
+
     private mtd clearTextures()
     {
         for ref entry in .entries where entry.texture.isValid()
@@ -2164,6 +2169,7 @@ impl Explorer
             entry.texture       = #move old.texture
             old.texture         = {}
             entry.framing       = #move old.framing
+            entry.mosaic        = #move old.mosaic
             entry.duration      = old.duration
             entry.movie         = #move old.movie
             entry.music         = #move old.music
@@ -2590,14 +2596,14 @@ impl Explorer
 
             if weight
             {
-                count = Format.toString("% · %", count, StrConv.toDisplaySize(weight))
+                count = Format.toString("% · %", count, displaySize(weight))
             }
         }
 
         if .listing.isArchive and .shown.count
         {
             let zip = ref .listing.archive
-            count = Format.toString(appStrings().explore_ArchiveSummary, count, StrConv.toDisplaySize(zip.compressedSize), StrConv.toDisplaySize(zip.uncompressedSize))
+            count = Format.toString(appStrings().explore_ArchiveSummary, count, displaySize(zip.compressedSize), displaySize(zip.uncompressedSize))
         }
 
         .setStatus(filterError orelse count.toString(), listing: true)
@@ -2745,7 +2751,7 @@ impl Explorer
             switch id
             {
             case .Type:       text = entry.directory ? appStrings().ui_Folder : (Path.extension(entry.name) orelse "")
-            case .Size:       text = entry.directory ? "" : StrConv.toDisplaySize(entry.size)
+            case .Size:       text = entry.directory ? "" : displaySize(entry.size)
             case .Modified:   text = entry.when.year ? explorerFileTime(entry.when, now, .window.language) : ""
             case .Created:    text = entry.createdWhen.year ? explorerFileTime(entry.createdWhen, now, .window.language) : ""
             case .Accessed:   text = entry.accessedWhen.year ? explorerFileTime(entry.accessedWhen, now, .window.language) : ""
@@ -3328,7 +3334,8 @@ impl Explorer
                        not .entries[index].archiveLink and
                        (not .entries[index].directory or
                         not .entries[index].albumTrack.isEmpty() or
-                        (.grid.board == .Covers and .entries[index].children == Swag.U64.Max)) and
+                        .grid.board != .Covers or
+                        .entries[index].children == Swag.U64.Max) and
                        not .entries[index].attempted and
                        .previewSlot(index) == Swag.U64.Max
                     {
@@ -3430,8 +3437,9 @@ impl Explorer
             }
         }
 
-        preview.online  = online
-        entry.attempted = true
+        preview.online       = online
+        preview.folderMosaic = .showsFolderMosaic(entry)
+        entry.attempted      = true
         if online
         {
             entry.onlinePending = false
@@ -3671,6 +3679,11 @@ impl IWnd for Explorer
 
                         .entries[preview.index].texture = uploaded
                         .entries[preview.index].framing = ThumbnailFraming.fromImage(ref preview.image)
+                        .entries[preview.index].mosaic  = folderMosaic(ref preview.image)
+                        if .entries[preview.index].mosaic.held != Swag.U64.Max and .entries[preview.index].children == Swag.U64.Max
+                        {
+                            .entries[preview.index].children = .entries[preview.index].mosaic.held
+                        }
                         let duration = thumbnailDuration(ref preview.image)
                         if duration or not preview.online
                         {
@@ -3856,14 +3869,14 @@ struct ExplorerGrid
 
 impl ExplorerGrid
 {
-    // The air a cell keeps around its tile, the height of the name and of the mono line of what
-    // is known of the item under its picture, and the weight of the ring around the chosen one.
+    // The air the listing keeps around its tiles: the cell a tile fills under the pointer or the
+    // choice, and the focus ring drawn around that cell.
     const CellInset = 12.0
 
     // The tiles: the air between two of them, the narrowest a tile gets and its height over its
     // width, upright for posters; and the room under a tile for its name and its facts.
-    const Gap          = 24.0
-    const TileWidth    = 160.0
+    const Gap          = 16.0
+    const TileWidth    = 150.0
     const TileAspect   = 3.0 / 4.0
     const PosterWidth  = 170.0
     const PosterAspect = 1.38
@@ -4094,16 +4107,11 @@ impl ExplorerGrid
     // A tile's caption and selection ring reach outside its image rectangle.
     private mtd tilePaintRect(tile: Math.Rectangle)->Math.Rectangle
     {
-        var rect = tile
-        if .explorer.showTileCaption
-        {
-            rect.height += FileTile.captionHeight(me)
-        }
-
+        var rect    = FileTile.cellRect(me, tile, .explorer.showTileCaption)
         let metrics = .themeMetrics()
 
-        // Keep the selection stroke and its antialiased fringe inside the repaint.
-        rect.inflate(metrics.fileTile_RingGap + metrics.fileTile_RingWidth * 2 + 2)
+        // Keep the focus ring and its antialiased fringe inside the repaint.
+        rect.inflate(metrics.focusRing_Offset + metrics.focusRing_Size + 1)
         return rect
     }
 
@@ -4135,20 +4143,65 @@ impl ExplorerGrid
         var content: FileTile.Content
         content.texture = entry.texture
         content.icon    = glyph
-        if .explorer.showTileCaption
+
+        // A folder is drawn as one, holding its first items; it needs no glyph to be read.
+        var inside: [4] FileTile.FolderItem
+        content.folder = .explorer.showsFolderMosaic(entry)
+        if content.folder
+        {
+            content.texture    = {}
+            content.emptyLabel = appStrings().explore_FolderEmpty
+            content.held       = entry.children == 0 ? 0 : Swag.U64.Max
+            let mosaic = ref entry.mosaic
+            if entry.texture.isValid() and mosaic.held != Swag.U64.Max
+            {
+                let side = cast(f32, entry.texture.width) * 0.5
+                for slot in mosaic.count
+                {
+                    let item = ref inside[slot]
+                    switch mosaic.kinds[slot]
+                    {
+                    case .Image:
+                        item.texture = entry.texture
+                        item.source  = Math.Rectangle{cast(f32, slot % 2) * side, cast(f32, slot / 2) * side, side, side}
+                    case .Folder:
+                        item.folder = true
+                    case .File:
+                        item.icon = .theme().fileGlyph(mosaic.names[slot], false, 16)
+                    }
+                }
+
+                content.held   = mosaic.held
+                content.inside = inside[0 until mosaic.count]
+            }
+        }
+
+        // A picture already says what a file is; a glyph names the kind of a cell without one.
+        if .explorer.showTileCaption and not content.folder and not entry.texture.isValid()
         {
             content.captionIcon = .explorer.entryIcon(index, .themeMetrics().chevron_Size)
         }
 
-        content.name        = name
-        content.facts       = facts
-        content.detail      = size
+        // What a folder holds stands where a file's size does, so every cell reads its weight
+        // at the same side.
+        content.name = name
+        if entry.directory
+        {
+            content.detail = facts
+        }
+        else
+        {
+            content.facts  = facts
+            content.detail = size
+        }
+
         content.badge       = badge
         content.placeholder = ext
         var options: FileTile.Options
         options.fit         = .Contain
         options.hovered     = hovered
         options.selected    = .explorer.isSelected(index)
+        options.focused     = index == .explorer.selected and .showsFocusRing()
         options.showCaption = .explorer.showTileCaption
         for scroll in .nameScrolls where scroll.endTick and scroll.row == row
         {
@@ -4498,7 +4551,7 @@ impl ExplorerGrid
 
         if bytes
         {
-            facts = Format.toString("% · %", facts, StrConv.toDisplaySize(bytes))
+            facts = Format.toString("% · %", facts, displaySize(bytes))
         }
 
         painter.drawString(left, mono.opticalLineTop(top + 114), facts, mono, colors.faintText)
@@ -4549,7 +4602,7 @@ impl ExplorerGrid
             return {}
         }
 
-        return StrConv.toDisplaySize(entry.size)
+        return displaySize(entry.size)
     }
 
     mtd paintArchiveReading(painter: *Painter, rect: Math.Rectangle, column: u32, text: string, font: *Font, ink: Color, right = false)
@@ -5140,7 +5193,7 @@ impl IWnd for ExplorerGrid
         result += Format.toString("\n%: %", text.explore_Type, kind)
         if not entry.directory
         {
-            result += Format.toString("\n%: %", text.explore_Size, StrConv.toDisplaySize(entry.size))
+            result += Format.toString("\n%: %", text.explore_Size, displaySize(entry.size))
         }
 
         if entry.when.year

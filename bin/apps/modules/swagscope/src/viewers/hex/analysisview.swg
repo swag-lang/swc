@@ -186,10 +186,10 @@ private impl AnalysisView
     {
         if .selection
         {
-            return Format.toString(texts().ui_AnalysisSelection, .offsetText(range.offset), StrConv.toDisplaySize(range.length))
+            return Format.toString(texts().ui_AnalysisSelection, .offsetText(range.offset), displaySize(range.length))
         }
 
-        return Format.toString(texts().ui_AnalysisFile, StrConv.toDisplaySize(range.length))
+        return Format.toString(texts().ui_AnalysisFile, displaySize(range.length))
     }
 
     mtd encodingName(kind: AnalysisStringKind)->string
@@ -330,7 +330,7 @@ private impl AnalysisView
         }
         else if .result.cancelled
         {
-            .metricsLabel.setText(Format.toString(texts().ui_AnalysisCancelled, StrConv.toDisplaySize(.result.scanned)))
+            .metricsLabel.setText(Format.toString(texts().ui_AnalysisCancelled, displaySize(.result.scanned)))
         }
         else if .result.scanned
         {

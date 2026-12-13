@@ -32,6 +32,7 @@ struct ExplorerEntry
     framing:       ThumbnailFraming
     duration:      u64     // Seconds of a time-based medium, from its thumbnail; zero for anything else.
     children:      u64 = Swag.U64.Max     // Items a folder holds, when they were counted.
+    mosaic:        FolderMosaic           // What the picture of a folder shows of its first items.
     fileStoreId:   Guid128                // GUID of an indexed File Store item, or null for a native item.
     fileStoreText: String                 // Searchable metadata copied from the File Store index.
 

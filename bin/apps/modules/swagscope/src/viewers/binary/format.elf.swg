@@ -358,7 +358,7 @@ private func reportElfSections(image: *BinaryImage, report: *Report, sections: [
     {
         let entryAt = at + index * entrySize
         let names   = elfSectionFlagsText(section.flags)
-        let stored  = StrConv.toDisplaySize(section.size)
+        let stored  = displaySize(section.size)
         var label   = section.name
         if label.isEmpty()
         {

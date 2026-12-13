@@ -82,7 +82,7 @@ impl ThumbnailRenderer
             var name    = String.from(Path.fileName(path) orelse path)
             name.replace('<', "‹")
             name.replace('>', "›")
-            var content: RichString = Format.toString("%\n%", name, StrConv.toDisplaySize(info.size))
+            var content: RichString = Format.toString("%\n%", name, displaySize(info.size))
             var format:  RichStringFormat
             format.font.regular  = unwrap .bodyFont
             format.palette       = [Color.fromRgb(52, 57, 62), Color.fromRgb(52, 57, 62), Color.fromRgb(52, 57, 62), Color.fromRgb(52, 57, 62)]

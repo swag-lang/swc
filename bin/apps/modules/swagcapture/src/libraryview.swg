@@ -54,7 +54,10 @@ func paintLibraryFacts(host: *Wnd, painter: *Painter, rect: Math.Rectangle, date
 // The grid of the library: thumbnails with their name and a mono line of facts under them.
 const LibraryCellGap  = 32.0     // Air between two cells of a row.
 const LibraryRowGap   = 12.0     // Air between two rows of cells.
-const LibraryCellRing = 4.0      // Room kept around the grid for the ring of a chosen thumbnail.
+
+// Room kept around the grid for the cell the shared file tile fills under the pointer or the
+// choice (`fileTile_CellPadding`) and for the focus ring drawn around it.
+const LibraryCellRing = 10.0
 // Smallest useful first page when the window has not received its first layout yet.
 const LibraryInitialVisibleItems = 32
 
@@ -405,6 +408,7 @@ impl IWnd for LibraryView
         options.fit          = .Contain
         options.hovered      = index == .hotItem
         options.selected     = .selModel.isSelected(cast(u32, index))
+        options.focused      = index == .focusItem and .showsFocusRing()
         options.nameTick     = .nameTick
         options.factsPainter = func|dateText = facts.toString(), favorite, rating|(host, painter, rect)
         {

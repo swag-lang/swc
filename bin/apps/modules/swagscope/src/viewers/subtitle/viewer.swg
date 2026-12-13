@@ -1217,7 +1217,7 @@ impl Panel
         result.capped         = .regex.capped
         if not result.cancelled
         {
-            result.error = .regex.sourceLimited ? Format.toString(texts().ui_SearchSourceLimit, StrConv.toDisplaySize(RegexSourceLimit)) :
+            result.error = .regex.sourceLimited ? Format.toString(texts().ui_SearchSourceLimit, displaySize(RegexSourceLimit)) :
                            viewerRegexSearchError(status) orelse ""
         }
 

@@ -61,7 +61,7 @@ impl ViewerChoiceLoad
                 operation.result.observed = ViewerFileWatch.observe(operation.result.absoluteFileName)
                 if operation.result.observed.availability == .Present
                 {
-                    operation.result.fileSize = StrConv.toDisplaySize(ViewerFileWatch.observedSize(ref operation.result.observed))
+                    operation.result.fileSize = displaySize(ViewerFileWatch.observedSize(ref operation.result.observed))
                     if operation.includeNeighbors and operation.result.observed.hasVersion
                     {
                         catch

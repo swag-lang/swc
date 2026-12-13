@@ -45,11 +45,50 @@ internal func addPictured(host: *Testing.HeadlessHost, explorer: *Explorer, name
     explorer.entries.add(#move entry)
 }
 
+// Adds a folder pictured by its first items, as the preview pass composes it: each line of
+// `slots` is `image`, `folder` or `file:` and a name, and the images take the slots in turn.
+internal func addFolder(host: *Testing.HeadlessHost, explorer: *Explorer, name: string, held: u64, slots: [..] const string, pictures: [..] const Image)
+{
+    let side   = FolderMosaicSide
+    var mosaic = Image.create(side * 2, side * 2, .RGBA8)
+    var text   = Format.toString("%", held)
+    var next   = 0_u64
+    for slot, index in slots
+    {
+        text += Format.toString("\n%", slot)
+        if slot == "image" and next < pictures.count
+        {
+            var picture = pictures[next].convertedTo(.RGBA8)
+            picture.cover(side, side)
+            mosaic.mix(picture, cast(s32, index % 2) * side, cast(s32, 1 - index / 2) * side)
+            next += 1
+        }
+    }
+
+    var record: ImageMetadata
+    record.tag   = FolderMosaicTag
+    record.value = text
+    mosaic.metadata.add(#move record)
+    with var entry: ExplorerEntry
+    {
+        .name      = name
+        .path      = name
+        .directory = true
+        .children  = held
+        .attempted = true
+    }
+
+    entry.mosaic  = folderMosaic(ref mosaic)
+    entry.texture = host.app.renderer.addImage(ref mosaic)
+    explorer.entries.add(#move entry)
+}
+
 // Fills a mixed folder: folders, pictures, a film and files of other kinds.
 internal func fillMixedFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
-    explorer.entries.add({name: "Captures", path: "Captures", directory: true, children: 24, attempted: true})
-    explorer.entries.add({name: "Exports", path: "Exports", directory: true, children: 6, attempted: true})
+    let captures = [boardPicture(160, 100, 0x2B3F5C, 0x8FB4D8), boardPicture(160, 100, 0x5C3A2B, 0xD8A88F), boardPicture(160, 100, 0x23402E, 0x86C29A)]
+    addFolder(host, explorer, "Captures", 24, ["image", "image", "image"], captures)
+    addFolder(host, explorer, "Exports", 6, ["folder", "image", "file:notes.pdf"], [boardPicture(160, 100, 0x3B2B5C, 0xB08FD8)])
     addPictured(host, explorer, "dune-poster.png", boardPicture(160, 100, 0x9A5F2E, 0xE0A266), 412 * 1024)
     addPictured(host, explorer, "lens-demo.mp4", boardPicture(192, 108, 0x24456E, 0x3D6C9E), 24 * 1024 * 1024, 161)
     for name, size in ["annual-report.pdf", "explorer.swg", "voice-over.flac", "design.silence.md"]
@@ -306,9 +345,35 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     Pixel.Testing.assertImageGolden(ref image, golden)
 }
 
+// Folders of every kind read as folders before their contents: films, covers, code, models, a
+// folder of folders and an empty one, in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window   = boardWindow(ref host, true, films: false, width: 880, height: 520)
+    let explorer = unwrap window.explorer
+    let films    = [boardPicture(120, 176, 0x141A3C, 0xC2561E), boardPicture(120, 176, 0x0A0F0C, 0x2B3D2C), boardPicture(120, 176, 0xE8B27A, 0x7A4A20)]
+    let covers   = [boardPicture(120, 120, 0xC94F2C, 0x5B1F10), boardPicture(120, 120, 0x2D6A8A, 0x12304A), boardPicture(120, 120, 0xE3C04B, 0x8A6A12), boardPicture(120, 120, 0x5B3C88, 0x24124A)]
+    let models   = [boardPicture(160, 120, 0xF45ADF, 0xA0008F), boardPicture(160, 120, 0x5FC4A8, 0x2B5BE0)]
+    let none: Array!{Image}
+    let empty: Array!{string}
+    addFolder(ref host, explorer, "Films", 14, ["image", "image", "image"], films)
+    addFolder(ref host, explorer, "Albums", 4, ["image", "image", "image", "image"], covers)
+    addFolder(ref host, explorer, "Sources", 3, ["file:explorer.swg", "file:lexer.swg", "file:README.md"], none.toSlice())
+    addFolder(ref host, explorer, "Models", 2, ["image", "image"], models)
+    addFolder(ref host, explorer, "Archive", 9, ["folder", "folder", "folder"], none.toSlice())
+    addFolder(ref host, explorer, "Inbox", 0, empty.toSlice(), none.toSlice())
+    explorer.selected = 1
+    showBoard(ref host, window, "Documents", "Library")
+    Swag.require(explorer.grid.board == .Grid)
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "explorer.folders.paper")
+}
+
 // A mixed folder: every cell the same shape, a picture filling its cell, a film with its length
-// in a chip, a folder with its count, anything without a picture the faint page of its kind with
-// its extension; the name, then one mono line of facts.
+// in a chip, a folder holding its first items, anything without a picture the faint page of its
+// kind with its extension; the name, then one mono line of facts.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -321,7 +386,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 
     // Every tile has the same size and the grid fills the page between its margins.
     let grid = explorer.grid
-    Swag.require(not grid.posters and grid.columns == 6)
+    Swag.require(not grid.posters and grid.columns == 7)
     Swag.require(grid.tileRect(1).x - grid.tileRect(0).right() == ExplorerGrid.Gap)
     Swag.require(not window.searchBar.isLocallyVisible())
     var image = host.render(ref host.surfaceWnd)

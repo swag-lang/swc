@@ -300,6 +300,27 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     Swag.require(Painter.elideString(text, font, 1) == "…")
 }
 
+// A file name cut in its middle keeps its start and its extension around the mark.
+#test
+{
+    var cache: FontCache
+    let font = makeShapingTestFont(ref cache)
+
+    let text  = "transparency-intersection.glb"
+    let whole = Painter.measureString(text, font).width
+    Swag.require(Painter.elideStringMiddle(text, font, whole + 1) == text)
+
+    let room  = whole * 0.6
+    let short = Painter.elideStringMiddle(text, font, room)
+    Swag.require(Utf8.startsWith(short, "tra"))
+    Swag.require(Utf8.endsWith(short, ".glb"))
+    Swag.require(Utf8.contains(short, "…"))
+    Swag.require(Painter.measureStringSnapped(short, font) <= room)
+
+    // A room too narrow for anything but the mark keeps the mark alone.
+    Swag.require(Painter.elideStringMiddle(text, font, 1) == "…")
+}
+
 // A style boundary is not a place to break a line.
 //
 // Markup splits one word into several chunks — '<a>here</a>.' is three of them — and a wrap

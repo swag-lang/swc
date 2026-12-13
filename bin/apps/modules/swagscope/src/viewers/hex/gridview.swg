@@ -1136,7 +1136,7 @@ impl IActionUI for Action
         let grid      = assume cast(*GridView, cxt.wnd)
         let bounded   = grid.selectionLength() > CopyLimit
         let selection = grid.hasSelection()
-        let limit     = StrConv.toDisplaySize(CopyLimit)
+        let limit     = displaySize(CopyLimit)
 
         switch cxt.id
         {

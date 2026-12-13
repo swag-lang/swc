@@ -13,6 +13,18 @@ enum Fit
     Poster      // Fill with portrait artwork; keep a landscape frame whole over a quiet crop.
 }
 
+// One item a folder cell shows of what the folder holds.
+struct FolderItem
+{
+    public
+    {
+        texture: Texture = {}     // Preview of the item, cropped to its slot.
+        source:  Math.Rectangle   // Part of `texture` holding the preview, in texels; empty takes it whole.
+        icon:    Icon    = {}     // Kind of the item when it has no preview.
+        folder:  bool             // A folder inside the folder, drawn as a small silhouette.
+    }
+}
+
 // Borrowed text and graphics displayed by the file-tile renderer.
 //
 // The caller keeps all strings, `texture`, and the atlas behind `icon` alive for the paint call.
@@ -29,6 +41,15 @@ struct Content
         badge:       string  = ""     // Optional short label over the image's lower trailing corner.
         placeholder: string  = ""     // Optional extension or status below the fallback icon.
         captionIcon: Icon    = {}     // Optional type icon beside the name, outside the preview.
+
+        // A folder replaces the picture ground with a hairline silhouette whose tab is cut at 45
+        // degrees. It shows up to four of `inside`, or three and the count of the rest when it
+        // holds more than four, and `emptyLabel` when it holds nothing. `held` is
+        // `Swag.U64.Max` when the folder was not counted: the silhouette then stands alone.
+        folder:     bool = false
+        inside:     [..] const FolderItem = []
+        held:       u64    = Swag.U64.Max
+        emptyLabel: string = ""
     }
 }
 
@@ -40,7 +61,8 @@ struct Options
         fit:         Fit  = .Cover     // Image fitting policy.
         hovered:     bool              // Whether the pointer is over the cell.
         selected:    bool              // Whether the host's selection contains the item.
-        showCaption: bool = true       // False displays only the image and its state outline.
+        focused:     bool              // Whether the host shows its keyboard-focus ring on the item.
+        showCaption: bool = true       // False displays only the image in its cell.
         nameTick:    u64               // Animation step for an overflowing active name; zero leaves it at the start.
 
         // Optional custom preview, called synchronously between the ground and the state overlays.
@@ -64,6 +86,23 @@ func captionHeight(host: *Wnd)->f32
 {
     let metrics = host.themeMetrics()
     return metrics.fileTile_NameGap + metrics.fileTile_NameHeight + metrics.fileTile_FactsHeight
+}
+
+// Returns the cell around `imageRect`: the area a hovered or selected tile fills and the edge of
+// its focus ring.
+//
+// The cell reaches [[Gui.ThemeMetrics.fileTile_CellPadding]] beyond the image on every side and
+// below the caption when `showCaption` is true. The host reserves that air between neighbours.
+func cellRect(host: *Wnd, imageRect: Math.Rectangle, showCaption = true)->Math.Rectangle
+{
+    var result = imageRect
+    if showCaption
+    {
+        result.height += captionHeight(host)
+    }
+
+    result.inflate(host.themeMetrics().fileTile_CellPadding)
+    return result
 }
 
 // Returns the number of steps in one name-scroll cycle, or zero if the name fits.
@@ -93,8 +132,9 @@ private func captionLead(host: *Wnd, icon: Icon, width: f32)->f32
 // Paints one visible cell in host-local coordinates, borrowing all arguments for this call.
 //
 // `imageRect` excludes the caption; the caption extends by [[Gui.FileTile.captionHeight]].
-// The selection outline extends beyond the image by the theme's ring width and gap. The
-// host must reserve that space between cells. Empty image areas paint nothing. Returns whether
+// Hover and selection fill the whole [[Gui.FileTile.cellRect]], which reaches beyond the image,
+// and keyboard focus rings it. The host must reserve that space between cells. Empty image
+// areas paint nothing. Returns whether
 // an active name overflows; the host may advance `nameTick` and repaint to reveal the whole name.
 #[Swag.Discardable]
 func paint(host: *Wnd, painter: *Painter, imageRect: Math.Rectangle, content: *const Content, options: Options = {})->bool
@@ -108,15 +148,37 @@ func paint(host: *Wnd, painter: *Painter, imageRect: Math.Rectangle, content: *c
     let metrics = host.themeMetrics()
     let radius  = metrics.corner_Control
     painter.setAntialiased(true)
-    painter.fillRoundRect(imageRect, radius, radius, colors.raised)
-    let custom = options.previewPainter and options.previewPainter(host, painter, imageRect)
-    if not custom
+
+    // The pointer and the choice mark the whole cell, under the picture: the picture is never
+    // covered, tinted or enlarged by the state of its cell.
+    let cell       = cellRect(host, imageRect, options.showCaption)
+    let cellRadius = radius + metrics.fileTile_CellPadding
+    if options.selected
     {
-        if content.texture.isValid()
+        painter.fillRoundRect(cell, cellRadius, cellRadius, options.hovered ? colors.fileTile_SelectedHotBk : colors.fileTile_SelectedBk)
+        let line = metrics.fileTile_SelectionLine
+        var edge = cell
+        edge.inflate(-line * 0.5)
+        painter.drawRoundRect(edge, cellRadius - line * 0.5, cellRadius - line * 0.5, colors.fileTile_SelectedLine, line)
+    }
+    else if options.hovered
+    {
+        painter.fillRoundRect(cell, cellRadius, cellRadius, colors.fileTile_HotBk)
+    }
+
+    if content.folder
+    {
+        paintFolder(host, painter, imageRect, content)
+    }
+    else
+    {
+        painter.fillRoundRect(imageRect, radius, radius, colors.raised)
+        let custom = options.previewPainter and options.previewPainter(host, painter, imageRect)
+        if not custom and content.texture.isValid()
         {
             paintImage(host, painter, imageRect, content.texture, options.fit)
         }
-        else
+        else if not custom
         {
             let icon = content.icon
             icon.paint(painter, Math.round(imageRect.horzCenter() - icon.sizeX * 0.5), Math.round(imageRect.vertCenter() - icon.sizeY * 0.5), colors.faintText)
@@ -143,16 +205,9 @@ func paint(host: *Wnd, painter: *Painter, imageRect: Math.Rectangle, content: *c
         }
     }
 
-    if options.selected
+    if options.focused
     {
-        var ring   = imageRect
-        let outset = metrics.fileTile_RingWidth + metrics.fileTile_RingGap
-        ring.inflate(outset)
-        painter.drawRoundRect(ring, radius + outset, radius + outset, colors.arc, metrics.fileTile_RingWidth)
-    }
-    else if options.hovered
-    {
-        painter.drawRoundRect(imageRect, radius, radius, colors.strongLine, metrics.fileTile_RingWidth)
+        host.theme().drawFocusRing(painter, cell, cellRadius)
     }
 
     if options.showCaption
@@ -163,11 +218,163 @@ func paint(host: *Wnd, painter: *Painter, imageRect: Math.Rectangle, content: *c
     return false
 }
 
-private func paintImage(host: *Wnd, painter: *Painter, rect: Math.Rectangle, texture: Texture, fit: Fit)
+// Adds a folder outline to `path`: a body with rounded corners under a tab whose end falls at
+// 45 degrees, `tab` deep and spanning `share` of the width.
+private func folderPath(path: *LinePath, rect: Math.Rectangle, tab, share, radius, tabRadius: f32)
 {
-    let radius = host.themeMetrics().corner_Control
-    let tw     = cast(f32, texture.width)
-    let th     = cast(f32, texture.height)
+    let x0 = rect.x
+    let y0 = rect.y
+    let x1 = rect.right()
+    let y1 = rect.bottom()
+    let tw = Math.round(rect.width * share)
+    path.start(x0, y1 - radius)
+    path.lineTo(x0, y0 + tabRadius)
+    path.bezierTo(x0 + tabRadius, y0, x0, y0)
+    path.lineTo(x0 + tw, y0)
+    path.lineTo(x0 + tw + tab, y0 + tab)
+    path.lineTo(x1 - radius, y0 + tab)
+    path.bezierTo(x1, y0 + tab + radius, x1, y0 + tab)
+    path.lineTo(x1, y1 - radius)
+    path.bezierTo(x1 - radius, y1, x1, y1)
+    path.lineTo(x0 + radius, y1)
+    path.bezierTo(x0, y1 - radius, x0, y1)
+    path.close()
+}
+
+// Paints a folder in the image area: its silhouette, then what it holds in a small grid.
+private func paintFolder(host: *Wnd, painter: *Painter, rect: Math.Rectangle, content: *const Content)
+{
+    let colors  = host.themeColors()
+    let metrics = host.themeMetrics()
+    let tab     = metrics.fileTile_FolderTab
+
+    // The hairline sits on the pixel grid, half a pixel inside the area.
+    var edge = rect
+    edge.inflate(-0.5)
+    var path: LinePath
+    folderPath(ref path, edge, tab, metrics.fileTile_FolderShare, metrics.corner_Control, metrics.corner_Chip)
+    painter.fillPath(ref path, colors.raised)
+    painter.drawPath(ref path, colors.line, 1)
+
+    if content.held == Swag.U64.Max
+    {
+        return
+    }
+
+    let inset = metrics.fileTile_FolderInset
+    let body  = Math.Rectangle{rect.x + inset, rect.y + tab + inset, rect.width - 2 * inset, rect.height - tab - 2 * inset}
+    if body.width <= 0 or body.height <= 0
+    {
+        return
+    }
+
+    let mono = host.theme().createDefaultFontFs(metrics.fileTile_FactsFontSize)
+    if content.held == 0
+    {
+        if content.emptyLabel.count != 0
+        {
+            let width = Painter.measureStringSnapped(content.emptyLabel, mono, deviceScale: host.deviceScale())
+            painter.drawString(Math.round(body.horzCenter() - width * 0.5), mono.opticalLineTop(body.vertCenter()), content.emptyLabel, mono, colors.softText)
+        }
+
+        return
+    }
+
+    // Past four items, the fourth slot counts the rest.
+    let more  = content.held > 4
+    let shown = Math.min(content.inside.count, more ? 3 : content.held)
+    let slots = more ? shown + 1 : shown
+    if slots == 0
+    {
+        return
+    }
+
+    let gap   = metrics.fileTile_FolderGap
+    let halfW = Math.round((body.width - gap) * 0.5)
+    let halfH = Math.round((body.height - gap) * 0.5)
+    for slot in slots
+    {
+        var cell: Math.Rectangle
+        switch slots
+        {
+        case 1:
+            cell = body
+        case 2:
+            cell = Math.Rectangle{body.x + cast(f32, slot) * (halfW + gap), body.y, halfW, body.height}
+        case 3:
+            // Three items: the first stands tall, the two others share the other column.
+            let lead = Math.round((body.width - gap) * 0.58)
+            if slot == 0
+            {
+                cell = Math.Rectangle{body.x, body.y, lead, body.height}
+            }
+            else
+            {
+                cell = Math.Rectangle{body.x + lead + gap, body.y + cast(f32, slot - 1) * (halfH + gap), body.width - lead - gap, halfH}
+            }
+        default:
+            cell = Math.Rectangle{body.x + cast(f32, slot % 2) * (halfW + gap), body.y + cast(f32, slot / 2) * (halfH + gap), halfW, halfH}
+        }
+
+        if slot >= shown
+        {
+            painter.fillRoundRect(cell, metrics.corner_Chip, metrics.corner_Chip, colors.ground)
+            let label = Format.toString("+%", content.held - shown)
+            let width = Painter.measureStringSnapped(label, mono, deviceScale: host.deviceScale())
+            painter.drawString(Math.round(cell.horzCenter() - width * 0.5), mono.opticalLineTop(cell.vertCenter()), label, mono, colors.softText)
+            continue
+        }
+
+        paintFolderItem(host, painter, cell, content.inside[slot])
+    }
+}
+
+// Paints one item a folder holds in its slot.
+private func paintFolderItem(host: *Wnd, painter: *Painter, cell: Math.Rectangle, item: FolderItem)
+{
+    let colors  = host.themeColors()
+    let metrics = host.themeMetrics()
+    let radius  = metrics.corner_Chip
+    if item.texture.isValid() and not item.folder
+    {
+        paintImage(host, painter, cell, item.texture, .Cover, radius, item.source)
+        return
+    }
+
+    painter.fillRoundRect(cell, radius, radius, colors.ground)
+    if item.folder
+    {
+        // A smaller silhouette of the same cut stands for a folder within.
+        let width  = Math.round(cell.width * 0.56)
+        let height = Math.round(Math.min(cell.height * 0.48, width * 0.75))
+        if width < 8 or height < 6
+        {
+            return
+        }
+
+        let small = Math.Rectangle{Math.round(cell.horzCenter() - width * 0.5), Math.round(cell.vertCenter() - height * 0.5), width, height}
+        var path: LinePath
+        folderPath(ref path, small, Math.round(height * 0.16), metrics.fileTile_FolderShare + 0.05, radius * 0.5, radius * 0.5)
+        painter.fillPath(ref path, colors.line)
+        return
+    }
+
+    if item.icon.isValid() and item.icon.sizeX <= cell.width and item.icon.sizeY <= cell.height
+    {
+        var glyph = item.icon
+        glyph.color = colors.transparent
+        glyph.paint(painter, Math.round(cell.horzCenter() - glyph.sizeX * 0.5), Math.round(cell.vertCenter() - glyph.sizeY * 0.5), colors.faintText)
+    }
+}
+
+private func paintImage(host: *Wnd, painter: *Painter, rect: Math.Rectangle, texture: Texture, fit: Fit, corner = -1.0, source: Math.Rectangle = {})
+{
+    let radius = corner < 0 ? host.themeMetrics().corner_Control : corner
+    let whole  = source.width <= 0 or source.height <= 0
+    let sx     = whole ? 0 : source.x
+    let sy     = whole ? 0 : source.y
+    let tw     = whole ? cast(f32, texture.width) : source.width
+    let th     = whole ? cast(f32, texture.height) : source.height
     if tw <= 0 or th <= 0
     {
         return
@@ -178,7 +385,7 @@ private func paintImage(host: *Wnd, painter: *Painter, rect: Math.Rectangle, tex
     let sh    = rect.height / scale
     var brush = Brush.createTexture(texture)
     brush.uvMode = .FillSubRect
-    brush.uvRect = Math.Rectangle{(tw - sw) * 0.5, (th - sh) * 0.5, sw, sh}
+    brush.uvRect = Math.Rectangle{sx + (tw - sw) * 0.5, sy + (th - sh) * 0.5, sw, sh}
     if fit == .Poster and tw > th
     {
         brush.setOpacityF32(0.16)
@@ -213,7 +420,11 @@ private func paintCaption(host: *Wnd, painter: *Painter, tile: Math.Rectangle, c
     let lead    = captionLead(host, content.captionIcon, rect.width)
     if lead > 0
     {
-        content.captionIcon.paint(painter, rect.x, Math.round(rect.vertCenter() - content.captionIcon.sizeY * 0.5), colors.softText)
+        // The picture already says what kind of file the cell holds: its glyph stays quiet and
+        // takes the selection's ink only.
+        var glyph = content.captionIcon
+        glyph.color = colors.transparent
+        glyph.paint(painter, rect.x, Math.round(rect.vertCenter() - glyph.sizeY * 0.5), options.selected ? colors.arc : colors.softText)
         rect.moveLeft(lead)
     }
 
@@ -244,7 +455,7 @@ private func paintCaption(host: *Wnd, painter: *Painter, tile: Math.Rectangle, c
     }
     else
     {
-        let text = Painter.elideString(content.name, font, rect.width, host.deviceScale())
+        let text = Painter.elideStringMiddle(content.name, font, rect.width, host.deviceScale())
         painter.drawString(rect.x, font.opticalLineTop(rect.vertCenter()), text, font, colors.text)
     }
 
@@ -259,7 +470,7 @@ private func paintCaption(host: *Wnd, painter: *Painter, tile: Math.Rectangle, c
     if not detail.isEmpty()
     {
         right -= Painter.measureStringSnapped(detail, mono, deviceScale: host.deviceScale())
-        painter.drawString(right, y, detail, mono, colors.faintText)
+        painter.drawString(right, y, detail, mono, colors.softText)
         right -= metrics.fileTile_Inset
     }
 
@@ -273,7 +484,7 @@ private func paintCaption(host: *Wnd, painter: *Painter, tile: Math.Rectangle, c
     else if not options.factsPainter
     {
         let label = Painter.elideString(content.facts, mono, leading.width, host.deviceScale())
-        painter.drawString(facts.x, y, label, mono, colors.faintText)
+        painter.drawString(facts.x, y, label, mono, colors.softText)
     }
 
     painter.popClippingRect()

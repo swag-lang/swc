@@ -571,7 +571,7 @@ private impl MailReportReader
             return
         }
 
-        .report.derived(texts.eml_DecodedSize, StrConv.toDisplaySize(bytes.count))
+        .report.derived(texts.eml_DecodedSize, displaySize(bytes.count))
     }
 
     mtd multipart(start, end, depth: u64, boundary: string)

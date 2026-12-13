@@ -226,6 +226,17 @@ struct ShortestFloatCase
     Swag.require(StrConv.toDisplaySize(1024_u64 * 1024 * 1024 * 1024) == "1 TB")
 }
 
+// A size speaks the language of the interface that shows it.
+#test
+{
+    let french = StrConv.DisplaySizeUnits{byte: "octet", bytes: "octets", kilo: "Ko", mega: "Mo", giga: "Go", tera: "To"}
+    Swag.require(StrConv.toDisplaySize(1, french) == "1 octet")
+    Swag.require(StrConv.toDisplaySize(512, french) == "512 octets")
+    Swag.require(StrConv.toDisplaySize(2048, french) == "2 Ko")
+    Swag.require(StrConv.toDisplaySize(6 * 1024_u64 * 1024, french) == "6 Mo")
+    Swag.require(StrConv.toDisplaySize(1024_u64 * 1024 * 1024 * 1024, french) == "1 To")
+}
+
 #test
 {
     Swag.require(StrConv.toDisplayBitrate(0) == "0 bps")

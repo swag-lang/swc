@@ -657,6 +657,58 @@ impl Painter
         return result
     }
 
+    // Returns `text` as it fits `maxWidth` on one line in `font`: whole when it fits, otherwise
+    // its start and its end joined by an ellipsis.
+    //
+    // A file name keeps what tells it apart from its siblings, which is usually its ending and
+    // its extension. The end keeps up to `tailShare` of the room after the mark, the start takes
+    // what remains, and both are measured as [[Pixel.Painter.drawString]] draws them at
+    // `deviceScale`.
+    func elideStringMiddle(text: string, font: *Font, maxWidth: f32, deviceScale = 1.0_f32, tailShare = 0.45_f32)->String
+    {
+        if measureStringSnapped(text, font, deviceScale: deviceScale) <= maxWidth
+        {
+            return String.from(text)
+        }
+
+        let mark = font.resolveRune(EllipsisRune).glyphIndex(EllipsisRune) ? "…" : "..."
+        let room = Math.max(maxWidth - measureStringSnapped(mark, font, deviceScale: deviceScale), 0)
+
+        // The end grows rune by rune, from the last one, while it stays within its share.
+        var tail      = text.count
+        var tailWidth = 0.0_f32
+        while tail > 0
+        {
+            let {c: _, eat} = Utf8.decodeLastRune(text[until tail])
+            let width       = measureStringSnapped(text[tail - eat until text.count], font, deviceScale: deviceScale)
+            if width > room * tailShare
+            {
+                break
+            }
+
+            tail      -= eat
+            tailWidth = width
+        }
+
+        let shaped = shapeRun(text[until tail], font)
+        var cut    = fitShapedPrefix(ref shaped, room - tailWidth, deviceScale)
+        if cut == Swag.U64.Max
+        {
+            cut = tail
+        }
+
+        // The mark follows the last word the start keeps, never a space.
+        while cut > 0 and text[cut - 1] == ' '_u8
+        {
+            cut -= 1
+        }
+
+        var result = String.from(text[until cut])
+        result += mark
+        result += text[tail until text.count]
+        return result
+    }
+
     // Returns the byte length of the longest prefix of `run` that fits `maxWidth`, or
     // `Swag.U64.Max` when the whole run fits.
     //

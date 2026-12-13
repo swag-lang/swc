@@ -470,6 +470,12 @@ struct ThemeColors
         listItem_Line:              Color     // Rule between two rows.
         listItem_Expand:            Color     // Chevron of a tree row.
 
+        // A file tile is chosen and pointed at as one cell: its preview, name and facts together.
+        fileTile_HotBk:         Color     // Ground of the file tile under the pointer.
+        fileTile_SelectedBk:    Color     // Ground of a selected file tile.
+        fileTile_SelectedHotBk: Color     // Ground of a selected file tile under the pointer.
+        fileTile_SelectedLine:  Color     // Line inside the edge of a selected file tile.
+
         headerItem_DisabledText: Color     // Label of a disabled column head.
         headerItem_HotText:      Color     // Label of a column head under the pointer.
         headerItem_HotBk:        Color     // Ground of a column head under the pointer.
@@ -546,6 +552,15 @@ impl ThemeColors
 
     // Ground of alternating rows. Weaker than a soft veil: it must be found, never noticed.
     private const AlternateAlpha = 0x0A_u8
+
+    // A file tile under the pointer lies between the window ground and the raised ground of its
+    // preview, so the preview keeps its edge inside the lifted cell.
+    private const FileTileHotMix = 0.6_f32
+
+    // How much Arc a selected file tile is washed with: the cell is chosen at a glance without
+    // tinting the picture it holds. The pointer adds a step.
+    private const FileTileSelectedAlpha    = 0x14_u8
+    private const FileTileSelectedHotAlpha = 0x1F_u8
 
     // How faint the Arc ring of a chosen tool or a button that is on stays: found, not noticed.
     private const ChosenRingAlpha = 0x73_u8
@@ -1158,6 +1173,11 @@ impl ThemeColors
         .listItem_AlternateBk       = p.veil.withAlpha(AlternateAlpha)
         .listItem_Line              = p.line
         .listItem_Expand            = p.faintText
+
+        .fileTile_HotBk         = Color.lerpRgb(p.ground, p.raised, FileTileHotMix)
+        .fileTile_SelectedBk    = alternate.mark.withAlpha(FileTileSelectedAlpha)
+        .fileTile_SelectedHotBk = alternate.mark.withAlpha(FileTileSelectedHotAlpha)
+        .fileTile_SelectedLine  = alternate.mark
 
         // A header is faint labels over a hairline, with no band behind them.
         .headerItem_DisabledText = disabled

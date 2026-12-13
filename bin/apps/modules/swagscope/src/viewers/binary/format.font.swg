@@ -86,7 +86,7 @@ private func reportFontTables(image: *BinaryImage, report: *Report, at: u64, ope
         let tag     = image.fixedTextAt(entryAt, 4)
         let tableAt = cast(u64, image.u32At(entryAt + 8))
         let size    = cast(u64, image.u32At(entryAt + 12))
-        let stored  = StrConv.toDisplaySize(size)
+        let stored  = displaySize(size)
 
         if tag == "head"
         {

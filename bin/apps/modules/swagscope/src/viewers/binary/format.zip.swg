@@ -137,7 +137,7 @@ private func reportZipEntries(image: *BinaryImage, report: *Report, at, size, de
         let localAt    = cast(u64, image.u32At(scan + 42))
         let name       = image.fixedTextAt(scan + 46, Math.min(nameLen, 512_u64))
         let stamp      = zipTimeText(image.u16At(scan + 14), image.u16At(scan + 12))
-        let stored     = StrConv.toDisplaySize(compressed)
+        let stored     = displaySize(compressed)
 
         packed   += compressed
         unpacked += plain

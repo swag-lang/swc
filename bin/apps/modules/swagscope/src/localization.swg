@@ -198,6 +198,15 @@ struct AppStrings
     explore_OfItems:               string = "% of % items"                            // Foot of a filtered listing: how many items pass, of how many the folder holds.
     explore_Selected:              string = "% selected"                              // Foot of a listing: how many items are chosen.
     explore_SelectedSize:          string = "% selected, %"                           // Foot of a listing: how many files are chosen and what they weigh.
+    explore_OneSelected:           string = "1 selected"                              // Foot of a listing: one item is chosen.
+    explore_OneSelectedSize:       string = "1 selected, %"                           // Foot of a listing: one file is chosen, and what it weighs.
+    explore_FolderEmpty:           string = "empty"                                   // Inside the picture of a folder that holds nothing.
+    size_Byte:                     string = "byte"                                    // Unit of a size of exactly one byte.
+    size_Bytes:                    string = "bytes"                                   // Unit of a size counted in bytes.
+    size_Kilo:                     string = "KB"                                      // Unit of a size counted in 1024 bytes.
+    size_Mega:                     string = "MB"                                      // Unit of a size counted in 1024 kilobytes.
+    size_Giga:                     string = "GB"                                      // Unit of a size counted in 1024 megabytes.
+    size_Tera:                     string = "TB"                                      // Unit of a size counted in 1024 gigabytes.
     explore_ClearFilter:           string = "Clear this filter"                       // Tooltip of a chip standing for a filter of the listing.
     explore_ArchiveSummary:        string = "% · % compressed · % once extracted"     // Contents of an archive: its count, its packed and its extracted weight.
     explore_Compression:           string = "Compression"                             // Reading of how an archive member was packed.
@@ -486,6 +495,13 @@ private var g_AppStrings: AppStrings
 
 // Returns the visible strings of Swag Scope in the active language.
 func appStrings()->*const AppStrings => ref g_AppStrings
+
+// Returns the size `bytes` as a whole number of its largest unit, spelled in the active language.
+func displaySize(bytes: u64)->String
+{
+    let text = appStrings()
+    return StrConv.toDisplaySize(bytes, {text.size_Byte, text.size_Bytes, text.size_Kilo, text.size_Mega, text.size_Giga, text.size_Tera})
+}
 
 // Resolves the property page's compile-time field names in the current language.
 private func resolveScopePropertyText(key: string)->maybe string

@@ -89,7 +89,7 @@ private func reportDjvuPage(image: *BinaryImage, report: *Report, page: DjvuChun
         }
         else
         {
-            report.field(chunk.start, 8 + size, label, StrConv.toDisplaySize(size))
+            report.field(chunk.start, 8 + size, label, displaySize(size))
         }
 
         offset = chunk.next(page.end)
@@ -191,7 +191,7 @@ private func reportDjvuBundle(image: *BinaryImage, report: *Report, root: DjvuCh
         }
         else
         {
-            report.field(form.start, form.end - form.start, image.fixedTextAt(form.payload, 4), StrConv.toDisplaySize(form.end - form.payload))
+            report.field(form.start, form.end - form.start, image.fixedTextAt(form.payload, 4), displaySize(form.end - form.payload))
         }
     }
 }

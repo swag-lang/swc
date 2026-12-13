@@ -835,7 +835,7 @@ impl ViewerInformation
         if not .isArchive and not entry.directory
         {
             let size = facts.available ? facts.size : entry.size
-            sheet.addReading(strings.explore_Size, StrConv.toDisplaySize(size), copyValue: Format.toString("%", size))
+            sheet.addReading(strings.explore_Size, displaySize(size), copyValue: Format.toString("%", size))
         }
 
         if not entry.modified.isEmpty()
@@ -938,7 +938,7 @@ impl ViewerInformation
         }
         else if not entry.directory
         {
-            addFigure(sheet, StrConv.toDisplaySize(entry.size), .displayedFileFacts().sizeText())
+            addFigure(sheet, displaySize(entry.size), .displayedFileFacts().sizeText())
         }
 
         if .isArchive and entry.archiveIndex < .archive.entries.count

@@ -61,6 +61,153 @@ func onlinePreviewStamped(image: *const Image)->bool
     return false
 }
 
+// A folder's mosaic carries one line per slot it shows: `image`, `folder` or `file:` and the
+// item's name, after a first line with how many items the folder holds.
+const FolderMosaicTag  = "Folder"
+const FolderMosaicSide = 96_s32
+
+// What a folder's mosaic says of the folder, read back from the image beside its pixels.
+struct FolderMosaic
+{
+    held:  u64 = Swag.U64.Max
+    count: u64
+    kinds: [4] FolderMosaicKind
+    names: [4] String
+}
+
+enum FolderMosaicKind
+{
+    Image
+    Folder
+    File
+}
+
+// Reads the slots of a folder's mosaic; `held` stays `Swag.U64.Max` for any other image.
+func folderMosaic(image: *const Image)->FolderMosaic
+{
+    var result: FolderMosaic
+    for ref record in image.metadata where record.isTag(cast([..] const u8, FolderMosaicTag))
+    {
+        var first = true
+        for line in Tokenize.split(cast(string, record.value.toSlice()), '\n'_rune)
+        {
+            if first
+            {
+                result.held = catch StrConv.toU64(line) orelse 0
+                first       = false
+                continue
+            }
+
+            if result.count >= 4
+            {
+                break
+            }
+
+            if line == "image"
+            {
+                result.kinds[result.count] = .Image
+            }
+            else if line == "folder"
+            {
+                result.kinds[result.count] = .Folder
+            }
+            else
+            {
+                result.kinds[result.count] = .File
+                result.names[result.count] = String.from(line[5 to])
+            }
+
+            result.count += 1
+        }
+    }
+
+    return result
+}
+
+// Composes the first items of a folder into one picture of up to four square slots, each
+// cropped from the item's thumbnail. Items are read in name order; a folder holding more than
+// four shows three and lets the tile count the rest.
+private func composeFolderMosaic(folder: string, inside: Array!{File.FileInfo}, service: *ThumbnailService, settings: string, privacy: File.MountPrivacy)->Image
+{
+    var items: Array!{u64}
+    for ref info, index in inside
+    {
+        let name = Path.fileName(info.fullName) orelse ""
+        if name.count and name[0] != '.'_u8 and not info.attributes.has(.Hidden)
+        {
+            items.add(index)
+        }
+    }
+
+    items.sort(func|ref inside|(a, b)->s32
+    {
+        return Text.compareNames(Path.fileName(inside[a].fullName) orelse "", Path.fileName(inside[b].fullName) orelse "")
+    })
+
+    let shown = Math.min(items.count, items.count > 4 ? 3 : 4)
+    var key   = Format.toString("folder-mosaic\n%", items.count)
+    for index in shown
+    {
+        let info = ref inside[items[index]]
+        key += Format.toString("\n%\n%\n%", info.fullName, info.size, Hash.hash64(info.lastWriteTime))
+    }
+
+    let cache = catch ThumbnailCache.key(folder, key, settings: settings, privacy: privacy) orelse {}
+    var image = ThumbnailCache.read(cache)
+    if image.isValid() and folderMosaic(ref image).held != Swag.U64.Max
+    {
+        return image
+    }
+
+    let side = FolderMosaicSide
+    image = Image.create(side * 2, side * 2, .RGBA8)
+    var slots = Format.toString("%", items.count)
+    for index in shown
+    {
+        if Swag.isCancelled()
+        {
+            return {}
+        }
+
+        let info = ref inside[items[index]]
+        if info.isDirectory()
+        {
+            slots += "\nfolder"
+            continue
+        }
+
+        var thumbnail = ThumbnailCache.read(catch ThumbnailCache.key(info.fullName, settings: settings, privacy: privacy) orelse {})
+        if not thumbnail.isValid() and not albumAudio(info.fullName)
+        {
+            thumbnail = catch service.render(info.fullName) orelse {}
+        }
+
+        if not thumbnail.isValid() or thumbnail.width <= 1 or thumbnail.height <= 1
+        {
+            slots += Format.toString("\nfile:%", Path.fileName(info.fullName) orelse "")
+            continue
+        }
+
+        thumbnail.convertTo(.RGBA8)
+        thumbnail.cover(side, side)
+
+        // Image rows run from the bottom up: the first two slots fill the upper half.
+        image.mix(thumbnail, cast(s32, index % 2) * side, cast(s32, 1 - index / 2) * side)
+        slots += "\nimage"
+    }
+
+    var record: ImageMetadata
+    record.tag   = FolderMosaicTag
+    record.value = slots
+    image.metadata.add(#move record)
+    if not Swag.isCancelled()
+    {
+        catch ThumbnailCache.write(cache, ref image, folder, privacy)
+    }
+
+    return image
+}
+
 // One scheduled operation produces a thumbnail or an extracted preview, never GUI resources.
 struct ExplorerPreview
 {
@@ -84,6 +231,7 @@ struct ExplorerPreview
     online:          bool     // Resolves final artwork before an eligible film is published.
     needsOnline:     bool
     durationHint:    u64     // Metadata-only movie classification, before any frame is decoded.
+    folderMosaic:    bool    // A folder that is not an album is pictured by its first items.
     settings:        String
     privacy:         File.MountPrivacy
 }
@@ -167,6 +315,11 @@ impl ExplorerPreview
 
             if not tracks or tracks * 2 < inside.count
             {
+                if .folderMosaic and not .opening
+                {
+                    .image = composeFolderMosaic(.path, inside, ref .service, .settings, .privacy)
+                }
+
                 return
             }
         }

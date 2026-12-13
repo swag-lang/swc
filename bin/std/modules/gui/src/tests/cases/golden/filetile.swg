@@ -15,9 +15,10 @@ impl IWnd for FileTileProbe
 {
     mtd impl onPaint(evt: *PaintEvent)
     {
-        for index in 6
+        let items = [FileTile.FolderItem{texture: .landscape}, FileTile.FolderItem{folder: true}, FileTile.FolderItem{texture: .portrait}, FileTile.FolderItem{icon: .theme().fileGlyph("notes.txt", false, 16)}]
+        for index in 8
         {
-            var rect    = Math.Rectangle{24 + cast(f32, index % 3) * 224, 24 + cast(f32, index / 3) * 238, 190, 140}
+            var rect    = Math.Rectangle{24 + cast(f32, index % 4) * 224, 24 + cast(f32, index / 4) * 238, 190, 140}
             var content = FileTile.Content{texture: .landscape, name: "A short name", facts: "2026 · image", detail: "16 KB"}
             var options: FileTile.Options
             switch index
@@ -49,15 +50,38 @@ impl IWnd for FileTileProbe
 
             case 4:
                 content.texture = {}
-                content.icon    = .theme().fileGlyph("Documents", true, 32)
+                content.folder  = true
+                content.inside  = items
+                content.held    = 12
                 content.name    = "Documents"
-                content.facts   = "12 items"
-                content.detail  = ""
+                content.facts   = ""
+                content.detail  = "12 items"
 
             case 5:
                 content.texture     = .portrait
                 options.showCaption = false
                 options.selected    = true
+
+            case 6:
+                content.texture = {}
+                content.folder  = true
+                content.inside  = items[0 until 3]
+                content.held    = 3
+                content.name    = "Three inside"
+                content.facts   = ""
+                content.detail  = "3 items"
+                options.hovered = true
+
+            case 7:
+                content.texture    = {}
+                content.folder     = true
+                content.held       = 0
+                content.emptyLabel = "empty"
+                content.name       = "Nothing yet"
+                content.facts      = ""
+                content.detail     = "empty"
+                options.selected   = true
+                options.focused    = true
             }
 
             let animate = FileTile.paint(me, evt.paintContext.painter, rect, ref content, options)
@@ -66,12 +90,12 @@ impl IWnd for FileTileProbe
     }
 }
 
-// The renderer covers fitting and interaction states once; application cases cover Papier.
+// The renderer covers fitting, interaction and folder states once; application cases cover Papier.
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    host.setup(690, 470)
+    host.setup(914, 470)
     var landscape = Image.create(79, 37, .RGB8)
     landscape.fillGradient(Color.fromArgb(0xFF316589), Color.fromArgb(0xFFE5B87A), Color.fromArgb(0xFF234D34), Color.fromArgb(0xFF793B68))
     var portrait = Image.create(37, 79, .RGB8)

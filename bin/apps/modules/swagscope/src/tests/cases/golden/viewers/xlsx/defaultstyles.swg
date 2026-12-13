@@ -14,5 +14,5 @@ using Core, Gui
     host.notify(.LanguageChanged)
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.xlsx.defaults.fr.paper")
+    assertScopeImageGolden(ref image, "viewer.xlsx.defaults.fr.paper")
 }

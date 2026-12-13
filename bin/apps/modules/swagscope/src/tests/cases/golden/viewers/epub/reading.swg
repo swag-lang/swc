@@ -18,7 +18,7 @@ using Core, Gui, Viewers
     panel.setZoom(125)
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.epub.reading.compact.paper")
+    assertScopeImageGolden(ref image, "viewer.epub.reading.compact.paper")
 }
 
 // A wide reading column on a real book remains within Encre's floating reading inset.
@@ -34,5 +34,5 @@ using Core, Gui, Viewers
     panel.setReadingColumn(.Wide)
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.epub.reading.wide.encre")
+    assertScopeImageGolden(ref image, "viewer.epub.reading.wide.encre")
 }

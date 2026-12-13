@@ -14,5 +14,5 @@ using Core, Gui, Viewers
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.odg.libreoffice-freepolygons.papier")
+    assertScopeImageGolden(ref image, "viewer.odg.libreoffice-freepolygons.papier")
 }

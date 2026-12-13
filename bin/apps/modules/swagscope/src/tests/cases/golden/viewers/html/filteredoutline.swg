@@ -22,5 +22,5 @@ using Core, Pixel, Gui, Viewers
     Swag.require(outline.surfaceRect().right() <= window.surfaceRect().right())
 
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.html.filtered-outline.paper")
+    assertScopeImageGolden(ref image, "viewer.html.filtered-outline.paper")
 }

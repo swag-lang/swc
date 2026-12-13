@@ -469,6 +469,37 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(recordedDraws(device).isEmpty())
 }
 
+// A frame that runs out of buffer storage while growing its draw table retries the upload.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = studioRenderer(gpu)
+    renderer.settings.screenSpace.enabled = false
+    let target = expect gpu.createTarget({width: 8, height: 8})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.drawTable.buffer.isValid())
+
+    discard world.add(0, Matrix4x4.createTranslation({0.125, 0, 0}))
+    device.bufferQuota = 0
+    var error: Swag.Error
+    discard catch renderer.render(ref world, camera, target, {0, 0, 0, 1}) into error
+    Swag.require(Errors.message(error.value()) == "the recording device is out of buffers")
+    Swag.require(not renderer.drawTable.buffer.isValid())
+
+    device.bufferQuota = Swag.U32.Max
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.drawTable.buffer.isValid() and renderer.drawTable.count == 2 * #sizeof(DrawRecord) / #sizeof(Vector4))
+}
+
 // The exposure reaches the forward pass, which stores pre-exposed radiance, and the tone mapper
 // and background reach the output pass.
 #test

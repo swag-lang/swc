@@ -2713,6 +2713,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Outcome: screen draws are declared alongside scene overlays, then run after tone mapping and
   screen-space debug views. The first screen draw keeps the display color and clears its depth.
   Debug records positioned in screen pixels use that phase, including text from retained batches.
+  Their draw constants use the display dimensions. A Vulkan pixel test checks the bottom and
+  right HUD margins at full resolution and with a smaller internal render target.
   World-space debug draws still use the depth of the opaque scene.
 - Decision: the debug path targets the explicit device contract and Vulkan only. Its shaders are
   Vulkan GLSL 4.50 (push constants, the bindless buffer table at set 0 binding 2,

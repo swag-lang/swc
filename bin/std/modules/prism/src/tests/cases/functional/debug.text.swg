@@ -96,6 +96,92 @@ using Core, Core.Math
     Swag.require(frame.recordCount() == 2)
 }
 
+// The HUD lays out its six anchors in output pixels, with room for labels and a fixed inset.
+#test
+{
+    const sizes: [?] {width, height: u32, density: f32, fits: bool} = [
+        {640, 360, 1, true}, {108, 200, 1, true}, {760, 84, 1.5, true},
+        {180, 265, 1.25, true}, {20, 128, 1, false}, {200, 32, 2, false}]
+
+    var hud: DebugDraw.Hud
+    let emitter: DebugDraw.IEmitter = ref hud
+    let labels: [2] DebugDraw.HudLabel = [
+        {String.from("Indirect diffuse lighting"), true}, {String.from("Animation"), false}]
+    hud.setLabels(labels)
+    for anchor in DebugDraw.HudAnchor
+    {
+        hud.post(anchor, "Cooking resources", DebugDraw.Hud.Forever)
+        hud.post(anchor, "Ready", DebugDraw.Hud.Forever)
+    }
+
+    for dimensions in sizes
+    {
+        let style = DebugDraw.HudStyle{}.scaled(dimensions.density)
+        hud.setStyle(style)
+        var frame: DebugDraw.Frame
+        frame.reset({})
+        var writer = frame.writer()
+        let context = OverlayContext{width: dimensions.width / 2, height: dimensions.height / 2,
+                                     outputWidth: dimensions.width, outputHeight: dimensions.height}
+        emitter.emit(ref context, ref writer)
+
+        if not dimensions.fits
+        {
+            Swag.require(frame.recordCount() == 0)
+            continue
+        }
+
+        const Epsilon = 1e-3_f32
+        let width  = cast(f32, dimensions.width)
+        let height = cast(f32, dimensions.height)
+        var anchors: [DebugDraw.HudAnchorCount] bool
+        var bands: Array!{Rectangle}
+        for i in frame.blockCount()
+        {
+            let block = frame.block(i)
+            if block.kind != .Rect
+            {
+                continue
+            }
+
+            for record in block.records[0 until block.used]
+            {
+                let band = Rectangle{record.b.x, record.b.y, record.b.z, record.width}
+                Swag.require(band.x >= style.margin - Epsilon and band.y >= style.margin - Epsilon)
+                Swag.require(band.right() <= width - style.margin + Epsilon and band.bottom() <= height - style.margin + Epsilon)
+                if record.color != DebugDraw.packColor(style.veil)
+                {
+                    continue
+                }
+
+                for other in bands
+                {
+                    let overlapX = Math.min(band.right(), other.right()) - Math.max(band.x, other.x)
+                    let overlapY = Math.min(band.bottom(), other.bottom()) - Math.max(band.y, other.y)
+                    Swag.require(overlapX <= Epsilon or overlapY <= Epsilon)
+                }
+
+                bands.add(band)
+                let left   = Math.isEqualEpsilon(band.x, style.margin, Epsilon)
+                let center = Math.isEqualEpsilon(band.horzCenter(), width * 0.5, 0.5)
+                let right  = Math.isEqualEpsilon(band.right(), width - style.margin, Epsilon)
+                let top    = Math.isEqualEpsilon(band.y, style.margin, Epsilon)
+                let bottom = Math.isEqualEpsilon(band.bottom(), height - style.margin, Epsilon)
+                let column = left ? 0 : center ? 1 : right ? 2 : 3
+                if column < 3 and (top or bottom)
+                {
+                    anchors[(bottom ? 3 : 0) + column] = true
+                }
+            }
+        }
+
+        for reachedMargin, index in anchors
+        {
+            Swag.require(reachedMargin, Format.toString("anchor % at % x % (scale %)", index, dimensions.width, dimensions.height, dimensions.density))
+        }
+    }
+}
+
 // Text through the renderer: the overlay uploads the font once, names its glyph table, atlas and
 // sampler in the push constants, and draws backgrounds, then glyphs, one indirect draw each.
 #test

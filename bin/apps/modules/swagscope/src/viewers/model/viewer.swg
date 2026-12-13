@@ -441,6 +441,7 @@ struct ModelView
     sharedSlot:    u32             // Texture held by OpenGL until its replacement arrives.
     frameWidth:    u32
     frameHeight:   u32
+    hudDensity:    f32 = 1        // Physical pixels per logical pixel of the last HUD settings.
     framesShown:   u64             // Frames that came back and were shown.
     nextTimingAt:  u64             // Monotonic milliseconds before reading Prism's next timing sample.
     preparing:    bool            // The imported model has yet to produce a frame.
@@ -693,6 +694,12 @@ impl ModelView
 
         let ground     = .themeColors().view_Bk
         let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
+        if density != .hudDensity
+        {
+            .view.setHud({scale: density})
+            .hudDensity = density
+        }
+
         .grid!.set(.gridSettings())
         .views.show(.settings)
         .updateProfiling(width, height)

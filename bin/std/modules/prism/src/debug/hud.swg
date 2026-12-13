@@ -212,8 +212,7 @@ impl IEmitter for Hud
 
         let width  = cast(f32, context.outputWidth)
         let height = cast(f32, context.outputHeight)
-        let below  = drawHudLabels(writer, labels.toSlice(), width, style)
-        drawHudLines(writer, lines, width, height, below, style)
+        drawHud(writer, labels.toSlice(), lines, width, height, style)
     }
 }
 
@@ -379,40 +378,51 @@ private func sameLabels(a, b: [..] const HudLabel)->bool
     return true
 }
 
-// Draws the labels in rows from the top left, and returns how far down the rows reach.
-private func drawHudLabels(writer: *Writer, labels: [..] const HudLabel, width: f32, style: HudStyle)->f32
+// Wraps the labels within their column and returns the lower edge of the last row drawn.
+private func drawHudLabels(writer: *Writer, labels: [..] const HudLabel, room, limit: f32, style: HudStyle)->f32
 {
-    if labels.count == 0
-    {
-        return 0
-    }
-
-    let markSize = Math.round(style.labelSize * 0.4)
-    let markGap  = Math.round(style.labelSize * 0.5)
-    let right    = width - style.margin
-    var x        = style.margin
-    var y        = style.margin
-    var bottom   = y
+    let size     = Math.max(style.labelSize, 1)
+    let markSize = Math.round(size * 0.4)
+    let markGap  = Math.round(size * 0.5)
+    let right    = style.margin + room
+    var x = style.margin
+    var y = style.margin
+    var bottom: f32
     for label in labels
     {
         let text = label.text.toUpper()
-        let box  = measureText(text, {size: style.labelSize, padding: 0})
+        let box  = measureText(text, {size: size, padding: 0})
         let lead = label.on ? markSize + markGap : 0
-        let band = Vector2{Math.round(box.x + lead + style.padding.x * 2), Math.round(box.y + style.padding.y * 2)}
+        let measured = box + style.padding * 2 + Vector2{lead, 0}
+        let scale    = measured.x > room ? room / measured.x : 1
+        let textSize = size * scale
+        if textSize < 1
+        {
+            continue
+        }
+
+        let band    = measured * scale
+        let padding = style.padding * scale
         if x > style.margin and x + band.x > right
         {
             x = style.margin
             y = bottom + style.gap
         }
 
+        if y + band.y > limit
+        {
+            break
+        }
+
         writer.screenRect(x, y, band.x, band.y, style.veil)
         if label.on
         {
-            writer.screenRect(x + style.padding.x, Math.round(y + (band.y - markSize) * 0.5), markSize, markSize, style.mark)
+            let mark = markSize * scale
+            writer.screenRect(x + padding.x, y + (band.y - mark) * 0.5, mark, mark, style.mark)
         }
 
         let ink = label.on ? style.ink : style.softInk
-        writer.screenText(x + style.padding.x + lead, y + style.padding.y, text, {size: style.labelSize, color: ink, padding: 0})
+        writer.screenText(x + padding.x + lead * scale, y + padding.y, text, {size: textSize, color: ink, padding: 0})
         x      += band.x + style.gap
         bottom = Math.max(bottom, y + band.y)
     }
@@ -420,11 +430,10 @@ private func drawHudLabels(writer: *Writer, labels: [..] const HudLabel, width: 
     return bottom
 }
 
-// Draws the lines of each anchor, and fits an anchor that would overflow its share of the row by
-// scaling its text down.
-private func drawHudLines(writer: *Writer, lines: [..] const Array!{HudLine}, width, height, labelsBottom: f32, style: HudStyle)
+// Keeps labels and logs in separate columns and inside the inset of the output view.
+private func drawHud(writer: *Writer, labels: [..] const HudLabel, lines: [..] const Array!{HudLine}, width, height: f32, style: HudStyle)
 {
-    let inset      = Math.min(style.margin, Math.min(width, height) * 0.25)
+    let inset      = style.margin
     let freeWidth  = width - inset * 2
     let freeHeight = height * 0.5 - inset
     if freeWidth <= 0 or freeHeight <= 0
@@ -435,16 +444,19 @@ private func drawHudLines(writer: *Writer, lines: [..] const Array!{HudLine}, wi
     for row in 2
     {
         let first     = row * 3
-        let hasLeft   = not lines[first].isEmpty()
+        let hasLabels = row == 0 and labels.count != 0
+        let hasLeft   = hasLabels or not lines[first].isEmpty()
         let hasCenter = not lines[first + 1].isEmpty()
         let hasRight  = not lines[first + 2].isEmpty()
         let sharesRow = (hasLeft and hasRight) or (hasCenter and (hasLeft or hasRight))
-        let room      = sharesRow ? (hasCenter ? freeWidth / 3 : freeWidth * 0.5) - inset : freeWidth
+        let columns   = sharesRow ? (hasCenter ? 3.0_f32 : 2.0_f32) : 1.0_f32
+        let room      = (freeWidth - (columns - 1) * style.gap) / columns
         if room <= 0
         {
             continue
         }
 
+        let labelsBottom = hasLabels ? drawHudLabels(writer, labels, room, height * 0.5, style) : 0
         for index in first until first + 3 where not lines[index].isEmpty()
         {
             // The top left anchor starts below the labels.
@@ -456,7 +468,7 @@ private func drawHudLines(writer: *Writer, lines: [..] const Array!{HudLine}, wi
             }
 
             // The whole anchor shrinks by one factor, so that its lines keep one size.
-            var size    = style.size
+            var size    = Math.max(style.size, 1)
             var padding = style.padding
             var block   = Vector2{}
             for line in lines[index]
@@ -473,7 +485,10 @@ private func drawHudLines(writer: *Writer, lines: [..] const Array!{HudLine}, wi
                 padding *= scale
             }
 
-            drawHudAnchor(writer, lines[index].toSlice(), index, width, height, inset, top, size, padding, style)
+            if size >= 1
+            {
+                drawHudAnchor(writer, lines[index].toSlice(), index, width, height, inset, top, size, padding, style)
+            }
         }
     }
 }
@@ -488,12 +503,12 @@ private func drawHudAnchor(writer: *Writer, lines: [..] const HudLine, index: u3
     {
         let line = lines[lines.count - 1 - i]
         let box  = measureText(line.text, {size: size, padding: 0})
-        let band = Vector2{Math.round(box.x + padding.x * 2), Math.round(box.y + padding.y * 2)}
+        let band = box + padding * 2
         var x: f32
         switch index % 3
         {
         case 0:  x = inset
-        case 1:  x = Math.round((width - band.x) * 0.5)
+        case 1:  x = (width - band.x) * 0.5
         default: x = width - inset - band.x
         }
 

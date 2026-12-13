@@ -83,11 +83,14 @@ using Core, Gui, Viewers
     Swag.require(code.editor.text() == Source)
 }
 
-// Dotted paths distinguish bare and quoted separators and reject overlapping assignments.
+// An empty document has no entries. Dotted paths distinguish bare and quoted separators and
+// reject overlapping assignments.
 #test
 {
     let path = Testing.tempFilePath("scope-toml-keys-", ".toml")
     defer discard catch File.delete(path)
+    discard expect File.writeAllText(path, "")
+    Swag.require((expect TomlTree.Document.load(path)).entries.isEmpty())
     discard expect File.writeAllText(path, "a . 'b.c' = 5\na.b.c = -9223372036854775808\n[build.release]\nlabel = \"v\\u0031\"")
     let document = expect TomlTree.Document.load(path)
     Swag.require(document.entries.count == 4 and document.entries[0].path == "a.\"b.c\"")

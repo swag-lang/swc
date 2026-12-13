@@ -81,7 +81,7 @@ impl Document
         return result
     }
 
-    mtd const spelling(start, end: u64)->string => cast(string, .bytes[start until end])
+    mtd const spelling(start, end: u64)->string => cast(string, .bytes.toSlice()[start until end])
 
     mtd const isKey(index: u64)->bool =>
         index < .entries.count and (.dialect == .Properties or .entries[index].section != Swag.U64.Max)

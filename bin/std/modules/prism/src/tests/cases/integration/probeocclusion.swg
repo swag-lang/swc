@@ -114,11 +114,28 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     let corner = corridorPixel(camera, {CorridorHalfWidth - 0.04, 0, 0}, CorridorSize)
 
     // Renders twelve frames of the corridor, with the screen-space occlusion when `occlusion` and
-    // the screen-space diffuse light when `diffuse`, and returns the light of the middle of the
-    // floor and of its corner with a wall.
-    func renderCorridor(gpu: IDevice, target: TargetHandle, camera: OrbitCamera, middle, corner: {x: s32, y: s32}, occlusion, diffuse: bool)->{middle: f32, corner: f32} fail
+    // the screen-space diffuse light when `diffuse`. A black material occlusion map simulates
+    // a glTF surface whose baked visibility says it receives no ambient light. A negative
+    // `materialOcclusion` omits the map, otherwise it sets the map's strength.
+    func renderCorridor(gpu: IDevice, target: TargetHandle, camera: OrbitCamera, middle, corner: {x: s32, y: s32}, occlusion, diffuse: bool, materialOcclusion = -1_f32)->{middle: f32, corner: f32} fail
     {
-        let scene    = glowingCorridor()
+        var scene = glowingCorridor()
+        if materialOcclusion >= 0
+        {
+            let texel: [4] u8 = [0, 255, 0, 255]
+            scene.images.add(Pixel.Image.create(1, 1, .RGBA8, texel))
+            scene.textures.add(Texture{image: 0})
+            scene.materials[0].setTexture(.MetallicRoughness, {texture: 0})
+            scene.materials[0].setTexture(.Occlusion, {texture: 0})
+            scene.materials[0].occlusionStrength = materialOcclusion
+            for ref primitive in scene.meshes[0].primitives
+            {
+                var uv: Array!{Vector2}
+                uv.resize(primitive.positions.count)
+                primitive.texCoordSets.add(#move uv)
+            }
+        }
+
         var renderer = try Renderer.create(gpu)
         renderer.settings.toneMapper = .Clamp
         renderer.settings.environmentIntensity = 0
@@ -156,11 +173,18 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     let probes   = expect renderCorridor(gpu, target, camera, middle, corner, false, false)
     let occluded = expect renderCorridor(gpu, target, camera, middle, corner, true, false)
     let screen   = expect renderCorridor(gpu, target, camera, middle, corner, true, true)
+    let unbaked  = expect renderCorridor(gpu, target, camera, middle, corner, false, false, 0)
+    let baked    = expect renderCorridor(gpu, target, camera, middle, corner, false, false, 1)
     Console.printf("probe occlusion: middle %, % with occlusion, % with diffuse light; corner %, %, %\n", probes.middle, occluded.middle, screen.middle, probes.corner, occluded.corner, screen.corner)
     Swag.require(probes.middle > 0.05, "the probes do not light the corridor")
     Swag.require(Math.abs(occluded.middle - probes.middle) <= probes.middle * 0.05, "the screen-space occlusion darkens light the probes already occlude")
     Swag.require(Math.abs(screen.middle - probes.middle) <= probes.middle * 0.05, "the screen-space diffuse light darkens light the probes already occlude")
     Swag.require(occluded.corner / occluded.middle < probes.corner / probes.middle * 0.9, "the screen-space occlusion leaves the inner corner unoccluded")
+    Console.printf("probe light with material occlusion disabled % and enabled %\n", unbaked.middle, baked.middle)
+    Swag.require(Math.abs(unbaked.middle - probes.middle) <= probes.middle * 0.2,
+                 "the packed map changes probe lighting with material occlusion disabled")
+    Swag.require(Math.abs(baked.middle - unbaked.middle) <= unbaked.middle * 0.05,
+                 "material occlusion darkens traced light")
     Swag.require(device.stats().stateMismatches == 0)
 }
 

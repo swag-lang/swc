@@ -144,7 +144,6 @@ struct MaterialInfo
     float specularWeight;
     float occlusion;                // Visibility of the diffuse ambient light.
     float specularOcclusion;        // Visibility of the specular ambient light.
-    float materialSpecularOcclusion; // Visibility of the specular ambient light from `occlusion` alone, without the stage's.
     float ambientVisibility;        // Ambient visibility the stage provides, one without it; apart from `occlusion`.
     vec3  bentNormal;               // Average unoccluded direction, which ambient diffuse light is read along.
     vec3  emissive;
@@ -341,7 +340,6 @@ MaterialInfo evaluateMaterial(Surface s)
     m.occlusion = 1.0 + matSurface.w * (ao - 1.0);
 #endif
     m.specularOcclusion = m.occlusion;
-    m.materialSpecularOcclusion = m.occlusion;
     m.ambientVisibility = 1.0;
     m.bentNormal        = m.n;
 
@@ -648,19 +646,20 @@ float diffuseTransmissionThickness(MaterialInfo m)
 }
 
 // The probe volume supplies diffuse light and rough reflections where it covers the surface.
-// Coverage blends each lobe with its own environment fallback.
-vec3 probeDiffuseLight(vec3 n, vec4 probes)
+// Only the share filled by the environment uses the material's baked occlusion.
+vec3 probeDiffuseLight(vec3 n, vec4 probes, float environmentVisibility)
 {
     // Full probe coverage needs none of the nine environment coefficients.
     vec3 radiance = probes.rgb / Pi;
-    return probes.a >= 1.0 ? radiance : mix(iblDiffuseLight(n), radiance, probes.a);
+    return probes.a >= 1.0 ? radiance : mix(iblDiffuseLight(n) * environmentVisibility, radiance, probes.a);
 }
 
-vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradiance, float coverage)
+vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradiance, float coverage, float environmentVisibility)
 {
     vec3 environment = iblSpecularLight(n, v, roughness);
+    vec3 fallback = environment * environmentVisibility;
     if (coverage == 0.0)
-        return environment;
+        return fallback;
 
     vec3 radiance = reflectedIrradiance / Pi;
     if (iblIntensity == 0.0)
@@ -673,7 +672,7 @@ vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradianc
     // an interior still reflects local light when its screen ray misses.
     vec3 local = max(radiance - skyRadiance * visible, vec3(0.0));
     vec3 occluded = mix(environment * visible + local, radiance, smoothstep(0.5, 1.0, roughness));
-    return mix(environment, occluded, coverage);
+    return mix(fallback, occluded, coverage);
 }
 
 // What the screen-space passes found at the shaded pixel (std.prism.023), read in the opaque pass
@@ -829,8 +828,9 @@ vec3 iblAnisotropicNormal(vec3 n, vec3 v, float roughness, float anisotropy, vec
 // the share `h` of the hemisphere they cover, and the fallback lights the rest, times the smaller of
 // the ambient visibility and `1 - h`. Screen hits and occlusion both measure what the nearby
 // geometry hides, so taking the stricter one keeps the fallback from leaking without darkening
-// twice, and the bounce the multiple-bounce fit stands for is the light the hits bring. The
-// material's own occlusion applies to all of it.
+// twice, and the bounce the multiple-bounce fit stands for is the light the hits bring. Material
+// occlusion attenuates the environment share, since probe and screen hits already account for
+// occluders along their rays.
 //
 // Over probes (std.prism.023), the screen measures only the near field: the renderer limits the
 // occlusion radius and the reach of the diffuse rays to a fraction of the probe spacing, since the
@@ -856,31 +856,28 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     if (prismPush.probeVolumeIndex != 0u)
         probes = sampleProbeLobes(position, m.ng, m.bentNormal, reflect(-v, specularNormal), needsSpecular, reflected);
 #endif
-    vec3 diffuse = probeDiffuseLight(m.bentNormal, probes) * baseColor;
-    m.specularOcclusion = mix(m.specularOcclusion, m.materialSpecularOcclusion, probes.a);
+    vec3 diffuse = probeDiffuseLight(m.bentNormal, probes, m.occlusion) * baseColor;
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
     vec4 back = vec4(0.0);
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
         back = sampleProbeIrradiance(position, -m.ng, -n);
 #endif
-    vec3 scattered = probeDiffuseLight(-n, back) * m.diffuseTransmissionColor;
+    vec3 scattered = probeDiffuseLight(-n, back, m.occlusion) * m.diffuseTransmissionColor;
 #ifdef MATERIAL_VOLUME
     scattered = applyVolumeAttenuation(scattered, diffuseTransmissionThickness(m), m.attenuationColor, m.attenuationDistance);
 #endif
     diffuse = mix(diffuse, scattered, m.diffuseTransmissionFactor);
 #endif
 #ifdef MATERIAL_TRANSMISSION
-    diffuse = mix(diffuse, iblVolumeRefraction(m, position, v), m.transmissionFactor);
+    diffuse = mix(diffuse, iblVolumeRefraction(m, position, v) * m.occlusion, m.transmissionFactor);
 #endif
     if (screen.diffuse)
         diffuse = screen.indirect.rgb * baseColor + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
     else if (m.ambientVisibility < 1.0)
         diffuse *= multiBounceVisibility(m.ambientVisibility, baseColor * (1.0 - m.metallic));
-    diffuse *= m.occlusion;
 
-    vec3 specular = needsSpecular ? probeSpecularLight(specularNormal, v, m.perceptualRoughness, reflected, probes.a) : vec3(0.0);
-    specular *= m.specularOcclusion;
+    vec3 specular = needsSpecular ? probeSpecularLight(specularNormal, v, m.perceptualRoughness, reflected, probes.a, m.specularOcclusion) : vec3(0.0);
     specular = screen.reflection.rgb + specular * (1.0 - screen.reflection.a);
 
     vec3 metal      = iblGgxReflectance(nv, m.perceptualRoughness, m.ggxAlbedo, baseColor, 1.0) * specular;
@@ -900,7 +897,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     if (prismPush.probeVolumeIndex != 0u && m.clearcoatFactor > 0.0)
         coatProbes = sampleProbeIrradiance(position, m.ng, reflect(-v, m.clearcoatNormal));
 #endif
-    vec3 coat = probeSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness, coatProbes.rgb, coatProbes.a) * m.specularOcclusion;
+    vec3 coat = probeSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness, coatProbes.rgb, coatProbes.a, m.specularOcclusion);
     color = mix(color, coat, m.clearcoatFactor);
 #endif
     return color;
@@ -913,7 +910,6 @@ void applyOcclusion(inout MaterialInfo m, Surface s, vec3 v)
 {
     float nv = clamp(dot(m.n, v), 0.0, 1.0);
     m.specularOcclusion = clamp(pow(nv + m.occlusion, exp2(-16.0 * m.alphaRoughness - 1.0)) - 1.0 + m.occlusion, 0.0, 1.0);
-    m.materialSpecularOcclusion = m.specularOcclusion;
 #ifdef PRISM_AMBIENT_OCCLUSION
     vec4 ambient = ambientOcclusion(s);
     if (dot(ambient.xyz, ambient.xyz) > 0.0)

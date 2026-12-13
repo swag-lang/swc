@@ -489,10 +489,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   drop the flag (the defect lapses by itself when the pinned version changes). Compare frames at several animation times,
   not only time zero, once the reference can be stepped the same way. Run the scenes with
   punctual lights a second time with Prism's shadows on, as their own measure, since the reference
-  has none. Add Filament and Babylon.js as further references. Add the large published
-  environments that the sandbox cannot fetch (Intel's Sponza with its curtains and ivy, Amazon
-  Lumberyard Bistro, NVIDIA ORCA scenes, McGuire's San Miguel) as an optional tier fetched on a
-  workstation. Run the benchmark on Windows on a real GPU and keep its reports.
+  has none. Add Filament and Babylon.js as further references. Add an optional tier for large
+  published environments (Intel's Sponza with its curtains and ivy, Amazon Lumberyard Bistro,
+  other NVIDIA ORCA scenes, McGuire's San Miguel). The benchmark README lists
+  [external sources and Cloud import steps](../tools/render-benchmark/README.md#external-scenes).
+  Run the benchmark on Windows on a real GPU and keep its reports.
 - Done when: one command produces, on a GPU machine, a report with an image score and frame
   times for every scene of every tier, and a change to Prism is judged by the score and the
   times it moves.
@@ -1810,6 +1811,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Measure higher probe-ray budgets with hardware ray queries on a mid-range GPU, against the
   pinned offline reference and an interactive frame-time budget. Render the pinned 1280x720,
   1024-sample reference once on a workstation and keep its cache.
+- Extend the same-camera path-traced comparison to the Bistro exterior. Measure the indirect
+  light on the pavement, shaded facades and the arcade before and after the probes settle.
+  The original GLB's black material occlusion maps make gaps in probe and screen-ray coverage
+  visible wherever the renderer still relies on the untraced environment.
+  [Bistro fixture and public renders](../tools/render-benchmark/README.md#external-scenes)
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
   traced reference.

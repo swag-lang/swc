@@ -30,9 +30,16 @@ using Core, Core.Math
 
     commands.clear()
     commands.declareExplicit()
+    commands.barriers([])
+    Swag.require(commands.commands.isEmpty())
     commands.barrier(Barrier.ofTarget(source, .Color, .ColorTarget, .ShaderRead))
+    commands.barriers([Barrier.ofTarget(source, .Depth, .DepthWrite, .DepthRead)])
+    Swag.require(commands.commands.count == 1 and commands.barriersOf(commands.commands[0]).count == 2)
     sample(ref commands, source, target)
-    commands.barrier(Barrier.ofTarget(source, .Color, .ShaderRead, .ColorTarget))
+    let restores = [Barrier.ofTarget(source, .Color, .ShaderRead, .ColorTarget),
+                    Barrier.ofTarget(source, .Depth, .DepthRead, .DepthWrite)]
+    commands.barriers(restores)
+    Swag.require(commands.barriersOf(commands.commands.back()).count == 2)
     expect gpu.submit(ref commands)
     Swag.require(device.violations.count == 1 and device.stateOf(source.id) == .ColorTarget)
 

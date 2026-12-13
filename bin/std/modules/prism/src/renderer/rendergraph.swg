@@ -143,6 +143,8 @@ struct GraphPassEntry
     live:         bool     // Whether the pass contributes to an imported resource.
     firstBarrier: u32      // First barrier recorded before the pass, in `barriers`.
     barrierCount: u32
+    firstPost:    u32      // One past the first barrier after the pass, zero when absent.
+    lastPost:     u32      // One past the last barrier after the pass.
     query:        u32      // One more than the first of the two queries timing the pass, zero when untimed.
     signal:       bool     // End the submission here to release work on another queue.
     split:        bool     // Whether the pass may be recorded in parts, by ranges of its items.
@@ -163,8 +165,8 @@ struct GraphAccess
 // resource to the state it entered the frame in.
 struct GraphPostBarrier
 {
-    pass:    u32
     barrier: Barrier
+    next:    u32     // One past the next barrier for the same pass, or zero.
 }
 
 // A pass that must wait for a pass of another queue.
@@ -383,7 +385,7 @@ struct RenderGraph
     passes:        Array!{GraphPassEntry}
     accesses:      Array!{GraphAccess}
     barriers:      Array!{Barrier}                // Barriers before each pass, pass after pass.
-    post:          Array!{GraphPostBarrier}       // Barriers after passes, in pass order.
+    post:          Array!{GraphPostBarrier}       // Barriers after passes, chained in declaration order per pass.
     waits:         Array!{GraphWait}              // Cross-queue dependencies between passes.
     lists:         Array!{CommandList}            // Command lists of the passes, each part of a split pass in its own, kept between frames.
     submitted:     Array!{*const CommandList}     // Lists of one submission.
@@ -938,7 +940,7 @@ private impl RenderGraph
                 barrier.beforeStages = resource.state.stages
                 barrier.fromQueue    = queue
                 barrier.toQueue      = queue
-                .post.add(GraphPostBarrier{pass, barrier})
+                .addPostBarrier(pass, barrier)
             }
 
             if resource.kind == .Target and resource.state.depth != .DepthWrite
@@ -946,9 +948,27 @@ private impl RenderGraph
                 var barrier = .barrierOf(resource, .Depth, resource.state.depth, .DepthWrite)
                 barrier.fromQueue = queue
                 barrier.toQueue   = queue
-                .post.add(GraphPostBarrier{pass, barrier})
+                .addPostBarrier(pass, barrier)
             }
         }
+    }
+
+    // Queue releases and imported resource restores can arrive out of pass order.
+    mtd addPostBarrier(pass: u32, barrier: Barrier)
+    {
+        let entry = ref .passes[pass]
+        .post.add(GraphPostBarrier{barrier: barrier})
+        let index = cast(u32, .post.count)
+        if entry.lastPost
+        {
+            .post[entry.lastPost - 1].next = index
+        }
+        else
+        {
+            entry.firstPost = index
+        }
+
+        entry.lastPost = index
     }
 
     // Returns a barrier on the image `aspect` of `resource`.
@@ -1123,7 +1143,7 @@ private impl RenderGraph
             // submission waits for that one.
             barrier.fromQueue = usedQueue
             barrier.toQueue   = queue
-            .post.add(GraphPostBarrier{resource.lastPass - 1, barrier})
+            .addPostBarrier(resource.lastPass - 1, barrier)
             .waits.add(GraphWait{pass, resource.lastPass - 1})
         }
 
@@ -1226,9 +1246,12 @@ private impl RenderGraph
 
         if last
         {
-            for post in .post where post.pass == index
+            var next = entry.firstPost
+            while next
             {
+                let post = ref .post[next - 1]
                 list.barrier(post.barrier)
+                next = post.next
             }
 
             if entry.query

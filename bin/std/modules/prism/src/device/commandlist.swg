@@ -320,24 +320,31 @@ impl CommandList
     // them as one batch.
     mtd barrier(barrier: Barrier)
     {
-        if .commands.count and .commands.back().kind == .Barrier
-        {
-            .commands.backPtr().count += 1
-        }
-        else
-        {
-            .commands.add(Command{kind: .Barrier, first: cast(u32, .barrierData.count), count: 1})
-        }
-
+        .extendBarrierBatch(1)
         .barrierData.add(barrier)
     }
 
     // Records every barrier of `barriers`, in order.
     mtd barriers(barriers: [..] const Barrier)
     {
-        for barrier in barriers
+        if not barriers.count
         {
-            .barrier(barrier)
+            return
+        }
+
+        .extendBarrierBatch(cast(u32, barriers.count))
+        .barrierData.add(barriers)
+    }
+
+    private mtd extendBarrierBatch(count: u32)
+    {
+        if .commands.count and .commands.backPtr().kind == .Barrier
+        {
+            .commands.backPtr().count += count
+        }
+        else
+        {
+            .commands.add(Command{kind: .Barrier, first: cast(u32, .barrierData.count), count: count})
         }
     }
 

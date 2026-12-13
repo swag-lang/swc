@@ -339,6 +339,7 @@ explore_FilterFolders Dossiers
 explore_Length % h %
 explore_Sources Sources
 lens_InFile Dans ce fichier
+cmd_OpenLink Ouvrir un lien du document
 cmd_GoToStructure Aller à un élément de la structure
 cmd_GoToLine Aller à la ligne…
 cmd_Quit Quitter

@@ -12,7 +12,7 @@ struct RichDocumentPage!{T}
     services:  Viewer.HostServices
     view:      maybe *HtmlView
     outline:   maybe *DocumentOutline
-    openLink:  maybe func(string)
+    openLinks: bool
 
     late
     {
@@ -45,9 +45,12 @@ impl IWnd for RichDocumentPage
 
         let margin = .themeMetrics().floating_Inset
         .view.margin = {margin, 0, margin, 0}
-        if let open = .openLink
+        if .openLinks
         {
-            .view.sigLinkActivated += func|open|(_, url) { open!(url) }
+            .view.sigLinkActivated += func|page = me|(_, url)
+            {
+                page.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", url).toString()])
+            }
         }
 
         .outline?.bindHtml(.view)

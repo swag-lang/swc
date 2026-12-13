@@ -179,7 +179,7 @@ internal func describeZoomPresets!{T}(entries: *LensEntries, id: WndId, current:
         {
             apply(view, options.percent)
         }
-    }, list: false)
+    }, list: false, argumentHelp: "Use --percent with a whole-number zoom percentage.")
     if entries.prefix == .Line or (entries.query.isEmpty() and entries.prefix == .None)
     {
         return

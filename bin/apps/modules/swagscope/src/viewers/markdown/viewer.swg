@@ -755,8 +755,8 @@ func createViewer(host: Viewer.Host)
 
     host.setLifecycle(lifecycle)
 
-    view.sigLinkActivated += func(_, url)
+    view.sigLinkActivated += func|view|(_, url)
     {
-        Env.openUrl(url)
+        view.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", url).toString()])
     }
 }

@@ -1222,6 +1222,7 @@ impl IActionUI for Action
             evt.disabled      = not grid.doc.fileSize
             evt.name          = texts().ui_GoTo
             evt.shortcut      = "Ctrl G"
+            evt.argumentHelp  = "Use --position with the viewer's offset syntax, or --offset with a zero-based byte offset. Add --length to highlight a range and --select to select without a search highlight."
         }
 
         return true

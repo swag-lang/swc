@@ -69,7 +69,8 @@ impl Panel
     {
         let local = texts()
         .addSheetCommands(entries)
-        entries.addArgumentCommand(WorkbookCommands.Filter, local.ui_ApplyFilter, .Filter, func|view = me|(args) { view.runFilterCommand(args) }, disabled: not .grid)
+        entries.addArgumentCommand(WorkbookCommands.Filter, local.ui_ApplyFilter, .Filter, func|view = me|(args) { view.runFilterCommand(args) }, disabled: not .grid,
+                                   argumentHelp: "Use --address with a filter header cell. Pass --value, --clear, or --select with zero-based --choices. Without a value, open the filter editor.")
         entries.addArgumentCommand(WorkbookCommands.Cell, local.cmd_GoToCell, .GoTo, func|view = me|(args) { view.goToCellCommand(args) }, disabled: .visible.isEmpty(),
                                    argumentHelp: "Use --address with a cell address, sheet-qualified address, or defined name.")
         entries.addArgumentCommand(WorkbookCommands.Pivot, local.ui_PivotTable, .GoTo, func|view = me|(args) { view.runPivotCommand(WorkbookCommands.Pivot, args) }, list: false,

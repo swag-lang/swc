@@ -638,15 +638,12 @@ private impl Panel
             for name, index in names
             {
                 let label = index == selectedFace ? Format.toString("✓ %", deref name) : deref name
-                .addItem(label, Format.toString("%", index + 1), icon)
+                let option = Format.toString("--face=%", index + 1)
+                .addItem(label, "scope.font.chooseFace", icon).setArguments([option.toString()])
             }
         }
 
-        let selected = menu.doModal(.faceButton.surfaceRect().center(), autoDestroy: true, dispatchCommand: false) orelse ""
-        if selected.count
-        {
-            .sendCommandEvent("scope.font.chooseFace", ["--face", selected])
-        }
+        discard menu.doModal(.faceButton.surfaceRect().center(), autoDestroy: true)
     }
 
     mtd chooseFace(arguments: [..] const string)

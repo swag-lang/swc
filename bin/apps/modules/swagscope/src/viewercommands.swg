@@ -507,6 +507,7 @@ impl ViewerWindow
         }
 
         .activeDocumentOutline()?.describeHeadingCommands(results, me)
+        .searchResults.describeContextCommands(results)
     }
 
     // Resolves the active viewer's named actions through normal GUI command routing.
@@ -2164,6 +2165,14 @@ impl ViewerWindow
             return .runCommand(id, arguments[0])
         }
 
+        if isPathMenuAction(id)
+        {
+            var options: PathOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            .runFileAction(id, options.path)
+            return true
+        }
+
         switch id
         {
         case ViewerCommands.Open, ViewerCommands.OpenSibling, ViewerCommands.Explore:
@@ -2213,12 +2222,19 @@ impl ViewerWindow
             discard catch CommandLine.parse(ref options, arguments) { return true; }
             .searchResults.setContextRadius(options.radius)
 
-        case TabCommands.Select:
+        case TabCommands.Select, TabCommands.Close, TabCommands.CloseOthers:
             var options: TabOptions
             discard catch CommandLine.parse(ref options, arguments) { return true; }
-            if options.tab
+            let workspace = .workspace
+            if workspace and options.tab and options.tab <= workspace.scenes.count
             {
-                .workspace?.selectScene(options.tab - 1)
+                let index = options.tab - 1
+                switch id
+                {
+                case TabCommands.Select:      workspace.selectScene(index)
+                case TabCommands.Close:       workspace.closeScene(index)
+                case TabCommands.CloseOthers: workspace.closeTabs(keep: index)
+                }
             }
 
         default:

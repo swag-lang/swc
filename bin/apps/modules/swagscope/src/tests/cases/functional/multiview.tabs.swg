@@ -424,8 +424,9 @@ using Core, Gui, Pixel
     var point  = tabs.localToSurface(tabs.items.back().rect.center())
     host.surface.surfaceToScreen(ref point)
     Swag.require(target == 0)
-    host.clickPopupMenuItemWhenShown("scope.scene.tabs.pick.0")
+    host.clickPopupMenuItemWhenShown(TabCommands.Select)
     host.click(point)
+    host.pumpPostedEvents()
     Swag.require(host.autoHandled and workspace.active == target)
     Swag.require(tabs.itemOf(target) < tabs.items.count)
 }

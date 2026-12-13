@@ -627,3 +627,23 @@ func photographViewer(host: *Testing.HeadlessHost, window: *ViewerWindow, golden
 }
 
 func picturedFixture(name: string)->String => scopeTestFixturePath(name, #curlocation)
+
+// Selects the named popup row when several rows share the same command identifier.
+func clickScopeContextRadiusWhenShown(host: *Testing.HeadlessHost, radius: u64)
+{
+    host.app.sigFrame += func|host, radius|(_)
+    {
+        if let menu = host.capturedPopupMenu()
+        {
+            let title = Format.toString(appStrings().ui_SearchResultContextRadius, radius)
+            for item in menu.items where item and item.name == title and not item.hidden and not item.disabled
+            {
+                let client = menu.clientRect()
+                var point = menu.localToSurface(Math.Point{client.horzCenter(), item.pos + item.size * 0.5})
+                menu.surface!.surfaceToScreen(ref point)
+                host.click(point)
+                return
+            }
+        }
+    }
+}

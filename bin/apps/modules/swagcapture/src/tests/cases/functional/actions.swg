@@ -636,6 +636,7 @@ using Swag, Core
     Swag.require(Gui.Testing.actionUpdate!{ActionAbout}(f.main, ActionAbout.About, ref evt))
     Swag.require(not evt.name.isEmpty())
 
+    discard testSetupPropWnd(ref f)
     evt = Gui.Testing.commandState(ActionQuickStyle.Reset)
     Swag.require(Gui.Testing.actionUpdate!{ActionQuickStyle}(f.main, ActionQuickStyle.Reset, ref evt))
     Swag.require(not evt.name.isEmpty())

@@ -299,11 +299,12 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     Swag.require(renderer.graph.historyCount() == 4)
     Swag.require(renderer.temporal.finished and not renderer.temporal.valid)
 
+    // The recording device has a third color output, which keeps diffuse reflectance.
     var gbuffers = 0
-    for desc in device.targetDescs where desc.colorCount == 2
+    for desc in device.targetDescs where desc.colorCount == 3
     {
         Swag.require(desc.sampledDepth and desc.samples == 1)
-        Swag.require(desc.format == .Rgb10A2 and desc.extraFormats[0] == .Rgba16Float)
+        Swag.require(desc.format == .Rgb10A2 and desc.extraFormats[0] == .Rgba16Float and desc.extraFormats[1] == .Rgba8Srgb)
         gbuffers += 1
     }
 

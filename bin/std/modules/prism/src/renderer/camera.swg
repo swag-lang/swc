@@ -99,14 +99,21 @@ impl OrbitCamera
         .distance = Math.clamp(.distance * factor, .sceneRadius * 0.01, .sceneRadius * 100)
     }
 
+    // Returns unit vectors along the camera's right, up and backward directions.
+    mtd const axes()->{right, up, back: Vector3}
+    {
+        let right = Vector3{.yaw.cos(), 0, -.yaw.sin()}
+        let back  = .backDirection()
+        return {right, back.cross(right), back}
+    }
+
     // Returns the camera position in world space.
     mtd const position()->Vector3 => .target + .offset()
 
-    private mtd const offset()->Vector3
-    {
-        let direction = Vector3{.pitch.cos() * .yaw.sin(), .pitch.sin(), .pitch.cos() * .yaw.cos()}
-        return direction * .distance
-    }
+    private mtd const offset()->Vector3 => .backDirection() * .distance
+
+    private mtd const backDirection()->Vector3
+        => {.pitch.cos() * .yaw.sin(), .pitch.sin(), .pitch.cos() * .yaw.cos()}
 
     // Returns the transform from world space to camera space.
     mtd const viewMatrix()->Matrix4x4 => Matrix4x4.createLookAt(.position(), .target, {0, 1, 0})

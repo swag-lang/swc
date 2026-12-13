@@ -98,8 +98,22 @@ try catalog.run("main", Prism.ViewCommands.Camera.name,
 
 The camera callback schedules a frame. Its [[Prism.CameraChange.frameRequest]] is the
 request serial once submitted. Track presentation in the host if the tool needs to know
-when those pixels appear. [[Prism.ViewCommands.Timings]] returns a snapshot of the last
-frame measured by the profiler, which can trail the current image.
+when those pixels appear. The same target exposes the following operations.
+
+| Command | Result |
+|---|---|
+| `prism.view.camera.get` | Current world-space pose in scene units and degrees. |
+| `prism.view.camera.move` | Frame scheduling after applying orbit, translation, or dolly changes. |
+| `prism.view.status` | Requested and completed frame serials and the latest failure. |
+| `prism.view.cookStats` | Counts of shader, environment, mesh and texture preparation. |
+| `prism.view.frameStats` | Last frame measured by the profiler, which can trail the current image. |
+| `prism.view.pick` | Instance, world position and device depth at an output pixel. |
+
+For picking, request editor frames with the `picking` option of [[Prism.View.request]].
+Use zero-based output coordinates and supply `--frame` when the caller must match a specific
+request. The result distinguishes an unavailable snapshot, an out-of-bounds pixel, and an
+in-bounds pixel with no hit. A host that consumes [[Prism.View.takePickingFrame]] can supply
+`samplePresentedFrame` so tools sample the snapshot that corresponds to its displayed image.
 
 A remote host can relay the same registrations through [[Core.Mcp.listTargetCommands]]
 and [[Core.Mcp.runTargetCommand]]. Remove a view from the catalog before releasing its

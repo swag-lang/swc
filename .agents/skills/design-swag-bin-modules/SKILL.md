@@ -115,6 +115,26 @@ Add a missing counterpart when users would otherwise reimplement it incorrectly
 or break an invariant. Do not manufacture symmetry that has no real use case.
 Prefer an options struct or enum over a growing sequence of Boolean parameters.
 
+## Design commands with the feature
+
+Include a named `Core.Commands` operation in the same change when a feature adds a
+discrete action a user or tool can invoke, or state a tool needs to inspect. Review the
+read and write paths together so an operator can check the effect of a command. Continuous
+input, render passes, and internal helpers belong to the implementation.
+
+- Let the owner of the operation register it on a live target. The host supplies context
+  such as the presented frame, file selection, or playback clock.
+- Use the module or application name as the first segment, followed by dot-separated
+  lower camel case segments. Publish one canonical name for each operation.
+- Keep discovery, ordered argv, typed `Core.CommandLine` parsing, and structured results
+  in the same command definition. Describe units and required values in argument help.
+- Use the same implementation for direct API calls, GUI actions, and automation.
+  Validate all input before changing the target. For asynchronous work, distinguish
+  accepted changes, completed work, and presented results.
+- Verify discovery and invocation through the catalog. Cover relevant invalid input,
+  target isolation, and result lifetime. Test the transport when the feature returns
+  data to an external tool.
+
 ## Make contracts hard to misuse
 
 - Establish validity in constructors and mutators. Do not expose partially

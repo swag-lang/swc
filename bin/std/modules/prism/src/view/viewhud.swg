@@ -151,12 +151,15 @@ internal enum ViewCookEvent
     Failed       // A cook that began could not finish.
 }
 
-// Work on assets of one kind since the scene was set.
-internal struct ViewCookCount
+// Counts resource preparation for one kind of asset in the current scene.
+public struct ViewCookCount
 {
-    cooking: u32     // Cooks in progress.
-    cooked:  u32
-    failed:  u32
+    public
+    {
+        cooking: u32    // Cooks in progress.
+        cooked:  u32    // Cooks completed successfully.
+        failed:  u32    // Cooks that ended in an error.
+    }
 }
 
 // Key of the log line that counts the cooking of `kind`.

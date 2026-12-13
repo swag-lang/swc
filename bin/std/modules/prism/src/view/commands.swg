@@ -50,17 +50,34 @@ struct FrameTimings
     }
 }
 
-// Exposes camera and timing commands for a view owned by a host.
+// Describes the host camera in world units and degrees.
+struct ViewCameraState
+{
+    public
+    {
+        target:             Math.Vector3    // Point the camera looks at.
+        position:           Math.Vector3    // Camera position in world space.
+        distance:           f32            // Distance to the orbit target.
+        yawDegrees:         f32            // Rotation around world Y.
+        pitchDegrees:       f32            // Elevation above the horizon.
+        verticalFovDegrees: f32            // Vertical field of view.
+    }
+}
+
+// Exposes camera, picking, and render diagnostics for a view owned by a host.
 //
 // The host owns the camera and controls when to submit and present frames. Register these commands
-// on that same thread. The bindings borrow this provider, the camera, the view, and callback captures until removed.
+// on that same thread. The bindings borrow the provider, camera, view, and callback captures
+// until the target is removed.
 struct ViewCommands
 {
     public
     {
-        late view:   *View           // View that provides timings.
-        late camera: *OrbitCamera    // Host camera to update.
+        late view:   *View           // View that provides render diagnostics.
+        late camera: *OrbitCamera    // Host camera to read and update.
         late cameraChanged: func||()->CameraChange    // Called after updating the camera to request or schedule a frame.
+        cameraReady: bool = true    // Whether the camera is usable when the target is registered.
+        samplePresentedFrame: maybe func||(x: u32, y: u32, expectedFrame: u64)->ViewPick    // Picks from the host's displayed snapshot. Defaults to [[Prism.View.pick]].
     }
 }
 
@@ -73,6 +90,45 @@ impl ViewCommands
         description: "Restore an absolute 3D camera pose.",
         argumentHelp: "Pass --yaw-degrees, --pitch-degrees, --distance, --x, --y and --z. Pitch is within 89 degrees, distance is positive, and x, y and z are the world-space target.",
         argumentRequired: true,
+    }
+
+    // Reads the current camera as a [[Prism.ViewCameraState]].
+    const ReadCamera = Commands.Spec{
+        name: "prism.view.camera.get",
+        title: "Read Camera",
+        description: "Read the current camera pose in world units and degrees.",
+    }
+
+    // Moves the current camera and returns a [[Prism.CameraChange]].
+    const MoveCamera = Commands.Spec{
+        name: "prism.view.camera.move",
+        title: "Move Camera",
+        description: "Orbit, translate, or dolly the current 3D camera.",
+        argumentHelp: "Pass one or more of --yaw-degrees, --pitch-degrees, --right, --up, --forward and --dolly-factor. Translation uses world units in camera axes after orbiting.",
+        argumentRequired: true,
+    }
+
+    // Samples a rendered pixel as a [[Prism.ViewPick]].
+    const Pick = Commands.Spec{
+        name: "prism.view.pick",
+        title: "Pick Surface",
+        description: "Read the rendered instance, world position and device depth at an output pixel.",
+        argumentHelp: "Pass --x and --y as pixel coordinates from the top left. Use --frame to require a specific request serial.",
+        argumentRequired: true,
+    }
+
+    // Reads the render worker's [[Prism.ViewStatus]].
+    const Status = Commands.Spec{
+        name: "prism.view.status",
+        title: "View Status",
+        description: "Read render request progress and the latest failure.",
+    }
+
+    // Reads the current scene's [[Prism.ViewCookStats]].
+    const CookStats = Commands.Spec{
+        name: "prism.view.cookStats",
+        title: "Cook Statistics",
+        description: "Read shader, environment, mesh and texture preparation counts.",
     }
 
     // Reads an owned [[Prism.FrameTimings]] snapshot for the last measured frame.
@@ -88,8 +144,11 @@ impl ViewCommands
     // captures, until the target is removed. See [[Core.Commands.Catalog.add]] for registration errors.
     mtd const register(catalog: *Commands.Catalog, target, label: string) fail
     {
-        let bindings: [2] Commands.Binding = [
-            {spec: Camera, invoke: func|provider = me|(_, arguments, receive) fail
+        let cameraDisabled = not .cameraReady
+        let cameraReason = cameraDisabled ? "The view's camera is unavailable" : ""
+        let bindings: [7] Commands.Binding = [
+            {spec: Camera, disabled: cameraDisabled, reason: cameraReason,
+             invoke: func|provider = me|(_, arguments, receive) fail
             {
                 try setCommandCamera(provider.camera, arguments)
                 let change = provider.cameraChanged()
@@ -98,13 +157,64 @@ impl ViewCommands
                     try receive(change)
                 }
             }},
-            {spec: Timings, invoke: func|provider = me|(_, arguments, receive) fail
+            {spec: ReadCamera, disabled: cameraDisabled, reason: cameraReason,
+             invoke: func|provider = me|(name, arguments, receive) fail
             {
-                if arguments.count
+                try requireNoArguments(name, arguments)
+                if receive
                 {
-                    fail BadParameterError{"Frame timings accept no arguments"}
+                    let camera = provider.camera
+                    try receive(ViewCameraState{target: camera.target, position: camera.position(), distance: camera.distance,
+                                               yawDegrees: camera.yaw.toDegrees(), pitchDegrees: camera.pitch.toDegrees(),
+                                               verticalFovDegrees: camera.verticalFov.toDegrees()})
+                }
+            }},
+            {spec: MoveCamera, disabled: cameraDisabled, reason: cameraReason,
+             invoke: func|provider = me|(_, arguments, receive) fail
+            {
+                try moveCommandCamera(provider.camera, arguments)
+                let change = provider.cameraChanged()
+                if receive
+                {
+                    try receive(change)
+                }
+            }},
+            {spec: Pick, invoke: func|provider = me|(_, arguments, receive) fail
+            {
+                var input: PickArguments
+                let parsed = try CommandLine.parse(ref input, arguments)
+                if not parsed.isSet.x or not parsed.isSet.y or (parsed.isSet.frame and input.frame == 0)
+                {
+                    fail BadParameterError{"Picking needs x and y and an optional positive frame serial"}
                 }
 
+                if receive
+                {
+                    let sample = provider.samplePresentedFrame
+                    let result = sample ? sample(input.x, input.y, input.frame) :
+                                          provider.view.pick(input.x, input.y, input.frame)
+                    try receive(result)
+                }
+            }},
+            {spec: Status, invoke: func|provider = me|(name, arguments, receive) fail
+            {
+                try requireNoArguments(name, arguments)
+                if receive
+                {
+                    try receive(provider.view.status())
+                }
+            }},
+            {spec: CookStats, invoke: func|provider = me|(name, arguments, receive) fail
+            {
+                try requireNoArguments(name, arguments)
+                if receive
+                {
+                    try receive(provider.view.cookStats())
+                }
+            }},
+            {spec: Timings, invoke: func|provider = me|(name, arguments, receive) fail
+            {
+                try requireNoArguments(name, arguments)
                 if receive
                 {
                     let stats = provider.view.frameStats()
@@ -127,6 +237,59 @@ impl ViewCommands
         ]
         try catalog.add(target, label, bindings)
     }
+}
+
+private func requireNoArguments(name: string, arguments: [..] const string) fail
+{
+    if arguments.count
+    {
+        fail BadParameterError{Errors.mkString(Format.toString("Command [[%]] accepts no arguments", name))}
+    }
+}
+
+private struct PickArguments
+{
+    x, y:  u32
+    frame: u64
+}
+
+private struct CameraMove
+{
+    yawDegrees:   f32
+    pitchDegrees: f32
+    right:        f32
+    up:           f32
+    forward:      f32
+    dollyFactor:  f32 = 1
+}
+
+private func moveCommandCamera(camera: *OrbitCamera, arguments: [..] const string) fail
+{
+    var input: CameraMove
+    let parsed = try CommandLine.parse(ref input, arguments)
+    if not parsed.isSet.yawDegrees and not parsed.isSet.pitchDegrees and not parsed.isSet.right and
+       not parsed.isSet.up and not parsed.isSet.forward and not parsed.isSet.dollyFactor
+    {
+        fail BadParameterError{"A camera move needs at least one orbit, translation or dolly argument"}
+    }
+
+    if not Math.isFinite(input.yawDegrees) or not Math.isFinite(input.pitchDegrees) or
+       not Math.isFinite(input.right) or not Math.isFinite(input.up) or not Math.isFinite(input.forward) or
+       not Math.isFinite(input.dollyFactor) or input.dollyFactor <= 0
+    {
+        fail BadParameterError{"Camera movement needs finite values and a positive dolly factor"}
+    }
+
+    var pose = deref camera
+    pose.orbit(Math.Angle.fromDegrees(input.yawDegrees), Math.Angle.fromDegrees(input.pitchDegrees))
+    let axes = pose.axes()
+    pose.target += axes.right * input.right + axes.up * input.up - axes.back * input.forward
+    if input.dollyFactor != 1
+    {
+        pose.dolly(input.dollyFactor)
+    }
+
+    try setCameraPose(camera, pose)
 }
 
 private struct CameraPose
@@ -161,7 +324,12 @@ private func setCommandCamera(camera: *OrbitCamera, arguments: [..] const string
     pose.distance = input.distance
     pose.yaw      = Math.Angle.fromDegrees(input.yawDegrees).normalizedSigned()
     pose.pitch    = Math.Angle.fromDegrees(input.pitchDegrees)
-    let position  = pose.position()
+    try setCameraPose(camera, pose)
+}
+
+private func setCameraPose(camera: *OrbitCamera, pose: OrbitCamera) fail
+{
+    let position = pose.position()
     if not Math.isFinite(position.x) or not Math.isFinite(position.y) or not Math.isFinite(position.z) or
        (position - pose.target).isZero()
     {

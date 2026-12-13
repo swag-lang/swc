@@ -229,13 +229,6 @@ private func lightingLabel(mode: LightingMode)->string
     }
 }
 
-func cameraAxes(camera: *const Prism.OrbitCamera)->{right, up, back: Math.Vector3}
-{
-    let right = Math.Vector3{camera.yaw.cos(), 0, -camera.yaw.sin()}
-    let back = Math.Vector3{camera.pitch.cos() * camera.yaw.sin(), camera.pitch.sin(), camera.pitch.cos() * camera.yaw.cos()}
-    return {right, back.cross(right), back}
-}
-
 private struct RenderViewChoice
 {
     view: Prism.ScreenSpaceDebugView
@@ -490,6 +483,9 @@ impl ModelView
             .commandProvider = {view: view, camera: ref .camera, cameraChanged: func|owner = result|()->Prism.CameraChange
             {
                 return owner.submitCommandCamera()
+            }, samplePresentedFrame: func|owner = result|(x, y, expected)->Prism.ViewPick
+            {
+                return owner.picking.sample(x, y, owner.displayedFrame, expected)
             }}
             .registerAction!{ModelCommands}()
             for option in ModelCommands.Switches
@@ -853,7 +849,7 @@ impl ModelView
             }
         }
 
-        let axes = cameraAxes(ref .camera)
+        let axes = .camera.axes()
         var direction: Math.Vector3
         if modifiers == .None or orbit
         {
@@ -899,10 +895,10 @@ impl ModelView
     {
         // Keep the pivot at the same place in the viewport, including off-center pivots.
         .flyVelocity = {}
-        let before = cameraAxes(ref .camera)
+        let before = .camera.axes()
         let offset = .camera.position() - .orbitPivot
         .camera.orbit(yaw, pitch)
-        let after = cameraAxes(ref .camera)
+        let after = .camera.axes()
         let eye = .orbitPivot + after.right * offset.dot(before.right) +
                                 after.up * offset.dot(before.up) +
                                 after.back * offset.dot(before.back)
@@ -927,7 +923,7 @@ impl ModelView
             .invalidateCamera()
 
         case .Pan:
-            let axes  = cameraAxes(ref .camera)
+            let axes  = .camera.axes()
             let units = .unitsPerPixel(.panDepth)
             .translateCamera((axes.up * delta.y - axes.right * delta.x) * units)
 
@@ -944,7 +940,7 @@ impl ModelView
     mtd cursorPivot(position: Math.Point)->Math.Vector3
     {
         let rect      = .clientRect()
-        let axes      = cameraAxes(ref .camera)
+        let axes      = .camera.axes()
         let eye       = .camera.position()
         let units     = .unitsPerPixel(1)
         let direction = -axes.back + axes.right * ((position.x - rect.horzCenter()) * units) +
@@ -1684,7 +1680,7 @@ impl IWnd for ModelView
             if evt.button == .Middle
             {
                 let pivot = .cursorPivot(position)
-                let depth = (.camera.position() - pivot).dot(cameraAxes(ref .camera).back)
+                let depth = (.camera.position() - pivot).dot(.camera.axes().back)
                 .panDepth = Math.max(depth, .frameCamera().depthRange().nearPlane)
                 .gesture  = .Pan
             }

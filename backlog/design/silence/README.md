@@ -64,7 +64,7 @@ writes a third theme.
 | Voltage | `#F7F900` | `#F7F900` | The signature (see roles) |
 | Arc | `#38BDF8` | `#0A7FB5` | The second tone (see roles) |
 | Arc link | `#7DD3FC` | `#0A6FA0` | Link text |
-| Arc selection ground | `rgba(56,189,248,.16)` | `#DCEFFA` | Selected row, thumbnail, segment, menu hover |
+| Arc selection ground | `rgba(56,189,248,.16)` | `#DCEFFA` | Selected row, segment, menu hover; a selected thumbnail cell takes Arc at 8 % |
 | Highlight | `rgba(247,249,0,.22)` | `#FBF68A` | Search occurrences, matched characters |
 | Critical | `#FF6B6B` on `rgba(255,107,107,.12)` | `#C42B2B` on `#FBE9E9` | Errors |
 | Caution | `#F2B544` on `rgba(242,181,68,.12)` | `#A36A00` on `#FBF1DC` | Warnings |
@@ -110,9 +110,10 @@ These are separate states and each keeps its own signal:
   which item is selected.
 - **Selection** is the file or folder the reader chose. Keep it visibly marked after the pointer
   leaves and while the control is not focused. A row uses the Arc selection ground across its full
-  bounds. A thumbnail keeps its picture intact, with an Arc outline painted above the picture and
-  the Arc selection ground under its name and facts. The selected glyph may take the selection's
-  ink; unrelated text and facts stay neutral.
+  bounds. A thumbnail is selected as one cell: its whole hit target, picture, name and facts
+  together, takes Arc at 8 % as its ground, bounded by a 1.5 px Arc line inside the cell. The
+  picture is neither covered nor enlarged, and nothing is painted under the caption alone. The
+  selected glyph may take the selection's ink; unrelated text and facts stay neutral.
 
 Selection is never conveyed by hover alone, by a thin mark that the content covers, or by a glyph
 colour alone. Encre and Papier use the same distinction, and every selectable row and tile is
@@ -632,13 +633,17 @@ the screen to its work.
   and reading details. A quiet outline glyph in the top strip, `Ctrl Shift O` and the lens open
   the full outline on demand. It remains a scrollable list beside the page, without an
   information card.
-- Explorer: every cell carries its own header line and its own foot line; the window strip holds
-  none of the explorer's navigation. The header reads, from the start: the cell's Back, Forward
-  and Parent Folder buttons as one group (a very narrow cell drops Forward, then Back); the
-  breadcrumb on the same line, without a folder icon, which keeps the last levels, sends earlier
-  ancestors to its overflow and stays editable (`Ctrl L`); the filter as a search glyph, then,
-  at the end of the line, the **View** button. The folder name appears only in the breadcrumb,
-  and the chosen item is ringed in Arc at a 2 px gap, its details belonging to the sheet.
+- Explorer: every cell carries its own header line; the window strip holds its tabs and none of
+  the explorer's navigation. The page keeps `clamp(width / 40, 16, 32)` of air at each side, its
+  header line is 40 high and the listing starts 6 under it. The header reads, from the start:
+  the cell's Back, Forward and Parent Folder buttons as one group (a very narrow cell drops
+  Forward, then Back); the breadcrumb on the same line, without a folder icon, which keeps the
+  last levels, sends earlier ancestors to its overflow and stays editable (`Ctrl L`); the count
+  of the listing in quiet mono ("10 items · 6.1 MB", "4 of 10 items" while a filter is in
+  force), the first part of the line to give way; the filter as a search glyph; then, at the end
+  of the line, the **View** button. The folder name appears only in the breadcrumb, as its last
+  and strongest level. A chosen item is selected as a cell (see Pointing, focus and selection),
+  its details belonging to the sheet.
   - **Search.** There is no permanent filter field. The search glyph, `Ctrl F` or `/` (or a
     printable key typed on the listing) opens the filename field in place on the header line,
     with its match options; Escape puts it away and gives the keys back to the listing. A query
@@ -656,16 +661,20 @@ the screen to its work.
     **Framing** (crop by attention, by entropy, centre crop, or the whole image); **Artwork**
     (online or local pictures) where the thumbnails show films or music; the thumbnail **Captions** switch; **Columns** in
     Details (the columns to show, fit to the width, reset); and **Refresh** at the foot.
-  - **Foot.** A single quiet line under the listing: the count of its items, then what is chosen
-    ("1 selected, 24 MB"), or "N of M items" while a filter is in force. With several files
-    chosen, **Open** and **Compare** stand as links at its end. The foot carries no key reminder.
+  - **Foot.** None while at most one item is chosen: the count lives on the header line. With
+    several items chosen, a single quiet line rises under the listing with what is chosen
+    ("3 selected, 24 MB") and **Open** and **Compare** as links at its end, and leaves with the
+    multiple choice. It carries no key reminder.
 - The cell takes the shape of what the folder holds, as a media player would show it:
   - **A mixed folder**: one even grid of 4:3 cells on the raised ground. Each cell shows what its
     file is: a picture its picture, a PDF its first page on a paper card, code a few lines in
     mono, Markdown its heading and lines, a sound its waveform, a film a frame with its duration
-    in a mono chip, a font "Aa" in its face, a folder its glyph and item count, anything else
-    the page glyph of its kind with its extension in faint mono. Under it: the name, then one
-    mono line of facts (dimensions or pages or duration, and the size at the right).
+    in a mono chip, a font "Aa" in its face, a 3D model its whole render framed on its bounds
+    with air and never cropped, a folder a mosaic of up to four of its previews (its glyph alone
+    when it has none), anything else the page glyph of its kind with its extension in faint mono.
+    Under it: the name, elided in its middle so its extension stays, then one mono line of facts
+    in soft ink (dimensions or pages or duration, then the size or a folder's item count, always
+    at the same side). A type glyph stands beside the name only when the cell shows no preview.
   - **Films**: portrait posters in their own shape (never squashed), the playback progress as an
     Arc thread along the poster's foot, title and year · duration under it; the sheet carries the
     poster, the rating, "Resume at 1 h 12" as the one primary action, the people and the file,

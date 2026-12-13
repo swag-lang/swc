@@ -3175,11 +3175,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   spacing and 0.0159 with half-meter spacing. In a diagnostic that removes sky contributions
   from probe rays that miss the scene, the one-meter error falls to 0.0002. The remaining leak
   travels through the probe field, from probes that can see the sky to the enclosed surfaces.
+- Evidence: in the documented oblique Bistro view, matched lighting at 640x360 gives mean
+  linear luminance 4.5 times Cycles on the Italian cypress and 8.7 times on the hedge. The
+  masonry on the same shaded side is 5 to 15 % brighter. Isolating the directional sun leaves
+  the leaves dark in both renderers. Disabling the probes with screen-space lighting off also
+  leaves them dark in Prism. Their occlusion maps are black and their alpha-blended surfaces
+  bypass the opaque G-buffer used by screen-space occlusion. This makes the foliage a case
+  for testing visibility of indirect light among overlapping leaf surfaces.
 - Next: add a final gather with adaptive screen-space probes placed every 8 to 16 pixels, traced
   through the screen first and the traced scene beyond, importance-sampled from the previous
   frame's radiance, and interpolated per pixel with ReSTIR GI resampling of their hits. Measure
-  the response in `color-bleed`, leakage in `thin-divider`, and daylight in `sky-aperture`, then
-  score it against probes plus screen on Sponza.
+  the response in `color-bleed`, leakage in `thin-divider`, daylight in `sky-aperture`, and
+  foliage visibility in the oblique Bistro view, then score it against probes plus screen on
+  Sponza.
 - Done when: Sponza's indirect light is closer to the path-traced reference than probes plus
   screen in every view, without the arcades' dark bias, at a cost a mid-range GPU affords.
 - Related: std.prism.023, std.prism.031, std.prism.038

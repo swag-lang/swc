@@ -501,7 +501,8 @@ using Swag, Core
     Swag.require(style.nameOf(0) == "Orange mark" and style.uses[0] == 1)
 
     // The style can be named without adding a label beneath the presets.
-    quick.applyPreset(style.forms[0])
+    let active = style.forms[0]
+    quick.applyPreset(active)
     Swag.require(quick.position.height == quick.layout.position.height + quick.themeMetrics().inspector_RowGap)
 
     // Removing a style removes its name with it.
@@ -623,8 +624,9 @@ using Swag, Core
     let stops = Gui.FocusOrder.collect(quick).stops
     Swag.require(stops.count == 1 and stops[0] == quick.layout)
 
-    let style = ref quick.qsArrow
-    quick.applyPreset(style.forms[0])
+    let style  = ref quick.qsArrow
+    let active = style.forms[0]
+    quick.applyPreset(active)
     quick.layout.setFocus()
     Swag.require(quick.keyCell == quick.rowStart() and quick.rowCells()[quick.keyCell].keyChosen)
     let start = quick.keyCell

@@ -83,7 +83,12 @@ void main()
     vec3  origin = position + n * (0.002 * depth);
     vec3  start, end;
     projectRay(view, origin, l, pc.distance, start, end);
-    TraceResult trace = traceHierarchicalDepth(view, pc.hzb, pc.depth, int(pc.levels), start, end, pc.thickness, int(pc.iterations));
+#ifdef INDIRECT_DIFFUSE
+    const uint hitNormals = 0u;
+#else
+    uint hitNormals = pc.normals;
+#endif
+    TraceResult trace = traceHierarchicalDepth(view, pc.hzb, pc.depth, hitNormals, int(pc.levels), start, end, l, pc.thickness, int(pc.iterations));
     if (trace.hit)
     {
         ivec2 hitTexel = clamp(ivec2(trace.position.xy * size), ivec2(0), ivec2(size) - 1);

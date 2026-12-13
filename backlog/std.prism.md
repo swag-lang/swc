@@ -953,6 +953,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.023 — Light scenes with real-time global illumination
 
+- Screen-space reflection rays reject the camera-facing color of a surface whose normal faces
+  away from the ray. The depth walk can still find a later hit within its original step budget.
+  A Vulkan mirror test sees a red panel when tilted toward it and loses the red when it sees only
+  the panel's back. On ChronographWatch, the count of pixels with every display channel above 240
+  after 32 frames falls from 6,341 to 5,918 with screen reflections alone. Reusing the camera's
+  outgoing specular radiance in a different direction remains the larger error.
+
 - Probe rays evaluate diffuse transmission on thin materials. A backlit cloth sends tinted
   radiance into the room, and a shadow ray can transmit light through the nearest sheet
   to a second surface while an opaque blocker still extinguishes it. Both use the material

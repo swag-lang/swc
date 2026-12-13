@@ -403,7 +403,8 @@ float cellExit(vec2 origin, vec2 direction, vec2 cell, vec2 cellSize)
     return min(t.x, t.y);
 }
 
-TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthIndex, int levels, vec3 origin, vec3 end, float thickness, int maxIterations)
+TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthIndex, uint normalsIndex, int levels,
+                                   vec3 origin, vec3 end, vec3 worldDirection, float thickness, int maxIterations)
 {
     TraceResult result;
     result.hit      = false;
@@ -471,9 +472,14 @@ TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthInd
             float rayDepth   = linearDepth(view, position.z);
             if (rayDepth >= sceneDepth - 1e-4 * sceneDepth && rayDepth <= sceneDepth * (1.0 + thickness))
             {
-                result.hit      = true;
-                result.position = position;
-                return result;
+                // The history shows the camera-facing side of this surface. A ray reaching
+                // its back cannot reuse that light; keep marching within the same step budget.
+                if (normalsIndex == 0u || dot(readGBuffer(normalsIndex, texel).normal, worldDirection) < 0.0)
+                {
+                    result.hit      = true;
+                    result.position = position;
+                    return result;
+                }
             }
 
             t     = cellExit(origin.xy, direction.xy, floor(position.xy * size), texelUv) + 1e-5;

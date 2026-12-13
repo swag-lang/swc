@@ -305,6 +305,69 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     }
 }
 
+// A floor mirror must not reflect the visible front of a one-sided panel when its ray reaches
+// the back. Tilting the same panel toward the mirror makes the reflection valid.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{metallic: 1, roughness: 0})
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {1, 0, 0, 1}})
+    let floor: [1] ScreenTestBox = [{{-4, -0.2, -4}, {4, 0, 4}}]
+    addBoxes(ref scene, floor, 0)
+
+    var panel: Prism.Primitive
+    let corners: [4] Vector3 = [{-0.7, 0, 0.7}, {0.7, 0, 0.7}, {0.7, 0, -0.7}, {-0.7, 0, -0.7}]
+    panel.positions.add(corners)
+    for 4
+    {
+        panel.normals.add({0, 1, 0})
+    }
+
+    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
+    panel.indices.add(indices)
+    panel.material = 1
+    var mesh: Prism.Mesh
+    mesh.primitives.add(#move panel)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Prism.Node{mesh: 1, translation: {0, 0.85, 0}})
+    scene.roots.add(1)
+
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.reflections.resolution = .Full
+    renderer.settings.screenSpace.debugView = .Reflections
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+
+    var camera: Prism.OrbitCamera
+    camera.target      = {0, 0.5, 0}
+    camera.distance    = 4
+    camera.pitch       = Angle.fromDegrees(25)
+    camera.sceneRadius = 5
+    let eye = camera.position()
+    let panelImage = Vector3{0, -0.85, 0}
+    let receiver = eye + (panelImage - eye) * (eye.y / (eye.y - panelImage.y))
+    let sample = pixelOf(camera, receiver, 120, 80)
+    let back = renderFrames(gpu, ref renderer, ref world, camera, 120, 80, 5)
+    let backRed = meanRed(back, sample)
+
+    scene.nodes[1].rotation = Quaternion.fromAxisAngle({1, 0, 0}, Angle.fromDegrees(65).radians)
+    world.extract(ref scene)
+    let front = renderFrames(gpu, ref renderer, ref world, camera, 120, 80, 5)
+    let frontRed = meanRed(front, sample)
+    Swag.require(frontRed > 50 and backRed < 5, "the floor mirror shows a panel from its back")
+}
+
 // An object that moves right between two frames has motion toward +X in the G-buffer, and the
 // still floor has none.
 #[Swag.TestTag("integration.renderer.vulkan")]

@@ -241,6 +241,20 @@ impl LightGrid
 
         let clusterCount = TilesX * TilesY * Slices
         .clusters.resize(cast(u64, clusterCount) * 2)
+        if .bounds.isEmpty()
+        {
+            // Directional lights live in the header. Cluster offsets and counts are already
+            // zero when the previous build left the index list empty.
+            if not .indices.isEmpty()
+            {
+                .clusters.fill(0)
+                .indices.clear()
+            }
+
+            .fillHeader()
+            return
+        }
+
         if .slices.count != Slices
         {
             .slices.resize(Slices)
@@ -283,12 +297,7 @@ impl LightGrid
     mtd const lightIndex(slot: u32)->u32 => slot < .slotIndices.count ? .slotIndices[slot] : Swag.U32.Max
 
     // Returns the cluster slice of a point `depth` in front of the camera, as the shaders find it.
-    mtd const sliceOf(depth: f32)->u32
-    {
-        let range = Math.log(.view.farPlane / .view.nearPlane)
-        let slice = Math.floor(Math.log(Math.max(depth, .view.nearPlane) / .view.nearPlane) * Slices / range)
-        return cast(u32, Math.clamp(slice, 0, cast(f32, Slices - 1)))
-    }
+    mtd const sliceOf(depth: f32)->u32 => .sliceOf(depth, Math.log(.view.farPlane / .view.nearPlane))
 
     // Copies the result of the last build to `device`, growing the buffer when it is too small.
     //
@@ -504,15 +513,22 @@ internal impl LightGrid
     // Bounds the local lights `first` until `end` in view space, with their slices.
     mtd boundLights(first, end: u64)
     {
+        let logarithmicRange = Math.log(.view.farPlane / .view.nearPlane)
         for index in first until end
         {
-            .bounds[index] = .boundOf(.locals[index])
+            .bounds[index] = .boundOf(.locals[index], logarithmicRange)
         }
+    }
+
+    mtd const sliceOf(depth, logarithmicRange: f32)->u32
+    {
+        let slice = Math.floor(Math.log(Math.max(depth, .view.nearPlane) / .view.nearPlane) * Slices / logarithmicRange)
+        return cast(u32, Math.clamp(slice, 0, cast(f32, Slices - 1)))
     }
 
     // Returns the view-space sphere around what `light` reaches, the plane that cuts it for a
     // one-sided light, and the slices it crosses.
-    mtd const boundOf(light: RenderLight)->LightBound
+    mtd const boundOf(light: RenderLight, logarithmicRange: f32)->LightBound
     {
         var result: #returntype
         let reach  = light.reach(.cutoff)
@@ -558,8 +574,8 @@ internal impl LightGrid
         result.visible = farthest > .view.nearPlane and nearest < .view.farPlane and result.radius > 0
         if result.visible
         {
-            result.firstSlice = .sliceOf(nearest)
-            result.lastSlice  = .sliceOf(farthest)
+            result.firstSlice = .sliceOf(nearest, logarithmicRange)
+            result.lastSlice  = .sliceOf(farthest, logarithmicRange)
         }
 
         return result
@@ -603,6 +619,11 @@ internal impl LightGrid
         for ref count in slice.counts
         {
             deref count = 0
+        }
+
+        if slice.lights.isEmpty()
+        {
+            return
         }
 
         let near = .sliceDepth(sliceIndex)

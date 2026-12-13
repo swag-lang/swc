@@ -151,6 +151,8 @@ func plannedMesh(bytes: [4] u64, scale: f32, resident: u32, seen: bool = true)->
     // Near (level 0 wanted) and farther (level 2 wanted), nothing resident beyond the coarsest.
     streaming.meshes.add(plannedMesh(bytes, 200, 3))
     streaming.meshes.add(plannedMesh(bytes, 25, 3))
+    streaming.active.add(0)
+    streaming.active.add(1)
     let near = ref streaming.meshes[0]
     let far  = ref streaming.meshes[1]
 

@@ -186,8 +186,52 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     Swag.require(not unseen.seen and unseen.coverage == 0)
     Swag.require(streaming.coarsePriority(seen) > streaming.coarsePriority(unseen))
 
+    renderer.setMeshPriority(Swag.U32.Max, 0)
     renderer.setMeshPriority(1, 4)
+    Swag.require(seen.priority == 1)
     Swag.require(Math.abs(streaming.need(unseen) - (MeshStreaming.UnseenNeed + 2)) < 1e-5)
     drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 2)
     Swag.require(renderer.meshStreamingStats().failed == 0)
+}
+
+// Each frame can upload one decoded mesh. Turning at a fixed eye position and then
+// teleporting should each move the newly visible mesh ahead of the waiting work.
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 4, 2)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    scene.nodes[2].translation = {0, 0, 8}
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target         = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.settings.neutralLighting = true
+    renderer.setMeshUploadBudget(1)
+    expect renderer.upload(ref scene)
+
+    let streaming = unwrap renderer.meshStreaming
+    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    var camera = OrbitCamera{distance: 4, sceneRadius: 20}
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(streamedMesh(ref renderer, 0).whole and streaming.ready.count == 3)
+    Swag.require(streaming.ready[0].mesh == 1 and streaming.ready[1].mesh == 2)
+
+    let eye = camera.position()
+    camera.yaw    = Angle.fromDegrees(180)
+    camera.target = {0, 0, 8}
+    Swag.require((camera.position() - eye).length() < 1e-5)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(streamedMesh(ref renderer, 2).whole and not streamedMesh(ref renderer, 1).whole)
+    Swag.require(renderer.meshStreamingStats().drawnTriangles > 0 and streaming.ready.count == 2)
+
+    camera.yaw    = Angle.fromDegrees(0)
+    camera.target = {3 * SphereSpacing, 0, 0}
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(streamedMesh(ref renderer, 3).whole and not streamedMesh(ref renderer, 1).whole)
+    Swag.require(renderer.meshStreamingStats().drawnTriangles > 0 and streaming.ready.count == 1)
 }

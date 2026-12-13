@@ -33,6 +33,7 @@
 <li><a href="#guide_Measuring_frames">Measuring frames</a></li>
 <li><a href="#guide_Render_several_views_of_one_scene">Render several views of one scene</a></li>
 <li><a href="#guide_Atmospheric_lighting">Atmospheric lighting</a></li>
+<li><a href="#guide_Stream_world_cells">Stream world cells</a></li>
 <li><a href="#file-documentation">File documentation</a></li>
 </ul>
 <h3>API reference</h3>
@@ -52,7 +53,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">169</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">174</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Prism_DebugDraw_Batch">DebugDraw.Batch</a></li>
@@ -133,6 +134,7 @@
 <li><a href="#Prism_FrameTrace">Prism.FrameTrace</a></li>
 <li><a href="#Prism_GeometryRange">Prism.GeometryRange</a></li>
 <li><a href="#Prism_GlobalIlluminationSettings">Prism.GlobalIlluminationSettings</a></li>
+<li><a href="#Prism_GpuMemoryBudgetError">Prism.GpuMemoryBudgetError</a></li>
 <li><a href="#Prism_IDevice">Prism.IDevice</a></li>
 <li><a href="#Prism_ImageFile">Prism.ImageFile</a></li>
 <li><a href="#Prism_ImageStreamingStats">Prism.ImageStreamingStats</a></li>
@@ -193,6 +195,7 @@
 <li><a href="#Prism_SkinInfluences">Prism.SkinInfluences</a></li>
 <li><a href="#Prism_SolarSkySettings">Prism.SolarSkySettings</a></li>
 <li><a href="#Prism_SpecularParameters">Prism.SpecularParameters</a></li>
+<li><a href="#Prism_StreamCellPlacement">Prism.StreamCellPlacement</a></li>
 <li><a href="#Prism_SubmitDesc">Prism.SubmitDesc</a></li>
 <li><a href="#Prism_SubmitTicket">Prism.SubmitTicket</a></li>
 <li><a href="#Prism_TargetDesc">Prism.TargetDesc</a></li>
@@ -224,6 +227,9 @@
 <li><a href="#Prism_VulkanDevice">Prism.VulkanDevice</a></li>
 <li><a href="#Prism_VulkanDeviceOptions">Prism.VulkanDeviceOptions</a></li>
 <li><a href="#Prism_VulkanDeviceStats">Prism.VulkanDeviceStats</a></li>
+<li><a href="#Prism_WorldPack">Prism.WorldPack</a></li>
+<li><a href="#Prism_WorldPackMount">Prism.WorldPackMount</a></li>
+<li><a href="#Prism_WorldStreaming">Prism.WorldStreaming</a></li>
 </ul>
 </details>
 <details class="toc-group">
@@ -288,7 +294,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Constants</span><span class="toc-count">67</span></summary>
+<summary><span class="toc-label">Constants</span><span class="toc-count">69</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-constants">All Constants</a></li>
 <li><a href="#Prism_AccelerationInstance_MaxCustomIndex">AccelerationInstance.MaxCustomIndex</a></li>
@@ -357,11 +363,13 @@
 <li><a href="#Prism_ViewCommands_ReadCamera">ViewCommands.ReadCamera</a></li>
 <li><a href="#Prism_ViewCommands_Status">ViewCommands.Status</a></li>
 <li><a href="#Prism_ViewCommands_Timings">ViewCommands.Timings</a></li>
+<li><a href="#Prism_WorldStreaming_MemoryStats">WorldStreaming.MemoryStats</a></li>
+<li><a href="#Prism_WorldStreaming_MountPack">WorldStreaming.MountPack</a></li>
 <li><a href="#Prism_DebugDraw_Writer_MaxSegments">Writer.MaxSegments</a></li>
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">457</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">470</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Prism_AccelerationInstance_from">AccelerationInstance.from</a></li>
@@ -685,6 +693,7 @@
 <li><a href="#Prism_Renderer_setEnvironment">Renderer.setEnvironment</a></li>
 <li><a href="#Prism_Renderer_setImageMemoryBudget">Renderer.setImageMemoryBudget</a></li>
 <li><a href="#Prism_Renderer_setImagePriority">Renderer.setImagePriority</a></li>
+<li><a href="#Prism_Renderer_setImageStreamingActive">Renderer.setImageStreamingActive</a></li>
 <li><a href="#Prism_Renderer_setImageUploadBudget">Renderer.setImageUploadBudget</a></li>
 <li><a href="#Prism_Renderer_setMeshLevelError">Renderer.setMeshLevelError</a></li>
 <li><a href="#Prism_Renderer_setMeshLevelFade">Renderer.setMeshLevelFade</a></li>
@@ -692,6 +701,7 @@
 <li><a href="#Prism_Renderer_setMeshMemoryBudget">Renderer.setMeshMemoryBudget</a></li>
 <li><a href="#Prism_Renderer_setMeshPriority">Renderer.setMeshPriority</a></li>
 <li><a href="#Prism_Renderer_setMeshShadowLevelError">Renderer.setMeshShadowLevelError</a></li>
+<li><a href="#Prism_Renderer_setMeshStreamingActive">Renderer.setMeshStreamingActive</a></li>
 <li><a href="#Prism_Renderer_setMeshUploadBudget">Renderer.setMeshUploadBudget</a></li>
 <li><a href="#Prism_Renderer_setRenderScale">Renderer.setRenderScale</a></li>
 <li><a href="#Prism_Renderer_upload">Renderer.upload</a></li>
@@ -798,6 +808,17 @@
 <li><a href="#Prism_VulkanDevice_shaders">VulkanDevice.shaders</a></li>
 <li><a href="#Prism_VulkanDevice_stats">VulkanDevice.stats</a></li>
 <li><a href="#Prism_VulkanDevice_waitForShaderCooks">VulkanDevice.waitForShaderCooks</a></li>
+<li><a href="#Prism_WorldPack_open">WorldPack.open</a></li>
+<li><a href="#Prism_WorldPack_write">WorldPack.write</a></li>
+<li><a href="#Prism_WorldStreaming_clear">WorldStreaming.clear</a></li>
+<li><a href="#Prism_WorldStreaming_create">WorldStreaming.create</a></li>
+<li><a href="#Prism_WorldStreaming_isReady">WorldStreaming.isReady</a></li>
+<li><a href="#Prism_WorldStreaming_mountPack">WorldStreaming.mountPack</a></li>
+<li><a href="#Prism_WorldStreaming_opDrop">WorldStreaming.opDrop</a></li>
+<li><a href="#Prism_WorldStreaming_prefetch">WorldStreaming.prefetch</a></li>
+<li><a href="#Prism_WorldStreaming_registerCommands">WorldStreaming.registerCommands</a></li>
+<li><a href="#Prism_WorldStreaming_remove">WorldStreaming.remove</a></li>
+<li><a href="#Prism_WorldStreaming_setVisible">WorldStreaming.setVisible</a></li>
 <li><a href="#Prism_DebugDraw_Writer_arrow">Writer.arrow</a></li>
 <li><a href="#Prism_DebugDraw_Writer_axes">Writer.axes</a></li>
 <li><a href="#Prism_DebugDraw_Writer_box">Writer.box</a></li>
@@ -1073,6 +1094,42 @@ renderer.settings.solarSky.sunColor = {<span class="SNum">1</span>, <span class=
 renderer.settings.solarSky.hour = <span class="SNum">17.5</span></span></div>
 <p><span class="code-inline">SolarAtmosphere.Clear</span>, <span class="code-inline">.Terrestrial</span>, and <span class="code-inline">.Hazy</span> vary the Perez sky distribution with atmospheric turbidity. The sun color tints its direct illumination. Directional scene lights are additional direct sources; their <span class="code-inline">Light.color</span> sets each source's linear RGB color. Prism keeps the four brightest directional sources for raster lighting, shadows, and global illumination.</p>
 </section>
+<section class="api-guide"><h2 id="guide_Stream_world_cells">Stream world cells</h2>
+<p>Build a shared scene catalog with <a href="#Prism_ImportOptions_deferMeshBuffers">Prism.ImportOptions.deferMeshBuffers</a> and <a href="#Prism_ImportOptions_deferImageFiles">Prism.ImportOptions.deferImageFiles</a> for file-backed assets. A catalog can contain meshes used by many cells. Supply the placement transforms when the cell enters range. Keep the source files available while those meshes and images can be requested.</p>
+<p>Create the renderer with <a href="#Prism_RendererOptions_streamOnUpload">Prism.RendererOptions.streamOnUpload</a> disabled. Upload the catalog once, extract its world, and keep a <a href="#Prism_WorldStreaming">Prism.WorldStreaming</a> controller for that pair. The controller keeps the file-backed geometry and images referenced by the engine's active or prefetched cells. Images used by several cell materials share residency. An image without data reads a shared neutral texel while its first levels arrive.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">var</span> renderer = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Prism">Prism</a></span>.<span class="SCst"><a href="#Prism_Renderer">Renderer</a></span>.<span class="SFct">create</span>(device, {streamOnUpload: <span class="SKwd">false</span>})
+<span class="SKwd">try</span> renderer.<span class="SFct">upload</span>(<span class="SKwd">ref</span> catalog)
+<span class="SKwd">var</span> world: <span class="SCst"><a href="#namespace_Prism">Prism</a></span>.<span class="SCst"><a href="#Prism_RenderWorld">RenderWorld</a></span>
+world.<span class="SFct">extract</span>(<span class="SKwd">ref</span> catalog)
+<span class="SKwd">var</span> cells = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Prism">Prism</a></span>.<span class="SCst"><a href="#Prism_WorldStreaming">WorldStreaming</a></span>.<span class="SFct">create</span>(<span class="SKwd">ref</span> renderer, <span class="SKwd">ref</span> world)
+
+<span class="SKwd">let</span> placements: [<span class="SNum">1</span>] <span class="SCst"><a href="#namespace_Prism">Prism</a></span>.<span class="SCst"><a href="#Prism_StreamCellPlacement">StreamCellPlacement</a></span> = [{<span class="SNum">0</span>, <span class="SCst">Core</span>.<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Matrix4x4">Matrix4x4</a></span>.<span class="SFct">createIdentity</span>()}]
+<span class="SKwd">try</span> cells.<span class="SFct">prefetch</span>(<span class="SNum">42</span>, placements)
+
+<span class="SCmt">// Repeat this block on the render thread as the engine advances frames.</span>
+<span class="SLgc">if</span> cells.<span class="SFct">isReady</span>(<span class="SNum">42</span>)
+{
+    cells.<span class="SFct">setVisible</span>(<span class="SNum">42</span>, <span class="SKwd">true</span>)
+}
+
+<span class="SKwd">try</span> renderer.<span class="SFct">render</span>(<span class="SKwd">ref</span> world, camera, target, {})</span></div>
+<p>Choose prefetch candidates from the engine's spatial index. Call <a href="#Prism_WorldStreaming_setVisible">Prism.WorldStreaming.setVisible</a> to place the instances or retain a hidden cell's resources for a likely return. Call <a href="#Prism_WorldStreaming_remove">Prism.WorldStreaming.remove</a> for cells outside the retained range or made obsolete by a teleport. Removal cancels outstanding reads and returns the cell's unshared textures, geometry and traced proxies to the renderer. The device reclaims allocations once queued frames have finished using them.</p>
+<p>Track the active set and resident bytes with <a href="#Prism_Renderer_imageStreamingStats">Prism.Renderer.imageStreamingStats</a> and <a href="#Prism_Renderer_meshStreamingStats">Prism.Renderer.meshStreamingStats</a>. The memory budgets account for logical residency and admit finer levels after reserving the active texture tails and coarsest geometry and proxies. Size the retained cell set so that its coarse data fits, including overlap during transitions. On Vulkan, <a href="#Prism_VulkanDeviceStats_retiringBytes">Prism.VulkanDeviceStats.retiringBytes</a> reports the bytes still held by released resources that are awaiting GPU completion.</p>
+<h3 id="guide_Stream_world_cells_Prioritize_the_cameras_in_the_next_frame">Prioritize the cameras in the next frame</h3>
+<p><a href="#Prism_Renderer_render">Prism.Renderer.render</a> and <a href="#Prism_Renderer_renderViews">Prism.Renderer.renderViews</a> measure the camera draws that survive frustum culling before choosing uploads. Meshes that are still loading contribute through their bounds, so their geometry and textures can advance together. Each output contributes its estimated screen coverage weighted by its pixel area. The greatest magnification across views drives texture detail and the greatest projected mesh error drives geometry detail. Submit cameras that share a budget in one call to <a href="#Prism_Renderer_renderViews">Prism.Renderer.renderViews</a>.</p>
+<p>The upload scheduler ranks ready geometry and textures together. Visible coarse geometry, whole images and texture tails precede optional detail. Coverage and projected error or magnification rank requests within those groups. Each asset type still has its own upload and residency budget. If Vulkan refuses visible base data, the next plan makes optional detail evictable to free space for the retry. <a href="#Prism_Renderer_setMeshPriority">Prism.Renderer.setMeshPriority</a> and <a href="#Prism_Renderer_setImagePriority">Prism.Renderer.setImagePriority</a> can adjust asset urgency. The engine can remove cells made obsolete by a teleport to release their pending reads and residency.</p>
+<p>On Vulkan, each view reduces opaque depth into tiles and reads back the nearest and farthest depths asynchronously. Prism projects boxes into the camera that captured the depth. During translation, it checks extra tiles around the box and falls back to frustum demand if a nearby surface might shift by more than that margin.</p>
+<p>The same feedback nominates camera draws for occlusion rejection. Prism omits a draw only if a retained opaque triangle or convex triangle pair in the current camera covers the draw's projected bounds at a nearer depth. This check uses the current transforms and raster projection, so a moving occluder can reveal the object in the same frame. The camera's depth and shading passes both skip confirmed draws. Shadow, transparent and picking passes keep their own draw lists.</p>
+<p>A step exceeding a quarter of the smaller orbit distance or a turn exceeding 15 degrees invalidates the view's earlier captures, including readbacks still pending. The engine can also call <a href="#Prism_Renderer_resetView">Prism.Renderer.resetView</a> for a known cut. A changed lens, resolution, or instance set invalidates previous feedback. Missing results and multisampling without a single-sample G-buffer use the frustum estimate.</p>
+<p>Previously submitted reads can finish after a priority change. The exact mip levels sampled by shaders are outside the current estimate. Shadow meshes and levels still used by a fade carry demand from the preceding draw.</p>
+<h3 id="guide_Stream_world_cells_Mount_packs_while_the_world_is_running">Mount packs while the world is running</h3>
+<p>Use <a href="#Prism_WorldPack_write">Prism.WorldPack.write</a> during asset preparation to wrap a self-contained GLB in a chunked pack. Use static primitives with file-backed geometry and embedded images that can be deferred. Call <a href="#Prism_WorldPack_open">Prism.WorldPack.open</a> on a loading thread. It reads the pack index and the GLB metadata by range. The static vertices, indices and image bytes remain in the pack.</p>
+<p>Pass the opened pack to <a href="#Prism_WorldStreaming_mountPack">Prism.WorldStreaming.mountPack</a> between frames. The returned <a href="#Prism_WorldPackMount_firstMesh">Prism.WorldPackMount.firstMesh</a> is the base to add to that pack's mesh indices when building cell placements. Previous mounts, cells and instance handles keep their indices. The controller can prefetch the new cell while another cell is visible, or remove the old one first when the overlap would exceed the available memory. Dropping the opened metadata after mounting is safe. Keep the pack file available until the renderer releases the catalog.</p>
+<h3 id="guide_Stream_world_cells_Set_a_physical_device_memory_ceiling">Set a physical device memory ceiling</h3>
+<p>Set <a href="#Prism_VulkanDeviceOptions_memoryBudget">Prism.VulkanDeviceOptions.memoryBudget</a> when opening the device. It caps the sum of Vulkan device memory commitments, including allocator blocks, upload staging, replacement allocations and memory that remains held by GPU work after a cell leaves. Use <a href="#Prism_VulkanDeviceOptions_renderMemoryReserve">Prism.VulkanDeviceOptions.renderMemoryReserve</a> to leave space for frame targets, render graph transients and other allocations outside streaming uploads.</p>
+<p>A streaming delivery refused by the ceiling stays queued and can retry when a later frame collects retired allocations. Pixels and geometry become visible once their uploads complete. Inspect <a href="#Prism_VulkanDeviceStats_peakAllocatedBytes">Prism.VulkanDeviceStats.peakAllocatedBytes</a> and <a href="#Prism_VulkanDeviceStats_budgetDenials">Prism.VulkanDeviceStats.budgetDenials</a> to tune the retained set and the overlap between cells. Leave enough memory for the frame itself and for the largest required upload. A device allocation outside streaming reports <a href="#Prism_GpuMemoryBudgetError">Prism.GpuMemoryBudgetError</a> when it cannot fit.</p>
+<p>Tools can mount pack files and read Vulkan memory statistics through <a href="#Prism_WorldStreaming_registerCommands">Prism.WorldStreaming.registerCommands</a> on the renderer's thread.</p>
+</section>
 <section class="api-guide api-file-documentation"><h2 id="file-documentation">File documentation</h2>
 <h3 id="file_src_codec_draco_attributes_swg"><code>src/codec/draco/attributes.swg</code></h3>
 <p>Format: Draco point attributes, version 2.2. Supported: Generic, integer, quantized and octahedral normal attributes of sequential and edgebreaker meshes. Role: This file reads the attribute descriptors and values of a mesh and restores their final form.</p>
@@ -1267,6 +1324,8 @@ renderer.settings.solarSky.hour = <span class="SNum">17.5</span></span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_GlobalIlluminationSettings">Prism.GlobalIlluminationSettings</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>How a <a href="#Prism_Renderer">Prism.Renderer</a> lights a scene with ray-traced global illumination.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_GpuMemoryBudgetError">Prism.GpuMemoryBudgetError</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Reports a Vulkan allocation that would exceed <a href="#Prism_VulkanDeviceOptions_memoryBudget">Prism.VulkanDeviceOptions.memoryBudget</a>.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Prism_IDevice">Prism.IDevice</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Executes rendering work on one GPU through one graphics API.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ImageFile">Prism.ImageFile</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Where the encoded bytes of a scene image are stored, for a renderer that streams the image</p>
@@ -1387,6 +1446,8 @@ renderer.settings.solarSky.hour = <span class="SNum">17.5</span></span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_SpecularParameters">Prism.SpecularParameters</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Parameters of the specular layer of a dielectric, after <span class="code-inline">KHR_materials_specular</span>.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_StreamCellPlacement">Prism.StreamCellPlacement</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A mesh placement supplied by the engine for a streamed world cell.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Prism_SubmitDesc">Prism.SubmitDesc</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes one submission to <a href="#Prism_IDevice_submit">Prism.IDevice.submit</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_SubmitTicket">Prism.SubmitTicket</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A point on the timeline of a queue, reached when the work of one submission is complete.</p>
@@ -1448,6 +1509,12 @@ renderer.settings.solarSky.hour = <span class="SNum">17.5</span></span></div>
 <tr><td class="code-type"><a href="#Prism_VulkanDeviceOptions">Prism.VulkanDeviceOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Options of <a href="#Prism_VulkanDevice_open">Prism.VulkanDevice.open</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_VulkanDeviceStats">Prism.VulkanDeviceStats</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Counters a <a href="#Prism_VulkanDevice">Prism.VulkanDevice</a> keeps for tests and diagnostics.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldPack">Prism.WorldPack</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Metadata of a self-contained world pack whose geometry and images can be streamed later.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldPackMount">Prism.WorldPackMount</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Stable renderer mesh indices assigned when a catalog is mounted.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming">Prism.WorldStreaming</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Prefetches, places and unloads cells of a world using a single renderer resource catalog.</p>
 </td></tr>
 </tbody>
 </table>
@@ -1697,6 +1764,10 @@ renderer.settings.solarSky.hour = <span class="SNum">17.5</span></span></div>
 <tr><td class="code-type"><a href="#Prism_ViewCommands_Status">ViewCommands.Status</a></td><td><p>Reads the render worker's <a href="#Prism_ViewStatus">Prism.ViewStatus</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ViewCommands_Timings">ViewCommands.Timings</a></td><td><p>Reads an owned <a href="#Prism_FrameTimings">Prism.FrameTimings</a> snapshot for the last measured frame.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_MemoryStats">WorldStreaming.MemoryStats</a></td><td><p>Reads a snapshot of <a href="#Prism_VulkanDeviceStats">Prism.VulkanDeviceStats</a> for the renderer's device.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_MountPack">WorldStreaming.MountPack</a></td><td><p>Mounts a pack file and returns its <a href="#Prism_WorldPackMount">Prism.WorldPackMount</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_DebugDraw_Writer_MaxSegments">Writer.MaxSegments</a></td><td><p>Most segments of a curve drawn with lines.</p>
 </td></tr>
@@ -2337,6 +2408,8 @@ renderer.settings.solarSky.hour = <span class="SNum">17.5</span></span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Renderer_setImagePriority">Renderer.setImagePriority</a></td><td><p>Changes how urgently image <span class="code-inline">image</span> of the uploaded scene streams in, among the images the</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_Renderer_setImageStreamingActive">Renderer.setImageStreamingActive</a></td><td><p>Controls whether the file-backed image at <span class="code-inline">index</span> in the uploaded scene can reside.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Prism_Renderer_setImageUploadBudget">Renderer.setImageUploadBudget</a></td><td><p>Sets the bytes of streamed image levels the renderer writes to the GPU per frame, at most,</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Renderer_setMeshLevelError">Renderer.setMeshLevelError</a></td><td><p>Sets how many screen pixels the error of a level of detail may cover where a primitive is</p>
@@ -2350,6 +2423,8 @@ renderer.settings.solarSky.hour = <span class="SNum">17.5</span></span></div>
 <tr><td class="code-type"><a href="#Prism_Renderer_setMeshPriority">Renderer.setMeshPriority</a></td><td><p>Changes how urgently the primitives of mesh <span class="code-inline">mesh</span> of the uploaded scene stream in, among</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Renderer_setMeshShadowLevelError">Renderer.setMeshShadowLevelError</a></td><td><p>Sets how many texels of a shadow view the error of a level of detail may cover where a</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_Renderer_setMeshStreamingActive">Renderer.setMeshStreamingActive</a></td><td><p>Controls whether the file-backed primitives of <span class="code-inline">mesh</span> in the uploaded scene can reside.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Renderer_setMeshUploadBudget">Renderer.setMeshUploadBudget</a></td><td><p>Sets the bytes of streamed geometry the renderer writes to the GPU per frame, at most, which</p>
 </td></tr>
@@ -2557,6 +2632,28 @@ renderer.settings.solarSky.hour = <span class="SNum">17.5</span></span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_VulkanDevice_waitForShaderCooks">VulkanDevice.waitForShaderCooks</a></td><td><p>Waits until the queued shader and pipeline cooks finish.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldPack_open">WorldPack.open</a></td><td><p>Reads a world's catalog from <span class="code-inline">path</span>, deferring geometry and image data to the renderer.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldPack_write">WorldPack.write</a></td><td><p>Writes an asset pack from a self-contained GLB with file-backed static meshes and images.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_clear">WorldStreaming.clear</a></td><td><p>Releases every registered cell. The same controller can prefetch new cells afterwards.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_create">WorldStreaming.create</a></td><td><p>Creates a controller for an uploaded renderer and its extracted world.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_isReady">WorldStreaming.isReady</a></td><td><p>Reports whether <span class="code-inline">id</span> has drawable geometry and at least the first data of every image.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_mountPack">WorldStreaming.mountPack</a></td><td><p>Appends the catalog of <span class="code-inline">pack</span> without changing the indices of existing assets or cells.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_opDrop">WorldStreaming.opDrop</a></td><td><p>Releases the registered cells and their instances when the controller is dropped.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_prefetch">WorldStreaming.prefetch</a></td><td><p>Registers <span class="code-inline">id</span>, copies its placements and requests their file-backed resources.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_registerCommands">WorldStreaming.registerCommands</a></td><td><p>Registers the pack and memory commands for this controller.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_remove">WorldStreaming.remove</a></td><td><p>Releases <span class="code-inline">id</span> and its instances, returning whether it was registered.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_setVisible">WorldStreaming.setVisible</a></td><td><p>Places or takes out the instances of <span class="code-inline">id</span>, keeping its resources requested.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Prism_DebugDraw_Writer_arrow">Writer.arrow</a></td><td><p>Adds an arrow from <span class="code-inline">tail</span> to <span class="code-inline">head</span>, its head a fifth of its length unless <span class="code-inline">headSize</span> is given.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_DebugDraw_Writer_axes">Writer.axes</a></td><td><p>Adds the axes of <span class="code-inline">transform</span> from its origin, <span class="code-inline">size</span> long: X red, Y green, Z blue.</p>
@@ -2721,6 +2818,8 @@ renderer.settings.solarSky.hour = <span class="SNum">17.5</span></span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_GlobalIlluminationSettings">Prism.GlobalIlluminationSettings</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>How a <a href="#Prism_Renderer">Prism.Renderer</a> lights a scene with ray-traced global illumination.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_GpuMemoryBudgetError">Prism.GpuMemoryBudgetError</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Reports a Vulkan allocation that would exceed <a href="#Prism_VulkanDeviceOptions_memoryBudget">Prism.VulkanDeviceOptions.memoryBudget</a>.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Prism_IDevice">Prism.IDevice</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Executes rendering work on one GPU through one graphics API.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ImageFile">Prism.ImageFile</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Where the encoded bytes of a scene image are stored, for a renderer that streams the image</p>
@@ -2841,6 +2940,8 @@ renderer.settings.solarSky.hour = <span class="SNum">17.5</span></span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_SpecularParameters">Prism.SpecularParameters</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Parameters of the specular layer of a dielectric, after <span class="code-inline">KHR_materials_specular</span>.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_StreamCellPlacement">Prism.StreamCellPlacement</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A mesh placement supplied by the engine for a streamed world cell.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Prism_SubmitDesc">Prism.SubmitDesc</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes one submission to <a href="#Prism_IDevice_submit">Prism.IDevice.submit</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_SubmitTicket">Prism.SubmitTicket</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A point on the timeline of a queue, reached when the work of one submission is complete.</p>
@@ -2902,6 +3003,12 @@ renderer.settings.solarSky.hour = <span class="SNum">17.5</span></span></div>
 <tr><td class="code-type"><a href="#Prism_VulkanDeviceOptions">Prism.VulkanDeviceOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Options of <a href="#Prism_VulkanDevice_open">Prism.VulkanDevice.open</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_VulkanDeviceStats">Prism.VulkanDeviceStats</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Counters a <a href="#Prism_VulkanDevice">Prism.VulkanDevice</a> keeps for tests and diagnostics.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldPack">Prism.WorldPack</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Metadata of a self-contained world pack whose geometry and images can be streamed later.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldPackMount">Prism.WorldPackMount</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Stable renderer mesh indices assigned when a catalog is mounted.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming">Prism.WorldStreaming</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Prefetches, places and unloads cells of a world using a single renderer resource catalog.</p>
 </td></tr>
 </tbody>
 </table>
@@ -4735,7 +4842,7 @@ overlay.<span class="SFct">publish</span>()</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_CookOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.CookOptions</span> <a class="api-item-permalink" href="#Prism_CookOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L86">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_CookOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.CookOptions</span> <a class="api-item-permalink" href="#Prism_CookOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L87">src</a></div>
 <p>What a <a href="#Prism_Renderer">Prism.Renderer</a> cooks, and where it keeps what it cooked (std.prism.024).</p>
 <p>The renderer cooks the images without levels into textures of levels, the streamed primitives into levels of detail, and the environments and the BRDF table it bakes. Each result lives in the tiers of a <a href="std.assets.html#Assets_Cook_Cache">Assets.Cook.Cache</a> under a key that hashes the content of its sources: a local directory first, then, when <span class="code-inline">shared</span> is given, a directory that several machines share, such as a network share, where a result one machine published is found by the others. A shared tier that does not answer within <span class="code-inline">sharedTimeout</span> milliseconds is left alone for a while: the renderer cooks instead of waiting.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">CookOptions</span></span></div>
@@ -5447,6 +5554,19 @@ loop
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Prism_GpuMemoryBudgetError" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.GpuMemoryBudgetError</span> <a class="api-item-permalink" href="#Prism_GpuMemoryBudgetError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L83">src</a></div>
+<p>Reports a Vulkan allocation that would exceed <a href="#Prism_VulkanDeviceOptions_memoryBudget">Prism.VulkanDeviceOptions.memoryBudget</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">GpuMemoryBudgetError</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Prism_GpuMemoryBudgetError_base" class="code-type">base</td><td class="code-type"><a href="swag.runtime.html#Swag_BaseError">Swag.BaseError</a></td><td><p>Embedded base state.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-interface"><span id="Prism_IDevice" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Prism.IDevice</span> <a class="api-item-permalink" href="#Prism_IDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L571">src</a></div>
 <p>Executes rendering work on one GPU through one graphics API.</p>
 <p>Every backend implements this explicit contract; nothing above the device layer talks to a graphics API. The contract is shaped after Vulkan and Direct3D 12, and Vulkan 1.3 is the one backend; <a href="#Prism_DeviceFeatures">Prism.DeviceFeatures</a> says what a device supports. Resources are named by handles that only the device creating them understands. A device is used from one thread at a time, the thread that created it unless the backend says otherwise. Creation reports driver failures through <span class="code-inline">fail</span>. Destroying an invalid handle does nothing.</p>
@@ -5570,6 +5690,8 @@ loop
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td id="Prism_ImageStreamingStats_active" class="code-type">active</td><td class="code-type">u32</td><td><p>Images currently allowed to load and reside.</p>
+</td></tr>
 <tr><td id="Prism_ImageStreamingStats_changes" class="code-type">changes</td><td class="code-type">u64</td><td><p>Changes of resident levels since the upload: raises and drops.</p>
 </td></tr>
 <tr><td id="Prism_ImageStreamingStats_complete" class="code-type">complete</td><td class="code-type">u32</td><td><p>Those with every level on the GPU.</p>
@@ -5662,7 +5784,7 @@ loop
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_InstanceHandle" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.InstanceHandle</span> <a class="api-item-permalink" href="#Prism_InstanceHandle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L15">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_InstanceHandle" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.InstanceHandle</span> <a class="api-item-permalink" href="#Prism_InstanceHandle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L17">src</a></div>
 <p>Names an instance of a <a href="#Prism_RenderWorld">Prism.RenderWorld</a>; the zero value names nothing.</p>
 <p>A handle stays valid until its instance is removed. The slot is then reused by a later instance under another generation, so the old handle never names the new instance.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">InstanceHandle</span></span></div>
@@ -6154,9 +6276,11 @@ loop
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td id="Prism_MeshStreamingStats_active" class="code-type">active</td><td class="code-type">u32</td><td><p>Primitives currently allowed to load and reside.</p>
+</td></tr>
 <tr><td id="Prism_MeshStreamingStats_bytes" class="code-type">bytes</td><td class="code-type">u64</td><td><p>Bytes of vertex streams and indices written for them since the upload.</p>
 </td></tr>
-<tr><td id="Prism_MeshStreamingStats_cooked" class="code-type">cooked</td><td class="code-type">u32</td><td><p>Those streamed by level of detail, from a cooked pack or cooked in this run.</p>
+<tr><td id="Prism_MeshStreamingStats_cooked" class="code-type">cooked</td><td class="code-type">u32</td><td><p>Active primitives streamed by level of detail from a cooked pack.</p>
 </td></tr>
 <tr><td id="Prism_MeshStreamingStats_drawnTriangles" class="code-type">drawnTriangles</td><td class="code-type">u64</td><td><p>Triangles the camera's draws of the last frame held, every primitive included, both levels of a crossfade.</p>
 </td></tr>
@@ -6691,7 +6815,7 @@ loop
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_Renderer" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.Renderer</span> <a class="api-item-permalink" href="#Prism_Renderer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L186">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_Renderer" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.Renderer</span> <a class="api-item-permalink" href="#Prism_Renderer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L193">src</a></div>
 <p>Draws a <a href="#Prism_RenderWorld">Prism.RenderWorld</a> through an <a href="#Prism_IDevice">Prism.IDevice</a>, with physically based shading.</p>
 <p>The renderer borrows the device, which must outlive it. <a href="#Prism_Renderer_upload">Prism.Renderer.upload</a> copies the geometry, images, samplers and materials of a scene to the GPU; <a href="#Prism_Renderer_render">Prism.Renderer.render</a> then draws a render world extracted from that same scene, from a camera into a target, as many times as needed.</p>
 <p>Shading follows the Khronos glTF Sample Viewer: the metallic-roughness model and every material extension the importer reads (clearcoat, specular, index of refraction, sheen, iridescence, anisotropy, transmission, volume, diffuse transmission, dispersion, emissive strength, unlit), each texture with its coordinate set, <span class="code-inline">KHR_texture_transform</span> and glTF sampler, vertex colors, the three alpha modes, and double-sided lighting. Surfaces are lit by an environment prefiltered for image-based lighting: <a href="#Prism_Renderer_setEnvironment">Prism.Renderer.setEnvironment</a> bakes one from an HDR image, and the first frame that has none bakes a neutral studio (<a href="#Prism_Environment_studioImage">Prism.Environment.studioImage</a>). Baked environments, cooked textures and the levels of detail of streamed primitives are kept in a cook cache (<a href="#Prism_CookOptions">Prism.CookOptions</a>), so that a later run, or another machine sharing the cache, reads them back instead of computing them again. On a device with storage buffers, the world's punctual lights are assigned to clusters of the view by a <a href="#Prism_LightGrid">Prism.LightGrid</a> and shaded with their shadows (<a href="#Prism_ShadowSettings">Prism.ShadowSettings</a>); a world with lights is lit by them instead of the headlight.</p>
@@ -6755,6 +6879,8 @@ loop
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Renderer_setImagePriority">setImagePriority</a></td><td><p>Changes how urgently image <span class="code-inline">image</span> of the uploaded scene streams in, among the images the</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_Renderer_setImageStreamingActive">setImageStreamingActive</a></td><td><p>Controls whether the file-backed image at <span class="code-inline">index</span> in the uploaded scene can reside.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Prism_Renderer_setImageUploadBudget">setImageUploadBudget</a></td><td><p>Sets the bytes of streamed image levels the renderer writes to the GPU per frame, at most,</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Renderer_setMeshLevelError">setMeshLevelError</a></td><td><p>Sets how many screen pixels the error of a level of detail may cover where a primitive is</p>
@@ -6769,6 +6895,8 @@ loop
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Renderer_setMeshShadowLevelError">setMeshShadowLevelError</a></td><td><p>Sets how many texels of a shadow view the error of a level of detail may cover where a</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_Renderer_setMeshStreamingActive">setMeshStreamingActive</a></td><td><p>Controls whether the file-backed primitives of <span class="code-inline">mesh</span> in the uploaded scene can reside.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Prism_Renderer_setMeshUploadBudget">setMeshUploadBudget</a></td><td><p>Sets the bytes of streamed geometry the renderer writes to the GPU per frame, at most, which</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Renderer_setRenderScale">setRenderScale</a></td><td><p>Renders the following frames at <span class="code-inline">scale</span> times the target's width and height, rounded to the</p>
@@ -6778,7 +6906,7 @@ loop
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_RendererOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.RendererOptions</span> <a class="api-item-permalink" href="#Prism_RendererOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L110">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_RendererOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.RendererOptions</span> <a class="api-item-permalink" href="#Prism_RendererOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L111">src</a></div>
 <p>Settings of a <a href="#Prism_Renderer">Prism.Renderer</a>, fixed when it is created.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">RendererOptions</span></span></div>
 </section>
@@ -6790,6 +6918,8 @@ loop
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_RendererOptions_deferMaterialPipelines">deferMaterialPipelines</a></td><td class="code-type">bool</td><td><p>Builds material shaders and graphics pipelines off the render thread on Vulkan.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_RendererOptions_streamOnUpload">streamOnUpload</a></td><td class="code-type">bool</td><td><p>Starts file-backed geometry and image streaming for each uploaded scene.</p>
+</td></tr>
 </tbody>
 </table>
 <h3 id="Prism_RendererOptions_member-details">Field details</h3>
@@ -6797,6 +6927,10 @@ loop
 <section class="api-member-detail"><h4 id="Prism_RendererOptions_deferMaterialPipelines"><span class="api-member-name">deferMaterialPipelines</span><a class="api-member-permalink" href="#Prism_RendererOptions_deferMaterialPipelines" aria-label="Permalink">#</a></h4>
 <p>Builds material shaders and graphics pipelines off the render thread on Vulkan.</p>
 <p>While a material's pipelines are pending, frames omit its affected draws and continue.</p>
+</section>
+<section class="api-member-detail"><h4 id="Prism_RendererOptions_streamOnUpload"><span class="api-member-name">streamOnUpload</span><a class="api-member-permalink" href="#Prism_RendererOptions_streamOnUpload" aria-label="Permalink">#</a></h4>
+<p>Starts file-backed geometry and image streaming for each uploaded scene.</p>
+<p>Set to false when the engine selects the resources of active world cells with <a href="#Prism_Renderer_setMeshStreamingActive">Prism.Renderer.setMeshStreamingActive</a> and <a href="#Prism_Renderer_setImageStreamingActive">Prism.Renderer.setImageStreamingActive</a>.</p>
 </section>
 </div>
 <section class="api-symbol">
@@ -6898,7 +7032,7 @@ loop
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_RenderWorld" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.RenderWorld</span> <a class="api-item-permalink" href="#Prism_RenderWorld" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L206">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_RenderWorld" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.RenderWorld</span> <a class="api-item-permalink" href="#Prism_RenderWorld" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L213">src</a></div>
 <p>What a renderer draws, extracted from a <a href="#Prism_Scene">Prism.Scene</a> into flat arrays.</p>
 <p>A frame never reads the authored scene: <a href="#Prism_RenderWorld_extract">Prism.RenderWorld.extract</a> copies what drawing needs into one slot per instance, a mesh placed by a node, with its world transform, its normal matrix and its world box, in separate arrays that culling and recording walk in order. The world also keeps the local box of every mesh and primitive, so an instance can move without the scene. A node with <span class="code-inline">EXT_mesh_gpu_instancing</span> instances places one instance per entry of <a href="#Prism_Node_instances">Prism.Node.instances</a>. The punctual lights that nodes place are extracted the same way, one slot per light under a stable <a href="#Prism_LightHandle">Prism.LightHandle</a>; a hidden node places no light, and neither do the nodes under it.</p>
 <p>Instances are named by stable <a href="#Prism_InstanceHandle">Prism.InstanceHandle</a> values. After a node moves, <a href="#Prism_RenderWorld_refresh">Prism.RenderWorld.refresh</a> updates only the instances of that node and its descendants; <a href="#Prism_RenderWorld_add">Prism.RenderWorld.add</a>, <a href="#Prism_RenderWorld_setTransform">Prism.RenderWorld.setTransform</a> and <a href="#Prism_RenderWorld_remove">Prism.RenderWorld.remove</a> change single instances, as simulation or streaming does. The world refers to meshes by their index in the scene it was extracted from, and draws with the GPU copy a <a href="#Prism_Renderer">Prism.Renderer</a> uploaded from that same scene.</p>
@@ -7369,6 +7503,21 @@ loop
 <tr><td id="Prism_SpecularParameters_color" class="code-type">color</td><td class="code-type"><a href="std.core.html#Core_Math_Vector3">Core.Math.Vector3</a></td><td><p>Linear color of the reflection at normal incidence.</p>
 </td></tr>
 <tr><td id="Prism_SpecularParameters_factor" class="code-type">factor</td><td class="code-type">f32</td><td><p>Strength of the specular reflection.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Prism_StreamCellPlacement" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.StreamCellPlacement</span> <a class="api-item-permalink" href="#Prism_StreamCellPlacement" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldstreaming.swg#L6">src</a></div>
+<p>A mesh placement supplied by the engine for a streamed world cell.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">StreamCellPlacement</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Prism_StreamCellPlacement_mesh" class="code-type">mesh</td><td class="code-type">u32</td><td><p>Mesh index in the scene uploaded to the renderer.</p>
+</td></tr>
+<tr><td id="Prism_StreamCellPlacement_transform" class="code-type">transform</td><td class="code-type"><a href="std.core.html#Core_Math_Matrix4x4">Core.Math.Matrix4x4</a></td><td><p>Mesh-local to world transform.</p>
 </td></tr>
 </tbody>
 </table>
@@ -8038,7 +8187,7 @@ loop
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_VulkanDevice" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.VulkanDevice</span> <a class="api-item-permalink" href="#Prism_VulkanDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L97">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_VulkanDevice" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.VulkanDevice</span> <a class="api-item-permalink" href="#Prism_VulkanDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L114">src</a></div>
 <p>The Vulkan 1.3 implementation of <a href="#Prism_IDevice">Prism.IDevice</a>, the one backend of Prism.</p>
 <p><a href="#Prism_VulkanDevice_open">Prism.VulkanDevice.open</a> picks the first Vulkan 1.3 device with dynamic rendering, synchronization2, timeline semaphores, descriptor indexing and depth clip control, and fails without one. The device has no thread affinity, but it is used from one thread at a time.</p>
 <p>Where the device has them, it also enables storage images of the extended formats (<span class="code-inline">storageTextures</span>), and acceleration structures with ray queries (<span class="code-inline">rayQuery</span>); <a href="#Prism_IDevice_features">Prism.IDevice.features</a> reports what it found. Shaders arrive as GLSL 4.50 written against the Prism prelude. Their SPIR-V is a cooked asset (<a href="std.shader.html#Shader_Cache">Shader.Cache</a>): the device finds it in its tiers (the local one under <span class="code-inline">cacheDirectory</span>, the baked set shipped with the program, a shared one), and otherwise compiles it with shaderc when the library is installed; it then gives the uniform blocks and samplers of <a href="#Prism_PipelineDesc">Prism.PipelineDesc</a> their bindings by name. A pipeline whose shaders no tier holds and that names fallback shaders found in a tier is created from them at once, while its own shaders cook on a thread of the device; a later submission swaps the cooked pipeline in, its compilation done off the frame (unless <span class="code-inline">shaderFallbacks</span> is off). Clip depth runs from -1 to 1, as the projections of Prism produce it, and row zero of a target is its bottom row, at clip y -1.</p>
@@ -8077,6 +8226,10 @@ loop
 </td></tr>
 <tr><td id="Prism_VulkanDeviceOptions_compileShaders" class="code-type">compileShaders</td><td class="code-type">bool</td><td><p>Whether a shader that no tier holds is compiled with shaderc, when the library is installed.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_VulkanDeviceOptions_memoryBudget">memoryBudget</a></td><td class="code-type">u64</td><td><p>Maximum bytes of Vulkan device memory this device may allocate. Zero allows any size.</p>
+</td></tr>
+<tr><td id="Prism_VulkanDeviceOptions_renderMemoryReserve" class="code-type">renderMemoryReserve</td><td class="code-type">u64</td><td><p>Bytes of <span class="code-inline">memoryBudget</span> reserved for allocations outside streaming uploads.</p>
+</td></tr>
 <tr><td id="Prism_VulkanDeviceOptions_shaderFallbacks" class="code-type">shaderFallbacks</td><td class="code-type">bool</td><td><p>Whether a pipeline whose shaders no tier holds draws with its fallback while they cook; off, they compile at once, as a frame read back must be exact.</p>
 </td></tr>
 <tr><td id="Prism_VulkanDeviceOptions_sharedShaders" class="code-type">sharedShaders</td><td class="code-type">string</td><td><p>Shared tier of cooked shaders, read and written, such as a directory on a network volume; empty for none.</p>
@@ -8091,9 +8244,13 @@ loop
 <p>Directory of the pipeline cache and its <span class="code-inline">shaders</span> subdirectory of cooked shaders.</p>
 <p>Empty selects <span class="code-inline">%LOCALAPPDATA%/Swag/Prism</span> on Windows, or <span class="code-inline">swag-prism</span> under the temporary directory when local application data is unavailable.</p>
 </section>
+<section class="api-member-detail"><h4 id="Prism_VulkanDeviceOptions_memoryBudget"><span class="api-member-name">memoryBudget</span><a class="api-member-permalink" href="#Prism_VulkanDeviceOptions_memoryBudget" aria-label="Permalink">#</a></h4>
+<p>Maximum bytes of Vulkan device memory this device may allocate. Zero allows any size.</p>
+<p>Counts whole allocator blocks, upload staging and allocations held by queued work. Driver-private memory and memory allocated by other devices are outside this limit.</p>
+</section>
 </div>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_VulkanDeviceStats" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.VulkanDeviceStats</span> <a class="api-item-permalink" href="#Prism_VulkanDeviceStats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L40">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_VulkanDeviceStats" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.VulkanDeviceStats</span> <a class="api-item-permalink" href="#Prism_VulkanDeviceStats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L48">src</a></div>
 <p>Counters a <a href="#Prism_VulkanDevice">Prism.VulkanDevice</a> keeps for tests and diagnostics.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">VulkanDeviceStats</span></span></div>
 </section>
@@ -8105,6 +8262,8 @@ loop
 </td></tr>
 <tr><td id="Prism_VulkanDeviceStats_blockingCompiles" class="code-type">blockingCompiles</td><td class="code-type">u64</td><td><p>Shaders compiled on the thread that created a pipeline, which waited for them.</p>
 </td></tr>
+<tr><td id="Prism_VulkanDeviceStats_budgetDenials" class="code-type">budgetDenials</td><td class="code-type">u64</td><td><p>Allocation attempts refused by the device memory budget.</p>
+</td></tr>
 <tr><td id="Prism_VulkanDeviceStats_draws" class="code-type">draws</td><td class="code-type">u64</td><td><p>Draw commands.</p>
 </td></tr>
 <tr><td id="Prism_VulkanDeviceStats_failedCooks" class="code-type">failedCooks</td><td class="code-type">u32</td><td><p>Pipelines whose own shaders did not compile: they keep the fallback.</p>
@@ -8115,11 +8274,15 @@ loop
 </td></tr>
 <tr><td id="Prism_VulkanDeviceStats_parallelLists" class="code-type">parallelLists</td><td class="code-type">u64</td><td><p>Lists translated as parallel jobs, each in its own command pool.</p>
 </td></tr>
+<tr><td id="Prism_VulkanDeviceStats_peakAllocatedBytes" class="code-type">peakAllocatedBytes</td><td class="code-type">u64</td><td><p>Highest <span class="code-inline">allocatedBytes</span> since opening the device.</p>
+</td></tr>
 <tr><td id="Prism_VulkanDeviceStats_pendingPipelines" class="code-type">pendingPipelines</td><td class="code-type">u32</td><td><p>Of them, those whose own shaders are cooking now.</p>
 </td></tr>
 <tr><td id="Prism_VulkanDeviceStats_pipelineBinds" class="code-type">pipelineBinds</td><td class="code-type">u64</td><td><p><span class="code-inline">vkCmdBindPipeline</span> calls.</p>
 </td></tr>
 <tr><td id="Prism_VulkanDeviceStats_pushConstantWrites" class="code-type">pushConstantWrites</td><td class="code-type">u64</td><td><p><span class="code-inline">vkCmdPushConstants</span> calls.</p>
+</td></tr>
+<tr><td id="Prism_VulkanDeviceStats_retiringBytes" class="code-type">retiringBytes</td><td class="code-type">u64</td><td><p>Of <span class="code-inline">usedBytes</span>, bytes awaiting queued GPU work before reclamation.</p>
 </td></tr>
 <tr><td id="Prism_VulkanDeviceStats_setBinds" class="code-type">setBinds</td><td class="code-type">u64</td><td><p><span class="code-inline">vkCmdBindDescriptorSets</span> calls of legacy sets.</p>
 </td></tr>
@@ -8140,6 +8303,80 @@ loop
 <tr><td id="Prism_VulkanDeviceStats_variantMisses" class="code-type">variantMisses</td><td class="code-type">u32</td><td><p>Pipelines specialized at their first draw for formats they did not state.</p>
 </td></tr>
 <tr><td id="Prism_VulkanDeviceStats_vertexBufferBinds" class="code-type">vertexBufferBinds</td><td class="code-type">u64</td><td><p><span class="code-inline">vkCmdBindVertexBuffers2</span> calls.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Prism_WorldPack" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.WorldPack</span> <a class="api-item-permalink" href="#Prism_WorldPack" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldpack.swg#L11">src</a></div>
+<p>Metadata of a self-contained world pack whose geometry and images can be streamed later.</p>
+<p>Open packs on a loading thread. Mount them on the render thread with <a href="#Prism_WorldStreaming_mountPack">Prism.WorldStreaming.mountPack</a>. Keep the pack file available and unchanged while the renderer uses it.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Opaque">Opaque</a>]</span>
+<span class="SKwd">struct</span> <span class="SCst">WorldPack</span></span></div>
+</section>
+<h3 id="Prism_WorldPack_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Prism_WorldPack_open">open</a></td><td><p>Reads a world's catalog from <span class="code-inline">path</span>, deferring geometry and image data to the renderer.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldPack_write">write</a></td><td><p>Writes an asset pack from a self-contained GLB with file-backed static meshes and images.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Prism_WorldPackMount" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.WorldPackMount</span> <a class="api-item-permalink" href="#Prism_WorldPackMount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldstreaming.swg#L16">src</a></div>
+<p>Stable renderer mesh indices assigned when a catalog is mounted.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">WorldPackMount</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Prism_WorldPackMount_firstMesh" class="code-type">firstMesh</td><td class="code-type">u32</td><td><p>Add a pack-local mesh index to this base for a cell placement.</p>
+</td></tr>
+<tr><td id="Prism_WorldPackMount_meshCount" class="code-type">meshCount</td><td class="code-type">u32</td><td><p>Number of consecutive mesh indices in the mount.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Prism_WorldStreaming" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.WorldStreaming</span> <a class="api-item-permalink" href="#Prism_WorldStreaming" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldstreaming.swg#L51">src</a></div>
+<p>Prefetches, places and unloads cells of a world using a single renderer resource catalog.</p>
+<p>The engine chooses cells from its spatial index and supplies placements by mesh index. A cell holds each mesh and each streamed image its materials read once, even when repeated across placements. Prefetched cells hold resources without adding instances. Resources shared by several cells stay active until the last cell leaves.</p>
+<p>Use one controller per <a href="#Prism_Renderer">Prism.Renderer</a> created with <a href="#Prism_RendererOptions_streamOnUpload">Prism.RendererOptions.streamOnUpload</a> disabled. The renderer and <a href="#Prism_RenderWorld">Prism.RenderWorld</a> must outlive the controller and use the same scene catalog for its lifetime. Clear or drop the controller before replacing that catalog. Call from the renderer's thread between frames.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Opaque">Opaque</a>]</span>
+<span class="SKwd">struct</span> <span class="SCst">WorldStreaming</span></span></div>
+</section>
+<h3 id="Prism_WorldStreaming_constants">Constants</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_MemoryStats">MemoryStats</a></td><td><p>Reads a snapshot of <a href="#Prism_VulkanDeviceStats">Prism.VulkanDeviceStats</a> for the renderer's device.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_MountPack">MountPack</a></td><td><p>Mounts a pack file and returns its <a href="#Prism_WorldPackMount">Prism.WorldPackMount</a>.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="Prism_WorldStreaming_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_clear">clear</a></td><td><p>Releases every registered cell. The same controller can prefetch new cells afterwards.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_create">create</a></td><td><p>Creates a controller for an uploaded renderer and its extracted world.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_isReady">isReady</a></td><td><p>Reports whether <span class="code-inline">id</span> has drawable geometry and at least the first data of every image.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_mountPack">mountPack</a></td><td><p>Appends the catalog of <span class="code-inline">pack</span> without changing the indices of existing assets or cells.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_opDrop">opDrop</a></td><td><p>Releases the registered cells and their instances when the controller is dropped.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_prefetch">prefetch</a></td><td><p>Registers <span class="code-inline">id</span>, copies its placements and requests their file-backed resources.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_registerCommands">registerCommands</a></td><td><p>Registers the pack and memory commands for this controller.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_remove">remove</a></td><td><p>Releases <span class="code-inline">id</span> and its instances, returning whether it was registered.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_WorldStreaming_setVisible">setVisible</a></td><td><p>Places or takes out the instances of <span class="code-inline">id</span>, keeping its resources requested.</p>
 </td></tr>
 </tbody>
 </table>
@@ -9678,6 +9915,24 @@ loop
     description: <span class="SStr">"Read the last measured frame's CPU jobs and GPU passes in milliseconds."</span>}</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-const"><span id="Prism_WorldStreaming_MemoryStats" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">WorldStreaming.MemoryStats</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_MemoryStats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldstreaming.swg#L71">src</a></div>
+<p>Reads a snapshot of <a href="#Prism_VulkanDeviceStats">Prism.VulkanDeviceStats</a> for the renderer's device.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MemoryStats</span> = <span class="SCst"><a href="std.core.html#namespace_Core_Commands">Commands</a></span>.<span class="SCst"><a href="std.core.html#Core_Commands_Spec">Spec</a></span>{
+    name: <span class="SStr">"prism.worldStreaming.memoryStats"</span>,
+    title: <span class="SStr">"World Streaming Memory"</span>,
+    description: <span class="SStr">"Read device memory commitments, pending retirement, the peak and budget denials in bytes or allocation counts."</span>}</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Prism_WorldStreaming_MountPack" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">WorldStreaming.MountPack</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_MountPack" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldstreaming.swg#L63">src</a></div>
+<p>Mounts a pack file and returns its <a href="#Prism_WorldPackMount">Prism.WorldPackMount</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MountPack</span> = <span class="SCst"><a href="std.core.html#namespace_Core_Commands">Commands</a></span>.<span class="SCst"><a href="std.core.html#Core_Commands_Spec">Spec</a></span>{
+    name: <span class="SStr">"prism.worldStreaming.mountPack"</span>,
+    title: <span class="SStr">"Mount World Pack"</span>,
+    description: <span class="SStr">"Open and mount a world pack without prefetching its cells."</span>,
+    argumentHelp: <span class="SStr">"Pass --path with the path to the world pack file."</span>,
+    argumentRequired: <span class="SKwd">true</span>}</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Prism_DebugDraw_Writer_MaxSegments" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Writer.MaxSegments</span> <a class="api-item-permalink" href="#Prism_DebugDraw_Writer_MaxSegments" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/debug/shapes.swg#L58">src</a></div>
 <p>Most segments of a curve drawn with lines.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MaxSegments</span> = <span class="SNum">256_</span><span class="STpe">u32</span></span></div>
@@ -9699,7 +9954,7 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">duration</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_AnimationInstance_animationRig" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">AnimationInstance.animationRig</span> <a class="api-item-permalink" href="#Prism_AnimationInstance_animationRig" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/animation/instance.swg#L123">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_AnimationInstance_animationRig" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">AnimationInstance.animationRig</span> <a class="api-item-permalink" href="#Prism_AnimationInstance_animationRig" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/animation/instance.swg#L133">src</a></div>
 <p>Returns the rig the instance poses.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">animationRig</span>()-&gt;*<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_AnimationRig">AnimationRig</a></span></span></div>
 </section>
@@ -9730,17 +9985,17 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">evaluate</span>(world: *<span class="SCst"><a href="#Prism_RenderWorld">RenderWorld</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_AnimationInstance_morphWeights" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">AnimationInstance.morphWeights</span> <a class="api-item-permalink" href="#Prism_AnimationInstance_morphWeights" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/animation/instance.swg#L133">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_AnimationInstance_morphWeights" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">AnimationInstance.morphWeights</span> <a class="api-item-permalink" href="#Prism_AnimationInstance_morphWeights" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/animation/instance.swg#L143">src</a></div>
 <p>Returns the morph weights of the mesh of node <span class="code-inline">node</span> in the current pose, empty when it has none.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">morphWeights</span>(node: <span class="STpe">u32</span>)-&gt;[..] <span class="SKwd">const</span> <span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_AnimationInstance_nodePose" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">AnimationInstance.nodePose</span> <a class="api-item-permalink" href="#Prism_AnimationInstance_nodePose" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/animation/instance.swg#L129">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_AnimationInstance_nodePose" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">AnimationInstance.nodePose</span> <a class="api-item-permalink" href="#Prism_AnimationInstance_nodePose" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/animation/instance.swg#L139">src</a></div>
 <p>Returns the local translation, rotation and scale of node <span class="code-inline">node</span> in the current pose.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">nodePose</span>(node: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Math_Transform3">Transform3</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_AnimationInstance_nodeWorld" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">AnimationInstance.nodeWorld</span> <a class="api-item-permalink" href="#Prism_AnimationInstance_nodeWorld" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/animation/instance.swg#L126">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_AnimationInstance_nodeWorld" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">AnimationInstance.nodeWorld</span> <a class="api-item-permalink" href="#Prism_AnimationInstance_nodeWorld" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/animation/instance.swg#L136">src</a></div>
 <p>Returns the world transform of node <span class="code-inline">node</span> in the current pose.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">nodeWorld</span>(node: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Math_Matrix4x4">Matrix4x4</a></span></span></div>
 </section>
@@ -10749,7 +11004,7 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">extension</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_InstanceHandle_isValid" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">InstanceHandle.isValid</span> <a class="api-item-permalink" href="#Prism_InstanceHandle_isValid" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L27">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_InstanceHandle_isValid" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">InstanceHandle.isValid</span> <a class="api-item-permalink" href="#Prism_InstanceHandle_isValid" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L29">src</a></div>
 <p>Reports whether the handle names an instance, live or removed since.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isValid</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -11313,7 +11568,7 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">closeDevice</span>(device: <span class="SCst"><a href="#Prism_IDevice">IDevice</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_hasExtension" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Prism.hasExtension</span> <a class="api-item-permalink" href="#Prism_hasExtension" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L839">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_hasExtension" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Prism.hasExtension</span> <a class="api-item-permalink" href="#Prism_hasExtension" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L859">src</a></div>
 <p>Reports whether <span class="code-inline">extensions</span> holds the extension <span class="code-inline">name</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">hasExtension</span>(extensions: <span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="std.vulkan.html#Vulkan_VkExtensionProperties">VkExtensionProperties</a></span>}, name: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -11334,172 +11589,184 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isValid</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_bakeFallbacks" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.bakeFallbacks</span> <a class="api-item-permalink" href="#Prism_Renderer_bakeFallbacks" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2072">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_bakeFallbacks" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.bakeFallbacks</span> <a class="api-item-permalink" href="#Prism_Renderer_bakeFallbacks" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2278">src</a></div>
 <p>Creates the pipeline of every neutral permutation the renderer may draw with, so that their shaders are cooked into the tiers of the device.</p>
 <p>A fallback permutation preserves the base color and alpha coverage from the material map and vertex colors. The rest of the material uses the scalar metallic-roughness model. A tool bakes the fallbacks and fixed passes into the shader set a program ships (<span class="code-inline">bin/std/modules/prism/tools/bake-shaders.swgs</span>): with it, a material whose own permutation is cooked nowhere draws at once, and a program without a compiler draws every material.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">bakeFallbacks</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_composeViews" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.composeViews</span> <a class="api-item-permalink" href="#Prism_Renderer_composeViews" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2004">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_composeViews" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.composeViews</span> <a class="api-item-permalink" href="#Prism_Renderer_composeViews" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2210">src</a></div>
 <p>Clears a display target and draws sampled view outputs into its rectangles in order.</p>
 <p>Rectangles use top-left pixel coordinates. Later draws cover earlier ones where they overlap. Each source must be a sampled target distinct from the display target. The targets are borrowed for submission and can subsequently be used by the same device.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">composeViews</span>(target: <span class="SCst"><a href="#Prism_TargetHandle">TargetHandle</a></span>, views: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Prism_ViewComposition">ViewComposition</a></span>, background: <span class="SCst"><a href="std.core.html#Core_Math_Vector4">Vector4</a></span> = {}) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_cookStats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.cookStats</span> <a class="api-item-permalink" href="#Prism_Renderer_cookStats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L510">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_cookStats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.cookStats</span> <a class="api-item-permalink" href="#Prism_Renderer_cookStats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L531">src</a></div>
 <p>Returns the counters of the cook cache of the renderer: the results found in each tier, the misses, the source files hashed; zero when it keeps nothing (<a href="#Prism_CookOptions">Prism.CookOptions</a>).</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">cookStats</span>()-&gt;<span class="SCst"><a href="std.assets.html#namespace_Assets_Cook">Cook</a></span>.<span class="SCst"><a href="std.assets.html#Assets_Cook_CacheStats">CacheStats</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.create</span> <a class="api-item-permalink" href="#Prism_Renderer_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L328">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.create</span> <a class="api-item-permalink" href="#Prism_Renderer_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L347">src</a></div>
 <p>Creates a renderer on <span class="code-inline">device</span>: compiles its fixed passes and prepares the BRDF table of its environments.</p>
 <p>Bakes no environment: the first frame without one, set by <a href="#Prism_Renderer_setEnvironment">Prism.Renderer.setEnvironment</a>, bakes the studio.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(device: <span class="SCst"><a href="#Prism_IDevice">IDevice</a></span>, options: <span class="SCst"><a href="#Prism_RendererOptions">RendererOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Prism_Renderer">Renderer</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_createView" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.createView</span> <a class="api-item-permalink" href="#Prism_Renderer_createView" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L1881">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_createView" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.createView</span> <a class="api-item-permalink" href="#Prism_Renderer_createView" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2059">src</a></div>
 <p>Creates a view that keeps its rendering history between calls to <a href="#Prism_Renderer_renderViews">Prism.Renderer.renderViews</a>.</p>
 <p>The renderer owns the history until <a href="#Prism_Renderer_destroyView">Prism.Renderer.destroyView</a> or its own destruction. The view borrows a target and other inputs separately for each draw.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">createView</span>()-&gt;<span class="SCst"><a href="#Prism_RenderViewHandle">RenderViewHandle</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_destroyView" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.destroyView</span> <a class="api-item-permalink" href="#Prism_Renderer_destroyView" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L1902">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_destroyView" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.destroyView</span> <a class="api-item-permalink" href="#Prism_Renderer_destroyView" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2080">src</a></div>
 <p>Releases a view's rendering history. Its caller-owned targets remain available.</p>
 <p>Repeated destruction of the same handle has no effect.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">destroyView</span>(view: <span class="SCst"><a href="#Prism_RenderViewHandle">RenderViewHandle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_frameStats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.frameStats</span> <a class="api-item-permalink" href="#Prism_Renderer_frameStats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2061">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_frameStats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.frameStats</span> <a class="api-item-permalink" href="#Prism_Renderer_frameStats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2267">src</a></div>
 <p>Returns the last frame measured whose GPU results came back, a few frames after it ran.</p>
 <p>See <a href="#Prism_FrameProfiler_frameStats">Prism.FrameProfiler.frameStats</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">frameStats</span>()-&gt;*<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_FrameStats">FrameStats</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_imageStreamingStats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.imageStreamingStats</span> <a class="api-item-permalink" href="#Prism_Renderer_imageStreamingStats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/imagestreaming.swg#L689">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_imageStreamingStats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.imageStreamingStats</span> <a class="api-item-permalink" href="#Prism_Renderer_imageStreamingStats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/imagestreaming.swg#L755">src</a></div>
 <p>Returns the counters of the images the renderer streams from their files.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">imageStreamingStats</span>()-&gt;<span class="SCst"><a href="#Prism_ImageStreamingStats">ImageStreamingStats</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_meshStreamingStats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.meshStreamingStats</span> <a class="api-item-permalink" href="#Prism_Renderer_meshStreamingStats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1073">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_meshStreamingStats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.meshStreamingStats</span> <a class="api-item-permalink" href="#Prism_Renderer_meshStreamingStats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1115">src</a></div>
 <p>Returns the counters of the primitives the renderer streams from their files.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">meshStreamingStats</span>()-&gt;<span class="SCst"><a href="#Prism_MeshStreamingStats">MeshStreamingStats</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.opDrop</span> <a class="api-item-permalink" href="#Prism_Renderer_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L450">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.opDrop</span> <a class="api-item-permalink" href="#Prism_Renderer_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L470">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_profiler" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.profiler</span> <a class="api-item-permalink" href="#Prism_Renderer_profiler" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2056">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_profiler" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.profiler</span> <a class="api-item-permalink" href="#Prism_Renderer_profiler" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2262">src</a></div>
 <p>Returns the profiler that measures the frames of the renderer.</p>
 <p>Mark the jobs the program runs for a frame before <a href="#Prism_Renderer_render">Prism.Renderer.render</a>, such as extraction or animation, with it: they count in the frame that <span class="code-inline">render</span> ends.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">profiler</span>()-&gt;*<span class="SCst"><a href="#Prism_FrameProfiler">FrameProfiler</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_release" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.release</span> <a class="api-item-permalink" href="#Prism_Renderer_release" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L638">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_release" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.release</span> <a class="api-item-permalink" href="#Prism_Renderer_release" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L659">src</a></div>
 <p>Releases the GPU copy of the uploaded scene.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">release</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_render" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.render</span> <a class="api-item-permalink" href="#Prism_Renderer_render" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L1038">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_render" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.render</span> <a class="api-item-permalink" href="#Prism_Renderer_render" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L1164">src</a></div>
 <p>Draws <span class="code-inline">world</span> seen from <span class="code-inline">camera</span> into <span class="code-inline">target</span>, over <span class="code-inline">background</span>, then <span class="code-inline">overlays</span>.</p>
 <p><span class="code-inline">world</span> must come from the scene last uploaded; instances placing a mesh the renderer does not hold are skipped. <span class="code-inline">background</span> is a display color, shown as is where nothing is drawn unless the settings show the environment there. The image fills the whole target, whose aspect ratio the projection follows. Scene overlays draw after the opaque scene and screen overlays draw into the final display. See <a href="#Prism_IRenderOverlay">Prism.IRenderOverlay</a>. The first frame without an environment bakes the studio (<a href="#Prism_Environment_studioImage">Prism.Environment.studioImage</a>). Fails when an overlay fails, when a pipeline the frame needs does not compile, or when the device fails.</p>
-<p>A frame first raises the resident levels of the streamed images whose next levels are ready, within <a href="#Prism_Renderer_setImageUploadBudget">Prism.Renderer.setImageUploadBudget</a>.</p>
+<p>The camera's visible draws set the priorities of streamed images and meshes before uploading ready data within the frame's streaming budgets.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">render</span>(world: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_RenderWorld">RenderWorld</a></span>, camera: <span class="SCst"><a href="#Prism_OrbitCamera">OrbitCamera</a></span>, target: <span class="SCst"><a href="#Prism_TargetHandle">TargetHandle</a></span>, background: <span class="SCst"><a href="std.core.html#Core_Math_Vector4">Vector4</a></span>, overlays: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Prism_IRenderOverlay">IRenderOverlay</a></span> = []) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_renderPicking" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.renderPicking</span> <a class="api-item-permalink" href="#Prism_Renderer_renderPicking" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L1051">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_renderPicking" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.renderPicking</span> <a class="api-item-permalink" href="#Prism_Renderer_renderPicking" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L1177">src</a></div>
 <p>Renders the display and returns the depth and instance snapshot of the same view.</p>
 <p>The picking pass uses output pixels and the unjittered camera. It draws the resident surfaces, including deformation and alpha masks. Fully transparent fragments and overlays do not pick. The readback waits for the GPU. Fails as <a href="#Prism_Renderer_render">Prism.Renderer.render</a> does, or when the picking attachment or its readback fails. The device must implement <a href="#Prism_ITargetTexelReadback">Prism.ITargetTexelReadback</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">renderPicking</span>(world: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_RenderWorld">RenderWorld</a></span>, camera: <span class="SCst"><a href="#Prism_OrbitCamera">OrbitCamera</a></span>, target: <span class="SCst"><a href="#Prism_TargetHandle">TargetHandle</a></span>, background: <span class="SCst"><a href="std.core.html#Core_Math_Vector4">Vector4</a></span>, overlays: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Prism_IRenderOverlay">IRenderOverlay</a></span> = [])-&gt;<span class="SCst"><a href="#Prism_PickingBuffer">PickingBuffer</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_renderScale" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.renderScale</span> <a class="api-item-permalink" href="#Prism_Renderer_renderScale" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2122">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_renderScale" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.renderScale</span> <a class="api-item-permalink" href="#Prism_Renderer_renderScale" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2328">src</a></div>
 <p>Returns the render scale of the next frame: the share of the target's width and height its scene passes render at (<a href="#Prism_ResolutionSettings">Prism.ResolutionSettings</a>).</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">renderScale</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_renderSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.renderSize</span> <a class="api-item-permalink" href="#Prism_Renderer_renderSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2141">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_renderSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.renderSize</span> <a class="api-item-permalink" href="#Prism_Renderer_renderSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2347">src</a></div>
 <p>Returns the size the scene passes of a frame into a target of <span class="code-inline">width</span> by <span class="code-inline">height</span> pixels render at, with the current render scale within the bounds of the settings for that target (<a href="#Prism_ResolutionSettings_forTarget">Prism.ResolutionSettings.forTarget</a>): at least one pixel each way, and the target's size where the device does not upscale.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">renderSize</span>(width, height: <span class="STpe">u32</span>)-&gt;{width: <span class="STpe">u32</span>, height: <span class="STpe">u32</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_renderViews" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.renderViews</span> <a class="api-item-permalink" href="#Prism_Renderer_renderViews" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L1934">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_renderViews" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.renderViews</span> <a class="api-item-permalink" href="#Prism_Renderer_renderViews" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2113">src</a></div>
 <p>Renders several cameras of the same world in submission order, using one streaming budget.</p>
-<p>Each draw uses a distinct live view and a distinct target. Give a producer before its consumers when a view samples another view from this batch. For feedback, use a separate source containing a previous frame. Input slices are borrowed only during this call. An empty batch does nothing. If rendering fails after validation, earlier draws may already have been submitted.</p>
+<p>The cameras in this batch set streaming priorities together before any view draws. Each draw uses a distinct live view and a distinct target. Give a producer before its consumers when a view samples another view from this batch. For feedback, use a separate source containing a previous frame. Input slices are borrowed only during this call. An empty batch does nothing. If rendering fails after validation, earlier draws may already have been submitted.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">renderViews</span>(world: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_RenderWorld">RenderWorld</a></span>, views: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Prism_RenderView">RenderView</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_resetView" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.resetView</span> <a class="api-item-permalink" href="#Prism_Renderer_resetView" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L1916">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_resetView" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.resetView</span> <a class="api-item-permalink" href="#Prism_Renderer_resetView" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2094">src</a></div>
 <p>Restarts a view's temporal effects and LOD transitions, for example after a camera cut.</p>
 <p>Fails when the handle is invalid or no longer live.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">resetView</span>(view: <span class="SCst"><a href="#Prism_RenderViewHandle">RenderViewHandle</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_setEnvironment" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setEnvironment</span> <a class="api-item-permalink" href="#Prism_Renderer_setEnvironment" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L526">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_setEnvironment" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setEnvironment</span> <a class="api-item-permalink" href="#Prism_Renderer_setEnvironment" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L547">src</a></div>
 <p>Lights following frames with the environment of an equirectangular radiance image.</p>
 <p>The image is laid out as <a href="#Prism_EnvironmentBaker_bake">Prism.EnvironmentBaker.bake</a> reads it, such as a Radiance <span class="code-inline">.hdr</span> or OpenEXR panorama decoded by <a href="std.pixel.html#Pixel_Image">Pixel.Image</a>. The renderer keeps the last few environments it baked, recognized by the content of their image and <span class="code-inline">options</span>, so that switching back to one bakes nothing. Fails, keeping the current environment, when the image cannot be baked.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setEnvironment</span>(image: <span class="SCst">Pixel</span>.<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>, options: <span class="SCst"><a href="#Prism_EnvironmentOptions">EnvironmentOptions</a></span> = {}) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_setImageMemoryBudget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setImageMemoryBudget</span> <a class="api-item-permalink" href="#Prism_Renderer_setImageMemoryBudget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/imageresidency.swg#L511">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_setImageMemoryBudget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setImageMemoryBudget</span> <a class="api-item-permalink" href="#Prism_Renderer_setImageMemoryBudget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/imageresidency.swg#L740">src</a></div>
 <p>Sets the bytes of GPU memory the textures of streamed images may hold. Each image keeps its smallest levels (those at most 128 texels on a side) whatever the budget, and the images that do not stream by level (PNG, JPEG) hold their whole chain; the finer levels share what remains, those the screen needs most first. A level beyond what the budget gives an image stays resident until its memory is needed, then the least needed is dropped first. The default is 1 GiB.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setImageMemoryBudget</span>(bytes: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_setImagePriority" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setImagePriority</span> <a class="api-item-permalink" href="#Prism_Renderer_setImagePriority" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/imagestreaming.swg#L718">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_setImagePriority" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setImagePriority</span> <a class="api-item-permalink" href="#Prism_Renderer_setImagePriority" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/imagestreaming.swg#L784">src</a></div>
 <p>Changes how urgently image <span class="code-inline">image</span> of the uploaded scene streams in, among the images the renderer streams: the default is one.</p>
 <p>Each frame ranks the levels of the streamed images by how magnified the screen shows them: near, large images get their finer levels first, and images no draw reads come last. The priority scales that measure: two streams the image as if the frame showed it twice as large. Zero means the image is not needed: the reads of its finer levels are cancelled, the levels it holds stay until the memory budget needs them (<a href="#Prism_Renderer_setImageMemoryBudget">Prism.Renderer.setImageMemoryBudget</a>), and a positive priority resumes them. Does nothing for an image the renderer does not stream.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setImagePriority</span>(image: <span class="STpe">u32</span>, priority: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_setImageUploadBudget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setImageUploadBudget</span> <a class="api-item-permalink" href="#Prism_Renderer_setImageUploadBudget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/imagestreaming.swg#L703">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_setImageStreamingActive" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setImageStreamingActive</span> <a class="api-item-permalink" href="#Prism_Renderer_setImageStreamingActive" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/imagestreaming.swg#L799">src</a></div>
+<p>Controls whether the file-backed image at <span class="code-inline">index</span> in the uploaded scene can reside.</p>
+<p>Deactivation cancels its reads and replaces every resident level with a neutral texel. GPU allocations are reclaimed after queued frames finish using them. Activation resumes streaming at the priority last set with <a href="#Prism_Renderer_setImagePriority">Prism.Renderer.setImagePriority</a>. Call on the renderer's thread between frames. The engine can keep shared images active until the last cell using them leaves. Unknown images and images decoded at import are ignored.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setImageStreamingActive</span>(index: <span class="STpe">u32</span>, active: <span class="STpe">bool</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_Renderer_setImageUploadBudget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setImageUploadBudget</span> <a class="api-item-permalink" href="#Prism_Renderer_setImageUploadBudget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/imagestreaming.swg#L769">src</a></div>
 <p>Sets the bytes of streamed image levels the renderer writes to the GPU per frame, at most, which bounds the time a frame spends on them: an image whose ready levels do not fit gains them over the following frames. The first change of a frame is made whatever its size, so that a budget of one byte raises one image by one step per frame. The default is 64 MiB.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setImageUploadBudget</span>(bytes: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshLevelError" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshLevelError</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshLevelError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1129">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshLevelError" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshLevelError</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshLevelError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1239">src</a></div>
 <p>Sets how many screen pixels the error of a level of detail may cover where a primitive is drawn: each draw of a cooked primitive uses the coarsest level within it among those resident, else its finest resident one, and the levels finer than the screen needs are not read. Zero draws the finest level of every primitive. The default is one pixel.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setMeshLevelError</span>(pixels: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshLevelFade" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshLevelFade</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshLevelFade" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1158">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshLevelFade" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshLevelFade</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshLevelFade" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1268">src</a></div>
 <p>Sets how long a draw crossfades from one level of detail to the next, in <span class="code-inline">unit</span>: both levels are drawn, each over its share of the pixels through the same screen dither, the incoming one taking every pixel at the end. Zero switches at once. The default is a quarter of a second.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setMeshLevelFade</span>(duration: <span class="STpe">f32</span>, unit: <span class="SCst"><a href="#Prism_LevelFadeUnit">LevelFadeUnit</a></span> = .<span class="SCst"><a href="#Prism_LevelFadeUnit_Seconds">Seconds</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshLevelHysteresis" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshLevelHysteresis</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshLevelHysteresis" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1174">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshLevelHysteresis" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshLevelHysteresis</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshLevelHysteresis" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1284">src</a></div>
 <p>Sets the hysteresis of the choice of a level of detail: a draw moves to a finer level as soon as its level's error covers more pixels than <a href="#Prism_Renderer_setMeshLevelError">Prism.Renderer.setMeshLevelError</a> allows, but to a coarser one only once that level's error covers less than <span class="code-inline">1 - share</span> of them, so that a draw near a threshold does not switch back and forth. Clamped to 0 to 0.9; the default is a quarter.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setMeshLevelHysteresis</span>(share: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshMemoryBudget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshMemoryBudget</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshMemoryBudget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1191">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshMemoryBudget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshMemoryBudget</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshMemoryBudget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1301">src</a></div>
 <p>Sets the bytes of GPU memory the streamed geometry may hold: the primitives drawn whole and the coarsest level of each primitive with levels whatever the budget, then the finer levels, those the screen needs most first, a resident level counting as needed twice as much. A level finer than the screen needs where the primitive is drawn is released; the levels the budget no longer holds go, the least needed first, and are read again when the screen needs them and the budget has room. A primitive no frame draws keeps its levels until their memory goes to others. Images have a budget of their own (<a href="#Prism_Renderer_setImageMemoryBudget">Prism.Renderer.setImageMemoryBudget</a>). The default is 512 MiB.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setMeshMemoryBudget</span>(bytes: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshPriority" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshPriority</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshPriority" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1117">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshPriority" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshPriority</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshPriority" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1159">src</a></div>
 <p>Changes how urgently the primitives of mesh <span class="code-inline">mesh</span> of the uploaded scene stream in, among those the renderer streams: the default is one. Their urgency also follows the share of the screen they cover, measured by each frame.</p>
 <p>Zero means the mesh is not needed: the loads of its primitives not yet resident are released, and those resident stay. A positive priority resumes them. Does nothing for a mesh the renderer does not stream.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setMeshPriority</span>(mesh: <span class="STpe">u32</span>, priority: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshShadowLevelError" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshShadowLevelError</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshShadowLevelError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1145">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshShadowLevelError" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshShadowLevelError</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshShadowLevelError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1255">src</a></div>
 <p>Sets how many texels of a shadow view the error of a level of detail may cover where a primitive casts a shadow: each caster draws the coarsest resident level within it, chosen from the size of the view's texels at the caster, so that its level follows the light and the caster rather than the camera, and does not change as the camera turns. A caster switches levels without a crossfade, and moves away from the light by the error of the level it draws, so that a coarse caster does not shadow the finer surface it stands for. Zero draws the finest resident level. The default is one texel.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setMeshShadowLevelError</span>(texels: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshUploadBudget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshUploadBudget</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshUploadBudget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1105">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshStreamingActive" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshStreamingActive</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshStreamingActive" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1182">src</a></div>
+<p>Controls whether the file-backed primitives of <span class="code-inline">mesh</span> in the uploaded scene can reside.</p>
+<p>Deactivation cancels their reads, releases all their levels including traced proxies, and makes their instances skip drawing. GPU allocations are reclaimed after queued frames finish using them. Activation resumes streaming at the priority last set with <a href="#Prism_Renderer_setMeshPriority">Prism.Renderer.setMeshPriority</a>. The geometry becomes drawable as its loads finish. Call on the renderer's thread between frames. The engine can keep shared meshes active until the last cell using them leaves. Unknown meshes and uploaded geometry that was decoded at import are ignored.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setMeshStreamingActive</span>(mesh: <span class="STpe">u32</span>, active: <span class="STpe">bool</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_Renderer_setMeshUploadBudget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setMeshUploadBudget</span> <a class="api-item-permalink" href="#Prism_Renderer_setMeshUploadBudget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/meshstreaming.swg#L1147">src</a></div>
 <p>Sets the bytes of streamed geometry the renderer writes to the GPU per frame, at most, which bounds the time a frame spends on them: geometry that does not fit is written over the following frames, in the order it was decoded. The first delivery of a frame is written whatever its size. The default is 64 MiB.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setMeshUploadBudget</span>(bytes: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_setRenderScale" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setRenderScale</span> <a class="api-item-permalink" href="#Prism_Renderer_setRenderScale" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2131">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_setRenderScale" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setRenderScale</span> <a class="api-item-permalink" href="#Prism_Renderer_setRenderScale" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2337">src</a></div>
 <p>Renders the following frames at <span class="code-inline">scale</span> times the target's width and height, rounded to the steps of <a href="#Prism_DynamicResolution_Step">Prism.DynamicResolution.Step</a> within the bounds of <a href="#Prism_RenderSettings_resolution">Prism.RenderSettings.resolution</a>, from the next frame on.</p>
 <p>With <a href="#Prism_ResolutionSettings_dynamic">Prism.ResolutionSettings.dynamic</a>, the frame time moves the scale from there; without it, the scale stays until the next call, or until the settings' bounds exclude it. A scale of zero follows the settings again: their largest scale, or the dynamic one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setRenderScale</span>(scale: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_upload" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.upload</span> <a class="api-item-permalink" href="#Prism_Renderer_upload" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L746">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_upload" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.upload</span> <a class="api-item-permalink" href="#Prism_Renderer_upload" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L783">src</a></div>
 <p>Copies the geometry, images, samplers and materials of <span class="code-inline">scene</span> to the GPU, replacing the previous scene, and compiles the pipelines its materials need.</p>
 <p>Missing normals are computed from the faces, and missing tangents from the faces and the first texture coordinates. Only the images that materials use are copied, each with its full mip chain, or with the levels of its <a href="#Prism_Scene_compressedImages">Prism.Scene.compressedImages</a> blocks when the device samples their format. The scene is not retained: draw it with a <a href="#Prism_RenderWorld">Prism.RenderWorld</a> extracted from the same scene.</p>
 <p>Images the importer left in their files (<a href="#Prism_Scene_imageFiles">Prism.Scene.imageFiles</a>) are streamed instead: each is drawn with a neutral texel until the smallest levels of its file arrive, then gains its finer levels over the following frames, level zero last, read and decoded in the background, those the frames show most magnified first, within a budget of GPU memory (<a href="#Prism_Renderer_imageStreamingStats">Prism.Renderer.imageStreamingStats</a>, <a href="#Prism_Renderer_setImagePriority">Prism.Renderer.setImagePriority</a>, <a href="#Prism_Renderer_setImageMemoryBudget">Prism.Renderer.setImageMemoryBudget</a>). KTX2 files stream by level, as blocks the device samples when it can; other files arrive whole, with a mip chain the device builds.</p>
@@ -11521,12 +11788,12 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isValid</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_RenderWorld_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.add</span> <a class="api-item-permalink" href="#Prism_RenderWorld_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L344">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_RenderWorld_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.add</span> <a class="api-item-permalink" href="#Prism_RenderWorld_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L350">src</a></div>
 <p>Adds an instance placing mesh <span class="code-inline">mesh</span> of the extracted scene at <span class="code-inline">transform</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">add</span>(mesh: <span class="STpe">u32</span>, transform: <span class="SCst"><a href="std.core.html#Core_Math_Matrix4x4">Matrix4x4</a></span>)-&gt;<span class="SCst"><a href="#Prism_InstanceHandle">InstanceHandle</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_RenderWorld_addDeformed" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.addDeformed</span> <a class="api-item-permalink" href="#Prism_RenderWorld_addDeformed" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L352">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_RenderWorld_addDeformed" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.addDeformed</span> <a class="api-item-permalink" href="#Prism_RenderWorld_addDeformed" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L358">src</a></div>
 <p>Adds an instance placing mesh <span class="code-inline">mesh</span> at <span class="code-inline">transform</span>, deformed by <span class="code-inline">jointCount</span> joint matrices and <span class="code-inline">weightCount</span> morph weights.</p>
 <p>The joint matrices start as the identity and the weights as zero; set them with <a href="#Prism_RenderWorld_setJointMatrices">Prism.RenderWorld.setJointMatrices</a> and <a href="#Prism_RenderWorld_setMorphWeights">Prism.RenderWorld.setMorphWeights</a>, and the box the deformation keeps the mesh in with <a href="#Prism_RenderWorld_setLocalBounds">Prism.RenderWorld.setLocalBounds</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addDeformed</span>(mesh: <span class="STpe">u32</span>, transform: <span class="SCst"><a href="std.core.html#Core_Math_Matrix4x4">Matrix4x4</a></span>, jointCount, weightCount: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Prism_InstanceHandle">InstanceHandle</a></span></span></div>
@@ -11538,17 +11805,17 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addLight</span>(light: <span class="SCst"><a href="#Prism_Light">Light</a></span>, transform: <span class="SCst"><a href="std.core.html#Core_Math_Matrix4x4">Matrix4x4</a></span>)-&gt;<span class="SCst"><a href="#Prism_LightHandle">LightHandle</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_RenderWorld_bounds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.bounds</span> <a class="api-item-permalink" href="#Prism_RenderWorld_bounds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L450">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_RenderWorld_bounds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.bounds</span> <a class="api-item-permalink" href="#Prism_RenderWorld_bounds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L467">src</a></div>
 <p>Returns the world-space box of every live instance.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">bounds</span>()-&gt;<span class="SCst"><a href="#Prism_Bounds">Bounds</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_RenderWorld_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.clear</span> <a class="api-item-permalink" href="#Prism_RenderWorld_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L462">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_RenderWorld_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.clear</span> <a class="api-item-permalink" href="#Prism_RenderWorld_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L479">src</a></div>
 <p>Forgets every instance and mesh.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">clear</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_RenderWorld_contains" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.contains</span> <a class="api-item-permalink" href="#Prism_RenderWorld_contains" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L404">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_RenderWorld_contains" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.contains</span> <a class="api-item-permalink" href="#Prism_RenderWorld_contains" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L421">src</a></div>
 <p>Reports whether <span class="code-inline">instance</span> names a live instance of this world.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">contains</span>(instance: <span class="SCst"><a href="#Prism_InstanceHandle">InstanceHandle</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -11558,23 +11825,23 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">containsLight</span>(light: <span class="SCst"><a href="#Prism_LightHandle">LightHandle</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_RenderWorld_extract" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.extract</span> <a class="api-item-permalink" href="#Prism_RenderWorld_extract" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L253">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_RenderWorld_extract" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.extract</span> <a class="api-item-permalink" href="#Prism_RenderWorld_extract" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L262">src</a></div>
 <p>Replaces the content of the world with the instances that <span class="code-inline">scene</span> places.</p>
 <p>Every node that a root reaches and that places a mesh becomes one instance per placement, whose handles <a href="#Prism_RenderWorld_instancesOf">Prism.RenderWorld.instancesOf</a> returns.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">extract</span>(scene: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_Scene">Scene</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_RenderWorld_instanceCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.instanceCount</span> <a class="api-item-permalink" href="#Prism_RenderWorld_instanceCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L413">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_RenderWorld_instanceCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.instanceCount</span> <a class="api-item-permalink" href="#Prism_RenderWorld_instanceCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L430">src</a></div>
 <p>Returns the number of live instances.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">instanceCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_RenderWorld_instanceOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.instanceOf</span> <a class="api-item-permalink" href="#Prism_RenderWorld_instanceOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L416">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_RenderWorld_instanceOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.instanceOf</span> <a class="api-item-permalink" href="#Prism_RenderWorld_instanceOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L433">src</a></div>
 <p>Returns the first instance that node <span class="code-inline">node</span> of the extracted scene places, or an invalid handle.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">instanceOf</span>(node: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Prism_InstanceHandle">InstanceHandle</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_RenderWorld_instancesOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.instancesOf</span> <a class="api-item-permalink" href="#Prism_RenderWorld_instancesOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L425">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_RenderWorld_instancesOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.instancesOf</span> <a class="api-item-permalink" href="#Prism_RenderWorld_instancesOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L442">src</a></div>
 <p>Returns the instances that node <span class="code-inline">node</span> of the extracted scene places, one per placement: one per entry of <a href="#Prism_Node_instances">Prism.Node.instances</a>, or one at the node. Empty for a node that places no mesh or that no root reaches.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">instancesOf</span>(node: <span class="STpe">u32</span>)-&gt;[..] <span class="SKwd">const</span> <span class="SCst"><a href="#Prism_InstanceHandle">InstanceHandle</a></span></span></div>
 </section>
@@ -11621,7 +11888,7 @@ loop
 <span class="SKwd">mtd</span> <span class="SFct">refresh</span>(scene: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_Scene">Scene</a></span>, nodes: [..] <span class="SKwd">const</span> <span class="STpe">u32</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_RenderWorld_remove" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.remove</span> <a class="api-item-permalink" href="#Prism_RenderWorld_remove" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L394">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_RenderWorld_remove" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.remove</span> <a class="api-item-permalink" href="#Prism_RenderWorld_remove" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L410">src</a></div>
 <p>Removes the instance <span class="code-inline">instance</span>; its handle no longer names anything.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">remove</span>(instance: <span class="SCst"><a href="#Prism_InstanceHandle">InstanceHandle</a></span>)</span></div>
 </section>
@@ -11659,12 +11926,12 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setMorphWeights</span>(instance: <span class="SCst"><a href="#Prism_InstanceHandle">InstanceHandle</a></span>, weights: [..] <span class="SKwd">const</span> <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_RenderWorld_setTransform" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.setTransform</span> <a class="api-item-permalink" href="#Prism_RenderWorld_setTransform" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L387">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_RenderWorld_setTransform" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.setTransform</span> <a class="api-item-permalink" href="#Prism_RenderWorld_setTransform" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L401">src</a></div>
 <p>Moves the instance <span class="code-inline">instance</span> to <span class="code-inline">transform</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setTransform</span>(instance: <span class="SCst"><a href="#Prism_InstanceHandle">InstanceHandle</a></span>, transform: <span class="SCst"><a href="std.core.html#Core_Math_Matrix4x4">Matrix4x4</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_RenderWorld_transform" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.transform</span> <a class="api-item-permalink" href="#Prism_RenderWorld_transform" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L443">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_RenderWorld_transform" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderWorld.transform</span> <a class="api-item-permalink" href="#Prism_RenderWorld_transform" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderworld.swg#L460">src</a></div>
 <p>Returns the world transform of the live instance <span class="code-inline">instance</span>, for row vectors.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">transform</span>(instance: <span class="SCst"><a href="#Prism_InstanceHandle">InstanceHandle</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Math_Matrix4x4">Matrix4x4</a></span></span></div>
 </section>
@@ -12036,27 +12303,27 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">register</span>(catalog: *<span class="SCst"><a href="std.core.html#namespace_Core_Commands">Commands</a></span>.<span class="SCst"><a href="std.core.html#Core_Commands_Catalog">Catalog</a></span>, target, label: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_VulkanDevice_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.close</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L203">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_VulkanDevice_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.close</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L221">src</a></div>
 <p>Waits for the device, then releases every resource, the device and the instance.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">close</span>(device: *<span class="SCst"><a href="#Prism_VulkanDevice">VulkanDevice</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_VulkanDevice_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.opDrop</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L224">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_VulkanDevice_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.opDrop</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L244">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_VulkanDevice_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.open</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L179">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_VulkanDevice_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.open</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L197">src</a></div>
 <p>Creates a Vulkan device.</p>
 <p>Fails when the system has no Vulkan loader, no device with the features Prism needs, or, with <span class="code-inline">validation</span>, no validation layer. Without shaderc, the device runs from the shaders its tiers hold, among them the baked set, and creating a pipeline whose shaders are in no tier fails, unless it names fallback shaders a tier holds.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">open</span>(options: <span class="SCst"><a href="#Prism_VulkanDeviceOptions">VulkanDeviceOptions</a></span> = {})-&gt;*<span class="SCst"><a href="#Prism_VulkanDevice">VulkanDevice</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_VulkanDevice_shaders" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.shaders</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_shaders" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L222">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_VulkanDevice_shaders" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.shaders</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_shaders" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L242">src</a></div>
 <p>Returns the cache of the cooked shaders of the device.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">shaders</span>()-&gt;*<span class="SCst">Shader</span>.<span class="SCst"><a href="std.shader.html#Shader_Cache">Cache</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_VulkanDevice_stats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.stats</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_stats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L209">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_VulkanDevice_stats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.stats</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_stats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L227">src</a></div>
 <p>Returns the counters of the device.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">stats</span>()-&gt;<span class="SCst"><a href="#Prism_VulkanDeviceStats">VulkanDeviceStats</a></span></span></div>
 </section>
@@ -12065,6 +12332,71 @@ loop
 <p>Waits until the queued shader and pipeline cooks finish.</p>
 <p>A later frame publishes the cooked pipelines. Tools and tests can wait here explicitly.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">waitForShaderCooks</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_WorldPack_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldPack.open</span> <a class="api-item-permalink" href="#Prism_WorldPack_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldpack.swg#L44">src</a></div>
+<p>Reads a world's catalog from <span class="code-inline">path</span>, deferring geometry and image data to the renderer.</p>
+<p>Fails for a missing or invalid pack or for a catalog with assets that require eager decoding. <span class="code-inline">options</span> bounds the import. The two file deferral options are always enabled.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">open</span>(path: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Prism_ImportOptions">ImportOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Prism_WorldPack">WorldPack</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_WorldPack_write" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldPack.write</span> <a class="api-item-permalink" href="#Prism_WorldPack_write" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldpack.swg#L27">src</a></div>
+<p>Writes an asset pack from a self-contained GLB with file-backed static meshes and images.</p>
+<p>Run during asset preparation. The GLB is stored in individually checked chunks so a runtime reader can fetch the catalog and referenced byte ranges independently.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">write</span>(path: <span class="STpe">string</span>, glb: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>) <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_WorldStreaming_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.clear</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldstreaming.swg#L330">src</a></div>
+<p>Releases every registered cell. The same controller can prefetch new cells afterwards.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">clear</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_WorldStreaming_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.create</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldstreaming.swg#L80">src</a></div>
+<p>Creates a controller for an uploaded renderer and its extracted world.</p>
+<p>Fails with <span class="code-inline">BadParameterError</span> when the renderer starts its streams at upload or the resource catalogs are uninitialized or have different mesh layouts.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(renderer: *<span class="SCst"><a href="#Prism_Renderer">Renderer</a></span>, world: *<span class="SCst"><a href="#Prism_RenderWorld">RenderWorld</a></span>)-&gt;<span class="SCst"><a href="#Prism_WorldStreaming">WorldStreaming</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_WorldStreaming_isReady" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.isReady</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_isReady" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldstreaming.swg#L248">src</a></div>
+<p>Reports whether <span class="code-inline">id</span> has drawable geometry and at least the first data of every image.</p>
+<p>Unknown cells, pending reads and failed resources return false. Visibility is independent of readiness, so the engine may display partially loaded cells with fallbacks.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isReady</span>(id: <span class="STpe">u64</span>)-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_WorldStreaming_mountPack" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.mountPack</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_mountPack" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldstreaming.swg#L152">src</a></div>
+<p>Appends the catalog of <span class="code-inline">pack</span> without changing the indices of existing assets or cells.</p>
+<p>Call between frames after opening the pack on a loading thread. Mounting copies catalog metadata and prepares its sampler and placeholder descriptors. Geometry and image reads start when a cell referencing them is prefetched. The pack object can be dropped after this call. Its file must remain available until the renderer's catalog is released.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">mountPack</span>(pack: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_WorldPack">WorldPack</a></span>)-&gt;<span class="SCst"><a href="#Prism_WorldPackMount">WorldPackMount</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_WorldStreaming_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.opDrop</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldstreaming.swg#L100">src</a></div>
+<p>Releases the registered cells and their instances when the controller is dropped.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_WorldStreaming_prefetch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.prefetch</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_prefetch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldstreaming.swg#L173">src</a></div>
+<p>Registers <span class="code-inline">id</span>, copies its placements and requests their file-backed resources.</p>
+<p>Fails with <span class="code-inline">BadParameterError</span> when <span class="code-inline">id</span> is registered or a placement names an unknown mesh. Loads progress as the renderer renders. Call <a href="#Prism_WorldStreaming_setVisible">Prism.WorldStreaming.setVisible</a> to place the instances and <a href="#Prism_WorldStreaming_remove">Prism.WorldStreaming.remove</a> to release the cell.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">prefetch</span>(id: <span class="STpe">u64</span>, placements: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Prism_StreamCellPlacement">StreamCellPlacement</a></span>) <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_WorldStreaming_registerCommands" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.registerCommands</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_registerCommands" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldstreaming.swg#L107">src</a></div>
+<p>Registers the pack and memory commands for this controller.</p>
+<p>Run commands between frames on the renderer's thread. Keep this controller at its original address until the target is removed. See <a href="std.core.html#Core_Commands_Catalog_add">Core.Commands.Catalog.add</a> for registration errors.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">registerCommands</span>(catalog: *<span class="SCst"><a href="std.core.html#namespace_Core_Commands">Commands</a></span>.<span class="SCst"><a href="std.core.html#Core_Commands_Catalog">Catalog</a></span>, target, label: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_WorldStreaming_remove" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.remove</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_remove" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldstreaming.swg#L316">src</a></div>
+<p>Releases <span class="code-inline">id</span> and its instances, returning whether it was registered.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Discardable">Discardable</a>]</span>
+<span class="SKwd">mtd</span> <span class="SFct">remove</span>(id: <span class="STpe">u64</span>)-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_WorldStreaming_setVisible" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.setVisible</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_setVisible" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/worldstreaming.swg#L287">src</a></div>
+<p>Places or takes out the instances of <span class="code-inline">id</span>, keeping its resources requested.</p>
+<p>Returns whether <span class="code-inline">id</span> is registered. Setting the same visibility again is idempotent.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Discardable">Discardable</a>]</span>
+<span class="SKwd">mtd</span> <span class="SFct">setVisible</span>(id: <span class="STpe">u64</span>, visible: <span class="STpe">bool</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Prism_DebugDraw_Writer_arrow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.arrow</span> <a class="api-item-permalink" href="#Prism_DebugDraw_Writer_arrow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/debug/shapes.swg#L168">src</a></div>
@@ -12702,25 +13034,32 @@ loop
 "v|Prism.VertexAttribute.location|Prism_VertexAttribute_location|Shader input location.",
 "v|Prism.VertexAttribute.offset|Prism_VertexAttribute_offset|Bytes from the start of a vertex to the attribute.",
 "v|Prism.VertexAttribute.slot|Prism_VertexAttribute_slot|Vertex buffer slot it reads from.",
+"s|Prism.GpuMemoryBudgetError|Prism_GpuMemoryBudgetError|Reports a Vulkan allocation that would exceed Prism.VulkanDeviceOptions.memoryBudget.",
+"v|Prism.GpuMemoryBudgetError.base|Prism_GpuMemoryBudgetError_base|Embedded base state.",
 "s|Prism.VulkanDevice|Prism_VulkanDevice|The Vulkan 1.3 implementation of Prism.IDevice, the one backend of Prism.",
 "s|Prism.VulkanDeviceOptions|Prism_VulkanDeviceOptions|Options of Prism.VulkanDevice.open.",
 "v|Prism.VulkanDeviceOptions.bakedShaders|Prism_VulkanDeviceOptions_bakedShaders|Shaders baked with the program, a read-only cook tier; empty for the SWAG_PRISM_SHADERS variable, else prism-s...",
 "v|Prism.VulkanDeviceOptions.cacheDirectory|Prism_VulkanDeviceOptions_cacheDirectory|Directory of the pipeline cache and its shaders subdirectory of cooked shaders.",
 "v|Prism.VulkanDeviceOptions.compileShaders|Prism_VulkanDeviceOptions_compileShaders|Whether a shader that no tier holds is compiled with shaderc, when the library is installed.",
+"v|Prism.VulkanDeviceOptions.memoryBudget|Prism_VulkanDeviceOptions_memoryBudget|Maximum bytes of Vulkan device memory this device may allocate. Zero allows any size.",
+"v|Prism.VulkanDeviceOptions.renderMemoryReserve|Prism_VulkanDeviceOptions_renderMemoryReserve|Bytes of memoryBudget reserved for allocations outside streaming uploads.",
 "v|Prism.VulkanDeviceOptions.shaderFallbacks|Prism_VulkanDeviceOptions_shaderFallbacks|Whether a pipeline whose shaders no tier holds draws with its fallback while they cook; off, they compile at o...",
 "v|Prism.VulkanDeviceOptions.sharedShaders|Prism_VulkanDeviceOptions_sharedShaders|Shared tier of cooked shaders, read and written, such as a directory on a network volume; empty for none.",
 "v|Prism.VulkanDeviceOptions.validation|Prism_VulkanDeviceOptions_validation|Whether to run under the Khronos validation layer, which must be installed.",
 "s|Prism.VulkanDeviceStats|Prism_VulkanDeviceStats|Counters a Prism.VulkanDevice keeps for tests and diagnostics.",
 "v|Prism.VulkanDeviceStats.allocatedBytes|Prism_VulkanDeviceStats_allocatedBytes|Bytes of device memory allocated from the driver.",
 "v|Prism.VulkanDeviceStats.blockingCompiles|Prism_VulkanDeviceStats_blockingCompiles|Shaders compiled on the thread that created a pipeline, which waited for them.",
+"v|Prism.VulkanDeviceStats.budgetDenials|Prism_VulkanDeviceStats_budgetDenials|Allocation attempts refused by the device memory budget.",
 "v|Prism.VulkanDeviceStats.draws|Prism_VulkanDeviceStats_draws|Draw commands.",
 "v|Prism.VulkanDeviceStats.failedCooks|Prism_VulkanDeviceStats_failedCooks|Pipelines whose own shaders did not compile: they keep the fallback.",
 "v|Prism.VulkanDeviceStats.fallbackPipelines|Prism_VulkanDeviceStats_fallbackPipelines|Pipelines created with their fallback shaders, their own being in no tier.",
 "v|Prism.VulkanDeviceStats.indexBufferBinds|Prism_VulkanDeviceStats_indexBufferBinds|vkCmdBindIndexBuffer calls.",
 "v|Prism.VulkanDeviceStats.parallelLists|Prism_VulkanDeviceStats_parallelLists|Lists translated as parallel jobs, each in its own command pool.",
+"v|Prism.VulkanDeviceStats.peakAllocatedBytes|Prism_VulkanDeviceStats_peakAllocatedBytes|Highest allocatedBytes since opening the device.",
 "v|Prism.VulkanDeviceStats.pendingPipelines|Prism_VulkanDeviceStats_pendingPipelines|Of them, those whose own shaders are cooking now.",
 "v|Prism.VulkanDeviceStats.pipelineBinds|Prism_VulkanDeviceStats_pipelineBinds|vkCmdBindPipeline calls.",
 "v|Prism.VulkanDeviceStats.pushConstantWrites|Prism_VulkanDeviceStats_pushConstantWrites|vkCmdPushConstants calls.",
+"v|Prism.VulkanDeviceStats.retiringBytes|Prism_VulkanDeviceStats_retiringBytes|Of usedBytes, bytes awaiting queued GPU work before reclamation.",
 "v|Prism.VulkanDeviceStats.setBinds|Prism_VulkanDeviceStats_setBinds|vkCmdBindDescriptorSets calls of legacy sets.",
 "v|Prism.VulkanDeviceStats.setWrites|Prism_VulkanDeviceStats_setWrites|Legacy descriptor sets allocated and written.",
 "v|Prism.VulkanDeviceStats.shaderCompiles|Prism_VulkanDeviceStats_shaderCompiles|Shaders compiled, on any thread.",
@@ -12927,6 +13266,7 @@ loop
 "s|Prism.Exposure|Prism_Exposure|The exposure of a camera: the factor that scene radiance is multiplied by before tone mapping.",
 "v|Prism.Exposure.scale|Prism_Exposure_scale|Factor applied to scene radiance, positive.",
 "s|Prism.ImageStreamingStats|Prism_ImageStreamingStats|Counters of the images a Prism.Renderer streams from their files",
+"v|Prism.ImageStreamingStats.active|Prism_ImageStreamingStats_active|Images currently allowed to load and reside.",
 "v|Prism.ImageStreamingStats.changes|Prism_ImageStreamingStats_changes|Changes of resident levels since the upload: raises and drops.",
 "v|Prism.ImageStreamingStats.complete|Prism_ImageStreamingStats_complete|Those with every level on the GPU.",
 "v|Prism.ImageStreamingStats.drawable|Prism_ImageStreamingStats_drawable|Of them, those with levels read from their file on the GPU.",
@@ -12949,8 +13289,9 @@ loop
 "v|Prism.InstanceHandle.generation|Prism_InstanceHandle_generation|Use count of the slot, zero for no instance.",
 "v|Prism.InstanceHandle.slot|Prism_InstanceHandle_slot|Index of the instance in the world's arrays.",
 "s|Prism.MeshStreamingStats|Prism_MeshStreamingStats|Counters of the primitives a Prism.Renderer streams from their files",
+"v|Prism.MeshStreamingStats.active|Prism_MeshStreamingStats_active|Primitives currently allowed to load and reside.",
 "v|Prism.MeshStreamingStats.bytes|Prism_MeshStreamingStats_bytes|Bytes of vertex streams and indices written for them since the upload.",
-"v|Prism.MeshStreamingStats.cooked|Prism_MeshStreamingStats_cooked|Those streamed by level of detail, from a cooked pack or cooked in this run.",
+"v|Prism.MeshStreamingStats.cooked|Prism_MeshStreamingStats_cooked|Active primitives streamed by level of detail from a cooked pack.",
 "v|Prism.MeshStreamingStats.drawnTriangles|Prism_MeshStreamingStats_drawnTriangles|Triangles the camera's draws of the last frame held, every primitive included, both levels of a crossfade.",
 "v|Prism.MeshStreamingStats.evicted|Prism_MeshStreamingStats_evicted|Levels dropped since the upload because the memory budget needed their bytes.",
 "v|Prism.MeshStreamingStats.fading|Prism_MeshStreamingStats_fading|Draws of the last frame in a crossfade between two levels: each drew twice.",
@@ -13014,6 +13355,7 @@ loop
 "s|Prism.RendererOptions|Prism_RendererOptions|Settings of a Prism.Renderer, fixed when it is created.",
 "v|Prism.RendererOptions.cook|Prism_RendererOptions_cook|What the renderer cooks, and where it keeps it.",
 "v|Prism.RendererOptions.deferMaterialPipelines|Prism_RendererOptions_deferMaterialPipelines|Builds material shaders and graphics pipelines off the render thread on Vulkan.",
+"v|Prism.RendererOptions.streamOnUpload|Prism_RendererOptions_streamOnUpload|Starts file-backed geometry and image streaming for each uploaded scene.",
 "s|Prism.RenderSettings|Prism_RenderSettings|How a Prism.Renderer lights a scene and turns its light into display colors.",
 "v|Prism.RenderSettings.autoExposure|Prism_RenderSettings_autoExposure|Exposure metered from the frame, instead of exposure.",
 "v|Prism.RenderSettings.background|Prism_RenderSettings_background|What shows where no surface is drawn.",
@@ -13066,6 +13408,9 @@ loop
 "v|Prism.SolarSkySettings.enabled|Prism_SolarSkySettings_enabled|Lights the scene with the sky. Replaces its first directional light, or adds one if needed.",
 "v|Prism.SolarSkySettings.hour|Prism_SolarSkySettings_hour|Local solar time in decimal hours, clamped to 6 through 18. Non-finite values use noon.",
 "v|Prism.SolarSkySettings.sunColor|Prism_SolarSkySettings_sunColor|Linear tint applied to the procedural direct light and dome.",
+"s|Prism.StreamCellPlacement|Prism_StreamCellPlacement|A mesh placement supplied by the engine for a streamed world cell.",
+"v|Prism.StreamCellPlacement.mesh|Prism_StreamCellPlacement_mesh|Mesh index in the scene uploaded to the renderer.",
+"v|Prism.StreamCellPlacement.transform|Prism_StreamCellPlacement_transform|Mesh-local to world transform.",
 "s|Prism.TemporalSettings|Prism_TemporalSettings|Accumulation of the screen-space results over frames.",
 "v|Prism.TemporalSettings.blend|Prism_TemporalSettings_blend|Weight of the current frame in a steady state, from 0 to 1.",
 "v|Prism.TemporalSettings.clipGamma|Prism_TemporalSettings_clipGamma|Deviations of the current neighborhood a reflection's history may stay from its mean.",
@@ -13093,6 +13438,11 @@ loop
 "v|Prism.ViewTexture.material|Prism_ViewTexture_material|Index in the uploaded scene's materials.",
 "v|Prism.ViewTexture.slot|Prism_ViewTexture_slot|The base color or emissive slot.",
 "v|Prism.ViewTexture.target|Prism_ViewTexture_target|Sampled target on the renderer's device.",
+"s|Prism.WorldPack|Prism_WorldPack|Metadata of a self-contained world pack whose geometry and images can be streamed later.",
+"s|Prism.WorldPackMount|Prism_WorldPackMount|Stable renderer mesh indices assigned when a catalog is mounted.",
+"v|Prism.WorldPackMount.firstMesh|Prism_WorldPackMount_firstMesh|Add a pack-local mesh index to this base for a cell placement.",
+"v|Prism.WorldPackMount.meshCount|Prism_WorldPackMount_meshCount|Number of consecutive mesh indices in the mount.",
+"s|Prism.WorldStreaming|Prism_WorldStreaming|Prefetches, places and unloads cells of a world using a single renderer resource catalog.",
 "s|Prism.Animation|Prism_Animation|A clip: properties of nodes that change together over time, after a glTF animation.",
 "v|Prism.Animation.channels|Prism_Animation_channels|Animated node properties.",
 "v|Prism.Animation.name|Prism_Animation_name|Name given by the source file, possibly empty.",
@@ -13732,6 +14082,8 @@ loop
 "c|Prism.DynamicResolution.Step|Prism_DynamicResolution_Step|Interval between the scales the controller chooses.",
 "c|Prism.OrbitCamera.MaxPitch|Prism_OrbitCamera_MaxPitch|Largest elevation, short of the pole where the view direction would align with the up axis.",
 "c|Prism.ResolutionSettings.MinScale|Prism_ResolutionSettings_MinScale|Smallest render scale the renderer accepts.",
+"c|Prism.WorldStreaming.MemoryStats|Prism_WorldStreaming_MemoryStats|Reads a snapshot of Prism.VulkanDeviceStats for the renderer's device.",
+"c|Prism.WorldStreaming.MountPack|Prism_WorldStreaming_MountPack|Mounts a pack file and returns its Prism.WorldPackMount.",
 "c|Prism.NoAnimation|Prism_NoAnimation|An animation index that names no animation.",
 "c|Prism.NoCamera|Prism_NoCamera|A camera index that names no camera.",
 "c|Prism.NoImage|Prism_NoImage|An image index that names no image.",
@@ -14099,6 +14451,7 @@ loop
 "f|Prism.Renderer.setEnvironment|Prism_Renderer_setEnvironment|Lights following frames with the environment of an equirectangular radiance image.",
 "f|Prism.Renderer.setImageMemoryBudget|Prism_Renderer_setImageMemoryBudget|Sets the bytes of GPU memory the textures of streamed images may hold. Each image keeps",
 "f|Prism.Renderer.setImagePriority|Prism_Renderer_setImagePriority|Changes how urgently image image of the uploaded scene streams in, among the images the",
+"f|Prism.Renderer.setImageStreamingActive|Prism_Renderer_setImageStreamingActive|Controls whether the file-backed image at index in the uploaded scene can reside.",
 "f|Prism.Renderer.setImageUploadBudget|Prism_Renderer_setImageUploadBudget|Sets the bytes of streamed image levels the renderer writes to the GPU per frame, at most,",
 "f|Prism.Renderer.setMeshLevelError|Prism_Renderer_setMeshLevelError|Sets how many screen pixels the error of a level of detail may cover where a primitive is",
 "f|Prism.Renderer.setMeshLevelFade|Prism_Renderer_setMeshLevelFade|Sets how long a draw crossfades from one level of detail to the next, in unit: both",
@@ -14106,6 +14459,7 @@ loop
 "f|Prism.Renderer.setMeshMemoryBudget|Prism_Renderer_setMeshMemoryBudget|Sets the bytes of GPU memory the streamed geometry may hold: the primitives drawn whole",
 "f|Prism.Renderer.setMeshPriority|Prism_Renderer_setMeshPriority|Changes how urgently the primitives of mesh mesh of the uploaded scene stream in, among",
 "f|Prism.Renderer.setMeshShadowLevelError|Prism_Renderer_setMeshShadowLevelError|Sets how many texels of a shadow view the error of a level of detail may cover where a",
+"f|Prism.Renderer.setMeshStreamingActive|Prism_Renderer_setMeshStreamingActive|Controls whether the file-backed primitives of mesh in the uploaded scene can reside.",
 "f|Prism.Renderer.setMeshUploadBudget|Prism_Renderer_setMeshUploadBudget|Sets the bytes of streamed geometry the renderer writes to the GPU per frame, at most, which",
 "f|Prism.Renderer.setRenderScale|Prism_Renderer_setRenderScale|Renders the following frames at scale times the target's width and height, rounded to the",
 "f|Prism.Renderer.upload|Prism_Renderer_upload|Copies the geometry, images, samplers and materials of scene to the GPU, replacing the",
@@ -14131,6 +14485,17 @@ loop
 "f|Prism.RenderWorld.transform|Prism_RenderWorld_transform|Returns the world transform of the live instance instance, for row vectors.",
 "f|Prism.ResolutionSettings.clampScale|Prism_ResolutionSettings_clampScale|Returns scale clamped to what these settings allow: between maxScale and minScale times",
 "f|Prism.ResolutionSettings.forTarget|Prism_ResolutionSettings_forTarget|Returns these settings for a target of width by height pixels: maxScale lowered so that",
+"f|Prism.WorldPack.open|Prism_WorldPack_open|Reads a world's catalog from path, deferring geometry and image data to the renderer.",
+"f|Prism.WorldPack.write|Prism_WorldPack_write|Writes an asset pack from a self-contained GLB with file-backed static meshes and images.",
+"f|Prism.WorldStreaming.clear|Prism_WorldStreaming_clear|Releases every registered cell. The same controller can prefetch new cells afterwards.",
+"f|Prism.WorldStreaming.create|Prism_WorldStreaming_create|Creates a controller for an uploaded renderer and its extracted world.",
+"f|Prism.WorldStreaming.isReady|Prism_WorldStreaming_isReady|Reports whether id has drawable geometry and at least the first data of every image.",
+"f|Prism.WorldStreaming.mountPack|Prism_WorldStreaming_mountPack|Appends the catalog of pack without changing the indices of existing assets or cells.",
+"f|Prism.WorldStreaming.opDrop|Prism_WorldStreaming_opDrop|Releases the registered cells and their instances when the controller is dropped.",
+"f|Prism.WorldStreaming.prefetch|Prism_WorldStreaming_prefetch|Registers id, copies its placements and requests their file-backed resources.",
+"f|Prism.WorldStreaming.registerCommands|Prism_WorldStreaming_registerCommands|Registers the pack and memory commands for this controller.",
+"f|Prism.WorldStreaming.remove|Prism_WorldStreaming_remove|Releases id and its instances, returning whether it was registered.",
+"f|Prism.WorldStreaming.setVisible|Prism_WorldStreaming_setVisible|Places or takes out the instances of id, keeping its resources requested.",
 "f|Prism.Animation.duration|Prism_Animation_duration|Returns the length of the clip: the last keyframe time of all its samplers.",
 "f|Prism.AnimationSampler.duration|Prism_AnimationSampler_duration|Returns the time of the last keyframe, zero without keyframes.",
 "f|Prism.Bounds.add|Prism_Bounds_add|Grows the box so that it contains point.",
@@ -14210,6 +14575,7 @@ loop
 "h|Measuring frames|guide_Measuring_frames|",
 "h|Render several views of one scene|guide_Render_several_views_of_one_scene|",
 "h|Atmospheric lighting|guide_Atmospheric_lighting|",
+"h|Stream world cells|guide_Stream_world_cells|",
 "h|File documentation|file-documentation|",
 ]);
 </script>

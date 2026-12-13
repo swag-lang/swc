@@ -113,6 +113,30 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     Swag.require(stats.criticalPathMs == 7)
 }
 
+// Converting individual nanosecond intervals to milliseconds before summing can
+// round their total below the critical path, even when no CPU work overlaps.
+#test
+{
+    var now: u64
+    var device: RecordingDevice
+    device.featureSet.timestamps = false
+    let gpu: IDevice = ref device
+    var profiler = FrameProfiler.create(func|ref now|()->u64 => now)
+    defer profiler.release(gpu)
+
+    let first = profiler.beginJob("first")
+    now = 1
+    profiler.endJob(first)
+    let second = profiler.beginJob("second")
+    now = 5
+    profiler.endJob(second)
+    profiler.beginFrame(gpu, 0)
+    profiler.endFrame(gpu, [])
+
+    let stats = profiler.frameStats()
+    Swag.require(stats.jobsMs == 0.000005 and stats.jobsMs == stats.criticalPathMs)
+}
+
 // Jobs measured with a controlled clock report their times, their parents, the critical path
 // through the longest child without the waits, and summaries of the recent frames.
 #test

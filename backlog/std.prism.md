@@ -2665,8 +2665,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   keeps every attribute of a vertex, so seams of normals on hard edges keep their vertices
   doubled at every level. Measure the frame costs of the fade on a GPU.
 - Next, in stages that can proceed in parallel:
-  2b. GPU feedback: the demand measured from boxes assumes the texture spans its primitive's
-     coordinates evenly and that every visible draw shows its nearest point; a feedback buffer
+  2b. GPU mip feedback: the demand measured from boxes assumes the texture spans its primitive's
+     coordinates evenly and that every uncovered draw shows its nearest point. A feedback buffer
      gives the level each texture was actually sampled at. Design: the forward and G-buffer
      shaders write, for a dithered subset of pixels (one in 8x8, rotating each frame), the
      texture-table index of each streamed slot they sample and the level `textureQueryLod` gives,
@@ -2677,20 +2677,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
      storage writes from fragment shaders. Needs a streamed-image index in the material record
      (one per slot) and a readback ring; the plan and eviction above do not change. Also make
      the measure a part of the culling jobs once scenes reach thousands of streamed draws (it is
-     one pass over the camera's kept draws now), and keep the candidates for eviction in a heap
-     instead of a scan per dropped level.
-  3. Levels of detail and mesh priorities landed as stage 7 (see its remaining items). Still
-     open: GLB bytes given in memory through a `MemorySource`, and `Scene.load` reading only the
-     JSON chunk of a GLB when deferring instead of the whole file.
+     one pass over the camera's kept draws now).
+  3. Let GLB bytes given in memory defer geometry and images through a `MemorySource` with an
+     explicit lifetime. `Scene.load` already reads GLB files by range when deferral is enabled.
   6. Batched OS I/O: the Windows I/O ring, fixed buffers, direct reads by default and platform
      sources (DirectStorage, Velocity, PS5), in std.assets.002.
+  10. Extend mounted world packs with independently cooked geometry levels and texture tiles.
+      The current packs stream deferred geometry and images from a self-contained GLB resource.
+      Give the catalog independent resource identities so cook outputs can be shared across
+      mounts. Supply a camera-route policy that queries a spatial index by the current and
+      predicted position, using hysteresis at cell boundaries.
+  11. Bound the work of individual uploads within the Vulkan memory ceiling. Stream bounded
+      chunks through `UploadRing` on the transfer queue where available, including assets larger
+      than one frame's upload budget. Measure p95 and p99 streaming CPU time, frame time, time
+      to coarse visibility, peak memory and bytes read for cancelled requests along a sustained
+      route with boundary crossings and teleports on a hardware GPU, with cold and warm caches.
   Import: image files that `deferImageFiles` leaves to the renderer no longer count against
   `ImportOptions.maxInputBytes`; the renderer's streaming budgets bound what they hold.
 - Draco: deferred primitives decode on loader workers (stage 3); the synchronous import still
   decodes them one after another on the importing thread.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
-  the configured budget while the camera moves through Sponza.
+  the configured budget while the camera moves through Sponza and traverses the cell route.
 - Related: std.prism.006, std.prism.009, std.prism.012, std.prism.018
 
 ### std.prism.025 — Animate skins, morph targets and nodes

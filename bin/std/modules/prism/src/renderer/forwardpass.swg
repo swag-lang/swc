@@ -208,7 +208,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
             boundLevel = state.level
         }
 
-        if renderer.pipelines.key(drawn).has(ShaderKey.DeformedBit)
+        if pipelines.key(drawn).has(ShaderKey.DeformedBit)
         {
             renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices)
         }

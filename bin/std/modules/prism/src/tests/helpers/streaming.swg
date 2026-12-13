@@ -162,6 +162,63 @@ func addImageFile(scene: *Prism.Scene, path: String)
     scene.imageFiles.add(Prism.ImageFile{path, 0, info.size})
 }
 
+// Writes a one-mesh world pack with an embedded, single-level sampled image.
+func writeWorldPack(files: *DocumentFiles, name: string, side: u32, tint: u8)->String
+{
+    var image = Pixel.Image.create(side, side, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(tint, 90, 180))
+    var ktx = expect image.encode("cell.ktx2")
+    ktx.makeLinear()
+    let encoded = unwrap ktx.toSlice()
+
+    let positions: [12] f32 = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]
+    let texCoords: [8] f32  = [0, 1, 1, 1, 1, 0, 0, 0]
+    let indices: [6] u32    = [0, 1, 2, 0, 2, 3]
+    var binary: Array!{u8}
+    binary.add(Swag.makeSlice(cast([*] const u8, ref positions[0]), #sizeof(positions)))
+    binary.add(Swag.makeSlice(cast([*] const u8, ref texCoords[0]), #sizeof(texCoords)))
+    binary.add(Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
+    let imageOffset = binary.count
+    binary.add(encoded)
+    while binary.count % 4
+    {
+        binary.add(0)
+    }
+
+    let json = Format.toString(#raw """
+        {"asset":{"version":"2.0"},"buffers":[{"byteLength":%}],
+        "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48},
+                       {"buffer":0,"byteOffset":48,"byteLength":32},
+                       {"buffer":0,"byteOffset":80,"byteLength":24},
+                       {"buffer":0,"byteOffset":%,"byteLength":%}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-1,-1,0],"max":[1,1,0]},
+                     {"bufferView":1,"componentType":5126,"count":4,"type":"VEC2"},
+                     {"bufferView":2,"componentType":5125,"count":6,"type":"SCALAR"}],
+        "images":[{"bufferView":3,"mimeType":"image/ktx2"}],"textures":[{"source":0}],
+        "materials":[{"extensions":{"KHR_materials_unlit":{}},"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"indices":2,"material":0}]}]}
+        """, binary.count, imageOffset, encoded.count)
+    let jsonBytes = (json.length + 3) & ~3_u64
+    var glb: Array!{u8}
+    appendLittle(ref glb, 0x4654_6C67, 4)
+    appendLittle(ref glb, 2, 4)
+    appendLittle(ref glb, 28 + jsonBytes + binary.count, 4)
+    appendLittle(ref glb, jsonBytes, 4)
+    appendLittle(ref glb, 0x4E4F_534A, 4)
+    glb.add(json.toSlice())
+    for jsonBytes - json.length
+    {
+        glb.add(' ')
+    }
+
+    appendLittle(ref glb, binary.count, 4)
+    appendLittle(ref glb, 0x004E_4942, 4)
+    glb.add(binary.toSlice())
+    let path = Path.combine(files.directory, name)
+    expect Prism.WorldPack.write(path.toString(), glb.toSlice())
+    return path
+}
+
 // Returns the state of image `image` the renderer streams.
 func streamed(renderer: *Prism.Renderer, image: u32)->*StreamedImage => ref (unwrap renderer.imageStreaming).images[image]
 

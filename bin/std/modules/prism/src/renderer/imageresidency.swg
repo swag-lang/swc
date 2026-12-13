@@ -37,6 +37,13 @@ internal struct ImageUse
     scale:    f32     // Scale of its texture transform: texture units per coordinate unit.
 }
 
+// One material slot that reads a streamed image.
+internal struct ImageBinding
+{
+    material: u32
+    slot:     u32
+}
+
 // One finer level of an image the plan weighs.
 internal struct PlanStep
 {
@@ -54,14 +61,63 @@ internal struct PlannedRaise
     partCount: u32
 }
 
+// One ready delivery eligible for the upload budget.
+internal struct ImageDelivery
+{
+    priority: f32
+    image:    u32
+    first:    u32     // First level in this delivery.
+    end:      u32     // First level after it.
+    raise:    u32 = Swag.U32.Max     // Index of the raise already planned for this image, if any.
+}
+
+// One candidate for eviction, ordered by need, age and image index.
+internal struct PlannedDrop
+{
+    priority:    u32     // Ordered bits of the level's priority.
+    raisedFrame: u64
+    image:       u32
+}
+
 internal impl ImageStreaming
 {
     mtd resetDemand()
     {
-        for ref image in .images
+        for index in .active.items
         {
+            let image = ref .images[index]
             image.demand   = UnseenDemand
             image.coverage = 0
+        }
+    }
+
+    // Reads ready headers and discards whole images whose loads failed.
+    mtd readDeliveries()
+    {
+        for index in .active.items
+        {
+            let image = ref .images[index]
+            switch image.stage
+            {
+            case .Header:
+                switch .loader.state(image.head)
+                {
+                case .Ready: .readHeader(image)
+                case .Failed, .Released: .headerFailed(image)
+                default: break
+                }
+
+            case .Whole:
+                let state = .loader.state(image.whole)
+                if state == .Failed or state == .Released
+                {
+                    .stop(image)
+                    image.stage = .Failed
+                }
+
+            default:
+                break
+            }
         }
     }
 
@@ -83,7 +139,7 @@ internal impl ImageStreaming
     {
         switch image.stage
         {
-        case .Complete, .Failed: return true
+        case .Complete, .Failed, .Dormant: return true
         case .Levels, .Paused:   return image.resident <= image.target
         default: return false
         }
@@ -171,22 +227,39 @@ internal impl ImageStreaming
         }
         else if image.formatKnown
         {
-            // A whole image holds the full chain the device builds.
-            var width  = image.wholeWidth
-            var height = image.wholeHeight
-            while width > 1 or height > 1
-            {
-                bytes  += image.format.byteCount(width, height)
-                width  = Math.max(width >> 1, 1)
-                height = Math.max(height >> 1, 1)
-            }
-
-            bytes += image.format.byteCount(1, 1)
-            bytes *= copiesOf(image)
+            bytes = .wholeBytes(image, image.wholeWidth, image.wholeHeight, image.format)
         }
 
         .residentBytes      = .residentBytes - image.residentBytes + bytes
         image.residentBytes = bytes
+    }
+
+    // A whole image holds the full mip chain the device builds.
+    mtd const wholeBytes(image: *const StreamedImage, width, height: u32, format: TextureFormat)->u64
+    {
+        var w     = width
+        var h     = height
+        var bytes = format.byteCount(1, 1)
+        while w > 1 or h > 1
+        {
+            bytes += format.byteCount(w, h)
+            w = Math.max(w >> 1, 1)
+            h = Math.max(h >> 1, 1)
+        }
+
+        return bytes * copiesOf(image)
+    }
+
+    mtd const wholeDeliveryBytes(image: *const StreamedImage, data: [..] const u8)->u64
+    {
+        if data.count < #sizeof(StreamedLevels)
+        {
+            return 0
+        }
+
+        var head: StreamedLevels
+        Memory.copy(ref head, data.buffer, #sizeof(StreamedLevels))
+        return .wholeBytes(image, head.width, head.height, head.format)
     }
 
     // Plans the finest level each image keeps within `budget` bytes of GPU memory. The bytes no
@@ -198,11 +271,16 @@ internal impl ImageStreaming
     {
         var fixed = 0_u64
         .steps.clear()
-        for ref image, index in .images
+        for index in .active.items
         {
+            let image = ref .images[index]
             switch image.stage
             {
             case .Idle, .Header:
+                continue
+
+            case .Whole:
+                fixed += .wholeDeliveryBytes(image, .loader.data(image.whole))
                 continue
 
             case .Levels, .Paused, .Complete:
@@ -269,8 +347,9 @@ internal impl ImageStreaming
         }
 
         .evictable = 0
-        for ref image in .images
+        for index in .active.items
         {
+            let image = ref .images[index]
             image.dropTo = image.resident
             if .canDrop(image)
             {
@@ -316,114 +395,160 @@ internal impl ImageStreaming
         }
     }
 
-    // Plans the raises of the frame into `raises` and `parts`: the images whose next levels are
-    // ready, the most urgent first, each gaining its tail, then each finer level ready in a row
-    // down to its target, while the bytes written this frame stay within `uploadBudget` after
-    // the `spent` ones (the first raise of a frame is made whatever its size) and the finer
-    // levels fit within `memoryBudget` with the bytes the levels beyond their plan would free.
-    // Marks the images whose next level failed. Returns the bytes to free before the raises.
-    mtd planRaises(uploadBudget, memoryBudget, spent: u64)->u64
+    // Selects ready image uploads by priority and groups the selected levels of each image
+    // into one texture replacement. Returns the bytes to free before writing the uploads.
+    mtd planRaises(uploadBudget, memoryBudget: u64)->u64
     {
+        func compare(left, right: *const ImageDelivery)->s32
+        {
+            if left.priority != right.priority
+            {
+                return right.priority <=> left.priority
+            }
+
+            return left.image <=> right.image
+        }
+
         .raises.clear()
         .parts.clear()
-        .keys.clear()
-        for image, index in .images where image.stage == .Levels and image.resident > image.target
+        .ready.clear()
+        .ready.initialize(ref compare)
+        for index in .active.items
         {
-            let tail  = image.resident == image.levels.levelCount
-            let next  = tail ? image.tailFirst : image.resident - 1
-            let count = tail ? image.levels.levelCount - image.tailFirst : 1
-            switch .loader.state(image.requests[next])
+            let image = ref .images[index]
+            if image.stage == .Whole and .loader.state(image.whole) == .Ready
             {
-            case .Ready, .Failed, .Released: .keys.add((cast(u64, ~orderedBits(.levelPriority(image, next, count))) << 32) | index)
-            default: break
+                .ready.push(ImageDelivery{priority: .headPriority(image), image: index})
+            }
+            else if image.stage == .Levels
+            {
+                .queueLevel(index, image.resident, Swag.U32.Max)
             }
         }
 
-        Slice.sort(.keys.toSlice())
-        let room   = (memoryBudget > .residentBytes ? memoryBudget - .residentBytes : 0) + .evictable
-        var upload = spent
+        let kept   = .residentBytes - .evictable
+        let room   = memoryBudget > kept ? memoryBudget - kept : 0
+        var upload = 0_u64
         var gpu    = 0_u64
-        for key in .keys
+        while not .ready.isEmpty()
         {
-            let index     = cast(u32, key & 0xFFFF_FFFF)
-            let image     = ref .images[index]
-            let partFirst = cast(u32, .parts.count)
-            var level     = image.resident
-            while level > image.target
-            {
-                let tail  = level == image.levels.levelCount
-                let next  = tail ? image.tailFirst : level - 1
-                let state = .loader.state(image.requests[next])
-                if state == .Failed or state == .Released
-                {
-                    // The levels ready before the failure still go up; the image stops there.
-                    if .parts.count == partFirst
-                    {
-                        .levelsFailed(image)
-                    }
-
-                    break
-                }
-
-                if state != .Ready
-                {
-                    break
-                }
-
-                let data = .loader.data(image.requests[next])
-                if upload + data.count > uploadBudget and (upload or .parts.count > partFirst)
-                {
-                    break
-                }
-
-                // A tail always goes up; a finer level only where the budget holds it.
-                let bytes = .rangeBytes(image, levelsFormat(data), next, level)
-                if not tail and gpu + bytes > room
-                {
-                    break
-                }
-
-                .parts.add(data)
-                upload += data.count
-                gpu    += bytes
-                level  = next
-            }
-
-            let count = cast(u32, .parts.count) - partFirst
-            if not count
+            let delivery = .ready.pop()
+            let image    = ref .images[delivery.image]
+            let whole    = image.stage == .Whole
+            let request  = whole ? image.whole : image.requests[delivery.first]
+            let data     = .loader.data(request)
+            let incoming = uploadBytesOf(image, data)
+            if upload and upload + incoming > uploadBudget
             {
                 continue
             }
 
-            // Largest level first, as the texture holds them.
-            for i in count / 2
+            let bytes = whole ? .wholeDeliveryBytes(image, data) : .rangeBytes(image, levelsFormat(data), delivery.first, delivery.end)
+            let tail  = delivery.end == image.levels.levelCount
+            if not whole and not tail and gpu + bytes > room
             {
-                let swap = .parts[partFirst + i]
-                .parts[partFirst + i] = .parts[partFirst + count - 1 - i]
-                .parts[partFirst + count - 1 - i] = swap
+                continue
             }
 
-            .raises.add(PlannedRaise{image: index, first: level, partFirst: partFirst, partCount: count})
+            upload += incoming
+            gpu    += bytes
+            var raise = delivery.raise
+            if raise == Swag.U32.Max
+            {
+                raise = cast(u32, .raises.count)
+                .raises.add(PlannedRaise{image: delivery.image, first: delivery.first})
+            }
+            else
+            {
+                .raises[raise].first = delivery.first
+            }
+
+            if not whole
+            {
+                .queueLevel(delivery.image, delivery.first, raise)
+            }
+        }
+
+        // Assemble each replacement, largest level first, after the budget has been shared.
+        for ref raise in .raises
+        {
+            let image = ref .images[raise.image]
+            raise.partFirst = cast(u32, .parts.count)
+            if image.stage == .Whole
+            {
+                .parts.add(.loader.data(image.whole))
+            }
+            else
+            {
+                let end = Math.min(image.resident, image.tailFirst + 1)
+                for level in raise.first until end
+                {
+                    .parts.add(.loader.data(image.requests[level]))
+                }
+            }
+
+            raise.partCount = cast(u32, .parts.count) - raise.partFirst
         }
 
         let total = .residentBytes + gpu
         return total > memoryBudget ? total - memoryBudget : 0
     }
 
+    // Only the next coarser prerequisite exposes a finer level to the upload budget.
+    mtd queueLevel(index, end, raise: u32)
+    {
+        let image = ref .images[index]
+        if end <= image.target
+        {
+            return
+        }
+
+        let first = end == image.levels.levelCount ? image.tailFirst : end - 1
+        switch .loader.state(image.requests[first])
+        {
+        case .Ready:
+            .ready.push(ImageDelivery{.levelPriority(image, first, end - first), index, first, end, raise})
+
+        case .Failed, .Released:
+            // A ready prefix can still be published. Retry the failure on the next frame.
+            if raise == Swag.U32.Max
+            {
+                .levelsFailed(image)
+            }
+
+        default:
+            break
+        }
+    }
+
     // Records which streamed images each material of `scene` reads, and how many texture units
     // a local unit of each primitive spans in its first two coordinate sets, for the demand of
     // each frame. Primitives are listed mesh by mesh, as the renderer uploads them.
-    mtd describeScene(scene: *const Scene)
+    mtd describeScene(scene: *const Scene, imageFirst: u32 = 0, materialFirst: u32 = 0, primitiveFirst: u32 = 0)
     {
-        .uses.clear()
-        .useFirst.clear()
-        .texelScales.clear()
-        for material in scene.materials
+        while .bindingFirst.count <= imageFirst
+        {
+            .bindingFirst.add(cast(u32, .bindings.count))
+        }
+
+        .bindingFirst.resize(.images.count + 1)
+        while .useFirst.count <= materialFirst
         {
             .useFirst.add(cast(u32, .uses.count))
+        }
+
+        for material, index in scene.materials
+        {
+            .useFirst[materialFirst + index] = cast(u32, .uses.count)
             for reference, slot in material.textures
             {
-                let image = scene.imageOf(reference)
+                let local = scene.imageOf(reference)
+                if local >= scene.images.count
+                {
+                    continue
+                }
+
+                let image = imageFirst + local
                 if image >= .images.count or .images[image].stage == .Idle
                 {
                     continue
@@ -431,15 +556,113 @@ internal impl ImageStreaming
 
                 let scale = Math.sqrt(Math.abs(reference.transform.scale.x * reference.transform.scale.y))
                 .uses.add(ImageUse{image, cast(u32, slot), reference.texCoord, scale > 0 ? scale : 1})
+                .bindingFirst[image + 1] += 1
+            }
+
+            .useFirst.add(cast(u32, .uses.count))
+        }
+
+        // Group the same slots by image for texture replacement and placeholder selection.
+        for index in imageFirst until .images.count
+        {
+            .bindingFirst[index + 1] += .bindingFirst[index]
+        }
+
+        .bindings.resize(.uses.count)
+        var next: Array!{u32}
+        next.add(.bindingFirst.toSlice()[imageFirst until .bindingFirst.count])
+        for material in materialFirst until materialFirst + scene.materials.count
+        {
+            for index in .useFirst[material] until .useFirst[material + 1]
+            {
+                let use = .uses[index]
+                let local = use.image - imageFirst
+                .bindings[next[local]] = {cast(u32, material), use.slot}
+                next[local] += 1
             }
         }
 
-        .useFirst.add(cast(u32, .uses.count))
+        .texelScales.resize(primitiveFirst)
         for mesh in scene.meshes
         {
             for primitive in mesh.primitives
             {
                 .texelScales.add([coordinateScale(primitive, 0), coordinateScale(primitive, 1)])
+            }
+        }
+    }
+
+    mtd const bindingsOf(image: u32)->[..] const ImageBinding
+    {
+        return .bindings.toSlice()[.bindingFirst[image] until .bindingFirst[image + 1]]
+    }
+
+    // Selects the levels to evict, keeping only the next candidate from each image in the heap.
+    mtd planDrops(bytes: u64)
+    {
+        if not bytes or not .evictable
+        {
+            return
+        }
+
+        func compare(left, right: *const PlannedDrop)->s32
+        {
+            if left.priority != right.priority
+            {
+                return left.priority <=> right.priority
+            }
+
+            if left.raisedFrame != right.raisedFrame
+            {
+                return left.raisedFrame <=> right.raisedFrame
+            }
+
+            return left.image <=> right.image
+        }
+
+        // A single level often makes enough room. Find it before building the heap.
+        var first = PlannedDrop{Swag.U32.Max, Swag.U64.Max, Swag.U32.Max}
+        for index in .active.items where .canDrop(ref .images[index])
+        {
+            let image     = ref .images[index]
+            let candidate = PlannedDrop{orderedBits(.levelPriority(image, image.dropTo, 1)), image.raisedFrame, index}
+            if compare(ref candidate, ref first) < 0
+            {
+                first = candidate
+            }
+        }
+
+        if first.image == Swag.U32.Max
+        {
+            return
+        }
+
+        let image = ref .images[first.image]
+        var freed = .rangeBytes(image, image.format, image.dropTo, image.dropTo + 1)
+        image.dropTo += 1
+        if freed >= bytes
+        {
+            return
+        }
+
+        .drops.clear()
+        .drops.initialize(ref compare)
+        for index in .active.items where .canDrop(ref .images[index])
+        {
+            let image = ref .images[index]
+            .drops.push(PlannedDrop{orderedBits(.levelPriority(image, image.dropTo, 1)), image.raisedFrame, index})
+        }
+
+        while freed < bytes and not .drops.isEmpty()
+        {
+            var drop  = .drops.pop()
+            let image = ref .images[drop.image]
+            freed        += .rangeBytes(image, image.format, image.dropTo, image.dropTo + 1)
+            image.dropTo += 1
+            if .canDrop(image)
+            {
+                drop.priority = orderedBits(.levelPriority(image, image.dropTo, 1))
+                .drops.push(drop)
             }
         }
     }
@@ -492,6 +715,12 @@ internal func largestScale(transform: Matrix4x4)->f32
 // Returns the textures of an image: one for its color use, one for its data use.
 internal func copiesOf(image: *const StreamedImage)->u64 => (image.colorUse ? 1_u64 : 0) + (image.dataUse ? 1_u64 : 0)
 
+// Bytes transferred from the CPU, once for each color space the image is read in.
+internal func uploadBytesOf(image: *const StreamedImage, data: [..] const u8)->u64
+{
+    return (data.count - Math.min(data.count, #sizeof(StreamedLevels))) * copiesOf(image)
+}
+
 // Returns the format of the levels a decode delivered.
 internal func levelsFormat(data: [..] const u8)->TextureFormat
 {
@@ -519,9 +748,9 @@ internal impl Renderer
     // Measures the demand of the streamed images that the draws of the frame may read: for each
     // draw, the screen pixels one unit of the texture coordinates covers at its nearest point,
     // from its box, its transform and the coordinates of its primitive, and the fraction of the
-    // screen its box covers. The next frame's plan reads them. Draws of primitives whose geometry
+    // screen its box covers, weighted by its output area. Draws of primitives whose geometry
     // is still loading count too, so that their images load beside it.
-    mtd measureImageDemand(world: *const RenderWorld, screenArea: f32)
+    mtd measureImageDemand(world: *const RenderWorld, items: [..] const DrawItem, eye: Vector3, pixels, screenArea, weight: f32)
     {
         let streaming = .imageStreaming
         if not streaming or streaming.uses.isEmpty()
@@ -529,7 +758,7 @@ internal impl Renderer
             return
         }
 
-        for item in .drawItems where item.primitive < .primitives.count and item.primitive < streaming.texelScales.count
+        for item in items where item.primitive < .primitives.count and item.primitive < streaming.texelScales.count
         {
             let material = .primitives[item.primitive].material
             if material + 1 >= streaming.useFirst.count
@@ -546,7 +775,7 @@ internal impl Renderer
 
             // The pixels one local unit covers at the nearest point of the box, and the share of
             // the screen the box covers.
-            let view = .screenMeasure(world, item.instance, item.primitive, .lodPixels, screenArea)
+            let view = .screenMeasure(world, item.instance, item.primitive, eye, pixels, screenArea)
             if not view.seen
             {
                 continue
@@ -555,16 +784,16 @@ internal impl Renderer
             for i in first until end
             {
                 let use = streaming.uses[i]
-                if .materials[material].viewTextures & (1_u64 << use.slot)
+                let image = ref streaming.images[use.image]
+                if image.stage == .Dormant or .viewSlots.contains((cast(u64, material) << 32) | use.slot)
                 {
                     continue
                 }
 
                 let texels = streaming.texelScales[item.primitive][Math.min(use.texCoord, 1)] * use.scale
                 let demand = Math.clamp(Math.log2(view.scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
-                let image  = ref streaming.images[use.image]
                 image.demand   = Math.max(image.demand, demand)
-                image.coverage = Math.min(image.coverage + view.coverage, 1)
+                image.coverage = Math.min(image.coverage + view.coverage * weight, 1)
             }
         }
     }
@@ -575,36 +804,34 @@ internal impl Renderer
     // texture.
     mtd dropLevels(streaming: *ImageStreaming, bytes: u64) fail
     {
-        var freed = 0_u64
-        while freed < bytes
+        if not bytes or not streaming.evictable
         {
-            var chosen   = Swag.U64.Max
-            var priority = 0_f32
-            for image, index in streaming.images where streaming.canDrop(image)
-            {
-                let level = streaming.levelPriority(image, image.dropTo, 1)
-                if chosen == Swag.U64.Max or
-                   level < priority or
-                   (level == priority and image.raisedFrame < streaming.images[chosen].raisedFrame)
-                {
-                    chosen   = index
-                    priority = level
-                }
-            }
-
-            if chosen == Swag.U64.Max
-            {
-                break
-            }
-
-            let image = ref streaming.images[chosen]
-            freed        += streaming.rangeBytes(image, image.format, image.dropTo, image.dropTo + 1)
-            image.dropTo += 1
+            return
         }
 
-        for ref image, index in streaming.images where image.levels.levelCount and image.dropTo > image.resident
+        streaming.planDrops(bytes)
+        for index in streaming.active.items
         {
-            try .lowerResidency(streaming, cast(u32, index), image)
+            let image = ref streaming.images[index]
+            if image.levels.levelCount and image.dropTo > image.resident
+            {
+                catch .lowerResidency(streaming, index, image) as error
+                {
+                    if error is GpuMemoryBudgetError
+                    {
+                        // Keeping the tail would need a second allocation beside the old image.
+                        // Retire the old image and let the next plan reload the needed levels.
+                        streaming.stop(image)
+                        streaming.evicted += image.levels.levelCount - image.resident
+                        .releaseImageLevels(index, image)
+                        image.stage = image.priority > 0 ? .Levels : .Paused
+                        image.requests.resize(image.levels.levelCount)
+                        continue
+                    }
+
+                    fail error
+                }
+            }
         }
     }
 
@@ -614,23 +841,33 @@ internal impl Renderer
     {
         let first = image.dropTo
         let count = image.levels.levelCount - first
+        var replacements: [2] ImageReplacement
+        defer #fail
+        {
+            for replacement in replacements
+            {
+                .device.destroyDescriptor(replacement.entry)
+                .device.destroyTexture(replacement.texture)
+            }
+        }
+
         for pass in 2
         {
             let color = pass == 0
-            if (color and not image.colorUse) or (not color and not image.dataUse)
+            if color ? not image.colorUse : not image.dataUse
             {
                 continue
             }
 
-            let format  = color ? image.format.srgbVariant() : image.format
-            let old     = color ? .colorTextures[index] : .dataTextures[index]
-            let texture = try .device.createTexture({width: image.levels.levelWidth(first), height: image.levels.levelHeight(first), format: format, levels: count}, [])
-            defer #fail .device.destroyTexture(texture)
-            try .device.copyTextureLevels(old, first - image.resident, texture, 0, count)
-            let entry = try .device.createTextureDescriptor(texture)
-            try .swapTexture(index, color, texture, entry)
+            let format      = color ? image.format.srgbVariant() : image.format
+            let old         = color ? .colorTextures[index] : .dataTextures[index]
+            let replacement = ref replacements[pass]
+            replacement.texture = try .device.createTexture({width: image.levels.levelWidth(first), height: image.levels.levelHeight(first), format: format, levels: count}, [])
+            try .device.copyTextureLevels(old, first - image.resident, replacement.texture, 0, count)
+            replacement.entry = try .device.createTextureDescriptor(replacement.texture)
         }
 
+        .swapImageTextures(index, replacements)
         streaming.evicted += first - image.resident
         streaming.changes += 1
         image.resident    = first

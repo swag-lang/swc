@@ -407,8 +407,6 @@ struct RayScene
     deformation: Array!{u8}     // Skin and morph topology present in each primitive.
     materials:   Array!{TracedMaterial}
     emission:    Array!{Array!{Vector3}}     // Emitted radiance of each triangle of each primitive; empty for none.
-    descriptors: Array!{Descriptor}          // Table entries of the material textures and samplers.
-    described:   Array!{u64}                 // Handle each entry of `descriptors` names, textures then samplers by kind bit.
 
     // Streamed primitives, which enter and leave through their proxy levels.
     errors:          Array!{f32}             // Error of the geometry each primitive is traced with, in local units; zero when exact.
@@ -427,6 +425,11 @@ struct RayScene
     revision:        u64             // Changes with every update of the geometry.
     offsets:         bool = true     // Whether instances carry the error of their proxy; off only to measure what it prevents.
     counters:        TracedSceneStats
+    pendingUpload:   bool     // Whether the CPU proxy batch still needs to reach the GPU.
+    compacted:       bool
+    keptNodes:       u64
+    keptVertices:    u64
+    keptTriangles:   u64
 
     // Per frame: built by `prepareFrame`.
     tlasNodes:        Array!{BvhNode}
@@ -459,6 +462,8 @@ struct RayScene
     environmentCube:    Descriptor
     environmentSampler: Descriptor
     environmentShown:   maybe *const Environment     // Environment whose radiance cube is bound.
+    brdfTexture:        TextureHandle
+    brdfDescriptor:     Descriptor
     uploaded:           bool     // Whether `upload` ran since the last release.
 }
 
@@ -503,13 +508,9 @@ impl RayScene
     // Releases the GPU copies and forgets the scene.
     mtd release(device: IDevice)
     {
-        for descriptor in .descriptors
-        {
-            device.destroyDescriptor(descriptor)
-        }
-
-        .descriptors.clear()
-        .described.clear()
+        device.destroyDescriptor(.brdfDescriptor)
+        .brdfTexture    = {}
+        .brdfDescriptor = {}
         .blasNodeArray.release(device)
         .vertexArray.release(device)
         .triangleArray.release(device)
@@ -548,6 +549,7 @@ impl RayScene
         .waited          = 0
         .garbage         = 0
         .counters        = {}
+        .pendingUpload   = false
         .uploaded        = false
     }
 
@@ -560,7 +562,7 @@ impl RayScene
         for index in renderer.materials.count
         {
             let material = index < scene.materials.count ? scene.materials[index] : Material{}
-            .materials.add(try .tracedMaterial(device, renderer, cast(u32, index), material))
+            .materials.add(.tracedMaterial(renderer, cast(u32, index), material))
         }
 
         var boxes: Array!{Bounds}
@@ -791,9 +793,16 @@ impl RayScene
         }
 
         try .prepareEnvironment(device, environment, cubeSampler)
-        let table = try .describe(device, brdfTable.id, false)
+        if .brdfTexture.id != brdfTable.id
+        {
+            let descriptor = brdfTable.isValid() ? try device.createTextureDescriptor(brdfTable) : Descriptor{}
+            device.destroyDescriptor(.brdfDescriptor)
+            .brdfTexture    = brdfTable
+            .brdfDescriptor = descriptor
+        }
+
         .frame.environmentRotation = environment.uniforms().rotation
-        .frame.environment         = {environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), cast #bit (f32, table)}
+        .frame.environment         = {environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), cast #bit (f32, .brdfDescriptor.index)}
         try .lightArray.write(device, elementsOf(.lights.toSlice()))
         try .lightTableArray.write(device, elementsOf(.lightTable.entries.toSlice()))
         try .punctualArray.write(device, elementsOf(.punctual.toSlice()))
@@ -840,54 +849,71 @@ impl RayScene
 
 internal impl RayScene
 {
-    // Makes the traced materials that read `old` read `texture` instead, once a streamed image
-    // moved its levels to a new texture; `writeMaterials` then writes the entries that changed.
-    mtd retexture(device: IDevice, old, texture: TextureHandle) fail
+    // Replaces a single material slot, including when several slots read the same placeholder.
+    mtd retexture(index, slot, texture: u32)
     {
-        var found = Swag.U64.Max
-        for described, index in .described where described == cast(u64, old.id)
+        let material = ref .materials[index]
+        switch slot
         {
-            found = index
-            break
-        }
+        case cast(u32, TextureSlot.BaseColor):         material.textures[0] = texture
+        case cast(u32, TextureSlot.MetallicRoughness): material.textures[1] = texture
+        case cast(u32, TextureSlot.Normal):           material.textures[2] = texture
+        case cast(u32, TextureSlot.Emissive):          material.textures[3] = texture
+        case cast(u32, TextureSlot.Opacity):
+            if not (material.flags & AlphaFlags)
+            {
+                return
+            }
 
-        if found == Swag.U64.Max
-        {
+            material.opacityTexture = texture
+
+        case cast(u32, TextureSlot.DiffuseTransmission), cast(u32, TextureSlot.DiffuseTransmissionColor):
+            if not (material.flags & DiffuseTransmissionFlag)
+            {
+                return
+            }
+
+            material.transmissionMaps[slot == cast(u32, TextureSlot.DiffuseTransmission) ? 0 : 2] = texture
+
+        default:
             return
         }
 
-        let descriptor = try device.createTextureDescriptor(texture)
-        let previous   = .descriptors[found]
-        .descriptors[found] = descriptor
-        .described[found]   = cast(u64, texture.id)
-        for ref material, index in .materials
-        {
-            for i in 4 where material.textures[i] == previous.index
-            {
-                material.textures[i] = descriptor.index
-                .materialsDirty.mark(index)
-            }
-
-            for i in 2 where material.transmissionMaps[i * 2] == previous.index
-            {
-                material.transmissionMaps[i * 2] = descriptor.index
-                .materialsDirty.mark(index)
-            }
-
-            if material.opacityTexture == previous.index
-            {
-                material.opacityTexture = descriptor.index
-                .materialsDirty.mark(index)
-            }
-        }
-
-        device.destroyDescriptor(previous)
+        .materialsDirty.mark(index)
     }
 
     // Writes the materials that changed since the last write, each run of them in one write.
     mtd writeMaterials(device: IDevice) fail
     {
         try .materialsDirty.write(device, ref .materialArray, elementsOf(.materials.toSlice()), #sizeof(TracedMaterial) / #sizeof(Vector4))
+    }
+
+    // Adds rows for deferred primitives. They have no triangles until their proxy enters.
+    mtd appendStreamedCatalog(renderer: *const Renderer, scene: *const Scene, primitiveFirst, materialFirst: u32)
+    {
+        if not primitiveFirst
+        {
+            // The empty upload bound a dummy primitive to keep the empty GPU table addressable.
+            .primitives.clear()
+            .spans.clear()
+            .errors.clear()
+        }
+
+        for material, index in scene.materials
+        {
+            .materials.add(.tracedMaterial(renderer, materialFirst + cast(u32, index), material))
+        }
+
+        for primitive in primitiveFirst until renderer.primitives.count
+        {
+            .primitives.add(TracedPrimitive{root: .emptyNode, material: renderer.primitives[primitive].material})
+            .deformation.add(0)
+            .emission.add({})
+            .errors.add(0)
+            .spans.add({})
+        }
+
+        .materialsDirty.markAll()
     }
 
     // Stages `geometry`, the proxy level of detail of streamed primitive `primitive` whose surface
@@ -931,6 +957,14 @@ internal impl RayScene
     // `left` then list the primitives added and removed.
     mtd update(device: IDevice, last: bool = false)->bool fail
     {
+        var clock: Time.Stopwatch
+        if .pendingUpload
+        {
+            clock.start()
+            try .publishProxies(device, clock)
+            return true
+        }
+
         .entered.clear()
         .left.clear()
         if .staged.isEmpty() and .leaving.isEmpty()
@@ -940,16 +974,15 @@ internal impl RayScene
         }
 
         .waited += 1
-        if not last and .stagedTriangles < BatchTriangles and .waited < BatchFrames
+        if not last and .leaving.isEmpty() and .stagedTriangles < BatchTriangles and .waited < BatchFrames
         {
             return false
         }
 
-        var clock: Time.Stopwatch
         clock.start()
-        let keptNodes     = .blasNodes.count
-        let keptVertices  = .vertices.count
-        let keptTriangles = .triangles.count
+        .keptNodes     = .blasNodes.count
+        .keptVertices  = .vertices.count
+        .keptTriangles = .triangles.count
         for primitive in .leaving
         {
             .remove(primitive)
@@ -967,27 +1000,40 @@ internal impl RayScene
 
         // Departed proxies are dropped once they hold as many triangles as the live ones.
         let streamedTriangles = .triangles.count - .baseTriangles
-        if .garbage and .garbage * 2 >= streamedTriangles
+        .compacted = .garbage and .garbage * 2 >= streamedTriangles
+        if .compacted
         {
             .compact()
+        }
+
+        .pendingUpload = true
+        try .publishProxies(device, clock)
+        return true
+    }
+
+    // Replays an interrupted GPU publication without consuming the next CPU batch.
+    mtd publishProxies(device: IDevice, clock: Time.Stopwatch) fail
+    {
+        if .compacted
+        {
             try .blasNodeArray.write(device, elementsOf(.blasNodes.toSlice()))
             try .vertexArray.write(device, elementsOf(.vertices.toSlice()))
             try .triangleArray.write(device, elementsOf(.triangles.toSlice()))
-            .counters.compactions += 1
         }
         else
         {
-            try .blasNodeArray.writeGrowing(device, elementsOf(.blasNodes.toSlice()), keptNodes * 2)
-            try .vertexArray.writeGrowing(device, elementsOf(.vertices.toSlice()), keptVertices * 3)
-            try .triangleArray.writeGrowing(device, elementsOf(.triangles.toSlice()), keptTriangles)
+            try .blasNodeArray.writeGrowing(device, elementsOf(.blasNodes.toSlice()), .keptNodes * 2)
+            try .vertexArray.writeGrowing(device, elementsOf(.vertices.toSlice()), .keptVertices * 3)
+            try .triangleArray.writeGrowing(device, elementsOf(.triangles.toSlice()), .keptTriangles)
         }
 
         try .primitiveArray.write(device, elementsOf(.primitives.toSlice()))
+        .pendingUpload        = false
+        .counters.compactions += cast(u32, .compacted)
         .revision            += 1
         .counters.updates    += 1
         .counters.lastUpdate = clock.elapsedMicroseconds()
         .counters.updateTime += .counters.lastUpdate
-        return true
     }
 
     // Returns the counters of the traced scene.
@@ -1136,27 +1182,7 @@ private impl RayScene
         .garbage   = 0
     }
 
-    // Returns the table entry of a texture or a sampler, created the first time it is met.
-    mtd describe(device: IDevice, handle: u32, sampler: bool)->u32 fail
-    {
-        if handle == 0
-        {
-            return 0
-        }
-
-        let key = cast(u64, handle) | (sampler ? 1_u64 << 32 : 0)
-        for described, index in .described where described == key
-        {
-            return .descriptors[index].index
-        }
-
-        let descriptor = sampler ? try device.createSamplerDescriptor(SamplerHandle{handle}) : try device.createTextureDescriptor(TextureHandle{handle})
-        .descriptors.add(descriptor)
-        .described.add(key)
-        return descriptor.index
-    }
-
-    mtd tracedMaterial(device: IDevice, renderer: *const Renderer, index: u32, material: Material)->TracedMaterial fail
+    mtd tracedMaterial(renderer: *const Renderer, index: u32, material: Material)->TracedMaterial
     {
         var result: #returntype
         result.baseColor   = material.baseColor
@@ -1185,9 +1211,9 @@ private impl RayScene
 
         if result.flags & AlphaFlags
         {
-            let (texture, sampler) = renderer.materialTexture(index, .Opacity)
-            result.opacityTexture = try .describe(device, texture.id, false)
-            result.opacitySampler = try .describe(device, sampler.id, true)
+            let map = renderer.materials[index].maps[cast(u32, TextureSlot.Opacity)]
+            result.opacityTexture = map.texture
+            result.opacitySampler = map.sampler
         }
 
         if not material.unlit and material.transmission > 0
@@ -1215,18 +1241,18 @@ private impl RayScene
             let slots: [2] TextureSlot = [.DiffuseTransmission, .DiffuseTransmissionColor]
             for slot, i in slots
             {
-                let (texture, sampler) = renderer.materialTexture(index, slot)
-                result.transmissionMaps[i * 2]     = try .describe(device, texture.id, false)
-                result.transmissionMaps[i * 2 + 1] = try .describe(device, sampler.id, true)
+                let map = renderer.materials[index].maps[cast(u32, slot)]
+                result.transmissionMaps[i * 2]     = map.texture
+                result.transmissionMaps[i * 2 + 1] = map.sampler
             }
         }
 
         let slots: [4] TextureSlot = [.BaseColor, .MetallicRoughness, .Normal, .Emissive]
         for slot, i in slots
         {
-            let (texture, sampler) = renderer.materialTexture(index, slot)
-            result.textures[i] = try .describe(device, texture.id, false)
-            result.samplers[i] = try .describe(device, sampler.id, true)
+            let map = renderer.materials[index].maps[cast(u32, slot)]
+            result.textures[i] = map.texture
+            result.samplers[i] = map.sampler
         }
 
         let mappedSlots: [7] TextureSlot = [.BaseColor, .MetallicRoughness, .Normal, .Emissive, .Opacity, .DiffuseTransmission, .DiffuseTransmissionColor]

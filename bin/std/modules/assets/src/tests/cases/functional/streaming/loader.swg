@@ -11,6 +11,38 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     return result
 }
 
+// Nested batches keep every read queued until the outer callback returns, then dispatch by
+// priority in one submission even though the least urgent request was added first.
+#test
+{
+    var source: FakeSource
+    source.add("fine", "f")
+    source.add("coarse", "c")
+    var loader = Streaming.Loader.create({maxReadsInFlight: 2})
+    var requests: [2] Streaming.Request
+    let io        = ref source
+    let loads     = ref loader
+    let tickets   = ref requests
+    loader.batch(func|io, loads, tickets|()
+    {
+        (deref tickets)[0] = loads.request({source: io, resource: "fine", size: 1, priority: 1})
+        loads.batch(func|io, loads, tickets|()
+        {
+            (deref tickets)[1] = loads.request({source: io, resource: "coarse", size: 1, priority: 2})
+        })
+
+        Swag.require(io.submitted.isEmpty())
+    })
+
+    Swag.require(loader.stats().batches == 1 and source.submitted.count == 2)
+    Swag.require(source.submitted[0] == "coarse@0" and source.submitted[1] == "fine@0")
+    source.advance()
+    for request in requests
+    {
+        loader.release(request)
+    }
+}
+
 // Reads start most urgent first, one at a time under a limit of one read in flight.
 #test
 {

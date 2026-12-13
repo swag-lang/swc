@@ -58,6 +58,8 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     defer Memory.delete(streaming)
     streaming.meshes.add(proxiedMesh(bytes, 0, 3, 1, false))
     streaming.meshes.add(proxiedMesh(bytes, 200, 3, NoLevel))
+    streaming.active.add(0)
+    streaming.active.add(1)
     let traced = ref streaming.meshes[0]
     let near   = ref streaming.meshes[1]
 
@@ -209,6 +211,50 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     traced.stage(2, small.streams.view(small.indices.toSlice()), 0)
     traced.withdraw(2)
     Swag.require(traced.staged.count == 0 and not expect traced.update(gpu))
+}
+
+// A failed GPU publication leaves the same batch available for retry. A failed bottom
+// level likewise stays pending without undoing entries that were already published.
+#test
+{
+    var files  = documentFiles()
+    let path   = writeSpheresDocument(ref files, 2, 1)
+    let scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {streamOnUpload: false})
+    renderer.settings.emissiveLights = true
+    expect renderer.upload(ref scene)
+    let traced = ref renderer.rayScene
+    let hardware = ref renderer.rayStructures
+    Swag.require(hardware.isBuilt())
+
+    let proxy = sphereStreams(1)
+    traced.stage(0, proxy.streams.view(proxy.indices.toSlice()), 0)
+    let oldNodes = traced.blasNodeArray.buffer
+    device.bufferQuota = 0
+    var denied: Swag.Error
+    discard catch traced.update(gpu, true) into denied
+    Swag.require(not denied.isEmpty() and traced.pendingUpload and traced.revision == 0)
+    Swag.require(traced.blasNodeArray.buffer == oldNodes)
+
+    traced.stage(1, proxy.streams.view(proxy.indices.toSlice()), 0)
+    device.bufferQuota = Swag.U32.Max
+    Swag.require(expect traced.update(gpu, true))
+    Swag.require(traced.entered.count == 1 and traced.entered[0] == 0 and traced.revision == 1)
+    expect hardware.publishProxies(gpu, traced)
+    Swag.require(hardware.bottoms[0].isValid())
+
+    Swag.require(expect traced.update(gpu, true))
+    device.bufferQuota = 1
+    catch hardware.publishProxies(gpu, traced) into denied
+    Swag.require(not denied.isEmpty() and hardware.pendingProxies)
+    Swag.require(hardware.bottoms[0].isValid() and not hardware.proxyInputs[1].positions.isValid())
+    device.bufferQuota = Swag.U32.Max
+    expect renderer.updateTracedScene()
+    let restored = ref renderer.rayStructures
+    Swag.require(restored.bottoms[0].isValid() and restored.bottoms[1].isValid())
+    Swag.require(not restored.pendingProxies and renderer.rayScene.revision == 2)
 }
 
 // Streamed primitives enter the traced scene through the proxy level the probe spacing gives

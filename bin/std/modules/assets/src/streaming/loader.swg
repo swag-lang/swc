@@ -57,6 +57,7 @@ struct Loader
     sequence:        u64     // Order of creation, which breaks priority ties.
     readsInFlight:   u32
     decodesInFlight: u32
+    readBatches:     u32     // Callbacks collecting requests before their reads can start.
     closing:         bool
     statistics:      LoaderStats
 }
@@ -292,6 +293,36 @@ impl Loader
 
         .submit(batch)
         return result
+    }
+
+    // Collects request and priority changes in `action` before starting new reads.
+    //
+    // The highest-priority queued requests then fill the available read slots together. Reads
+    // already submitted and worker decodes can continue during the callback. Batches can nest
+    // or overlap on several threads. New reads start when the last callback returns, or at the
+    // next [[Assets.Streaming.Loader.pump]] for a manual loader. The callback must return without
+    // waiting for a read from this loader.
+    mtd batch(action: func||())
+    {
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            .readBatches += 1
+        }
+
+        action()
+
+        var reads: Array!{*Read}
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            .readBatches -= 1
+            .advance(ref reads)
+        }
+
+        .submit(reads)
     }
 
     // Releases the caller's handle.
@@ -941,7 +972,7 @@ private impl Loader
     // Takes the queued entries that fit the limits, most urgent first, into a batch of reads.
     mtd startReads(batch: *Array!{*Read})
     {
-        if .closing
+        if .closing or .readBatches
         {
             return
         }

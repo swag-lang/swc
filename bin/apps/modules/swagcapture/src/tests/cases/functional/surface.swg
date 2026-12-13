@@ -1597,7 +1597,9 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->maybe *ColorPopover
             Swag.require(item!.icon.isValid())
         }
 
-        Swag.require(host.clickPopupMenuItem(kindMenuId(.Animation)))
+        host.keyPress(.Home)
+        host.keyPress(.Down)
+        host.keyPress(.Return)
         deref chosen = true
     }
 

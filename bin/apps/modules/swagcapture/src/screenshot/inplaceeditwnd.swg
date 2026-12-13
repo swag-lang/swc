@@ -244,7 +244,7 @@ impl InPlaceEditWnd
 
             .setQuietText(kindName(g_CaptureMedia))
             .resize(width, metrics.quiet_Height)
-            .sigPressed += func|editor = me|(btn) { editor.showKindMenu(assume cast(*IconButton, btn)) }
+            .sigPressed += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Kind) }
         }
 
         .kindButton      = button
@@ -357,17 +357,13 @@ impl InPlaceEditWnd
         {
             for media in KindMedia
             {
-                .addItem(kindName(media), kindMenuId(media), kindIcon(main, .theme(), media), checked: media == g_CaptureMedia)
+                let option = Format.toString("--kind=%", Reflection.enumName(CaptureMedia, ref media, fullyQualified: false))
+                let item = .addItem(kindName(media), ActionInPlace.Kind, kindIcon(main, .theme(), media), checked: media == g_CaptureMedia)
+                item.setArguments([option.toString()])
             }
         }
 
-        let chosen = menu.doModal(button, autoDestroy: true, dispatchCommand: false)
-        for media in KindMedia where chosen == kindMenuId(media)
-        {
-            let option = Format.toString("--kind=%", Reflection.enumName(CaptureMedia, ref media, fullyQualified: false))
-            .sendCommandEvent(ActionInPlace.Kind, [option.toString()])
-            return
-        }
+        discard menu.doModal(button, autoDestroy: true)
     }
 
     // The bar of a zone waiting to be recorded: the cursor and the countdown, the sound out of
@@ -817,12 +813,6 @@ impl IActionUI for InPlaceRecordingActions
 {
     mtd impl accept(cxt: ActionContext)->bool
     {
-        // Kind choices remain available while annotation commands are out of reach.
-        for media in KindMedia where cxt.id == kindMenuId(media)
-        {
-            return false
-        }
-
         return mainWndOf(cxt).inPlaceEdit and g_CaptureMedia != .Picture
     }
 

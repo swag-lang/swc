@@ -1585,7 +1585,7 @@ impl Panel
         let percent = Viewer.pickZoom(me, .zoomLabel, .zoomPercent)
         if percent
         {
-            .setZoom(percent)
+            Viewer.sendZoomCommand(me, "scope.text.setZoom", percent)
         }
     }
 }
@@ -1847,6 +1847,7 @@ impl Panel
     // Gives the lens the layout of the text, its encodings and its zoom.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        Viewer.describeZoomPresets(entries, "scope.text.setZoom", .zoomPercent, me, func(view, percent) { view.setZoom(percent) })
         entries.addPositionCommand("scope.text.bookmark.goTo", texts().ui_NextBookmark, .GoTo, func|view = me|(position)
         {
             let index = catch StrConv.toU64(position) { return; }

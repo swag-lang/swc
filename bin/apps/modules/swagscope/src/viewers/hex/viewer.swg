@@ -682,6 +682,7 @@ impl Panel
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         .describeReadingCommands(entries)
+        Viewer.describeZoomPresets(entries, "scope.hex.setZoom", .zoomPercent(), me, func(view, percent) { view.setZoomPercent(percent) })
         entries.addPositionCommand("scope.hex.copyReading", texts().ui_CopyValue, .Copy, func|view = me|(position)
         {
             let index = catch StrConv.toU64(position) { return; }
@@ -762,6 +763,15 @@ impl Panel
         entries.add(appStrings().cmd_ZoomOut, .ZoomOut, func|view = me|() { view.grid.adjustFontSize(-1) }, disabled: .grid.fontSize <= MinFontSize, defaultKey: {modifiers: .Control, key: .OemMinus}, bindId: "scope.hex.zoomOut")
         entries.addZoom(.Reset, .zoomPercent(), func|view = me|() { view.grid.resetFontSize() })
         entries.add(appStrings().cmd_ZoomMenu, .ZoomLevels, func|view = me|() { view.showZoomMenu() }, bindId: "scope.hex.zoomMenu")
+
+        entries.add(strings.ui_CopyFormats, .Copy, func|view = me|() { view.showCopyFormatsMenu() }, disabled: not hasSelection, bindId: "scope.hex.copyFormats")
+        if .analysisButton.isChecked
+        {
+            entries.add(strings.ui_AnalysisRun, .Play, func|view = me|() { view.startAnalysis() }, disabled: .analysis.started, bindId: "scope.hex.runAnalysis")
+            entries.add(strings.ui_AnalysisCancel, .Stop, func|view = me|() { view.analysis.cancel() }, disabled: not .analysis.started, bindId: "scope.hex.stopAnalysis")
+            entries.add(strings.ui_AnalysisClose, .WndClose, func|view = me|() { view.closeAnalysis() }, bindId: "scope.hex.closeAnalysis")
+            entries.add(strings.ui_AnalysisAlgorithms, .Settings, func|view = me|() { view.analysisView.showAlgorithmOptions() }, bindId: "scope.hex.analysisOptions")
+        }
 
         // Each copied checksum names its algorithm and the half-open byte range it covers.
         let result = ref .analysisView.result
@@ -883,11 +893,19 @@ impl Panel
         }
 
         let percent = Viewer.pickZoom(me, .zoomLabel, .zoomPercent())
+        if percent
+        {
+            Viewer.sendZoomCommand(me, "scope.hex.setZoom", percent)
+        }
+    }
+
+    private mtd setZoomPercent(percent: u32)
+    {
         if percent == 100
         {
             .grid.resetFontSize()
         }
-        else if percent
+        else
         {
             let base = .themeMetrics().defaultFixedFontSize
             .grid.setFontSize(cast(u32, Math.max(Math.round(cast(f32, base) * cast(f32, percent) / 100), 1)))
@@ -1385,7 +1403,7 @@ impl Panel
             .setArrowPosition(.RightUpward)
             .sigPressed += func|view = result|(_)
             {
-                view.showCopyFormatsMenu()
+                view.sendCommandEvent("scope.hex.copyFormats")
             }
         }
 
@@ -1427,21 +1445,6 @@ impl Panel
 
         with .analysisView = AnalysisView.create(sidePanel.content, me)
         {
-            .sigAnalyze += func|view = me|(_)
-            {
-                view.startAnalysis()
-            }
-
-            .sigCancel += func|view = me|(_)
-            {
-                view.analysis.cancel()
-            }
-
-            .sigClose += func|view = me|(_)
-            {
-                view.closeAnalysis()
-            }
-
             .sigNavigate += func|view = me|(_, offset, length)
             {
                 discard view.navigateTo(offset, length)

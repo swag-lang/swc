@@ -136,14 +136,48 @@ private const ZoomPresets: [5] ZoomPreset = [
 // returns the level the reader picked, or 0 when the menu closed without a choice.
 func pickZoom(owner: *Wnd, anchor: *IconButton, current: u32)->u32
 {
-    return zoomChoice(createZoomMenu(owner, current).doModal(anchor, autoDestroy: true))
+    return zoomChoice(createZoomMenu(owner, current).doModal(anchor, autoDestroy: true, dispatchCommand: false))
 }
 
 // Shows the same zoom menu at the surface point `at`, placed around it as `pos` says: where the
 // lens stood, for a viewer whose window shows no zoom control to open it beside.
 func pickZoom(owner: *Wnd, at: Math.Point, pos: PopupPosition, current: u32)->u32
 {
-    return zoomChoice(createZoomMenu(owner, current).doModal(at, pos, autoDestroy: true))
+    return zoomChoice(createZoomMenu(owner, current).doModal(at, pos, autoDestroy: true, dispatchCommand: false))
+}
+
+private struct ZoomOptions
+{
+    percent: u32
+}
+
+internal func sendZoomCommand(owner: *Wnd, id: WndId, percent: u32)
+{
+    let option = Format.toString("--percent=%", percent)
+    owner.sendCommandEvent(id, [option.toString()])
+}
+
+internal func describeZoomPresets!{T}(entries: *LensEntries, id: WndId, current: u32, view: *T, apply: func(*T, u32))
+{
+    entries.addArgumentCommand(id, appStrings().cmd_ZoomMenu, .ZoomLevels, func|view, apply|(arguments)
+    {
+        var options: ZoomOptions
+        discard catch CommandLine.parse(ref options, arguments) { return; }
+        if options.percent >= MinZoom and options.percent <= MaxZoom
+        {
+            apply(view, options.percent)
+        }
+    }, list: false)
+    if entries.prefix == .Line or (entries.query.isEmpty() and entries.prefix == .None)
+    {
+        return
+    }
+
+    for preset in ZoomPresets
+    {
+        let option = Format.toString("--percent=%", preset.percent)
+        entries.addInvocation(id, [option.toString()], preset.label, .ZoomLevels, checked: current == preset.percent)
+    }
 }
 
 private func createZoomMenu(owner: *Wnd, current: u32)->*MenuCtrl

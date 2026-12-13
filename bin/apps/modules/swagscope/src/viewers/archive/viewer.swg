@@ -218,6 +218,12 @@ struct Panel
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = evt.id == "scope.archive.returnToEntries" and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .extract.task.cancel()
@@ -715,6 +721,26 @@ private impl Panel
         return true
     }
 
+    mtd describeLens(entries: *Viewer.LensEntries)
+    {
+        entries.add(appStrings().cmd_ReturnToExplorer, .ChevronLeft, func|view = me|() { view.returnToEntries() }, disabled: not .backButton.isEnabled(), bindId: "scope.archive.returnToEntries")
+    }
+
+    mtd returnToEntries()
+    {
+        .splitter.setPaneVisible(1, false)
+        .splitter.setPaneVisible(0, true)
+        .splitter.applyLayout()
+        .backButton.enable(false)
+        .returnBar.hide()
+        .facts.show()
+        .applyLayout()
+        .list.setFocus()
+        .pendingPreview     = Swag.U64.Max
+        .returningToEntries = true
+        .continuePreview()
+    }
+
     // Builds the archive panel: a splitter holding the entry tree and the preview pane. Loads the
     // archive listing in the background.
     func create(host: Viewer.Host)->*Panel
@@ -779,20 +805,7 @@ private impl Panel
             .dockStyle = .Left
             .toolTip   = appStrings().cmd_ReturnToExplorer
             .enable(false)
-            .sigPressed += func|result|(_)
-            {
-                result.splitter.setPaneVisible(1, false)
-                result.splitter.setPaneVisible(0, true)
-                result.splitter.applyLayout()
-                result.backButton.enable(false)
-                result.returnBar.hide()
-                result.facts.show()
-                result.applyLayout()
-                result.list.setFocus()
-                result.pendingPreview     = Swag.U64.Max
-                result.returningToEntries = true
-                result.continuePreview()
-            }
+            .sigPressed += func|result|(_) { result.sendCommandEvent("scope.archive.returnToEntries") }
         }
 
         with result.entryName = Label.create(result.returnBar, "", {}, null, .Ellipsis | .SecondaryText)
@@ -888,6 +901,7 @@ func createViewer(host: Viewer.Host)
 {
     let view = Panel.create(host)
     host.attachView(view)
+    host.setLensSource(func|view|(entries) { view.describeLens(entries) })
 
     var search = Viewer.searchApi(view)
     search.describe = func|view|(presentation) => view.describeSearch(presentation)

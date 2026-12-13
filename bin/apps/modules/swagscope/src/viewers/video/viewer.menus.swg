@@ -295,18 +295,23 @@ impl Panel
                 return false
             }
 
-            view.previousSeek = view.currentSeconds()
-            view.seekFrame(index)
-            if view.sceneSeek
-            {
-                view.sceneSeek(view.frameSeconds(index))
-            }
-
-            view.notePlaybackGesture()
+            view.goToFrame(index)
             return true
         }
 
         return dialog
+    }
+
+    mtd goToFrame(index: u64)
+    {
+        .previousSeek = .currentSeconds()
+        .seekFrame(index)
+        if .sceneSeek
+        {
+            .sceneSeek(.frameSeconds(index))
+        }
+
+        .notePlaybackGesture()
     }
 
     mtd promptGoToFrame()

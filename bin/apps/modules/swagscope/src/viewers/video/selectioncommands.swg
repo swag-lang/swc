@@ -6,11 +6,13 @@ using Core, Gui
 namespace FilmCommands
 {
     const Speed    = "scope.video.setSpeed"
+    const Volume   = "scope.video.setVolume"
     const Audio    = "scope.video.selectAudioTrack"
     const Subtitle = "scope.video.selectSubtitle"
     const SubtitleStyle = "scope.video.subtitleStyle"
 }
 
+private struct VolumeOptions { percent: u32; step: s32 }
 private struct SpeedOptions { rate: f64 }
 private struct AudioOptions { track: u32 }
 private struct SubtitleOptions { source: SubtitleSource; track: u32 }
@@ -27,6 +29,20 @@ private struct SubtitleStyleOptions
 
 impl Panel
 {
+    mtd setNamedVolume(arguments: [..] const string)
+    {
+        var options: VolumeOptions
+        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        if parsed.isSet.percent and not parsed.isSet.step and options.percent <= 100
+        {
+            .setVolume(cast(f32, options.percent) / 100)
+        }
+        else if not parsed.isSet.percent and (options.step == -1 or options.step == 1)
+        {
+            .setVolume(.volume + options.step * Viewer.VolumeStep)
+        }
+    }
+
     mtd setNamedSpeed(arguments: [..] const string)
     {
         var options: SpeedOptions
@@ -177,6 +193,7 @@ impl Panel
         let local = texts()
         let ready = .playButton.isEnabled()
         entries.addArgumentCommand(FilmCommands.Speed, local.cmd_Speed, .PlaybackSpeed, func|view = me|(args) { view.setNamedSpeed(args) }, disabled: not ready, list: false)
+        entries.addArgumentCommand(FilmCommands.Volume, local.ui_TipVolume, .Volume, func|view = me|(args) { view.setNamedVolume(args) }, disabled: not ready, list: false)
         entries.addArgumentCommand(FilmCommands.Audio, local.cmd_AudioTrack, .AudioTracks, func|view = me|(args) { view.selectNamedAudioTrack(args) }, disabled: not ready, list: false)
         entries.addArgumentCommand(FilmCommands.Subtitle, local.cmd_Subtitles, .Wrap, func|view = me|(args) { view.selectNamedSubtitle(args) }, disabled: not ready, list: false)
         if not ready or entries.prefix == .Line or (entries.prefix == .None and entries.query.isEmpty())
@@ -188,6 +205,13 @@ impl Panel
         {
             let title = Format.toString("% · %", local.ui_OptionSpeed, Viewer.playbackRateText(rate))
             entries.addOptionInvocation(FilmCommands.Speed, "rate", Format.toString("%{f2}", rate), title, .PlaybackSpeed, checked: rate == .playbackRate)
+        }
+
+        for percent in [0_u32, 25, 50, 75, 100]
+        {
+            let title = Format.toString("% · %", local.ui_TipVolume, Viewer.zoomText(percent))
+            entries.addOptionInvocation(FilmCommands.Volume, "percent", Format.toString("%", percent), title, .Volume,
+                                        checked: cast(u32, Math.round(.volume * 100)) == percent)
         }
 
         for index in .video.audioTrackCount()

@@ -78,6 +78,10 @@ using Core, Gui, Viewers
     window.lens.runChosen()
     host.pumpPostedEvents()
     Swag.require(window.sendComputeCommandStateEvent(id).checked == before.checked)
+    let view = assume cast(*PlainText.Panel, window.currentView)
+    window.sendCommandEvent("scope.text.setZoom", ["--percent", "125"])
+    Swag.require(view.zoomPercent == 125)
+    window.sendCommandEvent("scope.text.setZoom", ["--percent=100"])
 }
 
 // Plugin rows retain their glyph through filtering, checked/disabled state and execution.

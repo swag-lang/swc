@@ -196,10 +196,11 @@ immediately, and coalesce elapsed-time updates independently of painting.
 - The GUI command route accepts command-line tokens through `Core.CommandLine.parse`.
   Workbook sheets and pivots, search matches and their context, viewer destinations, font faces,
   model rendering and animation settings, hexadecimal reading and analysis options, Markdown
-  reading preferences, MIDI options, and film track, speed and subtitle appearance choices use that
-  route. A test browses each bundled viewer and checks that every listed action has an identifier
-  resolvable by the active viewer window.
-- Next: connect the remaining direct control and option handlers to their named actions.
+  reading preferences, reader zoom levels, MIDI options, and film frame, track, speed, volume and
+  subtitle appearance choices use that route. A test browses each bundled viewer and checks that
+  every listed action has an identifier resolvable by the active viewer window.
+- Next: align viewer-specific navigation keys and direct pointer actions with the named commands
+  where they still call the underlying viewer operation.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
   compact controls, menus, and key handlers share its applicability and presentation.
 - Related: app.scope.hexa.016

@@ -823,6 +823,7 @@ impl Panel
     // Offers the reading controls and the source-specific commands in the lens.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        Viewer.describeZoomPresets(entries, "scope.code.setZoom", .zoomPercent, me, func(view, percent) { view.setZoom(percent) })
         .jsonStructure?.describeLens(entries)
         .xmlStructure?.describeLens(entries)
         .tomlStructure?.describeLens(entries)
@@ -890,7 +891,7 @@ impl Panel
         let percent = Viewer.pickZoom(me, .zoomLabel, .zoomPercent)
         if percent
         {
-            .setZoom(percent)
+            Viewer.sendZoomCommand(me, "scope.code.setZoom", percent)
         }
     }
 

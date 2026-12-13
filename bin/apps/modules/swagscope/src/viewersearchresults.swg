@@ -390,6 +390,7 @@ impl ViewerSearchResults
 
         let texts = appStrings()
         let menu  = MenuCtrl.createPopup(.list, owner: .list)
+        menu.onPrepareItem = func(_, item) { item.icon = {} }
         menu.addItem(.contextIndex == .list.focusIndex ? texts.ui_HideSearchResultContext : texts.ui_ShowSearchResultContext,
                      ContextCommand,
                      rightName: "Ctrl Enter")

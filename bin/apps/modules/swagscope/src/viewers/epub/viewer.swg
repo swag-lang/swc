@@ -1486,7 +1486,7 @@ private impl Panel
         let percent = Viewer.pickZoom(me, .zoomLabel, .zoomPercent)
         if percent
         {
-            .setZoom(percent)
+            Viewer.sendZoomCommand(me, "scope.epub.setZoom", percent)
         }
     }
 
@@ -1503,6 +1503,7 @@ private impl Panel
 
     internal mtd describeLens(entries: *Viewer.LensEntries)
     {
+        Viewer.describeZoomPresets(entries, "scope.epub.setZoom", .zoomPercent, me, func(view, percent) { view.setZoom(percent) })
         .steps.addPageJump(entries, "scope.epub.goToPage")
         // `:` and an ordinal address a page in Paged mode or a chapter in Flow mode.
         if entries.prefix == .Line

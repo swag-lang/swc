@@ -173,9 +173,6 @@ struct AnalysisView
     offsetDigits: u64 = 8
     selection:    bool
 
-    sigAnalyze:  SigArray!{func||(*Wnd)}
-    sigCancel:   SigArray!{func||(*Wnd)}
-    sigClose:    SigArray!{func||(*Wnd)}
     sigNavigate: SigArray!{func||(*Wnd, u64, u64)}
 }
 
@@ -439,14 +436,14 @@ private impl AnalysisView
         {
             .dockStyle  = .Right
             .toolTip    = texts().ui_AnalysisClose
-            .sigPressed += func|view = me|(_) { view.sigClose.call(view) }
+            .sigPressed += func|view = me|(_) { view.commandTarget.sendCommandEvent("scope.hex.closeAnalysis") }
         }
 
         with .algorithmsButton = IconButton.create(header, .theme().icon(.Settings, rowIconSize), Math.Rectangle{0, 0, compactSize, compactSize})
         {
             .dockStyle  = .Right
             .toolTip    = texts().ui_AnalysisAlgorithms
-            .sigPressed += func|view = me|(_) { view.showAlgorithmOptions() }
+            .sigPressed += func|view = me|(_) { view.commandTarget.sendCommandEvent("scope.hex.analysisOptions") }
         }
 
         with .cancelButton = IconButton.create(header, .theme().icon(.Stop, rowIconSize), Math.Rectangle{0, 0, compactSize, compactSize})
@@ -454,14 +451,14 @@ private impl AnalysisView
             .dockStyle = .Right
             .toolTip   = texts().ui_AnalysisCancel
             .hide()
-            .sigPressed += func|view = me|(_) { view.sigCancel.call(view) }
+            .sigPressed += func|view = me|(_) { view.commandTarget.sendCommandEvent("scope.hex.stopAnalysis") }
         }
 
         with .analyzeButton = IconButton.create(header, .theme().icon(.Play, rowIconSize), Math.Rectangle{0, 0, compactSize, compactSize})
         {
             .dockStyle  = .Right
             .toolTip    = texts().ui_AnalysisRun
-            .sigPressed += func|view = me|(_) { view.sigAnalyze.call(view) }
+            .sigPressed += func|view = me|(_) { view.commandTarget.sendCommandEvent("scope.hex.runAnalysis") }
         }
 
         with .titleLabel = Label.create(header, texts().ui_Analysis, Math.Rectangle{0, 0, 0, compactSize})

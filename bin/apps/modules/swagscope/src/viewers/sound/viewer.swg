@@ -2372,26 +2372,26 @@ impl IWnd for Panel
     {
         if evt.kind == .Pressed and evt.modifiers == .Control and evt.key == .G
         {
-            .promptGoToTime()
+            .sendCommandEvent("scope.sound.goToTime")
             return
         }
 
         if evt.kind == .Pressed and evt.modifiers == .Alt and evt.key == .Left
         {
-            .navigateBack()
+            .sendCommandEvent("scope.sound.navigationBack")
             return
         }
 
         if evt.kind == .Pressed and evt.modifiers == .Alt and evt.key == .Right
         {
-            .navigateForward()
+            .sendCommandEvent("scope.sound.navigationForward")
             return
         }
 
         // Shift and an arrow step the rate, as they do over a film.
         if evt.kind == .Pressed and evt.modifiers == .Shift and (evt.key == .Left or evt.key == .Right)
         {
-            .setPlaybackRate(Viewer.playbackRateStep(.playbackRate, evt.key == .Right ? 1 : -1))
+            .sendCommandEvent(evt.key == .Right ? "scope.sound.faster" : "scope.sound.slower")
             return
         }
 
@@ -2403,16 +2403,16 @@ impl IWnd for Panel
 
         switch evt.key
         {
-        case .Space, .MediaPlayPause: .requestPlaybackToggle()
-        case .Left:                   .seekRelative(-SeekSeconds)
-        case .Right:                  .seekRelative(SeekSeconds)
-        case .M, .VolumeMute:         .setMuted(not .muted)
-        case .Up:                     .stepVolume(1)
-        case .Down:                   .stepVolume(-1)
-        case .Home:                   .goToBeginning()
-        case .Oem4:                   .setLoopStart()
-        case .Oem6:                   .setLoopEnd()
-        case .MediaStop:              .requestPlaybackStop()
+        case .Space, .MediaPlayPause: .sendCommandEvent("scope.sound.playPause")
+        case .Left:                   .sendCommandEvent("scope.sound.seekBackward")
+        case .Right:                  .sendCommandEvent("scope.sound.seekForward")
+        case .M, .VolumeMute:         .sendCommandEvent("scope.sound.mute")
+        case .Up:                     .sendCommandEvent("scope.sound.volumeUp")
+        case .Down:                   .sendCommandEvent("scope.sound.volumeDown")
+        case .Home:                   .sendCommandEvent("scope.sound.goToBeginning")
+        case .Oem4:                   .sendCommandEvent("scope.sound.loopStart")
+        case .Oem6:                   .sendCommandEvent("scope.sound.loopEnd")
+        case .MediaStop:              .sendCommandEvent("scope.sound.stop")
         default:                      evt.accepted = false
         }
     }

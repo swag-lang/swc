@@ -119,6 +119,7 @@ private impl Panel
     // Gives the lens the reading mode and zoom of the page.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        Viewer.describeZoomPresets(entries, "scope.html.setZoom", .zoomPercent, me, func(view, percent) { view.setZoom(percent) })
         entries.add(texts().ui_ReaderView,
                     .Wrap,
                     func|viewer = me|() { viewer.view.setReaderMode(not viewer.view.isReaderMode()) },
@@ -135,7 +136,7 @@ private impl Panel
         let percent = Viewer.pickZoom(me, .zoomLabel, .zoomPercent)
         if percent
         {
-            .setZoom(percent)
+            Viewer.sendZoomCommand(me, "scope.html.setZoom", percent)
         }
     }
 

@@ -1122,20 +1122,23 @@ private impl IWnd for Panel
         let plain   = evt.modifiers == .None
         switch evt.key
         {
-        case .G where control:                    .promptGoToTime()
-        case .Oem4 where plain:                   .setLoopStart()
-        case .Oem6 where plain:                   .setLoopEnd()
-        case .C where control:                    .copyFrame()
-        case .Left, .Right where control:         discard .stepFrame(evt.key == .Right)
-        case .Left, .Right where shift:           .setPlaybackRate(Viewer.playbackRateStep(.playbackRate, evt.key == .Right ? 1 : -1))
-        case .Space, .MediaPlayPause where plain: .requestPlaybackToggle()
-        case .Left where plain:                   .seekRelative(-SeekSeconds)
-        case .Right where plain:                  .seekRelative(SeekSeconds)
-        case .M, .VolumeMute where plain:         .setMuted(not .muted)
-        case .Up where plain:                     .setVolume(Math.min(.volume + Viewer.VolumeStep, 1))
-        case .Down where plain:                   .setVolume(Math.max(.volume - Viewer.VolumeStep, 0))
-        case .Home where plain:                   .jumpTo(0)
-        case .MediaStop where plain:              .requestPlaybackStop()
+        case .G where control:                    .sendCommandEvent("scope.video.goToTime")
+        case .Oem4 where plain:                   .sendCommandEvent("scope.video.loopStart")
+        case .Oem6 where plain:                   .sendCommandEvent("scope.video.loopEnd")
+        case .C where control:                    .sendCommandEvent("scope.video.copyFrame")
+        case .Left, .Right where control:         .sendCommandEvent(evt.key == .Right ? "scope.video.nextFrame" : "scope.video.previousFrame")
+        case .Left, .Right where shift:
+            let rate = Viewer.playbackRateStep(.playbackRate, evt.key == .Right ? 1 : -1)
+            .sendCommandEvent(FilmCommands.Speed, [Format.toString("--rate=%{f2}", rate).toString()])
+
+        case .Space, .MediaPlayPause where plain: .sendCommandEvent("scope.video.playPause")
+        case .Left where plain:                   .sendCommandEvent("scope.video.seekBackward")
+        case .Right where plain:                  .sendCommandEvent("scope.video.seekForward")
+        case .M, .VolumeMute where plain:         .sendCommandEvent("scope.video.mute")
+        case .Up where plain:                     .sendCommandEvent(FilmCommands.Volume, ["--step=1"])
+        case .Down where plain:                   .sendCommandEvent(FilmCommands.Volume, ["--step=-1"])
+        case .Home where plain:                   .sendCommandEvent("scope.video.goToTime", ["--position=0"])
+        case .MediaStop where plain:              .sendCommandEvent("scope.video.stop")
         default: evt.accepted = false
         }
 
@@ -1506,12 +1509,30 @@ private impl Panel
         }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G})
     }
 
+    mtd describeFrameCommand(entries: *Viewer.LensEntries)
+    {
+        entries.addPositionCommand("scope.video.goToFrame", Film.texts().cmd_GoToFrame, .GoTo, func|view = me|(position)
+        {
+            if not position.count
+            {
+                view.promptGoToFrame()
+                return
+            }
+
+            let count = view.video.frameCount()
+            let index = Viewer.numberedPage(position, count)
+            if index < count
+            {
+                view.goToFrame(index)
+            }
+        }, disabled: not .canGoToFrame())
+    }
+
     // Gives the lens the transport, the frame steps, the sound and the options of the film.
     internal mtd describeLens(entries: *Viewer.LensEntries)
     {
         let texts      = appStrings()
         let ready      = .playButton.isEnabled()
-        let frameReady = .canGoToFrame()
         .describeTrackCommands(entries)
         .describeSubtitleStyleCommands(entries)
 
@@ -1540,7 +1561,7 @@ private impl Panel
             entries.add(strings.cmd_Subtitles, .Wrap, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describeSubtitles(page) }) }, bindId: "scope.video.subtitles")
 
             .describeTimeCommand(entries, ready)
-            entries.add(strings.cmd_GoToFrame, .GoTo, func|view = me|() { view.promptGoToFrame() }, disabled: not frameReady, bindId: "scope.video.goToFrame")
+            .describeFrameCommand(entries)
             if .audio and .video.audioTrackCount() > 1
             {
                 entries.add(strings.cmd_AudioTrack, .AudioTracks, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describeAudioTracks(page) }) }, bindId: "scope.video.audioTrack")
@@ -1568,7 +1589,7 @@ private impl Panel
         entries.add(strings.cmd_LoadSubtitles, .OpenFile, func|view = me|() { view.promptSubtitle() }, disabled: not ready or .subtitleLoad.started, bindId: "scope.video.loadSubtitles")
 
         .describeTimeCommand(entries, ready)
-        entries.add(strings.cmd_GoToFrame, .GoTo, func|view = me|() { view.promptGoToFrame() }, disabled: not frameReady, bindId: "scope.video.goToFrame")
+        .describeFrameCommand(entries)
         entries.add(Format.toString(texts.cmd_CopyTime, Viewer.timeText(.currentSeconds())), .Copy, func|view = me|() { Clipboard.setString(Viewer.timeText(view.currentSeconds())) }, disabled: not .hasFrame, bindId: "scope.video.copyTime")
         entries.add(strings.cmd_CopyFrame, .Copy, func|view = me|() { view.copyFrame() }, disabled: not .canCopyFrame(), defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.video.copyFrame")
         entries.add(strings.cmd_SaveFrame, .SaveAs, func|view = me|() { view.promptSaveFrame() }, disabled: not .canSaveFrame(), bindId: "scope.video.saveFrame")

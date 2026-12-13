@@ -1148,6 +1148,7 @@ impl ViewerWindow
 
         case ViewerSearchResults.ContextCommand:
             name   = .searchResults.isContextExpanded() ? texts.ui_HideSearchResultContext : texts.ui_ShowSearchResultContext
+            icon   = .commandGlyph(.Information)
             hidden = not .searchResults.canShowContext()
 
         case ViewerCommands.SearchProjection:

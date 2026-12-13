@@ -50,18 +50,32 @@ private struct ExplorerListingSummary
     oneAlbum:      bool
 }
 
-// Reports whether `word` opens a declaration or a statement, which a code cell sets in Arc.
-func isCardKeyword(word: string)->bool
+// Writes `bytes` as a specimen shows them: rows of six in hexadecimal, each after its offset,
+// narrow enough for the smallest tile.
+func byteRows(bytes: [..] const u8)->String
 {
-    const Keywords = ["impl", "mtd", "func", "let", "var", "const", "for", "if", "while", "struct", "enum", "using", "return",
-                      "fn", "def", "class", "import", "public", "private", "static", "void", "int", "pub", "use"]
-    for one in Keywords where one == word
+    var result: #returntype
+    for value, index in bytes
     {
-        return true
+        if index % 6 == 0
+        {
+            if index
+            {
+                result += "\n"
+            }
+
+            result += Format.toString("%{X04}", index)
+        }
+
+        result += Format.toString(" %{X02}", value)
     }
 
-    return false
+    return result
 }
+
+// Words a line of code starts with that a specimen draws in the hue of code.
+const SpecimenKeywords = ["impl", "mtd", "func", "let", "var", "const", "for", "if", "while", "struct", "enum", "using", "return",
+                          "fn", "def", "class", "import", "public", "private", "static", "void", "int", "pub", "use"]
 
 // Returns the title of a track from its file name: without its extension and without the
 // number and separator a ripper writes before it.
@@ -4197,6 +4211,15 @@ impl ExplorerGrid
 
         content.badge       = badge
         content.placeholder = ext
+
+        // A file without a picture draws the shape of its kind, filled with what was read of it.
+        // An album cover keeps its blank sleeve.
+        var datum, quote: String
+        if not content.folder and not .hasPicture(entry) and .board != .Covers
+        {
+            content.texture  = {}
+            content.specimen = .specimen(entry, ref datum, ref quote)
+        }
         var options: FileTile.Options
         options.fit         = .Contain
         options.hovered     = hovered
@@ -4239,11 +4262,6 @@ impl ExplorerGrid
                                             (grid.board == .Covers ? .Square :
                                              (grid.explorer.previewAspect == ExplorerFilmPreviewAspect ? .Wide : .Grid))
                 entry.framing.paint(grid, painter, entry.texture, tile, shape, mode)
-                return true
-            }
-
-            if grid.board == .Grid and grid.paintCard(painter, tile, entry)
-            {
                 return true
             }
 
@@ -4297,6 +4315,97 @@ impl ExplorerGrid
         }
     }
 
+    // Reports whether the picture of `entry` is one: the one-texel mark stands for a picture that
+    // could not be made, unless the file is itself that small.
+    mtd hasPicture(entry: *const ExplorerEntry)->bool =>
+        entry.texture.isValid() and (entry.texture.width > 1 or entry.texture.height > 1 or (entry.width == 1 and entry.height == 1))
+
+    // Returns the specimen a tile draws of `entry` while it has no picture: the shape the viewer
+    // that opens it gives its kind, filled with what the listing read. `datum` and `quote` hold
+    // the text it borrows for the paint.
+    mtd specimen(entry: *const ExplorerEntry, datum, quote: *String)->FileTile.Specimen
+    {
+        var result: #returntype
+        var pluginIndex: u64
+        let lookup = entry.fileStoreId.isNull() ? entry.path.toString() : entry.name.toString()
+        if entry.directory or entry.archiveLink or not .explorer.window.index.namePlugin(lookup, ref pluginIndex)
+        {
+            return result
+        }
+
+        let key = .explorer.window.index.plugins[pluginIndex].key.toString()
+        result.text  = entry.excerpt
+        result.title = entry.title
+        result.byline = entry.byline
+        switch key
+        {
+        case "image":
+            result.kind   = .Picture
+            result.aspect = entry.height ? cast(f32, entry.width) / cast(f32, entry.height) : 0
+        case "video":
+            result.kind = .Film
+        case "sound":
+            result.kind    = .Sound
+            deref quote    = entry.music.track.length ? entry.music.track : trackTitle(entry.name)
+            result.title   = deref quote
+            result.byline  = entry.music.artist
+            result.aside   = entry.music.title
+            result.seconds = cast(f32, entry.duration)
+        case "midi":
+            result.kind  = .Score
+            result.notes = entry.notes.toSlice()
+        case "model":
+            result.kind = .Model
+        case "font":
+            result.kind = .Typeface
+            result.text = ""
+        case "pdf":
+            result.kind  = .Pages
+            result.count = entry.pages
+        case "docx", "odt", "rtf":
+            result.kind = .Document
+        case "epub":
+            result.kind = .Book
+        case "comic":
+            result.kind  = .Comic
+            result.count = entry.pages
+        case "xlsx", "ods":
+            result.kind = .Sheet
+        case "table":
+            result.kind = .Table
+        case "pptx", "odp":
+            result.kind  = .Slides
+            result.count = entry.slides
+        case "odg":
+            result.kind = .Drawing
+        case "code", "json", "xml", "ini", "toml", "text":
+            result.kind     = entry.excerpt.isEmpty() ? .None : .Code
+            result.keywords = SpecimenKeywords
+        case "markdown":
+            result.kind = entry.excerpt.isEmpty() ? .None : .Markdown
+        case "html":
+            result.kind = .Web
+        case "notebook":
+            result.kind = .Notebook
+        case "subtitle":
+            result.kind = .Captions
+        case "archive":
+            result.kind = entry.excerpt.isEmpty() ? .None : .Archive
+            let shown   = Tokenize.splitLines(entry.excerpt).count
+            if entry.members > shown
+            {
+                deref datum = Format.toString(appStrings().explore_MoreMembers, entry.members - shown)
+                result.datum = deref datum
+            }
+        case "binary", "hex":
+            result.kind = entry.head.isEmpty() ? .None : .Bytes
+            deref quote = byteRows(entry.head.toSlice())
+            result.text = deref quote
+        }
+
+        return result
+    }
+
     // A missing album image stays a neutral sleeve, never a byte-map page masquerading as art.
     mtd paintBlankCover(painter: *Painter, tile: Math.Rectangle)
     {
@@ -4306,133 +4415,6 @@ impl ExplorerGrid
         painter.drawCircle(center.x, center.y, radius, colors.faintText, 1.5)
         painter.drawCircle(center.x, center.y, radius * 0.68, colors.line)
         painter.fillCircle(center.x, center.y, 5, colors.softText)
-    }
-
-    // Draws what a file of the mixed board is, as its picture shows it, and returns whether it
-    // did: a PDF its first page on a paper card, code its first lines in mono, Markdown its
-    // heading over its lines, a font "Aa".
-    mtd paintCard(painter: *Painter, tile: Math.Rectangle, entry: *const ExplorerEntry)->bool
-    {
-        let colors = .themeColors()
-        let ext    = Path.lowercaseExtension(entry.name)
-        if ext == ".pdf"
-        {
-            // A page standing on the tile, with the shadow of paper.
-            let height = tile.height - 24
-            let width  = Math.round(height * 0.72)
-            let page   = Math.Rectangle{Math.round(tile.horzCenter() - width * 0.5), tile.y + 12, width, height}
-            .theme().drawFloatingShadow(painter, page, 2)
-            painter.fillRoundRect(page, 2, 2, Color.fromArgb(Argb.White))
-            if entry.texture.isValid()
-            {
-                var room = page
-                room.inflate(-2)
-                painter.fillRect(room, Brush.createTexture(entry.texture))
-            }
-            else
-            {
-                let ink  = Color.fromArgb(0xFF1A1A1E)
-                let rule = Color.fromArgb(0xFFDADAD6)
-                let x    = page.x + 10
-                painter.fillRect(Math.Rectangle{x, page.y + 14, width * 0.45, 6}, ink)
-                for i in 4
-                {
-                    painter.fillRect(Math.Rectangle{x, page.y + 30 + cast(f32, i) * 7, (width - 20) * (i == 3 ? 0.6 : 1.0), 2}, rule)
-                }
-
-                painter.fillRect(Math.Rectangle{x, page.y + 66, width - 20, 28}, Color.fromArgb(0xFFEAE8E4))
-            }
-
-            return true
-        }
-
-        if not entry.excerpt.isEmpty() and (ext == ".md" or ext == ".markdown")
-        {
-            // The first heading in bold, then the lines under it as rules, the next heading in soft.
-            let bold     = .theme().createDefaultFont(13, .Bold)
-            let small    = .theme().createDefaultFont(10, .Bold)
-            var y        = tile.y + 22
-            var headings = 0_u64
-            for line in Tokenize.split(entry.excerpt, '\n'_rune)
-            {
-                if y > tile.bottom() - 16
-                {
-                    break
-                }
-
-                if line.count and line[0] == '#'
-                {
-                    var at = 0_u64
-                    while at < line.count and (line[at] == '#' or line[at] == ' ')
-                    {
-                        at += 1
-                    }
-
-                    let font = headings == 0 ? bold : small
-                    painter.pushClippingRect(Math.Rectangle{tile.x + 18, tile.y, tile.width - 36, tile.height})
-                    painter.drawString(tile.x + 18, font.opticalLineTop(y), line[at to], font, headings == 0 ? colors.text : colors.softText)
-                    painter.popClippingRect()
-                    headings += 1
-                    y        += 18
-                }
-                else if line.count
-                {
-                    let width = Math.min(cast(f32, line.count) * 3.0, tile.width - 36)
-                    painter.fillRect(Math.Rectangle{tile.x + 18, y - 1, width, 2}, colors.line)
-                    y += 8
-                }
-            }
-
-            return true
-        }
-
-        if not entry.excerpt.isEmpty()
-        {
-            // The first lines in mono, a keyword in Arc.
-            let mono = .theme().createDefaultFontFs(10)
-            var y    = tile.y + 22
-            painter.pushClippingRect(Math.Rectangle{tile.x + 14, tile.y + 8, tile.width - 22, tile.height - 16})
-            for line in Tokenize.split(entry.excerpt, '\n'_rune)
-            {
-                if y > tile.bottom() - 12
-                {
-                    break
-                }
-
-                var indent = 0_u64
-                while indent < line.count and (line[indent] == ' ' or line[indent] == '\t')
-                {
-                    indent += 1
-                }
-
-                var word = indent
-                while word < line.count and Latin1.isLetter(line[word])
-                {
-                    word += 1
-                }
-
-                let x       = tile.x + 16 + cast(f32, indent) * 3.5
-                let keyword = isCardKeyword(line[indent until word])
-                painter.drawString(x, mono.opticalLineTop(y), line[indent until word], mono, keyword ? colors.arc : colors.softText)
-                let used = Painter.measureString(line[indent until word], mono).width
-                painter.drawString(x + used, mono.opticalLineTop(y), line[word to], mono, colors.softText)
-                y += 14
-            }
-
-            painter.popClippingRect()
-            return true
-        }
-
-        if ext == ".ttf" or ext == ".otf"
-        {
-            let font = .theme().createDefaultFont(32, .Bold)
-            let text = "Aa"
-            let size = Painter.measureString(text, font)
-            painter.drawString(Math.round(tile.horzCenter() - size.width * 0.5), font.opticalLineTop(tile.vertCenter()), text, font, colors.softText)
-            return true
-        }
-
-        return false
     }
 
     // Returns the same title the tile paints: a catalogue title when the board has one, otherwise
@@ -4776,8 +4758,9 @@ impl ExplorerGrid
             return result
         }
 
-        // What a file measures: a picture its size, a document its pages, code its lines,
-        // Markdown its sections, a font its face.
+        // What a file measures: a picture its size, a document its pages, a presentation its
+        // slides, a notebook its cells, a score its tracks, code its lines, Markdown its
+        // sections, a font its face.
         let texts = appStrings()
         if entry.width and entry.height
         {
@@ -4787,6 +4770,21 @@ impl ExplorerGrid
         if entry.pages
         {
             return entry.pages == 1 ? String.from(texts.explore_OnePage) : Format.toString(texts.explore_Pages, entry.pages)
+        }
+
+        if entry.slides
+        {
+            return entry.slides == 1 ? String.from(texts.explore_OneSlide) : Format.toString(texts.explore_Slides, entry.slides)
+        }
+
+        if entry.cells
+        {
+            return Format.toString(texts.explore_Cells, entry.cells)
+        }
+
+        if entry.tracks
+        {
+            return Format.toString(texts.explore_ScoreTracks, entry.tracks)
         }
 
         if entry.sections

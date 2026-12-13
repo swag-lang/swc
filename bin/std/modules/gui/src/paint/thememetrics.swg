@@ -386,6 +386,8 @@ struct ThemeMetrics
         fileTile_FolderShare:   f32 = 0.3    // Share of a folder's width that its tab spans.
         fileTile_FolderInset:   f32 = 6      // Air between a folder's outline and the items it shows.
         fileTile_FolderGap:     f32 = 3      // Gap between the items a folder shows.
+        fileTile_SpecimenTitleSize: u32 = 11     // Size of the bold title a specimen writes, such as a document's heading.
+        fileTile_SpecimenTextSize:  u32 = 9      // Size of the lines a specimen quotes, and of the measure at its foot.
 
         // A tool tip is exactly as large as the words it holds. It wraps rather than grow past
         // `toolTip_MaxWidth`, it ends its last line with an ellipsis rather than grow past

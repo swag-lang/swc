@@ -176,6 +176,11 @@ struct AppStrings
     explore_Lines:                 string = "% lines"        // Facts of a text or code file under its cell: its lines.
     explore_Sections:              string = "% sections"     // Facts of a Markdown file under its cell: its sections.
     explore_Files:                 string = "% files"        // Facts of an archive under its cell: the files it holds.
+    explore_OneSlide:              string = "1 slide"        // Facts of a presentation of one slide under its cell.
+    explore_Slides:                string = "% slides"       // Facts of a presentation under its cell: its slides.
+    explore_Cells:                 string = "% cells"        // Facts of a notebook under its cell: its cells.
+    explore_ScoreTracks:           string = "% tracks"       // Facts of a MIDI score under its cell: its tracks.
+    explore_MoreMembers:           string = "+ % more"       // Foot of the names an archive's specimen shows: how many it holds besides.
     explore_Albums:                string = "% albums"       // How many albums a music library holds.
     explore_Photos:                string = "% photos"       // How many pictures a folder of photographs holds.
     explore_Album:                 string = "Album"          // Kind of the folder an album page shows, before its year.

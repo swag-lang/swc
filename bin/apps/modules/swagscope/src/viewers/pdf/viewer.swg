@@ -89,6 +89,20 @@ private const ThumbnailSide  = 192_u32
 private const PageExportDpi  = 300_u32
 private const MaxExportPages = 50_u64
 
+private const ExportPageCommand = "scope.pdf.exportPage"
+private const ExportRangeCommand = "scope.pdf.exportRange"
+private const ExportMetadataCommand = "scope.pdf.exportXmpPacket"
+
+private struct ExportOptions
+{
+    path:  String
+    dpi:   u32 = PageExportDpi
+    page:  u64
+    range: String
+}
+
+private struct ExportMetadataOptions { path: String }
+
 struct PageRange
 {
     first: u64
@@ -942,13 +956,10 @@ private impl Panel
         .steps.addPageTurn(entries, 1, strings.ui_Next, {.Control, .PageDown})
         entries.add(strings.ui_ShowPages, .Grid, func|view = me|() { view.openPages() }, disabled: not .pdfView.pageCount(), bindId: "scope.pdf.thumbnails")
         entries.add(strings.ui_ExportPageShort, .Export, func|view = me|() { view.showExportMenu() }, disabled: not .pdfView.pageCount() or .pageExporting, bindId: "scope.pdf.exportMenu")
-        entries.add(strings.ui_ExportPage, .SaveAs, func|view = me|() { view.promptExportPage() }, disabled: not .pdfView.pageCount() or .pageExporting, bindId: "scope.pdf.exportPage")
-        entries.add(strings.ui_ExportRange, .Export, func|view = me|() { view.promptExportRange() }, disabled: not .pdfView.pageCount() or .pageExporting, bindId: "scope.pdf.exportRange")
-        entries.add(strings.ui_ExportXmpPacket,
-                    .Export,
-                    func|view = me|() { view.promptExportXmpPacket() },
-                    disabled: .xmpPacket.isEmpty(),
-                    bindId: "scope.pdf.exportXmpPacket")
+        let pageExportUnavailable = not .pdfView.pageCount() or .pageExporting
+        entries.addArgumentCommand(ExportPageCommand, strings.ui_ExportPage, .SaveAs, func|view = me|(args) { view.runExport(false, args) }, disabled: pageExportUnavailable)
+        entries.addArgumentCommand(ExportRangeCommand, strings.ui_ExportRange, .Export, func|view = me|(args) { view.runExport(true, args) }, disabled: pageExportUnavailable)
+        entries.addArgumentCommand(ExportMetadataCommand, strings.ui_ExportXmpPacket, .Export, func|view = me|(args) { view.runExportMetadata(args) }, disabled: .xmpPacket.isEmpty())
         entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.pdf.back")
         entries.add(strings.ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.pdf.forward")
 
@@ -985,6 +996,80 @@ private impl Panel
                     bindId: "scope.pdf.copyRegionImage")
     }
 
+    mtd runExport(rangeExport: bool, arguments: [..] const string)
+    {
+        let pages = .pdfView.pageCount()
+        if not pages or .pageExporting
+        {
+            return
+        }
+
+        if not arguments.count
+        {
+            if rangeExport
+            {
+                .promptExportRange()
+            }
+            else
+            {
+                .promptExportPage()
+            }
+
+            return
+        }
+
+        var options: ExportOptions
+        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        if options.path.isEmpty() or options.dpi < 36 or options.dpi > 1200
+        {
+            return
+        }
+
+        if rangeExport
+        {
+            var range: PageRange
+            if not parsed.isSet.page and parsePageRange(options.range, pages, ref range)
+            {
+                let stem = Path.fileNameWithoutExtension(.fileName) orelse .fileName.toString()
+                .startPageRangeExport(range, options.path, stem, options.dpi)
+            }
+        }
+        else if not parsed.isSet.range and (not parsed.isSet.page or (options.page and options.page <= pages))
+        {
+            let page = parsed.isSet.page ? options.page - 1 : .pdfView.pageIndex
+            .startPageExport(page, options.path, options.dpi)
+        }
+    }
+
+    mtd runExportMetadata(arguments: [..] const string)
+    {
+        if .xmpPacket.isEmpty()
+        {
+            return
+        }
+
+        if not arguments.count
+        {
+            .promptExportXmpPacket()
+            return
+        }
+
+        var options: ExportMetadataOptions
+        discard catch CommandLine.parse(ref options, arguments) { return; }
+        if not options.path.isEmpty()
+        {
+            var failure: Swag.Error
+            catch { try .exportXmpPacket(options.path) } into failure
+            if failure.value()
+            {
+                .showExportNotice(texts().ui_ExportXmpFailed, .Failure)
+                return
+            }
+
+            .showExportNotice(texts().ui_ExportXmpSaved, .Done)
+        }
+    }
+
     mtd promptExportPage()
     {
         let surface = .surface
@@ -1011,8 +1096,9 @@ private impl Panel
         let dialog = FileDlg.create(surface, options)
         if dialog.doModal() == Dialog.BtnOk
         {
-            let target = String.from(dialog.selectedPath())
-            .startPageExport(pageIndex, target.toString(), dpi)
+            let page = Format.toString("--page=%", pageIndex + 1)
+            let resolution = Format.toString("--dpi=%", dpi)
+            .sendCommandEvent(ExportPageCommand, ["--path", dialog.selectedPath(), page.toString(), resolution.toString()])
         }
     }
 
@@ -1058,9 +1144,9 @@ private impl Panel
             return
         }
 
-        let folder = String.from(folderDialog.selectedPath())
-        let stem   = Path.fileNameWithoutExtension(.fileName) orelse .fileName.toString()
-        .startPageRangeExport(range, folder.toString(), stem, dpi)
+        let selected = Format.toString("--range=%-%", range.first + 1, range.last + 1)
+        let resolution = Format.toString("--dpi=%", dpi)
+        .sendCommandEvent(ExportRangeCommand, ["--path", folderDialog.selectedPath(), selected.toString(), resolution.toString()])
     }
 
     mtd promptExportXmpPacket()
@@ -1085,16 +1171,7 @@ private impl Panel
         let dialog = FileDlg.create(surface, options)
         if dialog.doModal() == Dialog.BtnOk
         {
-            let target = dialog.selectedPath()
-            var failure: Swag.Error
-            catch { try .exportXmpPacket(target) } into failure
-            if failure.value()
-            {
-                .showExportNotice(labels.ui_ExportXmpFailed, .Failure)
-                return
-            }
-
-            .showExportNotice(labels.ui_ExportXmpSaved, .Done)
+            .sendCommandEvent(ExportMetadataCommand, ["--path", dialog.selectedPath()])
         }
     }
 
@@ -1113,14 +1190,14 @@ private impl Panel
     mtd chooseExportDpi()->u32
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
-        menu.addItem(texts().ui_ExportDpi150, "scope.pdf.exportDpi150", .theme().icon(.SaveAs, themeRowIconSize(.themeMetrics())))
-        menu.addItem(texts().ui_ExportDpi300, "scope.pdf.exportDpi300", .theme().icon(.SaveAs, themeRowIconSize(.themeMetrics())), checked: true)
-        menu.addItem(texts().ui_ExportDpi600, "scope.pdf.exportDpi600", .theme().icon(.SaveAs, themeRowIconSize(.themeMetrics())))
+        menu.addItem(texts().ui_ExportDpi150, "150", .theme().icon(.SaveAs, themeRowIconSize(.themeMetrics())))
+        menu.addItem(texts().ui_ExportDpi300, "300", .theme().icon(.SaveAs, themeRowIconSize(.themeMetrics())), checked: true)
+        menu.addItem(texts().ui_ExportDpi600, "600", .theme().icon(.SaveAs, themeRowIconSize(.themeMetrics())))
         switch menu.doModal(.exportPageButton, autoDestroy: true, dispatchCommand: false) orelse ""
         {
-        case "scope.pdf.exportDpi150": return 150
-        case "scope.pdf.exportDpi300": return 300
-        case "scope.pdf.exportDpi600": return 600
+        case "150": return 150
+        case "300": return 300
+        case "600": return 600
         }
 
         return 0
@@ -1134,8 +1211,8 @@ private impl Panel
         }
 
         let menu = MenuCtrl.createPopup(me, owner: me)
-        menu.addItem(texts().ui_ExportPage, "scope.pdf.exportPage", .theme().icon(.SaveAs, themeRowIconSize(.themeMetrics())))
-        menu.addItem(texts().ui_ExportRange, "scope.pdf.exportRange", .theme().icon(.Export, themeRowIconSize(.themeMetrics())))
+        menu.addItem(texts().ui_ExportPage, ExportPageCommand, .theme().icon(.SaveAs, themeRowIconSize(.themeMetrics())))
+        menu.addItem(texts().ui_ExportRange, ExportRangeCommand, .theme().icon(.Export, themeRowIconSize(.themeMetrics())))
         discard menu.doModal(.exportPageButton, autoDestroy: true)
     }
 

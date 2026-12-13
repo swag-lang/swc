@@ -364,8 +364,11 @@ A result that identifies a file, filter or destination supplies the value to the
 Keep paths, names and positions in the invocation, independent of translated labels, search text
 and row positions. Supply arguments as an ordered list of tokens, with typed options parsed by
 `Core.CommandLine.parse`, as in an application's command line. A path containing spaces remains
-one token. The handler validates the parsed arguments against its current target before acting. A
-control owns its continuous interactions, such as dragging a selection or moving a scrollbar, and
+one token. The handler validates the parsed arguments against its current target before acting. A compact
+menu posts those tokens with its command identifier through `MenuCtrl`. A dialog can collect
+parameters and send the completed invocation to the same handler a console adapter would use.
+A switch that saves a setting sends its new value to the named command.
+A control owns its continuous interactions, such as dragging a selection or moving a scrollbar, and
 exposes named commands for their discrete equivalents when those are useful.
 
 Review every application surface and every Scope viewer with its own commands. Find those

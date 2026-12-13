@@ -521,11 +521,7 @@ impl ZoomButton
     // The zoom menu opens from the same readout whether reached by pointer or lens.
     mtd showZoomMenu()
     {
-        let percent = Viewer.pickZoom(.view, me, .zoomPercent)
-        if percent
-        {
-            .sendCommandEvent(ConfigureReading, [Format.toString("--zoom=%", percent).toString()])
-        }
+        Viewer.showZoomChoices(me, me, .zoomPercent, ConfigureReading, option: "zoom")
     }
 
     // Creates the zoom menu of `view` at the persisted zoom, in the persisted measure and appearance.

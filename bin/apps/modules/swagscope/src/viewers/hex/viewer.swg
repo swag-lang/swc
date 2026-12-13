@@ -339,6 +339,7 @@ struct Panel
     navigationIndex:   u64 = Swag.U64.Max
     navigatingHistory: bool
     analysis:          AnalysisOperation
+    syncingAnalysisToggle: bool
     analysisTimer:     maybe *Timer     // Refreshes the progress of a running analysis.
     fileName:          String
     fileVersion:       File.Version
@@ -573,6 +574,7 @@ impl Panel
             return
         }
 
+        .setAnalysisChecked(true)
         let target = .analysisRange()
         .startAnalysisRange(target.range, target.selection)
     }
@@ -586,19 +588,23 @@ impl Panel
         .analysisTimer = .addTimer(Viewer.BackgroundPollInterval)
     }
 
-    // Hides the analysis panel and cancels a running analysis.
-    //
-    // A checked host toggle is unchecked first, and its signal comes back here, so the toggle and
-    // the panel never disagree.
-    mtd closeAnalysis()
+    private mtd setAnalysisChecked(checked: bool)
     {
-        if .analysisButton.isChecked
+        if .analysisButton.isChecked == checked
         {
-            .analysisButton.setChecked(false)
-            .analysisButton.sigCheckedChanged.call(.analysisButton)
             return
         }
 
+        .syncingAnalysisToggle = true
+        defer .syncingAnalysisToggle = false
+        .analysisButton.setChecked(checked)
+        .analysisButton.sigCheckedChanged.call(.analysisButton)
+    }
+
+    // Hides the analysis panel, clears its toggle and cancels a running analysis.
+    mtd closeAnalysis()
+    {
+        .setAnalysisChecked(false)
         if .analysis.started
         {
             .analysis.cancel()
@@ -696,20 +702,10 @@ impl Panel
             }
         }, list: false)
 
-        entries.addPositionCommand("scope.hex.goTo", texts().ui_GoTo, .GoTo, func|view = me|(position)
+        if entries.prefix != .Line
         {
-            if not position.count
-            {
-                view.grid.promptGoToOffset()
-                return
-            }
-
-            let offset = parseFileOffset(position, view.grid.caret, view.grid.doc.fileSize, view.baseAddress, view.bookmarkOffset, true)
-            if offset != Swag.U64.Max
-            {
-                discard view.navigateTo(offset, 0)
-            }
-        }, disabled: not .grid.doc.fileSize, defaultKey: {modifiers: .Control, key: .G})
+            entries.addCommand(Action.GoTo, .grid)
+        }
 
         // `:` and an offset, in the grammar of Go to Offset, go there.
         if entries.prefix == .Line
@@ -718,7 +714,7 @@ impl Panel
             if target != Swag.U64.Max
             {
                 let value = formatDigits(target, .grid.offsetDigits)
-                entries.addOptionInvocation("scope.hex.goTo", "position", entries.query,
+                entries.addOptionInvocation(Action.GoTo, "position", entries.query,
                                             Viewer.jumpRowText(appStrings().lens_GoToOffset, value, entries.query), .GoTo)
             }
 
@@ -728,16 +724,14 @@ impl Panel
         // The commands of the context menu, so none of them needs a right click.
         let strings      = texts()
         let hasSelection = .grid.hasSelection()
-        let bounded      = .grid.selectionLength() > CopyLimit
-        let limit        = displaySize(CopyLimit)
         entries.add(strings.ui_SetBaseAddress, .Settings, func|view = me|() { view.promptBaseAddress() }, bindId: "scope.hex.setBaseAddress")
         let canGoBack    = .navigationIndex != Swag.U64.Max and .navigationIndex > 0
         let canGoForward = .navigationIndex != Swag.U64.Max and .navigationIndex + 1 < .navigationHistory.count
         entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { discard view.navigateHistory(-1) }, disabled: not canGoBack, defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.hex.back")
         entries.add(strings.ui_Forward, .ChevronRight, func|view = me|() { discard view.navigateHistory(1) }, disabled: not canGoForward, defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.hex.forward")
-        entries.add(bounded ? Format.toString(strings.ui_CopyBytesMax, limit) : String.from(strings.ui_CopyBytes), .Copy, func|view = me|() { view.grid.copySelection(.Bytes) }, disabled: not hasSelection, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.hex.copyBytes")
-        entries.add(bounded ? Format.toString(strings.ui_CopyTextMax, limit) : String.from(strings.ui_CopyText), .Copy, func|view = me|() { view.grid.copySelection(.Text) }, disabled: not hasSelection, bindId: "scope.hex.copyText")
-        entries.add(bounded ? Format.toString(strings.ui_CopyDumpMax, limit) : String.from(strings.ui_CopyDump), .Copy, func|view = me|() { view.grid.copySelection(.Dump) }, disabled: not hasSelection, bindId: "scope.hex.copyDump")
+        entries.addCommand(Action.CopyBytes, .grid)
+        entries.addCommand(Action.CopyText, .grid)
+        entries.addCommand(Action.CopyDump, .grid)
         entries.add(Format.toString(strings.ui_CopyOffset, offsetHex(.grid.caret)), .Copy, func|view = me|() { Clipboard.setString(offsetHex(view.grid.caret)) }, disabled: not .grid.doc.fileSize, bindId: "scope.hex.copyOffset")
         entries.add(strings.ui_CopyValue, .Copy, func|view = me|() { Clipboard.setString(view.inspectorView.headline) }, disabled: .inspectorView.headline.isEmpty(), bindId: "scope.hex.copyValue")
         for reading, index in .inspectorView.readings
@@ -746,7 +740,7 @@ impl Panel
             entries.addOptionInvocation("scope.hex.copyReading", "position", Format.toString("%", index + 1), title, .Copy, disabled: reading.value.isEmpty())
         }
 
-        entries.add(strings.ui_SelectAll, .SelectAll, func|view = me|() { view.grid.selectAll() }, disabled: not .grid.doc.fileSize, defaultKey: {modifiers: .Control, key: .A}, bindId: "scope.hex.selectAll")
+        entries.addCommand(Action.SelectAll, .grid)
         entries.add(strings.ui_SetBookmark, .GoTo, func|view = me|() { view.bookmarkOffset = view.grid.caret; view.grid.bookmarkOffset = view.bookmarkOffset; view.hasBookmark = true }, disabled: not .grid.doc.fileSize, defaultKey: {modifiers: Input.KeyModifiers.Control | .Shift, key: .B}, bindId: "scope.hex.setBookmark")
         if .hasBookmark
         {
@@ -765,9 +759,9 @@ impl Panel
         entries.add(appStrings().cmd_ZoomMenu, .ZoomLevels, func|view = me|() { view.showZoomMenu() }, bindId: "scope.hex.zoomMenu")
 
         entries.add(strings.ui_CopyFormats, .Copy, func|view = me|() { view.showCopyFormatsMenu() }, disabled: not hasSelection, bindId: "scope.hex.copyFormats")
-        if .analysisButton.isChecked
+        entries.add(strings.ui_AnalysisRun, .Play, func|view = me|() { view.startAnalysis() }, disabled: .analysis.started or not .grid.doc.fileSize, bindId: "scope.hex.runAnalysis")
+        if .analysisButton.isChecked or .analysisView.isLocallyVisible()
         {
-            entries.add(strings.ui_AnalysisRun, .Play, func|view = me|() { view.startAnalysis() }, disabled: .analysis.started, bindId: "scope.hex.runAnalysis")
             entries.add(strings.ui_AnalysisCancel, .Stop, func|view = me|() { view.analysis.cancel() }, disabled: not .analysis.started, bindId: "scope.hex.stopAnalysis")
             entries.add(strings.ui_AnalysisClose, .WndClose, func|view = me|() { view.closeAnalysis() }, bindId: "scope.hex.closeAnalysis")
             entries.add(strings.ui_AnalysisAlgorithms, .Settings, func|view = me|() { view.analysisView.showAlgorithmOptions() }, bindId: "scope.hex.analysisOptions")
@@ -892,11 +886,7 @@ impl Panel
             return
         }
 
-        let percent = Viewer.pickZoom(me, .zoomLabel, .zoomPercent())
-        if percent
-        {
-            Viewer.sendZoomCommand(me, "scope.hex.setZoom", percent)
-        }
+        Viewer.showZoomChoices(me, .zoomLabel, .zoomPercent(), "scope.hex.setZoom")
     }
 
     private mtd setZoomPercent(percent: u32)
@@ -975,7 +965,9 @@ impl Panel
     mtd selectStructure(index: u64)
     {
         let tab = ref .structure.tabs[index]
-        discard .navigateTo(tab.offset, tab.length, selectRange: true)
+        let offset = Format.toString("--offset=%", tab.offset)
+        let length = Format.toString("--length=%", tab.length)
+        .grid.sendCommandEvent(Action.GoTo, [offset.toString(), length.toString(), "--select"])
     }
 
     // Shows what the caret stands on: the floating inspector, the tab of its structure, and the
@@ -1432,25 +1424,23 @@ impl Panel
             .enable(false)
             .sigCheckedChanged += func|view = me|(button)
             {
+                if view.syncingAnalysisToggle
+                {
+                    return
+                }
+
                 if button.isChecked
                 {
-                    view.startAnalysis()
+                    view.sendCommandEvent("scope.hex.runAnalysis")
                 }
                 else
                 {
-                    view.closeAnalysis()
+                    view.sendCommandEvent("scope.hex.closeAnalysis")
                 }
             }
         }
 
-        with .analysisView = AnalysisView.create(sidePanel.content, me)
-        {
-            .sigNavigate += func|view = me|(_, offset, length)
-            {
-                discard view.navigateTo(offset, length)
-                view.refreshInspector()
-            }
-        }
+        .analysisView = AnalysisView.create(sidePanel.content, me)
     }
 
     // Creates the options of the layout and reading of the bytes, and the zoom, at the right of

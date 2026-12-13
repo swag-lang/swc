@@ -975,8 +975,7 @@ impl GridView
             return
         }
 
-        let typed = dialog.text()
-        discard .goToTypedOffset(typed)
+        .sendCommandEvent(Action.GoTo, ["--position", dialog.text()])
     }
 
     // Moves the caret to the offset `text` names, and reports whether `text` names one.
@@ -1107,16 +1106,67 @@ impl GridView
     }
 }
 
+private struct OffsetCommandOptions
+{
+    position: String
+    offset:   u64
+    length:   u64
+    select:   bool
+}
+
+impl GridView
+{
+    mtd runOffsetCommand(arguments: [..] const string)
+    {
+        if not arguments.count
+        {
+            .promptGoToOffset()
+            return
+        }
+
+        if arguments.count == 1 and not CommandLine.isOption(arguments[0], {})
+        {
+            discard .goToTypedOffset(arguments[0])
+            return
+        }
+
+        var options: OffsetCommandOptions
+        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        if parsed.isSet.position and not parsed.isSet.offset and not parsed.isSet.length and not options.select
+        {
+            discard .goToTypedOffset(options.position)
+        }
+        else if parsed.isSet.offset and not parsed.isSet.position and options.offset < .doc.fileSize
+        {
+            .sigGoToOffset.call(me, options.offset)
+            if options.select
+            {
+                .selectRange(options.offset, options.length)
+            }
+            else if options.length
+            {
+                discard .revealRange(options.offset, options.length)
+            }
+            else
+            {
+                .moveCaret(options.offset, false, center: true)
+            }
+
+            .setFocus()
+        }
+    }
+}
+
 // Commands shared by the context menu and keyboard.
 struct Action {}
 
 impl Action
 {
-    newCmdId("CopyBytes")
-    newCmdId("CopyText")
-    newCmdId("CopyDump")
-    newCmdId("SelectAll")
-    newCmdId("GoTo")
+    const CopyBytes = "scope.hex.copyBytes"
+    const CopyText = "scope.hex.copyText"
+    const CopyDump = "scope.hex.copyDump"
+    const SelectAll = "scope.hex.selectAll"
+    const GoTo = "scope.hex.goTo"
 }
 
 impl IActionUI for Action
@@ -1161,13 +1211,15 @@ impl IActionUI for Action
 
         case Action.SelectAll:
             evt.icon          = grid.theme().icon(.SelectAll)
-            evt.updatedFields |= .Icon | .Name | .Shortcut
+            evt.updatedFields |= .Icon | .Name | .Shortcut | .Disabled
+            evt.disabled      = not grid.doc.fileSize
             evt.name          = texts().ui_SelectAll
             evt.shortcut      = "Ctrl A"
 
         case Action.GoTo:
             evt.icon          = grid.theme().icon(.GoTo)
-            evt.updatedFields |= .Icon | .Name | .Shortcut
+            evt.updatedFields |= .Icon | .Name | .Shortcut | .Disabled
+            evt.disabled      = not grid.doc.fileSize
             evt.name          = texts().ui_GoTo
             evt.shortcut      = "Ctrl G"
         }
@@ -1184,7 +1236,7 @@ impl IActionUI for Action
         case Action.CopyText:  grid.copySelection(.Text)
         case Action.CopyDump:  grid.copySelection(.Dump)
         case Action.SelectAll: grid.selectAll()
-        case Action.GoTo:      grid.promptGoToOffset()
+        case Action.GoTo:      grid.runOffsetCommand(cxt.arguments)
         }
 
         return true
@@ -1522,6 +1574,9 @@ impl GridView
             .scroll = scroll
             .backgroundStyle = .View
             .registerAction!{Action}()
+            .registerKeyShortcut(.Control, .C, Action.CopyBytes)
+            .registerKeyShortcut(.Control, .A, Action.SelectAll)
+            .registerKeyShortcut(.Control, .G, Action.GoTo)
             .focusPolicy = .Tab
             .wndFlags    |= .NoScroll | .NoFocusRing | .ClipChildren
             .cursor      = Cursor.from(.IBeam)

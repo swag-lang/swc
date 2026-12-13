@@ -1589,11 +1589,7 @@ impl Panel
 
     mtd showZoomMenu()
     {
-        let percent = Viewer.pickZoom(me, .zoomLabel, .zoomPercent)
-        if percent
-        {
-            Viewer.sendZoomCommand(me, "scope.text.setZoom", percent)
-        }
+        Viewer.showZoomChoices(me, .zoomLabel, .zoomPercent, "scope.text.setZoom")
     }
 }
 

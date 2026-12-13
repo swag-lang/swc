@@ -1483,11 +1483,7 @@ private impl Panel
     // Offers the zoom levels beside the zoom readout, with the one in force checked.
     mtd showZoomMenu()
     {
-        let percent = Viewer.pickZoom(me, .zoomLabel, .zoomPercent)
-        if percent
-        {
-            Viewer.sendZoomCommand(me, "scope.epub.setZoom", percent)
-        }
+        Viewer.showZoomChoices(me, .zoomLabel, .zoomPercent, "scope.epub.setZoom")
     }
 
     internal mtd setReadingColumn(column: ReadingColumn)

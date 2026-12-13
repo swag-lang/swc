@@ -216,6 +216,7 @@ struct Renderer
     backgroundPipeline: PipelineHandle
     transparentVisibilityPipeline: PipelineHandle
     glassReflectionPipeline: PipelineHandle
+    glassRefractionPipeline: PipelineHandle
     alphaClearPipeline:   PipelineHandle
     alphaResolvePipeline: PipelineHandle
     copyPipeline:       PipelineHandle
@@ -507,6 +508,7 @@ impl Renderer
         .device.destroyPipeline(.compositionPipeline)
         .device.destroyPipeline(.transparentVisibilityPipeline)
         .device.destroyPipeline(.glassReflectionPipeline)
+        .device.destroyPipeline(.glassRefractionPipeline)
         .device.destroyPipeline(.alphaClearPipeline)
         .device.destroyPipeline(.alphaResolvePipeline)
         if .downsamplePipeline.id
@@ -1520,6 +1522,7 @@ impl Renderer
         var paneKeys, blendKeys: Array!{u64}
         var blendOcclusion: TransparentVisibilityPass
         var glassReflections: GlassReflectionPass
+        var glassRefraction: GlassRefractionPass
         var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
         outputPass.uniforms.background = background
         outputPass.uniforms.toneMapper = cast(s32, .settings.toneMapper)
@@ -1708,6 +1711,7 @@ impl Renderer
                 transparentPass.frame.glassTextures[2] = glassReflections.grid[0]
                 transparentPass.frame.glassTextures[3] = glassReflections.grid[1]
                 recorders.add(ref glassReflections)
+
             }
 
             // Emissive lighting: the light of the emissive triangles at the surface of each pixel.
@@ -2012,6 +2016,26 @@ impl Renderer
                 }
             }
 
+            if reflects and transmits and top.isValid() and sceneColorDesc.samples == 1
+            {
+                let region = me.glassRefractionRegion(world, frame.viewProjection, width, height)
+                if not region.isEmpty()
+                {
+                    if not me.glassRefractionPipeline.isValid()
+                    {
+                        me.glassRefractionPipeline = try GlassRefractionPass.createPipeline(me.device)
+                    }
+
+                    let strength = Math.min(1.0, cast(f32, GlassRefractionPass.PixelBudget - GlassRefractionPass.workPixels(region)) / 8192.0)
+                    glassRefraction = {pipeline: me.glassRefractionPipeline, constants: me.rayScene.constants(), region: region,
+                                       paneDepth: paneDepth, sampler: me.screenSpace.nearest}
+                    glassRefraction.declare(graph, top, width, height)
+                    transparentPass.frame.glassExit[2] = region.left | (region.top << 16)
+                    transparentPass.frame.glassExit[3] = cast #bit (u32, strength)
+                    recorders.add(ref glassRefraction)
+                }
+            }
+
             let stages = [ref behindGlass, ref overlappingBack, ref rearPane, ref betweenPanes, ref transparentPass, ref overlappingFront]
             let stageNames = ["transparent behind glass", "alpha behind pane", "rear glass", "alpha between panes", "transparent", "alpha in front of pane"]
             let clearNames = ["alpha clear behind glass", "alpha clear behind pane", "", "alpha clear between panes", "alpha clear", "alpha clear in front of pane"]
@@ -2059,6 +2083,10 @@ impl Renderer
 
                     stage.transmission = transmissionSource
                     stage.opaqueDepth = gbuffer
+                    if not drawsRearPane
+                    {
+                        stage.refraction = glassRefraction.output
+                    }
                 }
 
                 if not stage.keys.count
@@ -2108,6 +2136,11 @@ impl Renderer
                 if stage.transmission.isValid()
                 {
                     .read(blended, stage.transmission)
+                }
+
+                if stage.refraction.isValid()
+                {
+                    .read(blended, stage.refraction)
                 }
 
                 if stage.opaqueDepth.isValid()
@@ -4002,6 +4035,52 @@ private impl Renderer
         }
 
         return overlaps ? TransmissionRegion.projected(regionLow, regionHigh, width, height) : TransmissionRegion{}
+    }
+
+    // Bounds the full-resolution ray work before dispatch. Large or near-plane-crossing volumes
+    // keep the layered screen result.
+    mtd const glassRefractionRegion(world: *const RenderWorld, viewProjection: Matrix4x4, width, height: u32)->TransmissionRegion
+    {
+        if width > 65535 or height > 65535
+        {
+            return {}
+        }
+
+        var low = Vector2{1, 1}
+        var high = Vector2{-1, -1}
+        var found = false
+        for key in .transparentKeys
+        {
+            let item = .drawItems[key & DrawIndexMask]
+            let gpu = ref .primitives[item.primitive]
+            if not (.rayScene.materials[gpu.material].flags & RayScene.ClosedGlassFlag)
+            {
+                continue
+            }
+
+            let bounds = OccludedDrawBounds.of(gpu.drawBounds, world.transforms[item.instance], viewProjection)
+            if gpu.drawBounds.isEmpty() or bounds.nearest <= 0
+            {
+                return {}
+            }
+
+            low = {Math.min(low.x, bounds.low.x), Math.min(low.y, bounds.low.y)}
+            high = {Math.max(high.x, bounds.high.x), Math.max(high.y, bounds.high.y)}
+            found = true
+        }
+
+        if not found
+        {
+            return {}
+        }
+
+        let region = TransmissionRegion.projected(low, high, width, height)
+        if region.isEmpty() or GlassRefractionPass.workPixels(region) >= GlassRefractionPass.PixelBudget
+        {
+            return {}
+        }
+
+        return region
     }
 
     // Finds the transmissive draws and the sorted prefix entirely behind their world bounds.

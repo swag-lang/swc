@@ -675,6 +675,27 @@ vec3 transmissionSample(vec3 position, vec3 ray, vec3 v, float roughness, float 
     return mix(sky, scene, coverage);
 }
 
+#if defined(ALPHA_OPAQUE) && !defined(MATERIAL_DISPERSION)
+vec4 tracedGlassExit(MaterialInfo m)
+{
+    if (glassExit.x == 0u || m.thickness <= 0.0 || !gl_FrontFacing)
+        return vec4(0.0);
+
+    ivec2 origin = ivec2(glassExit.z & 0xffffu, glassExit.z >> 16u);
+    ivec2 texel = ivec2(gl_FragCoord.xy) - origin;
+    ivec2 size = textureSize(prismTexture2D(none, glassExit.x, glassExit.y), 0);
+    if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, size)))
+        return vec4(0.0);
+
+    vec4 exitLight = texelFetch(prismTexture2D(none, glassExit.x, glassExit.y), texel, 0);
+    float depth = 1.0 / gl_FragCoord.w;
+    if (exitLight.a <= 0.0 || abs(exitLight.a - depth) >= depth * 0.002)
+        return vec4(0.0);
+
+    return vec4(exitLight.rgb, uintBitsToFloat(glassExit.w));
+}
+#endif
+
 // Light refracted through the surface and its volume, the Sample Viewer's
 // `getIBLVolumeRefraction`, before the Fresnel mix.
 vec3 iblVolumeRefraction(MaterialInfo m, vec3 position, vec3 v)
@@ -692,11 +713,20 @@ vec3 iblVolumeRefraction(MaterialInfo m, vec3 position, vec3 v)
         transmitted[i] = transmissionSample(position, ray, v, m.perceptualRoughness, iors[i])[i];
     }
 #else
+#ifdef ALPHA_OPAQUE
+    vec4 exitLight = tracedGlassExit(m);
+    if (exitLight.a >= 1.0)
+        return exitLight.rgb * m.baseColor.rgb;
+#endif
     vec3  ray         = volumeTransmissionRay(m.n, v, m.thickness, m.ior);
     float rayLength   = length(ray);
     vec3  transmitted = transmissionSample(position, ray, v, m.perceptualRoughness, m.ior);
 #endif
-    return applyVolumeAttenuation(transmitted, rayLength, m.attenuationColor, m.attenuationDistance) * m.baseColor.rgb;
+    transmitted = applyVolumeAttenuation(transmitted, rayLength, m.attenuationColor, m.attenuationDistance);
+#if defined(ALPHA_OPAQUE) && !defined(MATERIAL_DISPERSION)
+    transmitted = mix(transmitted, exitLight.rgb, exitLight.a);
+#endif
+    return transmitted * m.baseColor.rgb;
 }
 #endif
 

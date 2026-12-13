@@ -81,6 +81,7 @@ const uint TraceMaterialBlended     = 32u;
 const uint TraceSpecularTransmission = 64u;
 const uint TraceThinGlass            = 128u;
 const uint TraceTextureMapping      = 256u;
+const uint TraceClosedGlass         = 32768u;
 const uint TraceMaterialAlpha       = TraceMaterialMasked | TraceMaterialBlended;
 
 struct TraceHit
@@ -188,7 +189,7 @@ vec3 traceTransformDirection(vec4 r0, vec4 r1, vec4 r2, vec3 d)
 // scale, specular factor), texture entries and sampler entries of the base color,
 // metallic-roughness, normal and emissive maps, the alpha cutoff, opacity map and IOR, then
 // the diffuse transmission color/factor and the texture and sampler pairs of its factor and color.
-const uint TraceMaterialStride = 22u;
+const uint TraceMaterialStride = 23u;
 const uint TraceMapBaseColor = 0u;
 const uint TraceMapMetallicRoughness = 1u;
 const uint TraceMapNormal = 2u;
@@ -475,6 +476,11 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     uvec4 primitive = tracePrimitive(info.x);
     uint flags = traceMaterialFlags(primitive.z);
     bool hasAlpha = (flags & TraceMaterialAlpha) != 0u;
+#ifdef TRACE_GLASS_REFRACTION
+    // Keep blended surfaces in the hit set so their rays retain the layered screen result.
+    if ((flags & TraceMaterialBlended) != 0u)
+        return false;
+#endif
 #ifdef PROBE_TRACES
     bool sheet = anyHit && (flags & TraceShadowFilter) != 0u;
     if (sheet && instance == probeSourceSheet)

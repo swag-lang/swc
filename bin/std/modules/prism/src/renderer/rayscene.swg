@@ -40,7 +40,7 @@ struct TracedPrimitive
     triangleCount: u32
 }
 
-// One material as the shaders read it: eight four-word texels followed by texture mappings.
+// One material as the shaders read it: eight four-word texels, texture mappings and volume attenuation.
 struct TracedMaterial
 {
     baseColor:        Vector4     // Linear base color and opacity.
@@ -56,9 +56,10 @@ struct TracedMaterial
     transmission:     Vector4     // Diffuse transmission color and factor.
     transmissionMaps: [4] u32     // Factor texture and sampler, then color texture and sampler.
     mappings:         [7] TextureMapping
+    volumeAbsorption: Vector4     // Attenuation color and distance in world units, zero distance for none.
 }
 
-#assert(#sizeof(TracedMaterial) == 22 * #sizeof(Vector4))
+#assert(#sizeof(TracedMaterial) == 23 * #sizeof(Vector4))
 
 // One instance of a primitive in the world: 112 bytes.
 struct TracedInstance
@@ -497,6 +498,7 @@ impl RayScene
     const SpecularTransmissionFlag = 64_u32
     const ThinGlassFlag             = 128_u32
     const TextureMappingFlag      = 256_u32   // The next seven bits mark the affine mappings.
+    const ClosedGlassFlag           = 32768_u32
     const AlphaFlags               = MaskedFlag | BlendedFlag
     const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag | ThinGlassFlag
     private const SkinDeformation  = 1_u8
@@ -1259,6 +1261,16 @@ private impl RayScene
             if isThinGlass(material)
             {
                 result.flags |= ThinGlassFlag
+            }
+
+            if material.volume.thickness > 0 and material.alphaMode == .Opaque and
+               material.metallic == 0 and material.roughness < GlassRefractionPass.MaxRoughness and
+               material.dispersion == 0 and not material.texture(.Thickness).isPresent()
+            {
+                result.flags |= ClosedGlassFlag
+                let color = material.volume.attenuationColor
+                let distance = material.volume.attenuationDistance
+                result.volumeAbsorption = {color.x, color.y, color.z, distance < Swag.F32.Inf ? distance : 0}
             }
         }
 

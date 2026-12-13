@@ -792,6 +792,63 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     Swag.require(shadowed.r < lit.r / 3, "the glass reflection misses the shadow on the panel")
 }
 
+// A closed volume can see the lighting environment through its exit surface. The two
+// interfaces also give the distance over which the volume filters that light.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, 1, 0.6)
+    renderer.settings.headlight = 0
+    renderer.settings.samples = 1
+    with ref renderer.settings.screenSpace
+    {
+        .enabled             = true
+        .occlusion.enabled   = false
+        .reflections.enabled = false
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{metallic: 0, roughness: 0, transmission: 1,
+                                        volume: {thickness: 0.8, attenuationDistance: 0.8, attenuationColor: {0.25, 1, 1}}})
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})
+    var sphere = primitiveOf(0)
+    addSphere(ref sphere, 0.4, 24)
+    var primitives: Array!{Prism.Primitive}
+    primitives.add(#move sphere)
+    placeMesh(ref scene, #move primitives)
+
+    let raster = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    renderer.settings.tracedReflections.enabled = true
+    let sky = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    Swag.require(livePasses(ref renderer, "glass refraction") == 1)
+    addSquare(ref scene, 1, -1.5, 1)
+    let blocked = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+
+    Console.printf("glass exits: raster %, sky %/%, blocked %\n", raster.g, sky.r, sky.g, blocked.g)
+    Swag.require(sky.g > raster.g + 80 and sky.g > sky.r + 40,
+                 "the glass exit loses the sky radiance or its volume attenuation")
+    Swag.require(blocked.g < sky.g / 2, "the glass exit sees the sky through an opaque wall")
+
+
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {1, 0, 0, 0.75}, alphaMode: .Blend})
+    scene.meshes[1].primitives[0].material = 2
+    let blended = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    Swag.require(blended.r > blended.g + 50 and blended.g < sky.g / 2,
+                 "the glass exit replaces a blended layer with the sky")
+
+    discard expect drawnFromFront(gpu, ref renderer, ref scene, 672, 672)
+    Swag.require(livePasses(ref renderer, "glass refraction") == 0,
+                 "the glass exit traces a volume beyond the pixel budget")
+}
+
 // Builds a wall one unit behind the origin, unlit and white, or black with a white square in
 // the middle of the view, and a small slab of the roughest glass, `slab`, near the top left
 // corner of the view.

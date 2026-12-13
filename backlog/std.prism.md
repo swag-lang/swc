@@ -764,6 +764,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   sky-exit neighbor for only 245 of the 458 sky-exit pixels, before depth rejection.
   Prototype full-resolution exit queries within a fixed budget for small visible volumes.
   Compare two interfaces and one internal reflection against the same probe-lit scenes.
+- The single-sample traced view now gives smooth volumes a full-resolution sky exit pass.
+  Up to 40,960 dispatch pixels are admitted, including padding. The pass finds the entry and
+  exit of the same instance and may follow one total internal reflection. Outgoing rays that
+  hit geometry retain the layered scene copy, including when that geometry uses alpha blend.
+  The nearest pane depth restricts the primary query where that depth is already available.
+  The integration control checks the filtered sky, opaque and blended blockers, and the budget.
+  Under the aligned panorama the amber mask mean rises from 0.047 to 0.082 in display-linear
+  units (Cycles 0.100). Submission reversal matches at yaw -60, -30 and 0, and a camera orbit
+  runs 18 frames. Vitrine, Commercial Refrigerator and A Beautiful Game match the previous
+  pixels in three views each. The new pass takes a median 13.6 ms across three 640x400
+  software Vulkan runs, down from 22.2 ms in the initial prototype before seeding the entry
+  ray with the pane depth. Measure the pass on a hardware GPU and examine radiance from
+  scene hits and longer internal paths on the remaining dark parts of the beads.
 - Progress: the glass reflection pass stores and dispatches only the workgroups covered by
   the projected glass bounds. It keeps the same camera rays and forward filter, including at the
   viewport edge. The mirror panel, the panel moved to the edge of the view and AnisotropyBarnLamp

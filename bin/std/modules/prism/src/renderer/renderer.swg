@@ -560,18 +560,22 @@ impl Renderer
         {
             let requested = .settings.solarSky.hour
             let hour      = Math.isFinite(requested) ? Math.clamp(requested, 6, 18) : 12_f32
-            if not .solarEnvironment or hour != .solarHour
+            if not .solarEnvironment or
+               hour != .solarHour or
+               .settings.solarSky.atmosphere != .solarAtmosphere or
+               .settings.solarSky.sunColor != .solarColor
             {
-                let sky   = SolarSky.create(hour)
+                let sky   = SolarSky.create(hour, .settings.solarSky.atmosphere, .settings.solarSky.sunColor)
                 let image = sky.image()
                 let baked = Memory.new!{Environment}()
                 defer #fail Memory.delete(baked)
                 deref baked   = try .baker.bakeImage(image, SolarOptions, false)
-                baked.sunDisk = sky.disk
 
                 .discardEnvironment(.solarEnvironment)
                 .solarEnvironment = baked
                 .solarHour        = hour
+                .solarAtmosphere  = .settings.solarSky.atmosphere
+                .solarColor       = .settings.solarSky.sunColor
                 .solarSun         = sky.sun
             }
 

@@ -3,8 +3,8 @@
 
 using Core, Core.Math
 
-// Looks toward the midday sun. Its disk is drawn in the background independently of the
-// filtered sky used for lighting, and disappears when the sun moves out of the frame.
+// Looks toward the midday sun. The direct source lights surfaces; the environment contains only
+// atmospheric dome illumination, without a visible solar disk.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -23,17 +23,16 @@ using Core, Core.Math
     let camera     = OrbitCamera{yaw: 180_deg, pitch: -70_deg}
     let background = Vector4{0, 0, 0, 1}
     expect renderer.render(ref world, camera, target, background)
-    let noon = expect gpu.readTarget(target)
-    let disk = noon.pixelColor(32, 32)
-    let sky  = noon.pixelColor(12, 32)
-    Swag.require(disk.r > 240 and disk.g > 240 and disk.b > 240)
-    Swag.require(sky.b > sky.r and sky.r < disk.r)
+    let noon   = expect gpu.readTarget(target)
+    let center = noon.pixelColor(32, 32)
+    let sky    = noon.pixelColor(12, 32)
+    Swag.require(center.r < 240 or center.g < 240 or center.b < 240)
+    Swag.require(sky.b > sky.r)
     Swag.require(renderer.lightGrid.lightCount() == 1 and world.lightCount() == 0)
 
     renderer.settings.solarSky.hour = 17.5
     expect renderer.render(ref world, camera, target, background)
     let evening = expect gpu.readTarget(target)
-    Swag.require(evening.pixelColor(32, 32).r < disk.r - 60)
     Swag.require(evening.pixelColor(12, 32).argb != sky.argb)
 }
 

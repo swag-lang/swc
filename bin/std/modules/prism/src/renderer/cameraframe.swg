@@ -45,7 +45,9 @@ impl CameraFrame
         let probeLighting  = lighting and not settings.neutralLighting and settings.globalIllumination.enabled and GlobalIllumination.supports(features)
         let upscaling      = .width != .outputWidth or .height != .outputHeight
         .probeDebug        = probeLighting ? settings.globalIllumination.debugView : ProbeDebugView.None
-        .screenSpace       = not settings.neutralLighting and settings.screenSpace.enabled and ScreenSpaceLighting.supports(features)
+        .screenSpace       = not settings.neutralLighting and
+                             (settings.screenSpace.enabled or settings.volumetricFog.enabled) and
+                             ScreenSpaceLighting.supports(features)
         .temporalUpscaling = .screenSpace and upscaling and .probeDebug == .None and settings.resolution.upscaling == .Temporal
         .antiAliasing      = .screenSpace and .probeDebug == .None and settings.screenSpace.antiAliasing.enabled and not .temporalUpscaling
         if .screenSpace

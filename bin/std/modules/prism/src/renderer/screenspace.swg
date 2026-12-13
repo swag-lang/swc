@@ -323,6 +323,10 @@ struct ScreenSpaceLighting
     cutPipeline:          PipelineHandle
     opaqueCopyPipeline:   PipelineHandle
     guidePipeline:        PipelineHandle
+    volumetricPipeline:   PipelineHandle
+    fogCompositePipeline: PipelineHandle
+    volumetricDispatch:   ScreenDispatch
+    fogCompositeDispatch: ScreenDispatch
     tracePipelines:       [2] PipelineHandle     // Reflections, then diffuse light.
     resolvePipelines:     [2] PipelineHandle
     debugPipeline:        PipelineHandle
@@ -446,6 +450,12 @@ impl ScreenSpaceLighting
         }
 
         let settings = ref frame.screenSpace
+        if frame.volumetricFog.enabled
+        {
+            try ensure(device, ref .volumetricPipeline, cast(string, VolumetricFogSource))
+            try ensure(device, ref .fogCompositePipeline, cast(string, FogCompositeSource))
+        }
+
         if settings.debugView != .None and not .debugPipeline.id
         {
             let debugText = source(cast(string, DebugSource))
@@ -534,6 +544,8 @@ impl ScreenSpaceLighting
 
         device.destroyPipeline(.hzbPipeline)
         device.destroyPipeline(.cutPipeline)
+        device.destroyPipeline(.volumetricPipeline)
+        device.destroyPipeline(.fogCompositePipeline)
         releaseOptional(device, ref .guidePipeline)
         releaseOptional(device, ref .gtaoPipeline)
         releaseOptional(device, ref .opaqueCopyPipeline)

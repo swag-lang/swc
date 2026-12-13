@@ -1575,7 +1575,9 @@ impl Renderer
         with let graph = ref .graph
         {
             .itemsPerList = me.settings.drawsPerList
-            let sceneColor = .createTarget("scene color", sceneColorDesc, antiAliasing or upscaling or sceneColorDesc.sampledDepth)
+            let sceneColor = .createTarget("scene color", sceneColorDesc,
+                                           antiAliasing or upscaling or sceneColorDesc.sampledDepth or
+                                           (screenSpace and me.settings.volumetricFog.enabled and not neutral))
             let display    = .importTarget("display", target)
             var inputs:       Array!{GraphResource}
             var inputTargets: Array!{TargetHandle}
@@ -2039,10 +2041,46 @@ impl Renderer
                 }
             }
 
+            // Integrate the medium after transparent shading so every layer of the scene shares
+            // the same camera-space atmosphere before temporal upscaling.
+            var sceneWithFog = sceneColor
+            if screenSpace and not neutral and me.settings.volumetricFog.enabled
+            {
+                var fogLightDirection = toLight
+                var fogLightRadiance  = Vector3{me.settings.headlight, me.settings.headlight, me.settings.headlight}
+                var fogLightBrightness = me.settings.headlight
+                for gpuIndex, _ in me.lightGrid.directional
+                {
+                    let light = me.lightGrid.gpuLights[gpuIndex]
+                    let radiance = Vector3{cast #bit (f32, light.words[8]),
+                                           cast #bit (f32, light.words[9]),
+                                           cast #bit (f32, light.words[10])}
+                    let brightness = radiance.x + radiance.y + radiance.z
+                    if brightness > fogLightBrightness
+                    {
+                        fogLightDirection  = Vector3{cast #bit (f32, light.words[4]),
+                                                     cast #bit (f32, light.words[5]),
+                                                     cast #bit (f32, light.words[6])} * -1
+                        fogLightRadiance   = radiance
+                        fogLightBrightness = brightness
+                    }
+                }
+
+                let sunDirection = Vector4{fogLightDirection.x, fogLightDirection.y, fogLightDirection.z, 0}
+                let sunRadiance = fogLightBrightness > 0
+                    ? Vector4{fogLightRadiance.x, fogLightRadiance.y, fogLightRadiance.z, 1}
+                    : Vector4{}
+                sceneWithFog = me.screenSpace.declareVolumetricFog(graph, sceneColor, gbuffer,
+                                                                   me.settings.volumetricFog,
+                                                                   sunDirection, sunRadiance,
+                                                                   width, height, me.temporal.valid,
+                                                                   ref recorders)
+            }
+
             // The lit scene, kept for the next frame's screen-space rays.
             if screenSpace and me.screenSpace.lit.isValid()
             {
-                let litCopy = me.screenSpace.declareLitCopy(ref me.graph, me.copyPipeline, sceneColor)
+                let litCopy = me.screenSpace.declareLitCopy(ref me.graph, me.copyPipeline, sceneWithFog)
                 litCopy.uniforms = copyPass.uniforms
                 recorders.add(litCopy)
             }
@@ -2057,17 +2095,18 @@ impl Renderer
             // temporal upscaler resolves the jitter of the lit scene as it upscales; otherwise
             // temporal anti-aliasing resolves it at the render size, and the spatial upscaler
             // brings the result to the output size.
-            var lit = sceneColor
+            var lit = sceneWithFog
             if temporalUpscaling
             {
-                lit = me.upscaler.declareTemporal(graph, ref me.screenSpace, sceneColor, outputWidth, outputHeight, me.temporal.outputValid, me.settings.screenSpace, me.temporal.jitterPhases)
+                lit = me.upscaler.declareTemporal(graph, ref me.screenSpace, sceneWithFog, outputWidth, outputHeight, me.temporal.outputValid, me.settings.screenSpace, me.temporal.jitterPhases)
                 recorders.add(ref me.upscaler.upscale)
             }
             else
             {
                 if antiAliasing
                 {
-                    lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace, sceneColor, width, height, me.temporal.valid)
+                    lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace,
+                                                             sceneWithFog, width, height, me.temporal.valid)
                     recorders.add(ref me.screenSpace.antiAliasing)
                 }
 

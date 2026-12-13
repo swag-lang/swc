@@ -80,6 +80,22 @@ directly to Prism. Record the input's SHA-256 with any results you plan to compa
 "$bench/out/prismbench" "$scene" "$bench/bistro-exterior.png" 960 540 48
 ```
 
+For a fixed street-level comparison with diffuse GI, give the loading measure a linear RGB sky,
+a sun direction and RGB irradiance, and the same camera for each run. Keep the streamed texture
+budget fixed and use `-settle-frames` to accumulate GI after full detail. These extra frames are
+reported separately from `frames_to_full`.
+
+```sh
+"$bench/out/prismbench" "$scene" "$bench/bistro-daylight.png" 768 432 0 \
+  -load Streamed -samples 1 -shadows true \
+  -target 0 2.2 0 -distance 20.00225 -radius 110 -yaw 0 -pitch -0.85937 -fov 40 \
+  -sky 0.32 0.46 0.73 -sun -0.608761429 0.745467204 0.271375111 6.54 5.90 4.86 \
+  -gi true -gi-cascades 4 -gi-budget 131072 -probe-ray-queries true -settle-frames 48
+```
+
+`-probe-ray-queries true` requests GPU ray queries for the probes on supported devices.
+For a panorama, pass `-environment /absolute/path/to/sky.hdr` in place of `-sky`.
+
 ## Build and run
 
 Run these commands from the repository root with a Release Linux compiler built from the

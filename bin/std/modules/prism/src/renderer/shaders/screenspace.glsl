@@ -437,12 +437,14 @@ TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthInd
     vec2  texelUv = view.viewport.zw;
     float t       = 0.0;
     {
-        // Leave the starting texel, so the ray does not hit the surface it starts on.
+        // Leave the starting texel, so the ray does not hit the surface it starts on. Then begin
+        // at the coarsest level: empty regions are skipped in large steps, and the walk descends
+        // only where the ray can meet geometry.
         vec2 startCell = floor(origin.xy * size);
         t = cellExit(origin.xy, direction.xy, startCell, texelUv) + 1e-4;
     }
 
-    int level = 0;
+    int level = levels - 1;
     for (int i = 0; i < maxIterations && level >= 0; ++i)
     {
         if (t > 1.0)

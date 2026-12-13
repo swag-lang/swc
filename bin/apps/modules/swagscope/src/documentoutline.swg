@@ -679,3 +679,33 @@ impl IWnd for DocumentOutline
         .wnd.IWnd.onNotifyEvent(evt)
     }
 }
+
+// Opens the ancestors of a named structure entry before selecting its visible row.
+func revealStructureRow(list: *ListCtrl, line: *ListLine)
+{
+    if list.selectedLine() == line
+    {
+        return
+    }
+
+    var ancestors: Array!{*ListLine}
+    var parent = line.parent
+    while parent
+    {
+        ancestors.add(parent)
+        parent = parent.parent
+    }
+
+    for ancestor in ancestors.reversed() where not ancestor.expanded
+    {
+        list.expand(ancestor)
+    }
+
+    for index in list.lineCount() where list.lineAt(index) == line
+    {
+        list.setFocusedIndex(index)
+        list.selectLine(index)
+        list.ensureVisibleLine(index)
+        return
+    }
+}

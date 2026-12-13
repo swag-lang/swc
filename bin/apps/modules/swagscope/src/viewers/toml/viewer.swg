@@ -3,6 +3,10 @@
 
 using Core, Gui
 
+private const StructureCommand = "scope.toml.goToEntry"
+
+private struct StructureOptions { index: u64 }
+
 struct Panel
 {
     using wnd: Wnd
@@ -28,6 +32,12 @@ struct Panel
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = evt.id == StructureCommand and
+                       Viewer.executeCommand(func|panel = me|(entries) { panel.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
         if not .load.claim(evt)
@@ -112,7 +122,15 @@ impl Panel
             .sigSelectionChanged += func|panel = result|(list)
             {
                 let line = list.selectedLine()
-                panel.selectEntry(line ? cast(u64, line.userData0) - 1 : Swag.U64.Max)
+                if not line
+                {
+                    panel.selectEntry(Swag.U64.Max)
+                }
+                else if cast(u64, line.userData0) - 1 != panel.selected
+                {
+                    let option = Format.toString("--index=%", cast(u64, line.userData0))
+                    panel.sendCommandEvent(StructureCommand, [option.toString()])
+                }
             }
         }
 
@@ -136,6 +154,19 @@ impl Panel
         {
             return
         }
+
+        entries.addArgumentCommand(StructureCommand, appStrings().cmd_GoToStructure, .GoTo, func|panel = me|(arguments)
+        {
+            var options: StructureOptions
+            let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+            let index = parsed.isSet.index ? (options.index ? options.index - 1 : Swag.U64.Max) :
+                        panel.selected == Swag.U64.Max ? 0 : panel.selected
+            if index < panel.rows.count
+            {
+                panel.selectEntry(index)
+                revealStructureRow(panel.list, panel.rows[index])
+            }
+        }, disabled: .rows.isEmpty())
 
         let selected = .selected < .document.entries.count
         entries.add(texts().ui_CopyPath,

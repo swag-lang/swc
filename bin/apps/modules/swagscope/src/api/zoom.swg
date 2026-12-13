@@ -114,23 +114,22 @@ func requestedZoom(evt: IEvent, current: u32)->u32
     }
 }
 
-// One level of the zoom menu: its percentage, its label, and its menu identifier.
+// One level of the zoom menu: its percentage, and its label.
 private struct ZoomPreset
 {
     percent: u32
     label:   string
-    id:      string
 }
 
 // Text is read near its own size, so the levels stay around 100 % and inside the text zoom range.
 // A picture or a score can be far wider than the window and offers levels down to 25 % instead,
 // and a PDF page, read like text, keeps the levels near its actual size.
 private const ZoomPresets: [5] ZoomPreset = [
-    ZoomPreset{75, "75 %", "scope.zoom75"},
-    ZoomPreset{100, "100 %", "scope.zoom100"},
-    ZoomPreset{125, "125 %", "scope.zoom125"},
-    ZoomPreset{150, "150 %", "scope.zoom150"},
-    ZoomPreset{200, "200 %", "scope.zoom200"}]
+    ZoomPreset{75, "75 %"},
+    ZoomPreset{100, "100 %"},
+    ZoomPreset{125, "125 %"},
+    ZoomPreset{150, "150 %"},
+    ZoomPreset{200, "200 %"}]
 
 // Shows the zoom menu of a reading viewer beside `anchor`, with the level in use checked, and
 // returns the level the reader picked, or 0 when the menu closed without a choice.
@@ -144,6 +143,19 @@ func pickZoom(owner: *Wnd, anchor: *IconButton, current: u32)->u32
 func pickZoom(owner: *Wnd, at: Math.Point, pos: PopupPosition, current: u32)->u32
 {
     return zoomChoice(createZoomMenu(owner, current).doModal(at, pos, autoDestroy: true, dispatchCommand: false))
+}
+
+// Posts the selected percentage to the same named command used by the lens.
+internal func showZoomChoices(owner: *Wnd, anchor: *IconButton, current: u32, id: WndId, option = "percent")
+{
+    let menu = MenuCtrl.createPopup(owner, owner: owner)
+    for preset in ZoomPresets
+    {
+        let argument = Format.toString("--%=%", option, preset.percent)
+        menu.addItem(preset.label, id, checked: preset.percent == current).setArguments([argument.toString()])
+    }
+
+    discard menu.doModal(anchor, autoDestroy: true)
 }
 
 private struct ZoomOptions
@@ -185,7 +197,7 @@ private func createZoomMenu(owner: *Wnd, current: u32)->*MenuCtrl
     let menu = MenuCtrl.createPopup(owner, owner: owner)
     for preset in ZoomPresets
     {
-        menu.addItem(preset.label, preset.id, checked: preset.percent == current)
+        menu.addItem(preset.label, Format.toString("%", preset.percent), checked: preset.percent == current)
     }
 
     return menu
@@ -193,7 +205,7 @@ private func createZoomMenu(owner: *Wnd, current: u32)->*MenuCtrl
 
 private func zoomChoice(chosen: maybe WndId)->u32
 {
-    for preset in ZoomPresets where preset.id == chosen
+    for preset in ZoomPresets where chosen == Format.toString("%", preset.percent)
     {
         return preset.percent
     }

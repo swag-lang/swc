@@ -3,6 +3,14 @@
 
 using Core, Gui
 
+private const StructureCommand = "scope.xml.goToElement"
+
+private struct StructureOptions
+{
+    index:     u64
+    attribute: bool
+}
+
 struct Panel
 {
     using wnd: Wnd
@@ -22,6 +30,7 @@ struct Panel
     document:          Document
     failure:           Viewer.FailureDiagnostic
     rows:              Array!{*ListLine}
+    attributeRows: Array!{maybe *ListLine}
     selected:          u64 = Swag.U64.Max
     selectedAttribute: u64 = Swag.U64.Max
     requested:         bool
@@ -29,6 +38,12 @@ struct Panel
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = evt.id == StructureCommand and
+                       Viewer.executeCommand(func|panel = me|(entries) { panel.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
         if not .load.claim(evt)
@@ -116,13 +131,29 @@ impl Panel
             .sigSelectionChanged += func|panel = result|(list)
             {
                 let line = list.selectedLine()
-                if line and line.userData1
+                if not line
                 {
-                    panel.selectAttribute(cast(u64, line.userData1) - 1)
+                    panel.selectElement(Swag.U64.Max)
+                    return
+                }
+
+                if line.userData1
+                {
+                    let index = cast(u64, line.userData1)
+                    if index - 1 != panel.selectedAttribute
+                    {
+                        let option = Format.toString("--index=%", index)
+                        panel.sendCommandEvent(StructureCommand, [option.toString(), "--attribute"])
+                    }
                 }
                 else
                 {
-                    panel.selectElement(line ? cast(u64, line.userData0) - 1 : Swag.U64.Max)
+                    let index = cast(u64, line.userData0)
+                    if index - 1 != panel.selected
+                    {
+                        let option = Format.toString("--index=%", index)
+                        panel.sendCommandEvent(StructureCommand, [option.toString()])
+                    }
                 }
             }
         }
@@ -147,6 +178,44 @@ impl Panel
         {
             return
         }
+
+        entries.addArgumentCommand(StructureCommand, appStrings().cmd_GoToStructure, .GoTo, func|panel = me|(arguments)
+        {
+            var options: StructureOptions
+            let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+            if parsed.isSet.index
+            {
+                if not options.index
+                {
+                    return
+                }
+
+                let index = options.index - 1
+                if options.attribute and index < panel.attributeRows.count
+                {
+                    panel.selectAttribute(index)
+                    revealStructureRow(panel.list, unwrap panel.attributeRows[index])
+                }
+                else if not options.attribute and index < panel.rows.count
+                {
+                    panel.selectElement(index)
+                    revealStructureRow(panel.list, panel.rows[index])
+                }
+            }
+            else if not arguments.count
+            {
+                if panel.selectedAttribute < panel.attributeRows.count
+                {
+                    panel.selectAttribute(panel.selectedAttribute)
+                }
+                else
+                {
+                    let index = panel.selected < panel.rows.count ? panel.selected : 0
+                    panel.selectElement(index)
+                    revealStructureRow(panel.list, panel.rows[index])
+                }
+            }
+        }, disabled: .rows.isEmpty())
 
         let hasElement   = .selected < .document.elements.count
         let hasAttribute = .selectedAttribute < .document.attributes.count
@@ -258,6 +327,7 @@ impl Panel
         .list.clear()
         .rows.clear()
         .rows.reserve(.document.elements.count)
+        .attributeRows.resize(.document.attributes.count)
         for ref element, index in .document.elements
         {
             let parent      = element.parent == Swag.U64.Max ? null : .rows[element.parent]
@@ -280,6 +350,7 @@ impl Panel
                 let attributeLine = .list.createLine(label, parentLine: line)
                 attributeLine.level     = Math.min(attributeLine.level, 16)
                 attributeLine.userData1 = cast(*void, item + 1)
+                .attributeRows[item] = attributeLine
             }
         }
 

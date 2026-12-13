@@ -888,11 +888,7 @@ impl Panel
             return
         }
 
-        let percent = Viewer.pickZoom(me, .zoomLabel, .zoomPercent)
-        if percent
-        {
-            Viewer.sendZoomCommand(me, "scope.code.setZoom", percent)
-        }
+        Viewer.showZoomChoices(me, .zoomLabel, .zoomPercent, "scope.code.setZoom")
     }
 
     // Creates the streamed, syntax-colored view of `fileName` under `contentParent`.

@@ -133,11 +133,7 @@ private impl Panel
 
     mtd showZoomMenu()
     {
-        let percent = Viewer.pickZoom(me, .zoomLabel, .zoomPercent)
-        if percent
-        {
-            Viewer.sendZoomCommand(me, "scope.html.setZoom", percent)
-        }
+        Viewer.showZoomChoices(me, .zoomLabel, .zoomPercent, "scope.html.setZoom")
     }
 
     // Names the encoding the page is read with and what decided it, the way the information

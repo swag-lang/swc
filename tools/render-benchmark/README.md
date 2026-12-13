@@ -57,6 +57,8 @@ The public Bistro renders below use different cameras, lighting, and asset conve
 The pinned Trillion3D GLB assigns full-strength occlusion textures to 131 materials, all with
 a zero red channel. This makes the original file a useful test of whether traced indirect light
 can reach a material whose occlusion map blocks the environment fallback.
+It also gives 125 of its 132 materials the same spatially constant roughness of about 0.741.
+Use the material references below when judging more varied glossy and fabric responses.
 [glTF occlusion semantics](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#additional-textures-occlusion)
 
 The 986 MB measurement in the [Prism backlog](../../backlog/std.prism.md) used the
@@ -107,6 +109,29 @@ shows the roofs, sunlit façades and shadowed streets.
 |---|---|---:|---:|---:|---:|
 | Oblique street | `0 3 -5` | `17.822458` | `-51.842773` | `-2.572711` | `46` |
 | Elevated overview | `12 5 -2` | `92.563492` | `-41.877870` | `32.695197` | `50` |
+
+## Modern material references
+
+These self-contained GLBs from the Khronos sample collection exercise material effects that are
+easy to miss in a large scene. Keep the downloads in the external benchmark directory. The public
+images show each effect under its authors' lighting and camera. Use a matched camera and rig when
+measuring errors against a path tracer.
+
+| Asset | What to compare | Links |
+| --- | --- | --- |
+| A Beautiful Game | Colored transmission through thick glass and reflections on the chess pieces and board | [GLB][game-glb] · [Babylon.js render][game-image] · [Asset notes and attribution][game-notes] |
+| Anisotropy Barn Lamp | Brushing direction on the metal, clearcoat and the bulb's glass | [GLB][lamp-glb] · [Khronos Sample Viewer render][lamp-image] · [Asset notes and attribution][lamp-notes] |
+| Glam Velvet Sofa | Grazing-angle sheen, fabric normals and the effect of the authored lights | [GLB][sofa-glb] · [Babylon.js render][sofa-image] · [Asset notes and attribution][sofa-notes] |
+
+[game-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/ABeautifulGame/glTF-Binary/ABeautifulGame.glb
+[game-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/ABeautifulGame/screenshot/screenshot-babylonjs.jpg
+[game-notes]: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/ABeautifulGame
+[lamp-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/AnisotropyBarnLamp/glTF-Binary/AnisotropyBarnLamp.glb
+[lamp-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/AnisotropyBarnLamp/screenshot/screenshot_Large.jpg
+[lamp-notes]: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/AnisotropyBarnLamp
+[sofa-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlamVelvetSofa/glTF-Binary/GlamVelvetSofa.glb
+[sofa-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlamVelvetSofa/screenshot/screenshot_large.jpg
+[sofa-notes]: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlamVelvetSofa
 
 ## Build and run
 

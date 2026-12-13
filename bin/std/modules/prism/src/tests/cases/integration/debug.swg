@@ -5,7 +5,7 @@ using Core, Core.Math
 
 const DebugSize = 64_u32
 
-// Screen overlays keep their margin in the display even when the scene renders smaller.
+// The modes and log panels use the display inset even when the scene renders smaller.
 #[Swag.TestTag("integration.renderer.vulkan.hud")]
 #test
 {
@@ -15,7 +15,7 @@ const DebugSize = 64_u32
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    var renderer = expect Renderer.create(gpu)
+    var renderer     = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
     renderer.settings.toneMapper = .Clamp
     var scene = outOfView()
@@ -24,11 +24,12 @@ const DebugSize = 64_u32
     world.extract(ref scene)
     var camera: OrbitCamera
 
-    var hud: DebugDraw.Hud
+    var hud:     DebugDraw.Hud
     var overlay: DebugDraw.Overlay
-    let drawn: IRenderOverlay = ref overlay
+    let drawn:   IRenderOverlay = ref overlay
     defer drawn.release(gpu)
     overlay.addEmitter(ref hud)
+    hud.set(.TopLeft, "lighting", "Neutral lighting", DebugDraw.Hud.Forever)
     let runs: [2] DebugDraw.HudRun = [{String.from("Using ")}, {String.from("fallback"), .Bold}]
     hud.post(.BottomRight, DebugDraw.HudMessage{category: "Material", runs: runs, icon: .Warning}, DebugDraw.Hud.Forever)
     let overlays: [1] IRenderOverlay = [drawn]
@@ -44,23 +45,25 @@ const DebugSize = 64_u32
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let before = expect gpu.readTarget(target)
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-        let image = expect gpu.readTarget(target)
-        let inset = cast(s32, scaledStyle.margin)
-        let right = image.width - inset - 1
+        let image  = expect gpu.readTarget(target)
+        let inset  = cast(s32, scaledStyle.margin)
+        let right  = image.width - inset - 1
         let bottom = image.height - inset - 1
-        var reachesRight, reachesBottom, hasText, hasIcon: bool
+        var reachesLeft, reachesTop, reachesRight, reachesBottom, hasText, hasIcon: bool
         for y in image.height
         {
             for x in image.width
             {
                 let (px, py) = (cast(s32, x), cast(s32, y))
-                let color = image.pixelColor(px, py)
+                let color    = image.pixelColor(px, py)
                 if color.argb == before.pixelColor(px, py).argb
                 {
                     continue
                 }
 
                 Swag.require(px >= inset and py >= inset and px <= right and py <= bottom)
+                reachesLeft   = reachesLeft or px == inset
+                reachesTop    = reachesTop or py == inset
                 reachesRight  = reachesRight or px == right
                 reachesBottom = reachesBottom or py == bottom
                 hasText       = hasText or cast(s32, color.r) - color.g > 48
@@ -68,7 +71,7 @@ const DebugSize = 64_u32
             }
         }
 
-        Swag.require(reachesRight and reachesBottom and hasText and hasIcon,
+        Swag.require(reachesLeft and reachesTop and reachesRight and reachesBottom and hasText and hasIcon,
                      Format.toString("HUD at % x % with render scale %", dimensions.width, dimensions.height, dimensions.scale))
     }
 }

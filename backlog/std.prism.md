@@ -2708,7 +2708,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   color and depth; compute passes and buffer usages are declared like the renderer's own), so
   the graph orders them, places their barriers and records them in parallel. A game that never
   builds an overlay declares no pass and pays nothing; deleting `src/debug/` and its tests
-  leaves the module compiling. The namespace is not `Debug`, which would hide `Core.Debug` in
+  leaves the module compiling. The view HUD uses `DebugDraw` panels. `Gui` tools belong to the
+  application hosting the view. The namespace is not `Debug`, which would hide `Core.Debug` in
   generic code instantiated inside the module.
 - Outcome: screen draws are declared alongside scene overlays, then run after tone mapping and
   screen-space debug views. The first screen draw keeps the display color and clears its depth.
@@ -2716,9 +2717,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Their draw constants use the display dimensions. A Vulkan pixel test checks the bottom and
   right HUD margins at full resolution and with a smaller internal render target.
   World-space debug draws still use the depth of the opaque scene.
-- Outcome: the HUD atlas holds regular, bold and italic Roboto Mono alongside tinted icon masks.
-  The bottom-right log uses a stable category and message layout. It favors the newest entries,
-  reports the number of hidden entries, and animates the remaining rows as older entries fade.
+- Outcome: the HUD uses a shared placement and style for its panels, with active modes grouped in
+  the top left. The bottom-right log has stable category and message columns and shows actual
+  cooking activity, failures, and first-frame timing. Cache hits stay silent. The log favors the
+  newest entries, counts the hidden entries, and animates the remaining rows as older entries fade.
 - Decision: the debug path targets the explicit device contract and Vulkan only. Its shaders are
   Vulkan GLSL 4.50 (push constants, the bindless buffer table at set 0 binding 2,
   `gl_VertexIndex`); a device without native bindless tables, storage buffers and indirect draws

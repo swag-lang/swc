@@ -67,13 +67,14 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
     {
     case .Started:
         count.cooking += 1
+
     case .Finished:
         count.cooking -= Math.min(count.cooking, 1)
-        count.cooked += 1
-    case .Cooked:
-        count.cooked += 1
-    case .Found:
-        count.cached += 1
+        count.cooked  += 1
+
+    case .Failed:
+        count.cooking -= Math.min(count.cooking, 1)
+        count.failed  += 1
     }
 
     if log.logs and log.hud
@@ -82,20 +83,18 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
     }
 }
 
-// Logs the shaders compiled and found since `base`, when they changed.
+// Logs successful shader compilations since `base`. Cache hits are silent.
 internal func reportViewShaders(log: *ViewActivityLog, stats: Shader.CacheStats, base: Shader.CacheStats)
 {
     Sync.scopedLock(ref log.mutex)
-    let count   = ref log.cooks[cast(u32, ViewCook.Shaders)]
-    let cooked  = cast(u32, stats.compiled - base.compiled)
-    let cached  = cast(u32, stats.found - base.found)
-    if cooked == count.cooked and cached == count.cached
+    let count  = ref log.cooks[cast(u32, ViewCook.Shaders)]
+    let cooked = cast(u32, stats.compiled - base.compiled)
+    if cooked == count.cooked
     {
         return
     }
 
     count.cooked = cooked
-    count.cached = cached
     if log.logs and log.hud
     {
         logViewCook(log.hud, .Shaders, count)
@@ -702,7 +701,7 @@ private impl View
                 continue
             }
 
-            hudState.updateLabels(ref view.hud, request.settings, players.toSlice())
+            hudState.updateModes(ref view.hud, request.settings, players.toSlice())
 
             // A completed shader cook can replace a mask fallback between submissions.
             // Redraw its depth before trusting tiles produced by the previous pipeline.

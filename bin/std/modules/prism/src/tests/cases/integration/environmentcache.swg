@@ -111,15 +111,24 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
     let reference = expect plain.bake(image, SmallEnvironment)
     Swag.require(not plain.cache.enabled())
 
-    var first = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cache: ref cook})
+    var hud: DebugDraw.Hud
+    var activity = ViewActivityLog{hud: ref hud}
+    var first    = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cache: ref cook})
+    first.activity = ref activity
     Swag.require(first.cache.stats.reads == 0 and first.cache.stats.writes == 1)
     let baked = expect first.bake(image, SmallEnvironment)
     Swag.require(first.cache.stats.reads == 0 and first.cache.stats.writes == 2)
+    Swag.require(hud.lineCount(.BottomRight) == 1)
+    let progress = ref activity.cooks[cast(u32, ViewCook.Environment)]
+    Swag.require(progress.cooking == 0 and progress.cooked == 1)
+    hud.clear(.BottomRight)
 
     var second = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cache: ref cook})
+    second.activity = ref activity
     Swag.require(second.cache.stats.reads == 1 and second.cache.stats.writes == 0)
     let loaded = expect second.bake(image, SmallEnvironment)
     Swag.require(second.cache.stats.reads == 2 and second.cache.stats.writes == 0)
+    Swag.require(hud.lineCount(.BottomRight) == 0 and progress.cooked == 1)
 
     requireSameEnvironment(gpu, reference, baked)
     requireSameEnvironment(gpu, reference, loaded)

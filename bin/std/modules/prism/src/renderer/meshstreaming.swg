@@ -351,7 +351,6 @@ internal impl MeshStreaming
         streamed.cook.key = lookup.key
         if lookup.isHit()
         {
-            reportViewCook(.activity, .Meshes, .Found)
             streamed.cookPath = lookup.path
             .requestHead(index, Streaming.Pack.Alignment)
             return
@@ -428,7 +427,8 @@ internal impl MeshStreaming
             {
                 reportViewActivity(activity, .Meshes)
                 reportViewCook(activity, .Meshes, .Started)
-                defer reportViewCook(activity, .Meshes, .Finished)
+                defer #fail reportViewCook(activity, .Meshes, .Failed)
+                defer #nofail reportViewCook(activity, .Meshes, .Finished)
                 try decodeCookedMesh(context, file, cook, cache)
             }
         }

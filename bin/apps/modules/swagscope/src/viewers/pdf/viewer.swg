@@ -454,7 +454,7 @@ private impl IWnd for Panel
 {
     mtd impl onCommandEvent(evt: *CommandEvent)
     {
-        evt.accepted = Utf8.startsWith(evt.id, "scope.pdf.") and
+        evt.accepted = (Utf8.startsWith(evt.id, "scope.pdf.") or evt.id == "scope.viewer.zoomReset") and
                        Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
     }
 
@@ -563,12 +563,12 @@ private impl IWnd for Panel
 
         switch evt.key
         {
-        case .Add, .OemPlus where evt.modifiers == .Control:       .pdfView.zoomIn()
-        case .Subtract, .OemMinus where evt.modifiers == .Control: .pdfView.zoomOut()
-        case .D0 where evt.modifiers == .Control:                  .pdfView.actualSize()
-        case .F where evt.modifiers == .None:                      .pdfView.zoomToFit()
-        case .W where evt.modifiers == .None:                      .pdfView.zoomToFitWidth()
-        case .P where evt.modifiers == (.Control | .Shift):        evt.accepted = maybeViewerWindowFor(me)?.togglePdfPresentation(me) orelse false
+        case .Add, .OemPlus where evt.modifiers == .Control:       .sendCommandEvent("scope.pdf.zoomIn")
+        case .Subtract, .OemMinus where evt.modifiers == .Control: .sendCommandEvent("scope.pdf.zoomOut")
+        case .D0 where evt.modifiers == .Control:                  .sendCommandEvent("scope.viewer.zoomReset")
+        case .F where evt.modifiers == .None:                      .sendCommandEvent("scope.pdf.fit")
+        case .W where evt.modifiers == .None:                      .sendCommandEvent("scope.pdf.fitWidth")
+        case .P where evt.modifiers == (.Control | .Shift):        .sendCommandEvent("scope.pdf.presentation")
         default: evt.accepted = false
         }
     }
@@ -892,11 +892,11 @@ private impl Panel
         let direction = Viewer.historyKeyDirection(evt)
         if direction < 0
         {
-            .goBack()
+            .sendCommandEvent("scope.pdf.back")
         }
         else if direction > 0
         {
-            .goForward()
+            .sendCommandEvent("scope.pdf.forward")
         }
 
         return direction != 0
@@ -913,7 +913,7 @@ private impl Panel
                         checked: .pdfView.pageCount() != 0 and .zoomPercent() == level, disabled: .pdfView.pageCount() == 0, bindId: ids[index])
         }
 
-        .steps.addPageJump(entries, "scope.pdf.goToPage")
+        .steps.addPageJump(entries)
         // `:` and a page, by its position or its label, go to that page.
         if entries.prefix == .Line
         {
@@ -938,8 +938,8 @@ private impl Panel
         }
 
         let strings = texts()
-        entries.add(strings.ui_Previous, .ChevronLeft, func|view = me|() { view.pdfView.previousPage() }, disabled: not .previousButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.pdf.previous")
-        entries.add(strings.ui_Next, .ChevronRight, func|view = me|() { view.pdfView.nextPage() }, disabled: not .nextButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.pdf.next")
+        .steps.addPageTurn(entries, -1, strings.ui_Previous, {.Control, .PageUp})
+        .steps.addPageTurn(entries, 1, strings.ui_Next, {.Control, .PageDown})
         entries.add(strings.ui_ShowPages, .Grid, func|view = me|() { view.openPages() }, disabled: not .pdfView.pageCount(), bindId: "scope.pdf.thumbnails")
         entries.add(strings.ui_ExportPageShort, .Export, func|view = me|() { view.showExportMenu() }, disabled: not .pdfView.pageCount() or .pageExporting, bindId: "scope.pdf.exportMenu")
         entries.add(strings.ui_ExportPage, .SaveAs, func|view = me|() { view.promptExportPage() }, disabled: not .pdfView.pageCount() or .pageExporting, bindId: "scope.pdf.exportPage")
@@ -1298,15 +1298,7 @@ private impl Panel
                 }
 
                 let direction = Viewer.pageKeyDirection(key)
-                if direction < 0
-                {
-                    view.pdfView.previousPage()
-                }
-                else if direction > 0
-                {
-                    view.pdfView.nextPage()
-                }
-
+                view.steps.turn(direction)
                 return direction != 0
             }
 
@@ -1339,6 +1331,7 @@ private impl Panel
             }
         }
 
+        .steps.bindCommands(me, "scope.pdf.previous", "scope.pdf.next", "scope.pdf.goToPage")
         .pageLabel = .steps.createReading(.commands, .info, "scope.pdf.page", .Page, turn, func|view = me|(index)
         {
             view.history.visit(view.pdfView.readingPosition())

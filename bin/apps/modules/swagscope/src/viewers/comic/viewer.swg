@@ -290,6 +290,12 @@ private func shownPicture(wnd: *Wnd)->maybe *ImageView
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.comic.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
         if .extract.claim(evt)
@@ -350,8 +356,8 @@ private impl IWnd for Panel
 
         switch evt.key
         {
-        case .Left:  .turn(.rightToLeft ? 1 : -1)
-        case .Right: .turn(.rightToLeft ? -1 : 1)
+        case .Left:  .steps.turn(.rightToLeft ? 1 : -1)
+        case .Right: .steps.turn(.rightToLeft ? -1 : 1)
         default:     evt.accepted = false
         }
     }
@@ -384,7 +390,7 @@ private impl Panel
         let direction = Viewer.pageKeyDirection(evt)
         if direction
         {
-            .turn(direction)
+            .steps.turn(direction)
             return true
         }
 
@@ -395,8 +401,8 @@ private impl Panel
 
         switch evt.key
         {
-        case .Home: .showBoundary(-1)
-        case .End:  .showBoundary(1)
+        case .Home: .sendCommandEvent("scope.comic.first")
+        case .End:  .sendCommandEvent("scope.comic.last")
         default:    return false
         }
 
@@ -617,7 +623,7 @@ private impl Panel
 
     mtd describeLens(entries: *Viewer.LensEntries)
     {
-        .steps.addPageJump(entries, "scope.comic.goToPage")
+        .steps.addPageJump(entries)
         // `:` and a page number go to that page.
         if entries.prefix == .Line
         {
@@ -645,8 +651,8 @@ private impl Panel
         // A manga turns back with the right arrow, so the row teaches the arrow that turns its way.
         let back    = .rightToLeft ? Input.Key.Right : .Left
         let forward = .rightToLeft ? Input.Key.Left : .Right
-        entries.add(texts().ui_Previous, .ChevronLeft, func|view = me|() { view.turn(-1) }, disabled: not .previousButton.isEnabled(), shortcut: Input.formatKeyShortcut(.None, back), bindId: "scope.comic.previous")
-        entries.add(texts().ui_Next, .ChevronRight, func|view = me|() { view.turn(1) }, disabled: not .nextButton.isEnabled(), shortcut: Input.formatKeyShortcut(.None, forward), bindId: "scope.comic.next")
+        .steps.addPageTurn(entries, -1, texts().ui_Previous, shortcut: Input.formatKeyShortcut(.None, back))
+        .steps.addPageTurn(entries, 1, texts().ui_Next, shortcut: Input.formatKeyShortcut(.None, forward))
         entries.add(texts().ui_First, .ChevronUp, func|view = me|() { view.showBoundary(-1) }, disabled: not .steps.canTurn(-1), defaultKey: {modifiers: .Control, key: .Home}, bindId: "scope.comic.first")
         entries.add(texts().ui_Last, .ChevronDown, func|view = me|() { view.showBoundary(1) }, disabled: not .steps.canTurn(1), defaultKey: {modifiers: .Control, key: .End}, bindId: "scope.comic.last")
         entries.add(texts().ui_RightToLeft, .Sort, func|view = me|() { view.toggleReadingDirection() }, checked: .rightToLeft, bindId: "scope.comic.rightToLeft")
@@ -684,6 +690,7 @@ private impl Panel
 
         let commands = host.createCommandGroup(Viewer.pageArrowsWidth(result.themeMetrics()))
         let readings = host.createInfoGroup(Viewer.PageReadoutWidth + 256)
+        result.steps.bindCommands(result, "scope.comic.previous", "scope.comic.next", "scope.comic.goToPage")
         result.pageLabel = result.steps.createReading(commands, readings, "scope.comic.page", .Page, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showPage(index) })
 
         result.embedded = host.createEmbedded(result, readings)

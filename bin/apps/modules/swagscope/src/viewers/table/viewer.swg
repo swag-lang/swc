@@ -861,7 +861,7 @@ private impl IWnd for Panel
     {
         if evt.kind == .Pressed and evt.modifiers == .Control and evt.key == .C
         {
-            Clipboard.setString(.selectionText())
+            .sendCommandEvent("scope.table.copyRows")
         }
         else
         {

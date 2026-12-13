@@ -460,16 +460,7 @@ private impl Panel
             return false
         }
 
-        if direction < 0
-        {
-            .document.previousPage()
-        }
-        else
-        {
-            .document.nextPage()
-        }
-
-        .refreshPageCommands()
+        .steps.turn(direction)
         return true
     }
 
@@ -478,11 +469,11 @@ private impl Panel
         let direction = Viewer.historyKeyDirection(key)
         if direction < 0
         {
-            .goBack()
+            .sendCommandEvent("scope.font.back")
         }
         else if direction > 0
         {
-            .goForward()
+            .sendCommandEvent("scope.font.forward")
         }
 
         return direction != 0
@@ -812,7 +803,7 @@ private impl Panel
             }
         }
 
-        .steps.addPageJump(entries, "scope.font.goToPage")
+        .steps.addPageJump(entries)
         entries.add(strings.ui_FontTables, .File, func|view = me|() { view.showFontTables() }, disabled: .document == null, bindId: "scope.font.tables")
         entries.add(strings.ui_CharacterRange, .GoTo, func|view = me|() { view.showRangeMenu() }, disabled: .document == null, bindId: "scope.font.range")
         entries.add(strings.ui_EditSample,
@@ -823,26 +814,8 @@ private impl Panel
                         view.sampleEdit.selectAll()
                     },
                     bindId: "scope.font.editSample")
-        entries.add(strings.ui_PreviousPage,
-                    .ChevronLeft,
-                    func|view = me|()
-                    {
-                        view.document.previousPage()
-                        view.refreshPageCommands()
-                    },
-                    disabled: not .previousButton.isEnabled(),
-                    defaultKey: {modifiers: .Control, key: .PageUp},
-                    bindId: "scope.font.previousPage")
-        entries.add(strings.ui_NextPage,
-                    .ChevronRight,
-                    func|view = me|()
-                    {
-                        view.document.nextPage()
-                        view.refreshPageCommands()
-                    },
-                    disabled: not .nextButton.isEnabled(),
-                    defaultKey: {modifiers: .Control, key: .PageDown},
-                    bindId: "scope.font.nextPage")
+        .steps.addPageTurn(entries, -1, strings.ui_PreviousPage, {.Control, .PageUp})
+        .steps.addPageTurn(entries, 1, strings.ui_NextPage, {.Control, .PageDown})
         entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.font.back")
         entries.add(strings.ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.font.forward")
 
@@ -1092,6 +1065,7 @@ impl Panel
             view.refreshPageCommands()
         }
 
+        .steps.bindCommands(me, "scope.font.previousPage", "scope.font.nextPage", "scope.font.goToPage")
         .pageLabel = .steps.create(.commands, "scope.font.page", .Page, turn, func|view = me|(index) { view.jumpToBlock(view.document.pageStarts[index]) })
         .previousButton.enable(false)
         .nextButton.enable(false)

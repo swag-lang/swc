@@ -1733,7 +1733,7 @@ impl IWnd for Panel
         }
         else if Viewer.isZoomKey(evt)
         {
-            .setZoom(Viewer.zoomAfterKey(evt, .zoomPercent))
+            Viewer.sendZoomCommand(me, "scope.text.setZoom", Viewer.zoomAfterKey(evt, .zoomPercent))
         }
         else if isWrapKey(evt)
         {

@@ -1249,7 +1249,7 @@ impl Renderer
         {
             for key in .transparentKeys
             {
-                let primitive = .drawItems[cast(u32, key)].primitive
+                let primitive = .drawItems[key & DrawIndexMask].primitive
                 let material = .primitives[primitive].material
                 let shader = ShaderKey{.materials[material].key}
                 if shader.alphaMode() == .Blend and not (shader.features() & .Unlit)
@@ -3261,10 +3261,10 @@ internal func sortDrawKeys(keys, scratch: *Array!{u64})
     var counts: [4, 256] u64
     var varying  = 0_u32
     let firstKey = cast(u32, keys[0] >> 32)
-    var previous = 0_u32
+    var previous = 0_u64
     for key in keys.toSlice()
     {
-        let index = cast(u32, key)
+        let index = key & Renderer.DrawIndexMask
         if index < previous
         {
             keys.sort()

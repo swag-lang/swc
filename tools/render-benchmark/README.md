@@ -57,6 +57,8 @@ The public Bistro renders below use different cameras, lighting, and asset conve
 The pinned Trillion3D GLB assigns full-strength occlusion textures to 131 materials, all with
 a zero red channel. This makes the original file a useful test of whether traced indirect light
 can reach a material whose occlusion map blocks the environment fallback.
+It also gives 125 of its 132 materials the same spatially constant roughness of about 0.741.
+Use the material references below when judging more varied glossy and fabric responses.
 [glTF occlusion semantics](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#additional-textures-occlusion)
 
 The 986 MB measurement in the [Prism backlog](../../backlog/std.prism.md) used the
@@ -107,6 +109,29 @@ shows the roofs, sunlit façades and shadowed streets.
 |---|---|---:|---:|---:|---:|
 | Oblique street | `0 3 -5` | `17.822458` | `-51.842773` | `-2.572711` | `46` |
 | Elevated overview | `12 5 -2` | `92.563492` | `-41.877870` | `32.695197` | `50` |
+
+## Modern material references
+
+These self-contained GLBs from the Khronos sample collection exercise material effects that are
+easy to miss in a large scene. Keep the downloads in the external benchmark directory. The public
+images show each effect under its authors' lighting and camera. Use a matched camera and rig when
+measuring errors against a path tracer.
+
+| Asset | What to compare | Links |
+| --- | --- | --- |
+| A Beautiful Game | Colored transmission through thick glass and reflections on the chess pieces and board | [GLB][game-glb] · [Babylon.js render][game-image] · [Asset notes and attribution][game-notes] |
+| Anisotropy Barn Lamp | Brushing direction on the metal, clearcoat and the bulb's glass | [GLB][lamp-glb] · [Khronos Sample Viewer render][lamp-image] · [Asset notes and attribution][lamp-notes] |
+| Glam Velvet Sofa | Grazing-angle sheen, fabric normals and the effect of the authored lights | [GLB][sofa-glb] · [Babylon.js render][sofa-image] · [Asset notes and attribution][sofa-notes] |
+
+[game-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/ABeautifulGame/glTF-Binary/ABeautifulGame.glb
+[game-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/ABeautifulGame/screenshot/screenshot-babylonjs.jpg
+[game-notes]: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/ABeautifulGame
+[lamp-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/AnisotropyBarnLamp/glTF-Binary/AnisotropyBarnLamp.glb
+[lamp-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/AnisotropyBarnLamp/screenshot/screenshot_Large.jpg
+[lamp-notes]: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/AnisotropyBarnLamp
+[sofa-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlamVelvetSofa/glTF-Binary/GlamVelvetSofa.glb
+[sofa-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlamVelvetSofa/screenshot/screenshot_large.jpg
+[sofa-notes]: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlamVelvetSofa
 
 ## Build and run
 
@@ -348,9 +373,25 @@ image back to the CPU.
 The Sample Viewer lights with an environment map and nothing else: it has no shadows of the sky and
 no bounced light, so it cannot judge global illumination. The `gi` entry of the manifest adds
 fixtures that can: a scene of the corpus, a lighting rig the manifest owns, pinned cameras, and an
-offline path tracer as the reference. The first fixture, `sponza`, reuses the pinned Sponza files
+offline path tracer as the reference. `sponza` reuses the pinned Sponza files
 of the `showcase` tier: a court open to the sky between two floors of arcades, where most of what a
 camera sees under the arcades is light that bounced off the sunlit floor.
+
+Four generated fixtures exercise GI in isolation. They have matte surfaces and no textures.
+The benchmark writes their small GLBs into the external corpus automatically for `prepare`,
+`gi-reference` and `gi-run`.
+
+- `color-bleed` measures light reflected from red and green walls onto neutral receivers.
+  The paired rigs move the light across the room to measure the change in indirect light.
+- `thin-divider` measures light leaking across an opaque sheet into an isolated room. The
+  reference for the isolated camera is black. When the mean reference falls below the smallest
+  radiance step of a Prism exposure bracket, the report gives absolute error and leaves the
+  energy ratio blank.
+- `sky-aperture` measures diffuse daylight admitted by a skylight. Paired rigs use the same
+  sky, first alone and then with a directional sun, to measure how the sunlit floor lights
+  the rest of the room.
+- `sky-sealed` closes that skylight under the same sky and camera. Its dark reference measures
+  leakage from the environment, independent of any punctual light.
 
 ### Rigs and cameras
 
@@ -418,12 +459,15 @@ The path tracer needs the pinned wheel in its own environment, outside the check
 ```sh
 python3 -m venv "$bench/venv"
 "$bench/venv/bin/pip" install mitsuba==3.6.4 numpy
-python3 tools/render-benchmark/run.py prepare --corpus "$bench/corpus" --fixture sponza
-python3 tools/render-benchmark/run.py gi-reference --corpus "$bench/corpus" --cache "$bench/cache" \
-  --python "$bench/venv/bin/python"
 python3 tools/render-benchmark/run.py gi-run --corpus "$bench/corpus" --cache "$bench/cache" \
-  --driver "$bench/out/prismbench" --output "$bench/gi-report"
+  --driver "$bench/out/prismbench" --output "$bench/gi-report" --python "$bench/venv/bin/python" \
+  --fixture color-bleed --fixture thin-divider --fixture sky-aperture --fixture sky-sealed \
+  --width 256 --height 144 --frames 64 \
+  --prism-option=-gi --prism-option=true --prism-option=-gi-cascades --prism-option=1 \
+  --prism-option=-gi-budget --prism-option=65536 --prism-option=-samples --prism-option=1
 ```
+
+Run `prepare --corpus "$bench/corpus" --fixture sponza` to fetch the architecture fixture.
 
 `gi-reference` renders the views missing from the cache; `gi-run` renders them too when it is given
 `--python`, then runs `prismbench` once per view, scores it and writes `results.json` and
@@ -440,7 +484,9 @@ frames: give it `--frames 120`, as the probes of Sponza's three default cascades
 The prismbench options `-before-sun x y z` and `-before-frames n` first render `n` frames with the
 sun toward `x y z`, so that the measured frames show how the bounced light follows a move of the
 sun; `-gi-hysteresis` and `-gi-budget` override the volume's hysteresis (per frame) and ray
-budget. `compare` reads GI results too, with `--relative` (0.02) bounding
+budget. Use `--prism-option=-gi-spacing --prism-option=0.5` to test half-meter spacing with
+the same camera, lights and ray budget. The number of probes stays fixed, so the volume covers
+half the distance along each axis. `compare` reads GI results too, with `--relative` (0.02) bounding
 the rise of the relative errors and of the response error. `-probe-ray-queries true` builds
 acceleration structures at upload for the GI probe rays, then disables traced reflections before
 rendering; compare it with the same run without the option to isolate software BVH traversal
@@ -472,7 +518,8 @@ less than the light:
 
 The report shows, per view, both frames, the FLIP map and both indirect images, and the reference
 noise: half the relative difference of the even and odd passes, the share of the scores that is
-the path tracer's own error.
+the path tracer's own error. For dark references below the exposure bracket's radiance step, the
+noise is reported as an absolute difference too.
 
 The tests of the camera and rig math, the glTF conversion and the radiance scores run with
 `python3 tools/render-benchmark/test_gi.py`; they need neither Mitsuba nor a GPU.

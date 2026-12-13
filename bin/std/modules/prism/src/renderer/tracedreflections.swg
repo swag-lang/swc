@@ -139,6 +139,8 @@ impl TracedReflections
             trace += cast(string, CommonSource)
             trace += cast(string, ProbesSource)
             trace += cast(string, CacheSource)
+            trace += "#define PRISM_IBL_REFLECTANCE_ONLY\n"
+            trace += Environment.glslSource()
             trace += cast(string, TraceSource)
             .tracePipeline = try device.createComputePipeline({shaders: {glslCompute: trace}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
 

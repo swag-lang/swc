@@ -3,6 +3,22 @@
 // list the `Environment` block and the three samplers in the pipeline, and bind them with
 // Prism.EnvironmentBaker.bind.
 
+// Fdez-Aguera multiple scattering with a shared table sample.
+vec3 iblGgxReflectance(float nv, float perceptualRoughness, vec2 fab, vec3 f0, float specularWeight)
+{
+    // Roughness-dependent Fresnel.
+    vec3 fr      = max(vec3(1.0 - perceptualRoughness), f0) - f0;
+    vec3 kS      = f0 + fr * pow(1.0 - nv, 5.0);
+    vec3 fssEss  = specularWeight * (kS * fab.x + fab.y);
+
+    // Energy lost to single scattering, returned by multiple scattering.
+    float ems    = 1.0 - (fab.x + fab.y);
+    vec3  fAvg   = specularWeight * (f0 + (1.0 - f0) / 21.0);
+    vec3  fmsEms = ems * fssEss * fAvg / (1.0 - fAvg * ems);
+    return fssEss + fmsEms;
+}
+
+#ifndef PRISM_IBL_REFLECTANCE_ONLY
 layout(std140) uniform Environment
 {
     mat4 environmentRotation;     // Turns world directions into environment directions.
@@ -108,21 +124,6 @@ vec2 iblGgxAlbedo(float nv, float roughness)
     return textureLod(environmentBrdfTable, clamp(vec2(nv, roughness), 0.0, 1.0), 0.0).rg;
 }
 
-// Fdez-Aguera multiple scattering with a shared table sample.
-vec3 iblGgxReflectance(float nv, float perceptualRoughness, vec2 fab, vec3 f0, float specularWeight)
-{
-    // Roughness-dependent Fresnel.
-    vec3 fr      = max(vec3(1.0 - perceptualRoughness), f0) - f0;
-    vec3 kS      = f0 + fr * pow(1.0 - nv, 5.0);
-    vec3 fssEss  = specularWeight * (kS * fab.x + fab.y);
-
-    // Energy lost to single scattering, returned by multiple scattering.
-    float ems    = 1.0 - (fab.x + fab.y);
-    vec3  fAvg   = specularWeight * (f0 + (1.0 - f0) / 21.0);
-    vec3  fmsEms = ems * fssEss * fAvg / (1.0 - fAvg * ems);
-    return fssEss + fmsEms;
-}
-
 // Returns the split-sum reflectance of the GGX lobe with multiple-scattering energy compensation.
 vec3 iblGgxFresnel(vec3 n, vec3 v, float perceptualRoughness, vec3 f0, float specularWeight)
 {
@@ -143,3 +144,4 @@ vec3 iblMetallicRoughness(vec3 n, vec3 v, vec3 baseColor, float metallic, float 
     vec3 dielectric = mix(diffuse, specular, iblGgxReflectance(nv, perceptualRoughness, fab, f0Dielectric, specularWeight));
     return mix(dielectric, metal, metallic);
 }
+#endif

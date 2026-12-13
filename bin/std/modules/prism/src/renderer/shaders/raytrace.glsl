@@ -33,7 +33,7 @@ struct TraceFrameData
     mat4  previousViewProjection;
     mat4  environmentRotation;     // Turns world directions into environment directions.
     vec4  cameraPosition;          // Exposure scale in W.
-    vec4  environment;             // Intensity, then the bits of the cube entry and its sampler entry.
+    vec4  environment;             // Intensity, then cube, sampler and BRDF table entries packed as bits.
     uvec4 counts;                  // Emissive triangles and punctual lights.
     uvec4 structures;              // Top level acceleration structure of the instances, zero for none.
 };
@@ -585,8 +585,9 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement)
     vec4 emission = traceMaterialEmission(s.material);
     uint flags = floatBitsToUint(emission.w);
 #ifdef PROBE_TRACES
-    // Fixed placement rays and rejected back faces only report signed geometric distance.
+    // Placement needs the authored normal to move origins in contact with a surface.
     s.backface = !s.front && (flags & TraceMaterialDoubleSided) == 0u;
+    s.geometric = geometric;
     if (placement || s.backface)
         return s;
 #endif

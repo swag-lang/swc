@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Assets
 
 // GPU bytes of the levels of a streamed test texture, RGBA8: its tail, levels 128 down to 1,
 // and its level zero.
@@ -303,4 +303,147 @@ const LevelBytes = 262_144_u64
     }
 
     Swag.require(written[0] >= 3 and written[1] >= 3)
+}
+
+// Color and data copies share one upload budget. Both passes read the new descriptor only after
+// both copies are ready, including the traced material reading the same slots.
+#test
+{
+    let first  = writeLevelsFile(0)
+    let second = writeLevelsFile(1)
+    defer
+    {
+        catch File.delete(first.toString())
+        catch File.delete(second.toString())
+    }
+
+    var scene = texturedSquares(2, {})
+    addImageFile(ref scene, first)
+    addImageFile(ref scene, second)
+    scene.materials[0].setTexture(.Normal, {texture: 0})
+    scene.materials[1].setTexture(.Normal, {texture: 1})
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.emissiveLights = true
+    renderer.setImageMemoryBudget(4 * TailBytes)
+    renderer.setImageUploadBudget(2 * (TailBytes + #sizeof(StreamedLevels)))
+    expect renderer.upload(ref scene)
+
+    let streaming = unwrap renderer.imageStreaming
+    let color     = renderer.colorEntries[0].index
+    let data      = renderer.dataEntries[0].index
+    let waiting   = renderer.colorEntries[1].index
+    Swag.require(renderer.rayScene.uploaded)
+    Swag.require(renderer.rayScene.materials[0].textures[0] == color)
+    Swag.require(renderer.rayScene.materials[0].textures[2] == data)
+
+    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    expect renderer.pumpImages()
+    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    expect renderer.pumpImages()
+    Swag.require(streaming.changes == 1 and streaming.residentBytes == 2 * TailBytes)
+    Swag.require(renderer.colorEntries[0].index != color and renderer.dataEntries[0].index != data)
+    Swag.require(renderer.colorEntries[1].index == waiting)
+    Swag.require(renderer.rayScene.materials[0].textures[0] == renderer.colorEntries[0].index)
+    Swag.require(renderer.rayScene.materials[0].textures[2] == renderer.dataEntries[0].index)
+    Swag.require(renderer.materialTable[0].maps[cast(u32, TextureSlot.Normal)].texture == renderer.dataEntries[0].index)
+
+    expect renderer.pumpImages()
+    Swag.require(streaming.changes == 2 and streaming.residentBytes == 4 * TailBytes)
+    Swag.require(renderer.colorEntries[1].index != waiting)
+}
+
+// An eviction exposes the next level of the same image to the heap. Equal levels are dropped
+// oldest first, and equal ages keep stable image order.
+#test
+{
+    var streaming: ImageStreaming
+    for frame, index in [2_u64, 1, 2]
+    {
+        streaming.images.add(StreamedImage{stage: .Complete, colorUse: true, format: .Rgba8,
+                                           levels: {width: LevelsFileSide, height: LevelsFileSide, levelCount: LevelsFileLevels},
+                                           tailFirst: 2, raisedFrame: frame})
+        streaming.active.add(cast(u32, index))
+    }
+
+    streaming.plan(0)
+    streaming.planDrops(LevelBytes + 1)
+    Swag.require(streaming.images[0].dropTo == 1 and
+                 streaming.images[1].dropTo == 1 and
+                 streaming.images[2].dropTo == 0)
+
+    streaming.plan(0)
+    streaming.planDrops(3 * LevelBytes + 1)
+    Swag.require(streaming.images[0].dropTo == 1 and
+                 streaming.images[1].dropTo == 2 and
+                 streaming.images[2].dropTo == 1)
+}
+
+// Already resident bytes above the new budget have first claim on the evictable bytes, even
+// when a finer level is ready and the plan had room for its estimated size.
+#test
+{
+    let head = StreamedLevels{.Rgba8, LevelsFileSide, LevelsFileSide, 1}
+    var source: Streaming.MemorySource
+    source.add("level", Swag.makeSlice(cast([*] const u8, cast(*const void, ref head)), #sizeof(StreamedLevels)))
+    var streaming: ImageStreaming
+    streaming.loader = Streaming.Loader.create({})
+    let request = streaming.loader.request({source: ref source, resource: "level", size: #sizeof(StreamedLevels)})
+    Swag.require(streaming.loader.state(request) == .Ready)
+
+    let levels = LevelIndex{width: LevelsFileSide, height: LevelsFileSide, levelCount: LevelsFileLevels}
+    var ready  = StreamedImage{stage: .Levels, colorUse: true, levels: levels, tailFirst: 1, resident: 1, target: 0}
+    ready.requests.resize(LevelsFileLevels)
+    ready.requests[0] = request
+    streaming.images.add(#move ready)
+    streaming.active.add(0)
+    streaming.residentBytes = 2 * TailBytes + LevelBytes
+    streaming.evictable     = LevelBytes
+    let needed = streaming.planRaises(Swag.U64.Max, streaming.residentBytes - 1)
+    Swag.require(needed == 1 and streaming.raises.isEmpty())
+}
+
+// A visible mip tail takes the only upload slot even if an earlier whole image is ready.
+#test
+{
+    let whole = StreamedLevels{.Rgba8, 1, 1, 0}
+    let mip   = StreamedLevels{.Rgba8, 1, 1, 1}
+    let pixel: [4] u8 = [255, 255, 255, 255]
+    var source: Streaming.MemorySource
+    var bytes:  Array!{u8}
+    bytes.add(Swag.makeSlice(cast([*] const u8, cast(*const void, ref whole)), #sizeof(StreamedLevels)))
+    bytes.add(pixel)
+    source.add("whole", bytes.toSlice())
+    bytes.clear()
+    bytes.add(Swag.makeSlice(cast([*] const u8, cast(*const void, ref mip)), #sizeof(StreamedLevels)))
+    bytes.add(pixel)
+    source.add("tail", bytes.toSlice())
+
+    var streaming: ImageStreaming
+    streaming.loader = Streaming.Loader.create({})
+    let wholeRequest = streaming.loader.request({source: ref source, resource: "whole", size: bytes.count})
+    let tailRequest  = streaming.loader.request({source: ref source, resource: "tail", size: bytes.count})
+    Swag.require(streaming.loader.state(wholeRequest) == .Ready and streaming.loader.state(tailRequest) == .Ready)
+    streaming.images.add(StreamedImage{stage: .Whole, whole: wholeRequest, colorUse: true})
+    var visible = StreamedImage{stage: .Levels, levels: {width: 1, height: 1, levelCount: 1}, resident: 1, colorUse: true, demand: 8}
+    visible.requests.add(tailRequest)
+    streaming.images.add(#move visible)
+    streaming.active.add(0)
+    streaming.active.add(1)
+
+    discard streaming.planRaises(4, 8)
+    Swag.require(streaming.raises.count == 1 and streaming.raises[0].image == 1)
+
+    // The finer level of this same image still competes on its own priority.
+    let image = ref streaming.images[1]
+    image.levels    = {width: 2, height: 2, levelCount: 2}
+    image.resident  = 2
+    image.tailFirst = 1
+    image.requests.add(tailRequest)
+    image.requests[0] = streaming.loader.request({source: ref source, resource: "tail", size: bytes.count})
+    discard streaming.planRaises(8, 24)
+    Swag.require(streaming.raises.count == 2 and
+                 streaming.raises[0].image == 1 and streaming.raises[0].first == 1 and
+                 streaming.raises[1].image == 0)
 }

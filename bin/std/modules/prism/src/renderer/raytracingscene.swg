@@ -38,6 +38,8 @@ struct RayTracingScene
     bottoms:          Array!{AccelerationStructureHandle}     // One per primitive, invalid for a primitive without triangles.
     proxyInputs:      Array!{RayProxyInputs}     // Positions and indices of each primitive traced through a proxy; invalid for the others.
     building:         Array!{u32}                // Primitives whose bottom levels the next frame builds.
+    entering:         u64                        // Next entry of a traced scene batch still being published.
+    pendingProxies:   bool
     placements:       Array!{RayPlacement}       // Instances of the top level of the frame.
     instanceRevision: u64                        // Instance table these placements represent.
     instanceBuffer:   BufferHandle               // An AccelerationInstance per placement.
@@ -115,6 +117,7 @@ impl RayTracingScene
         .bottoms.clear()
         .proxyInputs.clear()
         .building.clear()
+        .pendingProxies = false
         .releaseTop(device)
         device.destroyBuffer(.positions)
         device.destroyBuffer(.indices)
@@ -173,7 +176,14 @@ impl RayTracingScene
     // proxy level of detail, over a copy of its positions and triangles; the next frame builds it.
     mtd enter(device: IDevice, scene: *const RayScene, primitive: u32) fail
     {
+        if primitive >= .bottoms.count
+        {
+            .bottoms.resize(scene.primitives.count)
+            .proxyInputs.resize(scene.primitives.count)
+        }
+
         .withdraw(device, primitive)
+        defer #fail .withdraw(device, primitive)
         let record = scene.primitives[primitive]
         let span   = scene.spans[primitive]
         if not record.triangleCount
@@ -211,6 +221,29 @@ impl RayTracingScene
         .bottoms[primitive] = try device.createAccelerationStructure({level: .Bottom, geometries: geometries})
         .building.add(primitive)
         .placements.clear()     // The new bottom replaces a masked placeholder.
+    }
+
+    // Publishes the last batch, keeping its progress if a bottom level cannot be allocated.
+    mtd publishProxies(device: IDevice, scene: *const RayScene) fail
+    {
+        if not .pendingProxies
+        {
+            for primitive in scene.left
+            {
+                .withdraw(device, primitive)
+            }
+
+            .entering       = 0
+            .pendingProxies = true
+        }
+
+        while .entering < scene.entered.count
+        {
+            try .enter(device, scene, scene.entered[.entering])
+            .entering += 1
+        }
+
+        .pendingProxies = false
     }
 
     // Destroys the bottom level of primitive `primitive` and the copy of its geometry, when it

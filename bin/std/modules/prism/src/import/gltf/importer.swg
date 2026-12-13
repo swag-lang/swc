@@ -72,9 +72,10 @@ impl ISceneImporter for Importer
         var binaryChunk: [..] const u8 = ""
         if isGlb(bytes)
         {
-            let layout = try readGlbLayout(bytes.count, func|bytes|(offset, destination)
+            let layout = try readGlbLayout(bytes.count, func|bytes|(offset, destination)->bool
             {
                 Memory.copy(destination.buffer, bytes.buffer + offset, destination.count)
+                return true
             })
             json        = bytes[layout.json.offset until layout.json.offset + layout.json.size]
             binary      = layout.binary
@@ -96,13 +97,15 @@ impl ISceneImporter for Importer
 
 internal func loadGlbFile(stream: *File.FileStream, size: u64, directory: string, options: ImportOptions)->Scene fail
 {
-    let layout = try readGlbLayout(size, func|stream|(offset, destination) fail
+    return try loadGlbRanges(size, directory, options, func|stream|(offset, destination)->bool fail
     {
-        if not try stream.readExactAt(offset, destination)
-        {
-            fail invalidError("GLB header at byte % is truncated", offset)
-        }
+        return try stream.readExactAt(offset, destination)
     })
+}
+
+internal func loadGlbRanges(size: u64, directory: maybe string, options: ImportOptions, read: func||(u64, [..] u8)->bool fail)->Scene fail
+{
+    let layout = try readGlbLayout(size, read)
     if layout.json.size > options.maxInputBytes
     {
         fail limitError("GLB JSON exceeds the limit of % bytes", options.maxInputBytes)
@@ -110,7 +113,7 @@ internal func loadGlbFile(stream: *File.FileStream, size: u64, directory: string
 
     var json: Array!{u8}
     json.resize(layout.json.size)
-    if not try stream.readExactAt(layout.json.offset, json.toSlice())
+    if not try read(layout.json.offset, json.toSlice())
     {
         fail invalidError("GLB JSON chunk is truncated")
     }
@@ -120,7 +123,7 @@ internal func loadGlbFile(stream: *File.FileStream, size: u64, directory: string
         .options       = options
         .baseDirectory = directory
         .binary        = layout.binary
-        .glbStream     = stream
+        .glbRead       = read
         .loadedBytes   = json.count
     }
 

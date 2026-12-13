@@ -1,0 +1,117 @@
+# Stream world cells
+
+Build a shared scene catalog with [[Prism.ImportOptions.deferMeshBuffers]] and
+[[Prism.ImportOptions.deferImageFiles]] for file-backed assets. A catalog can contain meshes
+used by many cells. Supply the placement transforms when the cell enters range. Keep the
+source files available while those meshes and images can be requested.
+
+Create the renderer with [[Prism.RendererOptions.streamOnUpload]] disabled. Upload the catalog
+once, extract its world, and keep a [[Prism.WorldStreaming]] controller for that pair. The
+controller keeps the file-backed geometry and images referenced by the engine's active or
+prefetched cells. Images used by several cell materials share residency. An image without data
+reads a shared neutral texel while its first levels arrive.
+
+```swag
+var renderer = try Prism.Renderer.create(device, {streamOnUpload: false})
+try renderer.upload(ref catalog)
+var world: Prism.RenderWorld
+world.extract(ref catalog)
+var cells = try Prism.WorldStreaming.create(ref renderer, ref world)
+
+let placements: [1] Prism.StreamCellPlacement = [{0, Core.Math.Matrix4x4.createIdentity()}]
+try cells.prefetch(42, placements)
+
+// Repeat this block on the render thread as the engine advances frames.
+if cells.isReady(42)
+{
+    cells.setVisible(42, true)
+}
+
+try renderer.render(ref world, camera, target, {})
+```
+
+Choose prefetch candidates from the engine's spatial index. Call
+[[Prism.WorldStreaming.setVisible]] to place the instances or retain a hidden cell's resources
+for a likely return. Call [[Prism.WorldStreaming.remove]] for cells outside the retained range
+or made obsolete by a teleport. Removal cancels outstanding reads and returns the cell's
+unshared textures, geometry and traced proxies to the renderer. The device reclaims allocations
+once queued frames have finished using them.
+
+Track the active set and resident bytes with [[Prism.Renderer.imageStreamingStats]] and
+[[Prism.Renderer.meshStreamingStats]]. The memory budgets account for logical residency and
+admit finer levels after reserving the active texture tails and coarsest geometry and proxies.
+Size the retained cell set so that its coarse data fits, including overlap during transitions.
+On Vulkan, [[Prism.VulkanDeviceStats.retiringBytes]] reports the bytes still held by released
+resources that are awaiting GPU completion.
+
+## Prioritize the cameras in the next frame
+
+[[Prism.Renderer.render]] and [[Prism.Renderer.renderViews]] measure the camera draws that
+survive frustum culling before choosing uploads. Meshes that are still loading contribute
+through their bounds, so their geometry and textures can advance together. Each output
+contributes its estimated screen coverage weighted by its pixel area. The greatest
+magnification across views drives texture detail and the greatest projected mesh error
+drives geometry detail. Submit cameras that share a budget in one call to
+[[Prism.Renderer.renderViews]].
+
+The upload scheduler ranks ready geometry and textures together. Visible coarse geometry,
+whole images and texture tails precede optional detail. Coverage and projected error or
+magnification rank requests within those groups. Each asset type still has its own upload
+and residency budget. If Vulkan refuses visible base data, the next plan makes optional detail
+evictable to free space for the retry. [[Prism.Renderer.setMeshPriority]] and
+[[Prism.Renderer.setImagePriority]] can adjust asset urgency. The engine can remove cells
+made obsolete by a teleport to release their pending reads and residency.
+
+On Vulkan, each view reduces opaque depth into tiles and reads back the nearest and farthest
+depths asynchronously. Prism projects boxes into the camera that captured the depth. During
+translation, it checks extra tiles around the box and falls back to frustum demand if a nearby
+surface might shift by more than that margin.
+
+The same feedback nominates camera draws for occlusion rejection. Prism omits a draw only if
+a retained opaque triangle or convex triangle pair in the current camera covers the draw's
+projected bounds at a nearer depth. This check uses the current transforms and raster
+projection, so a moving occluder can reveal the object in the same frame. The camera's depth
+and shading passes both skip confirmed draws. Shadow, transparent and picking passes keep
+their own draw lists.
+
+A step exceeding a quarter of the smaller orbit distance or a turn exceeding 15 degrees
+invalidates the view's earlier captures, including readbacks still pending. The engine can
+also call [[Prism.Renderer.resetView]] for a known cut. A changed lens, resolution, or instance
+set invalidates previous feedback. Missing results and multisampling without a single-sample
+G-buffer use the frustum estimate.
+
+Previously submitted reads can finish after a priority change. The exact mip levels sampled
+by shaders are outside the current estimate. Shadow meshes and levels still used by a fade
+carry demand from the preceding draw.
+
+## Mount packs while the world is running
+
+Use [[Prism.WorldPack.write]] during asset preparation to wrap a self-contained GLB in a
+chunked pack. Use static primitives with file-backed geometry and embedded images that can be
+deferred. Call [[Prism.WorldPack.open]] on a loading thread. It reads the pack index and the
+GLB metadata by range. The static vertices, indices and image bytes remain in the pack.
+
+Pass the opened pack to [[Prism.WorldStreaming.mountPack]] between frames. The returned
+[[Prism.WorldPackMount.firstMesh]] is the base to add to that pack's mesh indices when
+building cell placements. Previous mounts, cells and instance handles keep their indices.
+The controller can prefetch the new cell while another cell is visible, or remove the old one
+first when the overlap would exceed the available memory. Dropping the opened metadata after
+mounting is safe. Keep the pack file available until the renderer releases the catalog.
+
+## Set a physical device memory ceiling
+
+Set [[Prism.VulkanDeviceOptions.memoryBudget]] when opening the device. It caps the sum of
+Vulkan device memory commitments, including allocator blocks, upload staging, replacement
+allocations and memory that remains held by GPU work after a cell leaves. Use
+[[Prism.VulkanDeviceOptions.renderMemoryReserve]] to leave space for frame targets, render
+graph transients and other allocations outside streaming uploads.
+
+A streaming delivery refused by the ceiling stays queued and can retry when a later frame
+collects retired allocations. Pixels and geometry become visible once their uploads complete.
+Inspect [[Prism.VulkanDeviceStats.peakAllocatedBytes]] and
+[[Prism.VulkanDeviceStats.budgetDenials]] to tune the retained set and the overlap between
+cells. Leave enough memory for the frame itself and for the largest required upload. A device
+allocation outside streaming reports [[Prism.GpuMemoryBudgetError]] when it cannot fit.
+
+Tools can mount pack files and read Vulkan memory statistics through
+[[Prism.WorldStreaming.registerCommands]] on the renderer's thread.

@@ -25,7 +25,7 @@ struct GlbLayout
 }
 
 // Reads only header words, including when a chunk is skipped.
-func readGlbLayout(size: u64, read: func||(u64, [..] u8) fail)->GlbLayout fail
+func readGlbLayout(size: u64, read: func||(u64, [..] u8)->bool fail)->GlbLayout fail
 {
     if size < GlbHeaderSize + GlbChunkHeaderSize
     {
@@ -33,7 +33,16 @@ func readGlbLayout(size: u64, read: func||(u64, [..] u8) fail)->GlbLayout fail
     }
 
     var head: [GlbHeaderSize] u8
-    try read(0, head)
+    if not try read(0, head)
+    {
+        fail invalidError("GLB header is truncated")
+    }
+
+    if not isGlb(head)
+    {
+        fail invalidError("GLB file has an invalid signature")
+    }
+
     let version = readU32(head, 4)
     if version != 2
     {
@@ -51,7 +60,11 @@ func readGlbLayout(size: u64, read: func||(u64, [..] u8) fail)->GlbLayout fail
     while offset + GlbChunkHeaderSize <= length
     {
         var chunk: [GlbChunkHeaderSize] u8
-        try read(offset, chunk)
+        if not try read(offset, chunk)
+        {
+            fail invalidError("GLB chunk header at byte % is truncated", offset)
+        }
+
         let dataOffset = offset + GlbChunkHeaderSize
         let dataLength = cast(u64, readU32(chunk, 0))
         let kind       = readU32(chunk, 4)

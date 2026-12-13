@@ -11,6 +11,7 @@ using Core, Core.Math
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
     renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled = false
 
     let scene = expect Scene.load(testFixturePath("khronos/rigged-figure.glb"))
     expect renderer.upload(ref scene)
@@ -76,6 +77,78 @@ using Core, Core.Math
     Swag.require(renderer.deformation.primitives.isEmpty())
     Swag.require(not device.owns(skin, .Buffer))
     Swag.require(device.owns(renderer.deformation.frame.buffer.id, .Buffer))
+}
+
+// Each view's shadow pipeline has its own cache index. Its skinned casters
+// need the deformation bindings even when the shared index describes a static draw.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled = false
+    var staticScene = texturedSquare({})
+    staticScene.materials[0].setTexture(.BaseColor, {})
+    expect renderer.upload(ref staticScene)
+    Swag.require(not renderer.pipelines.key(0).has(ShaderKey.DeformedBit))
+    let scene = expect Scene.load(testFixturePath("khronos/rigged-figure.glb"))
+    expect renderer.upload(ref scene)
+
+    let first  = expect gpu.createTarget({width: 32, height: 24})
+    let second = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(first)
+    defer gpu.destroyTarget(second)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    discard world.addLight(Light{kind: .Directional, intensity: 3}, Matrix4x4.createIdentity())
+    var views: [2] RenderView = [
+        {view: renderer.createView(), camera: camera, target: first,  settings: renderer.settings},
+        {view: renderer.createView(), camera: camera, target: second, settings: renderer.settings}]
+    views[1].settings.shadows.depthBias += 1
+    views[1].camera.orbit(Angle.fromDegrees(4), Angle.fromDegrees(0))
+
+    let start = device.submissions.count
+    expect renderer.renderViews(ref world, views)
+    var shadowPipelines: HashSet!{u32}
+    for ref submission in device.submissions.toSlice()[start until device.submissions.count]
+    {
+        let commands = submission.commands
+        if commands.isEmpty() or commands[0].kind != .BeginDepthPass
+        {
+            continue
+        }
+
+        var pipeline = 0_u32
+        var skin, range: bool
+        for command in commands
+        {
+            switch command.kind
+            {
+            case .SetPipeline:
+                pipeline = command.pipeline.id
+            case .SetVertexBuffer:
+                if command.slot == DeformationResources.SkinSlot
+                {
+                    skin = command.buffer == renderer.deformation.primitives[0].skin
+                }
+            case .SetUniforms:
+                range = range or command.slot == renderer.deformation.binding
+            case .DrawIndexed:
+                Swag.require(skin and range, "the shadow draw did not bind the skinned caster")
+                discard shadowPipelines.add(pipeline)
+                skin  = false
+                range = false
+            default:
+                break
+            }
+        }
+    }
+
+    Swag.require(shadowPipelines.count == 2)
 }
 
 // Morph offsets are laid out target by target, vertex by vertex, position then normal then

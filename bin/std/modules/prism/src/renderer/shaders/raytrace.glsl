@@ -124,6 +124,14 @@ float traceNext(inout TraceRandom random)
     return float(random.state >> 8u) / 16777216.0;
 }
 
+// Cosine-weighted hemisphere about `normal`, sampled by a unit interval value and an azimuth.
+vec3 traceCosineDirection(vec3 normal, float u, float phi)
+{
+    vec3 up = abs(normal.z) < 0.999 ? vec3(0, 0, 1) : vec3(1, 0, 0);
+    vec3 tangent = normalize(cross(up, normal));
+    return sqrt(u) * (tangent * cos(phi) + cross(normal, tangent) * sin(phi)) + normal * sqrt(1.0 - u);
+}
+
 // ---- Geometry -----------------------------------------------------------------------------
 
 // A parallel ray on a slab boundary stays inside it. A large substitute inverse alone

@@ -3,9 +3,9 @@
 // the shaded radiance in the opaque and transparent passes. Inserted after the prelude, the BRDF
 // terms, the image-based lighting chunk and the material functions.
 
-#ifdef PASS_OPAQUE
-// The prepass owns depth and sample coverage. Reject occluded fragments before
-// running the material, including for shaders that can discard during a level fade.
+#if defined(PASS_OPAQUE) || (defined(PASS_TRANSPARENT) && defined(ALPHA_BLEND))
+// Opaque draws already have coverage from the prepass, and blended draws only read depth.
+// Reject hidden fragments before running the material, even in shaders that discard.
 layout(early_fragment_tests) in;
 #endif
 

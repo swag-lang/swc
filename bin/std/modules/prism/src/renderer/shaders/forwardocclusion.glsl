@@ -1,0 +1,31 @@
+// Shares the grid's local visibility among fragments close to the same sampled surface.
+// Depth rejection keeps foreground leaves from darkening transparency far behind them.
+float transparentVisibility()
+{
+    if (indirectOcclusion.x == 0u)
+        return 1.0;
+
+    ivec2 size = textureSize(prismTexture2D(none, indirectOcclusion.x, indirectOcclusion.y), 0);
+    vec2 cell = gl_FragCoord.xy / viewport.xy * vec2(size) - 0.5;
+    ivec2 base = ivec2(floor(cell));
+    vec2 fraction = fract(cell);
+    float depth = 1.0 / gl_FragCoord.w;
+    float reach = uintBitsToFloat(indirectOcclusion.z);
+    float occluded = 0.0;
+    float total = 0.0;
+    for (uint corner = 0u; corner < 4u; corner++)
+    {
+        ivec2 offset = ivec2(corner & 1u, corner >> 1u);
+        ivec2 texel = clamp(base + offset, ivec2(0), size - 1);
+        vec2 tap = texelFetch(prismTexture2D(none, indirectOcclusion.x, indirectOcclusion.y), texel, 0).rg;
+        if (tap.y <= 0.0)
+            continue;
+
+        vec2 weight = mix(1.0 - fraction, fraction, vec2(offset));
+        float compatible = clamp(1.0 - abs(tap.y - depth) / reach, 0.0, 1.0);
+        float contribution = weight.x * weight.y * compatible;
+        occluded += (1.0 - tap.x) * contribution;
+        total += contribution;
+    }
+    return 1.0 - occluded / max(total, 0.25);
+}

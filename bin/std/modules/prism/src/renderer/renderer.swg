@@ -193,6 +193,7 @@ struct Renderer
     pipelines:          PipelineCache
     toneMapPipeline:    PipelineHandle
     backgroundPipeline: PipelineHandle
+    transparentVisibilityPipeline: PipelineHandle
     copyPipeline:       PipelineHandle
     downsamplePipeline: PipelineHandle     // Builds the levels of the transmission copy; none without storage textures.
     defaultSampler:     SamplerHandle      // Trilinear and repeating, for textures without a glTF sampler.
@@ -276,6 +277,7 @@ impl Renderer
     private const ToneMapShader    = #include("shaders/tonemap.frag")
     private const ProbesSource     = #include("../lighting/shaders/probes.glsl")
     private const ProbesForward    = #include("../lighting/shaders/probesforward.glsl")
+    private const ForwardOcclusion = #include("shaders/forwardocclusion.glsl")
 
     // Layout of an opaque draw sort key, from the most significant bit: the pipeline, the
     // material, then the index of the draw, which keeps the cull order within a material.
@@ -452,6 +454,7 @@ impl Renderer
         .device.destroyPipeline(.backgroundPipeline)
         .device.destroyPipeline(.copyPipeline)
         .device.destroyPipeline(.compositionPipeline)
+        .device.destroyPipeline(.transparentVisibilityPipeline)
         if .downsamplePipeline.id
         {
             .device.destroyPipeline(.downsamplePipeline)
@@ -863,10 +866,21 @@ impl Renderer
 
         .meshFirst.add(cast(u32, .primitives.count))
 
-        // Build hardware acceleration structures for emissive lighting or traced reflections.
+        // Build hardware structures for emissive lighting, traced reflections or local visibility
+        // on alpha-blended surfaces. Their probe rays use the same structure.
         // Probe tracing can use the scene's GPU BVH when those structures are absent.
         let probesSupported      = GlobalIllumination.isSupported(.device)
         let reflectionsSupported = TracedReflections.supports(features)
+        var blended = false
+        if RayTracingScene.isSupported(.device) and ScreenSpaceLighting.supports(features)
+        {
+            for ref material in scene.materials where material.alphaMode == .Blend and not material.unlit
+            {
+                blended = true
+                break
+            }
+        }
+
         var hardware             = false
         var proxyBound           = -1_f32
         if RayScene.isSupported(.device)
@@ -874,10 +888,13 @@ impl Renderer
             for index in viewSettings.count + 1
             {
                 let settings     = index == viewSettings.count ? .settings : viewSettings[index]
+                let usesProbes   = settings.globalIllumination.enabled and probesSupported
+                let blendShadows = blended and usesProbes and settings.screenSpace.enabled and
+                                   settings.screenSpace.occlusion.enabled and settings.screenSpace.occlusion.radius > 0
                 let usesHardware = settings.emissiveLights or
-                                   (settings.tracedReflections.enabled and reflectionsSupported)
+                                   (settings.tracedReflections.enabled and reflectionsSupported) or blendShadows
                 hardware = hardware or usesHardware
-                if usesHardware or (settings.globalIllumination.enabled and probesSupported)
+                if usesHardware or usesProbes
                 {
                     let probes = settings.globalIllumination
                     let bound  = Math.max(probes.proxyError, 0) * probes.probeSpacing
@@ -1219,6 +1236,23 @@ impl Renderer
             frame.emissiveLighting = [.emissiveLighting.entries[4].index, width, 0, 0]
         }
 
+        var blendVisibility = false
+        if traces and screenSpace and .settings.screenSpace.occlusion.enabled and
+           .settings.screenSpace.occlusion.radius > 0 and .rayStructures.isBuilt()
+        {
+            for key in .transparentKeys
+            {
+                let primitive = .drawItems[cast(u32, key)].primitive
+                let material = .primitives[primitive].material
+                let shader = ShaderKey{.materials[material].key}
+                if shader.alphaMode() == .Blend and not (shader.features() & .Unlit)
+                {
+                    blendVisibility = true
+                    break
+                }
+            }
+        }
+
         .postProcessing = not neutral and
                           (.settings.bloom.intensity > 0 or .settings.autoExposure.enabled) and
                           PostProcess.isSupported(.device)
@@ -1266,6 +1300,7 @@ impl Renderer
         var overlayContext: OverlayContext
         var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline}
         var transparentPass = TransparentPass{renderer: me, world: world, frame: frame}
+        var blendOcclusion: TransparentVisibilityPass
         var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
         outputPass.uniforms.background = background
         outputPass.uniforms.toneMapper = cast(s32, .settings.toneMapper)
@@ -1397,6 +1432,25 @@ impl Renderer
             if emissive or reflects or traces
             {
                 top = me.rayStructures.declare(graph, ref recorders)
+            }
+
+            if blendVisibility and top.isValid()
+            {
+                if not me.transparentVisibilityPipeline.isValid()
+                {
+                    me.transparentVisibilityPipeline = try TransparentVisibilityPass.createPipeline(me.device)
+                }
+
+                let spacing = me.globalIllumination.volume.spacing[0]
+                let occlusion = nearFieldSettings(me.settings.screenSpace, spacing).occlusion
+                let sampleFrame = antiAliasing or temporalUpscaling ? me.globalIllumination.volume.frame : 0
+                blendOcclusion = TransparentVisibilityPass{pipeline: me.transparentVisibilityPipeline,
+                                                            constants: me.rayScene.constants()}
+                transparentPass.visibility = blendOcclusion.declare(graph, top, width, height,
+                                                                   occlusion.resolution, occlusion.radius,
+                                                                   sampleFrame, streamingMeshes)
+                transparentPass.frame.indirectOcclusion[2] = cast #bit (u32, occlusion.radius)
+                recorders.add(ref blendOcclusion)
             }
 
             // Global illumination (std.prism.023): the probes the frame updates are traced,
@@ -1628,6 +1682,18 @@ impl Renderer
                 for filter in filterTargets
                 {
                     .read(blended, filter)
+                }
+
+                if probes.irradiance.isValid()
+                {
+                    .read(blended, probes.irradiance)
+                    .read(blended, probes.visibility)
+                    .read(blended, probes.data)
+                }
+
+                if transparentPass.visibility.isValid()
+                {
+                    .read(blended, transparentPass.visibility)
                 }
 
                 .write(blended, sceneColor)
@@ -2521,6 +2587,11 @@ private impl Renderer
         {
             result.fragment += cast(string, ProbesForward)
             result.fragment += cast(string, ProbesSource)
+            if pass == .Transparent and key.alphaMode() == .Blend
+            {
+                result.fragment += "#define PRISM_TRANSPARENT_OCCLUSION\n"
+                result.fragment += cast(string, ForwardOcclusion)
+            }
         }
 
         result.fragment += cast(string, MaterialSource)

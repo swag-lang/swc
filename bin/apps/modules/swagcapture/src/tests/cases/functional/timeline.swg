@@ -284,6 +284,7 @@ func testProfileVersion(file: string)->u32
     defer Memory.delete(capture)
 
     Swag.require(capture.isTimed())
+    Swag.require(capture.linkedImage.isEmpty() and not capture.canUpdateLinkedMedia())
     Swag.require(capture.width == 64 and capture.height == 48)
     Swag.require(capture.timeline.frameCount == 3 and capture.timeline.duration == 300_000)
     Swag.require(testSamePixels(ref capture.backImg, ref first))

@@ -24,9 +24,9 @@ const FetchFragment = """
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let features = gpu.features()
+    let features     = gpu.features()
 
-    let bytes = expect File.readAllBytes(testFixturePath("flighthelmet-lenses-basecolor.ktx2"))
+    let bytes    = expect File.readAllBytes(testFixturePath("flighthelmet-lenses-basecolor.ktx2"))
     let samplerNames: [1] string = ["image"]
     let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, FetchFragment}, samplers: samplerNames, cullMode: .None, depthTest: false})
     defer gpu.destroyPipeline(pipeline)
@@ -37,15 +37,17 @@ const FetchFragment = """
     for compression in Compressions
     {
         var options: Pixel.DecodeOptions
-        var format: TextureFormat
+        var format:  TextureFormat
         switch compression
         {
         case .Bc7:
             options.transcodeTarget = .BC7
             format = .Bc7
+
         case .Astc4x4:
             options.transcodeTarget = .ASTC4x4
             format = .Astc4x4
+
         default:
             options.transcodeTarget = .ETC2
             format = .Etc2Rgb
@@ -119,7 +121,7 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     var state = 0x9E3779B9_u32
     for blockSize * 16
     {
-        state = state * 1664525 + 1013904223
+        state = state * #wrap 1664525 + #wrap 1013904223
         result.add(cast(u8, state >> 24))
     }
 
@@ -135,7 +137,7 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let features = gpu.features()
+    let features     = gpu.features()
 
     let samplerNames: [1] string = ["image"]
     let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, FetchFragment}, samplers: samplerNames, cullMode: .None, depthTest: false})
@@ -179,7 +181,10 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
             let e = assume cast([*] const f32, decoded.pixels.buffer)
             for i in 16 * 16
             {
-                Swag.require(a[i * 4] == e[i * 4] and a[i * 4 + 1] == e[i * 4 + 1] and a[i * 4 + 2] == e[i * 4 + 2], "BC6H texel differs from its decoded image")
+                Swag.require(a[i * 4] == e[i * 4] and
+                             a[i * 4 + 1] == e[i * 4 + 1] and
+                             a[i * 4 + 2] == e[i * 4 + 2],
+                             "BC6H texel differs from its decoded image")
             }
 
             continue
@@ -201,7 +206,10 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
                     continue
                 }
 
-                Swag.require(Math.abs(cast(s32, a.g) - e.g) <= 2 and Math.abs(cast(s32, a.b) - e.b) <= 2 and Math.abs(cast(s32, a.a) - e.a) <= 2, "BC texel differs from its decoded image")
+                Swag.require(Math.abs(cast(s32, a.g) - e.g) <= 2 and
+                             Math.abs(cast(s32, a.b) - e.b) <= 2 and
+                             Math.abs(cast(s32, a.a) - e.a) <= 2,
+                             "BC texel differs from its decoded image")
             }
         }
     }

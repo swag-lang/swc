@@ -174,7 +174,7 @@ impl TestNoise
 {
     mtd next()->f32
     {
-        .state = .state * 1664525 + 1013904223
+        .state = .state * #wrap 1664525 + #wrap 1013904223
         return cast(f32, .state >> 8) / cast(f32, 1 << 24)
     }
 
@@ -334,9 +334,9 @@ func writeMeshoptCube(files: *DocumentFiles)->String
 {
     discard files.write("MeshoptCubeTest.bin", (expect File.readAllBytes(testFixturePath("khronos/meshopt-cube-test.bin"))).toSlice())
     discard files.write("MeshoptCubeTestFallback.bin", (expect File.readAllBytes(testFixturePath("khronos/meshopt-cube-test-fallback.bin"))).toSlice())
-    let json  = expect File.readAllText(testFixturePath("khronos/meshopt-cube-test.gltf"))
+    let json = expect File.readAllText(testFixturePath("khronos/meshopt-cube-test.gltf"))
     let white: [4] u8 = [255, 255, 255, 255]
-    let png   = expect Pixel.Image.create(1, 1, .RGBA8, white).encodeToBytes("white.png")
+    let png  = expect Pixel.Image.create(1, 1, .RGBA8, white).encodeToBytes("white.png")
     for name in ["row0", "row1", "row2", "row3", "row4", "col0", "col1", "col2", "col3", "col4"]
     {
         discard files.write(Format.toString("%.png", name), png.toSlice())

@@ -1196,7 +1196,7 @@ impl Panel
 
                                                     page.addStepper(movie.isAnimated() ? strings.ui_Frame : strings.ui_Image,
                                                                     Viewer.pageText(cast(u64, index), cast(u64, movie.frameCount)),
-                                                                    func|view|(step) { view.sendCommandEvent(step < 0 ? "scope.image.previousPage" : "scope.image.nextPage") },
+                                                                    func|view|(step) { view.frameSteps.turn(step) },
                                                                     index > 0,
                                                                     index + 1 < movie.frameCount)
                                                 }
@@ -1363,9 +1363,9 @@ impl Panel
             // An animation steps by frames, an image set by pages.
             let info      = .imageView.movie.frameInfo()
             let animation = info and info.kind == .Animation
-            .frameSteps.addPageJump(entries, "scope.image.goToPage")
-            entries.add(animation ? lens.cmd_PreviousFrame : lens.ui_PreviousPage, .ChevronLeft, func|view = me|() { view.turnPage(-1) }, disabled: not .frameSteps.previousButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.image.previousPage")
-            entries.add(animation ? lens.cmd_NextFrame : lens.ui_NextPage, .ChevronRight, func|view = me|() { view.turnPage(1) }, disabled: not .frameSteps.nextButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.image.nextPage")
+            .frameSteps.addPageJump(entries)
+            .frameSteps.addPageTurn(entries, -1, animation ? lens.cmd_PreviousFrame : lens.ui_PreviousPage, {.Control, .PageUp})
+            .frameSteps.addPageTurn(entries, 1, animation ? lens.cmd_NextFrame : lens.ui_NextPage, {.Control, .PageDown})
         }
 
         entries.add(lens.cmd_ZoomMenu, .ZoomLevels, func|view = me|() { view.showZoomMenu() }, bindId: "scope.image.zoomMenu")
@@ -1411,7 +1411,7 @@ private impl IWnd for Panel
 {
     mtd impl onCommandEvent(evt: *CommandEvent)
     {
-        evt.accepted = Utf8.startsWith(evt.id, "scope.image.") and
+        evt.accepted = (Utf8.startsWith(evt.id, "scope.image.") or evt.id == "scope.viewer.zoomReset") and
                        Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
     }
 
@@ -1565,7 +1565,7 @@ private impl IWnd for Panel
         case .Left where evt.modifiers == .None:
             if .services.navigateFile
             {
-                .navigate(-1)
+                .sendCommandEvent("scope.image.tipPrevious")
             }
             else
             {
@@ -1575,7 +1575,7 @@ private impl IWnd for Panel
         case .Right where evt.modifiers == .None:
             if .services.navigateFile
             {
-                .navigate(1)
+                .sendCommandEvent("scope.image.tipNext")
             }
             else
             {
@@ -1583,25 +1583,25 @@ private impl IWnd for Panel
             }
 
         case .Left where evt.modifiers == .Shift:
-            .panPicture({-1, 0})
+            .sendCommandEvent("scope.image.panLeft")
 
         case .Right where evt.modifiers == .Shift:
-            .panPicture({1, 0})
+            .sendCommandEvent("scope.image.panRight")
 
         case .Up where evt.modifiers == .Shift:
-            .panPicture({0, -1})
+            .sendCommandEvent("scope.image.panUp")
 
         case .Down where evt.modifiers == .Shift:
-            .panPicture({0, 1})
+            .sendCommandEvent("scope.image.panDown")
 
         case .Add, .OemPlus where evt.modifiers == .Control:
-            .imageView.zoomIn()
+            .sendCommandEvent("scope.image.zoomIn")
 
         case .Subtract, .OemMinus where evt.modifiers == .Control:
-            .imageView.zoomOut()
+            .sendCommandEvent("scope.image.zoomOut")
 
         case .D0 where evt.modifiers == .Control:
-            .imageView.actualSize()
+            .sendCommandEvent("scope.viewer.zoomReset")
 
         case .F where evt.modifiers == .None:
             .sendCommandEvent(PictureCommands.Fit)
@@ -1625,11 +1625,10 @@ private impl IWnd for Panel
             .sendCommandEvent(PictureCommands.MirrorVertical)
 
         case .C where evt.modifiers == (Input.KeyModifiers.Control | .Shift):
-            .copyProbedColor()
+            .sendCommandEvent("scope.image.copyColor")
 
         case .Space where .imageView.movie.isAnimated() and .imageView.movie.frameCount > 1:
-            .imageView.setPaused(not .imageView.movie.isPaused)
-            .refreshFrame()
+            .sendCommandEvent("scope.image.playPause")
 
         default:
             evt.accepted = false
@@ -1840,7 +1839,7 @@ private impl Panel
                 let direction = Viewer.pageKeyDirection(key)
                 if direction and not nested and view.imageView.movie.frameCount > 1
                 {
-                    view.turnPage(direction)
+                    view.frameSteps.turn(direction)
                     return true
                 }
             }
@@ -1958,6 +1957,7 @@ private impl Panel
             }
         }
 
+        .frameSteps.bindCommands(me, "scope.image.previousPage", "scope.image.nextPage", "scope.image.goToPage")
         .frameLabel = .frameSteps.create(.actions, "scope.image.page", .Page, func|view = me|(dir) { view.turnPage(dir) }, func|view = me|(index) { view.imageView.setFrameIndex(cast(s32, index)) })
         discard .frameSteps.showSteps(false)
 

@@ -74,7 +74,7 @@ struct PostProcess
     histogramEntry:    Descriptor
     exposure:          BufferHandle     // EV100, exposure scale and the global log-luminance average.
     exposureEntry:     Descriptor
-    meteredFrames:     u32     // Metering updates since the scene last changed.
+    meteredFrames:     u32     // Metering updates since the scene last changed; the first one takes the meter at once.
     clock:             Time.Stopwatch     // Time since the previous metered frame.
 
     // Recorders of the current frame's passes.
@@ -216,7 +216,7 @@ impl PostProcess
     {
         let auto = settings.autoExposure
         let bloom = settings.bloom.intensity > 0 and .levels.count > 1
-        let metering = auto.enabled and (auto.lockAfterFrames == 0 or .meteredFrames < auto.lockAfterFrames)
+        let metering = auto.enabled
         if auto.enabled
         {
             output.exposure = graph.importBuffer("exposure", .exposure)
@@ -275,7 +275,7 @@ impl PostProcess
             graph.write(metered, output.exposure)
             recorders.add(ref .exposurePass)
 
-            if auto.lockAfterFrames == 0 and auto.localStrength > 0
+            if auto.localStrength > 0
             {
                 let width  = (level.width + LocalMapStep - 1) / LocalMapStep
                 let height = (level.height + LocalMapStep - 1) / LocalMapStep

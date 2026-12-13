@@ -45,8 +45,8 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
     {
         Swag.check((view.camera.position() - deref eye).length() < 0.01, Format.toString("%: the authored camera was not used", name))
         let lighting = Viewers.Model.renderSettings(ref view.settings, view.hasSceneLights, .None)
-        Swag.check(view.hasSceneLights and lighting.autoExposure.enabled and lighting.autoExposure.lockAfterFrames > 0,
-                   Format.toString("%: the authored light rig did not keep fixed exposure", name))
+        Swag.check(view.hasSceneLights and lighting.autoExposure.enabled,
+                   Format.toString("%: the authored light rig lost its automatic exposure", name))
         Swag.check(lighting.toneMapper == .Agx and lighting.environmentIntensity == 0,
                    Format.toString("%: the natural view lost its authored lighting or filmic highlights", name))
     }

@@ -30,6 +30,7 @@ ui_FilterLinks         Images liées
 ui_BarFilter           Filtre
 ui_BarFolders          Dossiers
 ui_RemoveQuickStyle    Supprimer le style rapide
+ui_ApplyQuickStyle     Appliquer le style rapide
 ui_RenameQuickStyle    Renommer le style rapide…
 ui_ReplaceQuickStyle   Remplacer par le style actuel
 ui_KeepCurrentQuickStyle Enregistrer le style actuel comme style rapide
@@ -163,6 +164,7 @@ act_Callout            Bulle
 act_CaptureActiveWindow Capturer la fenêtre active
 act_CaptureArea        Capturer une zone
 act_RecordAnimation    Enregistrer une animation
+act_RecordingScreenChoice Choisir l’écran à enregistrer…
 act_StopRecording      Arrêter l'enregistrement
 act_CancelRecording    Annuler l'enregistrement
 lens_Timeline          Chronologie
@@ -371,6 +373,8 @@ tip_ResumeRecording    Reprendre
 tip_StopRecording      Arrêter et garder
 tip_CancelRecording    Annuler l'enregistrement
 tip_SelectionActions   Autres actions sur la sélection
+act_SizeMenu           Options de taille de l’image
+act_ZoomMenu           Options de zoom
 tip_CaptureModes       Choisir quoi capturer
 tip_LibraryFolders     Parcourir un dossier ou choisir où Swag Capture stocke les captures
 tip_SmallRecent        Petites vignettes récentes
@@ -407,6 +411,11 @@ dlg_TitleRenameCapture Renommer la capture
 ui_Outline             Contour
 ui_PropFill            Fond
 ui_PropOutline         Contour
+act_SetColor           Définir la couleur
+act_SetStyleChoice     Définir une option de style
+act_SetImageKind       Définir le type d’image
+act_SetStepNumber      Définir le numéro de l’étape
+act_SetTextAlignment   Définir l’alignement du texte
 ui_PropColor           Couleur
 ui_PropStart           Début
 ui_PropEnd             Fin

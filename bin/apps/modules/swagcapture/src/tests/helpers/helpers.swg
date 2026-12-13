@@ -365,6 +365,7 @@ func testRegisterHeadlessActions(main: *MainWnd)
     main.registerAction!{ActionFlatten}()
     main.registerAction!{ActionQuickStyle}()
     main.registerAction!{ActionEdit}()
+    main.registerAction!{ActionProperties}()
     main.registerAction!{ActionView}()
     main.registerAction!{ActionCaptureDelay}()
     main.registerAction!{ActionRecentSize}()
@@ -454,6 +455,7 @@ func testAddLibraryItem(view: *LibraryView, name: String, size: u64, day: u16, l
 // properties under them) and return its property panel, laid out.
 func testSetupPropWnd(f: *HeadlessFixture)->*PropWnd
 {
+    f.main.registerAction!{ActionProperties}()
     f.gui.surfaceWnd.view = f.main
 
     let metrics   = f.main.themeMetrics()

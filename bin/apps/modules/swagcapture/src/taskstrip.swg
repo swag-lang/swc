@@ -206,7 +206,7 @@ impl TaskStrip
             .margin.x    = -main.themeMetrics().wnd_CaptionActionGap
             .toolTip     = appStrings().tip_CaptureModes
             .setIcon(.theme().icon(.ChevronDown))
-            .sigPressed += func|main|(button) { main.showCaptureMenu(button) }
+            .sigPressed += func|main|(_) { main.sendCommandEvent(ActionMenus.Capture) }
         }
 
         with result.libraryButton = IconButton.createQuiet(result.leading, ActionGlobal.ShowLibrary, menu: false)
@@ -248,7 +248,7 @@ impl TaskStrip
             .setIconColor(.themeColors().critical)
             .setArrowPosition(.RightDownward)
             .setQuietText(appStrings().ui_ShortcutsUnavailable)
-            .sigPressed += func|main|(button) { main.showUnavailableShortcuts(button) }
+            .sigPressed += func|main|(_) { main.sendCommandEvent(ActionMenus.UnavailableShortcuts) }
         }
 
         with result.frozenPanel = FloatingPanel.create(main)

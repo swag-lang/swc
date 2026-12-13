@@ -550,6 +550,8 @@ using Swag, Core
     }
 
     Swag.require(quick.qsShape.forms.back().borderColor == Argb.Magenta)
+    quick.sendCommandEvent(ActionQuickStyle.Rename, ["--preset=1", "--name", "Named preset"])
+    Swag.require(quick.qsShape.nameOf(0) == "Named preset")
 }
 
 // The row is ordered by use: a preset applied more than those before it moves ahead of them, when

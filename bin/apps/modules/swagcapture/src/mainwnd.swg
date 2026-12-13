@@ -281,6 +281,7 @@ struct MainWnd
         appearanceButton:    *AppearanceButton
     }
 
+    optionsSurface: maybe *Surface
     takenHotKeys: Array!{String}     // Capture keys the desktop did not grant this process.
 
     // The timeline floating under the canvas while a timed capture is edited.
@@ -2390,12 +2391,16 @@ impl MainWnd
         .registerAction!{ActionCaptureDelay}()
         .registerAction!{ActionPixSel}()
         .registerAction!{ActionCapture}()
+        .registerAction!{ActionRecording}()
         .registerAction!{ActionAlign}()
         .registerAction!{ActionGroup}()
         .registerAction!{ActionToolMode}()
         .registerAction!{ActionCopyPaste}()
         .registerAction!{ActionFile}()
         .registerAction!{ActionZoom}()
+        .registerAction!{ActionMenus}()
+        .registerAction!{ActionProperties}()
+        registerLibraryActions(me)
         .registerAction!{ActionImage}()
         .registerAction!{ActionSelection}()
         .registerAction!{ActionFlatten}()
@@ -2844,14 +2849,14 @@ impl MainWnd
         {
             .style.setFont(.theme().createDefaultFontFs(.themeMetrics().hintLine_FontSize), .Regular)
             .setArrowPosition(.RightUpward)
-            .sigPressed += func|main = me|(button) { main.showSizeMenu(button) }
+            .sigPressed += func|main = me|(_) { main.sendCommandEvent(ActionMenus.Size) }
         }
 
         with .zoomReading = IconButton.createQuiet(.editArea)
         {
             .style.setFont(.theme().createDefaultFontFs(.themeMetrics().hintLine_FontSize), .Regular)
             .setArrowPosition(.RightUpward)
-            .sigPressed += func|main = me|(button) { main.showZoomMenu(button) }
+            .sigPressed += func|main = me|(_) { main.sendCommandEvent(ActionMenus.Zoom) }
         }
 
         .hintLine.setReading(null)
@@ -3098,6 +3103,16 @@ impl MainWnd
             .addRestSource(func|main = me|(results) { main.describeLensContext(results) })
             .addRestSource(func|main = me|(results) { main.describeRecentCaptures(results) })
             .addSource(.None, func|main = me|(results) { main.describeRecentCaptures(results) })
+            .addSource(.Action, func|main = me|(results) { main.quickWnd.describePresetCommands(results) })
+            .addSource(.Action, func|main = me|(results)
+            {
+                let recorder = g_Recorder
+                if recorder and recorder.state == .Preparing
+                {
+                    describeRecordingOptions(results, main, .Video, ref main.captureOptions)
+                    describeRecordingScreens(results, main, recorder)
+                }
+            })
             .addSource(.None, func|main = me|(results)
             {
                 if main.libraryMode
@@ -3111,6 +3126,7 @@ impl MainWnd
                     }
                 }
             })
+            .addCommands(func()->string => appStrings().ui_MenuCapture, [ActionMenus.Capture, ActionMenus.UnavailableShortcuts], inMenu: false)
             .addCommand(func()->string => appStrings().ui_MenuCapture, ActionCapture.Area, func()->string => appStrings().search_Capture)
             .addCommand(func()->string => appStrings().ui_MenuCapture, ActionCapture.DoIt, inMenu: false)
             .addCommands(func()->string => appStrings().ui_MenuCapture, CaptureModeIds)
@@ -3129,9 +3145,11 @@ impl MainWnd
 
             .addCommand(func()->string => appStrings().ui_MenuCapture, ActionCapture.Record, menuSection: 2)
             .addCommand(func()->string => appStrings().ui_MenuCapture, ActionCapture.CancelRecording, inMenu: false)
+            .addCommands(func()->string => appStrings().ui_MenuCapture, ActionRecording.Ids, inMenu: false)
             .addCommands(func()->string => appStrings().ui_MenuCapture, CaptureDelayIds, menuGroup: func()->string => appStrings().act_DelayBefore)
             .addCommands(func()->string => appStrings().ui_MenuCapture, CaptureOptionIds, menuGroup: func()->string => appStrings().ui_MenuCaptureSetup)
             .addCommands(func()->string => appStrings().ui_MenuFile, FileStartIds)
+            .addCommand(func()->string => appStrings().ui_MenuFile, ActionFile.OpenRecent, inLens: false, inMenu: false)
             .addCommand(func()->string => appStrings().ui_MenuFile, ActionFile.SaveAsImage, func()->string => appStrings().search_Export, menuSection: 1)
             .addCommand(func()->string => appStrings().ui_MenuFile, ActionFile.CancelCutExport, inMenu: false)
             .addCommands(func()->string => appStrings().ui_MenuFile, [ActionFile.SaveAsLinkedImage, ActionFile.Print], menuSection: 1)
@@ -3151,12 +3169,16 @@ impl MainWnd
             .addCommands(func()->string => appStrings().ui_MenuImage, ImageFlattenIds, menuSection: 2)
             .addCommands(func()->string => appStrings().ui_MenuImage, ImageTransformIds, menuSection: 3)
             .addCommands(func()->string => appStrings().lens_Tools, ToolMenuIds, inMenu: false)
+            .addCommands(func()->string => appStrings().lens_Tools, ActionProperties.Ids, inMenu: false)
+            .addCommands(func()->string => appStrings().lens_Tools, [ActionQuickStyle.Keep, ActionQuickStyle.Reset], inMenu: false)
             .addCommands(func()->string => appStrings().ui_MenuView, ViewPanelIds)
             .addCommand(func()->string => appStrings().act_Library, ActionGlobal.ShowLibrary, func()->string => appStrings().search_Library, menuFamily: func()->string => appStrings().ui_MenuView)
             .addCommands(func()->string => appStrings().ui_MenuView, ViewZoomIds, menuSection: 1)
+            .addCommands(func()->string => appStrings().ui_MenuView, [ActionMenus.Size, ActionMenus.Zoom], inMenu: false)
             .addCommands(func()->string => appStrings().lens_Recent, RecentSizeIds, inMenu: false)
             .addCommand(func()->string => appStrings().ui_MenuView, ActionView.Clip, inMenu: false)
             .addCommand(func()->string => strings().lens_Application, ActionOptions.Options)
+            .addCommand(func()->string => strings().lens_Application, ActionOptions.Shortcuts, inMenu: false)
             .addCommand(func()->string => strings().lens_Application, ActionGlobal.Minimize, inMenu: false)
             .addCommand(func()->string => strings().lens_Application, ActionGlobal.ShowHub, inMenu: false)
         }

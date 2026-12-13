@@ -353,30 +353,60 @@ fixtures, 1280 x 800) and the home golden; run
 `python3 tools/tool.py apps test swagscope --test-file charter.swg --test-tag golden -bc release`
 first. It fails without copying when a golden is missing; `--check` compares only.
 
-Swag Capture can record a window or screen rectangle without starting the workspace.
-On Windows, `--window` accepts a native window handle and records that window's surface
-through Windows Graphics Capture, including when another window covers it.
-Start Swag Scope with `--orbit-preview <scene.glb>` to record a repeatable camera path with
-rotation, forward, backward and lateral movement, and pauses.
-Add `--drag-preview` to reproduce a left drag around a fixed camera pivot, including for an
-authored camera. The five-second sweep reverses through the initial pose.
-Add `--freeze-model-animation` to hold the model's pose, or
-`--model-debug=probes|probe-state|probe-light|probe-depth|bvh|diffuse|ao|reflections|motion|direct|unshadowed`
-to record a diagnostic view of the same camera path.
-Use `--window-rect=80,50,1600,1000` to set the outer window's X, Y, width and height
-in physical pixels, subject to Swag Scope's minimum window size.
-Add `--background-preview` on Windows to keep the foreground window active while recording.
-Add `--profile-preview` to print GPU timings during the same path. Each tab-separated
-`preview-profile` line gives elapsed preview milliseconds, frame index, viewport width and
-height in pixels, frame and GPU milliseconds, then one `pass=milliseconds` field per GPU pass.
-When scripting a recording, wait for `Swag Scope preview ready` on standard output before
-starting capture. It marks the first model frame and the start of the camera path.
+### Application MCP
 
-```powershell
-swagcapture capture --help
-swagcapture capture frame.png --window 123456
-swagcapture capture motion.mp4 --window 123456 --seconds 25 --fps 30
+Each installed application serves MCP over standard input and output when launched with
+`--mcp`. Use the absolute paths to the installed executables in the client's configuration.
+For example, Codex accepts the following entries in `config.toml`.
+
+```toml
+[mcp_servers.swagcapture]
+command = "/path/to/swagcapture"
+args = ["--mcp"]
+
+[mcp_servers.swagscope]
+command = "/path/to/swagscope"
+args = ["--mcp"]
+
+[mcp_servers.swagvault]
+command = "/path/to/swagvault"
+args = ["--mcp"]
 ```
+
+On Windows use the paths to the corresponding `.exe` files. Run the client in the desktop
+session that owns the windows and mounts. The tools describe their input schemas through
+`tools/list`.
+
+All three servers provide `list_commands` and `run_command` for their GUI actions. Use
+`list_commands` with an optional `query` to discover stable names, descriptions, argument help,
+and examples from the current view. Pass the stable `name` and optional `arguments` array to
+`run_command`. Preserve the command-line token order and keep a path with spaces in one token.
+A `queued` result means the normal GUI event was posted. The application handles any dialog or
+confirmation that the command opens. Capture and Scope open a window for the MCP session when a
+GUI command first needs one.
+
+To turn an open model by 20 degrees in Scope, call `run_command` with these arguments.
+
+```json
+{"name":"scope.model.moveCamera","arguments":["--yaw-degrees=20"]}
+```
+
+- **Swag Capture** provides `get_foreground_window` and `capture`. Use a native window ID on
+  Windows or a rectangle in physical screen pixels. Choose PNG or silent MP4 with the output
+  extension. The result gives the local path and dimensions and, for video, the frame counts.
+  The destination must be new. A recording accepts 1 to 120 seconds.
+- **Swag Scope** provides `inspect_file` and `open_files`. The latter opens a window in the MCP
+  session. Its optional `rect` uses physical screen pixels. To control a model, open it and poll
+  `get_camera` until the status is `ready`. Run `scope.model.moveCamera` for relative motion or
+  `scope.model.setCamera` for a reproducible world-space pose. Use the typed options listed in each
+  command's help. Wait until `get_camera` shows the new pose and `renderPending` is false before
+  taking a screenshot. The model also provides named animation and diagnostic commands.
+  `get_model_frame_stats` reports the latest timings.
+- **Swag Vault** uses its running desktop instance. `list_mounts` omits container and
+  destination paths in Privacy Mode. `request_mount` and `request_unmount` accept a container
+  path and return a request ID when queued. `get_operation` reports the latest request's state,
+  including access pending in the window, busy, canceled, mounted, and unmounted. Enter access
+  details in Vault. Ordinary unmount preserves the existing open-handle policy.
 
 `python tools/capture-web.py` runs the Windows browser/video/audio integration for Swag Capture
 on an interactive desktop with Chrome. Use `--browser <executable>` to select its installation.

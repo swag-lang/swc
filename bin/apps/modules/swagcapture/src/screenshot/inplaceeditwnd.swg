@@ -62,6 +62,8 @@ struct InPlaceEditWnd
 
     capture:          maybe *Capture
     copied:           bool
+    lens:             maybe *Lens.View
+    recordingControls: RecordingControls
     kindButton:       maybe *IconButton
     linkButton:       maybe *IconButton
     late source:      *MainWnd     // The application window the capture was started from.
@@ -114,6 +116,7 @@ impl InPlaceEditWnd
             .createBar()
             .createHintLine()
             .setupCapture(capture)
+            .createInPlaceLens()
             .app().registerFrameEvent(frame)
         }
 
@@ -137,6 +140,8 @@ impl InPlaceEditWnd
             .owner   = newMain
             .capture = capture
             .newMain = newMain
+            .registerAction!{ActionInPlace}()
+            .registerAction!{ActionRecording}()
 
             .editWnd           = EditWnd.create(newMain, frame)
             .editWnd.dockStyle = .Center
@@ -157,6 +162,59 @@ impl InPlaceEditWnd
         }
 
         return frame
+    }
+
+    mtd createInPlaceLens()
+    {
+        with .lens = Lens.View.create(me)
+        {
+            .addCommands(func()->string => appStrings().ui_MenuCapture, ActionInPlace.OutputIds)
+            .addSource(.Action, func|editor = me|(results) { editor.describeInPlaceTools(results) })
+        }
+    }
+
+    mtd describeInPlaceTools(results: *Lens.Results)
+    {
+        if g_CaptureMedia != .Picture
+        {
+            describeRecordingOptions(results, me, g_CaptureMedia, ref .source.captureOptions)
+        }
+
+        let kinds = results.addSection(appStrings().ui_MenuCapture)
+        for kind in KindMedia
+        {
+            let option = Format.toString("--kind=%", Reflection.enumName(CaptureMedia, ref kind, fullyQualified: false))
+            let title  = kindName(kind)
+            let icon   = kindIcon(.source, .theme(), kind)
+            .addInPlaceChoice(kinds, results, ActionInPlace.Kind, option, title, icon, kind == g_CaptureMedia)
+        }
+
+        if g_CaptureMedia == .Picture
+        {
+            let tools = results.addSection(appStrings().lens_Tools)
+            for tool in inPlaceEditTools()
+            {
+                let mode   = tool.mode
+                let option = Format.toString("--tool=%", Reflection.enumName(InPlaceEditMode, ref mode, fullyQualified: false))
+                .addInPlaceChoice(tools, results, ActionInPlace.Tool, option, tool.tip, .source.icon(tool.icon), mode == .editMode)
+            }
+        }
+    }
+
+    private mtd addInPlaceChoice(section: *Lens.Section, results: *Lens.Results, id: WndId, option, title: string, icon: Icon, checked: bool)
+    {
+        var match = Lens.match(results.folded, title)
+        if match.matched
+        {
+            with let row = section.addEntry(title, #move match)
+            {
+                .id      = id
+                .target  = me
+                .glyph   = icon
+                .checked = checked
+                .arguments.add(option)
+            }
+        }
     }
 
     // The one bar under the zone.
@@ -186,7 +244,7 @@ impl InPlaceEditWnd
 
             .setQuietText(kindName(g_CaptureMedia))
             .resize(width, metrics.quiet_Height)
-            .sigPressed += func|editor = me|(btn) { editor.showKindMenu(assume cast(*IconButton, btn)) }
+            .sigPressed += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Kind) }
         }
 
         .kindButton      = button
@@ -235,8 +293,9 @@ impl InPlaceEditWnd
                 .userData   = enumToUserData(tool.mode)
                 .sigPressed += func|editor = me|(btn)
                 {
-                    editor.editMode = enumFromUserData!{InPlaceEditMode}(btn.userData)
-                    editor.updateEditMode()
+                    let mode   = enumFromUserData!{InPlaceEditMode}(btn.userData)
+                    let option = Format.toString("--tool=%", Reflection.enumName(InPlaceEditMode, ref mode, fullyQualified: false))
+                    editor.sendCommandEvent(ActionInPlace.Tool, [option.toString()])
                 }
             }
         }
@@ -258,35 +317,27 @@ impl InPlaceEditWnd
                 let popover = ColorPopover.open(assume cast(*IconButton, btn), appStrings().ui_PropColor, editor.toolColor(), ref editor.newMain.recentColors)
                 popover.sigColorChanged += func|editor, btn|(pop)
                 {
-                    if editor.editMode == .Marker
-                    {
-                        editor.editColorHilight = pop.color
-                    }
-                    else
-                    {
-                        editor.editColor = pop.color
-                    }
-
-                    editor.updateEditMode()
+                    let option = Format.toString("--argb=%", cast(u32, pop.color.argb))
+                    editor.sendCommandEvent(ActionInPlace.Color, [option.toString()])
                     btn.invalidate()
                 }
             }
         }
 
         .bar.addSeparator()
-        .bar.addTextButton(texts.act_Pin).sigPressed       += func|editor = me|(_) { editor.pin() }
-        .bar.addTextButton(texts.act_InpEditor).sigPressed += func|editor = me|(_) { editor.toEditor() }
-        .bar.addTextButton(texts.act_InpSave).sigPressed   += func|editor = me|(_) { editor.save() }
+        .bar.addTextButton(texts.act_Pin).sigPressed       += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Pin) }
+        .bar.addTextButton(texts.act_InpEditor).sigPressed += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Editor) }
+        .bar.addTextButton(texts.act_InpSave).sigPressed   += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Save) }
 
         let copyWidth = Math.ceil(Painter.measureString(texts.act_InpCopy, .theme().createDefaultFont(metrics.defaultFontSize)).width + 2 * metrics.btnPush_TextMargin)
         with let copy = PushButton.create(.bar, texts.act_InpCopy, {0, 0, copyWidth, metrics.miniBar_ButtonSize}, form: .Strong)
         {
             .toolTip    = texts.tip_InpCopy
-            .sigPressed += func|editor = me|(_) { editor.copy() }
+            .sigPressed += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Copy) }
         }
 
         .bar.addItem(copy)
-        .bar.addButton(.theme().icon(.WndClose, size), toolTip: texts.tip_InpClose).sigPressed += func(_) { exitWithResult(false) }
+        .bar.addButton(.theme().icon(.WndClose, size), toolTip: texts.tip_InpClose).sigPressed += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Cancel) }
         .updateEditMode()
     }
 
@@ -298,38 +349,38 @@ impl InPlaceEditWnd
         {
             for media in KindMedia
             {
-                .addItem(kindName(media), kindMenuId(media), kindIcon(main, .theme(), media), checked: media == g_CaptureMedia)
+                let option = Format.toString("--kind=%", Reflection.enumName(CaptureMedia, ref media, fullyQualified: false))
+                let item = .addItem(kindName(media), ActionInPlace.Kind, kindIcon(main, .theme(), media), checked: media == g_CaptureMedia)
+                item.setArguments([option.toString()])
             }
         }
 
-        let chosen = menu.doModal(button, autoDestroy: true)
-        for media in KindMedia where chosen == kindMenuId(media)
-        {
-            .setMedia(media)
-            return
-        }
+        discard menu.doModal(button, autoDestroy: true)
     }
 
     // The bar of a zone waiting to be recorded: the cursor and the countdown, the sound out of
     // reach and why, Record, and the cross.
     mtd fillRecordingBar()
     {
+        .recordingControls = {}
         let texts   = appStrings()
         let metrics = .themeMetrics()
         let options = ref .source.captureOptions
 
         with let cursor = createRecordOption(.bar, .source.icon(.Select), texts.ui_AimCursor, options.captureCursor)
         {
-            .sigCheckedChanged += func|editor = me, cursor|(_) { editor.setCursorShown(cursor.isChecked, cursor) }
+            bindRecordingToggle(cursor, me, "cursor")
         }
 
+        .recordingControls.cursor = cursor
         .bar.addItem(cursor)
 
         with let countdown = createRecordOption(.bar, .theme().icon(.HourGlass), texts.ui_AimCountdown, options.recordCountdown)
         {
-            .sigCheckedChanged += func|editor = me, countdown|(_) { editor.source.captureOptions.recordCountdown = countdown.isChecked }
+            bindRecordingToggle(countdown, me, "countdown")
         }
 
+        .recordingControls.countdown = countdown
         .bar.addItem(countdown)
 
         if g_CaptureMedia == .Animation
@@ -337,14 +388,14 @@ impl InPlaceEditWnd
             with let rate = createRecordOption(.bar, .theme().icon(.PlaybackSpeed), Format.toString(texts.ui_AimRate, options.recordRate.framesPerSecond()), false, toggle: false)
             {
                 .toolTip    = texts.tip_AimRate
-                .sigPressed += func|editor = me, rate|(_)
+                .sigPressed += func|editor = me|(_)
                 {
-                    let next = editor.source.captureOptions.recordRate.next()
-                    editor.source.captureOptions.recordRate = next
-                    rate.setText(Format.toString(appStrings().ui_AimRate, next.framesPerSecond()))
+                    let option = recordingOption("rate", editor.source.captureOptions.recordRate.next())
+                    editor.sendCommandEvent(ActionRecording.Configure, [option.toString()])
                 }
             }
 
+            .recordingControls.rate = rate
             .bar.addItem(rate)
         }
 
@@ -355,21 +406,24 @@ impl InPlaceEditWnd
         }
         else
         {
-            .bar.addItem(createQualityOption(.bar, options))
+            .recordingControls.quality = createQualityOption(.bar, me, options)
+            .bar.addItem(.recordingControls.quality)
             #static if #os == Swag.TargetOs.Windows
             {
                 with let microphone = createRecordOption(.bar, .theme().icon(.AudioTracks), texts.ui_AimMicrophone, options.recordMicrophone)
                 {
-                    .sigCheckedChanged += func|editor = me, microphone|(_) { editor.source.captureOptions.recordMicrophone = microphone.isChecked }
+                    bindRecordingToggle(microphone, me, "microphone")
                 }
 
+                .recordingControls.microphone = microphone
                 .bar.addItem(microphone)
 
                 with let system = createRecordOption(.bar, .theme().icon(.Volume), texts.ui_AimSystemSound, options.recordSystemSound)
                 {
-                    .sigCheckedChanged += func|editor = me, system|(_) { editor.source.captureOptions.recordSystemSound = system.isChecked }
+                    bindRecordingToggle(system, me, "systemSound")
                 }
 
+                .recordingControls.systemSound = system
                 .bar.addItem(system)
             }
             else
@@ -379,9 +433,9 @@ impl InPlaceEditWnd
         }
 
         let record = createRecordButton(.bar)
-        record.sigPressed += func|editor = me|(_) { editor.record() }
+        record.sigPressed += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Record) }
         .bar.addItem(record)
-        .bar.addButton(.theme().icon(.WndClose, metrics.menuPopup_IconSize), toolTip: texts.tip_InpClose).sigPressed += func(_) { exitWithResult(false) }
+        .bar.addButton(.theme().icon(.WndClose, metrics.menuPopup_IconSize), toolTip: texts.tip_InpClose).sigPressed += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Cancel) }
     }
 
     // Changes the capture kind and its controls. A recording hides the picture draft without
@@ -437,6 +491,23 @@ impl InPlaceEditWnd
     }
 
     // Puts the cursor in the zone or takes it out, as the capture option says from now on.
+    mtd applyRecordingOptions(arguments: [..] const string)
+    {
+        let options = ref .source.captureOptions
+        let cursor  = options.captureCursor
+        if not applyRecordingOptions(options, g_CaptureMedia, arguments)
+        {
+            return
+        }
+
+        if options.captureCursor != cursor and .recordingControls.cursor
+        {
+            .setCursorShown(options.captureCursor, .recordingControls.cursor)
+        }
+
+        .recordingControls.sync(options)
+    }
+
     mtd setCursorShown(shown: bool, chip: *IconButton)
     {
         .source.captureOptions.captureCursor = shown
@@ -543,6 +614,21 @@ impl InPlaceEditWnd
     {
         g_Exit     = true
         g_GrabDone = grabDone
+    }
+
+    mtd setToolColor(color: Color)
+    {
+        if .editMode == .Marker
+        {
+            .editColorHilight = color
+        }
+        else
+        {
+            .editColor = color
+        }
+
+        .updateEditMode()
+        .bar.invalidate()
     }
 
     mtd updateEditMode()
@@ -693,6 +779,16 @@ impl InPlaceEditWnd
         }
     }
 
+    mtd followTarget(follow: bool)
+    {
+        g_CaptureAnchored = follow
+        if let link = .linkButton
+        {
+            link.setChecked(follow)
+            link.setText(captureTargetLabel())
+        }
+    }
+
     // The source belongs beside the dimensions; recording options keep their own compact bar.
     mtd updateLinkButton()
     {
@@ -704,9 +800,8 @@ impl InPlaceEditWnd
                 .resize(.position.width, .themeMetrics().quiet_Height)
                 .sigCheckedChanged += func|editor = me|(_)
                 {
-                    let link = unwrap editor.linkButton
-                    g_CaptureAnchored = link.isChecked
-                    link.setText(captureTargetLabel())
+                    let follow = editor.linkButton!.isChecked ? "--follow=true" : "--follow=false"
+                    editor.sendCommandEvent(ActionInPlace.FollowTarget, [follow])
                 }
             }
         }
@@ -725,12 +820,6 @@ impl IActionUI for InPlaceRecordingActions
 {
     mtd impl accept(cxt: ActionContext)->bool
     {
-        // Kind choices remain available while annotation commands are out of reach.
-        for media in KindMedia where cxt.id == kindMenuId(media)
-        {
-            return false
-        }
-
         return mainWndOf(cxt).inPlaceEdit and g_CaptureMedia != .Picture
     }
 
@@ -774,10 +863,11 @@ impl IWnd for InPlaceEditWnd
         let recording = g_CaptureMedia != .Picture
         switch
         {
-        case evt.key == .Escape: exitWithResult(false)
-        case evt.key == .Return and evt.modifiers == .None and recording:   .record()
-        case evt.key == .Return and evt.modifiers == .None: .copy()
-        case evt.key == .S and evt.modifiers == .Control and not recording: .save()
+        case evt.key == .Space and evt.modifiers == .Control: .sendCommandEvent(ActionInPlace.Lens)
+        case evt.key == .Escape: .sendCommandEvent(ActionInPlace.Cancel)
+        case evt.key == .Return and evt.modifiers == .None and recording:   .sendCommandEvent(ActionInPlace.Record)
+        case evt.key == .Return and evt.modifiers == .None: .sendCommandEvent(ActionInPlace.Copy)
+        case evt.key == .S and evt.modifiers == .Control and not recording: .sendCommandEvent(ActionInPlace.Save)
         default: return
         }
 

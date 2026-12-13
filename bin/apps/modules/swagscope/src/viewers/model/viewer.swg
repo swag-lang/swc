@@ -248,7 +248,7 @@ func cameraModeLabel(mode: CameraMode)->string
     return mode == .Orbit ? texts().ui_CursorOrbit : texts().ui_FlyCamera
 }
 
-private func cameraAxes(camera: *const Prism.OrbitCamera)->{right, up, back: Math.Vector3}
+func cameraAxes(camera: *const Prism.OrbitCamera)->{right, up, back: Math.Vector3}
 {
     let right = Math.Vector3{camera.yaw.cos(), 0, -camera.yaw.sin()}
     let back = Math.Vector3{camera.pitch.cos() * camera.yaw.sin(), camera.pitch.sin(), camera.pitch.cos() * camera.yaw.cos()}
@@ -355,8 +355,6 @@ func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, displ
     // The studio previews models without a lighting rig. Authored lights supply all radiance
     // for a lit scene, including the input to both indirect-lighting passes.
     result.environmentIntensity = hasSceneLights ? 0 : 1
-    // Meter the initial framing and keep the result while judging the model from other angles.
-    result.autoExposure.lockAfterFrames = 16
     let solar = settings.solarSky and not result.neutralLighting
     result.solarSky = {solar, cast(f32, settings.solarMinute) / 60}
     if solar
@@ -404,8 +402,8 @@ private func nearestStep!{T}(values: [..] const T, value: T)->u32
 /*
 A 3D scene shown as its own picture, after `scope.model`.
 
-The file is imported in the background, then the scene is rendered by `Prism` on a thread of its
-own. The window shows each completed image at the density of the display and asks for the next
+The file is imported in the background while `Prism` opens its renderer on a thread of its own.
+The window shows each completed image at the density of the display and asks for the next
 one, keeping animations and the frame rate display current. Dragging turns the camera around
 the scene and the wheel brings it closer.
 */
@@ -426,6 +424,7 @@ struct ModelView
     grid:          maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
     views:         DebugViews     // Bounds, normals, wireframe and frame rate over the scene.
     load:          Viewer.BackgroundLoad!{LoadedModel}
+    closing:       Viewer.BackgroundOperation
     services:      Viewer.HostServices
     failure:       Viewer.FailureDiagnostic
     camera:        Prism.OrbitCamera
@@ -438,12 +437,16 @@ struct ModelView
     texture:       Texture
     sharedTextures: [2] Texture
     sharedSlot:    u32             // Texture held by OpenGL until its replacement arrives.
-    framesRegistered: bool         // Whether the window participates in the application frame clock.
     frameWidth:    u32
     frameHeight:   u32
+    hudDensity:    f32 = 1        // Physical pixels per logical pixel of the last HUD settings.
+    cameraRevision:    u64
+    requestedCamera:   u64
+    collectedCamera:   u64
+    displayedCamera:   u64
+    paintedFrames:     u64
+    preparing:    bool          // The imported model has yet to produce a frame.
     framesShown:   u64             // Frames that came back and were shown.
-    nextTimingAt:  u64             // Monotonic milliseconds before reading Prism's next timing sample.
-    preparing:    bool            // The imported model has yet to produce a frame.
     inFlight:      bool            // Whether a frame was asked for and has not come back yet.
     stale:         bool = true     // Whether the camera or the size changed since the last request.
     gesture:       MouseGesture
@@ -460,63 +463,7 @@ struct ModelView
     clipDurations:  Array!{f32}
     player:         Prism.AnimationPlayer
     animationClock: Time.Stopwatch
-    orbitPreview:   bool
-    dragPreview:    bool
-    orbitClock:     Time.Stopwatch
-    profilePreview: bool
-    authoredView:   bool
-    previewProbes:  Prism.ProbeDebugView
-    previewScreen:  Prism.ScreenSpaceDebugView
-    previewDirect:  bool
-    previewUnshadowed: bool
-}
-
-// A repeatable camera path for comparing live recordings. Translation is relative to the
-// initial framing, so it remains useful for fixtures of different sizes.
-private func previewCamera(start: Prism.OrbitCamera, milliseconds: u64, authored, drag: bool)->Prism.OrbitCamera
-{
-    if drag
-    {
-        // A left drag changes the angles around the fixed pivot, including for authored views.
-        // Hold the initial pose briefly, then sweep in both directions before returning to it.
-        let time = cast(f32, milliseconds % 6_000)
-        let phase = Math.max(time - 750, 0) / 5_250 * (2 * Math.ConstF32.Pi)
-        var result = start
-        result.orbit(Angle.fromDegrees(9 * Math.sin(phase)), Angle.fromDegrees(3 * Math.sin(phase * 2)))
-        return result
-    }
-
-    const poses: [?] {time, yaw, pitch, right, forward: f32} = [
-        {0, 0, 0, 0, 0}, {3, 0, 0, 0, 0},
-        {5, 28, 6, 0, 0}, {7, 28, 6, 0, 0},
-        {10, 36, 4, 0, 0.24}, {12, 14, -5, 0.14, 0.24},
-        {14, 0, 0, 0.08, -0.15}, {16, -24, -6, -0.12, -0.15},
-        {18, -24, -6, -0.12, -0.15}, {21, 0, 0, 0, 0}, {24, 0, 0, 0, 0}
-    ]
-    let seconds = cast(f32, milliseconds % 24_000) * 0.001
-    for next in 1 until poses.count where seconds < poses[next].time
-    {
-        let a = poses[next - 1]
-        let b = poses[next]
-        let t = (seconds - a.time) / (b.time - a.time)
-        let back  = (start.position() - start.target).normalized()
-        let right = Vector3{0, 1, 0}.cross(back).normalized()
-        var result = start
-        result.orbit(Angle.fromDegrees(Math.lerp(a.yaw, b.yaw, t)), Angle.fromDegrees(Math.lerp(a.pitch, b.pitch, t)))
-        if authored
-        {
-            // An authored indoor camera turns in place. Orbiting its distant target can
-            // put the eye beyond the room before the planned translation even begins.
-            result.target += start.position() - result.position()
-        }
-
-        let forward = Math.lerp(a.forward, b.forward, t)
-        let travel  = authored ? Math.max(forward, -0.06) : forward
-        result.target += (right * Math.lerp(a.right, b.right, t) - back * travel) * start.distance
-        return result
-    }
-
-    return start
+    automationLighting: string = ""
 }
 
 impl ModelView
@@ -527,10 +474,10 @@ impl ModelView
     // Factor applied to the camera distance by one wheel step.
     const WheelDolly = 0.85_f32
 
-    // Opens the render thread and starts importing the file in the background.
+    // Starts the renderer and the import without waiting for either.
     func create(host: Viewer.Host)->*ModelView fail
     {
-        let view = try Prism.View.open(sharedFrames: host.contentParent().app().renderer.needsNativeWindow())
+        let view = try Prism.View.start(sharedFrames: host.contentParent().app().renderer.needsNativeWindow())
         defer #fail Prism.View.close(view)
         let grid = Memory.new!{Prism.DebugDraw.Grid}()
         defer #fail Memory.delete(grid)
@@ -550,9 +497,6 @@ impl ModelView
             .services        = host.services()
             .camera          = defaultCamera()
             .initialCamera   = .camera
-            .orbitPreview    = Env.hasArgument("--orbit-preview")
-            .dragPreview     = .orbitPreview and Env.hasArgument("--drag-preview")
-            .profilePreview  = .orbitPreview and Env.hasArgument("--profile-preview")
             .registerAction!{ModelCommands}()
             for option in ModelCommands.Switches
             {
@@ -573,31 +517,40 @@ impl ModelView
             .optionsButton = .createReadingCommand(ModelCommands.Options, menu, opensSheet: true)
         }
 
-        for argument in Env.arguments() where result.orbitPreview
-        {
-            switch argument
-            {
-            case "--model-debug=probes":        result.previewProbes = .Probes
-            case "--model-debug=probe-state":   result.previewProbes = .ProbeState
-            case "--model-debug=probe-light":   result.previewProbes = .IrradianceAtlas
-            case "--model-debug=probe-depth":   result.previewProbes = .VisibilityAtlas
-            case "--model-debug=bvh":           result.previewProbes = .InstanceBvh
-            case "--model-debug=diffuse":       result.previewScreen = .IndirectDiffuse
-            case "--model-debug=ao":            result.previewScreen = .AmbientOcclusion
-            case "--model-debug=reflections":   result.previewScreen = .Reflections
-            case "--model-debug=motion":        result.previewScreen = .MotionVectors
-            case "--model-debug=direct":        result.previewDirect = true
-            case "--model-debug=unshadowed":    result.previewUnshadowed = true
-            }
-        }
-
         result.views.attach(debug)
         result.load.start(host.fileName(), ref loadScene, result)
+        result.app().registerFrameEvent(result)
         return result
     }
 
-    // Asks the background import to stop; true once the worker has let go of the view.
-    mtd retire()->bool => .load.retire()
+    // Keeps the host's loading indicator visible until the first frame is presented.
+    mtd const isLoading()->bool => .load.isPending() or .preparing or .failure.kind != .None
+
+    // Stops unfinished opening in the background. A presented view keeps its image until
+    // destruction, so the host can use it during the transition to the next document.
+    mtd retire()->bool
+    {
+        let importDone = .load.retire()
+        if let view = .view where not .framesShown
+        {
+            let rendererView: *Prism.View = view
+            .app().unregisterFrameEvent(me)
+            .clearSharedTextures()
+            .view = null
+            .closing.submit(func|rendererView|() { Prism.View.close(rendererView) }, me)
+        }
+
+        return importDone and (not .closing.isPending() or .closing.isDone())
+    }
+
+    // The host can replace a failed viewer once its workers have released it.
+    private mtd reportFailure()
+    {
+        if .failure.kind != .None and .retire()
+        {
+            .services.failed(me, ref .failure)
+        }
+    }
 
     // Hands the imported scene to the render thread and frames it.
     mtd showScene(model: #move LoadedModel)
@@ -609,10 +562,9 @@ impl ModelView
         .meshCount     = scene.meshes.count
         .triangleCount = scene.triangleCount()
         .hasSceneLights = not scene.lights.isEmpty()
-        .authoredView = .camera.fitScene(scene)
+        .camera.fitScene(scene)
         .initialCamera = .camera
         .orbitPivot = .camera.target
-        .orbitClock.reset()
         .sceneRadius = .camera.sceneRadius
         .views.build(scene, .sceneRadius, .settings)
         .prepareAnimation(scene)
@@ -627,15 +579,8 @@ impl ModelView
 
     private mtd frameSettings()->Prism.RenderSettings
     {
-        if not .orbitPreview
-        {
-            return renderSettings(ref .settings, .hasSceneLights, .renderView())
-        }
-
-        var result = renderSettings(ref .settings, .hasSceneLights, .previewScreen)
-        result.neutralLighting = false
-        result.globalIllumination.debugView = .previewProbes
-        if .previewDirect
+        var result = renderSettings(ref .settings, .hasSceneLights, .renderView())
+        if .automationLighting == "direct"
         {
             result.globalIllumination.enabled       = false
             result.screenSpace.diffuse.enabled      = false
@@ -643,7 +588,7 @@ impl ModelView
             result.screenSpace.reflections.enabled  = false
         }
 
-        if .previewUnshadowed
+        if .automationLighting == "unshadowed"
         {
             result.shadows.enabled        = false
             result.contactShadows.enabled = false
@@ -652,33 +597,34 @@ impl ModelView
         return result
     }
 
-    // Asks the render thread for a frame and joins the application frame clock on first use.
+    // Asks the render thread for a frame once the import has been collected.
     mtd requestFrame()
     {
         let rect    = .clientRect()
         let density = .surface ? .surface.dpiScale : 1
         let width   = cast(u32, Math.round(rect.width * density))
         let height  = cast(u32, Math.round(rect.height * density))
-        if .inFlight or .load.isPending() or width < 1 or height < 1
+        if not .view or .inFlight or .load.isPending() or width < 1 or height < 1
         {
             return
         }
 
         let ground     = .themeColors().view_Bk
         let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
+        if density != .hudDensity
+        {
+            .view.setHud({scale: density})
+            .hudDensity = density
+        }
+
         .grid!.set(.gridSettings())
         .views.show(.settings)
-        .updateProfiling(width, height)
-        .view!.setRenderSettings(.frameSettings())
+        .view.setRenderSettings(.frameSettings())
         let camera = .frameCamera()
         .view.request(camera, width, height, background)
+        .requestedCamera = .cameraRevision
         .stale    = false
         .inFlight = true
-        if not .framesRegistered
-        {
-            .app().registerFrameEvent(me)
-            .framesRegistered = true
-        }
     }
 
     // Shows the frame that came back, if any, then asks for the next one once none is on its way,
@@ -687,33 +633,27 @@ impl ModelView
     {
         if .collectFrame()
         {
-            if .preparing
-            {
-                .preparing = false
-                if .orbitPreview
-                {
-                    .orbitClock.start()
-                    Console.println("Swag Scope preview ready")
-                }
-            }
-
+            let first = .preparing
+            .preparing = false
             .inFlight    = false
             .framesShown += 1
+            .collectedCamera = .requestedCamera
             .invalidate()
+
+            if first
+            {
+                .services.loadingChanged(me)
+            }
         }
-        else if .inFlight
+        else
         {
             let reason = .view!.frameFailure()
             if not reason.isEmpty()
             {
                 .inFlight = false
                 .preparing = false
-                if .orbitPreview
-                {
-                    Console.printf("Swag Scope preview failed: %\n", reason)
-                }
-
-                .services.failed(me, reason)
+                .failure = Viewer.FailureDiagnostic.fromError(Swag.SystemError{Errors.mkString(reason)})
+                .reportFailure()
                 return
             }
         }
@@ -729,38 +669,6 @@ impl ModelView
         }
 
         .requestFrame()
-    }
-
-    // Prints the timings of the preview frames, when the preview was asked to profile itself.
-    mtd updateProfiling(width, height: u32)
-    {
-        if not .profilePreview
-        {
-            return
-        }
-
-        let view = unwrap .view
-        view.setProfiling(true)
-        let now = Time.monotonicMilliseconds()
-        if now < .nextTimingAt
-        {
-            return
-        }
-
-        let stats = view.frameStats()
-        if stats.gpuTimed
-        {
-            var line = Format.toString("preview-profile\t%\t%\t%\t%\t%{f3}\t%{f3}", .orbitClock.elapsedMilliseconds(),
-                                       stats.frameIndex, width, height, stats.frameMs, stats.gpuMs)
-            for pass in stats.passes
-            {
-                line += Format.toString("\t%=%{f3}", pass.name, pass.gpuMs)
-            }
-
-            Console.println(line)
-        }
-
-        .nextTimingAt = now + 250
     }
 
     // Presents the newest frame through a shared texture, or uploads a CPU frame when needed.
@@ -979,6 +887,7 @@ impl ModelView
 
     mtd invalidateCamera()
     {
+        .cameraRevision += 1
         .stale = true
         .invalidate()
     }
@@ -1075,11 +984,6 @@ impl ModelView
 
     mtd frameCamera()->Prism.OrbitCamera
     {
-        if .orbitPreview
-        {
-            return previewCamera(.camera, .orbitClock.elapsedMilliseconds(), .authoredView, .dragPreview)
-        }
-
         // Both pointer modes and keyboard navigation can bring the camera close to a surface.
         var result = .camera
         let eye = result.position()
@@ -1122,6 +1026,7 @@ impl ModelView
         .stopNavigation()
         .camera = .initialCamera
         .orbitPivot = .camera.target
+        .cameraRevision += 1
         .gridChanged()
     }
 
@@ -1132,7 +1037,6 @@ impl ModelView
         .resetCamera()
         .resetAnimation()
         .views.show(.settings)
-        .nextTimingAt = 0
     }
 
     mtd setCameraMode(mode: CameraMode)
@@ -1326,7 +1230,6 @@ impl ModelView
 
         .settings.displayView = view
         .settings.neutralLighting = neutral
-        .nextTimingAt = 0
         .gridChanged()
     }
 
@@ -1612,6 +1515,14 @@ impl ModelView
         {
             entries.addCommand(id, me)
         }
+        if entries.collectingCommands
+        {
+            for id in ModelCommands.Parameterized
+            {
+                entries.addCommand(id, me)
+            }
+        }
+
         let selected = .renderView()
         for choice in RenderViews
         {
@@ -1680,6 +1591,7 @@ impl IWnd for ModelView
             Prism.View.close(view)
             .view = null
         }
+        .closing.wait()
 
         // The view released the debug drawing on its thread when it closed.
         if let debug = .debug
@@ -1697,6 +1609,12 @@ impl IWnd for ModelView
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .closing.claim(evt) or .failure.kind != .None
+        {
+            .reportFailure()
+            return
+        }
+
         if not .load.claim(evt)
         {
             evt.accepted = false
@@ -1707,7 +1625,7 @@ impl IWnd for ModelView
         .failure = .load.finishDiagnostic(ref model)
         if .failure.kind != .None
         {
-            .services.failed(me, ref .failure)
+            .reportFailure()
             return
         }
 
@@ -1724,7 +1642,7 @@ impl IWnd for ModelView
 
     mtd impl onFrameEvent(_: *FrameEvent)
     {
-        if .framesRegistered and .isVisible() and .surface and not .surface.isMinimized and
+        if .view and (.isVisible() or .isLoading()) and .surface and not .surface.isMinimized and
            (not .surface.isHidden or not .app().renderer.needsNativeWindow())
         {
             .tickNavigation()
@@ -1748,6 +1666,8 @@ impl IWnd for ModelView
         {
             // Until the frame of a new size arrives, the previous one is stretched over the window.
             evt.paintContext.painter.drawTexture(.clientRect(), texture)
+            .displayedCamera = .collectedCamera
+            .paintedFrames = .framesShown
         }
     }
 
@@ -1861,7 +1781,6 @@ impl ModelView
         if not .clipNames.isEmpty()
         {
             .player.clip = 0
-            .player.paused = .orbitPreview and Env.hasArgument("--freeze-model-animation")
         }
 
         .applyAnimation()
@@ -1977,7 +1896,8 @@ func createViewer(host: Viewer.Host)
         let view = try ModelView.create(host)
         host.attachView(view)
         host.setLensSource(func|view|(entries) { view.describeLens(entries) })
-        host.setLifecycle(Viewer.loadLifecycle(view))
+        let loading: Viewer.IsLoading = func|view|()->bool => view.isLoading()
+        host.setLifecycle({isLoading: loading, needsLoadingOverlay: loading, retire: func|view|()->bool => view.retire()})
     } as e
     {
         host.reject(Viewer.failureText(e))

@@ -50,6 +50,8 @@ impl ShaderKey
     const PunctualOnlyBit = 1_u64 << 51     // Only punctual lights, with zero environment intensity.
 
     const ViewTexturesBit = 1_u64 << 52     // A color map reads the display-encoded output of a view.
+    const SamplesShift    = 53_u64        // Attachment sample count of a pipeline built off-thread, or zero.
+    const SamplesMask     = 127_u64 << SamplesShift
 
     // Bits that come from the primitive's vertex streams.
     const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)
@@ -190,19 +192,10 @@ impl ShaderKey
     mtd const has(bit: u64)->bool => (.bits & bit) != 0
 }
 
-// Compiled pipelines of the renderer, each named by the [[ShaderKey]] it was built for.
+// Material pipeline handles, each named by the [[ShaderKey]] it is built for.
 //
-// A pipeline is compiled the first time a draw needs its key and kept for the life of the
-// renderer; the cache hands out dense indices, which the draw sort keys carry. Uploading a scene
-// warms the cache with the permutations its materials need, so most frames compile nothing.
-//
-// Compilation still runs on the device thread when a key is first met (std.prism.021). The plan
-// is to move it to jobs of the frame task graph: `find` stays the only call on the frame path,
-// a miss queues the key to a compile job and returns the fallback pipeline of the same pass
-// (the plain metallic-roughness permutation of the same alpha mode), and the job publishes the
-// compiled pipeline for a later frame. Keys are plain bits, so the same table can hold the
-// SPIR-V binaries of a persistent on-disk cache, keyed by key and compiler identity, and be
-// filled ahead of use from the material set of a scene being streamed in.
+// The cache hands out the dense indices carried by draw sort keys. A handle keeps its index
+// while cooking and after its native pipeline becomes available.
 #[Swag.NoCopy]
 struct PipelineCache
 {
@@ -223,7 +216,7 @@ impl PipelineCache
         return entry ? entry.value : Missing
     }
 
-    // Records the pipeline compiled for `key` and returns its index.
+    // Records the pipeline handle for `key` and returns its index.
     mtd add(key: ShaderKey, pipeline: PipelineHandle)->u32
     {
         let index = cast(u32, .pipelines.count)
@@ -236,10 +229,10 @@ impl PipelineCache
     // Returns the pipeline at `index`.
     mtd const handle(index: u32)->PipelineHandle => .pipelines[index]
 
-    // Returns the key the pipeline at `index` was compiled for.
+    // Returns the key of the pipeline at `index`.
     mtd const key(index: u32)->ShaderKey => .keys[index]
 
-    // Returns the number of compiled pipelines.
+    // Returns the number of pipeline handles.
     mtd const count()->u64 => .pipelines.count
 
     // Destroys every pipeline on `device`.

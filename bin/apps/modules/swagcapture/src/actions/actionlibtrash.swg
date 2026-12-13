@@ -13,7 +13,7 @@ impl ActionLibTrash
 
 impl IActionUI for ActionLibTrash
 {
-    acceptOwnCmdIds()
+    mtd impl accept(cxt: ActionContext)->bool => Utf8.startsWith(cxt.id, "ActionLibTrash.") and libraryWndOf(cxt) != null
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {
@@ -23,7 +23,7 @@ impl IActionUI for ActionLibTrash
             evt.renderingHint |= .Critical
         }
 
-        let libWnd = assume cast(*LibraryWnd, cxt.wnd)
+        let libWnd = unwrap libraryWndOf(cxt)
         let hasSel = libWnd.hasSelected()
 
         switch cxt.id
@@ -61,7 +61,7 @@ impl IActionUI for ActionLibTrash
 
     mtd impl execute(cxt: ActionContext)->bool
     {
-        let libWnd = assume cast(*LibraryWnd, cxt.wnd)
+        let libWnd = unwrap libraryWndOf(cxt)
 
         switch cxt.id
         {

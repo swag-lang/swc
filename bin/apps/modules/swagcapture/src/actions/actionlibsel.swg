@@ -33,7 +33,7 @@ const RatingCommandIds = [ActionLibSel.Rate0, ActionLibSel.Rate1, ActionLibSel.R
 
 impl IActionUI for ActionLibSel
 {
-    acceptOwnCmdIds()
+    mtd impl accept(cxt: ActionContext)->bool => Utf8.startsWith(cxt.id, "ActionLibSel.") and libraryWndOf(cxt) != null
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {
@@ -43,7 +43,7 @@ impl IActionUI for ActionLibSel
             evt.renderingHint |= .Critical
         }
 
-        let libWnd = assume cast(*LibraryWnd, cxt.wnd)
+        let libWnd = unwrap libraryWndOf(cxt)
         let view   = libWnd.view
         let item   = view.focusItem < view.items.count ? view.items[view.focusItem] : null
         let texts  = appStrings()
@@ -129,7 +129,7 @@ impl IActionUI for ActionLibSel
 
     mtd impl execute(cxt: ActionContext)->bool
     {
-        let libWnd = assume cast(*LibraryWnd, cxt.wnd)
+        let libWnd = unwrap libraryWndOf(cxt)
 
         switch cxt.id
         {

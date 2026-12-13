@@ -922,8 +922,26 @@ impl RollView
     }
 }
 
+func describeScoreZoomCommands(entries: *Viewer.LensEntries, roll: maybe *RollView)
+{
+    let labels  = texts()
+    let missing = roll == null
+    entries.add(appStrings().cmd_ZoomIn, .ZoomIn, func|roll|() { roll?.zoomIn() }, disabled: not roll or not roll.canZoomIn(), defaultKey: {.Control, .OemPlus}, bindId: "scope.midi.zoomIn")
+    entries.add(appStrings().cmd_ZoomOut, .ZoomOut, func|roll|() { roll?.zoomOut() }, disabled: not roll or not roll.canZoomOut(), defaultKey: {.Control, .OemMinus}, bindId: "scope.midi.zoomOut")
+    entries.add(appStrings().cmd_ZoomReset, .ActualSize, func|roll|() { roll?.applyZoom(1) }, checked: roll and roll.zoom == 1, disabled: missing, defaultKey: {.Control, .D0}, bindId: "scope.midi.zoomReset")
+    entries.add(labels.cmd_ZoomPitchIn, .ZoomIn, func|roll|() { roll?.zoomPitchIn() }, disabled: not roll or not roll.canZoomPitchIn(), defaultKey: {.CtrlShift, .OemPlus}, bindId: "scope.midi.zoomPitchIn")
+    entries.add(labels.cmd_ZoomPitchOut, .ZoomOut, func|roll|() { roll?.zoomPitchOut() }, disabled: not roll or not roll.canZoomPitchOut(), defaultKey: {.CtrlShift, .OemMinus}, bindId: "scope.midi.zoomPitchOut")
+    entries.add(labels.ui_Fit, .FitView, func|roll|() { roll?.zoomToFit() }, checked: roll and roll.fit, disabled: missing, defaultKey: {.None, .F}, bindId: "scope.midi.fit")
+}
+
 impl IWnd for RollView
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.midi.") and
+                       Viewer.executeCommand(func|roll = me|(entries) { describeScoreZoomCommands(entries, roll) }, .theme(), evt)
+    }
+
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
         if .scroll != null
@@ -957,8 +975,8 @@ impl IWnd for RollView
         {
             switch evt.key
             {
-            case .Add, .OemPlus:       .zoomPitchIn()
-            case .Subtract, .OemMinus: .zoomPitchOut()
+            case .Add, .OemPlus:       .sendCommandEvent("scope.midi.zoomPitchIn")
+            case .Subtract, .OemMinus: .sendCommandEvent("scope.midi.zoomPitchOut")
             default: evt.accepted = false
             }
 
@@ -968,13 +986,13 @@ impl IWnd for RollView
         switch evt.key
         {
         case .Add, .OemPlus where evt.modifiers == .Control:
-            .zoomIn()
+            .sendCommandEvent("scope.midi.zoomIn")
 
         case .Subtract, .OemMinus where evt.modifiers == .Control:
-            .zoomOut()
+            .sendCommandEvent("scope.midi.zoomOut")
 
         case .D0 where evt.modifiers == .Control:
-            .applyZoom(1)
+            .sendCommandEvent("scope.midi.zoomReset")
 
         case .PageUp:
             .scroll.setScrollPos(.scrollPos.x, .scrollPos.y - .clientRect().height)
@@ -983,7 +1001,7 @@ impl IWnd for RollView
             .scroll.setScrollPos(.scrollPos.x, .scrollPos.y + .clientRect().height)
 
         case .F:
-            .zoomToFit()
+            .sendCommandEvent("scope.midi.fit")
 
         case .Enter, .Return where evt.modifiers == .None and not .showsTrackLanes():
             evt.accepted = .selectNote(.noteInViewport())

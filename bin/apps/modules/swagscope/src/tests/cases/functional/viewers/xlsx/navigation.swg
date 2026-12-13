@@ -118,8 +118,9 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(others.count and not others.contains(2_u64))
     Swag.require(strip.more.text() == Format.toString(appStrings().ui_MoreSheets, others.count))
     Swag.require(strip.more.surfaceRect().right() <= strip.surfaceRect().right() + 1)
-    host.clickPopupMenuItemWhenShown(others[0] == 0 ? "0" : "1")
+    host.clickPopupMenuItemWhenShown(Xlsx.WorkbookCommands.Sheet)
     window.sendCommandEvent(Xlsx.WorkbookCommands.MoreSheets)
+    host.pumpPostedEvents()
     Swag.require(host.autoHandled)
     Swag.require(view.sheet == others[0] and strip.active == others[0])
 }

@@ -205,7 +205,7 @@ like. The toolkit types live in `bin/std/modules/gui/src/controls/lens` and
   `detail`, `monoTitle`, `monoDetail`, `checked`, `checkable`, `disabled`, and either `id` or
   `run`. `Lens.match(query, text)` is the ranking the lens uses. A section with `inline` shows an
   exclusive choice as one row of segments, and `addPicture` adds a strip of pictures such as
-  recent documents.
+  recent documents. Use `id` and argument tokens when a result invokes an application command.
 - **The application binds the keys.** Register `Ctrl Space` and `I` with
   `registerKeyShortcut`, and open the lens, toggle the sheet or fold the inspector on those
   commands.
@@ -229,13 +229,19 @@ files, the library, options, the theme and the language, and About.
   controls, selection actions in the mini-bar, and secondary readings in the sheet. Share command
   identifiers and state so these routes cannot diverge. Nothing is deleted on the way.
 - Treat every discrete app operation as a virtual-console action with a stable GUI identifier.
-  Register or handle its state and execution on the relevant window or active viewer. The lens,
-  buttons, menus, shortcuts and resident controls dispatch the command by identifier. Verify that
-  it can run with the lens closed, through the same route later adapters can use.
-- Give contextual results the command identifier and the argument that names their file, filter
-  or position. The handler validates the argument against the active target. A translated label,
-  a transient row index, or a callback that calls the operation directly gives callers no stable
-  invocation. See [Command identity and execution](../../../backlog/design/silence/README.md#command-identity-and-execution).
+  Register its state and execution on the relevant window or active viewer. Dispatch that
+  identifier from the lens, buttons, compact and context menus, shortcuts, table actions and
+  search results. UI callbacks may collect inputs and dispatch the command. The command handler
+  calls the application operation.
+- Pass contextual targets, such as a file, filter or position, as arguments independent of the
+  translated label and the row's transient index. Use ordered argv tokens and parse typed options
+  with `Core.CommandLine.parse`, as at an application entry point. Keep a value containing spaces
+  in one token. Validate the arguments against the active target before executing. Expose argument
+  help and required-argument state through the command catalog.
+- Use the shared Lens catalog and GUI routing for MCP `list_commands` and `run_command`. The same
+  name and argument tokens are the contract for a command-line or console caller. See
+  [Command identity and execution](../../../backlog/design/silence/README.md#command-identity-and-execution)
+  and [Application MCP](../../../tools/README.md#application-mcp).
 
 ## Word The Commands
 
@@ -538,5 +544,9 @@ different contracts; none replaces the other two. Keep maintained snapshots in
 7. When packaging changed, inspect the packaged output for the executable, its runtime
    dependencies, the icon and the licences, and check it carries no installer or test debris.
 
-Finish by listing the application's commands and finding each one in the lens. Then search for
-obsolete names and absolute paths, and reduce `git status` to the intended changes.
+Finish by listing the application's commands and finding each one in the lens in its applicable
+window or viewer. When actions change, check their names and argument help through `list_commands`
+and invoke enabled actions through `run_command` with the lens closed. Verify the resulting state
+or expected dialog after the GUI handles the queued event. Exercise the affected UI entry points
+and confirm they dispatch the same command with the expected arguments. Then search for obsolete
+names and absolute paths, and reduce `git status` to the intended changes.

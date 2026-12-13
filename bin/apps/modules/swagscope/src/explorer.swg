@@ -1997,16 +1997,10 @@ impl Explorer
 
     private mtd showLocationMenu(path: string, position: Math.Point, directory = false, archive: string = "")
     {
-        let stableArchive = String.from(archive)
-        let menu = MenuCtrl.createPopup(me, owner: me)
-        .window.addLocationActions(menu, directory, not stableArchive.isEmpty())
-        let location = String.from(path)
-        let chosen   = menu.doModal(position, autoDestroy: true, dispatchCommand: false)
-        if chosen
-        {
-            let target = chosen == ViewerCommands.RevealArchive ? stableArchive.toString() : location.toString()
-            .window.runFileAction(chosen, target)
-        }
+        let menu = MenuCtrl.createPopup(me, owner: .window)
+        .window.addLocationActions(menu, directory, archive.count != 0)
+        setPathMenuArguments(menu, path, archive: archive)
+        discard menu.doModal(position, autoDestroy: true)
     }
 
     mtd updateBreadcrumb()

@@ -65,7 +65,7 @@ impl CreatePage
         let texts = appStrings()
         result.column = createPageColumn(result)
         result.head   = PageHead.create(result.column, texts.ui_NewVault, texts.ui_CreateHelp)
-        result.head.back.sigPressed += func|window|(_) { window.showPage(.List) }
+        result.head.back.sigPressed += func|window|(_) { window.sendCommandEvent(VaultCommands.Vaults) }
 
         result.createForm()
         result.createActions()
@@ -98,13 +98,13 @@ impl CreatePage
 
             .sigSubmitted += func|window = me.window|(_)
             {
-                window.submitCreate()
+                window.sendCommandEvent(VaultCommands.CreateContainer)
             }
         }
 
         with .browse = .form.addRowAction(texts.ui_Browse)
         {
-            .sigPressed += func|page = me|(_) { page.window.chooseContainer(page.path, true) }
+            .sigPressed += func|window = me.window|(_) { window.sendCommandEvent(VaultCommands.ChooseLocation) }
         }
 
         // The capacity is the one figure the reader decides here, so it is set large, with its
@@ -120,7 +120,7 @@ impl CreatePage
             .setUnsignedIntegerRange(1, 1024 * 1024)
             .style.setFont(me.theme().createDefaultFont(SizeFontSize, .Light), .Regular)
             .sigTextChanged += func|window = me.window|(_) { window.refreshActions() }
-            .sigSubmitted   += func|window = me.window|(_) { window.submitCreate() }
+            .sigSubmitted   += func|window = me.window|(_) { window.sendCommandEvent(VaultCommands.CreateContainer) }
         }
 
         with .unit = Tab.create(.capacity, {})
@@ -151,7 +151,7 @@ impl CreatePage
         for edit in [.password, .confirm]
         {
             edit.sigChanged   += func|window = me.window|(_) { window.refreshActions() }
-            edit.sigSubmitted += func|window = me.window|(_) { window.submitCreate() }
+            edit.sigSubmitted += func|window = me.window|(_) { window.sendCommandEvent(VaultCommands.CreateContainer) }
         }
 
         discard .form.addField("", pair)
@@ -174,17 +174,17 @@ impl CreatePage
 
         with .keyFiles = createQuietLink(.actions, texts.ui_AddKeyFilesLink)
         {
-            .sigPressed += func|window = me.window|(_) { window.chooseCreateKeyFiles() }
+            .sigPressed += func|window = me.window|(_) { window.sendCommandEvent(VaultCommands.CreateKeyFiles) }
         }
 
         with .cancel = PushButton.create(.actions, strings().dlg_Cancel, form: .Flat)
         {
-            .sigPressed += func|window = me.window|(_) { window.showPage(.List) }
+            .sigPressed += func|window = me.window|(_) { window.sendCommandEvent(VaultCommands.Vaults) }
         }
 
         with .createAction = PushButton.create(.actions, texts.ui_CreateVault, form: .Strong)
         {
-            .sigPressed += func|window = me.window|(_) { window.createContainer() }
+            .sigPressed += func|window = me.window|(_) { window.sendCommandEvent(VaultCommands.CreateContainer) }
         }
     }
 

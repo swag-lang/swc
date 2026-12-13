@@ -61,9 +61,17 @@ func delete(fullName: string) fail
 // On Linux both paths must be on the same filesystem; a cross-filesystem move reports an OS error.
 func move(newName, oldName: string) fail
 {
-    try Env.guardWrite(oldName)
-    try Env.guardWrite(newName)
-    try moveNative(newName, oldName)
+    try move(newName, oldName, true)
+}
+
+// Moves a file with explicit control of destination replacement.
+//
+// When `replace` is false, an existing destination causes failure and is preserved.
+func move(newName, oldName: string, replace: bool) fail
+{
+    try Env.guardWrite(oldName, followFinalEntry: false)
+    try Env.guardWrite(newName, followFinalEntry: false)
+    try moveNative(newName, oldName, replace)
 }
 
 // Sets the last write time of `fullName` to now, after enforcing the process sandbox.

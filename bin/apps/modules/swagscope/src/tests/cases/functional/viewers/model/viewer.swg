@@ -17,13 +17,13 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     captured.detail = diagnostic.detail
 }
 
-// Waits for the render thread of `view` and shows its first frame.
-func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.Model.ModelView)->Image
+// Waits for the render thread of `view` to present at least `frames` images.
+func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.Model.ModelView, frames = 1_u64)->Image
 {
     discard host.render(window)
     for 500
     {
-        if view.texture.isValid()
+        if view.framesShown >= frames
         {
             break
         }
@@ -32,7 +32,7 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
         host.runFrames(1)
     }
 
-    Swag.require(view.texture.isValid())
+    Swag.require(view.framesShown >= frames and view.texture.isValid())
     return host.render(window)
 }
 
@@ -66,11 +66,15 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     let daylight = Viewers.Model.renderSettings(ref view.settings, view.hasSceneLights, .None)
     Swag.require(daylight.solarSky.enabled and daylight.solarSky.hour == 12 and daylight.environmentIntensity == 1)
 
-    let image   = showFirstFrame(ref host, window, view)
+    // The frame-rate reading is available once the renderer measured its first frame.
+    view.view!.setHud({style: {veil: {0.25, 0.07, 0.4, 1}}})
+    let image   = showModelFrame(ref host, window, view, frames: view.framesShown + 2)
     let rect    = view.surfaceRect()
-    let inset   = view.themeMetrics().toast_Gap
+    let inset   = Prism.DebugDraw.HudStyle{}.margin
     let hud     = image.pixelColor(cast(s32, rect.x + inset + 2), cast(s32, rect.bottom() - inset - 2))
-    Swag.require(hud.argb == view.themeColors().surface.argb, "the frame-rate box is not anchored in the lower left")
+    let outside = image.pixelColor(cast(s32, rect.x + inset + 2), cast(s32, rect.bottom() - inset))
+    Swag.require(hud.b >= 90 and hud.g < 35 and (outside.b < 90 or outside.g >= 35),
+                 "the frame-rate band does not keep its lower margin")
     let ground  = image.pixelColor(cast(s32, rect.x + 4), cast(s32, rect.y + 4))
     var covered = 0
     for y in 0 until 8
@@ -244,6 +248,9 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     var failure: ModelFailureCapture
     view.userData = ref failure
     completeViewerBackgroundLoad(ref host, ref view.load)
+    // The failure is published after the renderer has shut down in the background.
+    Swag.drainWork()
+    host.pump()
     Swag.require(view.failure.kind == .InvalidContent and view.triangleCount == 0)
     Swag.require(failure.kind == view.failure.kind)
     Swag.require(failure.detail == view.failure.detail and not failure.detail.isEmpty(), failure.detail)
@@ -261,30 +268,54 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     let view = assume cast(*Viewers.Model.ModelView, window.currentView)
     Swag.require(view.nodeCount == 1 and view.meshCount == 1 and view.triangleCount == 682)
 
-    let image        = showFirstFrame(ref host, window, view)
-    let rect         = view.surfaceRect()
-    let ground       = image.pixelColor(cast(s32, rect.x + 4), cast(s32, rect.y + 4))
-    var green, brown = 0
-    for y in 0 until 40
+    func countColors(image: *const Image, rect: Math.Rectangle)->{green, brown: u32}
     {
-        for x in 0 until 40
+        let ground = image.pixelColor(cast(s32, rect.x + 4), cast(s32, rect.y + 4))
+        var counts: #returntype
+        for y in 0 until 40
         {
-            let probe = image.pixelColor(cast(s32, rect.x + rect.width * (0.3 + x * 0.01)), cast(s32, rect.y + rect.height * (0.1 + y * 0.02)))
-            if probe.argb == ground.argb
+            for x in 0 until 40
             {
-                continue
-            }
+                let probe = image.pixelColor(cast(s32, rect.x + rect.width * (0.3 + x * 0.01)), cast(s32, rect.y + rect.height * (0.1 + y * 0.02)))
+                if probe.argb == ground.argb
+                {
+                    continue
+                }
 
-            if probe.g > probe.r and probe.g > probe.b
-            {
-                green += 1
-            }
-            else if probe.r > probe.g and probe.g > probe.b
-            {
-                brown += 1
+                if probe.g > probe.r and probe.g > probe.b
+                {
+                    counts.green += 1
+                }
+                else if probe.r > probe.g and probe.r > probe.b
+                {
+                    counts.brown += 1
+                }
             }
         }
+
+        return counts
     }
 
-    Swag.require(green > 20 and brown > 20)
+    // The first presented image can precede the material pipelines and the streamed texture.
+    let deadline = Time.monotonicMilliseconds() + 10_000
+    var testedFrame = Swag.U64.Max
+    var counts: {green, brown: u32}
+    while Time.monotonicMilliseconds() < deadline
+    {
+        if view.framesShown != testedFrame
+        {
+            testedFrame = view.framesShown
+            let image = host.render(window)
+            counts = countColors(ref image, view.surfaceRect())
+            if counts.green > 20 and counts.brown > 20
+            {
+                break
+            }
+        }
+
+        Threading.Thread.sleep(10_ms)
+        host.runFrames(1)
+    }
+
+    Swag.require(counts.green > 20 and counts.brown > 20, Format.toString("avocado has % green and % brown samples", counts.green, counts.brown))
 }

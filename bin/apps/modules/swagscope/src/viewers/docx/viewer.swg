@@ -47,7 +47,7 @@ func readingStyle(doc: *const Document)->HtmlStyle
 func createViewer(host: Viewer.Host)
 {
     let view = Panel.create(host, "scope.docx", ref texts().ui_Preparing, ref readingStyle)
-    view.openLink = func(url) { Env.openUrl(url) }
+    view.openLinks = true
     host.setInformation(func|view|(sheet)
     {
         var data: MediaInfoData

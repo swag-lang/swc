@@ -239,7 +239,6 @@ internal struct ShadowMaps
     retainedViews: u64                // Valid prefix of the previous layout, zero after the casters change.
     mipBias:       f32                // Texture bias used to draw masked casters in that layout.
     requests:  Array!{ShadowRequest}
-    jobs:      Threading.TaskGraph
     cascadeEye: Vector3
     cascadeEyePlaced: bool
 }
@@ -345,19 +344,16 @@ internal impl ShadowMaps
             return
         }
 
-        let maps = me
-        .jobs.reset()
-        for index in .viewCount where not .views[index].retained
+        let active = .views.toSlice()[0 until .viewCount]
+        parallel for |active, world, slots| index in active.count
         {
-            discard .jobs.add(func|maps, world, slots, index|(_)
+            let view = ref active[index]
+            if not view.retained
             {
-                let view = ref maps.views[index]
                 view.items.clear()
                 world.cull(view.planes, 0, slots, ref view.items)
-            })
+            }
         }
-
-        assume .jobs.run()
     }
 }
 

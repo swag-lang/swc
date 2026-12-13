@@ -73,7 +73,8 @@ impl Panel
 
     mtd describeOptionCommands(entries: *Viewer.LensEntries)
     {
-        entries.addArgumentCommand(Configure, appStrings().cmd_Options, .Settings, func|view = me|(args) { view.setNamedOptions(args) }, list: false)
+        entries.addArgumentCommand(Configure, appStrings().cmd_Options, .Settings, func|view = me|(args) { view.setNamedOptions(args) }, list: false,
+                                   argumentHelp: "Use --track (one-based or all), --mode (Pitches or Tracks), --pitch-labels (Scientific or MidiNumber), --keyboard-width (zero-based choice), or --scale-highlight (boolean).")
         if entries.query.isEmpty() and entries.prefix == .None
         {
             return

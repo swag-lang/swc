@@ -62,16 +62,16 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   shows (`viewers/model/debugviews.swg`). The first page of the options sheet links to each group
   and shows its settings.
   The groups are Light (environment background, exposure, environment rotation), Grid (grid,
-  cell, major cell), Overlays (bounds, normals, wireframe, mode label, log), Performance (render
+  cell, major cell), Overlays (bounds, normals, wireframe, mode panel, log), Performance (render
   quality, frame rate) and Animation
   when the scene has clips. Every on-off option is a `ViewSwitch` with a toggle and
   a Show/Hide lens command (G, B, N and W for the grid, bounds, normals and wireframe), the
   exposure and the environment rotation are lens commands each way. Debug Display gates all
   inspection drawings and text while remembering
   the individual switches. The frame rate is on by default. The timing line shows
-  the display cadence and Prism's measured CPU work and GPU pass time. Text uses six viewport
-  anchors. Each log holds five lines, positions the newest line nearest its anchor, and expires
-  each line independently. Model preparation and first-frame readiness use the log. The Vulkan
+  the display cadence and Prism's measured CPU work and GPU pass time. Active modes share the top-left
+  panel. The bottom-right log shows up to five recent lines for actual preparation work and the
+  first frame, and expires each line independently. The Vulkan
   tests of the viewer run on Linux under lavapipe.
 - Next: draw the views with the palette roles of the active theme instead of fixed colors, make
   the normals and wireframe follow a playing animation, build the batches on the import worker
@@ -145,7 +145,6 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Progress: the upscaler rejects reprojected depth disagreements and drops the moving
   silhouette's history when it reveals the background. The native Vulkan integration
   compares the first uncovered frame with the same view after settling.
-- Review: `--orbit-preview` opens the requested scene in a separate review session and
-  repeats the same path with rotation, forward, backward and lateral movement, and stops.
-  The diagnostic flags select probe data or a screen-space view on that same path.
-  `--window-rect` keeps paired recordings at the same physical position and dimensions.
+- Review: open the scene through the Swag Scope MCP server and use `scope.model.setCamera` with saved
+  coordinates to repeat a view. Select a probe or screen-space diagnostic with
+  `scope.model.setDiagnostic` and wait for the requested frame before capturing it.

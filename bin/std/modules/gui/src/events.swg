@@ -151,6 +151,9 @@ struct CommandStateEvent
         checked:       bool              // Checked state when `UpdatedFields.Checked` is set.
         hidden:        bool              // Hidden state when `UpdatedFields.Hidden` is set.
         reason:        String            // Why a disabled command cannot run now, in a few words, when `UpdatedFields.Reason` is set.
+        help:          String            // What the command does when invoked by name.
+        argumentHelp:  String            // The format and meaning of the command argument tokens.
+        argumentRequired: bool           // Whether invoking the command needs argument tokens.
     }
 }
 

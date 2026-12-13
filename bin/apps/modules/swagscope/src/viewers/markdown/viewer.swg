@@ -496,11 +496,11 @@ impl ZoomButton
         let direction = Viewer.historyKeyDirection(evt)
         if direction < 0
         {
-            .goBack()
+            .sendCommandEvent("scope.markdown.back")
         }
         else if direction > 0
         {
-            .goForward()
+            .sendCommandEvent("scope.markdown.forward")
         }
 
         return direction != 0
@@ -521,11 +521,7 @@ impl ZoomButton
     // The zoom menu opens from the same readout whether reached by pointer or lens.
     mtd showZoomMenu()
     {
-        let percent = Viewer.pickZoom(.view, me, .zoomPercent)
-        if percent
-        {
-            .sendCommandEvent(ConfigureReading, [Format.toString("--zoom=%", percent).toString()])
-        }
+        Viewer.showZoomChoices(me, me, .zoomPercent, ConfigureReading, option: "zoom")
     }
 
     // Creates the zoom menu of `view` at the persisted zoom, in the persisted measure and appearance.
@@ -687,7 +683,16 @@ func createViewer(host: Viewer.Host)
         let zoom = Viewer.requestedZoom(evt, zoomButton.zoomPercent)
         if zoom
         {
-            zoomButton.applyZoom(zoom)
+            if evt is KeyEvent
+            {
+                let option = Format.toString("--zoom=%", zoom)
+                zoomButton.sendCommandEvent(ConfigureReading, [option.toString()])
+            }
+            else
+            {
+                zoomButton.applyZoom(zoom)
+            }
+
             return true
         }
 
@@ -750,8 +755,8 @@ func createViewer(host: Viewer.Host)
 
     host.setLifecycle(lifecycle)
 
-    view.sigLinkActivated += func(_, url)
+    view.sigLinkActivated += func|view|(_, url)
     {
-        Env.openUrl(url)
+        view.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", url).toString()])
     }
 }

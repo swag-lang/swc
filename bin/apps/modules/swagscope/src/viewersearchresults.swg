@@ -17,12 +17,6 @@ private struct SearchResultContextRequest
     radius: u64
 }
 
-private struct SearchResultContextChoice
-{
-    radius: u64
-    id:     WndId
-}
-
 // Shows the current file search index without paying to read or retain offscreen snippets.
 struct ViewerSearchResults
 {
@@ -75,10 +69,7 @@ impl ViewerSearchResults
     private const ContextLines         = 3_u32
     private const DefaultContextRadius = 24_u64
     private const MaxContextRadius     = 48_u64
-    private const ContextRadiusChoices = [
-        SearchResultContextChoice{12, "scope.search.results.context.radius.12"},
-        SearchResultContextChoice{DefaultContextRadius, "scope.search.results.context.radius.24"},
-        SearchResultContextChoice{MaxContextRadius, "scope.search.results.context.radius.48"}]
+    private const ContextRadiusChoices = [12_u64, DefaultContextRadius, MaxContextRadius]
 
     const ContextCommand = "scope.search.results.context"
     const LineReadBudget = 4 * 1024 * 1024_u64
@@ -353,23 +344,13 @@ impl ViewerSearchResults
         .schedule()
     }
 
-    func contextRadiusCommand(radius: u64)->WndId
-    {
-        for choice in ContextRadiusChoices where choice.radius == radius
-        {
-            return choice.id
-        }
-
-        return ""
-    }
-
     mtd canShowContext()->bool => .isLocallyVisible() and .list.focusIndex < .list.lineCount()
 
     mtd isContextExpanded()->bool => .canShowContext() and .contextIndex == .list.focusIndex
 
     mtd setContextRadius(radius: u64)
     {
-        if not .canShowContext() or not contextRadiusCommand(radius).count
+        if not .canShowContext() or not Slice.contains(ContextRadiusChoices, radius)
         {
             return
         }
@@ -381,6 +362,41 @@ impl ViewerSearchResults
         }
     }
 
+    mtd describeContextCommands(results: *Lens.Results)
+    {
+        if not .canShowContext() or results.prefix == .Line or (results.prefix == .None and results.query.isEmpty())
+        {
+            return
+        }
+
+        let texts = appStrings()
+        var section: maybe *Lens.Section
+        for radius in ContextRadiusChoices
+        {
+            let title = Format.toString(texts.ui_SearchResultContextRadius, radius)
+            var hit = Lens.match(results.folded, title)
+            if not hit.matched
+            {
+                continue
+            }
+
+            if not section
+            {
+                section = results.addSection(texts.ui_ShowSearchResultContext)
+            }
+
+            with let row = section.addEntry(title, #move hit)
+            {
+                .id        = ContextCommand
+                .target    = me.window
+                .glyph     = me.theme().icon(.Information, themeRowIconSize(me.themeMetrics()))
+                .checked   = me.isContextExpanded() and me.contextRadius == radius
+                .checkable = true
+                .arguments.add(Format.toString("--radius=%", radius))
+            }
+        }
+    }
+
     mtd showContextMenu(surfacePos: Math.Point)
     {
         if not .canShowContext()
@@ -389,30 +405,20 @@ impl ViewerSearchResults
         }
 
         let texts = appStrings()
-        let menu  = MenuCtrl.createPopup(.list, owner: .list)
+        let menu  = MenuCtrl.createPopup(.list, owner: .window)
         menu.onPrepareItem = func(_, item) { item.icon = {} }
         menu.addItem(.contextIndex == .list.focusIndex ? texts.ui_HideSearchResultContext : texts.ui_ShowSearchResultContext,
                      ContextCommand,
                      rightName: "Ctrl Enter")
         menu.addSeparator()
-        for choice in ContextRadiusChoices
+        for radius in ContextRadiusChoices
         {
-            menu.addRadioItem(Format.toString(texts.ui_SearchResultContextRadius, choice.radius), choice.id, checked: choice.radius == .contextRadius)
+            let option = Format.toString("--radius=%", radius)
+            let item = menu.addRadioItem(Format.toString(texts.ui_SearchResultContextRadius, radius), ContextCommand, checked: radius == .contextRadius)
+            item.setArguments([option.toString()])
         }
 
-        let picked = menu.doModal(surfacePos, .TopLeft, autoDestroy: true, dispatchCommand: false) orelse ""
-        if picked == ContextCommand
-        {
-            .window.sendCommandEvent(ContextCommand)
-            return
-        }
-
-        for choice in ContextRadiusChoices where picked == choice.id
-        {
-            let option = Format.toString("--radius=%", choice.radius)
-            .window.sendCommandEvent(ContextCommand, [option.toString()])
-            return
-        }
+        discard menu.doModal(surfacePos, .TopLeft, autoDestroy: true)
     }
 
     private mtd contextSelectionChanged()

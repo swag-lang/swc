@@ -50,7 +50,8 @@ using Core, Gui, Viewers
     window.lens.runChosen()
     Swag.require(Clipboard.getString() == "tool.sample.enabled")
 
-    tree.list.selectLine(3)
+    window.sendCommandEvent("scope.toml.goToEntry", ["--index=4"])
+    Swag.require(tree.list.selectedLine() == tree.rows[3])
     window.lens.open(TomlTree.texts().ui_CopyValue)
     Swag.require(window.lens.chosenEntry()!.bindId == "scope.toml.copyValue")
     window.lens.runChosen()

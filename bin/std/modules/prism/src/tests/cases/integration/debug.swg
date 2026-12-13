@@ -5,6 +5,77 @@ using Core, Core.Math
 
 const DebugSize = 64_u32
 
+// The modes and log panels use the display inset even when the scene renders smaller.
+#[Swag.TestTag("integration.renderer.vulkan.hud")]
+#test
+{
+    const sizes: [?] {width, height: u32, scale, density: f32} = [
+        {640, 180, 1, 1}, {344, 148, 0.5, 1}, {568, 156, 0.85, 1.5}, {480, 212, 0.67, 2}]
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer     = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.toneMapper = .Clamp
+    var scene = outOfView()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+
+    var hud:     DebugDraw.Hud
+    var overlay: DebugDraw.Overlay
+    let drawn:   IRenderOverlay = ref overlay
+    defer drawn.release(gpu)
+    overlay.addEmitter(ref hud)
+    hud.set(.TopLeft, "lighting", "Neutral lighting", DebugDraw.Hud.Forever)
+    let runs: [2] DebugDraw.HudRun = [{String.from("Using ")}, {String.from("fallback"), .Bold}]
+    hud.post(.BottomRight, DebugDraw.HudMessage{category: "Material", runs: runs, icon: .Warning}, DebugDraw.Hud.Forever)
+    let overlays: [1] IRenderOverlay = [drawn]
+    let style = DebugDraw.HudStyle{ink: {1, 0, 0, 1}, veil: {1, 1, 1, 1}}
+    for dimensions in sizes
+    {
+        let scaledStyle = style.scaled(dimensions.density)
+        hud.setStyle(scaledStyle)
+        renderer.settings.resolution.maxScale = dimensions.scale
+        let target = expect gpu.createTarget({width: dimensions.width, height: dimensions.height})
+        defer gpu.destroyTarget(target)
+
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let before = expect gpu.readTarget(target)
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+        let image  = expect gpu.readTarget(target)
+        let inset  = cast(s32, scaledStyle.margin)
+        let right  = image.width - inset - 1
+        let bottom = image.height - inset - 1
+        var reachesLeft, reachesTop, reachesRight, reachesBottom, hasText, hasIcon: bool
+        for y in image.height
+        {
+            for x in image.width
+            {
+                let (px, py) = (cast(s32, x), cast(s32, y))
+                let color    = image.pixelColor(px, py)
+                if color.argb == before.pixelColor(px, py).argb
+                {
+                    continue
+                }
+
+                Swag.require(px >= inset and py >= inset and px <= right and py <= bottom)
+                reachesLeft   = reachesLeft or px == inset
+                reachesTop    = reachesTop or py == inset
+                reachesRight  = reachesRight or px == right
+                reachesBottom = reachesBottom or py == bottom
+                hasText       = hasText or cast(s32, color.r) - color.g > 48
+                hasIcon       = hasIcon or cast(s32, color.r) - color.g > 25 and cast(s32, color.g) - color.b > 30
+            }
+        }
+
+        Swag.require(reachesLeft and reachesTop and reachesRight and reachesBottom and hasText and hasIcon,
+                     Format.toString("HUD at % x % with render scale %", dimensions.width, dimensions.height, dimensions.scale))
+    }
+}
+
 // Returns the pixel where `point` shows from `camera` in a square image of side DebugSize.
 func pixelOf(camera: OrbitCamera, point: Vector3)->(s32, s32)
 {

@@ -1,11 +1,25 @@
-using Gui
+using Core, Gui
 
-// The command that restores the default quick styles.
+// Commands that apply and manage the quick styles of the current tool.
 struct ActionQuickStyle {}
+
+struct QuickStyleCommandOptions
+{
+    preset:      u64
+    name:        String
+    fromPopover: bool
+}
 
 impl ActionQuickStyle
 {
     newCmdId("Reset")
+    newCmdId("Keep")
+    newCmdId("Apply")
+    newCmdId("Rename")
+    newCmdId("Replace")
+    newCmdId("Remove")
+
+    const PresetIds = [Apply, Rename, Replace, Remove]
 }
 
 impl IActionUI for ActionQuickStyle
@@ -14,13 +28,44 @@ impl IActionUI for ActionQuickStyle
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {
+        let quick = quickStylesOf(cxt)
+        let main  = quick?.main orelse mainWndOf(cxt)
+        let texts = appStrings()
+
+        var icon: ThemeIcons
         switch cxt.id
         {
+        case .Keep:
+            evt.name = texts.ui_KeepCurrentQuickStyle
+            icon     = .Plus
+        case .Apply:
+            evt.name = texts.ui_ApplyQuickStyle
+            icon     = .Play
+        case .Rename:
+            evt.name = texts.ui_RenameQuickStyle
+            icon     = .Edit
+        case .Replace:
+            evt.name = texts.ui_ReplaceQuickStyle
+            icon     = .Update
+        case .Remove:
+            evt.name = texts.ui_RemoveQuickStyle
+            icon     = .Remove
         case .Reset:
-            evt.updatedFields |= .Icon
-            evt.icon          = cxt.wnd!.theme().icon(.Undo)
-            evt.updatedFields |= .Name
-            evt.name          = appStrings().act_RestoreDefaultStyles
+            evt.name = texts.act_RestoreDefaultStyles
+            icon     = .Undo
+        }
+
+        evt.icon = main.theme().icon(icon)
+        evt.updatedFields |= .Name | .Icon
+        if cxt.id != .Reset
+        {
+            evt.disabled = not quick or not editorCaptureOf(main)
+            if quick and cxt.id == .Keep
+            {
+                evt.disabled = evt.disabled or not quick.canAddCurrentStyle()
+            }
+
+            evt.updatedFields.add(.Disabled)
         }
 
         return true
@@ -28,13 +73,35 @@ impl IActionUI for ActionQuickStyle
 
     mtd impl execute(cxt: ActionContext)->bool
     {
-        let main = mainWndOf(cxt)
+        let quick = quickStylesOf(cxt)
+        if not quick
+        {
+            return true
+        }
 
         switch cxt.id
         {
-        case .Reset: main.quickWnd.resetQuickStyles()
+        case .Reset: quick.resetQuickStyles()
+        case .Keep:  quick.addCurrentStyle()
+        case .Apply, .Rename, .Replace, .Remove:
+            if editorCaptureOf(quick.main)
+            {
+                var options: QuickStyleCommandOptions
+                discard catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+                quick.editPreset(cxt.id, options)
+            }
         }
 
         return true
     }
+}
+
+private func quickStylesOf(cxt: ActionContext)->maybe *QuickWnd
+{
+    if cxt.wnd is QuickWnd as quick
+    {
+        return quick
+    }
+
+    return mainWndOf(cxt).quickWnd
 }

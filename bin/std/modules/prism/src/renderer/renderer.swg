@@ -101,6 +101,10 @@ struct RendererOptions
     public
     {
         cook: CookOptions     // What the renderer cooks, and where it keeps it.
+        // Builds material shaders and graphics pipelines off the render thread on Vulkan.
+        //
+        // While a material's pipelines are pending, frames omit its affected draws and continue.
+        deferMaterialPipelines: bool
     }
 }
 
@@ -230,6 +234,7 @@ struct Renderer
     cookCache:          maybe *Cook.Cache        // Where cooked results are kept; null when nothing is.
     internal activity:  maybe *ViewActivityLog
     cooking:            CookChoices              // What is cooked into `cookCache`.
+    deferredPipelines:  maybe *VulkanDevice      // Builds material permutations off the render thread.
     imageStreaming:     maybe *ImageStreaming    // Images streamed from their files, created by the first upload that has one.
     imageUploadBudget:  u64 = 64 * 1024 * 1024   // Bytes of streamed image levels a frame writes, beyond its first change.
     meshStreaming:      maybe *MeshStreaming     // Primitives streamed from their files, created by the first upload that has one.
@@ -324,6 +329,10 @@ impl Renderer
                                viewState: RenderViewState.create()}
         owned = true
         result.lighting = device.features().storageBuffers
+        if device is VulkanDevice as vulkan where options.deferMaterialPipelines
+        {
+            result.deferredPipelines = vulkan
+        }
 
         let output = PipelineDesc{shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
                                   uniformBlocks: ToneMapPass.UniformBlocks,
@@ -2170,6 +2179,10 @@ private impl Renderer
 
     mtd beginStreamingFrame(viewDemandOnly: bool = false) fail
     {
+        let profiler = ref .frameProfiler
+        let streaming = profiler.beginJob("streaming")
+        defer profiler.endJob(streaming)
+        .deferredPipelines?.swapCooked()
         if .imageStreaming
         {
             .imageStreaming.viewDemandOnly = viewDemandOnly
@@ -2334,6 +2347,12 @@ private impl Renderer
             key.bits |= ShaderKey.FilteredLightBit
         }
 
+        if let device = .deferredPipelines
+        {
+            let samples = pass == .Shadow or pass == .ShadowFilter or pass == .GBuffer ? 1 : device.supportedSamples(.settings.samples)
+            key.bits |= cast(u64, samples) << ShaderKey.SamplesShift
+        }
+
         // Shadow bias is baked into the graphics pipeline. A view keeps its shadow variants
         // when another view uses a different bias.
         if pass == .Shadow and .activeView.isValid()
@@ -2422,12 +2441,14 @@ private impl Renderer
         return result
     }
 
-    // Compiles the forward pipeline of `key`.
+    // Creates the forward pipeline of `pipelineKey`.
     //
-    // A permutation that no cook tier holds draws with the neutral one of its pass
-    // ([[ShaderKey.fallback]]) while its own shaders cook, when a tier holds that one.
-    mtd compile(key: ShaderKey)->PipelineHandle fail
+    // Interactive Vulkan views queue the variant for its attachments. Devices using fallbacks
+    // can draw from a baked neutral shader pair ([[ShaderKey.fallback]]).
+    mtd compile(pipelineKey: ShaderKey)->PipelineHandle fail
     {
+        let key = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask}
+        let deferredSamples = cast(u32, (pipelineKey.bits & ShaderKey.SamplesMask) >> ShaderKey.SamplesShift)
         let pass    = key.pass()
         let shaders = .forwardShaders(key)
         var neutral: ShaderTexts
@@ -2496,6 +2517,11 @@ private impl Renderer
             desc.uniformBlocks = ScreenSpaceLighting.UniformBlocks
         }
 
+        if deferredSamples and not desc.attachments.samples
+        {
+            desc.attachments = {color: .Rgba16Float, samples: deferredSamples}
+        }
+
         if key.has(ShaderKey.DeformedBit)
         {
             var storage: DeformedPipelineDesc
@@ -2508,10 +2534,16 @@ private impl Renderer
                 prepared.uniformBlocks = storage.uniformBlocks.toSlice()
             }
 
-            return try .device.createPipeline(prepared)
+            return deferredSamples ? try .deferredPipelines!.queueMaterialPipeline(prepared) : try .device.createPipeline(prepared)
         }
 
-        return try .device.createPipeline(desc)
+        return deferredSamples ? try .deferredPipelines!.queueMaterialPipeline(desc) : try .device.createPipeline(desc)
+    }
+
+    mtd materialPipelineReady(index: u32, cache: *const PipelineCache)->bool fail
+    {
+        return not .deferredPipelines or index == PipelineCache.Missing or
+               try .deferredPipelines.materialPipelineReady(cache.handle(index))
     }
 
     // Depth bias is pipeline state, not a shader permutation. Preserve the
@@ -2618,6 +2650,12 @@ private impl Renderer
             let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
             let filters = .materials[gpu.material].filtersLight
             let pipeline = try .pipelineFor(gpu, filters ? .ShadowFilter : .Shadow, false, deformed)
+            let cache = not filters and .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
+            if not try .materialPipelineReady(pipeline, cache)
+            {
+                continue
+            }
+
             let index    = cast(u64, .drawItems.count)
             let level    = .shadowLevel(world, view, item.instance, item.primitive)
             .drawItems.add(deref item)
@@ -2877,30 +2915,37 @@ private impl Renderer
             let material = gpu.material
             let mirrored = world.mirrored[item.instance]
             let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
+            let transparent = .materials[material].transparent
+            let shading = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed)
+            let depth   = transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed)
+            let gbuffer = not transparent and .screenSpaceFrame ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed) : PipelineCache.Missing
+            if not try .materialPipelineReady(shading, ref .pipelines) or
+               not try .materialPipelineReady(depth, ref .pipelines) or
+               not try .materialPipelineReady(gbuffer, ref .pipelines)
+            {
+                continue
+            }
+
             let choice   = .cameraLevels(world, item.instance, item.primitive)
             let level    = choice.level
             let fading   = choice.next != NoLevel
             .drawnTriangles += (level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount) / 3
             .drawItems[kept] = deref item
             var key = 0_u64
-            if .materials[material].transparent
+            if transparent
             {
-                let shading  = try .pipelineFor(gpu, .Transparent, mirrored, deformed)
                 let center   = world.transforms[item.instance].transformPoint(gpu.center)
                 let distance = (center - eye).dot(forward)
                 key = cast(u64, ~orderedBits(distance)) << 32
-                .drawPipelines.add(DrawPipelines{PipelineCache.Missing, shading, PipelineCache.Missing, level, fading ? -choice.fade : 0, 0})
                 .transparentKeys.add(key | kept)
             }
             else
             {
-                let depth   = try .pipelineFor(gpu, .Depth, mirrored, deformed)
-                let shading = try .pipelineFor(gpu, .Opaque, mirrored, deformed)
-                let gbuffer = .screenSpaceFrame ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed) : PipelineCache.Missing
                 key = ((cast(u64, shading) & PipelineMask) << PipelineShift) | ((material & MaterialMask) << MaterialShift)
-                .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level, fading ? -choice.fade : 0, 0})
                 .drawKeys.add(key | kept)
             }
+
+            .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level, fading ? -choice.fade : 0, 0})
 
             // A crossfade draws the incoming level too, over the pixels the outgoing one leaves.
             if fading

@@ -299,7 +299,15 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
             // The end of background work arrives as an event; deliver it before firing the
             // timers, which include the slideshow pace of a picture that is already shown.
             Swag.drainWork()
-            host.pump()
+            if instance.view is Viewers.Model.ModelView
+            {
+                // The model's first rendered image is collected on the frame clock.
+                host.runFrames(1)
+            }
+            else
+            {
+                host.pump()
+            }
             if window.activeChoiceIndex < window.instances.count
             {
                 let current = ref window.instances[window.activeChoiceIndex]
@@ -625,3 +633,23 @@ func photographViewer(host: *Testing.HeadlessHost, window: *ViewerWindow, golden
 }
 
 func picturedFixture(name: string)->String => scopeTestFixturePath(name, #curlocation)
+
+// Selects the named popup row when several rows share the same command identifier.
+func clickScopeContextRadiusWhenShown(host: *Testing.HeadlessHost, radius: u64)
+{
+    host.app.sigFrame += func|host, radius|(_)
+    {
+        if let menu = host.capturedPopupMenu()
+        {
+            let title = Format.toString(appStrings().ui_SearchResultContextRadius, radius)
+            for item in menu.items where item and item.name == title and not item.hidden and not item.disabled
+            {
+                let client = menu.clientRect()
+                var point = menu.localToSurface(Math.Point{client.horzCenter(), item.pos + item.size * 0.5})
+                menu.surface!.surfaceToScreen(ref point)
+                host.click(point)
+                return
+            }
+        }
+    }
+}

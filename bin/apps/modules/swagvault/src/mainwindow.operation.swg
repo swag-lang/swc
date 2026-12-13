@@ -675,6 +675,7 @@ impl MainWindow
         .stopTimer(ref .operation.timer)
         if .operation.kind == .CheckEmptyAccess
         {
+            .reportMcpAccessCheck(operationError)
             .finishEmptyAccessCheck(operationError)
             return
         }
@@ -686,6 +687,11 @@ impl MainWindow
                           .operation.path == .chosenPath and
                           .page == .List
 
+        if operationError != null
+        {
+            .reportMcpOutcome(operationError)
+        }
+
         switch #complete .operation.kind
         {
         case .None, .CheckEmptyAccess: return
@@ -695,6 +701,11 @@ impl MainWindow
         case .Unmount:       .finishUnmount(operationError)
         case .Resize:        .finishResize(operationError)
         case .ChangeAccess:  .finishAccessChange(operationError)
+        }
+
+        if operationError == null
+        {
+            .reportMcpOutcome(null)
         }
 
         .operation.forgetRequest()

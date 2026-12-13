@@ -207,21 +207,18 @@ impl SheetStrip
     mtd showMore()
     {
         let others    = .overflowSheets()
-        with let menu = MenuCtrl.createPopup(me, owner: me)
+        with let menu = MenuCtrl.createPopup(me, owner: .commandTarget)
         {
             for sheet in others
             {
                 for index, i in me.sheets where index == sheet
                 {
-                    .addItem(me.names[i].text(), Format.toString("%", sheet))
+                    let option = Format.toString("--sheet=%", sheet + 1)
+                    .addItem(me.names[i].text(), WorkbookCommands.Sheet).setArguments([option.toString()])
                 }
             }
         }
 
-        let chosen = menu.doModal(.more, autoDestroy: true, dispatchCommand: false) orelse ""
-        for sheet in others where Format.toString("%", sheet) == chosen
-        {
-            .selectSheet(sheet)
-        }
+        discard menu.doModal(.more, autoDestroy: true)
     }
 }

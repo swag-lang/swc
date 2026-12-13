@@ -428,7 +428,8 @@ impl IRenderOverlay for Overlay
 
         if screenBlocks
         {
-            .screenDrawer.draw = ref .drawer
+            .screenDrawer.draw       = ref .drawer
+            .screenDrawer.outputSize = {cast(f32, context.outputWidth), cast(f32, context.outputHeight)}
             let pass = graph.addScreenDraw("debug draw screen", ref .screenDrawer)
             useDrawBuffers(graph, pass, buffer, arguments, shapes, stored.toSlice())
         }
@@ -673,7 +674,8 @@ impl IOverlayRecorder for DrawRecorder
 #[Swag.NoDoc]
 struct ScreenDrawRecorder
 {
-    draw: maybe *const DrawRecorder
+    draw:       maybe *const DrawRecorder
+    outputSize: Vector2
 }
 
 impl IOverlayRecorder for ScreenDrawRecorder
@@ -689,7 +691,7 @@ impl IOverlayRecorder for ScreenDrawRecorder
                 let group = source.groups[SceneGroupCount + kind]
                 if group.count
                 {
-                    draws.draw(commands, kind, .Front, source, group, 1, screen: true)
+                    draws.draw(commands, kind, .Front, source, group, 1, outputSize: .outputSize)
                 }
             }
         }
@@ -698,11 +700,15 @@ impl IOverlayRecorder for ScreenDrawRecorder
 
 private impl DrawRecorder
 {
-    mtd const draw(commands: *CommandList, kind: u32, pipeline: DepthPipeline, source: DrawSource, group: DrawGroup, alpha: f32, screen = false)
+    mtd const draw(commands: *CommandList, kind: u32, pipeline: DepthPipeline, source: DrawSource, group: DrawGroup, alpha: f32, outputSize: Vector2 = {})
     {
         var push = .push
         push.viewport.z = alpha
-        push.viewport.w = screen ? 1 : push.viewport.w
+        if outputSize.x
+        {
+            push.viewport = {outputSize.x, outputSize.y, alpha, 1}
+        }
+
         push.records    = source.records
         push.styles     = source.styles
         commands.setPipeline(.pipelines[kind * 3 + cast(u32, pipeline)])
@@ -1081,7 +1087,7 @@ impl FontResources
 
         // Each glyph: its corner and its size in the atlas, packed in 16 bits each, then its
         // edges from the pen.
-        var table: [GlyphCount * 4] u32
+        var table: [AtlasGlyphCount * 4] u32
         for glyph, i in font.glyphs
         {
             table[i * 4]     = cast(u32, glyph.x) | (cast(u32, glyph.y) << 16)

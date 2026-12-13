@@ -771,7 +771,7 @@ impl IWnd for ViewerWindow
             return
         }
 
-        if not (.workspace?.orbitPreview orelse false)
+        if not (.workspace?.automation orelse false)
         {
             .workspace?.serializeScenes(evt.serializer)
         }
@@ -1237,7 +1237,7 @@ impl ViewerWindow
     // immediately without changing the presentation the reader currently sees.
     mtd saveState() fail
     {
-        if .thumbnailMode or (.workspace?.orbitPreview orelse false)
+        if .thumbnailMode or (.workspace?.automation orelse false)
         {
             return
         }

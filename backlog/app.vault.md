@@ -135,14 +135,9 @@ locked memory and crash dumps. [Core](std.core.md) covers shared cryptographic p
   missing data is reported without silently mounting or modifying the source.
 - Related: app.vault.004, app.vault.010, app.vault.015
 
-### app.vault.017 — Expose a stable local automation interface for vault operations
+### app.vault.017 — Verify a container through local automation
 
-- Evidence: the normal launcher accepts a path and brings the GUI forward. Status and mount test
-  functions exposed through the integration executable are reserved for test builds.
-  [cryptsetup](https://github.com/mbroz/cryptsetup#readme) provides command-line volume operations.
-- Next: define supported commands for listing active mounts, requesting simple mount/unmount and
-  running read-only verification, with machine-readable output and explicit credential input.
-- Done when: Windows and Linux automation can distinguish success, busy, cancellation and other
-  failures without parsing UI text. Credentials never travel in process arguments, persistent
-  configuration or command output, and ordinary unmount retains the same busy policy as the GUI.
+- Next: expose Vault's read-only container verification to the MCP client and report its outcome.
+- Done when: clients can distinguish successful verification, busy, cancellation, and failure
+  on Windows and Linux. Vault collects any credentials in its own window.
 - Related: app.vault.015

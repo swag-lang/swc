@@ -220,7 +220,7 @@ private impl IWnd for Panel
 {
     mtd impl onCommandEvent(evt: *CommandEvent)
     {
-        evt.accepted = evt.id == "scope.archive.returnToEntries" and
+        evt.accepted = Utf8.startsWith(evt.id, "scope.archive.") and
                        Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
     }
 
@@ -724,6 +724,30 @@ private impl Panel
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         entries.add(appStrings().cmd_ReturnToExplorer, .ChevronLeft, func|view = me|() { view.returnToEntries() }, disabled: not .backButton.isEnabled(), bindId: "scope.archive.returnToEntries")
+        entries.add(appStrings().cmd_OpenChosen, .OpenFile, func|view = me|() { view.previewSelectedEntry() },
+                    disabled: .selectedEntryIndex() == Swag.U64.Max, bindId: "scope.archive.previewEntry")
+        entries.addArgumentCommand("scope.archive.sortColumn", appStrings().cmd_SortAscending, .Sort, func|view = me|(args)
+        {
+            let sort = Viewer.sortColumnArguments(args, 2, view.sortColumn, view.descending)
+            if sort.column < 2
+            {
+                view.sortEntries(sort.column, sort.descending)
+            }
+        }, list: false, argumentHelp: "Use --column with a one-based column number. Use --descending=true or --descending=false to specify the direction.")
+
+        if entries.prefix == .Action or entries.query.count
+        {
+            Viewer.describeColumnSort(entries, "scope.archive.sortColumn", texts().ui_ColName, 0, .sortColumn == 0, .descending)
+            Viewer.describeColumnSort(entries, "scope.archive.sortColumn", texts().ui_ColSize, 1, .sortColumn == 1, .descending)
+        }
+    }
+
+    mtd sortEntries(column: u32, descending: bool)
+    {
+        .descending = descending
+        .sortColumn = column
+        .list.sort(column, descending, persistent: true)
+        .list.header.setSortIndicator(column, descending ? .Descending : .Ascending)
     }
 
     mtd returnToEntries()
@@ -854,22 +878,20 @@ private impl Panel
             .header.setSortIndicator(0, .Ascending)
             .header.sigColumnClicked += func|viewer = me|(_, column)
             {
-                viewer.descending = viewer.sortColumn == column and not viewer.descending
-                viewer.sortColumn = column
-                viewer.list.sort(column, viewer.descending, persistent: true)
-                viewer.list.header.setSortIndicator(column, viewer.descending ? .Descending : .Ascending)
+                let option = Format.toString("--column=%", cast(u64, column) + 1)
+                viewer.sendCommandEvent("scope.archive.sortColumn", [option.toString()])
             }
 
             .sigLeftDoubleClicked += func|viewer = me|(_, _)
             {
-                viewer.previewSelectedEntry()
+                viewer.sendCommandEvent("scope.archive.previewEntry")
             }
 
             .sigKeyPressed += func|viewer = me|(_, event)
             {
                 if event.key == .Enter and event.modifiers == .None
                 {
-                    viewer.previewSelectedEntry()
+                    viewer.sendCommandEvent("scope.archive.previewEntry")
                     event.accepted = true
                 }
             }

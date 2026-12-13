@@ -41,12 +41,19 @@ struct VulkanCookJob
     pipeline:  u32                  // Handle of the pipeline the result replaces.
     vertex:    String               // The stages, as the device compiles them.
     fragment:  String
+    fallback:  VulkanShaderText     // Baked stages for a program that cannot compile shaders.
     state:     VulkanPipelineState
     result:    VulkanPipeline       // The pipeline built from the cooked shaders.
     built:     bool
     error:     String               // Why the shaders did not cook; the fallback then stays.
     cancelled: bool                 // The pipeline was destroyed while its shaders cooked.
+    deferred:  bool                 // The handle has no live pipeline before this job finishes.
     work:      Swag.Work
+}
+
+struct VulkanShaderText
+{
+    vertex, fragment: String
 }
 
 impl VulkanCookJob
@@ -57,19 +64,13 @@ impl VulkanCookJob
         let device = unwrap .device
         if not .built
         {
-            var vertex = catch device.shaderCache.load(device.stageSource(.vertex, .Vertex, "vertex")) as failure
+            var stages = catch .loadStages(device) as failure
             {
                 .error = Errors.message(failure)
                 return
             }
 
-            var fragment = catch device.shaderCache.load(device.stageSource(.fragment, .Fragment, "fragment")) as failure
-            {
-                .error = Errors.message(failure)
-                return
-            }
-
-            .result = catch device.buildPipeline(ref .state, ref vertex, ref fragment) as failure
+            .result = catch device.buildPipeline(ref .state, ref stages.vertex, ref stages.fragment) as failure
             {
                 .error = Errors.message(failure)
                 return
@@ -93,6 +94,26 @@ impl VulkanCookJob
             }
         }
     }
+
+    private mtd loadStages(device: *VulkanDevice)->{vertex, fragment: Array!{u32}} fail
+    {
+        let vertex = device.stageSource(.vertex, .Vertex, "vertex")
+        let fragment = device.stageSource(.fragment, .Fragment, "fragment")
+        if .fallback.vertex.count
+        {
+            var knownVertex = device.shaderCache.find(vertex)
+            var knownFragment = device.shaderCache.find(fragment)
+            if knownVertex.origin != .Missing and knownFragment.origin != .Missing
+            {
+                return {#move knownVertex.words, #move knownFragment.words}
+            }
+
+            return {try device.shaderCache.load(device.stageSource(.fallback.vertex, .Vertex, "fallback-vertex")),
+                    try device.shaderCache.load(device.stageSource(.fallback.fragment, .Fragment, "fallback-fragment"))}
+        }
+
+        return {try device.shaderCache.load(vertex), try device.shaderCache.load(fragment)}
+    }
 }
 
 impl VulkanPipeline
@@ -111,10 +132,9 @@ impl VulkanPipeline
 
 public impl VulkanDevice
 {
-    // Waits until the shaders of every pipeline created from its fallback have cooked.
+    // Waits until the queued shader and pipeline cooks finish.
     //
-    // The next submission swaps the pipelines built from them in. For tools and tests: a frame
-    // never waits for a cook.
+    // A later frame publishes the cooked pipelines. Tools and tests can wait here explicitly.
     mtd waitForShaderCooks()
     {
         for job in .cookJobs
@@ -245,7 +265,8 @@ impl VulkanDevice
 
     // Starts cooking the shaders of pipeline `pipeline`, created from its fallback, on the cook
     // thread.
-    mtd queueCook(pipeline: u32, state: #move VulkanPipelineState, vertex, fragment: string)
+    mtd queueCook(pipeline: u32, state: #move VulkanPipelineState, vertex, fragment: string,
+                  deferred = false, fallback: VulkanShaderText = {})
     {
         let job = Memory.new!{VulkanCookJob}()
         job.device   = me
@@ -253,6 +274,8 @@ impl VulkanDevice
         job.vertex   = vertex
         job.fragment = fragment
         job.state    = #move state
+        job.deferred = deferred
+        job.fallback = fallback
         .cookJobs.add(job)
         job.work.submit(func|job|() { job.run() }, .Background, ref .cookThread)
     }
@@ -301,6 +324,10 @@ impl VulkanDevice
             else if job.error.count
             {
                 .counters.failedCooks += 1
+                if job.deferred and not job.cancelled
+                {
+                    .pipelines[job.pipeline - 1].cookError = #move job.error
+                }
             }
 
             if job.built
@@ -311,6 +338,38 @@ impl VulkanDevice
             Memory.delete(job)
             .cookJobs.removeAt(index)
         }
+    }
+
+    // Reserves a handle whose shaders and stated attachment variant are built by the cook thread.
+    mtd queueMaterialPipeline(desc: PipelineDesc)->PipelineHandle fail
+    {
+        var state = try .pipelineState(desc)
+        Swag.assert(state.variants.count == 1)
+        let vertex = try .stageText(desc.shaders.glslVertex)
+        let fragment = try .stageText(desc.shaders.glslFragment)
+        var fallback: VulkanShaderText
+        if not .shaderCache.canCompile() and desc.fallback.glslVertex.count and desc.fallback.glslFragment.count
+        {
+            fallback.vertex   = try .stageText(desc.fallback.glslVertex)
+            fallback.fragment = try .stageText(desc.fallback.glslFragment)
+        }
+
+        let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
+        .pipelines[id - 1].live = true
+        .queueCook(id, #move state, vertex, fragment, deferred: true, fallback: fallback)
+        return {id}
+    }
+
+    // A render pass may use this handle once its cook has been published.
+    mtd materialPipelineReady(handle: PipelineHandle)->bool fail
+    {
+        let pipeline = try .pipeline(handle)
+        if not pipeline.cookError.isEmpty()
+        {
+            fail Errors.BadParameterError{Errors.mkString(pipeline.cookError)}
+        }
+
+        return pipeline.layout != cast(VkPipelineLayout, 0)
     }
 
     // Marks the cook of pipeline `pipeline` cancelled: its result is destroyed instead of swapped.

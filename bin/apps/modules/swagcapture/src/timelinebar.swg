@@ -404,7 +404,7 @@ impl TimelineBar
         with result.playButton = IconButton.create(result, result.theme().icon(.Play), {TimelinePadding, (TimelineHeight - TimelineButton) * 0.5, TimelineButton, TimelineButton}, flags: .Flat)
         {
             .toolTip    = appStrings().tip_PlayAnimation
-            .sigPressed += func|bar = result|(_) { bar.togglePlay() }
+            .sigPressed += func|bar = result|(_) { bar.main.sendCommandEvent(ActionTimeline.Play) }
         }
 
         with result.cutButton = IconButton.create(result, result.theme().icon(.Cut), flags: .Flat)

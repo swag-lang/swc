@@ -200,6 +200,36 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     closeTestDevice(compilerless)
 }
 
+// A streamed material can queue an exact pipeline even when no shaders have been baked.
+// The handle becomes drawable once its shaders and attachment variant have cooked.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let cache = freshDirectory("material")
+    let empty = freshDirectory("empty")
+    let all: [2] String = [cache, empty]
+    defer deleteDirectories(all)
+
+    let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty})
+    defer closeTestDevice(gpu)
+    let before = gpu.stats()
+    let blocks: [1] string = ["Paint"]
+    let pipeline = expect gpu.queueMaterialPipeline({shaders: {CoverVertex, CoverFragment}, uniformBlocks: blocks,
+                                                      cullMode: .None, depthTest: false, attachments: {samples: 1}})
+    defer releasePipeline(gpu, pipeline)
+    Swag.require(not (expect gpu.materialPipelineReady(pipeline)))
+
+    gpu.waitForShaderCooks()
+    gpu.swapCooked()
+    Swag.require(expect gpu.materialPipelineReady(pipeline))
+    Swag.require((expect drawCover(gpu, pipeline)).argb == Pixel.Argb.Lime)
+    let after = gpu.stats()
+    Swag.require(after.shaderCompiles > before.shaderCompiles)
+    Swag.require(after.blockingCompiles == before.blockingCompiles)
+    Swag.require(after.swappedPipelines == 1)
+    Swag.require(after.failedCooks == 0)
+}
+
 // Builds the textured square scene with a red image.
 func redSquare()->Prism.Scene
 {

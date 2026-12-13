@@ -106,6 +106,11 @@ struct PageSteps
         private selectPage: func||(u64)
     }
 
+    private commandTarget: maybe *Wnd
+    private previousCommand: WndId = ""
+    private nextCommand:     WndId = ""
+    private pageCommandId:   WndId = ""
+
     counter:             maybe *IconButton     // The position, between the arrows or on the reading line; absent when the reader names its places itself.
     reading:             bool     // Whether the position is the reading line's, fitted to its words.
     unit:                PageUnit
@@ -116,10 +121,32 @@ struct PageSteps
 
 impl PageSteps
 {
+    internal mtd bindCommands(target: *Wnd, previous, next, page: WndId)
+    {
+        .commandTarget = target
+        .previousCommand = previous
+        .nextCommand     = next
+        .pageCommandId   = page
+    }
+
+    private mtd directionCommand(direction: s32)->WndId => direction < 0 ? .previousCommand : .nextCommand
+
+    private mtd requestPage()
+    {
+        if let target = .commandTarget
+        {
+            target.sendCommandEvent(.pageCommandId)
+        }
+        else
+        {
+            .promptGoToPage()
+        }
+    }
+
     private mtd step(parent: *Wnd, direction: s32)->*IconButton
     {
         let button = createPageStep(parent, direction)
-        button.sigPressed += func|steps = me, direction|(_) { steps.turnPage(direction) }
+        button.sigPressed += func|steps = me, direction|(_) { steps.turn(direction) }
         return button
     }
 
@@ -137,7 +164,7 @@ impl PageSteps
             .toolTip   = pageCommand(unit)
             .setForm(.Rectangle)
             .style.setFont(parent.theme().createDefaultFontFs(12), .Regular)
-            .sigPressed += func|steps = me|(_) { steps.promptGoToPage() }
+            .sigPressed += func|steps = me|(_) { steps.requestPage() }
         }
 
         .counter    = counter
@@ -156,7 +183,7 @@ impl PageSteps
             .toolTip   = pageCommand(unit)
             .style.setFont(reading.theme().createDefaultFontFs(12), .Regular)
             .style.addStyleSheetColors("btnIcon_Text $label_TextFaint")
-            .sigPressed += func|steps = me|(_) { steps.promptGoToPage() }
+            .sigPressed += func|steps = me|(_) { steps.requestPage() }
         }
 
         .counter = counter
@@ -220,7 +247,16 @@ impl PageSteps
     // Turns the page in `direction` when its arrow allows it.
     mtd turn(direction: s32)
     {
-        if .canTurn(direction)
+        if not .canTurn(direction)
+        {
+            return
+        }
+
+        if let target = .commandTarget
+        {
+            target.sendCommandEvent(.directionCommand(direction))
+        }
+        else
         {
             .turnPage(direction)
         }
@@ -275,7 +311,27 @@ impl PageSteps
         })
         dialog.validateResult = func|steps = me, dialog|(_, result)->bool
         {
-            return result != Dialog.BtnOk or steps.goToTypedPage(dialog.text())
+            if result != Dialog.BtnOk
+            {
+                return true
+            }
+
+            let text = dialog.text()
+            if steps.typedPageIndex(text) >= steps.totalSteps
+            {
+                return false
+            }
+
+            if let target = steps.commandTarget
+            {
+                target.sendCommandEvent(steps.pageCommandId, ["--page", text.toString()])
+            }
+            else
+            {
+                discard steps.goToTypedPage(text)
+            }
+
+            return true
         }
 
         return dialog
@@ -288,6 +344,19 @@ impl PageSteps
         {
             discard .createPageDialog().doModal()
         }
+    }
+
+    internal mtd addPageTurn(entries: *LensEntries, direction: s32, title: string, defaultKey: KeyShortcut = {}, shortcut: string = "")
+    {
+        entries.add(title, direction < 0 ? .ChevronLeft : .ChevronRight,
+                    func|steps = me, direction|() { steps.turnPage(direction) },
+                    disabled: not .canTurn(direction), shortcut: shortcut,
+                    defaultKey: defaultKey, bindId: .directionCommand(direction))
+    }
+
+    internal mtd addPageJump(entries: *LensEntries)
+    {
+        .addPageJump(entries, .pageCommandId)
     }
 
     // Publishes direct navigation with the same wording as the counter.

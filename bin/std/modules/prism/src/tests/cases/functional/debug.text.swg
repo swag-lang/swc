@@ -7,7 +7,7 @@ using Core, Core.Math
 #test
 {
     let font = DebugDraw.debugFont()
-    Swag.require(font.ready and font.width == DebugDraw.AtlasWidth and font.height >= 32 and font.height <= 512)
+    Swag.require(font.ready and font.width == DebugDraw.AtlasWidth and font.height >= 32 and font.height <= 1024)
     Swag.require(font.pixels.count == cast(u64, font.width) * font.height * 4)
     Swag.require(font.ascender > 0 and
                  font.descender > 0 and
@@ -33,6 +33,10 @@ using Core, Core.Math
     // The font is monospaced; characters it does not hold draw as a question mark.
     Swag.require(font.advances[DebugDraw.glyphIndex('i')] == font.advances[DebugDraw.glyphIndex('W')])
     Swag.require(DebugDraw.glyphIndex(0xE9) == DebugDraw.glyphIndex('?') and DebugDraw.glyphIndex(10) == DebugDraw.glyphIndex('?'))
+    let bold   = DebugDraw.glyphIndex('A', .Bold)
+    let italic = DebugDraw.glyphIndex('A', .Italic)
+    Swag.require(bold != italic and font.glyphs[bold].height != 0 and font.glyphs[italic].height != 0)
+    Swag.require(font.glyphs[DebugDraw.iconGlyph(.Shaders)].width == DebugDraw.IconBitmapSize)
 }
 
 // Text is measured from its advances and lines, its padding around.
@@ -94,6 +98,165 @@ using Core, Core.Math
     writer = frame.writer()
     writer.text({0, 0, 0}, "a b")
     Swag.require(frame.recordCount() == 2)
+}
+
+// One panel per occupied anchor keeps its shared style and inset in output pixels.
+#test
+{
+    const sizes: [?] {width, height: u32, density: f32, fits: bool} = [
+        {640, 360, 1, true}, {344, 200, 1, true}, {760, 168, 1.5, true},
+        {550, 265, 1.25, true}, {20, 128, 1, false}, {200, 32, 2, false}]
+
+    var hud:     DebugDraw.Hud
+    let emitter: DebugDraw.IEmitter = ref hud
+    hud.set(.TopLeft, "debug-view", "Indirect diffuse lighting", DebugDraw.Hud.Forever)
+    hud.set(.TopLeft, "animation", "Animation paused", DebugDraw.Hud.Forever)
+    for anchor in DebugDraw.HudAnchor where anchor != .TopLeft
+    {
+        hud.post(anchor, "Cooking resources", DebugDraw.Hud.Forever)
+        hud.post(anchor, "Ready", DebugDraw.Hud.Forever)
+    }
+
+    for dimensions in sizes
+    {
+        let style = DebugDraw.HudStyle{}.scaled(dimensions.density)
+        hud.setStyle(style)
+        var frame: DebugDraw.Frame
+        frame.reset({})
+        var writer  = frame.writer()
+        let context = OverlayContext{width: dimensions.width / 2, height: dimensions.height / 2,
+                                     outputWidth: dimensions.width, outputHeight: dimensions.height}
+        emitter.emit(ref context, ref writer)
+
+        if not dimensions.fits
+        {
+            Swag.require(frame.recordCount() == 0)
+            continue
+        }
+
+        const Epsilon = 1e-3_f32
+        let width  = cast(f32, dimensions.width)
+        let height = cast(f32, dimensions.height)
+        var anchors: [DebugDraw.HudAnchorCount] bool
+        var bands:   Array!{Rectangle}
+        for i in frame.blockCount()
+        {
+            let block = frame.block(i)
+            if block.kind != .Rect
+            {
+                continue
+            }
+
+            for record in block.records[0 until block.used]
+            {
+                let band = Rectangle{record.b.x, record.b.y, record.b.z, record.width}
+                Swag.require(band.x >= style.margin - Epsilon and band.y >= style.margin - Epsilon)
+                Swag.require(band.right() <= width - style.margin + Epsilon and band.bottom() <= height - style.margin + Epsilon)
+                Swag.require(record.color == DebugDraw.packColor(style.veil))
+                Swag.require(record.a.z == style.radius)
+                for other in bands
+                {
+                    let overlapX = Math.min(band.right(), other.right()) - Math.max(band.x, other.x)
+                    let overlapY = Math.min(band.bottom(), other.bottom()) - Math.max(band.y, other.y)
+                    Swag.require(overlapX <= Epsilon or overlapY <= Epsilon)
+                }
+
+                bands.add(band)
+                let left   = Math.isEqualEpsilon(band.x, style.margin, Epsilon)
+                let center = Math.isEqualEpsilon(band.horzCenter(), width * 0.5, 0.5)
+                let right  = Math.isEqualEpsilon(band.right(), width - style.margin, Epsilon)
+                let top    = Math.isEqualEpsilon(band.y, style.margin, Epsilon)
+                let bottom = Math.isEqualEpsilon(band.bottom(), height - style.margin, Epsilon)
+                let column = left ? 0 : center ? 1 : right ? 2 : 3
+                if column < 3 and (top or bottom)
+                {
+                    anchors[(bottom ? 3 : 0) + column] = true
+                }
+            }
+        }
+
+        Swag.require(bands.count == DebugDraw.HudAnchorCount)
+        for reachedMargin, index in anchors
+        {
+            Swag.require(reachedMargin, Format.toString("anchor % at % x % (scale %)", index, dimensions.width, dimensions.height, dimensions.density))
+        }
+    }
+}
+
+// The view publishes active modes in the top-left panel and removes them when they end.
+#test
+{
+    var hud:      DebugDraw.Hud
+    var state:    ViewHudState
+    var settings: RenderSettings
+    state.updateModes(ref hud, settings, [])
+    Swag.require(hud.lineCount(.TopLeft) == 0)
+
+    settings.screenSpace.debugView = .Normals
+    settings.neutralLighting       = true
+    let players: [1] AnimationPlayer = [{clip: 0, paused: true}]
+    state.updateModes(ref hud, settings, players)
+    Swag.require(hud.lineCount(.TopLeft) == 3)
+    state.updateModes(ref hud, settings, players)
+    Swag.require(hud.lineCount(.TopLeft) == 3)
+    Swag.require(hud.lineCount(.BottomRight) == 0)
+
+    settings.neutralLighting = false
+    state.updateModes(ref hud, settings, [])
+    Swag.require(hud.lineCount(.TopLeft) == 1)
+    state.settings.modes = false
+    state.updateModes(ref hud, settings, [])
+    Swag.require(hud.lineCount(.TopLeft) == 0)
+}
+
+// Cache hits are silent, while work updates one line per category.
+#test
+{
+    var hud: DebugDraw.Hud
+    var activity = ViewActivityLog{hud: ref hud}
+    reportViewShaders(ref activity, {found: 3}, {})
+    Swag.require(hud.lineCount(.BottomRight) == 0)
+
+    reportViewCook(ref activity, .Environment, .Started)
+    Swag.require(hud.lineCount(.BottomRight) == 1)
+    reportViewCook(ref activity, .Environment, .Finished)
+    Swag.require(hud.lineCount(.BottomRight) == 1)
+    reportViewShaders(ref activity, {found: 4, compiled: 1}, {})
+    Swag.require(hud.lineCount(.BottomRight) == 2)
+}
+
+// The panel prioritizes recent entries and animates the rows through a change in capacity.
+#test
+{
+    var lines: Array!{DebugDraw.HudLine}
+    for i in 7
+    {
+        lines.add({id: i + 1, serial: i + 1})
+    }
+
+    var frame: DebugDraw.Frame
+    frame.reset({})
+    var writer    = frame.writer()
+    var panel: DebugDraw.HudLogPanel
+    let style     = DebugDraw.HudStyle{}
+    let placement = DebugDraw.HudPanelPlacement{{400, 280}, 340, 220, .BottomRight}
+    panel.draw(ref writer, lines.toSlice(), placement, style, 1000)
+    Swag.require(panel.hidden == 2 and panel.rows.count == 5)
+    Swag.require(panel.rows[0].line.id == 7 and panel.rows[0].slot == 0)
+
+    lines.add({id: 8, serial: 8})
+    panel.draw(ref writer, lines.toSlice(), placement, style, 1030)
+    Swag.require(panel.hidden == 3 and panel.rows.count == 6)
+    Swag.require(panel.rows[0].line.id == 7 and panel.rows[0].slot > 0 and panel.rows[0].slot < 1)
+    Swag.require(not panel.rows[4].visible and panel.rows[4].opacity > 0 and panel.rows[4].opacity < 1)
+    Swag.require(panel.rows[5].line.id == 8 and panel.rows[5].visible)
+
+    panel.draw(ref writer, lines.toSlice(), placement, style, 1300)
+    Swag.require(panel.rows.count == 5)
+    lines.removeAtOrdered(6)
+    panel.draw(ref writer, lines.toSlice(), placement, style, 1330)
+    Swag.require(panel.hidden == 2 and panel.rows.count == 6)
+    Swag.require(not panel.rows[0].visible and panel.rows[0].opacity > 0 and panel.rows[0].opacity < 1)
 }
 
 // Text through the renderer: the overlay uploads the font once, names its glyph table, atlas and

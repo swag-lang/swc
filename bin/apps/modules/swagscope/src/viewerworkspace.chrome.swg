@@ -22,7 +22,6 @@ struct SceneTabs
     items:          Array!{SceneTabItem}
     hidden:         Array!{u64}
     moreText:       String
-    pickIds:        Array!{String}
     hovered:        u64 = Swag.U64.Max
     closeHot:       bool
 }
@@ -37,7 +36,6 @@ impl SceneTabs
     const GlyphGap   = 6.0
     const LabelLimit = 180.0     // Widest name an inactive tab shows.
     const MinWidth   = 84.0      // Narrowest an inactive tab gets before the rest go in the chip.
-    const PickPrefix = "scope.scene.tabs.pick"
 
     func create(workspace: *ViewerWorkspace)->*SceneTabs
     {
@@ -300,30 +298,18 @@ impl SceneTabs
     mtd closeRect(item: Math.Rectangle)->Math.Rectangle =>
     {item.right() - .closeTrailing() - CloseSize, item.vertCenter() - CloseSize * 0.5, CloseSize, CloseSize}
 
-    // Lists the scenes the strip has no room for, and opens the one chosen.
-    // Lists the scenes the strip has no room for, and opens the one chosen.
+    // Lists the scenes the strip has no room for.
     private mtd showHiddenMenu(position: Math.Point)
     {
-        // The menu keeps the identifiers it is given; they live here until it closes.
-        .pickIds.clear()
+        let menu = MenuCtrl.createPopup(me, owner: .workspace.activeDocument())
         for scene in .hidden
         {
-            .pickIds.add(Format.toString("%.%", PickPrefix, scene))
-        }
-
-        let menu = MenuCtrl.createPopup(me, owner: .workspace.activeDocument())
-        for scene, index in .hidden
-        {
             let icon = .hasGlyph(scene) ? .glyph(scene) : Icon{}
-            discard menu.addItem(.label(scene), .pickIds[index], icon: icon)
+            let option = Format.toString("--tab=%", scene + 1)
+            menu.addItem(.label(scene), TabCommands.Select, icon: icon).setArguments([option.toString()])
         }
 
-        let chosen = menu.doModal(position, autoDestroy: true, dispatchCommand: false) orelse ""
-        for scene, index in .hidden where chosen == .pickIds[index]
-        {
-            .workspace.selectScene(scene)
-            break
-        }
+        discard menu.doModal(position, autoDestroy: true)
     }
 
     private mtd showTabMenu(index: u64, position: Math.Point)
@@ -361,29 +347,16 @@ impl SceneTabs
 
         menu.addItems([TabCommands.New, TabCommands.NewGrid, TabCommands.OpenFile, TabCommands.OpenFolder])
         menu.addSeparator()
-        menu.addItems([TabCommands.Close, TabCommands.CloseOthers, TabCommands.CloseAll])
-        let chosen = menu.doModal(position, .AnchorBottomCenter, autoDestroy: true, dispatchCommand: false) orelse ""
-        switch chosen
+        let tab = Format.toString("--tab=%", index + 1)
+        for id in [TabCommands.Close, TabCommands.CloseOthers]
         {
-        case TabCommands.Close:
-            .workspace.closeScene(index)
-
-        case TabCommands.CloseOthers:
-            .workspace.closeTabs(keep: index)
-
-        case "":
-            return
-
-        default:
-            if isPathMenuAction(chosen)
-            {
-                owner.runFileAction(chosen, chosen == ViewerCommands.CopyLocation ? location : path)
-            }
-            else
-            {
-                discard owner.runCommand(chosen)
-            }
+            let state = owner.sendComputeCommandStateEvent(id)
+            menu.addItem(state.name, id, state.icon).setArguments([tab.toString()])
         }
+
+        menu.addItem(TabCommands.CloseAll)
+        setPathMenuArguments(menu, path, location: location)
+        discard menu.doModal(position, .AnchorBottomCenter, autoDestroy: true)
     }
 
     // Reports whether the tab at `index` in `items` shows its cross: the active one always, any
@@ -502,7 +475,8 @@ impl IWnd for SceneTabs
             let close = .closeRect(item.rect)
             if evt.button == .Middle or evt.button == .Left and .showsClose(index) and close.contains(point)
             {
-                .workspace.closeScene(item.scene)
+                let option = Format.toString("--tab=%", item.scene + 1)
+                .workspace.activeDocument().sendCommandEvent(TabCommands.Close, [option.toString()])
             }
             else if evt.button == .Left and item.scene == .workspace.active
             {
@@ -511,7 +485,8 @@ impl IWnd for SceneTabs
             }
             else if evt.button == .Left
             {
-                .workspace.selectScene(item.scene)
+                let option = Format.toString("--tab=%", item.scene + 1)
+                .workspace.activeDocument().sendCommandEvent(TabCommands.Select, [option.toString()])
             }
             else if evt.button == .Right
             {

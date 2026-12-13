@@ -133,11 +133,7 @@ private impl Panel
 
     mtd showZoomMenu()
     {
-        let percent = Viewer.pickZoom(me, .zoomLabel, .zoomPercent)
-        if percent
-        {
-            Viewer.sendZoomCommand(me, "scope.html.setZoom", percent)
-        }
+        Viewer.showZoomChoices(me, .zoomLabel, .zoomPercent, "scope.html.setZoom")
     }
 
     // Names the encoding the page is read with and what decided it, the way the information
@@ -205,7 +201,15 @@ private impl Panel
             let zoom = Viewer.requestedZoom(evt, viewer.zoomPercent)
             if zoom
             {
-                viewer.setZoom(zoom)
+                if evt is KeyEvent
+                {
+                    Viewer.sendZoomCommand(viewer, "scope.html.setZoom", zoom)
+                }
+                else
+                {
+                    viewer.setZoom(zoom)
+                }
+
                 return true
             }
 
@@ -309,8 +313,8 @@ func createViewer(host: Viewer.Host)
     host.setLensSource(func|result|(entries) { result.describeLens(entries) })
 
     host.setLifecycle({isLoading: func|result|()->bool => result.view.isLoading()})
-    result.view.sigLinkActivated += func(_, url)
+    result.view.sigLinkActivated += func|result|(_, url)
     {
-        Env.openUrl(url)
+        result.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", url).toString()])
     }
 }

@@ -108,9 +108,8 @@ internal struct LightSlice
 // ends with a range of a flat list of light indices. Directional lights reach every cluster and
 // are listed apart, up to [[Prism.LightGrid.MaxDirectionalLights]].
 //
-// The build runs as jobs of a [[Core.Threading.TaskGraph]] once there are enough lights to pay
-// for them: bounding in chunks of lights, then one job per slice, each writing only its own
-// lists, then a join into the upload order. The result does not depend on the scheduling.
+// The build bounds chunks of lights in parallel, then fills independent depth slices in parallel
+// and joins their lists in upload order. The result does not depend on the scheduling.
 //
 // [[Prism.LightGrid.upload]] copies a header, the lights, the shadow views, the cluster table and
 // the index list into one storage buffer of the device, an array of texels of four 32-bit words
@@ -143,7 +142,6 @@ struct LightGrid
     indices:     Array!{u32}             // Light indices of every cluster, in cluster order.
     shadowViews: Array!{GpuShadowView}
     header:      LightHeader
-    jobs:        Threading.TaskGraph
     parallelAt:  u64 = ParallelLights    // Local lights from which the build runs as jobs.
 
     // Device copy.
@@ -697,32 +695,22 @@ internal impl LightGrid
         }
     }
 
-    // Runs the bounding and the slices as jobs of the task graph.
+    // Joins only the light grid's own work at each stage.
     mtd buildParallel()
     {
         let grid = me
-        .jobs.reset()
-        let bound = .jobs.add(func|grid|(job)
+        let count = .bounds.count
+        let chunks = (count + BoundChunk - 1) / BoundChunk
+        parallel for |grid, count| chunk in chunks
         {
-            let count  = grid.bounds.count
-            let chunks = (count + BoundChunk - 1) / BoundChunk
-            for chunk in chunks
-            {
-                discard job.spawn(func|grid, chunk, count|(_) { grid.boundLights(chunk * BoundChunk, Math.min(count, (chunk + 1) * BoundChunk)) })
-            }
-        })
+            grid.boundLights(chunk * BoundChunk, Math.min(count, (chunk + 1) * BoundChunk))
+        }
 
-        let fill = .jobs.add(func|grid|(job)
+        .binSlices()
+        parallel for |grid| slice in Slices
         {
-            grid.binSlices()
-            for slice in Slices
-            {
-                discard job.spawn(func|grid, slice|(_) { grid.fillSlice(slice) })
-            }
-        })
-
-        .jobs.precede(bound, fill)
-        assume .jobs.run()
+            grid.fillSlice(cast(u32, slice))
+        }
     }
 
     // Joins the slices into the cluster table and the index list, cluster by cluster.

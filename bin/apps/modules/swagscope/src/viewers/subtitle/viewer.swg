@@ -476,18 +476,18 @@ impl IWnd for CueSheet
         let panel = .panel
         switch
         {
-        case evt.modifiers == .Control and (evt.key == .PageUp or evt.key == .Up):     discard panel.navigateCue(false)
-        case evt.modifiers == .Control and (evt.key == .PageDown or evt.key == .Down): discard panel.navigateCue(true)
-        case evt.modifiers == .Control and evt.key == .Home:                           discard panel.navigateCueBoundary(false)
-        case evt.modifiers == .Control and evt.key == .End:                            discard panel.navigateCueBoundary(true)
-        case evt.modifiers == .Control and evt.key == .C:                              panel.copySelectionOrCurrentCue()
-        case evt.modifiers == (.Control | .Shift) and evt.key == .C:                   panel.copySelectedCues()
-        case evt.modifiers == .Shift and evt.key == .Up:                               discard panel.navigateCue(false, extend: true)
-        case evt.modifiers == .Shift and evt.key == .Down:                             discard panel.navigateCue(true, extend: true)
-        case evt.modifiers == .None and evt.key == .Up:                                discard panel.navigateCue(false)
-        case evt.modifiers == .None and evt.key == .Down:                              discard panel.navigateCue(true)
-        case evt.modifiers == .None and evt.key == .Home:                              discard panel.navigateCueBoundary(false)
-        case evt.modifiers == .None and evt.key == .End:                               discard panel.navigateCueBoundary(true)
+        case evt.modifiers == .Control and (evt.key == .PageUp or evt.key == .Up):     panel.sendCommandEvent("scope.subtitle.previousCue")
+        case evt.modifiers == .Control and (evt.key == .PageDown or evt.key == .Down): panel.sendCommandEvent("scope.subtitle.nextCue")
+        case evt.modifiers == .Control and evt.key == .Home:                           panel.sendCommandEvent("scope.subtitle.firstCue")
+        case evt.modifiers == .Control and evt.key == .End:                            panel.sendCommandEvent("scope.subtitle.lastCue")
+        case evt.modifiers == .Control and evt.key == .C:                              panel.sendCommandEvent("scope.subtitle.copyCue")
+        case evt.modifiers == (.Control | .Shift) and evt.key == .C:                   panel.sendCommandEvent("scope.subtitle.copySelectedCues")
+        case evt.modifiers == .Shift and evt.key == .Up:                               panel.sendCommandEvent("scope.subtitle.previousCue", ["--extend"])
+        case evt.modifiers == .Shift and evt.key == .Down:                             panel.sendCommandEvent("scope.subtitle.nextCue", ["--extend"])
+        case evt.modifiers == .None and evt.key == .Up:                                panel.sendCommandEvent("scope.subtitle.previousCue")
+        case evt.modifiers == .None and evt.key == .Down:                              panel.sendCommandEvent("scope.subtitle.nextCue")
+        case evt.modifiers == .None and evt.key == .Home:                              panel.sendCommandEvent("scope.subtitle.firstCue")
+        case evt.modifiers == .None and evt.key == .End:                               panel.sendCommandEvent("scope.subtitle.lastCue")
         default: evt.accepted = false
         }
     }
@@ -500,6 +500,8 @@ one marked with the caret.
 It shows the cues of the minute around the current cue, so the reader sees where the dialogue
 thickens and where it rests.
 */
+private struct CueNavigationOptions { extend: bool }
+
 struct CueRhythm
 {
     using wnd: Wnd
@@ -1290,6 +1292,13 @@ impl Panel
     }
 
     // Moves to an adjacent cue. With no current cue, begin at the first cue in either direction.
+    mtd navigateCueCommand(forward: bool, arguments: [..] const string)
+    {
+        var options: CueNavigationOptions
+        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard .navigateCue(forward, extend: options.extend)
+    }
+
     mtd navigateCue(forward: bool, extend = false)->bool
     {
         let count = .track!.cueCount()
@@ -1425,7 +1434,7 @@ impl Panel
             return
         }
 
-        entries.add(strings.ui_CopyCue, .Copy, func|view = me|() { view.copyCurrentCue() }, disabled: .currentCue >= count, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.subtitle.copyCue")
+        entries.add(strings.ui_CopyCue, .Copy, func|view = me|() { view.copySelectionOrCurrentCue() }, disabled: .currentCue >= count, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.subtitle.copyCue")
         entries.add(strings.ui_InspectCue, .Information, func|view = me|() { view.inspectCurrentCue() }, disabled: .currentCue >= count, bindId: "scope.subtitle.inspectCue")
         if .track and .track.format == .WebVtt
         {
@@ -1438,8 +1447,12 @@ impl Panel
         entries.add(strings.ui_ExportNormalized, .SaveAs, func|view = me|() { view.promptExportNormalizedTranscript() }, disabled: not count, bindId: "scope.subtitle.exportNormalized")
 
         entries.add(.minimumCueDuration > 0 ? strings.ui_ClearDurationFilter : strings.ui_FilterDuration, .Filter, func|view = me|() { view.promptFilterDuration() }, bindId: "scope.subtitle.filterDuration")
-        entries.add(strings.ui_PreviousCue, .ChevronLeft, func|view = me|() { discard view.navigateCue(false) }, defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.subtitle.previousCue")
-        entries.add(strings.ui_NextCue, .ChevronRight, func|view = me|() { discard view.navigateCue(true) }, defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.subtitle.nextCue")
+        entries.addArgumentCommand("scope.subtitle.previousCue", strings.ui_PreviousCue, .ChevronLeft,
+                                   func|view = me|(args) { view.navigateCueCommand(false, args) },
+                                   defaultKey: {modifiers: .Control, key: .PageUp})
+        entries.addArgumentCommand("scope.subtitle.nextCue", strings.ui_NextCue, .ChevronRight,
+                                   func|view = me|(args) { view.navigateCueCommand(true, args) },
+                                   defaultKey: {modifiers: .Control, key: .PageDown})
         entries.add(strings.ui_FirstCue, .ChevronUp, func|view = me|() { discard view.navigateCueBoundary(false) }, defaultKey: {modifiers: .Control, key: .Home}, bindId: "scope.subtitle.firstCue")
         entries.add(strings.ui_LastCue, .ChevronDown, func|view = me|() { discard view.navigateCueBoundary(true) }, defaultKey: {modifiers: .Control, key: .End}, bindId: "scope.subtitle.lastCue")
     }

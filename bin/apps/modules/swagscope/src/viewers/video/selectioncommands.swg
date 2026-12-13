@@ -192,10 +192,13 @@ impl Panel
     {
         let local = texts()
         let ready = .playButton.isEnabled()
-        entries.addArgumentCommand(FilmCommands.Speed, local.cmd_Speed, .PlaybackSpeed, func|view = me|(args) { view.setNamedSpeed(args) }, disabled: not ready, list: false)
+        entries.addArgumentCommand(FilmCommands.Speed, local.cmd_Speed, .PlaybackSpeed, func|view = me|(args) { view.setNamedSpeed(args) }, disabled: not ready, list: false,
+                                   argumentHelp: "Use --rate with a supported playback multiplier, for example --rate=1.5.")
+        entries.addArgumentCommand(FilmCommands.Audio, local.cmd_AudioTrack, .AudioTracks, func|view = me|(args) { view.selectNamedAudioTrack(args) }, disabled: not ready, list: false,
+                                   argumentHelp: "Use --track with a one-based audio track number.")
+        entries.addArgumentCommand(FilmCommands.Subtitle, local.cmd_Subtitles, .Wrap, func|view = me|(args) { view.selectNamedSubtitle(args) }, disabled: not ready, list: false,
+                                   argumentHelp: "Use --source=Off, Embedded, or Sidecar and supply a one-based --track for Embedded or Sidecar.")
         entries.addArgumentCommand(FilmCommands.Volume, local.ui_TipVolume, .Volume, func|view = me|(args) { view.setNamedVolume(args) }, disabled: not ready, list: false)
-        entries.addArgumentCommand(FilmCommands.Audio, local.cmd_AudioTrack, .AudioTracks, func|view = me|(args) { view.selectNamedAudioTrack(args) }, disabled: not ready, list: false)
-        entries.addArgumentCommand(FilmCommands.Subtitle, local.cmd_Subtitles, .Wrap, func|view = me|(args) { view.selectNamedSubtitle(args) }, disabled: not ready, list: false)
         if not ready or entries.prefix == .Line or (entries.prefix == .None and entries.query.isEmpty())
         {
             return

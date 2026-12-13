@@ -64,8 +64,10 @@ The survey continues tomorrow.
     window.sendCommandEvent(ViewerCommands.SearchResults)
     let results = window.searchResults
     completeResultRows(ref host, results)
-    host.clickPopupMenuItemWhenShown(ViewerSearchResults.contextRadiusCommand(48))
+    clickScopeContextRadiusWhenShown(ref host, 48)
     host.keyPress(.F10, .Shift)
+    host.app.sigFrame.clear()
+    host.pumpPostedEvents()
     completeResultRows(ref host, results)
     Swag.require(results.contextReady and results.lineNumbers.count == 1)
     Swag.require(Utf8.startsWith(results.contextLabel.text(), "…") and Utf8.endsWith(results.contextLabel.text(), "…"))
@@ -83,7 +85,7 @@ The survey continues tomorrow.
         var choices: u32
         for item in menu.items where item and item.rg == .ExclusiveGroup
         {
-            let selected = item.id == ViewerSearchResults.contextRadiusCommand(48)
+            let selected = item.name == Format.toString(appStrings().ui_SearchResultContextRadius, 48)
             Swag.require(item.checked == selected)
             choices += 1
         }

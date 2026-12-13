@@ -93,7 +93,7 @@ struct VulkanDeviceStats
 // from its record of resource states, and leave every resource they touched in its resting state.
 // When a submission holds several lists and every one is explicit, the device first moves its
 // record through their barriers in list order, then translates the lists as parallel jobs of a
-// [[Core.Threading.TaskGraph]], each into a command buffer of its own command pool.
+// parallel jobs, each into a command buffer of its own command pool.
 struct VulkanDevice
 {
     loader:           Loader
@@ -164,7 +164,6 @@ struct VulkanDevice
     readback:        VulkanChunk     // Host buffer of readTarget and readTexture.
 
     // Parallel translation of the lists of one submission.
-    encodeJobs:       Threading.TaskGraph
     encodeLock:       Swag.Mutex     // Guards what jobs share: chunks, descriptor pools, variants, pass views.
     parallelCommands: u64            // Commands a submission holds at least to translate in parallel.
 }
@@ -177,7 +176,9 @@ impl VulkanDevice
     // with `validation`, no validation layer. Without shaderc, the device runs from the shaders
     // its tiers hold, among them the baked set, and creating a pipeline whose shaders are in no
     // tier fails, unless it names fallback shaders a tier holds.
-    func open(options: VulkanDeviceOptions = {})->*VulkanDevice fail
+    func open(options: VulkanDeviceOptions = {})->*VulkanDevice fail => try openObserved(options, null)
+
+    internal func openObserved(options: VulkanDeviceOptions, onCompile: maybe func||())->*VulkanDevice fail
     {
         // Tables of entry points start unresolved: the device starts as zeroed memory, which is
         // the default of every other field.
@@ -191,6 +192,7 @@ impl VulkanDevice
         try result.pickPhysicalDevice()
         try result.createDevice()
         try result.createCaches()
+        result.shaderCache.setCompileObserver(onCompile)
         try result.createTables()
         try result.createDefaults()
         result.describe()

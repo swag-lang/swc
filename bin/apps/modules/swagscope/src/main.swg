@@ -11,19 +11,9 @@ const SurfaceId     = "swag.scope"
 private const ViewerCommandHelp = """
 Swag Scope
   swagscope [FILE_OR_FOLDER ...]
-  swagscope --orbit-preview [--window-rect=X,Y,WIDTH,HEIGHT] SCENE
+  swagscope --mcp
 
-  --grid                     Open the given files side by side in a grid.
-  --window-rect=RECT         Set the outer window rectangle in physical pixels.
-  --orbit-preview            Repeat a camera path through the scene.
-  --drag-preview             Orbit around a fixed pivot during the camera preview.
-  --background-preview       Keep the foreground window active on Windows.
-  --profile-preview          Print frame and GPU pass timings during the camera preview.
-  --freeze-model-animation   Pause the model while the preview camera moves.
-  --model-debug=VIEW         Inspect the preview in one of these views
-    probes, probe-state, probe-light, probe-depth, bvh, diffuse, ao,
-    reflections, motion, direct, unshadowed.
-  --help                     Show this help.
+  --help  Show this help.
 """
 
 // Selects a path without touching its drive; classification happens after the first frame.
@@ -52,41 +42,6 @@ func viewerStartupFile(arguments: [..] const string)->String
 {
     let files = viewerStartupFiles(arguments)
     return files.isEmpty() ? String{} : files[0]
-}
-
-// Reads an outer window rectangle in physical pixels, including negative monitor coordinates.
-func viewerWindowRectangle(arguments: [..] const string)->Math.Rectangle fail
-{
-    const Flag = "--window-rect="
-    for argument in arguments where Utf8.startsWith(argument, Flag)
-    {
-        let fields = Tokenize.split(argument[Flag.count to], ','_u8, removeEmpty: false)
-        if fields.count != 4
-        {
-            fail Errors.BadParameterError{"--window-rect needs X,Y,WIDTH,HEIGHT in physical pixels"}
-        }
-
-        var values: [4] s32
-        for field, index in fields
-        {
-            let component = try StrConv.parseS32(field)
-            if component.ovf or component.eat != field.count
-            {
-                fail Errors.BadParameterError{"--window-rect needs four whole numbers"}
-            }
-
-            values[index] = component.value
-        }
-
-        if values[2] <= 0 or values[3] <= 0 or values[2] > 65535 or values[3] > 65535
-        {
-            fail Errors.BadParameterError{"--window-rect accepts a width and height from 1 to 65535"}
-        }
-
-        return Math.Rectangle{values[0], values[1], values[2], values[3]}
-    }
-
-    return {}
 }
 
 // Runs the viewer review over the fixture directory it names: `--review-viewers=<directory>`.
@@ -120,8 +75,45 @@ private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
     }
 }
 
+func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectangle, automation = false, activate = true)->*ViewerWorkspace fail
+{
+    g_App.setAppIcon(expect Image.decode(".png", AppIcon))
+    if not automation
+    {
+        g_App.setStatePath(Path.combine(Env.getSpecialDirectory(.UserAppData), "Swag", "scope", "settings.scc"))
+    }
+
+    registerAppStrings(ref g_App.resources)
+
+    let initial = bounds.isEmpty() ? Math.Rectangle{80, 50, ViewerWindow.MinWidth, 680} : bounds
+    var flags = SurfaceFlags.StandardWindow | .DirectPresentation
+    if not activate
+    {
+        flags |= .NoActivate
+    }
+
+    let surface = try g_App.createSurface(cast(s32, initial.x), cast(s32, initial.y), cast(s32, initial.width), cast(s32, initial.height),
+                                          flags, surfaceId: automation ? null : SurfaceId)
+    g_App.theme.setDark()
+    g_App.notifyThemeChanged()
+    surface.setTitle(ProductName)
+
+    let workspace = ViewerWorkspace.create(surface.wnd, #move index)
+    workspace.automation    = automation
+    workspace.startupWindow = bounds
+    workspace.primary.home.useSystemPlaces = true
+    workspace.primary.home.refresh()
+    return workspace
+}
+
 #main
 {
+    if Env.hasArgument("--mcp")
+    {
+        try runScopeMcp()
+        return
+    }
+
     if Env.hasArgument("--help")
     {
         Console.println(ViewerCommandHelp)
@@ -134,48 +126,13 @@ private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
     }
 
     var index = createViewerPluginRegistry()
-
-    // Installers opt into registry work once. Normal viewing never pays for dozens of file-type
-    // registrations, which keeps both cold and warm launches on the shortest path.
     if Env.hasArgument("--register-file-types")
     {
         registerViewerFileTypes(ref index)
         return
     }
 
-    // Large image, audio, and video viewers fan their independent work through the runtime's
-    // shared worker pool. Starting it here keeps that cost out of the first opened file.
-
-    g_App.setAppIcon(expect Image.decode(".png", AppIcon))
-    g_App.setStatePath(Path.combine(Env.getSpecialDirectory(.UserAppData), "Swag", "scope", "settings.scc"))
-    registerAppStrings(ref g_App.resources)
-
-    let bounds = catch viewerWindowRectangle(Env.arguments()) as error
-    {
-        Console.println(Errors.message(error))
-        Env.exit(1)
-        return
-    }
-    let initial = bounds.isEmpty() ? Math.Rectangle{80, 50, ViewerWindow.MinWidth, 680} : bounds
-    var windowFlags = SurfaceFlags.StandardWindow | .DirectPresentation
-    if Env.hasArgument("--background-preview")
-    {
-        windowFlags |= .NoActivate
-    }
-
-    let surface = try g_App.createSurface(cast(s32, initial.x), cast(s32, initial.y), cast(s32, initial.width), cast(s32, initial.height),
-                                          windowFlags, surfaceId: SurfaceId)
-    g_App.theme.setDark()
-    g_App.notifyThemeChanged()
-    surface.setTitle(ProductName)
-
-    let workspace = ViewerWorkspace.create(surface.wnd, #move index)
-    workspace.orbitPreview = Env.hasArgument("--orbit-preview")
-    workspace.startupWindow = bounds
-    let window    = workspace.primary
-    window.home.useSystemPlaces = true
-    window.home.refresh()
-
+    let workspace = try createScopeWorkspace(#move index, {})
     // The file is queued before the window shows, so the first frame is the surface that
     // file is about to fill rather than the hint to drop one.
     let smokeDirectory = viewerSmokeDirectory(Env.arguments())
@@ -184,17 +141,16 @@ private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
         // The review owns termination after the last fixture. A compiler smoke frame bound would
         // otherwise be allowed to report success before a progressive viewer had finished.
         g_App.maxRunFrame = Swag.U32.Max
-        window.reviewSmokeFixtures(smokeDirectory)
+        workspace.primary.reviewSmokeFixtures(smokeDirectory)
     }
     else
     {
         workspace.startupFiles = viewerStartupFiles(Env.arguments())
         let count = workspace.startupFiles.count
-        workspace.startupLayout = Env.hasArgument("--grid") ? sceneGrid(count) :
-                                  (count == 2 ? SceneLayout.SideBySide : SceneLayout.Auto)
+        workspace.startupLayout = count == 2 ? SceneLayout.SideBySide : SceneLayout.Auto
     }
 
-    surface.show()
+    workspace.surface!.show()
 
     let exitCode = g_App.run()
     if exitCode

@@ -112,6 +112,7 @@ ui_UnmountOnSuspend    Démonter avant la mise en veille
 ui_UnmountOnSuspendHelp Démonter les lecteurs protégés avant la veille. Les lecteurs utilisés restent montés.
 ui_UnmountOnIdle       Démonter après une période d'inactivité
 ui_UnmountOnIdleHelp   Après % sans activité au clavier ou à la souris, démonter les lecteurs protégés qui ne sont pas utilisés.
+ui_IdleTimeout           Délai d’inactivité
 ui_Minutes             % minutes
 
 # The boxes that change a vault.

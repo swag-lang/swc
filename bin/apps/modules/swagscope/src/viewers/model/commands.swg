@@ -15,6 +15,12 @@ impl ModelCommands
     const Look        = "scope.model.firstPerson"
     const Grid        = "scope.model.grid"
 
+    const MoveCamera  = "scope.model.moveCamera"
+    const SetCamera   = "scope.model.setCamera"
+    const Animation   = "scope.model.setAnimation"
+    const Diagnostic  = "scope.model.setDiagnostic"
+
+    const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic]
     const CameraModes = [CursorOrbit, Look]
     const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Bounds, .Normals,
                                      .Wireframe, .DebugDisplay]
@@ -37,7 +43,7 @@ impl IActionUI for ModelCommands
         switch cxt.id
         {
         case .Options, .Reset, .Recenter, .Navigation, .CursorOrbit, .Look: return true
-        default: return ModelCommands.switchFor(cxt.id) != null
+        default: return Slice.contains(ModelCommands.Parameterized, cxt.id) or ModelCommands.switchFor(cxt.id) != null
         }
     }
 
@@ -45,6 +51,43 @@ impl IActionUI for ModelCommands
     {
         let view = assume cast(*ModelView, unwrap cxt.wnd)
         let strings = texts()
+        if Slice.contains(ModelCommands.Parameterized, cxt.id)
+        {
+            evt.disabled = view.paintedFrames == 0
+            evt.argumentRequired = true
+            evt.updatedFields |= .Name | .Disabled
+            switch cxt.id
+            {
+            case .MoveCamera:
+                evt.name = "Move Camera"
+                evt.help = "Orbit, translate, or dolly the current 3D camera."
+                evt.argumentHelp = "Pass one or more of --yaw-degrees, --pitch-degrees, --right, --up, --forward, and --dolly-factor. Translation uses scene units. For example, use --yaw-degrees=20."
+
+            case .SetCamera:
+                evt.name = "Set Camera"
+                evt.help = "Restore an absolute 3D camera pose."
+                evt.argumentHelp = "Required numeric tokens --yaw-degrees, --pitch-degrees, --distance, --x, --y and --z. The pitch is between -89 and 89. The distance is positive and x, y and z are the world-space target."
+
+            case .Animation:
+                evt.name = "Set Model Animation"
+                evt.help = "Play or pause the active model animation."
+                evt.argumentHelp = "Use --playing=true to play or --playing=false to pause."
+                if view.clipNames.isEmpty()
+                {
+                    evt.disabled = true
+                    evt.reason = "The model has no animation clips."
+                    evt.updatedFields |= .Reason
+                }
+
+            case .Diagnostic:
+                evt.name = "Set Model Diagnostic"
+                evt.help = "Select a diagnostic for the rendered model."
+                evt.argumentHelp = "Use --view with normal, probes, probe-state, probe-light, probe-depth, bvh, diffuse, ao, reflections, motion, direct, or unshadowed."
+            }
+
+            return true
+        }
+
         var glyph: ThemeIcons
         if let found = ModelCommands.switchFor(cxt.id)
         {
@@ -123,6 +166,10 @@ impl IActionUI for ModelCommands
 
         switch cxt.id
         {
+        case .MoveCamera:  catch view.moveCameraCommand(cxt.arguments) { return false }
+        case .SetCamera:   catch view.setCameraCommand(cxt.arguments) { return false }
+        case .Animation:   catch view.setAnimationCommand(cxt.arguments) { return false }
+        case .Diagnostic:  catch view.setDiagnosticCommand(cxt.arguments) { return false }
         case .Options:     view.showOptions()
         case .Reset:       view.resetOptions()
         case .Recenter:    view.resetCamera()

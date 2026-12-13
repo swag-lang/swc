@@ -109,7 +109,8 @@ of tabs inside a scene.
 | Lens: Compare With… | A view beside the active one, in comparison mode. Inside a scene that already has several views, the comparison opens in a new tab. |
 | Explorer: several files selected, then `↵` | One scene holding them, in the Auto layout |
 | Explorer: two files selected, then Compare | A new side-by-side scene, compared and linked |
-| Command line: `swagscope a b` | One scene side by side; `--grid` opens a grid |
+| Command line: `swagscope a b` | One scene side by side |
+| MCP: `open_files` with a grid layout | One scene in a grid |
 
 ![Dropping a file](../../../bin/apps/modules/swagscope/src/tests/goldens/scene.drop.encre.png)
 

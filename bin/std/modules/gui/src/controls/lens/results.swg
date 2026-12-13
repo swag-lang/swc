@@ -209,6 +209,7 @@ struct Results
             prefix:   Prefix                 // Prefix the reader typed, or [[Gui.Lens.Prefix.None]].
             sections: ArrayPtr!{Section}     // Groups of rows, in the order they show.
             collectingShortcuts: bool        // The editor is asking for bindable commands, including choices normally shown only after a query.
+            collectingCommands:  bool        // An automation client is discovering commands with arguments.
         }
     }
 }
@@ -240,12 +241,13 @@ impl Results
         return result
     }
 
-    internal mtd reset(query: string, prefix: Prefix, collectingShortcuts = false)
+    internal mtd reset(query: string, prefix: Prefix, collectingShortcuts = false, collectingCommands = false)
     {
         .query  = query
         .folded = Query.create(query)
         .prefix = prefix
         .collectingShortcuts = collectingShortcuts
+        .collectingCommands = collectingCommands
         .sections.clear()
     }
 }

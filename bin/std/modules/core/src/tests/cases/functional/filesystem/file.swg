@@ -657,8 +657,13 @@ func requireWholeFileText(value: *const String, expected: string)
     Swag.require(File.exists(target.toString()))
     Swag.require((expect File.readAllText(target.toString())) == "moved")
 
-    // Moving over an existing file replaces it rather than refusing.
     discard expect File.writeAllText(source.toString(), "again")
+    var conflict: Swag.Error
+    catch File.move(target.toString(), source.toString(), replace: false) into conflict
+    Swag.require(conflict.value() != null)
+    Swag.require((expect File.readAllText(source.toString())) == "again")
+    Swag.require((expect File.readAllText(target.toString())) == "moved")
+
     expect File.move(target.toString(), source.toString())
     Swag.require((expect File.readAllText(target.toString())) == "again")
 }

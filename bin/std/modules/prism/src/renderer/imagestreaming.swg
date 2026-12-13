@@ -287,7 +287,8 @@ internal impl ImageStreaming
             {
                 reportViewActivity(activity, .Textures)
                 reportViewCook(activity, .Textures, .Started)
-                defer reportViewCook(activity, .Textures, .Finished)
+                defer #fail reportViewCook(activity, .Textures, .Failed)
+                defer #nofail reportViewCook(activity, .Textures, .Finished)
                 try decodeCooked(context, cook, cache)
             }
         }

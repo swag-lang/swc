@@ -197,6 +197,7 @@ impl VulkanPassFormats
 struct VulkanPipeline
 {
     live:            bool
+    cookError:       String             // Failure of a pipeline requested asynchronously.
     compute:         bool
     vertex:          VkShaderModule
     fragment:        VkShaderModule

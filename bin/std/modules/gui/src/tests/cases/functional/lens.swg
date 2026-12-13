@@ -717,3 +717,49 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
         Swag.require(combo.position.x >= body.x and combo.position.right() <= body.right() - inset + 1)
     }
 }
+
+// Automation lists a command's argument help and posts the same event as the lens.
+#test
+{
+    var received: Array!{String}
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+
+    host.root.hookOnEvent = func|received = ref received|(_, evt)
+    {
+        if evt is CommandStateEvent as state where state.kind == .Compute and state.id == "test.open"
+        {
+            state.name = "Open Document"
+            state.help = "Open a document in this window."
+            state.argumentHelp = "The absolute document path."
+            state.argumentRequired = true
+            state.updatedFields.add(.Name)
+            state.accepted = true
+            return true
+        }
+
+        if evt is CommandEvent as command where command.id == "test.open"
+        {
+            deref received = command.arguments
+            return true
+        }
+
+        return false
+    }
+
+    let lens = Lens.View.create(ref host.root)
+    lens.addCommand("File", "test.open")
+    let listing = expect lens.listMcpCommands(#raw """{"query":"document"}""")
+    Swag.require(Utf8.contains(listing, "test.open"))
+    Swag.require(Utf8.contains(listing, "The absolute document path."))
+    let missing = expect lens.runMcpCommand(#raw """{"name":"test.open"}""")
+    Swag.require(Utf8.contains(missing, "argument_required"))
+    Swag.require(received.isEmpty())
+
+    let queued = expect lens.runMcpCommand(#raw """{"name":"test.open","arguments":["/tmp/test document.txt","--read-only=true"]}""")
+    Swag.require(Utf8.contains(queued, "queued"))
+    Swag.require(received.isEmpty())
+    host.pumpPostedEvents()
+    Swag.require(received.count == 2)
+    Swag.require(received[0] == "/tmp/test document.txt" and received[1] == "--read-only=true")
+}

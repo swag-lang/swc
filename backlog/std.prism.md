@@ -805,12 +805,26 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   with the permutations of the scene's materials, so frames of a loaded scene compile only the
   mirrored variants they meet. A recording test checks that materials differing only in factors
   share one pipeline and that later frames compile nothing.
-- Next: move compilation to jobs of the frame task graph. `find` stays the only call on the
-  frame path; a miss queues the key to a compile job and draws with the fallback of the same pass
-  and alpha mode (the plain metallic-roughness permutation), and the job publishes the pipeline
-  for a later frame. Describe shaders once in a backend-neutral form and generate GLSL, SPIR-V and
-  DXIL from it; keep SPIR-V binaries in a persistent on-disk cache keyed by `ShaderKey` and the
-  compiler identity.
+- Progress: interactive Vulkan views queue the material shaders and their native pipeline state
+  for the pass's attachment formats and sample count. A frame draws the materials that are ready.
+  Graph recording, Vulkan encoding, light-grid building and shadow culling join only their own
+  partitions, so the render thread cannot pick up an unrelated mesh or texture cook.
+- Measured: at 960×540 in High with GI, the streamed Crytek Sponza fixture at cold cache stalled
+  for up to 6.52 s after its first frame. Two runs with the changes above kept subsequent frames
+  under 50 ms during streaming and reached full detail in 4.08–4.40 s (previously 13.53 s). Another
+  run showed much longer GPU timings and frame waits, for a cause still unverified. In each run
+  with the changes, all 38 shader stage compiles after the first frame ran in the background.
+  The 986 MB Bistro exterior kept subsequent frames under 50 ms through the 1,200-frame run, with
+  12 shader stages cooked in the background. Streaming was still underway at the cutoff, with
+  11 primitives reported as failed.
+- Progress: `Prism.View.start` returns before Vulkan and the renderer open on the view thread.
+  Swag Scope launches the scene import in parallel, presents its opening indicator until the
+  first frame and retains any opening failure until the workers have retired. In a cold Bistro
+  comparison, the asynchronous call returned in 0.3 ms and import finished at 119 ms. The
+  waiting call returned in 1.37 s, before starting import.
+- Next: prepare the fixed device and renderer shaders ahead of loading the first scene. The
+  Sponza run compiled 39 stages while preparing the first image. Describe shaders once in a
+  backend-neutral form and generate GLSL, SPIR-V and DXIL from it.
 - Done when: opening every showcase scene compiles nothing on the frame path, and a second run
   loads every pipeline from the cache.
 - Related: std.prism.010, std.prism.011, std.prism.020, std.prism.028
@@ -2694,12 +2708,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   color and depth; compute passes and buffer usages are declared like the renderer's own), so
   the graph orders them, places their barriers and records them in parallel. A game that never
   builds an overlay declares no pass and pays nothing; deleting `src/debug/` and its tests
-  leaves the module compiling. The namespace is not `Debug`, which would hide `Core.Debug` in
+  leaves the module compiling. The view HUD uses `DebugDraw` panels. `Gui` tools belong to the
+  application hosting the view. The namespace is not `Debug`, which would hide `Core.Debug` in
   generic code instantiated inside the module.
 - Outcome: screen draws are declared alongside scene overlays, then run after tone mapping and
   screen-space debug views. The first screen draw keeps the display color and clears its depth.
   Debug records positioned in screen pixels use that phase, including text from retained batches.
+  Their draw constants use the display dimensions. A Vulkan pixel test checks the bottom and
+  right HUD margins at full resolution and with a smaller internal render target.
   World-space debug draws still use the depth of the opaque scene.
+- Outcome: the HUD uses a shared placement and style for its panels, with active modes grouped in
+  the top left. The bottom-right log has stable category and message columns and shows actual
+  cooking activity, failures, and first-frame timing. Cache hits stay silent. The log favors the
+  newest entries, counts the hidden entries, and animates the remaining rows as older entries fade.
 - Decision: the debug path targets the explicit device contract and Vulkan only. Its shaders are
   Vulkan GLSL 4.50 (push constants, the bindless buffer table at set 0 binding 2,
   `gl_VertexIndex`); a device without native bindless tables, storage buffers and indirect draws

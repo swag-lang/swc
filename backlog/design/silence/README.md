@@ -357,20 +357,27 @@ discoverability. Direct controls route through the same command identifiers and 
 Treat each command as an action in a virtual console. Give it a stable, language-independent GUI
 identifier. Resolve its wording, availability, checked state and shortcut in the active window or
 viewer. A key, a menu, a direct control and the lens send that identifier through GUI command
-routing. The same action can then be called by name without opening the lens. A future command
-line, console or MCP adapter can use that route with the appropriate active target.
+routing. A UI callback can collect arguments and dispatch the command. The command handler calls
+the operation. Swag Scope, Swag Capture and Swag Vault expose the shared Lens catalog and route through
+MCP `list_commands` and `run_command`. The name and argv tokens also let a command-line or console
+adapter invoke the action without opening the lens.
 
 A result that identifies a file, filter or destination supplies the value to the same command.
 Keep paths, names and positions in the invocation, independent of translated labels, search text
 and row positions. Supply arguments as an ordered list of tokens, with typed options parsed by
 `Core.CommandLine.parse`, as in an application's command line. A path containing spaces remains
-one token. The handler validates the parsed arguments against its current target before acting. A
-control owns its continuous interactions, such as dragging a selection or moving a scrollbar, and
+one token. The handler validates the parsed arguments against its current target before acting. A compact
+menu posts those tokens with its command identifier through `MenuCtrl`. A dialog can collect
+parameters and send the completed invocation to the same handler a console adapter would use.
+A switch that saves a setting sends its new value to the named command.
+A control owns its continuous interactions, such as dragging a selection or moving a scrollbar, and
 exposes named commands for their discrete equivalents when those are useful.
 
 Review every application surface and every Scope viewer with its own commands. Find those
-commands in the Actions category of the lens, verify their current state, and invoke representative
-identifiers with the lens closed. Verify that menu items and shortcuts call the same handlers.
+commands in the Actions category of the lens in their active context. For changed actions, verify
+their state and argument help in MCP discovery, then invoke them by name with the lens closed.
+Verify the effect and confirm that their direct controls, menus, shortcuts and results use the
+same command route.
 
 Repeated editing controls remain visible while editing. Playback controls can recede during
 uninterrupted playback, but appear immediately on pointer movement, remain while hovered or

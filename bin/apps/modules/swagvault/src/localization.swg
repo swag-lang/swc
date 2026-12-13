@@ -141,6 +141,7 @@ struct AppStrings
     ui_UnmountOnSuspendHelp: string = "Unmount protected drives before sleep. Drives in use remain mounted."
     ui_UnmountOnIdle:        string = "Unmount After Inactivity"
     ui_UnmountOnIdleHelp:    string = "After % without keyboard or pointer activity, unmount protected drives that are not in use."     // '%' is the delay, chosen inside the sentence.
+    ui_IdleTimeout:          string = "Inactivity Timeout"
     ui_Minutes:              string = "% minutes"
 
     // The boxes that change a vault. Their labels stand above the fields.

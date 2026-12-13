@@ -522,8 +522,10 @@ using Swag, Core
         }
     }
 
-    let run = unwrap (unwrap trash).run
-    run()
+    let row = unwrap trash
+    Swag.require(row.id == ActionLibFolder.Open and not row.run)
+    let arguments = CommandLine.argumentViews(row.arguments.toSlice())
+    lib.sendCommandEvent(row.id, arguments.toSlice())
     Swag.require(lib.currentFolder() == Library.getTrashFolder())
 }
 

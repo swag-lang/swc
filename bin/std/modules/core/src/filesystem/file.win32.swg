@@ -11,16 +11,16 @@ internal func deleteNative(fullName: string) fail
     catch DeleteFileW(winPath.buffer) as e { try Errors.transformWinErrors(e, fullName) }
 }
 
-// Moves `oldName` to `newName`, replacing an existing file and permitting a cross-volume copy.
-internal func moveNative(newName, oldName: string) fail
+internal func moveNative(newName, oldName: string, replace = true) fail
 {
     let winOld = Utf16.toZeroTerminated(oldName)
     let winNew = Utf16.toZeroTerminated(newName)
-    catch MoveFileExW(winOld.buffer, winNew.buffer, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) as e
+    let flags = MOVEFILE_COPY_ALLOWED | (replace ? MOVEFILE_REPLACE_EXISTING : 0)
+    catch MoveFileExW(winOld.buffer, winNew.buffer, flags) as e
     {
         // The legacy move cannot replace an open destination, even when its readers share deletion.
         // Try the same-volume rename that leaves those readers attached to the previous file.
-        if not exists(newName) or not replaceSharedFile(newName, winOld.toSlice())
+        if not replace or not exists(newName) or not replaceSharedFile(newName, winOld.toSlice())
         {
             try Errors.transformWinErrors(e, oldName)
         }

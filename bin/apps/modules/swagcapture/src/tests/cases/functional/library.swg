@@ -1024,9 +1024,17 @@ impl IAllocator for LibraryRejectAllocator
     Swag.require(lib.sidebarApplications.count == 2)
     Swag.require(lib.currentFilterNames(applications: true).count == 2)
 
-    Swag.require(chromeCommand.id == ActionLibFilter.Application and chromeCommand.arguments.count == 1 and chromeCommand.arguments[0] == "Chrome")
-    lib.sendCommandEvent(chromeCommand.id, chromeCommand.arguments[0])
+    Swag.require(chromeCommand.id == ActionLibFilter.Application and chromeCommand.arguments.count == 1 and chromeCommand.arguments[0] == "--name=Chrome")
+    registerLibraryActions(f.main)
+    f.main.libraryMode = true
+    let arguments = CommandLine.argumentViews(chromeCommand.arguments.toSlice())
+    f.main.sendCommandEvent(chromeCommand.id, arguments.toSlice())
     Swag.require(lib.applicationFilter == "Chrome")
+    Swag.require(f.main.sendComputeCommandStateEvent(ActionLibFilter.Menu).accepted)
+    f.main.sendCommandEvent(ActionLibFilter.Tag, ["--name", "docs"])
+    Swag.require(lib.tagFilter == "docs")
+    f.main.sendCommandEvent(ActionLibFilter.Tag, ["--name="])
+    Swag.require(lib.tagFilter.isEmpty())
 }
 
 // At rest the lens offers what can be done with the chosen captures — open, export, tags,

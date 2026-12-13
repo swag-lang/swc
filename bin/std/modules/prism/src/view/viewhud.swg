@@ -4,18 +4,17 @@ using Core, Core.Math
 
 // What a [[Prism.View]] tells over its frames, with [[Prism.View.setHud]].
 //
-// The view speaks for itself: it labels the render states that last, logs the work that holds up
-// its frames, and reads its frame rate, all drawn by a [[Prism.DebugDraw.Hud]] it owns.
+// A [[Prism.DebugDraw.Hud]] owned by the view shows active modes, work, and measured frame times.
 struct ViewHud
 {
     public
     {
-        visible:   bool = true             // Whether the view draws any text over its frames.
-        labels:    bool = true             // The row of labels at the top left: the render states that last.
-        log:       bool = true             // The work the view does at the bottom right, and how long the first frame took.
-        frameRate: bool = true             // The frame rate and the CPU and GPU times at the bottom left; measures the frames.
-        scale:     f32  = 1                // Pixels of the frame per logical pixel of the text, for dense displays.
-        style:     DebugDraw.HudStyle      // Sizes in logical pixels, and colors.
+        visible:   bool = true            // Whether the view draws any text over its frames.
+        modes:     bool = true            // The top-left panel of active render and animation modes.
+        log:       bool = true            // Actual work and first-frame timing in the bottom-right panel.
+        frameRate: bool = true            // The frame rate and the CPU and GPU times at the bottom left; measures the frames.
+        scale:     f32  = 1               // Pixels of the frame per logical pixel of the text, for dense displays.
+        style:     DebugDraw.HudStyle     // Sizes in logical pixels, and colors.
     }
 }
 
@@ -39,10 +38,11 @@ impl View
 // What the view's thread knows of the text it tells, between two frames.
 internal struct ViewHudState
 {
-    settings:      ViewHud
-    sceneAt:       u64      // Monotonic milliseconds when the scene being prepared was handed over; zero once its first frame showed.
-    nextRateAt:    u64      // Monotonic milliseconds before the frame rate is read again.
-    rateShown:     bool
+    settings:   ViewHud
+    sceneAt:    u64     // Monotonic milliseconds when the scene being prepared was handed over; zero once its first frame showed.
+    nextRateAt: u64     // Monotonic milliseconds before the frame rate is read again.
+    rateShown:  bool
+    modes:      [3] string = ["", "", ""]
 }
 
 internal impl ViewHudState
@@ -50,34 +50,39 @@ internal impl ViewHudState
     // Milliseconds between two readings of the frame rate, so that it can be read.
     const RatePeriodMs = 250_u64
 
-    // Labels the render states of the frame.
-    mtd updateLabels(hud: *DebugDraw.Hud, settings: RenderSettings, players: [..] const AnimationPlayer)
+    // Replaces the top-left rows when the active modes change.
+    mtd updateModes(hud: *DebugDraw.Hud, settings: RenderSettings, players: [..] const AnimationPlayer)
     {
-        if not .settings.visible or not .settings.labels
+        var modes: [3] string = ["", "", ""]
+        if .settings.visible and .settings.modes
         {
-            let none: Array!{DebugDraw.HudLabel}
-            hud.setLabels(none.toSlice())
+            modes[0] = debugViewName(settings.screenSpace.debugView)
+            if settings.neutralLighting
+            {
+                modes[1] = "Neutral lighting"
+            }
+
+            for player in players where player.clip != NoAnimation
+            {
+                modes[2] = player.paused ? "Animation paused" : "Animation playing"
+                break
+            }
+        }
+
+        for text, index in modes where text != .modes[index]
+        {
+            .modes = modes
+            hud.clear(.TopLeft)
+            const Keys: [3] string = ["debug-view", "lighting", "animation"]
+
+            // The first active mode is closest to the top edge.
+            for slot in reversed(modes.count) where modes[slot].count
+            {
+                hud.set(.TopLeft, Keys[slot], modes[slot], DebugDraw.Hud.Forever)
+            }
+
             return
         }
-
-        var labels: Array!{DebugDraw.HudLabel}
-        if settings.screenSpace.debugView != .None
-        {
-            labels.add({String.from(debugViewLabel(settings.screenSpace.debugView)), true})
-        }
-
-        if settings.neutralLighting
-        {
-            labels.add({String.from("Neutral lighting"), true})
-        }
-
-        for player in players where player.clip != NoAnimation
-        {
-            labels.add({String.from(player.paused ? "Paused" : "Animation"), true})
-            break
-        }
-
-        hud.setLabels(labels.toSlice())
     }
 
     // Tells how long the first frame of a new scene took, then reads the frame rate.
@@ -88,7 +93,8 @@ internal impl ViewHudState
         {
             if .settings.visible and .settings.log
             {
-                hud.post(.BottomRight, Format.toString("First frame in % ms", now - .sceneAt))
+                let runs: [1] DebugDraw.HudRun = [{Format.toString("% ms", now - .sceneAt), .Bold}]
+                hud.post(.BottomRight, DebugDraw.HudMessage{category: "First frame", runs: runs, icon: .Ready})
             }
 
             .sceneAt = 0
@@ -107,7 +113,8 @@ internal impl ViewHudState
 
         if rendered and now >= .nextRateAt
         {
-            hud.set(.BottomLeft, FrameRateKey, frameRateText(stats), DebugDraw.Hud.Forever)
+            let runs = frameRateRuns(stats)
+            hud.set(.BottomLeft, FrameRateKey, DebugDraw.HudMessage{runs: runs, icon: .None}, DebugDraw.Hud.Forever)
             .rateShown  = true
             .nextRateAt = now + RatePeriodMs
         }
@@ -118,16 +125,15 @@ internal impl ViewHudState
 private const FrameRateKey = "frame-rate"
 
 // Returns the frame cadence and the independently measured CPU and GPU durations, on one line.
-internal func frameRateText(stats: *const FrameStats)->String
+internal func frameRateRuns(stats: *const FrameStats)->[2] DebugDraw.HudRun
 {
     let period = stats.recentFrame.samples ? stats.recentFrame.median : stats.frameMs
-    let fps = period > 0 ? Format.toString("%{f1}", 1000 / period) : String.from("--")
-    let cpu = stats.cpuMs > 0 ? Format.toString("%{f1}", stats.jobsMs) : String.from("--")
-    let gpu = stats.gpuTimed ? Format.toString("%{f1}", stats.gpuMs) : String.from("--")
-    return Format.toString("% fps  cpu % ms  gpu % ms", fps, cpu, gpu)
+    let fps    = period > 0 ? Format.toString("%{f1}", 1000 / period) : String.from("--")
+    let cpu    = stats.cpuMs > 0 ? Format.toString("%{f1}", stats.jobsMs) : String.from("--")
+    let gpu    = stats.gpuTimed ? Format.toString("%{f1}", stats.gpuMs) : String.from("--")
+    return [{Format.toString("% fps", fps), .Bold}, {Format.toString("  CPU % ms  GPU % ms", cpu, gpu)}]
 }
 
-// Returns the line the view logs for one kind of work.
 // What the HUD counts the cooking of.
 internal enum ViewCook
 {
@@ -142,16 +148,15 @@ internal enum ViewCookEvent
 {
     Started      // A cook began and has not ended.
     Finished     // A cook that began ended.
-    Cooked       // A cook began and ended at once.
-    Found        // The cook cache held the asset.
+    Failed       // A cook that began could not finish.
 }
 
-// Assets of one kind cooked and found since the scene was set.
+// Work on assets of one kind since the scene was set.
 internal struct ViewCookCount
 {
     cooking: u32     // Cooks in progress.
     cooked:  u32
-    cached:  u32
+    failed:  u32
 }
 
 // Key of the log line that counts the cooking of `kind`.
@@ -166,36 +171,68 @@ internal func cookKey(kind: ViewCook)->string
     }
 }
 
-// Returns the log line that counts the cooking of `kind`: what was cooked, what the cache held,
-// and what is cooking now.
-internal func cookText(kind: ViewCook, count: *const ViewCookCount)->String
+// Updates the categorized entry for a kind of work as cooking progresses.
+internal func logViewCook(hud: *DebugDraw.Hud, kind: ViewCook, count: *const ViewCookCount)
 {
     var name = "Textures"
     var verb = "cooked"
+    var icon = DebugDraw.HudIcon.Textures
     switch kind
     {
     case .Shaders:
         name = "Shaders"
         verb = "compiled"
+        icon = .Shaders
+
     case .Environment:
         name = "Environment"
         verb = "baked"
+        icon = .Environment
+
     case .Meshes:
         name = "Meshes"
+        icon = .Meshes
+
     default:
         break
     }
 
-    var text = Format.toString("%  % %  % cached", name, count.cooked, verb, count.cached)
-    if count.cooking
+    var runs: Array!{DebugDraw.HudRun}
+    if count.cooked
     {
-        text += Format.toString("  (% cooking)", count.cooking)
+        runs.add(DebugDraw.HudRun{Format.toString("%", count.cooked), .Bold})
+        runs.add({Format.toString(" %", verb)})
     }
 
-    return text
+    if count.failed
+    {
+        if not runs.isEmpty()
+        {
+            runs.add({String.from("  ")})
+        }
+
+        runs.add(DebugDraw.HudRun{Format.toString("% failed", count.failed), .Bold})
+        icon = .Error
+    }
+
+    if count.cooking
+    {
+        if not runs.isEmpty()
+        {
+            runs.add({String.from("  ")})
+        }
+
+        let action = kind == .Environment ? "baking" : "cooking"
+        runs.add(DebugDraw.HudRun{Format.toString("% %", count.cooking, action), .Italic})
+    }
+
+    if not runs.isEmpty()
+    {
+        hud.set(.BottomRight, cookKey(kind), DebugDraw.HudMessage{category: name, runs: runs.toSlice(), icon: icon})
+    }
 }
 
-private func debugViewLabel(view: ScreenSpaceDebugView)->string
+private func debugViewName(view: ScreenSpaceDebugView)->string
 {
     switch view
     {

@@ -21,15 +21,15 @@ Each glyph is rendered once by TrueType at an em of [[AtlasEm]] pixels, with a d
 reaching [[AtlasSpread]] pixels on each side of the outline: a texel stores
 `128 + distance * 127 / AtlasSpread`, positive inside. The shader reads the median of the three
 color channels as the distance to the outline, scaled to the size it draws at, so the edges stay
-sharp at every size. The font is Roboto Mono reduced to printable ASCII.
+sharp at every size. The atlas holds three faces of Roboto Mono and the in-view icons.
 */
 struct FontAtlas
 {
     pixels:     Array!{u8}     // RGBA8 texels, rows from the top.
     width:      u32
     height:     u32
-    glyphs:     [GlyphCount] FontGlyph     // By character, from [[FirstChar]].
-    advances:   [GlyphCount] f32           // Pen advance of each character, in atlas pixels.
+    glyphs:     [AtlasGlyphCount] FontGlyph     // One range per text face, then the icons.
+    advances:   [GlyphCount * FaceCount] f32     // Pen advances of the text faces, in atlas pixels.
     ascender:   f32                        // Height above the baseline, in atlas pixels.
     descender:  f32                        // Depth below the baseline, positive, in atlas pixels.
     lineHeight: f32                        // Distance between baselines, in atlas pixels.
@@ -39,6 +39,8 @@ struct FontAtlas
 // First character of the font, and the number of characters it holds.
 const FirstChar  = 32_u32
 const GlyphCount = 95_u32
+const FaceCount  = 3_u32
+const AtlasGlyphCount = GlyphCount * FaceCount + IconCount
 
 // Character drawn in place of one the font does not hold.
 const MissingChar = 63_u32
@@ -46,9 +48,11 @@ const MissingChar = 63_u32
 // Em of the atlas in pixels, the reach of its distance fields, and its width.
 const AtlasEm     = 32_u32
 const AtlasSpread = 4_u32
-const AtlasWidth  = 256_u32
+const AtlasWidth  = 512_u32
 
 private const FontBytes = #include("fonts/robotomono-ascii.ttf")
+private const BoldBytes = #include("fonts/robotomono-bold-ascii.ttf")
+private const ItalicBytes = #include("fonts/robotomono-italic-ascii.ttf")
 
 private var g_FontMutex: Swag.Mutex
 private var g_FontBuilt: bool
@@ -73,71 +77,102 @@ func debugFont()->*const FontAtlas
 }
 
 // Returns the glyph of a character in the font, the missing glyph for any other.
-func glyphIndex(char: u32)->u32
+func glyphIndex(char: u32, face: TextFace = .Regular)->u32
 {
-    if char >= FirstChar and char < FirstChar + GlyphCount
-    {
-        return char - FirstChar
-    }
-
-    return MissingChar - FirstChar
+    let code = char >= FirstChar and char < FirstChar + GlyphCount ? char : MissingChar
+    return cast(u32, face) * GlyphCount + code - FirstChar
 }
 
-// Renders every character of the font into `atlas`, row after row of glyphs.
+// Packs the font faces and icon distance fields into a shared texture.
 private func buildFont(atlas: *FontAtlas) fail
 {
-    let face = try TrueType.Face.load(cast([..] const u8, FontBytes))
-    defer face.destroy()
-    try face.setPixelSize(0, AtlasEm)
+    atlas.width = AtlasWidth
+    var packer: AtlasPacker
+    try packer.addFace(atlas, .Regular, cast([..] const u8, FontBytes))
+    try packer.addFace(atlas, .Bold, cast([..] const u8, BoldBytes))
+    try packer.addFace(atlas, .Italic, cast([..] const u8, ItalicBytes))
 
-    let metrics = face.size.metrics
-    atlas.ascender   = cast(f32, metrics.ascender) / 64
-    atlas.descender  = -cast(f32, metrics.descender) / 64
-    atlas.lineHeight = cast(f32, metrics.height) / 64
-    atlas.width      = AtlasWidth
-
-    var x, y, rowHeight: u32
-    for i in GlyphCount
+    var pixels: [IconBitmapBytes] u8
+    for icon in HudIcon where icon != .None
     {
-        try face.loadChar(cast(rune, FirstChar + i))
-        atlas.advances[i] = cast(f32, face.glyph.advance.x) / 64
-        try face.renderGlyphMsdf(AtlasSpread)
+        bakeIcon(icon, pixels)
+        let extent = cast(u16, IconBitmapSize)
+        packer.add(atlas, iconGlyph(icon), cast([*] const u8, ref pixels[0]), cast(s32, IconBitmapSize * 4),
+                   {width: extent, height: extent, left: -cast(f32, AtlasSpread), top: cast(f32, AtlasSpread)})
+    }
 
-        let bitmap = face.glyph.bitmap
-        if not bitmap.width or not bitmap.rows or not bitmap.buffer
+    atlas.height = Math.max(4, (packer.y + packer.rowHeight + 3) & ~3_u32)
+    atlas.pixels.resize(cast(u64, atlas.height) * AtlasWidth * 4)
+    atlas.ready = true
+}
+
+private struct AtlasPacker
+{
+    x, y, rowHeight: u32
+}
+
+private impl AtlasPacker
+{
+    mtd addFace(atlas: *FontAtlas, variant: TextFace, bytes: [..] const u8) fail
+    {
+        let face = try TrueType.Face.load(bytes)
+        defer face.destroy()
+        try face.setPixelSize(0, AtlasEm)
+
+        if variant == .Regular
         {
-            continue
+            let metrics = face.size.metrics
+            atlas.ascender   = cast(f32, metrics.ascender) / 64
+            atlas.descender  = -cast(f32, metrics.descender) / 64
+            atlas.lineHeight = cast(f32, metrics.height) / 64
         }
 
-        // A glyph that does not fit on the row starts the next one, a texel apart.
-        if x + bitmap.width > AtlasWidth
+        for i in GlyphCount
         {
-            x         = 0
-            y         += rowHeight + 1
-            rowHeight = 0
+            try face.loadChar(cast(rune, FirstChar + i))
+            let index = cast(u32, variant) * GlyphCount + i
+            atlas.advances[index] = cast(f32, face.glyph.advance.x) / 64
+            try face.renderGlyphMsdf(AtlasSpread)
+
+            let bitmap = face.glyph.bitmap
+            if not bitmap.width or not bitmap.rows or not bitmap.buffer
+            {
+                continue
+            }
+
+            .add(atlas, index, bitmap.buffer, bitmap.pitch,
+                 {width: cast(u16, bitmap.width), height: cast(u16, bitmap.rows),
+                  left: cast(f32, face.glyph.bitmapLeft), top: cast(f32, face.glyph.bitmapTop)})
+        }
+    }
+
+    // Copies a glyph to the next free part of the row, leaving a texel between glyphs.
+    mtd add(atlas: *FontAtlas, index: u32, source: [*] const u8, pitch: s32, glyph: FontGlyph)
+    {
+        if .x + glyph.width > AtlasWidth
+        {
+            .x = 0
+            .y += .rowHeight + 1
+            .rowHeight = 0
         }
 
         // New texels start at zero, far outside every outline.
-        let needed = cast(u64, y + bitmap.rows) * AtlasWidth * 4
+        let needed = cast(u64, .y + glyph.height) * AtlasWidth * 4
         if needed > atlas.pixels.count
         {
             atlas.pixels.resize(needed)
         }
 
-        let source = bitmap.buffer
-        for row in bitmap.rows
+        for row in cast(u32, glyph.height)
         {
-            let from = source + cast(s64, row) * bitmap.pitch
-            Memory.copy(unwrap atlas.pixels.buffer + (cast(u64, y + row) * AtlasWidth + x) * 4, from, cast(u64, bitmap.width) * 4)
+            let from = source + cast(s64, row) * pitch
+            Memory.copy(unwrap atlas.pixels.buffer + (cast(u64, .y + row) * AtlasWidth + .x) * 4, from, cast(u64, glyph.width) * 4)
         }
 
-        atlas.glyphs[i] = {cast(u16, x), cast(u16, y), cast(u16, bitmap.width), cast(u16, bitmap.rows), cast(f32, face.glyph.bitmapLeft), cast(f32, face.glyph.bitmapTop)}
-        x               += bitmap.width + 1
-        rowHeight       = Math.max(rowHeight, bitmap.rows)
+        atlas.glyphs[index]   = glyph
+        atlas.glyphs[index].x = cast(u16, .x)
+        atlas.glyphs[index].y = cast(u16, .y)
+        .x += glyph.width + 1
+        .rowHeight = Math.max(.rowHeight, cast(u32, glyph.height))
     }
-
-    // Rows past the last glyph read as outside every outline.
-    atlas.height = Math.max(4, (y + rowHeight + 3) & ~3_u32)
-    atlas.pixels.resize(cast(u64, atlas.height) * AtlasWidth * 4)
-    atlas.ready = true
 }

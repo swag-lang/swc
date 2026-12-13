@@ -3,7 +3,7 @@
 
 using Core, Core.Math
 
-// Where a group of lines of a [[Prism.DebugDraw.Hud]] sits on the view.
+// Where a panel of a [[Prism.DebugDraw.Hud]] sits on the view.
 enum HudAnchor: u8
 {
     TopLeft
@@ -20,10 +20,8 @@ const HudAnchorCount = 6
 /*
 How a [[Prism.DebugDraw.Hud]] draws over the scene, in pixels of the view.
 
-The text is small and set on a translucent band, one band a line, as a subtitle is: a band keeps
-the text readable over any part of the scene and covers no more of it than the line needs. The
-default colors are fixed: the HUD belongs to the rendered image, not to the window around it,
-so it takes dark ink on bands of paper whatever the scene and whatever the interface.
+Panels share the same type size, inset, padding, and background. The bottom-right log keeps
+its width as messages come and go, within the space available at its anchor.
 
 Use [[Prism.DebugDraw.HudStyle.scaled]] to go from logical pixels to pixels of a dense display.
 */
@@ -31,15 +29,15 @@ struct HudStyle
 {
     public
     {
-        size:      f32     = 11                                                  // Em of a log line.
-        labelSize: f32     = 10                                                  // Em of a label.
-        ink:       Vector4 = {0x1A / 255.0, 0x1B / 255.0, 0x1E / 255.0, 1}       // The line that changed last in its group, and a label that is on.
-        softInk:   Vector4 = {0x55 / 255.0, 0x58 / 255.0, 0x5F / 255.0, 1}       // The other lines, and a label that names a mode.
-        mark:      Vector4 = {0x0A / 255.0, 0x7F / 255.0, 0xB5 / 255.0, 1}       // The square before a label that is on.
-        veil:      Vector4 = {0xF5 / 255.0, 0xF4 / 255.0, 0xF0 / 255.0, 0.92}    // The band under a line or a label.
-        padding:   Vector2 = {4, 1.5}                                            // Air between a text and the edges of its band, across then along.
-        margin:    f32     = 12                                                  // Air between the edge of the view and the nearest band.
-        gap:       f32     = 4                                                   // Air between two labels of a row, and between two rows.
+        size:     f32     = 11                           // Em size of panel text.
+        ink:      Vector4 = {0.96, 0.96, 0.97, 1}        // Ink of the most recently changed line.
+        softInk:  Vector4 = {0.78, 0.8, 0.83, 1}         // Ink of secondary text.
+        veil:     Vector4 = {0.08, 0.09, 0.11, 0.75}     // Translucent panel background.
+        padding:  Vector2 = {8, 5.5}                     // Horizontal and vertical padding inside a panel.
+        margin:   f32     = 12                           // Inset from the edge of the view.
+        gap:      f32     = 4                            // Space between panel rows and between adjacent panels.
+        radius:   f32     = 5                            // Radius of a panel corner.
+        logWidth: f32     = 320                          // Preferred width of the bottom-right panel.
     }
 }
 
@@ -49,36 +47,50 @@ impl HudStyle
     mtd const scaled(density: f32)->HudStyle
     {
         var result = deref me
-        result.size      *= density
-        result.labelSize *= density
-        result.padding   *= density
-        result.margin    *= density
-        result.gap       *= density
+        result.size     *= density
+        result.padding  *= density
+        result.margin   *= density
+        result.gap      *= density
+        result.radius   *= density
+        result.logWidth *= density
         return result
     }
 }
 
-// A state that lasts, shown in the row of labels of a [[Prism.DebugDraw.Hud]] until it ends.
-struct HudLabel
+// A run of HUD text in one face.
+struct HudRun
 {
     public
     {
-        text: String
-        on:   bool     // A state switched on, marked by a square; otherwise a mode the view is in.
+        text: String   // Text to draw in this run.
+        face: TextFace // Face used for the whole run.
+    }
+}
+
+// An entry with a category and styled message. The HUD copies its runs when posted.
+struct HudMessage
+{
+    public
+    {
+        category: string  = ""          // Text in the category column. The log shows `Log` when it is empty.
+        runs:     [..] const HudRun     // Message text, in display order.
+        icon:     HudIcon = .Message     // Symbol beside the line in the log.
     }
 }
 
 /*
-Text over the scene: a row of labels for the states that last, and short logs of what just
-happened at six anchors of the view, drawn by Prism on every frame.
+Panels of text drawn by Prism over the scene, positioned at the six values of
+[[Prism.DebugDraw.HudAnchor]]. A panel appears when it has text to show.
 
 Add it to a [[Prism.DebugDraw.Overlay]] with [[Prism.DebugDraw.Overlay.addEmitter]]; any thread
 may then change what it shows, the render thread draws it.
 
-The labels are set as a whole with [[Prism.DebugDraw.Hud.setLabels]], and draw in a row from the
-top left, in capitals. The logs keep at most [[Prism.DebugDraw.Hud.MaxLines]] lines an anchor,
-the newest nearest the edge of the view, each line expiring on its own. A line keeps its place
-while it lives:
+Each panel shares the metrics and colors in [[Prism.DebugDraw.HudStyle]]. Panels fit inside the
+view and truncate text that exceeds their width. Each entry expires on its own. The bottom-right
+log shows the most recent entries up to [[Prism.DebugDraw.Hud.MaxLines]], with the newest nearest
+the bottom.
+The footer counts retained entries outside the panel. Existing rows move as the visible
+set changes, and outgoing rows fade.
 
 - [[Prism.DebugDraw.Hud.post]] adds a line; posting the same text again counts on that line
   (`Compiling shaders x3`) instead of adding one.
@@ -92,23 +104,30 @@ The line that changed last in a group takes the full ink, the others the soft on
 ```swag
 var hud: Prism.DebugDraw.Hud
 overlay.addEmitter(ref hud)
+hud.set(.TopLeft, "lighting", "Neutral lighting", Prism.DebugDraw.Hud.Forever)
 hud.post(.BottomRight, "Model ready")
 hud.set(.BottomLeft, "fps", "60.0 FPS", Prism.DebugDraw.Hud.Forever)
+let runs: [1] Prism.DebugDraw.HudRun = [{Core.String.from("Using the neutral pipeline")}]
+hud.post(.BottomRight, Prism.DebugDraw.HudMessage{category: "Material", runs: runs, icon: .Warning})
 ```
 */
 #[Swag.NoCopy]
 struct Hud
 {
-    mutex:  Swag.Mutex
-    style:  HudStyle
-    labels: Array!{HudLabel}
-    logs:   [HudAnchorCount] HudLog
+    mutex:      Swag.Mutex
+    style:      HudStyle
+    logs:       [HudAnchorCount] HudLog
+    panelMutex: Swag.Mutex
+    panel:      HudLogPanel
 }
 
 impl Hud
 {
-    // Lines an anchor keeps; a new line past them drops the oldest.
+    // Maximum number of entries visible at one anchor.
     const MaxLines = 5
+
+    // Number of entries the bottom-right log retains for its hidden-line count.
+    const LogCapacity = 64
 
     // Milliseconds a line lives by default.
     const Lifetime = 6000_u64
@@ -123,44 +142,46 @@ impl Hud
         .style = style
     }
 
-    // Replaces the labels; an empty slice shows none.
-    mtd setLabels(labels: [..] const HudLabel)
-    {
-        Sync.scopedLock(ref .mutex)
-        if sameLabels(.labels.toSlice(), labels)
-        {
-            return
-        }
-
-        .labels.clear()
-        for label in labels
-        {
-            .labels.add({String.from(label.text), label.on})
-        }
-    }
-
-    // Adds each line of `text` at `anchor` for `lifetime` milliseconds. A line equal to a live
-    // line posted the same way counts as a repeat of it. A zero lifetime adds nothing.
+    // Adds each line of `text` at `anchor` for `lifetime` milliseconds.
+    //
+    // A repeat of a live line updates its count. A zero lifetime adds nothing.
     mtd post(anchor: HudAnchor, text: string, lifetime = Lifetime)
     {
         Sync.scopedLock(ref .mutex)
-        .logs[cast(u32, anchor)].post(text, Time.monotonicMilliseconds(), lifetime)
+        .log(anchor).post(text, Time.monotonicMilliseconds(), lifetime)
     }
 
-    // Shows `text` on the line of `key` at `anchor`, in place when that line still lives, for
-    // `lifetime` milliseconds from now. A zero lifetime changes nothing.
+    // Posts a categorized, styled message at `anchor` for `lifetime` milliseconds.
+    mtd post(anchor: HudAnchor, message: HudMessage, lifetime = Lifetime)
+    {
+        Sync.scopedLock(ref .mutex)
+        .log(anchor).post(message, Time.monotonicMilliseconds(), lifetime)
+    }
+
+    // Shows `text` on the line of `key` at `anchor` for `lifetime` milliseconds from now.
+    //
+    // Updates a live line in place. A zero lifetime changes nothing.
     mtd set(anchor: HudAnchor, key, text: string, lifetime = Lifetime)
     {
         Sync.scopedLock(ref .mutex)
-        .logs[cast(u32, anchor)].set(key, text, Time.monotonicMilliseconds(), lifetime)
+        let runs: [1] HudRun = [{String.from(text)}]
+        .log(anchor).set(key, HudMessage{runs: runs, icon: .None}, Time.monotonicMilliseconds(), lifetime)
     }
 
-    // Keeps the line of `text` at `anchor` alive for another [[Prism.DebugDraw.Hud.Lifetime]],
-    // posting it when it is not there.
+    // Shows a categorized, styled message on the line for `key`.
+    mtd set(anchor: HudAnchor, key: string, message: HudMessage, lifetime = Lifetime)
+    {
+        Sync.scopedLock(ref .mutex)
+        .log(anchor).set(key, message, Time.monotonicMilliseconds(), lifetime)
+    }
+
+    // Extends the life of `text` at `anchor` by the default lifetime from now.
+    //
+    // Posts the text when it has no live line at that anchor.
     mtd refresh(anchor: HudAnchor, text: string)
     {
         Sync.scopedLock(ref .mutex)
-        .logs[cast(u32, anchor)].refresh(text, Time.monotonicMilliseconds())
+        .log(anchor).refresh(text, Time.monotonicMilliseconds())
     }
 
     // Removes the line of `key` at `anchor`, if any.
@@ -185,25 +206,26 @@ impl Hud
         log.expire(Time.monotonicMilliseconds())
         return log.lines.count
     }
+
+    private mtd log(anchor: HudAnchor)->*HudLog
+    {
+        let result = ref .logs[cast(u32, anchor)]
+        result.capacity = anchor == .BottomRight ? LogCapacity : MaxLines
+        return result
+    }
 }
 
 impl IEmitter for Hud
 {
     mtd impl emit(context: *const OverlayContext, writer: *Writer)
     {
-        var labels: Array!{HudLabel}
-        var lines:  [HudAnchorCount] Array!{HudLine}
-        var style:  HudStyle
+        var lines: [HudAnchorCount] Array!{HudLine}
+        var style: HudStyle
+        let now = Time.monotonicMilliseconds()
         scope
         {
             Sync.scopedLock(ref .mutex)
             style = .style
-            for label in .labels
-            {
-                labels.add({String.from(label.text), label.on})
-            }
-
-            let now = Time.monotonicMilliseconds()
             for ref log, index in .logs
             {
                 log.collect(ref lines[index], now)
@@ -212,8 +234,8 @@ impl IEmitter for Hud
 
         let width  = cast(f32, context.outputWidth)
         let height = cast(f32, context.outputHeight)
-        let below  = drawHudLabels(writer, labels.toSlice(), width, style)
-        drawHudLines(writer, lines, width, height, below, style)
+        Sync.scopedLock(ref .panelMutex)
+        drawHudPanels(writer, lines, width, height, style, ref .panel, now)
     }
 }
 
@@ -222,7 +244,10 @@ impl IEmitter for Hud
 struct HudLogLine
 {
     key:     String         // Posts with this key update the line in place; empty for a posted line.
-    text:    String
+    category: String
+    runs:    Array!{HudRun}
+    icon:    HudIcon
+    id:      u64            // Identity across updates of the same line.
     repeats: u32 = 1        // Posts of the same text the line stands for.
     serial:  u64            // Order of the last post that changed the line.
     expires: u64
@@ -232,7 +257,11 @@ struct HudLogLine
 #[Swag.NoDoc]
 struct HudLine
 {
-    text:  String
+    category: String
+    runs:  Array!{HudRun}
+    icon:  HudIcon
+    id:    u64
+    serial: u64
     fresh: bool
 }
 
@@ -242,6 +271,7 @@ struct HudLog
 {
     lines:  Array!{HudLogLine}
     serial: u64     // Serial of the newest post that changed a line.
+    capacity: u64 = Hud.MaxLines
 }
 
 impl HudLog
@@ -253,23 +283,34 @@ impl HudLog
             return
         }
 
-        .expire(now)
         for line in Tokenize.splitLines(text) where line.count
         {
-            .serial += 1
-            if let existing = .postedLine(line)
-            {
-                existing.repeats += 1
-                existing.serial  = .serial
-                existing.expires = expiry(now, lifetime)
-                continue
-            }
-
-            .add("", line, expiry(now, lifetime))
+            let runs: [1] HudRun = [{String.from(line)}]
+            .post(HudMessage{runs: runs, icon: .None}, now, lifetime)
         }
     }
 
-    mtd set(key, text: string, now: u64, lifetime: u64 = Hud.Lifetime)
+    mtd post(message: HudMessage, now, lifetime: u64)
+    {
+        if not lifetime or not message.runs.count
+        {
+            return
+        }
+
+        .expire(now)
+        .serial += 1
+        if let existing = .postedLine(message)
+        {
+            existing.repeats += 1
+            existing.serial  = .serial
+            existing.expires = expiry(now, lifetime)
+            return
+        }
+
+        .add("", message, expiry(now, lifetime))
+    }
+
+    mtd set(key: string, message: HudMessage, now: u64, lifetime: u64 = Hud.Lifetime)
     {
         if not lifetime
         {
@@ -280,9 +321,9 @@ impl HudLog
         .serial += 1
         for ref line in .lines where line.key == key
         {
-            if line.text != text
+            if not line.matches(message)
             {
-                line.text = text
+                line.assign(message)
             }
 
             line.serial  = .serial
@@ -290,14 +331,15 @@ impl HudLog
             return
         }
 
-        .add(key, text, expiry(now, lifetime))
+        .add(key, message, expiry(now, lifetime))
     }
 
     // Keeping work alive is not news: the line neither counts a repeat nor takes the full ink.
     mtd refresh(text: string, now: u64)
     {
         .expire(now)
-        if let existing = .postedLine(text)
+        let runs: [1] HudRun = [{String.from(text)}]
+        if let existing = .postedLine({runs: runs, icon: .None})
         {
             existing.expires = expiry(now, Hud.Lifetime)
             return
@@ -319,13 +361,26 @@ impl HudLog
         .expire(now)
         for line in .lines
         {
-            var text = line.text
-            if line.repeats > 1
+            var runs = line.runs
+            var category = line.category
+            if .capacity > Hud.MaxLines
             {
-                text += Format.toString(" x%", line.repeats)
+                category.replace('\r', "")
+                category.replace('\n', " ")
+                for ref run in runs
+                {
+                    run.text.replace('\r', "")
+                    run.text.replace('\n', " ")
+                }
             }
 
-            lines.add({#move text, line.serial == .serial})
+            if line.repeats > 1
+            {
+                runs.add({Format.toString(" x%", line.repeats)})
+            }
+
+            lines.add({category: #move category, runs: #move runs, icon: line.icon,
+                       id: line.id, serial: line.serial, fresh: line.serial == .serial})
         }
     }
 
@@ -337,9 +392,9 @@ impl HudLog
         }
     }
 
-    private mtd postedLine(text: string)->maybe *HudLogLine
+    private mtd postedLine(message: HudMessage)->maybe *HudLogLine
     {
-        for ref line in .lines where line.key.isEmpty() and line.text == text
+        for ref line in .lines where line.key.isEmpty() and line.matches(message)
         {
             return line
         }
@@ -347,14 +402,51 @@ impl HudLog
         return null
     }
 
-    private mtd add(key, text: string, expires: u64)
+    private mtd add(key: string, message: HudMessage, expires: u64)
     {
-        if .lines.count == Hud.MaxLines
+        if .lines.count == .capacity
         {
-            .lines.removeAtOrdered(0)
+            var oldest = 0_u64
+            if .capacity > Hud.MaxLines
+            {
+                for line, index in .lines where line.serial < .lines[oldest].serial
+                {
+                    oldest = index
+                }
+            }
+
+            .lines.removeAtOrdered(oldest)
         }
 
-        .lines.add({key: String.from(key), text: String.from(text), serial: .serial, expires: expires})
+        var line = HudLogLine{key: String.from(key), id: .serial, serial: .serial, expires: expires}
+        line.assign(message)
+        .lines.add(#move line)
+    }
+}
+
+private impl HudLogLine
+{
+    mtd assign(message: HudMessage)
+    {
+        .category = message.category
+        .icon     = message.icon
+        .runs.clear()
+        .runs.add(message.runs)
+    }
+
+    mtd const matches(message: HudMessage)->bool
+    {
+        if .icon != message.icon or .category != message.category or .runs.count != message.runs.count
+        {
+            return false
+        }
+
+        for run, index in .runs where run.face != message.runs[index].face or run.text != message.runs[index].text
+        {
+            return false
+        }
+
+        return true
     }
 }
 
@@ -362,144 +454,4 @@ impl HudLog
 private func expiry(now, lifetime: u64)->u64
 {
     return lifetime > Hud.Forever - now ? Hud.Forever : now + lifetime
-}
-
-private func sameLabels(a, b: [..] const HudLabel)->bool
-{
-    if a.count != b.count
-    {
-        return false
-    }
-
-    for label, index in a where label.on != b[index].on or label.text != b[index].text
-    {
-        return false
-    }
-
-    return true
-}
-
-// Draws the labels in rows from the top left, and returns how far down the rows reach.
-private func drawHudLabels(writer: *Writer, labels: [..] const HudLabel, width: f32, style: HudStyle)->f32
-{
-    if labels.count == 0
-    {
-        return 0
-    }
-
-    let markSize = Math.round(style.labelSize * 0.4)
-    let markGap  = Math.round(style.labelSize * 0.5)
-    let right    = width - style.margin
-    var x        = style.margin
-    var y        = style.margin
-    var bottom   = y
-    for label in labels
-    {
-        let text = label.text.toUpper()
-        let box  = measureText(text, {size: style.labelSize, padding: 0})
-        let lead = label.on ? markSize + markGap : 0
-        let band = Vector2{Math.round(box.x + lead + style.padding.x * 2), Math.round(box.y + style.padding.y * 2)}
-        if x > style.margin and x + band.x > right
-        {
-            x = style.margin
-            y = bottom + style.gap
-        }
-
-        writer.screenRect(x, y, band.x, band.y, style.veil)
-        if label.on
-        {
-            writer.screenRect(x + style.padding.x, Math.round(y + (band.y - markSize) * 0.5), markSize, markSize, style.mark)
-        }
-
-        let ink = label.on ? style.ink : style.softInk
-        writer.screenText(x + style.padding.x + lead, y + style.padding.y, text, {size: style.labelSize, color: ink, padding: 0})
-        x      += band.x + style.gap
-        bottom = Math.max(bottom, y + band.y)
-    }
-
-    return bottom
-}
-
-// Draws the lines of each anchor, and fits an anchor that would overflow its share of the row by
-// scaling its text down.
-private func drawHudLines(writer: *Writer, lines: [..] const Array!{HudLine}, width, height, labelsBottom: f32, style: HudStyle)
-{
-    let inset      = Math.min(style.margin, Math.min(width, height) * 0.25)
-    let freeWidth  = width - inset * 2
-    let freeHeight = height * 0.5 - inset
-    if freeWidth <= 0 or freeHeight <= 0
-    {
-        return
-    }
-
-    for row in 2
-    {
-        let first     = row * 3
-        let hasLeft   = not lines[first].isEmpty()
-        let hasCenter = not lines[first + 1].isEmpty()
-        let hasRight  = not lines[first + 2].isEmpty()
-        let sharesRow = (hasLeft and hasRight) or (hasCenter and (hasLeft or hasRight))
-        let room      = sharesRow ? (hasCenter ? freeWidth / 3 : freeWidth * 0.5) - inset : freeWidth
-        if room <= 0
-        {
-            continue
-        }
-
-        for index in first until first + 3 where not lines[index].isEmpty()
-        {
-            // The top left anchor starts below the labels.
-            let top       = index == 0 and labelsBottom > 0 ? labelsBottom + style.gap : inset
-            let available = freeHeight - (top - inset)
-            if available <= 0
-            {
-                continue
-            }
-
-            // The whole anchor shrinks by one factor, so that its lines keep one size.
-            var size    = style.size
-            var padding = style.padding
-            var block   = Vector2{}
-            for line in lines[index]
-            {
-                let box = measureText(line.text, {size: size, padding: 0})
-                block.x = Math.max(block.x, box.x + padding.x * 2)
-                block.y += box.y + padding.y * 2
-            }
-
-            if block.x > room or block.y > available
-            {
-                let scale = Math.min(room / block.x, available / block.y)
-                size    *= scale
-                padding *= scale
-            }
-
-            drawHudAnchor(writer, lines[index].toSlice(), index, width, height, inset, top, size, padding, style)
-        }
-    }
-}
-
-// Draws the lines of the anchor of `index`, each on its own band. Bands touch, so the anchor reads as one
-// ragged block aligned on the edge of the view, the newest line nearest that edge.
-private func drawHudAnchor(writer: *Writer, lines: [..] const HudLine, index: u32, width, height, inset, top, size: f32, padding: Vector2, style: HudStyle)
-{
-    let bottom = index >= 3
-    var y      = bottom ? height - inset : top
-    for i in lines.count
-    {
-        let line = lines[lines.count - 1 - i]
-        let box  = measureText(line.text, {size: size, padding: 0})
-        let band = Vector2{Math.round(box.x + padding.x * 2), Math.round(box.y + padding.y * 2)}
-        var x: f32
-        switch index % 3
-        {
-        case 0:  x = inset
-        case 1:  x = Math.round((width - band.x) * 0.5)
-        default: x = width - inset - band.x
-        }
-
-        let bandTop = bottom ? y - band.y : y
-        writer.screenRect(x, bandTop, band.x, band.y, style.veil)
-        writer.screenText(x + padding.x, bandTop + padding.y, line.text, {size: size, color: line.fresh ? style.ink : style.softInk, padding: 0})
-        y = bottom ? bandTop : bandTop + band.y
-    }
 }

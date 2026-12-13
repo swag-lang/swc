@@ -153,7 +153,7 @@ impl ProgressPage
         {
             .layoutSpec.alignX = .Start
             .margin.y          = StopGap
-            .sigPressed        += func|window|(_) { window.stopLongOperation() }
+            .sigPressed        += func|window|(_) { window.sendCommandEvent(VaultCommands.Stop) }
         }
 
         return result

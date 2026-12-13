@@ -474,6 +474,67 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     host.pump()
 }
 
+// Two choices post the same command with different owned argument tokens.
+#test
+{
+    var selected: bool
+    var host: Testing.HeadlessHost
+    host.setup(320, 200)
+    defer host.shutdown()
+
+    let popup = MenuCtrl.createPopup(ref host.root)
+    let id = "document.choose"
+    popup.addRadioItem("First choice", id).setArguments(["--choice", "first"])
+    let second = popup.addRadioItem("Second choice", id, checked: true)
+    scope
+    {
+        let value = String.from("second choice with spaces and a long name")
+        second.setArguments(["--choice", value.toString()])
+    }
+
+    host.root.hookOnEvent = func|id|(_, event)
+    {
+        if event is CommandStateEvent as state where state.id == id
+        {
+            state.name = "Choose"
+            state.checked = false
+            state.updatedFields |= .Name | .Checked
+        }
+
+        return false
+    }
+
+    host.app.sigFrame += func|host = ref host, selected = ref selected, second|(_)
+    {
+        if not deref selected and host.capturedPopupMenu()
+        {
+            deref selected = true
+            Swag.require(second.name == "Second choice" and second.checked)
+            host.keyPress(.End)
+            host.keyPress(.Return)
+        }
+    }
+
+    Swag.require(popup.doModal({40, 40}, autoDestroy: true) == id)
+    var posted: u32
+    for event in host.app.postedEvents
+    {
+        if event is CommandEvent as command
+        {
+            posted += 1
+            Swag.require(command.id == id)
+            Swag.require(command.arguments.count == 2 and
+                         command.arguments[0] == "--choice" and
+                         command.arguments[1] == "second choice with spaces and a long name")
+        }
+    }
+
+    Swag.require(posted == 1)
+    host.recordCommands()
+    host.pumpPostedEvents()
+    Swag.require(host.commandCount == 1 and host.lastCommand == id)
+}
+
 // A widget row sends a captured menu click to the button inside its layout.
 #test
 {

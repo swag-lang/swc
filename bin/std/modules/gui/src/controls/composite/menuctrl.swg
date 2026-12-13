@@ -57,11 +57,30 @@ public struct PopupMenuItem
     }
 
     submenuOpensLeft: bool           // Resolved opening side used by layout and painting.
+    arguments:        Array!{String}
     commandId:        String         // Owns a dynamically supplied identifier for as long as this item exists.
     note:             bool           // Readable information in a popup, never chosen.
     widget:           maybe *Wnd     // Interactive child placed in this popup row.
     dismissOnClick:   bool           // Whether a click in the child dismisses the popup.
     widgetFullWidth:  bool           // Whether the child spans the popup content instead of the text column.
+}
+
+public impl PopupMenuItem
+{
+    // Copies the command-line tokens posted when the item is chosen.
+    //
+    // With tokens, the item keeps its own label, icon, shortcut and check mark.
+    // The command still supplies visibility and availability. An empty slice
+    // restores ordinary command presentation. A popup opened with command dispatch
+    // disabled returns only the selected identifier.
+    mtd setArguments(arguments: [..] const string)
+    {
+        .arguments.clear()
+        for argument in arguments
+        {
+            .arguments.add(argument)
+        }
+    }
 }
 
 // Displays either a persistent menu bar or a modal popup menu.
@@ -87,6 +106,7 @@ public struct MenuCtrl
     selectedIdx:             u32        = Swag.U32.Max     // Item selected by keyboard navigation.
     bar:                     bool                          // Whether this control is a persistent menu bar.
     endModal:                bool                          // Whether the active modal loop should end.
+    endModalArguments:       Array!{String}
     endModalResult:          maybe WndId                   // Selected command, or `null` when dismissed.
     ownerMenu:               maybe *MenuCtrl               // Parent menu for a submenu.
     subVisible:              maybe *MenuCtrl               // Currently visible submenu.
@@ -559,7 +579,7 @@ public impl IWnd for MenuCtrl
                 }
                 else if not hotItem.separator and not hotItem.disabled
                 {
-                    .setEndModal(hotItem.id)
+                    .setEndModal(hotItem.id, hotItem.arguments.toSlice())
                 }
             }
             else
@@ -848,7 +868,7 @@ impl MenuCtrl
         drawAccessKeyText(painter, labelPos, ref i.name, format, i.accessKey, .surface?.accessKeysVisible orelse false)
     }
 
-    mtd setEndModal(result: maybe WndId)
+    mtd setEndModal(result: maybe WndId, arguments: [..] const String = [])
     {
         .clearWidgetHover()
         var p = me
@@ -860,6 +880,11 @@ impl MenuCtrl
 
         p.endModal       = true
         p.endModalResult = result
+        p.endModalArguments.clear()
+        for argument in arguments
+        {
+            p.endModalArguments.add(argument)
+        }
 
         // A transient root disappears in the same input event as its selected leaf. Mark it
         // visually hidden now, but leave teardown to doModal: unregistering it while its mouse
@@ -878,7 +903,6 @@ impl MenuCtrl
         if .bar
         {
             .hideSubVisible()
-            .postCommandEvent(result)
             let restore = .accessKeyRestoreFocus
             let surface = .surface
             .accessKeyRestoreFocus = null
@@ -902,8 +926,14 @@ impl MenuCtrl
             p.selectedIdx = Swag.U32.Max
             p.hotIdx      = Swag.U32.Max
             p.subVisible  = null
-            p.postCommandEvent(result)
+            p.postSelectedCommand(p)
         }
+    }
+
+    private mtd postSelectedCommand(target: *Wnd)
+    {
+        let arguments = CommandLine.argumentViews(.endModalArguments.toSlice())
+        target.postCommandEvent(.endModalResult, arguments.toSlice())
     }
 
     mtd hideSubVisible()
@@ -970,6 +1000,11 @@ impl MenuCtrl
             {
                 it.hidden     = evt.hidden
                 layoutChanged = true
+            }
+
+            if not it.arguments.isEmpty()
+            {
+                continue
             }
 
             if evt.updatedFields.has(.Icon)
@@ -1538,7 +1573,7 @@ public impl MenuCtrl
                 }
                 else if item.id
                 {
-                    .setEndModal(item.id)
+                    .setEndModal(item.id, item.arguments.toSlice())
                 }
             }
 
@@ -1600,7 +1635,7 @@ public impl MenuCtrl
 
         if entry.id
         {
-            .setEndModal(entry.id)
+            .setEndModal(entry.id, entry.arguments.toSlice())
             return true
         }
 
@@ -2166,7 +2201,8 @@ public impl MenuCtrl
 
         if dispatchCommand and .endModalResult
         {
-            .postCommandEvent(.endModalResult)
+            let target = autoDestroy ? (.ownerOrParent() orelse me) : me
+            .postSelectedCommand(target)
         }
 
         if autoDestroy

@@ -1408,6 +1408,26 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     near.inflate(16)
     Swag.require(frame.intersects(near))
     button.hidePopup()
+
+    let slot = main.miniBar.swatchSlot()
+    let original = main.propWnd.slotColor(slot)
+    let group = capture.undoMgr.newSerial()
+    let first = Pixel.Color.fromArgb(0xFF123456_u32)
+    let second = Pixel.Color.fromArgb(0xFF654321_u32)
+    sendColorCommand(main, slot, first, group)
+    sendColorCommand(main, slot, second, group)
+    Swag.require(main.propWnd.slotColor(slot) == second)
+    capture.undo()
+    Swag.require(main.propWnd.slotColor(slot) == original)
+
+    let catalog = expect main.lens.listMcpCommands(#raw """{"query":"ActionProperties.Color"}""")
+    Swag.require(Utf8.contains(catalog, "ActionProperties.Color") and Utf8.contains(catalog, "--argb"))
+    let name = Reflection.enumName(ColorSlot, ref slot, fullyQualified: false)
+    let request = Format.toString(#raw """{"name":"ActionProperties.Color","arguments":["--slot=%","--argb=%"]}""", name, cast(u32, first.argb))
+    let call = expect main.lens.runMcpCommand(request)
+    Swag.require(Utf8.contains(call, "queued"))
+    host.pumpPostedEvents()
+    Swag.require(main.propWnd.slotColor(slot) == first)
 }
 
 // Returns the colour popover open under `wnd`, if any.
@@ -1568,6 +1588,15 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->maybe *ColorPopover
 
     host.clickWnd(unwrap markerButton)
     Swag.require(editor.editMode == .Marker)
+    let lens = unwrap editor.lens
+    lens.open(Format.toString(">%", appStrings().tip_InpArrow))
+    let row = unwrap lens.chosenEntry()
+    Swag.require(row.id == ActionInPlace.Tool and not row.run)
+    lens.close()
+    editor.sendCommandEvent(ActionInPlace.Tool, ["--tool", "Arrow"])
+    Swag.require(editor.editMode == .Arrow)
+    editor.sendCommandEvent(ActionInPlace.Tool, ["--tool=Marker"])
+    Swag.require(editor.editMode == .Marker)
     let forms = editor.capture!.forms.count
     Swag.require(forms > 0)
 
@@ -1588,7 +1617,9 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->maybe *ColorPopover
             Swag.require(item!.icon.isValid())
         }
 
-        Swag.require(host.clickPopupMenuItem(kindMenuId(.Animation)))
+        host.keyPress(.Home)
+        host.keyPress(.Down)
+        host.keyPress(.Return)
         deref chosen = true
     }
 

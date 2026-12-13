@@ -173,7 +173,6 @@ struct AnalysisView
     offsetDigits: u64 = 8
     selection:    bool
 
-    sigNavigate: SigArray!{func||(*Wnd, u64, u64)}
 }
 
 private impl AnalysisView
@@ -264,6 +263,13 @@ private impl AnalysisView
         line.setItem(2, value.text)
     }
 
+    mtd revealResult(offset, length: u64)
+    {
+        let start = Format.toString("--offset=%", offset)
+        let size = Format.toString("--length=%", length)
+        .commandTarget.sendCommandEvent(Action.GoTo, [start.toString(), size.toString()])
+    }
+
     mtd navigateFinding(list: *ListCtrl)
     {
         for index in list.lineCount() where list.isLineSelected(index)
@@ -273,7 +279,7 @@ private impl AnalysisView
             {
                 let pair   = ref .result.repeatedBlocks[index / 2]
                 let offset = index % 2 ? pair.repeatedOffset : pair.firstOffset
-                .sigNavigate.call(me, offset, pair.length)
+                .revealResult(offset, pair.length)
                 return
             }
 
@@ -284,7 +290,7 @@ private impl AnalysisView
             }
 
             let value = ref .result.strings[stringIndex]
-            .sigNavigate.call(me, value.offset, value.length)
+            .revealResult(value.offset, value.length)
             return
         }
     }
@@ -311,7 +317,7 @@ private impl AnalysisView
             }
 
             let block = ref .result.entropyBlocks[index]
-            .sigNavigate.call(me, block.range.offset, block.range.length)
+            .revealResult(block.range.offset, block.range.length)
             return
         }
     }

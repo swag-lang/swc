@@ -888,11 +888,7 @@ impl Panel
             return
         }
 
-        let percent = Viewer.pickZoom(me, .zoomLabel, .zoomPercent)
-        if percent
-        {
-            Viewer.sendZoomCommand(me, "scope.code.setZoom", percent)
-        }
+        Viewer.showZoomChoices(me, .zoomLabel, .zoomPercent, "scope.code.setZoom")
     }
 
     // Creates the streamed, syntax-colored view of `fileName` under `contentParent`.
@@ -1126,7 +1122,15 @@ impl Panel
             let zoom = Viewer.requestedZoom(evt, view.zoomPercent)
             if zoom
             {
-                view.setZoom(zoom)
+                if evt is KeyEvent
+                {
+                    Viewer.sendZoomCommand(view, "scope.code.setZoom", zoom)
+                }
+                else
+                {
+                    view.setZoom(zoom)
+                }
+
                 return true
             }
 
@@ -1157,11 +1161,11 @@ impl Panel
                 return true
 
             case KeyEvent as keyEvt where keyEvt.kind == .Pressed and keyEvt.key == .W and keyEvt.modifiers == .CtrlShift:
-                view.toggleWrap()
+                view.sendCommandEvent("scope.code.wrap")
                 return true
 
             case KeyEvent as keyEvt where keyEvt.kind == .Pressed and keyEvt.key == .Oem6 and keyEvt.modifiers == .Control:
-                discard view.goToMatchingDelimiter()
+                view.sendCommandEvent("scope.code.matchingDelimiter")
                 return true
 
             case KeyEvent as keyEvt where keyEvt.kind == .Pressed and (keyEvt.key == .Down or keyEvt.key == .PageDown or keyEvt.key == .Space):

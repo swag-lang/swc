@@ -1,10 +1,11 @@
-using Gui
+using Core, Gui
 
 // The commands that filter the library by kind, favorite, rating, and linked-image state.
 struct ActionLibFilter {}
 
 impl ActionLibFilter
 {
+    newCmdId("Menu")
     newCmdId("Reset")
     newCmdId("Date")
     newCmdId("Application")
@@ -28,23 +29,44 @@ impl ActionLibFilter
     newCmdId("UnLinkedImage")
 }
 
+private struct NamedFilterOptions
+{
+    name: String
+}
+
+private struct DateFilterOptions
+{
+    date: String
+}
+
 impl IActionUI for ActionLibFilter
 {
-    acceptOwnCmdIds()
+    mtd impl accept(cxt: ActionContext)->bool => Utf8.startsWith(cxt.id, "ActionLibFilter.") and libraryWndOf(cxt) != null
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {
-        let libWnd = assume cast(*LibraryWnd, cxt.wnd)
+        let libWnd = unwrap libraryWndOf(cxt)
 
         switch cxt.id
         {
+        case .Menu:
+            evt.name = appStrings().ui_BarFilter
+            evt.icon = libWnd.theme().icon(.Filter)
+            evt.updatedFields |= .Name | .Icon
+
         case .Date, .Application, .Tag:
             let texts = appStrings()
             switch cxt.id
             {
-            case .Date:        evt.name = texts.lens_Dates
-            case .Application: evt.name = texts.act_Application
-            case .Tag:         evt.name = texts.act_Tags
+            case .Date:
+                evt.name = texts.lens_Dates
+                evt.argumentHelp = "Use --date with a date filter identifier from the examples. Omit it to clear the filter."
+            case .Application:
+                evt.name = texts.act_Application
+                evt.argumentHelp = "Use --name with an application name. Omit it to clear the filter."
+            case .Tag:
+                evt.name = texts.act_Tags
+                evt.argumentHelp = "Use --name with a tag. Omit it to clear the filter."
             }
 
             evt.updatedFields |= .Name
@@ -180,21 +202,51 @@ impl IActionUI for ActionLibFilter
 
     mtd impl execute(cxt: ActionContext)->bool
     {
-        let libWnd = assume cast(*LibraryWnd, cxt.wnd)
+        let libWnd = unwrap libraryWndOf(cxt)
 
-        let argument = cxt.arguments.count == 1 ? cxt.arguments[0] : ""
         switch cxt.id
         {
-        case .Application: libWnd.setApplicationFilter(argument)
-        case .Tag:         libWnd.setTagFilter(argument)
+        case .Menu:
+            libWnd.showFilterOptions(libWnd.filterBtn)
+
+        case .Application, .Tag:
+            var options: NamedFilterOptions
+            if cxt.arguments.count == 1 and not CommandLine.isOption(cxt.arguments[0], {})
+            {
+                options.name = cxt.arguments[0]
+            }
+            else
+            {
+                discard catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            }
+
+            if cxt.id == .Application
+            {
+                libWnd.setApplicationFilter(options.name)
+            }
+            else
+            {
+                libWnd.setTagFilter(options.name)
+            }
+
         case .Date:
-            if not argument.count
+            var options: DateFilterOptions
+            if cxt.arguments.count == 1 and not CommandLine.isOption(cxt.arguments[0], {})
+            {
+                options.date = cxt.arguments[0]
+            }
+            else
+            {
+                discard catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            }
+
+            if options.date.isEmpty()
             {
                 libWnd.applyDateFilter({})
             }
             else
             {
-                for filter in libWnd.dateFilters where libraryDateArgument(deref filter) == argument
+                for filter in libWnd.dateFilters where libraryDateArgument(deref filter) == options.date
                 {
                     libWnd.applyDateFilter(deref filter)
                     break

@@ -862,6 +862,10 @@ internal func writeSampleFile()->String
     Swag.require(view.grid.selectionStart() == start and view.grid.selectionLength() == BlockSize)
     view.analysisView.findingsList.selectLine(1)
     Swag.require(view.grid.selectionStart() == start + BlockSize * 2 and view.grid.selectionLength() == BlockSize)
+    let offset = Format.toString("%", start)
+    let bytes = Format.toString("%", BlockSize)
+    view.sendCommandEvent("scope.hex.goTo", ["--offset", offset.toString(), "--length", bytes.toString()])
+    Swag.require(view.grid.selectionStart() == start and view.grid.selectionLength() == BlockSize)
 }
 
 // A complete analysis computes selectable checksums and copies each with its exact byte range.

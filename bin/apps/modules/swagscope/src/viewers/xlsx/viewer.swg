@@ -301,38 +301,11 @@ private impl Panel
             {
                 if external
                 {
-                    Env.openUrl(link)
+                    view.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", link).toString()])
                     return
                 }
 
-                let target = catch view.cellDestination(link) { return; }
-                view.showSheet(target.sheet)
-                view.revealCell(target.address)
-            }
-
-            .grid.sigPivotStatus += func|view = me|(_, index, status)
-            {
-                view.grid?.postPivotCommand(WorkbookCommands.PivotStatus, index, status)
-            }
-
-            .grid.sigPivotPage += func|view = me|(_, index, choices, edited)
-            {
-                var options = pivotArguments(index, sheet: view.sheet + 1)
-                if not edited
-                {
-                    options.add("--restore")
-                }
-                else if choices.count
-                {
-                    options.add("--choices")
-                    for choice in choices
-                    {
-                        options.add(Format.toString("%", choice))
-                    }
-                }
-
-                let arguments = CommandLine.argumentViews(options.toSlice())
-                view.postCommandEvent(WorkbookCommands.PivotPage, arguments.toSlice())
+                view.sendCommandEvent(WorkbookCommands.Cell, [Format.toString("--address=%", link).toString()])
             }
 
             .grid.sigFilterChanged += func|view = me|(_)
@@ -438,7 +411,7 @@ private impl Panel
             return false
         }
 
-        .turn(direction)
+        .steps.turn(direction)
         return true
     }
 
@@ -868,9 +841,9 @@ private impl Panel
             return
         }
 
-        .steps.addPageJump(entries, "scope.xlsx.goToPage")
-        entries.add(texts().ui_Previous, .ChevronLeft, func|view = me|() { view.turn(-1) }, disabled: not .previousButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.xlsx.previous")
-        entries.add(texts().ui_Next, .ChevronRight, func|view = me|() { view.turn(1) }, disabled: not .nextButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.xlsx.next")
+        .steps.addPageJump(entries)
+        .steps.addPageTurn(entries, -1, texts().ui_Previous, {.Control, .PageUp})
+        .steps.addPageTurn(entries, 1, texts().ui_Next, {.Control, .PageDown})
         if .workbook.hiddenSheets
         {
             entries.add(texts().ui_ShowHidden, .File, func|view = me|() { view.setShowHidden(not view.showHidden) }, checked: .showHidden, bindId: "scope.xlsx.showHidden")
@@ -1004,6 +977,7 @@ private impl Panel
         }
 
         let controls = host.createCommandGroup(Viewer.pageArrowsWidth(result.themeMetrics()))
+        result.steps.bindCommands(result, "scope.xlsx.previous", "scope.xlsx.next", "scope.xlsx.goToPage")
         result.steps.createArrows(controls, .Sheet, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showSheet(view.visible[index]) })
         result.sheetStrip = SheetStrip.create(host.createInfoGroup(SheetStrip.MaxWidth), result)
         result.sheetStrip.hide()

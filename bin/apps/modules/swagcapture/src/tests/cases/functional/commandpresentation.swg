@@ -130,6 +130,11 @@ using Swag, Core
     host.app.sigFrame.clear()
     host.pump()
     Swag.require(chosen and main.captureOptions.delay == 3)
+    let shortcuts = expect main.lens.listMcpCommands(#raw """{"query":"ActionOptions.Shortcuts"}""")
+    Swag.require(Utf8.contains(shortcuts, "ActionOptions.Shortcuts"))
+    host.clickModalButtonWhenShown(Dialog.BtnCancel)
+    main.sendCommandEvent(ActionOptions.Shortcuts)
+    Swag.require(host.autoHandled)
 }
 
 // Theme and language choices are commands in the shared menu, without opening the appearance sheet.

@@ -28,17 +28,6 @@ func kindIcon(main: *MainWnd, theme: *Theme, media: CaptureMedia)->Icon
     }
 }
 
-// Stable menu IDs keep the choice independent of its translated name.
-func kindMenuId(media: CaptureMedia)->string
-{
-    switch #complete media
-    {
-    case .Picture:   return "capture.kind.picture"
-    case .Animation: return "capture.kind.animation"
-    case .Video:     return "capture.kind.video"
-    }
-}
-
 // The widget owns painting, pointer capture, keyboard activation and checked state.
 func createRecordOption(parent: *Wnd, icon: Icon, label: string, checked: bool, enabled = true, toggle = true)->*IconButton
 {
@@ -74,17 +63,17 @@ func qualityOptionWidth(theme: *Theme)->f32
 
 // Creates the video quality choice of a recording about to start. A press moves to the next
 // quality, and the button always names the one the recording will use.
-func createQualityOption(parent: *Wnd, options: *CaptureOptions)->*IconButton
+func createQualityOption(parent, target: *Wnd, options: *CaptureOptions)->*IconButton
 {
     let label       = Format.toString(appStrings().ui_AimQuality, options.recordVideoQuality.label())
     with let result = createRecordOption(parent, parent.theme().icon(.Options), label, false, toggle: false)
     {
         .toolTip = appStrings().tip_AimQuality
         .resize(qualityOptionWidth(parent.theme()), .position.height)
-        .sigPressed += func|options, result|(_)
+        .sigPressed += func|options, target|(_)
         {
-            options.recordVideoQuality = options.recordVideoQuality.next()
-            result.setText(Format.toString(appStrings().ui_AimQuality, options.recordVideoQuality.label()))
+            let option = recordingOption("quality", options.recordVideoQuality.next())
+            target.sendCommandEvent(ActionRecording.Configure, [option.toString()])
         }
     }
 

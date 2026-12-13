@@ -424,16 +424,9 @@ impl ViewerWindow
     // Shows what one file offers, wherever the reader pointed at it.
     internal mtd showFileActions(fileName: string, position: Math.Point)
     {
-        let path = String.from(fileName)
         let menu = .createFileActionsMenu()
-
-        let chosen = menu.doModal(position, autoDestroy: true, dispatchCommand: false)
-        if not chosen
-        {
-            return
-        }
-
-        .runFileAction(chosen, path)
+        setPathMenuArguments(menu, fileName)
+        discard menu.doModal(position, autoDestroy: true)
     }
 
     internal mtd runFileAction(chosen: WndId, fileName: string)
@@ -729,6 +722,17 @@ internal func isPathMenuAction(id: WndId)->bool
                            ViewerCommands.CopyLocation, ViewerCommands.OpenSystemFolder,
                            ViewerCommands.RevealArchive],
                           id)
+}
+
+func setPathMenuArguments(menu: *MenuCtrl, path: string, location: string = "", archive: string = "")
+{
+    for item in menu.items where item and item.id and isPathMenuAction(item.id)
+    {
+        let target = item.id == ViewerCommands.CopyLocation and location.count ? location :
+                     item.id == ViewerCommands.RevealArchive and archive.count ? archive : path
+        let option = Format.toString("--path=%", target)
+        item.setArguments([option.toString()])
+    }
 }
 
 private func bindPathMenu(menu: *MenuCtrl)

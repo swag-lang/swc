@@ -44,6 +44,7 @@ struct AppStrings
     ui_FilterLinks:               string = "Linked Images"      // Filters on the state of the images linked to captures.
     ui_BarFilter:                 string = "Filter"
     ui_BarFolders:                string = "Folders"
+    ui_ApplyQuickStyle:           string = "Apply Quick Style"
     ui_RenameQuickStyle:          string = "Rename Quick Style…"                   // Names a quick style.
     ui_ReplaceQuickStyle:         string = "Replace with Current Style"            // Gives a quick style the style of the tool or the selection.
     ui_KeepCurrentQuickStyle:     string = "Keep Current Style as Quick Style"     // Saves the current tool or selection style as a preset.
@@ -192,6 +193,11 @@ struct AppStrings
     ui_Outline:                   string = "Outline"            // Label of the outline thickness slider.
     ui_PropFill:                  string = "Fill"               // Fill color swatch of the tool panel.
     ui_PropOutline:               string = "Outline"            // Outline color swatch of the tool panel.
+    act_SetColor:                 string = "Set Color"
+    act_SetStyleChoice:           string = "Set Style Choice"
+    act_SetImageKind:             string = "Set Image Kind"
+    act_SetStepNumber:            string = "Set Step Number"
+    act_SetTextAlignment:         string = "Set Text Alignment"
     ui_PropColor:                 string = "Color"              // Stroke color swatch, for the forms that have no fill.
     ui_PropStart:                 string = "Start"              // Start cap of a line or an arrow.
     ui_PropEnd:                   string = "End"                // End cap of a line or an arrow.
@@ -286,6 +292,7 @@ struct AppStrings
     act_RecordActiveWindow:       string = "Record Active Window"        // Records the foreground window as an MP4.
     act_RecordMonitor:            string = "Record Screen %"             // Records one numbered screen.
     act_RecordMonitorSize:        string = "Record Screen % · % × %"     // Records one screen, with its size.
+    act_RecordingScreenChoice:   string = "Choose Recording Screen…"
     act_StopRecording:            string = "Stop Recording"              // The same command while a recording runs.
     lens_Timeline:                string = "Timeline"                    // Section of the lens holding the commands of an animation.
     act_PlayAnimation:            string = "Play"                        // Plays an animation in the editor.
@@ -484,6 +491,8 @@ struct AppStrings
     act_AlignMiddle:              string = "Middle"
     act_AlignBottom:              string = "Bottom"
     tip_SelectionActions:         string = "More selection actions"
+    act_SizeMenu:                 string = "Image Size Options"
+    act_ZoomMenu:                 string = "Zoom Options"
     tip_CaptureModes:             string = "Choose what to capture"
     tip_LibraryFolders:           string = "Browse a folder or choose where Swag Capture stores captures"
     tip_SmallRecent:              string = "Small Recent View"

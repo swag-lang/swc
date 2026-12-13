@@ -138,7 +138,7 @@ impl Accessibility.ISource for DocumentView
             return false
         }
 
-        let character = cast(rune, cast(u32, id.address))
+        let character = cast(rune, cast #wrap (u32, id.address))
         if character < 0x20 or
            not Utf8.isValidRune(character) or
            not (.face?.hasChar(character) orelse false)

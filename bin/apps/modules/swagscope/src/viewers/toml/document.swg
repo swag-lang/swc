@@ -88,7 +88,7 @@ impl Document
         return result
     }
 
-    mtd const spelling(start, end: u64)->string => cast(string, .bytes[start until end])
+    mtd const spelling(start, end: u64)->string => cast(string, .bytes.toSlice()[start until end])
 
     mtd const value(index: u64)->string
     {

@@ -126,6 +126,23 @@ func whiteFurnace()->Pixel.Image
     metal.materials[0].roughness = 1
     let rough = expect drawn(gpu, ref renderer, ref metal)
     Swag.require(channelDistance(rough.pixelColor(32, 32), reference) <= 3)
+
+    if ScreenSpaceLighting.supports(gpu.features())
+    {
+        renderer.settings.screenSpace.reflections.enabled = false
+        let smooth: [2] f32 = [0, 0.05]
+        for roughness in smooth
+        {
+            metal.materials[0].roughness = roughness
+            renderer.settings.screenSpace.enabled = false
+            let mirror = (expect drawn(gpu, ref renderer, ref metal)).pixelColor(32, 32)
+            renderer.settings.screenSpace.enabled = true
+            let occlusion = (expect drawn(gpu, ref renderer, ref metal)).pixelColor(32, 32)
+            Console.printf("open mirror at roughness %: % before GTAO, % with GTAO\n", roughness, mirror.r, occlusion.r)
+            Swag.require(channelDistance(mirror, reference) <= 3)
+            Swag.require(channelDistance(occlusion, mirror) <= 3, "an unoccluded mirror keeps its reflection")
+        }
+    }
 }
 
 // A masked surface is cut out where its alpha is below the cutoff and fully opaque elsewhere,

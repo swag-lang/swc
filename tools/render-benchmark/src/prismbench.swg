@@ -55,6 +55,7 @@ struct Options
     points:               Array!{f32}                        // Point lights: position x y z, then intensity r g b in candela, per light.
     stops:                Array!{f32}                        // Exposure offsets, in stops, of the linear frames saved by a rig.
     gi:                   bool                               // Whether Prism's GPU probe volume computes diffuse indirect light.
+    giSpacing:            f32                                // Finest probe spacing in meters; nonpositive for Prism's default.
     giHysteresis:         f32 = -1                           // Hysteresis of the probe volume; negative for Prism's default.
     giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
     giCascades:           u32                                // Probe cascades from one through four; zero for the Prism default.
@@ -181,6 +182,11 @@ func probeSettings(options: Options)->Prism.GlobalIlluminationSettings
 {
     var result: #returntype
     result.enabled = options.gi
+    if options.giSpacing > 0
+    {
+        result.probeSpacing = options.giSpacing
+    }
+
     if options.giHysteresis >= 0
     {
         result.hysteresis = options.giHysteresis

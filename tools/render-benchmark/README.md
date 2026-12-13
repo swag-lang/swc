@@ -478,7 +478,9 @@ frames: give it `--frames 120`, as the probes of Sponza's three default cascades
 The prismbench options `-before-sun x y z` and `-before-frames n` first render `n` frames with the
 sun toward `x y z`, so that the measured frames show how the bounced light follows a move of the
 sun; `-gi-hysteresis` and `-gi-budget` override the volume's hysteresis (per frame) and ray
-budget. `compare` reads GI results too, with `--relative` (0.02) bounding
+budget. Use `--prism-option=-gi-spacing --prism-option=0.5` to test half-meter spacing with
+the same camera, lights and ray budget. The number of probes stays fixed, so the volume covers
+half the distance along each axis. `compare` reads GI results too, with `--relative` (0.02) bounding
 the rise of the relative errors and of the response error. `-probe-ray-queries true` builds
 acceleration structures at upload for the GI probe rays, then disables traced reflections before
 rendering; compare it with the same run without the option to isolate software BVH traversal

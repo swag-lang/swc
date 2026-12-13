@@ -117,7 +117,7 @@ struct GraphResourceEntry
     written:      bool              // Whether a pass declared so far writes it.
     needed:       bool              // Whether a live pass, or the caller, uses its content.
     lastAccess:   u32               // One past the latest declared access, for linking uses within a pass.
-    lastUse:      u32               // Last live pass that uses it, in execution order.
+    nextRelease:  u32               // One past the next transient released after the same pass.
     importState:  ResourceState     // State an imported resource enters and leaves the frame in.
     state:        GraphState        // State while the frame's barriers are computed.
     lastPass:     u32               // One more than the last live pass whose barriers used it.
@@ -140,6 +140,9 @@ struct GraphPassEntry
     queue:        QueueKind
     firstAccess:  u32     // First entry of the pass in `accesses`.
     accessCount:  u32
+    firstBinding: u32     // First entry of the pass in `bindings`.
+    bindingCount: u32
+    firstRelease: u32     // One past the first transient released after the pass.
     live:         bool     // Whether the pass contributes to an imported resource.
     firstBarrier: u32      // First barrier recorded before the pass, in `barriers`.
     barrierCount: u32
@@ -384,6 +387,7 @@ struct RenderGraph
     resources:     Array!{GraphResourceEntry}
     passes:        Array!{GraphPassEntry}
     accesses:      Array!{GraphAccess}
+    bindings:      Array!{u32}                    // Transients and histories to bind, grouped by pass.
     barriers:      Array!{Barrier}                // Barriers before each pass, pass after pass.
     post:          Array!{GraphPostBarrier}       // Barriers after passes, chained in declaration order per pass.
     waits:         Array!{GraphWait}              // Cross-queue dependencies between passes.
@@ -449,6 +453,7 @@ impl RenderGraph
         .resources.clear()
         .passes.clear()
         .accesses.clear()
+        .bindings.clear()
         .barriers.clear()
         .post.clear()
         .waits.clear()
@@ -593,7 +598,8 @@ impl RenderGraph
     mtd addPass(name: string, kind: GraphPassKind = .Graphics, queue: QueueKind = .Graphics)->GraphPass
     {
         Swag.assert(queue != .Transfer or kind == .Copy, "only copy passes run on the transfer queue")
-        .passes.add(GraphPassEntry{name: name, kind: kind, queue: queue, firstAccess: cast(u32, .accesses.count)})
+        .passes.add(GraphPassEntry{name: name, kind: kind, queue: queue,
+                                   firstAccess: cast(u32, .accesses.count), firstBinding: cast(u32, .bindings.count)})
         return {cast(u32, .passes.count)}
     }
 
@@ -662,6 +668,11 @@ impl RenderGraph
         if entry.lastAccess > current.firstAccess
         {
             .accesses[entry.lastAccess - 1].next = index
+        }
+        else if entry.transient or entry.history
+        {
+            .bindings.add(resource.id - 1)
+            current.bindingCount += 1
         }
 
         entry.lastAccess = index + 1
@@ -826,14 +837,14 @@ private impl RenderGraph
 
         for ref resource in .resources
         {
-            resource.needed  = resource.imported or (resource.history and not resource.previous)
-            resource.lastUse = 0
+            resource.needed = resource.imported or (resource.history and not resource.previous)
         }
 
         for index in reversed(.passes.count)
         {
-            let pass = ref .passes[index]
-            pass.live = false
+            let pass          = ref .passes[index]
+            pass.live         = false
+            pass.firstRelease = 0
             for i in pass.firstAccess until pass.firstAccess + pass.accessCount
             {
                 let access = .accesses[i]
@@ -851,9 +862,20 @@ private impl RenderGraph
 
             for i in pass.firstAccess until pass.firstAccess + pass.accessCount
             {
-                let resource = ref .resources[.accesses[i].resource]
-                resource.needed  = true
-                resource.lastUse = Math.max(resource.lastUse, cast(u32, index))
+                let resourceIndex = .accesses[i].resource
+                let resource      = ref .resources[resourceIndex]
+                if resource.needed
+                {
+                    continue
+                }
+
+                resource.needed = true
+                if resource.transient
+                {
+                    // This is the last live use: the graph is walking the passes backward.
+                    resource.nextRelease = pass.firstRelease
+                    pass.firstRelease   = resourceIndex + 1
+                }
             }
         }
     }
@@ -886,9 +908,9 @@ private impl RenderGraph
                 continue
             }
 
-            for i in passEntry.firstAccess until passEntry.firstAccess + passEntry.accessCount
+            for binding in passEntry.firstBinding until passEntry.firstBinding + passEntry.bindingCount
             {
-                let resource = ref .resources[.accesses[i].resource]
+                let resource = ref .resources[.bindings[binding]]
                 if resource.history and not resource.texture.isValid()
                 {
                     try .bindHistory(device, resource)
@@ -908,17 +930,14 @@ private impl RenderGraph
             .passBarriers(cast(u32, passIndex))
             passEntry.barrierCount = cast(u32, .barriers.count) - passEntry.firstBarrier
 
-            for i in passEntry.firstAccess until passEntry.firstAccess + passEntry.accessCount
+            var released = passEntry.firstRelease
+            while released
             {
-                let resource = ref .resources[.accesses[i].resource]
-                if not resource.pooled or resource.lastUse != passIndex
-                {
-                    continue
-                }
-
-                let pooled = ref .pool[resource.pooled - 1]
+                let resource = ref .resources[released - 1]
+                let pooled   = ref .pool[resource.pooled - 1]
                 pooled.held  = false
                 pooled.state = resource.state
+                released     = resource.nextRelease
             }
         }
 

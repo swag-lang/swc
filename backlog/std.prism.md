@@ -2964,9 +2964,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - The forward transparency benchmark includes Vitrine, an assembly of five public models behind
   independently placed glass panes and translucent films. At 640x400, 46,411 pixels from the front
   orbit see transparent fragments from at least two of the nine object groups. A pixel sees up to
-  five groups and nine fragments. Babylon.js shows both films through the front pane; Prism's
-  single scene copy misses the films in this layout. The [checked-in fixture and reference
-  views](../tools/render-benchmark/README.md#forward-transparency) cover three orbit angles.
+  five groups and nine fragments. Babylon.js shows both films through the front pane. The
+  original Prism capture missed them in this layout. The [checked-in fixture and reference
+  views](../tools/render-benchmark/README.md#forward-transparency) cover three orbit angles
+  with the same daylight panorama and display enclosure in Prism, Babylon.js and Cycles.
 - Measured at one sample per pixel, the original Bistro has up to 223 alpha fragments in the
   oblique street view and 234 in the front view at 640x360. The Stained Glass Lamp has up to six
   refractive fragments at 640x400. A bounded compositor needs an overflow strategy for the dense
@@ -3004,8 +3005,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   all the transmissive surfaces. Prism draws that prefix before its existing copy and resolves
   the remaining draws in their existing order. The extra pass is present only in views with
   such a prefix. It shades each draw once and uses the existing copy, mip chain and ray budget.
-  This covers separated layers. Intersecting surfaces and blends between two glass surfaces
-  still need a layered technique.
+  This covers separated layers.
+- In a single-sample view with overlapping alpha draws and depth-writing glass, one depth
+  image locates the nearest pane at each pixel. Alpha behind it enters the existing color
+  copy. Alpha in front, or outside the coverage of the panes, is composed after the glass.
+  The two alpha passes shade disjoint fragments and share the original mip chain. The Vulkan
+  test checks a crossing on both sides, reversed draw order, and a masked-out pane. Multiple
+  refractive layers, alpha against alpha, and multisampled mixed coverage still need a layered
+  technique.
 - Transmission reads the captured HDR color at the view's exposure and converts it back to
   scene radiance before shading the glass. With exposure set to 0.5, a half-opacity red card
   behind a pane transmitting half its red gives the expected display value 99; the green card

@@ -181,8 +181,10 @@ credit the original models.
 [candle-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlassHurricaneCandleHolder/glTF-Binary/GlassHurricaneCandleHolder.glb
 [candle-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlassHurricaneCandleHolder/screenshot/screenshot_large.jpg
 
-Run the checked-in fixture from the repository root. Set prismbench to the Release
-driver built below and sky to the Cannon_Exterior HDR downloaded by the reference run.
+Run the checked-in fixture from the repository root. Set `prismbench` to the Release
+driver built below and `sky` to [Cannon_Exterior.hdr][vitrine-sky]. The GLB provides the
+display enclosure, including the floor and rear wall. The panorama lights that enclosure
+and fills the exposed background, as in the Cycles view.
 
 ~~~sh
 bench=$(mktemp -d)
@@ -190,14 +192,31 @@ fixture=bin/std/modules/prism/src/tests/fixtures/glb/transparency-vitrine.glb
 for yaw in -28 0 28; do
   "$prismbench" "$fixture" "$bench/vitrine-$yaw.png" 768 480 12 \
     -target 0 1.05 0 -distance 3.8 -radius 3.1 -yaw "$yaw" -pitch 8 -fov 46 \
-    -environment "$sky" -environment-rotation -90 -samples 1 \
+    -environment "$sky" -environment-rotation 0 -background-mode Environment -samples 1 \
     -screen-space true -screen-diffuse false -traced-reflections true
 done
 ~~~
 
+For Babylon.js use its glTF loader, a right-handed scene, vertical FOV, clip planes at
+0.01 and 32, and PBR Neutral tone mapping at exposure 1. Babylon.js needs a quarter turn
+on the HDR cube to match the panorama orientation in Prism and Cycles.
+
+~~~js
+const environment = new HDRCubeTexture(sky, scene, 128, false, true, false, true);
+environment.rotationY = Math.PI / 2;
+const skybox = scene.createDefaultSkybox(environment, true, 16, 0);
+skybox.ignoreCameraMaxZ = false;
+skybox.material.reflectionTexture.rotationY = environment.rotationY;
+~~~
+
+For Cycles use the HDR as the world environment at zero mapping rotation and convert
+the camera from glTF coordinates `(x, y, z)` to Blender coordinates `(x, -z, y)`.
+
 Check the films behind the frontage, the lamp through both panes, the refrigerator door,
 and the vase from each angle. The orbit checks whether the composition follows the
 per-pixel order of surfaces from different objects.
+
+[vitrine-sky]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Environments/3a030b54c2e4f0f4d469eec2f98f47398c9a2a30/Cannon_Exterior.hdr
 
 ## Build and run
 

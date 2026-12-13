@@ -34,6 +34,7 @@ struct Options
     pitch:                f32 = 15                           // Degrees above the horizon.
     fov:                  f32 = 45                           // Vertical field of view, in degrees.
     background:           Array!{f32}                        // Clear color r g b a, display values.
+    backgroundMode:       Prism.BackgroundMode               // Show the clear color or the lighting panorama behind the scene.
     environment:          String                             // Equirectangular radiance panorama that lights the scene; empty for Prism's studio.
     environmentIntensity: f32 = 1                            // Scale of the environment's radiance.
     environmentRotation:  f32                                // Degrees the environment turns counter-clockwise about +Y, seen from above.
@@ -162,8 +163,10 @@ func renderSettings(options: Options)->Prism.RenderSettings
     var result: Prism.RenderSettings
     result.exposure             = {options.exposure}
     result.toneMapper           = options.toneMapper
+    result.background           = options.backgroundMode
     result.environmentIntensity = options.environmentIntensity
     result.environmentRotation  = Angle.fromDegrees(options.environmentRotation)
+    result.solarSky.enabled     = false
     result.headlight            = options.headlight
     result.shadows.enabled      = options.shadows
     result.screenSpace.enabled  = options.screenSpace
@@ -891,6 +894,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     var settings: Prism.RenderSettings
     settings.exposure                   = {options.exposure}
     settings.background                 = .Environment
+    settings.solarSky.enabled           = false
     settings.globalIllumination          = probeSettings(options)
     settings.screenSpace.enabled         = options.screenSpace
     settings.screenSpace.diffuse.enabled = options.screenSpace

@@ -739,8 +739,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Cycles. The bulb has no ambient occlusion texture, and the node is unscaled. A bounded
   ray-query grid restores a smooth pane's reflection of an off-screen panel, but does not
   change the bulb. On the isolated bulb mask, the Cycles transmission pass supplies about
-  90% of the luminance. Compare transmission through the bulb's interfaces with the current
-  projected opaque scene copy before increasing the reflection budget.
+  90% of the luminance. A two-interface prototype on the same camera lowers the bulb crop's
+  mean absolute display error from 13.94 to 12.65 codes even at full resolution, with much
+  of the outline still missing. The raster path uses the prefiltered environment for projected
+  exits outside the opaque scene copy. Separate the exit Fresnel and subsequent internal paths
+  in the bulb reference before adding rays to the real-time path.
 - Evidence: generated tangents are not the cause of CompareAnisotropy's cap. The importer now
   generates missing tangents with MikkTSpace (`Primitive.generateTangents`, `src/scene/mikktspace.swg`)
   instead of the renderer's per-vertex average. In devmode its corners match the Sample Viewer's

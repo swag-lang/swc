@@ -610,18 +610,31 @@ float transmissionFootprint(float roughness)
     return 1.0 + viewport.z * (exp2(TransmissionLobeLevels * roughness) - 1.0) / exp2(TransmissionLobeLevels);
 }
 
-// The opaque scene seen through the surface at screen coordinates `uv`, blurred by roughness.
-vec3 transmissionSample(vec2 uv, float roughness, float ior)
+// Reads the opaque scene at the projected exit point. At its edge, weight the environment by
+// the uncovered part of the bilinear footprint instead of repeating the last row or column.
+vec3 transmissionSample(vec3 position, vec3 ray, vec3 v, float roughness, float ior)
 {
-    float lod = log2(transmissionFootprint(applyIorToRoughness(roughness, ior)));
-    return textureLod(transmissionSource, uv, lod).rgb;
-}
-
-// Screen coordinates where the ray leaving `position` along `ray` meets the opaque scene.
-vec2 refractedCoordinates(vec3 position, vec3 ray)
-{
+    float refractedRoughness = applyIorToRoughness(roughness, ior);
     vec4 clip = viewProjection * vec4(position + ray, 1.0);
-    return clip.xy / clip.w * 0.5 + 0.5;
+    vec2 uv = vec2(0.0);
+    float coverage = 0.0;
+    if (clip.w > 0.0)
+    {
+        uv = clip.xy / clip.w * 0.5 + 0.5;
+        vec2 edge = min(uv, 1.0 - uv) * viewport.xy;
+        vec2 inside = clamp(edge + 0.5, 0.0, 1.0);
+        coverage = inside.x * inside.y;
+        if (coverage >= 1.0)
+            return textureLod(transmissionSource, uv, log2(transmissionFootprint(refractedRoughness))).rgb;
+    }
+
+    vec3 direction = dot(ray, ray) > 0.0 ? ray : -v;
+    vec3 sky = iblSpecularDirection(direction, refractedRoughness);
+    if (coverage <= 0.0)
+        return sky;
+
+    vec3 scene = textureLod(transmissionSource, uv, log2(transmissionFootprint(refractedRoughness))).rgb;
+    return mix(sky, scene, coverage);
 }
 
 // Light refracted through the surface and its volume, the Sample Viewer's
@@ -638,12 +651,12 @@ vec3 iblVolumeRefraction(MaterialInfo m, vec3 position, vec3 v)
     {
         vec3 ray = volumeTransmissionRay(m.n, v, m.thickness, iors[i]);
         rayLength[i]   = length(ray);
-        transmitted[i] = transmissionSample(refractedCoordinates(position, ray), m.perceptualRoughness, iors[i])[i];
+        transmitted[i] = transmissionSample(position, ray, v, m.perceptualRoughness, iors[i])[i];
     }
 #else
     vec3  ray         = volumeTransmissionRay(m.n, v, m.thickness, m.ior);
     float rayLength   = length(ray);
-    vec3  transmitted = transmissionSample(refractedCoordinates(position, ray), m.perceptualRoughness, m.ior);
+    vec3  transmitted = transmissionSample(position, ray, v, m.perceptualRoughness, m.ior);
 #endif
     return applyVolumeAttenuation(transmitted, rayLength, m.attenuationColor, m.attenuationDistance) * m.baseColor.rgb;
 }

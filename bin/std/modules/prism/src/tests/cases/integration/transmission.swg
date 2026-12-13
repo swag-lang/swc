@@ -273,6 +273,30 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
                  "the dispersed channels share the attenuation of the same ray")
 }
 
+// The wall fills the view but the tilted slab refracts past its left edge. Such a ray uses
+// the environment rather than stretching the last visible column of the wall into the glass.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true})
+    var slab = Prism.Material{metallic: 0, roughness: 0, transmission: 1}
+    slab.volume.thickness = 2.5
+    scene.materials.add(slab)
+    addSquare(ref scene, 4, -1.5, 0)
+    addSquare(ref scene, 1.5, 0, 1, Angle.fromDegrees(65).radians)
+
+    let image = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    let outside = image.pixelColor(20, 64)
+    let inside  = image.pixelColor(69, 64)
+    Swag.require(outside.r < 5 and inside.r > 100,
+                 "the refraction stretches a screen edge where the ray leaves the view")
+}
+
 // Baked ambient occlusion on a glass sheet describes light arriving at its surface. A white
 // object behind the sheet retains its radiance even where the sheet's occlusion map is black.
 #[Swag.TestTag("integration.renderer.vulkan")]

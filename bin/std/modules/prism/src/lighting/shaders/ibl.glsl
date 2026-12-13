@@ -77,15 +77,19 @@ vec3 iblDiffuseLight(vec3 n)
     return max(result, vec3(0.0)) * iblIntensity;
 }
 
-// Returns the prefiltered radiance reflected around normal `n` toward `v`, for a perceptual
-// roughness: the glTF Sample Viewer's `getIBLRadianceGGX`.
-vec3 iblSpecularLight(vec3 n, vec3 v, float perceptualRoughness)
+// Returns the prefiltered environment along `direction`, for a perceptual roughness.
+vec3 iblSpecularDirection(vec3 direction, float perceptualRoughness)
 {
     if (iblIntensity == 0.0)
         return vec3(0.0);
-    float lod        = perceptualRoughness * (environmentParams.y - 1.0);
-    vec3  reflection = normalize(reflect(-v, n));
-    return textureLod(environmentSpecularMap, iblEnvironmentDirection(reflection), lod).rgb * iblIntensity;
+    float lod = perceptualRoughness * (environmentParams.y - 1.0);
+    return textureLod(environmentSpecularMap, iblEnvironmentDirection(normalize(direction)), lod).rgb * iblIntensity;
+}
+
+// Returns the prefiltered radiance reflected around normal `n` toward `v`.
+vec3 iblSpecularLight(vec3 n, vec3 v, float perceptualRoughness)
+{
+    return iblSpecularDirection(reflect(-v, n), perceptualRoughness);
 }
 
 // Returns the directional albedo of a white sheen lobe seen at cosine `nv`: the share of light

@@ -234,3 +234,54 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     Swag.require(probeEntry(ref font) and Utf8.contains(font.face.toString(), "Swag Scope Arabic Fixture"))
     Swag.require(not probeEntry(ref other))
 }
+
+// The listing reads what the specimen of a file without a picture is filled with: the title,
+// pages and sheets of office documents, a book's title, a comic's pages, a score's first notes,
+// a first caption, a page's title and heading, a notebook's cells, a table's first rows, an RTF
+// document's first line, the names an archive holds and the first bytes of anything else.
+#test
+{
+    var folder = Path.combine(testSourceRoot(#curlocation), "fixtures")
+    let read   = func|ref folder|(name: string)->ExplorerEntry
+    {
+        var result = ExplorerEntry{name: Path.fileName(name) orelse name, path: Path.combine(folder, name)}
+        result.size = catch File.info(result.path).size orelse 0
+        Swag.require(probeEntry(ref result))
+        return result
+    }
+
+    let docx = read("docx/christmas-carol.docx")
+    Swag.require(docx.title == "A Christmas Carol" and docx.pages == 1)
+    let odt = read("odt/christmas-carol.odt")
+    Swag.require(odt.pages == 1)
+    let workbook = read("xlsx/formats.xlsx")
+    Swag.require(Utf8.startsWith(workbook.excerpt, "Everyday numbers\n"))
+    let budget = read("ods/monthly-budget.ods")
+    Swag.require(budget.excerpt == "Simple Monthly Budget\n")
+    let book = read("epub/christmas-carol.epub")
+    Swag.require(not book.title.isEmpty())
+    let comic = read("cbz/sample.cbz")
+    Swag.require(comic.pages >= 1)
+    let score = read("mid/sample.mid")
+    Swag.require(score.tracks >= 1 and score.notes.count >= 1)
+    for note in score.notes
+    {
+        Swag.require(note.start >= 0 and note.start < 1 and note.length >= 0 and note.start + note.length <= 1.0001)
+    }
+
+    let captions = read("srt/sample.srt")
+    Swag.require(captions.excerpt == "The first caption.")
+    let page = read("html/page.html")
+    Swag.require(page.title == "Ownership, without ceremony" and page.byline == "Ownership, without ceremony")
+    let notebook = read("ipynb/field-notes.ipynb")
+    Swag.require(notebook.cells >= 1)
+    let table = read("csv/sample.csv")
+    Swag.require(Utf8.startsWith(table.excerpt, "city\ttemperature\tcondition\nParis\t22\tclear\n") and table.lines >= 3)
+    let letter = read("rtf/christmas-carol.rtf")
+    Swag.require(not letter.title.isEmpty() and not Utf8.contains(letter.title, "\\"))
+    let archive = read("zip/archive.zip")
+    Swag.require(archive.excerpt == "data/\ndocs/\n")
+    let telemetry = read("bin/hex-telemetry.bin")
+    Swag.require(telemetry.head.count > 0 and telemetry.head.count <= 24)
+    Swag.require(byteRows(telemetry.head.toSlice()).length > 0)
+}

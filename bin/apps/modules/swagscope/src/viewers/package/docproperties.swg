@@ -11,6 +11,11 @@ struct DocumentProperties
     author:      String     // The creator the document names first.
     created:     String     // The day the document was created, `YYYY-MM-DD`.
     application: String     // The program that last saved it, without its build details.
+
+    // What the saving program counted, zero when it did not say.
+    pages:  u64
+    words:  u64
+    slides: u64
 }
 
 // The largest property part read; properties are a few kilobytes.
@@ -41,7 +46,11 @@ impl DocumentProperties
             result.created = dayOf(elementText(text, "created"))
             if let application = archive.tryFindEntry("docProps/app.xml")
             {
-                result.application = elementText(readPart(fileName, application), "Application")
+                let text = readPart(fileName, application)
+                result.application = elementText(text, "Application")
+                result.pages       = countOf(elementText(text, "Pages"))
+                result.words       = countOf(elementText(text, "Words"))
+                result.slides      = countOf(elementText(text, "Slides"))
             }
 
             return result
@@ -75,6 +84,55 @@ impl DocumentProperties
         let generator = elementText(source, "generator")
         let build     = Utf8.indexOf(generator, "$")
         result.application = build == Swag.U64.Max ? generator : String.from(Latin1.trim(generator.toString()[0 until build]))
+
+        // The counts are attributes of one statistics element.
+        var scanner = Scanner.create(source)
+        var token:  Token
+        while scanner.next(ref token)
+        {
+            if token.kind == .Start and token.isElement("document-statistic")
+            {
+                result.pages = countOf(token.attribute("page-count") orelse "")
+                result.words = countOf(token.attribute("word-count") orelse "")
+                break
+            }
+        }
+
+        return result
+    }
+
+    // Reads the title and author an EPUB book declares in its package document, found through
+    // its container; a missing or damaged part leaves them empty rather than failing.
+    func readBook(fileName: string)->DocumentProperties
+    {
+        var result: #returntype
+        let archive   = catch Archive.Zip.load(fileName) { return result; }
+        let container = archive.tryFindEntry("META-INF/container.xml")
+        if not container
+        {
+            return result
+        }
+
+        var root: String
+        let text    = readPart(fileName, container)
+        var scanner = Scanner.create(text)
+        var token:  Token
+        while scanner.next(ref token)
+        {
+            if token.kind == .Start and token.isElement("rootfile")
+            {
+                root = String.from(token.attribute("full-path") orelse "")
+                break
+            }
+        }
+
+        if let package = archive.tryFindEntry(root)
+        {
+            let opf = readPart(fileName, package)
+            result.title  = elementText(opf, "title")
+            result.author = elementText(opf, "creator")
+        }
+
         return result
     }
 
@@ -170,4 +228,21 @@ private func dayOf(value: String)->String
     }
 
     return value
+}
+
+// Returns the count a metadata field writes in decimal, or zero when it writes none.
+private func countOf(text: string)->u64
+{
+    var result = 0_u64
+    for value in Latin1.trim(text)
+    {
+        if not Latin1.isDigit(value) or result > Swag.U64.Max / 10
+        {
+            return 0
+        }
+
+        result = result * 10 + cast(u64, value - '0')
+    }
+
+    return result
 }

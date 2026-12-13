@@ -475,6 +475,7 @@ struct ThemeColors
         fileTile_SelectedBk:    Color     // Ground of a selected file tile.
         fileTile_SelectedHotBk: Color     // Ground of a selected file tile under the pointer.
         fileTile_SelectedLine:  Color     // Line inside the edge of a selected file tile.
+        fileTile_SpecimenRule:  Color     // Rule that stands for a line of text in the specimen of a file without a picture.
 
         headerItem_DisabledText: Color     // Label of a disabled column head.
         headerItem_HotText:      Color     // Label of a column head under the pointer.
@@ -556,6 +557,10 @@ impl ThemeColors
     // A file tile under the pointer lies between the window ground and the raised ground of its
     // preview, so the preview keeps its edge inside the lifted cell.
     private const FileTileHotMix = 0.6_f32
+
+    // A rule that stands for a line of text in a specimen is the faint ink set halfway into the
+    // surface it lies on: read as text from afar, never as a line of its own.
+    private const FileTileSpecimenRuleMix = 0.45_f32
 
     // How much Arc a selected file tile is washed with: the cell is chosen at a glance without
     // tinting the picture it holds. The pointer adds a step.
@@ -1178,6 +1183,7 @@ impl ThemeColors
         .fileTile_SelectedBk    = alternate.mark.withAlpha(FileTileSelectedAlpha)
         .fileTile_SelectedHotBk = alternate.mark.withAlpha(FileTileSelectedHotAlpha)
         .fileTile_SelectedLine  = alternate.mark
+        .fileTile_SpecimenRule  = Color.lerpRgb(p.surface, p.faintText, FileTileSpecimenRuleMix)
 
         // A header is faint labels over a hairline, with no band behind them.
         .headerItem_DisabledText = disabled

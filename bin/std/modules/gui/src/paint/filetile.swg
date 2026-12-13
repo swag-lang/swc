@@ -42,6 +42,11 @@ struct Content
         placeholder: string  = ""     // Optional extension or status below the fallback icon.
         captionIcon: Icon    = {}     // Optional type icon beside the name, outside the preview.
 
+        // What the image area draws while it has no `texture`: the shape of the file's kind,
+        // filled with what is known of it. See [[Gui.FileTile.paintSpecimen]]. A kind of `.None`
+        // keeps `icon` and `placeholder`.
+        specimen: Specimen
+
         // A folder replaces the picture ground with a hairline silhouette whose tab is cut at 45
         // degrees. It shows up to four of `inside`, or three and the count of the rest when it
         // holds more than four, and `emptyLabel` when it holds nothing. `held` is
@@ -177,6 +182,10 @@ func paint(host: *Wnd, painter: *Painter, imageRect: Math.Rectangle, content: *c
         if not custom and content.texture.isValid()
         {
             paintImage(host, painter, imageRect, content.texture, options.fit)
+        }
+        else if not custom and content.specimen.kind != .None
+        {
+            paintSpecimen(host, painter, imageRect, ref content.specimen)
         }
         else if not custom
         {

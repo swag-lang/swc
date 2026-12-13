@@ -123,6 +123,15 @@ internal func fillMixedFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     explorer.entries[8].height   = 3024
     explorer.entries[10].face    = "Inter · Light"
     explorer.entries[11].members = 48
+    explorer.entries[11].excerpt = "docs/\nsrc/\nREADME.md\nbuild.swgs\n"
+    explorer.entries[9].head.add([0x53_u8, 0x43, 0x43, 0x31, 0x00, 0x02, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x7E, 0x3A, 0x00, 0x00])
+    with let sound = ref explorer.entries[at - 2]
+    {
+        .music.track  = "Voice over"
+        .music.artist = "Studio B"
+        .duration     = 185
+    }
+
     explorer.selected            = 3
 }
 

@@ -173,6 +173,7 @@ struct Renderer
     public settings: RenderSettings             // Lighting, exposure, tone mapping and anti-aliasing of following frames.
 
     using viewState:     RenderViewState
+    graph:               RenderGraph     // Shared transient resources and pass recording.
     views:               Array!{RenderViewSlot}
     activeView:          RenderViewHandle
     sharedViewFrame:     bool     // A batch without overlays takes one slot in the frame ring.
@@ -180,6 +181,11 @@ struct Renderer
     tracedView:          RenderViewHandle     // View whose frame constants the traced scene holds.
     compositionPipeline: PipelineHandle
     targetTextures:      [..] const ViewTexture = []     // Material overrides of the current view.
+    viewOutputs:         HashTable!{u32, u64}
+    viewHandles:         HashSet!{u32}
+    viewSlots:           HashSet!{u64}
+    viewDescriptors:     HashTable!{u32, Descriptor}     // One descriptor per sampled target for the batch.
+    batchOverlays:       Array!{IRenderOverlay}
 
     device:             IDevice
     pipelines:          PipelineCache
@@ -423,6 +429,7 @@ impl Renderer
         catch .frames.waitIdle(.device)
         .release()
         .releaseViewState(ref .viewState)
+        .graph.release(.device)
         for ref slot in .views where slot.state
         {
             .releaseViewState(slot.state)
@@ -1173,15 +1180,10 @@ impl Renderer
                 .post = try PostProcess.create(.device)
             }
 
-            try .post.prepare(.device, outputWidth, outputHeight, .settings.bloom, .settings.autoExposure)
+            .post.prepare(outputWidth, outputHeight, .settings.bloom)
         }
 
-        let transmits = not neutral and .needsTransmission()
-        if transmits
-        {
-            try .prepareTransmissionCopy(width, height)
-        }
-
+        let transmits  = not neutral and .needsTransmission()
         let opaqueCopy = (antiAliasing or temporalUpscaling) and .transparentKeys.count and .settings.screenSpace.antiAliasing.transparencyResponse > 0
         if screenSpace
         {
@@ -1197,7 +1199,7 @@ impl Renderer
         }
 
         // Temporal upscaling samples the material textures at the levels of the output size.
-        frame.viewport = {cast(f32, width), cast(f32, height), transmits ? Math.sqrt(.transmissionSize.x * .transmissionSize.y) : 0, mipBias}
+        frame.viewport = {cast(f32, width), cast(f32, height), transmits ? Math.sqrt(cast(f32, width) * height) : 0, mipBias}
 
         // The frame takes the slot of the oldest frame in flight, once the GPU has finished it.
         let waiting = profiler.beginWait("frame wait")
@@ -1210,7 +1212,7 @@ impl Renderer
         var gbufferPass     = GBufferPass{renderer: me, world: world, frame: frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
         var forwardPass     = ForwardPass{renderer: me, world: world, frame: frame}
         var overlayContext: OverlayContext
-        var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, levels: .transmissionLevels.toSlice()}
+        var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline}
         var transparentPass = TransparentPass{renderer: me, world: world, frame: frame}
         var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
         outputPass.uniforms.background = background
@@ -1268,9 +1270,9 @@ impl Renderer
         .overlayRecorders.clear()
         .overlayOutput.clear()
         .overlayScreen.clear()
+        .beginViewGraph()
         with let graph = ref .graph
         {
-            .begin()
             .itemsPerList = me.settings.drawsPerList
             let sceneColor = .createTarget("scene color", sceneColorDesc, antiAliasing or upscaling)
             let display    = .importTarget("display", target)
@@ -1294,15 +1296,8 @@ impl Renderer
             var atlas: GraphResource
             if shadowViews
             {
-                // On a partial redraw, keep the tiles the previous frame left shader-readable.
-                if shadowPasses.count < shadowViews
-                {
-                    atlas = .importTexture("shadow atlas", me.shadows.atlas, .ShaderRead)
-                }
-                else
-                {
-                    atlas = .importTexture("shadow atlas", me.shadows.atlas)
-                }
+                // The atlas returns to shader read between views and frames.
+                atlas = .importTexture("shadow atlas", me.shadows.atlas, .ShaderRead)
 
                 for index in shadowViews where me.shadows.views[index].filtered
                 {
@@ -1521,11 +1516,12 @@ impl Renderer
             // blended back to front.
             if transmits
             {
-                let copy = .importTexture("transmission source", me.transmissionCopy)
+                let copy = .createTexture("transmission source", {width: width, height: height, format: .Rgba16Float,
+                                                                  renderable: true, storage: me.downsamplePipeline.isValid()})
                 copyPass.sceneColor = sceneColor
                 copyPass.copy       = copy
-                copyPass.width      = cast(u32, me.transmissionSize.x)
-                copyPass.height     = cast(u32, me.transmissionSize.y)
+                copyPass.width      = width
+                copyPass.height     = height
                 let copied = .addPass("transmission copy")
                 .read(copied, sceneColor)
                 .write(copied, copy)
@@ -1736,37 +1732,34 @@ impl Renderer
 
         try .validateViews(views)
         try .beginStreamingFrame(true)
+        .graph.advancePool()
         let settings = .settings
         defer
         {
             .settings        = settings
             .sharedViewFrame = false
+            for _, descriptor in .viewDescriptors
+            {
+                .device.destroyDescriptor(descriptor)
+            }
+
+            .viewDescriptors.clear()
         }
 
-        // Overlays may write directly into the frame slot. A shared overlay needs a separate
-        // slot for each draw, while views without overlays can use one slot for the whole batch.
-        .sharedViewFrame = true
-        for request in views where request.overlays.count
-        {
-            .sharedViewFrame = false
-            break
-        }
-
-        if .sharedViewFrame
-        {
-            discard try .frames.begin(.device)
-        }
+        try .beginViewBatch(views)
 
         for request in views
         {
             let state = unwrap .stateOf(request.view)
             swap(ref .viewState, state)
+            swap(ref .graph.history, ref .viewState.histories)
             .activeView = request.view
             .settings   = request.settings
             defer
             {
                 .activeView       = {}
                 .frameEnvironment = null
+                swap(ref .graph.history, ref .viewState.histories)
                 swap(ref .viewState, state)
             }
 
@@ -1805,27 +1798,26 @@ impl Renderer
                                                                uniformBlocks: blocks, samplers: samplers, cullMode: .None, depthTest: false, depthWrite: false})
         }
 
-        var commands: CommandList
-        commands.beginPass(target, background)
-        if views.count
+        // A composition has no temporal resources and does not age the view pool.
+        var history: RenderGraphHistories
+        swap(ref .graph.history, ref history)
+        defer swap(ref .graph.history, ref history)
+        .graph.beginView()
+
+        let display = .graph.importTarget("composed display", target)
+        let pass    = .graph.addPass("compose views")
+        var sources: HashSet!{u32}
+        for view in views where not sources.contains(view.source.id)
         {
-            commands.setPipeline(.compositionPipeline)
-            let xScale = 2 / cast(f32, desc.width)
-            let yScale = 2 / cast(f32, desc.height)
-            for view in views
-            {
-                let region = view.region
-                commands.setUniforms(0,
-                                     Vector4{cast(f32, region.x) * xScale - 1, cast(f32, region.y) * yScale - 1,
-                                             cast(f32, region.width) * xScale, cast(f32, region.height) * yScale})
-                commands.setTexture(0, view.source)
-                commands.draw(6)
-            }
+            discard sources.add(view.source.id)
+            .graph.read(pass, .graph.importTarget("view output", view.source))
         }
 
-        commands.endPass()
-        let lists: [1] *const CommandList = [ref commands]
-        .frames.track(try .device.submit({lists: lists}))
+        .graph.write(pass, display)
+        var composition = ComposeViewsPass{display: display, desc: desc, background: background,
+                                           pipeline: .compositionPipeline, views: views}
+        let recorders: [1] IRenderPass = [ref composition]
+        try .executeViewGraph(recorders, null)
     }
 
     // Returns the profiler that measures the frames of the renderer.
@@ -1948,9 +1940,18 @@ internal impl Renderer
         return try .frames.begin(.device)
     }
 
-    mtd executeViewGraph(recorders: [..] const IRenderPass, profiler: *FrameProfiler) fail
+    mtd beginViewGraph()
     {
-        .graph.tickets.clear()
+        if not .activeView.isValid()
+        {
+            .graph.advancePool()
+        }
+
+        .graph.beginView()
+    }
+
+    mtd executeViewGraph(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler) fail
+    {
         .graph.profiler = profiler
         defer
         {
@@ -2056,24 +2057,45 @@ private impl Renderer
         state.release(.device)
     }
 
-    mtd const validateViews(views: [..] const RenderView) fail
+    mtd beginViewBatch(views: [..] const RenderView) fail
     {
-        var outputs: HashTable!{u32, u64}
-        var cameras: HashSet!{u32}
+        defer .batchOverlays.clear()
+        for request in views
+        {
+            for overlay in request.overlays
+            {
+                // A repeated overlay can write into the same mapped storage on each draw.
+                if .batchOverlays.contains(overlay)
+                {
+                    return
+                }
+
+                .batchOverlays.add(overlay)
+            }
+        }
+
+        discard try .frames.begin(.device)
+        .sharedViewFrame = true
+    }
+
+    mtd validateViews(views: [..] const RenderView) fail
+    {
+        .viewOutputs.clear()
+        .viewHandles.clear()
         for request, index in views
         {
-            if not .stateOf(request.view) or cameras.contains(request.view.slot)
+            if not .stateOf(request.view) or .viewHandles.contains(request.view.slot)
             {
                 fail Errors.BadParameterError{"each draw needs a distinct live view"}
             }
 
-            if outputs.tryFind(request.target.id)
+            if .viewOutputs.tryFind(request.target.id)
             {
                 fail Errors.BadParameterError{"each view needs a distinct destination target"}
             }
 
-            discard cameras.add(request.view.slot)
-            discard outputs.add(request.target.id, index)
+            discard .viewHandles.add(request.view.slot)
+            discard .viewOutputs.add(request.target.id, index)
             discard try .device.targetDesc(request.target)
         }
 
@@ -2086,7 +2108,7 @@ private impl Renderer
                 fail Errors.BadParameterError{"view textures are available in raster views"}
             }
 
-            var bindings: HashSet!{u64}
+            .viewSlots.clear()
             for input in request.textures
             {
                 if input.material + 1_u64 >= .materials.count or (input.slot != .BaseColor and input.slot != .Emissive)
@@ -2095,13 +2117,13 @@ private impl Renderer
                 }
 
                 let slot = (cast(u64, input.material) << 32) | cast(u32, input.slot)
-                if bindings.contains(slot)
+                if .viewSlots.contains(slot)
                 {
                     fail Errors.BadParameterError{"a view binds each material slot at most once"}
                 }
 
-                discard bindings.add(slot)
-                if let source = outputs.tryFind(input.target.id)
+                discard .viewSlots.add(slot)
+                if let source = .viewOutputs.tryFind(input.target.id)
                 {
                     if source.value >= index
                     {
@@ -2120,20 +2142,24 @@ private impl Renderer
 
     mtd renderViewRequest(world: *const RenderWorld, request: RenderView) fail
     {
-        defer #fail .viewState.restart()
-        var bindings: Array!{{input: ViewTexture, entry: Descriptor}}
+        defer #fail
+        {
+            .graph.resetHistories()
+            .viewState.restart()
+        }
+
+        var bound = 0_u64
         defer
         {
             .targetTextures = []
-            for binding in bindings
+            for input in request.textures[0 until bound]
             {
-                let material = binding.input.material
-                let slot     = cast(u32, binding.input.slot)
+                let material = input.material
+                let slot     = cast(u32, input.slot)
                 .materialTable[material].maps[slot] = .materials[material].maps[slot]
                 .materialTable[material].emissive.w = 0
                 .materials[material].viewTextures   = 0
                 .materialsDirty.mark(material)
-                .device.destroyDescriptor(binding.entry)
             }
         }
 
@@ -2144,13 +2170,18 @@ private impl Renderer
 
         for input in request.textures
         {
-            let entry    = try .device.createTargetDescriptor(input.target)
+            var found = .viewDescriptors.tryFind(input.target.id)
+            if not found
+            {
+                found = .viewDescriptors.add(input.target.id, try .device.createTargetDescriptor(input.target))
+            }
+
             let material = input.material
             let slot     = cast(u32, input.slot)
-            bindings.add({input, entry})
+            bound += 1
             .materials[material].viewTextures   |= 1_u64 << slot
             .materialTable[material].emissive.w = cast(f32, .materials[material].viewTextures)
-            .materialTable[material].maps[slot] = {entry.index, .filterSamplerEntry.index}
+            .materialTable[material].maps[slot] = {found.value.index, .filterSamplerEntry.index}
             .materialsDirty.mark(material)
         }
 
@@ -2299,6 +2330,11 @@ private impl Renderer
         }
 
         var key = ShaderKey.forPass(bits, pass, mirrored, .multisample)
+        if textures and (pass == .Opaque or pass == .Transparent)
+        {
+            key.bits |= ShaderKey.ViewTexturesBit
+        }
+
         if deformed
         {
             key.bits |= ShaderKey.DeformedBit
@@ -2784,35 +2820,6 @@ private impl Renderer
         return false
     }
 
-    // Makes the transmission copy match a scene color of `width` by `height`, with a full mip chain.
-    mtd prepareTransmissionCopy(width, height: u32) fail
-    {
-        if .transmissionCopy.isValid() and
-           .transmissionSize.x == cast(f32, width) and
-           .transmissionSize.y == cast(f32, height)
-        {
-            return
-        }
-
-        .viewState.destroyTransmissionCopy(.device)
-        let storage = .downsamplePipeline.id != 0
-        .transmissionCopy = try .device.createTexture({width: width, height: height, format: .Rgba16Float, renderable: true, storage: storage}, [])
-        .transmissionSize = {cast(f32, width), cast(f32, height)}
-        if storage
-        {
-            var levels = 1_u32
-            while (width >> levels) or (height >> levels)
-            {
-                levels += 1
-            }
-
-            for level in levels
-            {
-                .transmissionLevels.add(try .device.createStorageTextureDescriptor(.transmissionCopy, level))
-            }
-        }
-    }
-
     // Returns the texture of `slot` of material `material` and its sampler, invalid for none.
     internal mtd const materialTexture(material: u32, slot: TextureSlot)->(TextureHandle, SamplerHandle)
     {
@@ -3065,6 +3072,11 @@ private func shaderDefines(key: ShaderKey)->String
     if key.has(ShaderKey.SharedTransmissionColorBit)
     {
         result += "#define SHARED_TRANSMISSION_COLOR\n"
+    }
+
+    if key.has(ShaderKey.ViewTexturesBit)
+    {
+        result += "#define VIEW_TEXTURES\n"
     }
 
     let mask = key.textureMask()

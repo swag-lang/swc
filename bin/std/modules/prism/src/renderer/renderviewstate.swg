@@ -16,10 +16,7 @@ struct RenderViewState
     solarHour:           f32
     solarSun:            RenderLight
     environmentRevision: u64     // Changes when the solar panorama is replaced.
-    transmissionCopy:    TextureHandle     // Copy of the opaque scene that transmission refracts.
-    transmissionSize:    Vector2
-    transmissionLevels:  Array!{Descriptor}     // Storage entry of each level of the transmission copy, with `downsamplePipeline`.
-    graph:               RenderGraph
+    histories:           RenderGraphHistories
     upscaler:            Upscaler              // Upscale and sharpening of the frame to the output size (std.prism.034).
     dynamicResolution:   DynamicResolution     // Render scale of the frames to come.
     measuredFrame:       u64                   // Profiler frame whose time the render scale last took.
@@ -48,7 +45,7 @@ impl RenderViewState
 
     mtd restart()
     {
-        .graph.resetHistories()
+        .histories.reset()
         .temporal.reset()
         .pathTracer.restart()
         .emissiveLighting.restart()
@@ -78,29 +75,16 @@ impl RenderViewState
     mtd release(device: IDevice)
     {
         .frameProfiler.release(device)
-        .graph.release(device)
+        .histories.release(device)
         .screenSpace.release(device)
         .upscaler.release(device)
         .contactShadows.release(device)
         .tracedReflections.release(device)
-        .destroyTransmissionCopy(device)
         .shadows.release(device)
         .shadowPipelines.release(device)
         .globalIllumination.release(device)
         .post.release(device)
         .pathTracer.release(device)
         .emissiveLighting.release(device)
-    }
-
-    mtd destroyTransmissionCopy(device: IDevice)
-    {
-        for level in .transmissionLevels
-        {
-            device.destroyDescriptor(level)
-        }
-
-        .transmissionLevels.clear()
-        device.destroyTexture(.transmissionCopy)
-        .transmissionCopy = {}
     }
 }

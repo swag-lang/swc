@@ -49,6 +49,8 @@ impl ShaderKey
 
     const PunctualOnlyBit = 1_u64 << 51     // Only punctual lights, with zero environment intensity.
 
+    const ViewTexturesBit = 1_u64 << 52     // A color map reads the display-encoded output of a view.
+
     // Bits that come from the primitive's vertex streams.
     const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)
 

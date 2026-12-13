@@ -33,9 +33,8 @@ struct DownsampleConstants
 struct TransmissionCopyPass
 {
     pipeline:   PipelineHandle
-    downsample: PipelineHandle               // Builds each level from the one above; none to use blits.
-    levels:     [..] const Descriptor = []   // Storage entry of each level of the copy, with `downsample`.
-    width:      u32                          // Size of the first level of the copy.
+    downsample: PipelineHandle     // Builds each level from the one above; none to use blits.
+    width:      u32     // Size of the first level of the copy.
     height:     u32
     sceneColor: GraphResource                // Resolved opaque scene color it reads.
     copy:       GraphResource                // Mip-chained texture it fills.
@@ -66,12 +65,14 @@ impl IRenderPass for TransmissionCopyPass
 
         commands.barrier(Barrier.ofTexture(copy, .ColorTarget, .ShaderWrite))
         commands.setPipeline(.downsample)
-        for index in 1 until .levels.count
+        let levels = 32 - Math.leadingZeros(Math.max(.width, .height))
+        for level in 1_u32 until levels
         {
-            let level  = cast(u32, index)
-            let width  = Math.max(.width >> level, 1)
-            let height = Math.max(.height >> level, 1)
-            commands.setPushConstants(DownsampleConstants{.levels[level - 1].index, .levels[level].index})
+            let width       = Math.max(.width >> level, 1)
+            let height      = Math.max(.height >> level, 1)
+            let source      = graph.storageDescriptor(.copy, level - 1)
+            let destination = graph.storageDescriptor(.copy, level)
+            commands.setPushConstants(DownsampleConstants{source.index, destination.index})
             commands.dispatch((width + 7) / 8, (height + 7) / 8)
             commands.barrier({resource: .Texture, texture: copy, before: .ShaderWrite, after: .ShaderWrite, level: level, levelCount: 1})
         }

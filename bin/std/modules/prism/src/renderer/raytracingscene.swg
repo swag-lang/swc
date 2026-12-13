@@ -317,12 +317,15 @@ impl RayTracingScene
 
     // Adds pending builds to the graph and imports the top level even when it is reused, so
     // tracing passes still declare their reads. An empty scene has no top level.
+    //
+    // The uploads of build inputs and reads of preceding views are on graphics. Keep builds
+    // there until their producers and consumers can be synchronized across queue families.
     mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass})->GraphResource
     {
         var bottoms: Array!{GraphResource}
         if not .building.isEmpty()
         {
-            let pass      = graph.addPass("ray scene bottoms", .Compute, .Compute)
+            let pass      = graph.addPass("ray scene bottoms", .Compute)
             let positions = graph.importBuffer("ray positions", .positions)
             let indices   = graph.importBuffer("ray indices", .indices)
             graph.use(pass, positions, .AccelerationInput)
@@ -356,7 +359,7 @@ impl RayTracingScene
         }
 
         let instances = graph.importBuffer("ray instances", .instanceBuffer)
-        let pass      = graph.addPass("ray scene top", .Compute, .Compute)
+        let pass      = graph.addPass("ray scene top", .Compute)
         for bottom in bottoms
         {
             graph.read(pass, bottom)

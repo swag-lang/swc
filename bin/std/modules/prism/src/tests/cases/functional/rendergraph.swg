@@ -134,9 +134,9 @@ impl IRenderPass for NotedPass
     func chain(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, width: u32)
     {
         graph.begin()
-        let a                            = graph.createTarget("a", transient(width))
-        let b                            = graph.createTarget("b", transient(width))
-        let c                            = graph.createTarget("c", transient(width))
+        let a                            = graph.createTarget("a", transient(width), true)
+        let b                            = graph.createTarget("b", transient(width), true)
+        let c                            = graph.createTarget("c", transient(width), true)
         let d                            = graph.importTarget("display", display)
         var passes:    [4] LoggedPass    = [{a}, {b}, {c}, {d}]
         let resources: [4] GraphResource = [a, b, c, d]
@@ -157,6 +157,12 @@ impl IRenderPass for NotedPass
         // The first target is free once the second pass has read it, so the third reuses it.
         Swag.require(graph.target(a).id == graph.target(c).id)
         Swag.require(graph.target(a).id != graph.target(b).id)
+
+        // The current frame's descriptor indices survive eviction of older pooled entries.
+        let first = graph.colorDescriptor(a, 0)
+        let second = graph.colorDescriptor(b, 0)
+        Swag.require(first.isValid() and second.isValid() and first.index != second.index)
+        Swag.require(graph.colorDescriptor(c, 0).index == first.index)
     }
 
     chain(ref graph, gpu, display, 4)

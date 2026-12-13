@@ -242,3 +242,96 @@ using Core, Core.Math
     Swag.require(a.pathTracer.samples == 3 and b.pathTracer.samples == 2)
     Swag.require(Math.abs(renderer.rayScene.frame.cameraPosition.x - camera.position().x) < 1e-5)
 }
+
+// Same-size views reuse one scene target while retaining separate sampled outputs.
+// Composition declares its target dependencies even when a source is placed twice.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var world:  RenderWorld
+    let display         = expect gpu.createTarget({width: 80, height: 16})
+    defer gpu.destroyTarget(display)
+
+    var views: [5] RenderView
+    for ref view in views
+    {
+        view.view                     = renderer.createView()
+        view.target                   = expect gpu.createTarget({width: 16, height: 16, sampled: true})
+        view.settings.neutralLighting = true
+        view.settings.samples         = 1
+        view.background               = {0, 0, 0, 1}
+    }
+
+    defer
+    {
+        for view in views
+        {
+            gpu.destroyTarget(view.target)
+        }
+    }
+
+    let before = device.targetsCreated
+    for 5
+    {
+        expect renderer.renderViews(ref world, views)
+    }
+
+    Swag.require(device.targetsCreated == before + 1 and renderer.graph.pooledCount() == 1)
+    Swag.require(renderer.graph.poolFrame == 5)
+    let layout: [3] ViewComposition = [
+        {source: views[0].target, region: {0, 0, 16, 16}},
+        {source: views[0].target, region: {16, 0, 16, 16}},
+        {source: views[4].target, region: {64, 0, 16, 16}}]
+    expect renderer.composeViews(display, layout)
+    let submission = device.submissions.back()
+    Swag.require(submission.explicit and renderer.graph.passes.count == 1)
+    Swag.require(renderer.graph.passes[0].name == "compose views" and renderer.graph.resources.count == 3)
+    Swag.require(renderer.graph.poolFrame == 5)
+}
+
+struct SlotOverlay
+{
+    slot: u32
+}
+
+impl IRenderOverlay for SlotOverlay
+{
+    mtd impl declare(_: IDevice, context: *const OverlayContext, _: *OverlayGraph) fail
+    {
+        .slot = context.frameSlot
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+// Independent overlay instances can use one batch slot. Reusing an overlay across two
+// cameras takes a new slot so it can safely write its per-draw upload memory.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var world:  RenderWorld
+    let first           = expect gpu.createTarget({width: 16, height: 16})
+    let second          = expect gpu.createTarget({width: 16, height: 16})
+    defer
+    {
+        gpu.destroyTarget(second)
+        gpu.destroyTarget(first)
+    }
+
+    var left, right:   SlotOverlay
+    let leftOverlays:  [1] IRenderOverlay = [ref left]
+    let rightOverlays: [1] IRenderOverlay = [ref right]
+    var views:         [2] RenderView     = [
+        {view: renderer.createView(), target: first,  overlays: leftOverlays},
+        {view: renderer.createView(), target: second, overlays: rightOverlays}]
+    expect renderer.renderViews(ref world, views)
+    Swag.require(renderer.frames.frameCount() == 1 and left.slot == right.slot)
+
+    views[1].overlays = leftOverlays
+    expect renderer.renderViews(ref world, views)
+    Swag.require(renderer.frames.frameCount() == 3)
+}

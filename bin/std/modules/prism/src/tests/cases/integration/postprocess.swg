@@ -64,7 +64,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         renderer.post = expect PostProcess.create(gpu)
     }
 
-    expect renderer.post.prepare(gpu, size, size, settings.bloom, settings.autoExposure)
+    renderer.post.prepare(size, size, settings.bloom)
 
     var painter = paint
     var output:    ToneMapPass
@@ -141,7 +141,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     Swag.require(post.chainTexels == 32 * 32 + 16 * 16 + 8 * 8 + 4 * 4)
     let level        = post.levels[0]
     let texels       = cast(u64, level.width) * level.height
-    let summed       = readFloats(gpu, post.chain, cast(u64, post.bloomOffset) * #sizeof(Vector4), texels * 4)
+    let summed       = readFloats(gpu, graph.buffer(post.bloomPass.chain), cast(u64, post.bloomOffset) * #sizeof(Vector4), texels * 4)
     var average: f64 = 0
     for index in texels
     {
@@ -199,9 +199,9 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     settings.autoExposure = {enabled: true, localStrength: 0, adaptationSpeed: 0}
 
     // Requires the GPU exposure to match the CPU reference on the source the GPU halved.
-    func requireMetered(gpu: IDevice, renderer: *Renderer, settings: AutoExposure)->f32
+    func requireMetered(gpu: IDevice, renderer: *Renderer, graph: *const RenderGraph, settings: AutoExposure)->f32
     {
-        let source = expect gpu.readTexture({renderer.post.source})
+        let source = expect gpu.readTexture({graph.texture(renderer.post.sourcePass.source)})
         var bins: [PostProcess.HistogramBins] u32
         for y in source.height
         {
@@ -224,14 +224,14 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     // A uniform frame meters to the EV100 of its luminance, within half a bin.
     let uniform = PaintPass{pipeline: pipeline, uniforms: {inside: {0.5, 0.5, 0.5, 1}, outside: {0.5, 0.5, 0.5, 1}}}
     showPainted(gpu, ref renderer, ref graph, display, uniform, settings)
-    let scale = requireMetered(gpu, ref renderer, settings.autoExposure)
+    let scale = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
     Swag.require(Math.abs(Exposure{scale}.ev100() - Math.log2(4_f32)) < 0.26)
     Swag.require(Math.abs(cast(s32, (expect gpu.readTarget(display)).pixelColor(10, 10).r) - srgbCode(0.5 * scale)) <= 2)
 
     // Half the frame a hundred times brighter: the average of the middle percentiles lies between.
     let split = PaintPass{pipeline: pipeline, uniforms: {inside: {2, 2, 2, 1}, outside: {0.02, 0.02, 0.02, 1}, rect: {32, 0, 64, 64}}}
     showPainted(gpu, ref renderer, ref graph, display, split, settings)
-    let splitScale = requireMetered(gpu, ref renderer, settings.autoExposure)
+    let splitScale = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
     let ev         = Exposure{splitScale}.ev100()
     Swag.require(ev > Math.log2(0.16_f32) + 1 and ev < Math.log2(16_f32) - 1)
     let shown = expect gpu.readTarget(display)
@@ -252,7 +252,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     settings.autoExposure.lockAfterFrames = 1
     renderer.post.resetExposure()
     showPainted(gpu, ref renderer, ref graph, display, uniform, settings)
-    let lockedScale = requireMetered(gpu, ref renderer, settings.autoExposure)
+    let lockedScale = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
     showPainted(gpu, ref renderer, ref graph, display, split, settings)
     let locked = readFloats(gpu, renderer.post.exposure, 0, 4)
     Swag.require(Math.abs(locked[1] - lockedScale) < 0.0001)
@@ -261,7 +261,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     renderer.post.resetExposure()
     showPainted(gpu, ref renderer, ref graph, display, split, settings)
-    let remetered = requireMetered(gpu, ref renderer, settings.autoExposure)
+    let remetered = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
     Swag.require(Math.abs(remetered - splitScale) < 0.0001)
 }
 
@@ -290,7 +290,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     let post = ref renderer.post
     Swag.require(post.levels.count == 6 and post.levels.back().width == 1)
-    let summed = readFloats(gpu, post.chain, cast(u64, post.bloomOffset) * #sizeof(Vector4), 33 * 33 * 4)
+    let summed = readFloats(gpu, graph.buffer(post.bloomPass.chain), cast(u64, post.bloomOffset) * #sizeof(Vector4), 33 * 33 * 4)
     for i in 33 * 33
     {
         Swag.require(Math.abs(summed[i * 4] / 4096 - 6) < 0.001)

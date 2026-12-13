@@ -59,3 +59,37 @@ struct ViewComposition
         region: PassRegion       // Destination rectangle in pixels, from the top left. Both dimensions are positive.
     }
 }
+
+internal struct ComposeViewsPass
+{
+    display:    GraphResource
+    desc:       TargetDesc
+    background: Vector4
+    pipeline:   PipelineHandle
+    views:      [..] const ViewComposition = []
+}
+
+internal impl IRenderPass for ComposeViewsPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        commands.beginPass(graph.target(.display), .background)
+        if .views.count
+        {
+            commands.setPipeline(.pipeline)
+            let xScale = 2 / cast(f32, .desc.width)
+            let yScale = 2 / cast(f32, .desc.height)
+            for view in .views
+            {
+                let region = view.region
+                let bounds = Vector4{cast(f32, region.x) * xScale - 1, cast(f32, region.y) * yScale - 1,
+                                     cast(f32, region.width) * xScale, cast(f32, region.height) * yScale}
+                commands.setUniforms(0, bounds)
+                commands.setTexture(0, view.source)
+                commands.draw(6)
+            }
+        }
+
+        commands.endPass()
+    }
+}

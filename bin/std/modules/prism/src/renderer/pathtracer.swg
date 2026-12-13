@@ -291,13 +291,13 @@ impl Renderer
                 .post = try PostProcess.create(.device)
             }
 
-            try .post.prepare(.device, width, height, .settings.bloom, .settings.autoExposure)
+            .post.prepare(width, height, .settings.bloom)
         }
 
         var recorders: Array!{IRenderPass}
+        .beginViewGraph()
         with let graph = ref .graph
         {
-            .begin()
             let sceneColor   = .createTarget("scene color", {width: width, height: height, samples: 1, format: .Rgba16Float, sampled: true})
             let display      = .importTarget("display", target)
             let accumulation = .importBuffer("path accumulation", tracer.accumulation)

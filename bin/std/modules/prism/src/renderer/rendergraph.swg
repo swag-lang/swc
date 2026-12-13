@@ -288,6 +288,47 @@ struct RetiredTexture
     frame:       u64
 }
 
+// The textures whose contents follow one view, including retired sizes still in flight.
+#[Swag.NoCopy]
+internal struct RenderGraphHistories
+{
+    histories: Array!{GraphHistory}
+    retired:   Array!{RetiredTexture}
+    frame:     u64
+}
+
+internal impl RenderGraphHistories
+{
+    mtd reset()
+    {
+        for ref history in .histories
+        {
+            history.valid = false
+        }
+    }
+
+    mtd release(device: IDevice)
+    {
+        for ref history in .histories
+        {
+            for i in 2
+            {
+                history.descriptors[i].release(device)
+                device.destroyTexture(history.textures[i])
+            }
+        }
+
+        for ref retired in .retired
+        {
+            retired.descriptors.release(device)
+            device.destroyTexture(retired.texture)
+        }
+
+        .histories.clear()
+        .retired.clear()
+    }
+}
+
 // Orders the GPU passes of one frame from the resources they declare, owns their transient
 // targets, textures and buffers and their history textures, and computes the barriers between
 // them.
@@ -338,25 +379,24 @@ struct RetiredTexture
 #[Swag.NoCopy]
 struct RenderGraph
 {
-    resources:   Array!{GraphResourceEntry}
-    passes:      Array!{GraphPassEntry}
-    accesses:    Array!{GraphAccess}
-    barriers:    Array!{Barrier}                // Barriers before each pass, pass after pass.
-    post:        Array!{GraphPostBarrier}       // Barriers after passes, in pass order.
-    waits:       Array!{GraphWait}              // Cross-queue dependencies between passes.
-    lists:       Array!{CommandList}            // Command lists of the passes, each part of a split pass in its own, kept between frames.
-    submitted:   Array!{*const CommandList}     // Lists of one submission.
-    waitTickets: Array!{SubmitTicket}           // Waits of one submission.
-    passTickets: Array!{SubmitTicket}           // Ticket of the submission of each pass.
-    tickets:     Array!{SubmitTicket}           // Ticket of each submission of the last execution.
-    jobs:        Threading.TaskGraph            // Recording jobs.
-    pool:        Array!{PooledResource}
-    histories:   Array!{GraphHistory}
-    retired:     Array!{RetiredTexture}
-    frame:       u64
-    badRead:     u32     // One more than the first resource read before any write.
-    profiler:    maybe *FrameProfiler     // Measures the executions, when set.
-    queryPool:   QueryPoolHandle          // Pool of the timestamps of the execution, invalid when untimed.
+    resources:     Array!{GraphResourceEntry}
+    passes:        Array!{GraphPassEntry}
+    accesses:      Array!{GraphAccess}
+    barriers:      Array!{Barrier}                // Barriers before each pass, pass after pass.
+    post:          Array!{GraphPostBarrier}       // Barriers after passes, in pass order.
+    waits:         Array!{GraphWait}              // Cross-queue dependencies between passes.
+    lists:         Array!{CommandList}            // Command lists of the passes, each part of a split pass in its own, kept between frames.
+    submitted:     Array!{*const CommandList}     // Lists of one submission.
+    waitTickets:   Array!{SubmitTicket}           // Waits of one submission.
+    passTickets:   Array!{SubmitTicket}           // Ticket of the submission of each pass.
+    tickets:       Array!{SubmitTicket}           // Ticket of each submission of the last execution.
+    jobs:          Threading.TaskGraph            // Recording jobs.
+    pool:          Array!{PooledResource}
+    using history: RenderGraphHistories
+    poolFrame:     u64                      // One age for every view submitted in the same frame.
+    badRead:       u32                      // One more than the first resource read before any write.
+    profiler:      maybe *FrameProfiler     // Measures the executions, when set.
+    queryPool:     QueryPoolHandle          // Pool of the timestamps of the execution, invalid when untimed.
 
     // Fewest items a part of a split pass records: a pass splits into `items / itemsPerList`
     // parts, and one of fewer items stays whole. Zero records every pass whole.
@@ -381,28 +421,23 @@ impl RenderGraph
             destroyPooled(device, pooled)
         }
 
-        for ref history in .histories
-        {
-            for i in 2
-            {
-                history.descriptors[i].release(device)
-                device.destroyTexture(history.textures[i])
-            }
-        }
-
-        for ref retired in .retired
-        {
-            retired.descriptors.release(device)
-            device.destroyTexture(retired.texture)
-        }
-
         .pool.clear()
-        .histories.clear()
-        .retired.clear()
+        .history.release(device)
     }
 
     // Starts the declarations of a new frame, forgetting those of the previous one.
     mtd begin()
+    {
+        .advancePool()
+        .beginView()
+    }
+
+    internal mtd advancePool()
+    {
+        .poolFrame += 1
+    }
+
+    internal mtd beginView()
     {
         for ref history in .histories
         {
@@ -415,8 +450,8 @@ impl RenderGraph
         .barriers.clear()
         .post.clear()
         .waits.clear()
-        .badRead = 0
-        .frame   += 1
+        .badRead       = 0
+        .history.frame += 1
     }
 
     // Declares the caller's `target`, whose content is the frame's result.
@@ -520,7 +555,7 @@ impl RenderGraph
         {
             for i in 2 where history.textures[i].isValid()
             {
-                .retired.add(RetiredTexture{texture: history.textures[i], descriptors: #move history.descriptors[i], frame: .frame})
+                .retired.add(RetiredTexture{texture: history.textures[i], descriptors: #move history.descriptors[i], frame: .history.frame})
                 history.textures[i]    = {}
                 history.descriptors[i] = {}
             }
@@ -530,7 +565,7 @@ impl RenderGraph
         }
 
         Swag.assert(history.resources[0] == 0, "a history is declared twice in one frame")
-        history.lastUsed = .frame
+        history.lastUsed = .history.frame
         let id = cast(u32, index) + 1
         .resources.add(GraphResourceEntry{name: name, kind: .Texture, textureDesc: desc, history: id, needed: true, discardFirst: true})
         .resources.add(GraphResourceEntry{name: name, kind: .Texture, textureDesc: desc, history: id, previous: true, written: true, discardFirst: not history.valid})
@@ -550,13 +585,7 @@ impl RenderGraph
 
     // Forgets the content of every history, as after a cut of the camera: the next frame finds
     // their previous images invalid.
-    mtd resetHistories()
-    {
-        for ref history in .histories
-        {
-            history.valid = false
-        }
-    }
+    mtd resetHistories() => .history.reset()
 
     // Declares a pass of `kind` on `queue`, which runs after the passes declared before it.
     mtd addPass(name: string, kind: GraphPassKind = .Graphics, queue: QueueKind = .Graphics)->GraphPass
@@ -716,6 +745,7 @@ impl RenderGraph
     mtd execute(device: IDevice, recorders: [..] const IRenderPass) fail
     {
         Swag.assert(recorders.count == .passes.count, "give one recorder per declared pass")
+        .tickets.clear()
         let compiling = .beginJob("compile graph")
         .selectQueues(device.features())
         try .cullPasses()
@@ -1295,7 +1325,6 @@ private impl RenderGraph
     // Batch consecutive lists between cross-queue waits and signals.
     mtd submit(device: IDevice) fail
     {
-        .tickets.clear()
         .passTickets.clear()
         .passTickets.resize(.passes.count)
         .planSignals()
@@ -1478,7 +1507,7 @@ private impl RenderGraph
 
         let pooled = ref .pool[found]
         pooled.held     = true
-        pooled.lastUsed = .frame
+        pooled.lastUsed = .poolFrame
         if not pooled.described and (resource.kind != .Target or resource.descriptors)
         {
             switch resource.kind
@@ -1575,10 +1604,17 @@ private impl RenderGraph
         var index = 0_u64
         while index < .pool.count
         {
-            if .frame - .pool[index].lastUsed >= RetainFrames
+            if .poolFrame - .pool[index].lastUsed >= RetainFrames
             {
                 destroyPooled(device, ref .pool[index])
                 .pool.removeAt(index)
+
+                // Removal moves the last pool entry into the vacated slot.
+                let moved = .pool.count + 1
+                for ref resource in .resources where resource.pooled == moved
+                {
+                    resource.pooled = cast(u32, index + 1)
+                }
             }
             else
             {
@@ -1590,7 +1626,7 @@ private impl RenderGraph
         while index < .histories.count
         {
             let history = ref .histories[index]
-            if .frame - history.lastUsed >= RetainFrames
+            if .history.frame - history.lastUsed >= RetainFrames
             {
                 for i in 2
                 {
@@ -1609,7 +1645,7 @@ private impl RenderGraph
         index = 0
         while index < .retired.count
         {
-            if .frame - .retired[index].frame >= RetainFrames
+            if .history.frame - .retired[index].frame >= RetainFrames
             {
                 .retired[index].descriptors.release(device)
                 device.destroyTexture(.retired[index].texture)

@@ -58,4 +58,5 @@ using Core.Math
     Swag.require(Math.abs(cast(s32, monitor.g) - 166) <= 2 and monitor.r < 25 and monitor.b < 45)
     Swag.require(player.r > 200 and player.g < 50 and player.b < 50)
     Swag.require(image.pixelColor(35, 14).b == 255 and image.pixelColor(35, 14).g == 0)
+    Swag.require(device.stats().stateMismatches == 0)
 }

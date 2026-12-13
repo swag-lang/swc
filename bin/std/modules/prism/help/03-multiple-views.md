@@ -6,6 +6,10 @@ keeps the view's temporal effects, dynamic resolution and mesh LOD transitions a
 frames. Call [[Prism.Renderer.resetView]] after a camera cut and [[Prism.Renderer.destroyView]]
 when the camera is retired.
 
+Views use the renderer's shared render graph and reuse compatible intermediate targets. Each
+view keeps the history textures it reads in later frames. Screen composition is a render graph
+pass that reads the sampled view outputs before writing the display.
+
 ## Split a display
 
 Create one sampled [[Prism.TargetHandle]] per camera at the size of its part of the display.

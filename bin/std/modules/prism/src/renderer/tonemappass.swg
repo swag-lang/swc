@@ -44,7 +44,18 @@ impl IRenderPass for ToneMapPass
     {
         commands.beginPass(graph.target(.display), .uniforms.background)
         commands.setPipeline(.pipeline)
-        commands.setUniforms(0, .uniforms)
+        var uniforms = .uniforms
+        if .bloom.isValid()
+        {
+            uniforms.resources[0] = graph.bufferDescriptor(.bloom).index
+        }
+
+        if .localExposure.isValid()
+        {
+            uniforms.resources[3] = graph.bufferDescriptor(.localExposure).index
+        }
+
+        commands.setUniforms(0, uniforms)
         bindColor(graph, commands, 0, .sceneColor)
         commands.draw(3)
         commands.endPass()

@@ -47,6 +47,8 @@ func frameEqualitySettings()->Prism.RenderSettings
     Swag.require(frame.pixelColor(20, 15).argb != Pixel.Argb.Black)
     Swag.require(frame.pixelColor(1, 1).argb == Pixel.Argb.Black)
     Swag.require(view.takeFrame().width == 0)
+    Swag.require(view.takeActivity().has(.Upload))
+    Swag.require(view.takeActivity() == .None)
 }
 
 // Requests return at once with increasing serials, and only the frame of the latest one is

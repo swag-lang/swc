@@ -102,7 +102,12 @@ struct Texts
     mode_Bounds:                   string = "Bounds"
     mode_Paused:                   string = "Paused"
     log_PreparingModel:            string = "Preparing model"
+    log_CompilingShaders:          string = "Compiling shaders"
+    log_BakingEnvironment:         string = "Baking lighting"
+    log_CookingMeshes:             string = "Preparing mesh detail levels"
+    log_CookingTextures:           string = "Preparing texture detail levels"
     log_ModelReady:                string = "Model ready"
+    log_PreparationTime:           string = "First frame in % ms after import"
 }
 
 private const FrenchStringsName = "lang/fr/scope.model.tweak"

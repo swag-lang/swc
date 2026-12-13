@@ -443,6 +443,8 @@ struct ModelView
     framesShown:   u64             // Frames that came back and were shown.
     nextTimingAt:  u64             // Monotonic milliseconds before reading Prism's next timing sample.
     timing:       String           // Frame timings painted locally over the scene.
+    activityLog:  DebugLog         // Preparation and cooking lines visible before a frame arrives.
+    preparedAt:   u64              // Monotonic time at which the imported scene was handed to the renderer.
     preparing:    bool            // The imported model has yet to produce a frame.
     inFlight:      bool            // Whether a frame was asked for and has not come back yet.
     stale:         bool = true     // Whether the camera or the size changed since the last request.
@@ -596,7 +598,8 @@ impl ModelView
     mtd showScene(scene: #move Prism.Scene)
     {
         .preparing = true
-        .views.display.post(.BottomRight, texts().log_PreparingModel)
+        .preparedAt = Time.monotonicMilliseconds()
+        .activityLog.post(texts().log_PreparingModel, .preparedAt)
         .nodeCount     = scene.nodes.count
         .meshCount     = scene.meshes.count
         .triangleCount = scene.triangleCount()
@@ -676,6 +679,7 @@ impl ModelView
     // with the clip moved by the time elapsed.
     mtd tickFrame()
     {
+        .collectActivity()
         if .collectFrame()
         {
             if .preparing
@@ -687,7 +691,9 @@ impl ModelView
                     Console.println("Swag Scope preview ready")
                 }
 
-                .views.display.post(.BottomRight, texts().log_ModelReady)
+                let now = Time.monotonicMilliseconds()
+                .activityLog.post(texts().log_ModelReady, now)
+                .views.display.post(.TopRight, Format.toString(texts().log_PreparationTime, now - .preparedAt))
             }
 
             .inFlight    = false
@@ -722,6 +728,55 @@ impl ModelView
         }
 
         .requestFrame()
+    }
+
+    private mtd collectActivity()
+    {
+        let activity = .view!.takeActivity()
+        let now      = Time.monotonicMilliseconds()
+        let previous = .activityLog.lines.count
+        .activityLog.expire(now)
+        if activity != .None
+        {
+            let strings = texts()
+            if activity.has(.Upload)      { .activityLog.refresh(strings.log_PreparingModel, now) }
+            if activity.has(.Shaders)     { .activityLog.refresh(strings.log_CompilingShaders, now) }
+            if activity.has(.Environment) { .activityLog.refresh(strings.log_BakingEnvironment, now) }
+            if activity.has(.Meshes)      { .activityLog.refresh(strings.log_CookingMeshes, now) }
+            if activity.has(.Textures)    { .activityLog.refresh(strings.log_CookingTextures, now) }
+        }
+
+        if activity != .None or previous != .activityLog.lines.count
+        {
+            .invalidate()
+        }
+    }
+
+    // The renderer may still be busy with its first frame, so the interface paints the log.
+    private mtd paintActivity(painter: *Painter)
+    {
+        if .activityLog.lines.isEmpty()
+        {
+            return
+        }
+
+        let metrics = .themeMetrics()
+        let colors  = .themeColors()
+        let font    = unwrap .theme().res.fontDefaultFs.regular
+        let padding = metrics.keycap_Padding
+        let gap     = metrics.toast_Gap
+        let height  = font.height + padding * 2
+        let rect    = .clientRect()
+        var y       = rect.bottom() - gap - height
+        for index in reversed(.activityLog.lines.count)
+        {
+            let text  = .activityLog.lines[index].text
+            let width = Painter.measureString(text, font).width + padding * 2
+            let x     = rect.right() - gap - width
+            painter.fillRoundRect({x, y, width, height}, metrics.corner_Chip, metrics.corner_Chip, colors.surface)
+            painter.drawString(x + padding, y + padding, text, font, colors.text)
+            y -= height + padding
+        }
     }
 
     mtd updateFrameTiming(width, height: u32)
@@ -1513,6 +1568,8 @@ impl IWnd for ModelView
                 .paintTiming(evt.paintContext.painter)
             }
         }
+
+        .paintActivity(evt.paintContext.painter)
     }
 
     mtd impl onKeyEvent(evt: *KeyEvent)
@@ -1732,7 +1789,13 @@ impl ModelView
 func defaultCamera()->Prism.OrbitCamera => {yaw: Angle.fromDegrees(30), pitch: Angle.fromDegrees(20)}
 
 // Imports a scene file; runs on a background worker.
-func loadScene(fileName: string)->Prism.Scene fail => try Prism.Scene.load(fileName)
+func loadScene(fileName: string)->Prism.Scene fail
+{
+    // Keep the vertex inspection overlays immediately available on small models.
+    const InlineSceneBytes = 32 * 1024 * 1024_u64
+    let large = (try File.info(fileName)).size > InlineSceneBytes
+    return try Prism.Scene.load(fileName, {deferMeshBuffers: large, deferImageFiles: large})
+}
 
 func createViewer(host: Viewer.Host)
 {

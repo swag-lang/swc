@@ -95,5 +95,10 @@ mode_Orbit Orbite
 mode_Wireframe Fil de fer
 mode_Bounds Volumes
 mode_Paused Pause
-log_PreparingModel Chargement 3D
+log_PreparingModel Préparation de la scène
+log_CompilingShaders Compilation des shaders
+log_BakingEnvironment Calcul de l’éclairage
+log_CookingMeshes Préparation des niveaux de détail des maillages
+log_CookingTextures Préparation des niveaux de détail des textures
 log_ModelReady Objet 3D disponible
+log_PreparationTime Première image en % ms après l’import

@@ -237,6 +237,7 @@ struct Renderer
     screenSpaceFrame:   bool                     // Whether the current frame runs the screen-space passes.
     tracedReflections:  TracedReflections        // Reflections traced through `rayStructures`, beside the screen-space ones.
     cookCache:          maybe *Cook.Cache        // Where cooked results are kept; null when nothing is.
+    internal activity:  maybe *ViewActivityLog
     cooking:            CookChoices              // What is cooked into `cookCache`.
     imageStreaming:     maybe *ImageStreaming    // Images streamed from their files, created by the first upload that has one.
     imageUploadBudget:  u64 = 64 * 1024 * 1024   // Bytes of streamed image levels a frame writes, beyond its first change.

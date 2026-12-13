@@ -182,6 +182,7 @@ internal struct MeshDelivery
 // one, a primitive is read and drawn whole.
 internal struct MeshStreaming
 {
+    activity: maybe *ViewActivityLog
     loader:      Streaming.Loader
     source:      Streaming.FileSource
     cache:       maybe *Cook.Cache             // Where primitives are cooked; null for none. Borrowed from the renderer.
@@ -421,8 +422,10 @@ internal impl MeshStreaming
             // The cache belongs to the renderer, which waits for every decode.
             let cook  = streamed.cook
             let cache = unwrap .cache
-            build = func|file, cook, cache|(context: *Streaming.DecodeContext) fail
+            let activity = .activity
+            build = func|file, cook, cache, activity|(context: *Streaming.DecodeContext) fail
             {
+                reportViewActivity(activity, .Meshes)
                 try decodeCookedMesh(context, file, cook, cache)
             }
         }
@@ -1207,6 +1210,7 @@ internal impl Renderer
                     if not .meshStreaming
                     {
                         .meshStreaming = MeshStreaming.create(.cooking.meshes ? .cookCache : null, .cooking.onDemand)
+                        .meshStreaming.activity = .activity
                     }
 
                     if traced and scales.isEmpty()

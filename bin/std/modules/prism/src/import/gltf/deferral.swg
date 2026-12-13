@@ -489,10 +489,10 @@ impl Parser
 
         if buffer.uri.isEmpty()
         {
-            if index == 0 and .binaryChunk and .options.documentPath.count
+            if index == 0 and .binary.offset and .options.documentPath.count
             {
                 result.path   = .options.documentPath
-                result.offset = .binaryOffset + offset
+                result.offset = .binary.offset + offset
                 result.size   = length
             }
 

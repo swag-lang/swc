@@ -233,6 +233,7 @@ private struct FilterUniforms
 struct EnvironmentBaker
 {
     device:             IDevice
+    internal activity:  maybe *ViewActivityLog
     cache:              EnvironmentCache
     environmentSeed:    u64     // Hash of the device and the filter shaders, which every environment depends on.
     equirectPipeline:   PipelineHandle
@@ -366,6 +367,7 @@ internal impl EnvironmentBaker
             }
         }
 
+        reportViewActivity(.activity, .Environment)
         // Rows go to the device first row first, as they go to the screen.
         var pixels = image.convertedTo(.RGBAF32)
         pixels.flip()

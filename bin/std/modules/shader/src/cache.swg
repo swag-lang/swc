@@ -104,6 +104,7 @@ struct Cache
     countersLock:  Swag.Mutex
     counters:      CacheStats
     loadFailure:   String     // Why no compiler is available, when `compile` asked for one.
+    compileObserver: maybe func||()
 }
 
 // A shader registered for the graphs that cook or look it up.
@@ -184,6 +185,17 @@ impl Cache
 
     // Returns whether a compiler is loaded: what no tier holds can be cooked.
     mtd const canCompile()->bool => .hasCompiler
+
+    // Sets an optional observer called immediately before a cache miss reaches the compiler.
+    //
+    // It runs on the compiling thread while the compiler lock is held. The observer must not
+    // call back into this cache. Clear it with `null`.
+    mtd setCompileObserver(observer: maybe func||())
+    {
+        .compilerLock.lock()
+        defer .compilerLock.unlock()
+        .compileObserver = observer
+    }
 
     // Returns the identity of the compiler shaders are cooked with, or the first one the local
     // tiers list; empty when there is neither.
@@ -410,6 +422,11 @@ internal impl Cache
     {
         .compilerLock.lock()
         defer .compilerLock.unlock()
+        if .compileObserver
+        {
+            .compileObserver()
+        }
+
         return try .compiler.compile(source)
     }
 

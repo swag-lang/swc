@@ -264,4 +264,14 @@ func debugViewScene()->Prism.Scene
     log.post("new", 420)
     log.append(ref bottom, .BottomCenter, 420)
     Swag.require(bottom == "still here\nnew")
+
+    log.refresh("compiling", 500)
+    log.refresh("textures", 510)
+    log.refresh("compiling", 520)
+    bottom.clear()
+    log.append(ref bottom, .BottomCenter, 520)
+    Swag.require(bottom == "still here\nnew\ncompiling\ntextures")
+    bottom.clear()
+    log.append(ref bottom, .BottomCenter, 510 + Viewers.Model.DebugLog.LifetimeMs)
+    Swag.require(bottom == "compiling")
 }

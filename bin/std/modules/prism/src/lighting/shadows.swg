@@ -166,6 +166,7 @@ internal struct ShadowView
     filtered:       bool     // Kept with the cached projection across frames.
     filterKeys:     Array!{u64}
     keys:           Array!{u64}     // Draw keys of the casters the renderer draws, sorted by pipeline and material.
+    sortScratch:    Array!{u64}     // Shared by the depth and filter sorts of this view.
 }
 
 internal impl ShadowView
@@ -174,8 +175,8 @@ internal impl ShadowView
 
     mtd sortDraws()
     {
-        .keys.sort()
-        .filterKeys.sort()
+        sortDrawKeys(ref .keys, ref .sortScratch)
+        sortDrawKeys(ref .filterKeys, ref .sortScratch)
     }
 
     mtd releaseFilter(device: IDevice)

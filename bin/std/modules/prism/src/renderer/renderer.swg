@@ -267,6 +267,7 @@ struct Renderer
     pickingSize:     {width: u32, height: u32}
     drawKeys:        Array!{u64}     // Opaque draws: pipeline, material, then index in `drawItems`.
     transparentKeys: Array!{u64}     // Transparent draws: distance, farthest first, then index.
+    drawSortScratch, transparentSortScratch: Array!{u64}
     cullBatches:     Array!{Array!{DrawItem}}     // Draws kept by each culling job.
 }
 
@@ -2926,8 +2927,8 @@ private impl Renderer
     {
         if .drawItems.count < ParallelSortDraws or (not shadowViews and .transparentKeys.isEmpty())
         {
-            .drawKeys.sort()
-            .transparentKeys.sort()
+            sortDrawKeys(ref .drawKeys, ref .drawSortScratch)
+            sortDrawKeys(ref .transparentKeys, ref .transparentSortScratch)
             for index in shadowViews
             {
                 .shadows.views[index].sortDraws()
@@ -2941,8 +2942,8 @@ private impl Renderer
         {
             switch index
             {
-            case 0:  renderer.drawKeys.sort()
-            case 1:  renderer.transparentKeys.sort()
+            case 0:  sortDrawKeys(ref renderer.drawKeys, ref renderer.drawSortScratch)
+            case 1:  sortDrawKeys(ref renderer.transparentKeys, ref renderer.transparentSortScratch)
             default: renderer.shadows.views[index - 2].sortDraws()
             }
         }
@@ -3238,6 +3239,82 @@ private impl Renderer
                 .drawKeys.add(fade.key | index)
             }
         }
+    }
+}
+
+// Draw indices fill the low 32 bits and are assigned in order. A stable radix sort of the high
+// bytes keeps the full key order, including ties in material or distance.
+internal func sortDrawKeys(keys, scratch: *Array!{u64})
+{
+    if keys.count < 4096
+    {
+        keys.sort()
+        return
+    }
+
+    var counts: [4, 256] u64
+    var varying  = 0_u32
+    let firstKey = cast(u32, keys[0] >> 32)
+    var previous = 0_u32
+    for key in keys.toSlice()
+    {
+        let index = cast(u32, key)
+        if index < previous
+        {
+            keys.sort()
+            return
+        }
+
+        previous = index
+        let group = cast(u32, key >> 32)
+        varying |= group ^ firstKey
+        counts[0, group & 255] += 1
+        counts[1, (group >> 8) & 255] += 1
+        counts[2, (group >> 16) & 255] += 1
+        counts[3, group >> 24] += 1
+    }
+
+    if not varying
+    {
+        return
+    }
+
+    scratch.resize(keys.count)
+    var source  = keys.toSlice()
+    var target  = scratch.toSlice()
+    var swapped = false
+    for byte in 4
+    {
+        let shift = cast(u32, byte * 8)
+        if not ((varying >> shift) & 255)
+        {
+            continue
+        }
+
+        // Convert the selected byte's counts into offsets and scatter in input order.
+        var sum = 0_u64
+        for digit in 256
+        {
+            let count = counts[byte, digit]
+            counts[byte, digit] = sum
+            sum += count
+        }
+
+        for key in source
+        {
+            let digit  = (key >> (32 + shift)) & 255
+            let offset = ref counts[byte, digit]
+            target[deref offset] = key
+            deref offset += 1
+        }
+
+        swap(ref source, ref target)
+        swapped = not swapped
+    }
+
+    if swapped
+    {
+        swap(keys, scratch)
     }
 }
 

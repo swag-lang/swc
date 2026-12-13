@@ -1505,9 +1505,11 @@ impl Renderer
         var behindGlass: TransparentPass
         var overlappingBack  = transparentPass
         var overlappingFront = transparentPass
+        var rearPane         = transparentPass
+        var rearCopyPass: TransmissionCopyPass
         var paneDepthPass: TransmissionDepthPass
-        var alphaClearPasses:   [4] AlphaClearPass
-        var alphaResolvePasses: [4] AlphaResolvePass
+        var alphaClearPasses:   [5] AlphaClearPass
+        var alphaResolvePasses: [5] AlphaResolvePass
         var paneKeys, blendKeys: Array!{u64}
         var blendOcclusion: TransparentVisibilityPass
         var glassReflections: GlassReflectionPass
@@ -1896,8 +1898,7 @@ impl Renderer
                 recorders.add(me.screenSpace.declareOpaqueCopy(graph, sceneColor, width, height))
             }
 
-            // Keep the draw order and capture the transmission source after the blends that
-            // are wholly behind the glass. The existing copy still builds the only mip chain.
+            // Draw the blends wholly behind the glass before capturing the transmission source.
             let transparent = me.transparentKeys.toSlice()
             behindGlass = transparentPass
             behindGlass.keys = transparent[0 until transmission.backgroundDraws]
@@ -1906,20 +1907,28 @@ impl Renderer
 
             let orderedAlpha = not me.settings.neutralLighting and me.settings.samples == 1 and
                                me.alphaClearPipeline.isValid() and AlphaResources.supports(me.device.features(), width, height)
-            var alphaStages: [4] bool
+            var alphaStages: [5] bool
 
-            // The two groups of overlapping alpha fragments shade on either side of the
-            // nearest pane. A pixel with no pane keeps its alpha fragments in the final pass.
-            if transmits and me.settings.samples == 1 and me.device.features().sampledDepth and
-               try me.splitTransmission(transparentPass.keys, ref paneKeys, ref blendKeys)
+            let partitioned = transmits and me.settings.samples == 1 and me.device.features().sampledDepth and
+                              me.partitionTransmission(transparentPass.keys, ref paneKeys, ref blendKeys)
+            let splitsAlpha = partitioned and not blendKeys.isEmpty()
+            let layersPanes = partitioned and not splitsAlpha and
+                              me.canLayerPanes(world, paneKeys.toSlice(), frame.viewProjection, width, height)
+            var paneDepth: GraphResource
+            if (splitsAlpha or layersPanes) and try me.preparePaneDepth(paneKeys.toSlice())
             {
-                let paneDepth = .createTexture("pane depth", {width, height, format: .Depth32Float, renderable: true, mipmaps: false})
+                paneDepth = .createTexture("pane depth", {width, height, format: .Depth32Float, renderable: true, mipmaps: false})
                 paneDepthPass = {renderer: me, world, frame, keys: paneKeys.toSlice(), depth: paneDepth}
                 let depthPass = .addPass("transmission depth")
                 readViewTextures(graph, depthPass, inputs.toSlice())
                 .use(depthPass, paneDepth, .DepthTarget)
                 recorders.add(ref paneDepthPass)
+            }
 
+            // Alpha fragments shade on either side of the nearest pane. Pixels with no pane
+            // keep their overlapping alpha fragments in the final pass.
+            if paneDepth.isValid() and splitsAlpha
+            {
                 overlappingBack = behindGlass
                 if orderedAlpha
                 {
@@ -1934,7 +1943,7 @@ impl Renderer
                         overlappingBack.unclipped = behindGlass.keys
                         behindGlass.keys = []
                         alphaStages[1] = true
-                        alphaStages[3] = true
+                        alphaStages[4] = true
                     }
                 }
 
@@ -1943,8 +1952,18 @@ impl Renderer
                 overlappingFront.paneDepth = paneDepth
                 overlappingBack.keys = overlappingFront.keys
                 overlappingBack.paneDepth = paneDepth
-                overlappingBack.behindPane = true
+                overlappingBack.paneClip = .AlphaBehind
                 transparentPass.keys = paneKeys.toSlice()
+            }
+            else if paneDepth.isValid() and layersPanes
+            {
+                // The scene depth keeps the nearest accepted rear fragment. Take a new color
+                // copy before shading the nearest pane over that rear layer.
+                rearPane = transparentPass
+                rearPane.paneDepth = paneDepth
+                rearPane.paneClip = .RearGlass
+                transparentPass.paneDepth = paneDepth
+                transparentPass.paneClip = .NearestGlass
             }
 
             if orderedAlpha
@@ -1955,31 +1974,46 @@ impl Renderer
                 }
                 else
                 {
-                    alphaStages[2] = try me.prepareAlphaCapture(transparentPass.keys)
+                    alphaStages[3] = try me.prepareAlphaCapture(transparentPass.keys)
                 }
             }
 
-            let stages = [ref behindGlass, ref overlappingBack, ref transparentPass, ref overlappingFront]
-            let stageNames = ["transparent behind glass", "alpha behind pane", "transparent", "alpha in front of pane"]
-            let clearNames = ["alpha clear behind glass", "alpha clear behind pane", "alpha clear", "alpha clear in front of pane"]
-            let captureNames = ["alpha capture behind glass", "alpha capture behind pane", "alpha capture", "alpha capture in front of pane"]
-            let resolveNames = ["alpha resolve behind glass", "alpha resolve behind pane", "alpha resolve", "alpha resolve in front of pane"]
+            let stages = [ref behindGlass, ref overlappingBack, ref rearPane, ref transparentPass, ref overlappingFront]
+            let stageNames = ["transparent behind glass", "alpha behind pane", "rear glass", "transparent", "alpha in front of pane"]
+            let clearNames = ["alpha clear behind glass", "alpha clear behind pane", "", "alpha clear", "alpha clear in front of pane"]
+            let captureNames = ["alpha capture behind glass", "alpha capture behind pane", "", "alpha capture", "alpha capture in front of pane"]
+            let resolveNames = ["alpha resolve behind glass", "alpha resolve behind pane", "", "alpha resolve", "alpha resolve in front of pane"]
             var capture: AlphaResources
+            var transmissionSource: GraphResource
             for stage, index in stages
             {
-                if index == 2 and transmits
+                let drawsRearPane = stage == ref rearPane and stage.keys.count != 0
+                if drawsRearPane or (transmits and stage == ref transparentPass)
                 {
-                    let copy = .createTexture("transmission source", {width: width, height: height, format: .Rgba16Float,
-                                                                      renderable: true, storage: me.downsamplePipeline.isValid()})
+                    if not transmissionSource.isValid()
+                    {
+                        transmissionSource = .createTexture("transmission source", {width, height, format: .Rgba16Float,
+                                                                                     renderable: true, storage: me.downsamplePipeline.isValid()})
+                    }
+
                     copyPass.sceneColor = sceneColor
-                    copyPass.copy       = copy
+                    copyPass.copy       = transmissionSource
                     copyPass.width      = width
                     copyPass.height     = height
-                    let copied = .addPass("transmission copy")
+                    let copied = .addPass(drawsRearPane ? "transmission copy behind rear glass" : "transmission copy")
                     .read(copied, sceneColor)
-                    .write(copied, copy)
-                    recorders.add(ref copyPass)
-                    stage.transmission = copy
+                    .write(copied, transmissionSource)
+                    if drawsRearPane
+                    {
+                        rearCopyPass = copyPass
+                        recorders.add(ref rearCopyPass)
+                    }
+                    else
+                    {
+                        recorders.add(ref copyPass)
+                    }
+
+                    stage.transmission = transmissionSource
                     stage.opaqueDepth = gbuffer
                 }
 
@@ -3783,7 +3817,7 @@ private impl Renderer
 
     // Keep each group's existing order. A blended transmissive surface cannot define the
     // depth of a pane because it leaves a share of the layers behind it visible.
-    mtd splitTransmission(keys: [..] const u64, panes, blends: *Array!{u64})->bool fail
+    mtd const partitionTransmission(keys: [..] const u64, panes, blends: *Array!{u64})->bool
     {
         for key in keys
         {
@@ -3803,14 +3837,14 @@ private impl Renderer
             panes.add(key)
         }
 
-        if panes.isEmpty() or blends.isEmpty()
-        {
-            return false
-        }
+        return not panes.isEmpty()
+    }
 
-        // A pending depth variant must never hide the pane's lit draw.
+    // A pending depth variant must never hide the pane's lit draw.
+    mtd preparePaneDepth(panes: [..] const u64)->bool fail
+    {
         var ready = true
-        for key in panes.toSlice()
+        for key in panes
         {
             let index  = key & DrawIndexMask
             let state  = ref .drawPipelines[index]
@@ -3824,6 +3858,86 @@ private impl Renderer
         }
 
         return ready
+    }
+
+    // Separated pane bounds need only one shading pass. Compare the projected draw bounds
+    // directly for small groups, and use conservative grid occupancy for many panes.
+    mtd const canLayerPanes(world: *const RenderWorld, panes: [..] const u64, viewProjection: Matrix4x4, width, height: u32)->bool
+    {
+        // Bound the extra D32 image to 8 MiB and the geometry of each extra pass to 32K triangles.
+        const MaxPixels  = 2_u64 * 1024 * 1024
+        const MaxIndices = 32_u64 * 1024 * 3
+        if panes.count < 2 or cast(u64, width) * height > MaxPixels
+        {
+            return false
+        }
+
+        var indices = 0_u64
+        for key in panes
+        {
+            let index = key & DrawIndexMask
+            let level = .drawPipelines[index].level
+            let gpu   = ref .primitives[.drawItems[index].primitive]
+            indices += level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount
+            if indices > MaxIndices
+            {
+                return false
+            }
+        }
+
+        var projected: [64] OccludedDrawBounds
+        let compareBounds = panes.count <= projected.count
+        var occupied: [16] u32
+        for key, index in panes
+        {
+            let item  = .drawItems[key & DrawIndexMask]
+            let state = .drawPipelines[key & DrawIndexMask]
+            let gpu   = ref .primitives[item.primitive]
+            let box   = state.level == NoLevel ? gpu.drawBounds : .meshLevels[state.level].drawBounds
+            if box.isEmpty() or .pipelines.key(state.shading).has(ShaderKey.DeformedBit)
+            {
+                return true
+            }
+
+            let bounds = OccludedDrawBounds.of(box, world.transforms[item.instance], viewProjection)
+            if bounds.nearest <= 0
+            {
+                return true
+            }
+
+            if compareBounds
+            {
+                for other in projected[0 until index]
+                {
+                    if bounds.low.x <= other.high.x and other.low.x <= bounds.high.x and
+                       bounds.low.y <= other.high.y and other.low.y <= bounds.high.y
+                    {
+                        return true
+                    }
+                }
+
+                projected[index] = bounds
+                continue
+            }
+
+            let low  = bounds.low * 8 + Vector2{8, 8}
+            let high = bounds.high * 8 + Vector2{8, 8}
+            let left = cast(u32, Math.clamp(low.x, 0, 15))
+            let right = cast(u32, Math.clamp(high.x, 0, 15))
+            let top = cast(u32, Math.clamp(low.y, 0, 15))
+            let bottom = cast(u32, Math.clamp(high.y, 0, 15))
+            let mask = ((1_u32 << (right - left + 1)) - 1) << left
+            for row in top to bottom
+            {
+                if occupied[row] & mask
+                {
+                    return true
+                }
+                occupied[row] |= mask
+            }
+        }
+
+        return false
     }
 
     // Finds the transmissive draws and the sorted prefix entirely behind their world bounds.

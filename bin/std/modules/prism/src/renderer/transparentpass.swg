@@ -81,6 +81,15 @@ impl IRenderPass for TransmissionCopyPass
     }
 }
 
+// Fragment selection against the nearest sampled pane depth, shared with forward.frag.
+enum PaneClip
+{
+    AlphaInFront
+    AlphaBehind
+    RearGlass
+    NearestGlass
+}
+
 // Draws the blended and transmissive draws over the shaded opaque scene, in the order given.
 //
 // The sorted path composites back to front by draw center. The alpha capture keeps two exact
@@ -100,8 +109,8 @@ struct TransparentPass
     opaqueDepth:  GraphResource     // Depth for rejecting foreground samples when the G-buffer exists.
     visibility:   GraphResource     // Near-field visibility of the foremost alpha-blended surfaces.
     reflections:  GraphResource     // Mirror reflections of the foremost clear surfaces.
-    paneDepth:    GraphResource     // Nearest transmissive depth for splitting overlapping alpha draws.
-    behindPane:   bool
+    paneDepth:    GraphResource     // Nearest transmissive depth for clipping alpha or glass layers.
+    paneClip:     PaneClip
     capture:      AlphaResources
     unclipped:    [..] const u64 = []  // Draws wholly behind the panes fill the entire transmission source.
 }
@@ -140,7 +149,7 @@ impl IRenderPass for TransparentPass
         {
             frame.transmissionDepth[1] = renderer.defaultEntry.index
             frame.transmissionDepth[2] = graph.textureDescriptor(.paneDepth).index
-            frame.transmissionDepth[3] = .behindPane ? 1 : 0
+            frame.transmissionDepth[3] = cast(u32, .paneClip)
         }
 
         let target = graph.target(.color)

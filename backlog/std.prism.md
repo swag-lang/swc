@@ -3088,8 +3088,23 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   A 2 m screen-space radius with four slices and ten steps gives 0.17 and adds about 12 ms
   to the horizon search on software Vulkan. The shared daylight recipe uses probe GI and
   the standard occlusion settings.
-- Next: distinguish layers between multiple refractive panes and measure on a hardware GPU.
-  Track viewport and multisample cost before expanding coverage.
+- A single-sample view of depth-writing panes can compose two refractive layers. The nearest
+  pane depth clips the rear pass, where the scene depth keeps the nearest layer behind that
+  pane. Prism refreshes the same transmission mip chain before shading the nearest pane.
+  Rear alpha draws that sit wholly behind the panes enter the first copy. Views with alpha
+  draws crossing the panes use the existing split around the nearest pane.
+- The rear pass needs overlapping projected bounds and a budget of 32,768 pane triangles and
+  2,097,152 view pixels. The extra pane depth is at most 8 MiB. The native test checks the
+  combined tint, reversed submission and an opaque card between the panes. At 256x256 in
+  the flat two-pane control, the overlap transmits both tints at yaw -15, 0 and 15 degrees.
+  The reversed submissions match all pixels. Cycles also transmits both tints and Babylon.js
+  9.39 shows the front tint alone in this control.
+- On software Vulkan at 640x400, the sum of median transmission pass times goes from 7.8 ms
+  to 16.7 ms on the Stained Glass Lamp. Commercial Refrigerator and A Beautiful Game keep
+  their previous pixels and schedule no rear pass. The three probe-lit Vitrine views match
+  their previous pixels through the mixed alpha path.
+- Next: compose alpha between two refractive panes and measure the layer budget on a hardware
+  GPU. The Stained Glass Lamp reference still shows more light in the amber beads.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Related: std.prism.009, std.prism.020, std.prism.022

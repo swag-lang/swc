@@ -449,6 +449,46 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     Swag.require(overlapping.pixelColor(55, 64) == refracted)
 }
 
+// Two panes in different draws transmit in depth order where they overlap. A narrow
+// opaque card between the panes hides the rear tint locally while the front tint remains.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().sampledDepth
+    {
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    renderer.settings.samples = 1
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {1, 1, 1, 1}})
+    scene.materials.add(Prism.Material{baseColor: {0.5, 1, 1, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1})
+    scene.materials.add(Prism.Material{baseColor: {0.8, 1, 1, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1})
+    addSquare(ref scene, 4, -2, 0)
+    addSquare(ref scene, 0.64, -0.22, 1, translation: {-0.33, 0, 0})
+    addSquare(ref scene, 0.64, 0.22, 2, translation: {0.33, 0, 0})
+
+    let image = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    let rear = image.pixelColor(37, 64).r
+    let both = image.pixelColor(64, 64).r
+    let front = image.pixelColor(91, 64).r
+    Swag.require(Math.abs(cast(s32, rear) - 137) <= 2)
+    Swag.require(Math.abs(cast(s32, both) - 124) <= 2)
+    Swag.require(Math.abs(cast(s32, front) - 170) <= 2)
+
+    swap(ref scene.roots[1], ref scene.roots[2])
+    let reversed = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    Swag.require(reversed.pixelColor(37, 64).r == rear and reversed.pixelColor(64, 64).r == both and reversed.pixelColor(91, 64).r == front)
+
+    addSquare(ref scene, 0.09, 0, 0)
+    let occluded = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    Swag.require(occluded.pixelColor(64, 64).r == front)
+}
+
 // An oblique, nonuniformly scaled volume gives its dispersed rays different path lengths.
 // With spectrally neutral absorption, the longer paths through the slab transmit less light.
 #[Swag.TestTag("integration.renderer.vulkan")]

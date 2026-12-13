@@ -128,13 +128,19 @@ void main()
 #ifdef LEVEL_FADE
     clipLevelFade();
 #endif
-#if defined(PASS_TRANSPARENT) && defined(ALPHA_BLEND)
+#if defined(PASS_TRANSPARENT) && (defined(ALPHA_BLEND) || defined(MATERIAL_TRANSMISSION))
     if (transmissionDepth.z != 0u)
     {
         float pane = texelFetch(prismTexture2D(none, transmissionDepth.z, transmissionDepth.y), ivec2(gl_FragCoord.xy), 0).r;
+#ifdef ALPHA_BLEND
         bool behind = pane < 1.0 && gl_FragCoord.z >= pane;
         if (behind != (transmissionDepth.w != 0u))
             discard;
+#else
+        bool rear = transmissionDepth.w == 2u;
+        if (rear ? gl_FragCoord.z <= pane : gl_FragCoord.z != pane)
+            discard;
+#endif
     }
 #endif
     Surface s = interpolatedSurface();

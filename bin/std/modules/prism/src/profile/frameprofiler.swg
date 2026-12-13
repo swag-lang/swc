@@ -64,6 +64,11 @@ struct FrameProfiler
     timestamps:  Array!{u64}               // Timestamps read for one frame.
 }
 
+private struct CpuJobInterval
+{
+    start, end: u64
+}
+
 // A job of the open frame, written by the thread that runs it.
 internal struct ProfileRecord
 {
@@ -471,57 +476,79 @@ internal impl FrameProfiler
 
         var first = end
         var last  = .frameStart
+        var work: [MaxJobs] CpuJobInterval
+        var workCount = 0_u32
+        var longestChild: [MaxJobs] u32
+        stats.jobsMs = 0
+        stats.waitMs = 0
         for index in count
         {
             let record = .records[index]
             let finish = record.end ? record.end : end
+            let parent = record.parent <= count ? record.parent : 0
+            let elapsed = milliseconds(record.start, finish)
             first = Math.min(first, record.start)
             last  = Math.max(last, finish)
             stats.jobs.add(JobTiming{name: .intern(record.name),
                                      thread: record.thread,
-                                     parent: record.parent <= count ? record.parent : 0,
+                                     parent: parent,
                                      waits: record.waits,
                                      startMs: milliseconds(.frameStart, record.start),
                                      endMs: milliseconds(.frameStart, finish),
-                                     cpuMs: milliseconds(record.start, finish)})
-        }
+                                     cpuMs: elapsed,
+                                     critical: not parent and not record.waits})
 
-        stats.cpuMs  = count ? milliseconds(first, last) : 0
-        stats.jobsMs = 0
-        stats.waitMs = 0
-
-        // Frame jobs run one after another; inside a job, its longest child holds the path. A
-        // wait is for work the path already counts.
-        for ref job in stats.jobs where not job.parent
-        {
-            if job.waits
+            if parent
             {
-                stats.waitMs += job.cpuMs
-                continue
-            }
-
-            job.critical = true
-            stats.jobsMs += job.cpuMs
-        }
-
-        for index in stats.jobs.count where stats.jobs[index].critical
-        {
-            var longest = Swag.U64.Max
-            for child, childIndex in stats.jobs where child.parent == index + 1
-            {
-                if longest == Swag.U64.Max or child.cpuMs > stats.jobs[longest].cpuMs
+                let child = longestChild[parent - 1]
+                if not child or elapsed > stats.jobs[child - 1].cpuMs
                 {
-                    longest = childIndex
+                    longestChild[parent - 1] = index + 1
                 }
             }
-
-            if longest != Swag.U64.Max
+            else if record.waits
             {
-                stats.jobs[longest].critical = true
+                stats.waitMs += elapsed
+            }
+            else
+            {
+                stats.jobsMs += elapsed
+
+                // Workers can publish a later timestamp in an earlier record.
+                var slot = workCount
+                while slot and work[slot - 1].start > record.start
+                {
+                    work[slot] = work[slot - 1]
+                    slot -= 1
+                }
+
+                work[slot] = {record.start, finish}
+                workCount += 1
             }
         }
 
-        stats.criticalPathMs = stats.jobsMs
+        for index in count where stats.jobs[index].critical
+        {
+            let child = longestChild[index]
+            if child
+            {
+                stats.jobs[child - 1].critical = true
+            }
+        }
+
+        var coveredUntil, active: u64
+        for interval in work[0 until workCount]
+        {
+            let start = Math.max(coveredUntil, interval.start)
+            if interval.end > start
+            {
+                active += interval.end - start
+                coveredUntil = interval.end
+            }
+        }
+
+        stats.cpuMs          = count ? milliseconds(first, last) : 0
+        stats.criticalPathMs = milliseconds(0, active)
     }
 
     // Adds a complete frame to the recent history, fills its summaries, and makes it the latest.

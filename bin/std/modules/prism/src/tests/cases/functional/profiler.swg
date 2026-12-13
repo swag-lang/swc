@@ -82,6 +82,37 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     }
 }
 
+// Parallel work occupies a shared interval on the CPU path, with idle time between groups.
+#test
+{
+    var now: u64
+    var device: RecordingDevice
+    device.featureSet.timestamps = false
+    let gpu: IDevice = ref device
+    var profiler = FrameProfiler.create(func|ref now|()->u64 => now)
+    defer profiler.release(gpu)
+
+    let first = profiler.beginJob("first")
+    now = 2 * Millisecond
+    let second = profiler.beginJob("second")
+    now = 4 * Millisecond
+    profiler.endJob(first)
+    let waiting = profiler.beginWait("wait")
+    now = 6 * Millisecond
+    profiler.endJob(second)
+    profiler.endJob(waiting)
+    now = 8 * Millisecond
+    let last = profiler.beginJob("last")
+    now = 9 * Millisecond
+    profiler.endJob(last)
+    profiler.beginFrame(gpu, 0)
+    profiler.endFrame(gpu, [])
+
+    let stats = profiler.frameStats()
+    Swag.require(stats.jobsMs == 9 and stats.waitMs == 2 and stats.cpuMs == 9)
+    Swag.require(stats.criticalPathMs == 7)
+}
+
 // Jobs measured with a controlled clock report their times, their parents, the critical path
 // through the longest child without the waits, and summaries of the recent frames.
 #test
@@ -216,7 +247,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     Swag.require(stats.passesMs == sum and stats.passesMs <= stats.gpuMs)
     Swag.require(stats.gpuMs == cast(f64, span) / 1_000_000.0)
     Swag.require(stats.passes[1].endMs == stats.gpuMs and stats.passes[0].startMs == 0)
-    Swag.require(stats.criticalPathMs == stats.jobsMs + stats.gpuMs)
+    Swag.require(Math.abs(stats.criticalPathMs - (stats.jobsMs + stats.gpuMs)) < 1e-9)
 
     // The graph marks its phases, and the recording of each live pass as a job of the recording.
     let record = stats.jobs[1]
@@ -309,7 +340,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 
     let stats = renderer.frameStats()
     Swag.require(renderer.profiler().hasFrameStats() and not stats.gpuTimed)
-    Swag.require(stats.passes.isEmpty() and stats.jobs.count > 0 and stats.criticalPathMs == stats.jobsMs)
+    Swag.require(stats.passes.isEmpty() and stats.jobs.count > 0 and stats.criticalPathMs > 0 and stats.criticalPathMs <= stats.jobsMs)
     for submission in device.submissions
     {
         Swag.require(submission.queries.isEmpty())

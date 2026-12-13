@@ -45,14 +45,14 @@ struct TracedMaterial
 {
     baseColor:        Vector4     // Linear base color and opacity.
     emission:         Vector3     // Emitted radiance, the emissive strength applied.
-    flags:            u32         // Alpha, sidedness, lighting and diffuse transmission flags.
+    flags:            u32         // Alpha, sidedness, lighting and transmission flags.
     surface:          Vector4     // Metallic, roughness, normal scale, specular factor.
     textures:         [4] u32     // Texture entries of the base color, metallic-roughness, normal and emissive maps.
     samplers:         [4] u32     // Their sampler entries.
     alphaCutoff:      f32
     opacityTexture:   u32
     opacitySampler:   u32
-    reserved:         u32
+    ior:              f32         // Index of refraction of the dielectric.
     transmission:     Vector4     // Diffuse transmission color and factor.
     transmissionMaps: [4] u32     // Factor texture and sampler, then color texture and sampler.
 }
@@ -469,6 +469,7 @@ impl RayScene
     const ShadowFilterFlag         = 16_u32
     const BlendedFlag              = 32_u32
     const SpecularTransmissionFlag = 64_u32
+    const ThinGlassFlag             = 128_u32
     const AlphaFlags               = MaskedFlag | BlendedFlag
     const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag
     private const SkinDeformation  = 1_u8
@@ -1121,6 +1122,7 @@ private impl RayScene
         result.emission    = material.emissive * material.emissiveStrength
         result.surface     = {material.metallic, material.roughness, material.normalScale, material.specular.factor}
         result.alphaCutoff = material.alphaCutoff
+        result.ior         = material.ior
         if material.unlit
         {
             result.flags |= UnlitFlag
@@ -1150,6 +1152,11 @@ private impl RayScene
         if not material.unlit and material.transmission > 0
         {
             result.flags |= SpecularTransmissionFlag
+            if material.transmission == 1 and material.metallic == 0 and material.roughness == 0 and
+               material.volume.thickness == 0 and material.alphaMode != .Blend and not material.texture(.Transmission).isPresent()
+            {
+                result.flags |= ThinGlassFlag
+            }
         }
 
         if not material.unlit and

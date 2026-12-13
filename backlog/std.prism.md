@@ -754,6 +754,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The Vulkan regression moves a red card from in front of a clear pane to behind its exit point.
   The card's screen-space duplicate disappears in the first position and its refracted image is
   visible in the second. The existing G-buffer supplies depth without another pass or ray.
+- Traced reflections carry light through a smooth, fully transmitting thin pane along the original
+  ray. The traversal retains the nearest eligible pane before the shaded hit and applies its base
+  color and dielectric Fresnel without another ray. A Vulkan regression compares a green pane with
+  an opaque pane in the same position. On ChronographWatch, the mean displayed luma of the dial
+  rises from 17.9 to 34.5 codes out of 255 (42.2 in the Sample Viewer); the original GLB's hands and
+  gold numerals are visible under the glass in the hybrid path. At 640x400, whole-frame FLIP falls
+  from 0.0495 to 0.0449 on the plain GLB and from 0.0495 to 0.0456 on the KTX-BasisU variant. The
+  vase, hurricane candle holder and commercial refrigerator have the same scores.
+  [ChronographWatch GLB and reference image](../tools/render-benchmark/README.md#modern-material-references)
 - Evidence: generated tangents are not the cause of CompareAnisotropy's cap. The importer now
   generates missing tangents with MikkTSpace (`Primitive.generateTangents`, `src/scene/mikktspace.swg`)
   instead of the renderer's per-vertex average. In devmode its corners match the Sample Viewer's

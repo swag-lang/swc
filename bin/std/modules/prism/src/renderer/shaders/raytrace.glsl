@@ -79,6 +79,7 @@ const uint TraceDiffuseTransmission = 8u;
 const uint TraceShadowFilter        = 16u;
 const uint TraceMaterialBlended     = 32u;
 const uint TraceSpecularTransmission = 64u;
+const uint TraceThinGlass            = 128u;
 const uint TraceMaterialAlpha       = TraceMaterialMasked | TraceMaterialBlended;
 
 struct TraceHit
@@ -94,6 +95,12 @@ struct TraceHit
 // blocker. Neither the primary ray nor the placement rays use this state.
 TraceHit probeShadowSheet;
 uint probeSourceSheet = TraceNone;
+#endif
+
+#ifdef TRACE_THIN_GLASS
+// Keep the nearest clear pane separately from the opaque hit of a reflection ray.
+bool traceThroughGlass = false;
+TraceHit traceGlassSheet;
 #endif
 
 // ---- Random numbers -----------------------------------------------------------------------
@@ -178,7 +185,7 @@ vec3 traceTransformDirection(vec4 r0, vec4 r1, vec4 r2, vec3 d)
 
 // Material record `material`: base color, emission and flags, surface (metallic, roughness, normal
 // scale, specular factor), texture entries and sampler entries of the base color,
-// metallic-roughness, normal and emissive maps, the alpha cutoff and opacity map entries, then
+// metallic-roughness, normal and emissive maps, the alpha cutoff, opacity map and IOR, then
 // the diffuse transmission color/factor and the texture and sampler pairs of its factor and color.
 vec4  traceMaterialBase(uint material)     { return traceMaterial(material * 8u); }
 vec4  traceMaterialEmission(uint material) { return traceMaterial(material * 8u + 1u); }
@@ -186,6 +193,7 @@ vec4  traceMaterialSurface(uint material)  { return traceMaterial(material * 8u 
 uvec4 traceMaterialTextures(uint material) { return floatBitsToUint(traceMaterial(material * 8u + 3u)); }
 uvec4 traceMaterialSamplers(uint material) { return floatBitsToUint(traceMaterial(material * 8u + 4u)); }
 uint  traceMaterialFlags(uint material)    { return floatBitsToUint(traceMaterialEmission(material).w); }
+float traceMaterialIor(uint material)      { return traceMaterial(material * 8u + 5u).w; }
 
 vec4 traceSampleTexture(uint textureEntry, uint samplerEntry, vec2 uv)
 {
@@ -284,6 +292,9 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
     vec3 inverse    = 1.0 / mix(direction, vec3(1.0), parallel);
     uint flags      = traceMaterialFlags(primitive.z);
     bool hasAlpha   = (flags & TraceMaterialAlpha) != 0u;
+#ifdef TRACE_THIN_GLASS
+    bool thinGlass = traceThroughGlass && (flags & TraceThinGlass) != 0u;
+#endif
 #ifdef PROBE_TRACES
     bool sheet = anyHit && (flags & TraceShadowFilter) != 0u;
     if (sheet && instance == probeSourceSheet)
@@ -350,6 +361,15 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
                 if (traceAlphaRejects(primitive.z, flags, uv, worldOrigin, worldDirection, instance, i))
                     continue;
             }
+
+#ifdef TRACE_THIN_GLASS
+            if (thinGlass)
+            {
+                if (t < traceGlassSheet.t || (t == traceGlassSheet.t && traceEarlier(instance, i, traceGlassSheet)))
+                    traceGlassSheet = TraceHit(t, instance, i, vec2(u, v));
+                continue;
+            }
+#endif
 
 #ifdef PROBE_TRACES
             if (sheet)
@@ -434,7 +454,12 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
 #else
     const bool sheet = false;
 #endif
-    if (!hasAlpha && !sheet)
+#ifdef TRACE_THIN_GLASS
+    bool thinGlass = traceThroughGlass && (flags & TraceThinGlass) != 0u;
+#else
+    const bool thinGlass = false;
+#endif
+    if (!hasAlpha && !sheet && !thinGlass)
         return false;
 
     uint triangle   = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
@@ -446,6 +471,16 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
         if (traceAlphaRejects(primitive.z, flags, uv, origin, direction, instance, triangle))
             return true;
     }
+
+#ifdef TRACE_THIN_GLASS
+    if (thinGlass)
+    {
+        float t = rayQueryGetIntersectionTEXT(query, false);
+        if (t < traceGlassSheet.t || (t == traceGlassSheet.t && traceEarlier(instance, triangle, traceGlassSheet)))
+            traceGlassSheet = TraceHit(t, instance, triangle, w);
+        return true;
+    }
+#endif
 
 #ifdef PROBE_TRACES
     if (sheet)
@@ -494,6 +529,10 @@ TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
     uint flags = anyHit ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
     if (traceGuard.w > 0.0)
         flags |= gl_RayFlagsNoOpaqueEXT;
+#ifdef TRACE_THIN_GLASS
+    if (traceThroughGlass)
+        flags |= gl_RayFlagsNoOpaqueEXT;
+#endif
 #ifdef PROBE_TRACES
     const uint mask = 1u; // Persistent probe lighting excludes deforming instances (bit 1).
 #else

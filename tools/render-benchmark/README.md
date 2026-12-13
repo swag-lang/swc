@@ -134,6 +134,7 @@ WebGL capture exercises the renderer's material path. Measure frame rate on a GP
 | A Beautiful Game | Colored transmission through thick glass and reflections on the chess pieces and board | [GLB][game-glb] · [Babylon.js render][game-image] · [Asset notes and attribution][game-notes] |
 | Anisotropy Barn Lamp | Brushing direction on the metal, clearcoat and the bulb's glass | [GLB][lamp-glb] · [Khronos Sample Viewer render][lamp-image] · [Asset notes and attribution][lamp-notes] |
 | Glam Velvet Sofa | Grazing-angle sheen, fabric normals and the effect of the authored lights | [GLB][sofa-glb] · [Babylon.js render][sofa-image] · [Asset notes and attribution][sofa-notes] |
+| Chronograph Watch | Fine dial markings and polished hands under a thin glass cover | [GLB][watch-glb] · [Public render][watch-image] · [Asset notes and attribution][watch-notes] |
 | Dispersion Test | Lateral color separation at several indices of refraction and dispersion strengths | [GLB][dispersion-glb] · [Asset notes][dispersion-notes] |
 | Dragon Dispersion | Dispersion through a tinted volume with a thickness map | [GLB][dragon-dispersion-glb] · [Asset notes][dragon-dispersion-notes] |
 
@@ -146,6 +147,9 @@ WebGL capture exercises the renderer's material path. Measure frame rate on a GP
 [sofa-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlamVelvetSofa/glTF-Binary/GlamVelvetSofa.glb
 [sofa-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlamVelvetSofa/screenshot/screenshot_large.jpg
 [sofa-notes]: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlamVelvetSofa
+[watch-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/ChronographWatch/glTF-Binary/ChronographWatch.glb
+[watch-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/ChronographWatch/screenshot/screenshot.jpg
+[watch-notes]: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/ChronographWatch
 [dispersion-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/DispersionTest/glTF-Binary/DispersionTest.glb
 [dispersion-notes]: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/DispersionTest
 [dragon-dispersion-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/DragonDispersion/glTF-Binary/DragonDispersion.glb

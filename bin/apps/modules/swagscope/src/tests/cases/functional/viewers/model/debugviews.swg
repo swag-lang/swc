@@ -149,7 +149,7 @@ func debugViewScene()->Prism.Scene
     Swag.require(Viewers.Model.frameRateText({frameMs: 20, cpuMs: 4, jobsMs: 3}) == "50.0 FPS | CPU 3.0 ms | GPU -- ms")
 }
 
-// The global switch hides all readings while retaining their individual settings.
+// Debug Display hides inspection readings and the grid while retaining their settings.
 #test
 {
     let overlay = Memory.new!{Prism.DebugDraw.Overlay}()
@@ -158,9 +158,10 @@ func debugViewScene()->Prism.Scene
     views.attach(overlay)
 
     var settings: Viewers.Model.ViewerSettings
-    Swag.require(settings.shows(.Grid) and settings.shows(.FrameRate))
+    Swag.require(not settings.shows(.Grid) and settings.shows(.FrameRate))
     Swag.require(not settings.shows(.Mode) and not settings.shows(.Log))
     settings.setOn(.EnvironmentBackground, true)
+    settings.setOn(.Grid, true)
     settings.setOn(.Mode, true)
     settings.setOn(.Log, true)
 
@@ -176,7 +177,7 @@ func debugViewScene()->Prism.Scene
     views.display.setLayout({background: {0, 0, 0, 1}}, 12, "Orbit")
     views.display.post(.BottomRight, "A message")
     emitter.emit(ref context, ref writer)
-    Swag.require(frame.recordCount() == 0 and settings.shows(.Grid) and settings.shows(.FrameRate))
+    Swag.require(frame.recordCount() == 0 and not settings.shows(.Grid) and settings.shows(.FrameRate))
     Swag.require(not settings.shows(.Mode) and not settings.shows(.Log) and settings.shows(.EnvironmentBackground))
 
     settings.setOn(.DebugDisplay, true)

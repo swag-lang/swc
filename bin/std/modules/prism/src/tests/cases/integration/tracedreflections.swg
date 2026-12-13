@@ -184,6 +184,24 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     let clear = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
     Swag.require(clear.x + 40 < reflected[1].x and clear.x < clear.y * 1.5,
                  "traced reflections pass through a blended surface with zero texture alpha")
+
+    let textureAlpha: [8] u8 = [255, 255, 255, 255, 255, 255, 255, 0]
+    scene.images[0] = Pixel.Image.create(2, 1, .RGBA8, textureAlpha)
+    scene.samplers.add(Sampler{magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
+    scene.textures[0].sampler = 0
+    scene.materials[1].setTexture(.BaseColor, {texture: 0, transform: {offset: {0.75, 0}}})
+    let transformed = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
+    Console.printf("reflected red through transformed alpha: %, clear %, opaque %\n", transformed.x, clear.x, reflected[1].x)
+    Swag.require(Math.abs(transformed.x - clear.x) <= 5, "world rays sample alpha at the transformed texture coordinates")
+
+    let emissionMap: [8] u8 = [255, 255, 255, 255, 0, 0, 0, 255]
+    scene.images[0] = Pixel.Image.create(2, 1, .RGBA8, emissionMap)
+    scene.materials[1].alphaMode = .Opaque
+    scene.materials[1].setTexture(.BaseColor, {})
+    scene.materials[1].setTexture(.Emissive, {texture: 0, transform: {offset: {0.75, 0}}})
+    let dark = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
+    Swag.require(dark.x <= clear.x + 5, "the reflected emitter samples its transformed emissive map")
+
 }
 
 // A mirror sees a white emitter through the back of a thin green pane. The pane should filter

@@ -975,6 +975,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.023 — Light scenes with real-time global illumination
 
+- Ray materials use the same affine texture mappings as the forward passes. Each mapped slot
+  applies its transform before sampling the ray hit's first UV set. The material table grows
+  by 224 bytes per material, with no change to traced vertices or the ray budget. A Vulkan
+  regression puts an off-screen emitter on the transparent part of its transformed alpha map.
+  Its false red reflection drops from 248 to 50 codes, matching the clear control. A second
+  case reads the black part of an emissive map after applying its transform. Selecting UV
+  sets beyond the first in the traced geometry remains separate work.
+
 - Ground-truth ambient occlusion evaluates the directional limit of a mirror lobe against the
   open cone around the bent normal. Finite lobes use their actual area to normalize the
   overlap. In the Vulkan white furnace, enabling ambient occlusion on an open mirror used

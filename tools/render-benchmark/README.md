@@ -190,12 +190,17 @@ and fills the exposed background, as in the Cycles view.
 bench=$(mktemp -d)
 fixture=bin/std/modules/prism/src/tests/fixtures/glb/transparency-vitrine.glb
 for yaw in -28 0 28; do
-  "$prismbench" "$fixture" "$bench/vitrine-$yaw.png" 768 480 12 \
+  "$prismbench" "$fixture" "$bench/vitrine-$yaw.png" 768 480 28 \
     -target 0 1.05 0 -distance 3.8 -radius 3.1 -yaw "$yaw" -pitch 8 -fov 46 \
     -environment "$sky" -environment-rotation 0 -background-mode Environment -samples 1 \
-    -screen-space true -screen-diffuse false -traced-reflections true
+    -screen-space true -screen-diffuse false -traced-reflections true \
+    -gi true -gi-budget 32768 -gi-cascades 2
 done
 ~~~
+
+Use the probe-lit views for daylight comparisons, including the floor under the table.
+Set `-gi false` when measuring the transparency passes without the probe workload and
+record that setting with the captures.
 
 For Babylon.js use its glTF loader, a right-handed scene, vertical FOV, clip planes at
 0.01 and 32, and PBR Neutral tone mapping at exposure 1. Babylon.js needs a quarter turn

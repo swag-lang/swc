@@ -3081,6 +3081,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   176 and 215 of 1,000 tiles. With the public assets in their authored poses, Stained Glass
   Lamp has 12–16 such tiles, and Commercial Refrigerator and A Beautiful Game have zero
   from the three sampled views. The count tests against opaque triangles and omits alpha masks.
+- The daylight comparison under the Vitrine table uses the floor below the glass frame.
+  At 768x480 with screen reflections disabled, the mean display luminance of the patch
+  relative to the open floor is 0.87 with screen-space occlusion and 0.20 with probe GI.
+  The Cycles view gives 0.20. Both ratios use decoded sRGB after PBR Neutral tone mapping.
+  A 2 m screen-space radius with four slices and ten steps gives 0.17 and adds about 12 ms
+  to the horizon search on software Vulkan. The shared daylight recipe uses probe GI and
+  the standard occlusion settings.
 - Next: distinguish layers between multiple refractive panes and measure on a hardware GPU.
   Track viewport and multisample cost before expanding coverage.
 - Done when: the transparency and transmission scenes of the benchmark match the reference

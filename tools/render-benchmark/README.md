@@ -377,7 +377,7 @@ offline path tracer as the reference. `sponza` reuses the pinned Sponza files
 of the `showcase` tier: a court open to the sky between two floors of arcades, where most of what a
 camera sees under the arcades is light that bounced off the sunlit floor.
 
-Three generated fixtures exercise GI in isolation. They have matte surfaces and no textures.
+Four generated fixtures exercise GI in isolation. They have matte surfaces and no textures.
 The benchmark writes their small GLBs into the external corpus automatically for `prepare`,
 `gi-reference` and `gi-run`.
 
@@ -390,6 +390,8 @@ The benchmark writes their small GLBs into the external corpus automatically for
 - `sky-aperture` measures diffuse daylight admitted by a skylight. Paired rigs use the same
   sky, first alone and then with a directional sun, to measure how the sunlit floor lights
   the rest of the room.
+- `sky-sealed` closes that skylight under the same sky and camera. Its dark reference measures
+  leakage from the environment, independent of any punctual light.
 
 ### Rigs and cameras
 
@@ -459,7 +461,8 @@ python3 -m venv "$bench/venv"
 "$bench/venv/bin/pip" install mitsuba==3.6.4 numpy
 python3 tools/render-benchmark/run.py gi-run --corpus "$bench/corpus" --cache "$bench/cache" \
   --driver "$bench/out/prismbench" --output "$bench/gi-report" --python "$bench/venv/bin/python" \
-  --fixture color-bleed --fixture thin-divider --fixture sky-aperture --width 256 --height 144 --frames 64 \
+  --fixture color-bleed --fixture thin-divider --fixture sky-aperture --fixture sky-sealed \
+  --width 256 --height 144 --frames 64 \
   --prism-option=-gi --prism-option=true --prism-option=-gi-cascades --prism-option=1 \
   --prism-option=-gi-budget --prism-option=65536 --prism-option=-samples --prism-option=1
 ```
@@ -515,7 +518,8 @@ less than the light:
 
 The report shows, per view, both frames, the FLIP map and both indirect images, and the reference
 noise: half the relative difference of the even and odd passes, the share of the scores that is
-the path tracer's own error.
+the path tracer's own error. For dark references below the exposure bracket's radiance step, the
+noise is reported as an absolute difference too.
 
 The tests of the camera and rig math, the glTF conversion and the radiance scores run with
 `python3 tools/render-benchmark/test_gi.py`; they need neither Mitsuba nor a GPU.

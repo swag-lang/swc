@@ -300,6 +300,17 @@ class RadianceTest(unittest.TestCase):
         self.assertIsNone(metrics["indirect_ratio"])
         json.dumps(metrics, allow_nan=False)
 
+    def test_dark_reference_noise_uses_absolute_radiance(self):
+        black = np.zeros((16, 16, 3))
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            benchimage.write_pfm(folder / "full.even.pfm", black + 1e-8)
+            benchimage.write_pfm(folder / "full.odd.pfm", black + 2e-8)
+            benchimage.write_pfm(folder / "direct.even.pfm", black)
+            benchimage.write_pfm(folder / "direct.odd.pfm", black)
+            self.assertEqual(run.gi_noise(folder, run.gi_radiance_floor([-9, 0, 9])),
+                             {"noise": 0.0, "noiseDirect": 0.0, "noiseIndirect": 0.0})
+
     def test_pfm_round_trip(self):
         image = np.random.default_rng(5).random((7, 5, 3)) * 1000
         with tempfile.TemporaryDirectory() as directory:

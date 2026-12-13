@@ -844,13 +844,18 @@ def gi_jobs(manifest, fixture, args):
     return jobs
 
 
-def gi_noise(folder):
+def gi_radiance_floor(stops):
+    """Returns one display code expressed as radiance in the brightest exposure bracket."""
+    return float(benchimage.srgb_to_linear(1 / 255)) / 2.0 ** max(stops)
+
+
+def gi_noise(folder, floor):
     """Estimates the relative error of the path-traced images of a view as the scores measure it: half the relative
     difference of its even and odd passes, two independent estimates whose mean has half the variance of one."""
     halves = {kind: [benchimage.downscale(benchimage.read_pfm(folder / f"{kind}.{half}.pfm"), RADIANCE_BLOCK)
                      for half in ("even", "odd")] for kind in ("full", "direct")}
     indirect = [halves["full"][index] - halves["direct"][index] for index in range(2)]
-    return {name: round(benchimage.relative_error(*pair) / 2, 5)
+    return {name: round(benchimage.relative_error(*pair, floor=floor) / 2, 5)
             for name, pair in (("noise", halves["full"]), ("noiseDirect", halves["direct"]), ("noiseIndirect", indirect))}
 
 
@@ -868,6 +873,7 @@ def gi_spp(manifest, args):
 def render_gi_references(manifest, jobs, args):
     """Renders the jobs missing from the cache with the path tracer. Returns {job index: cache folder or error}."""
     spp = gi_spp(manifest, args)
+    floor = gi_radiance_floor(manifest["gi"]["brackets"])
     outcome, pending = {}, []
     for index, job in enumerate(jobs):
         folder = args.cache / "gi" / gi_reference_key(manifest, job, args.width, args.height, spp)
@@ -916,10 +922,11 @@ def render_gi_references(manifest, jobs, args):
                     for suffix in ("", ".even", ".odd"):
                         shutil.move(scratch / f"{index}.{kind}{suffix}.pfm", folder / f"{kind}{suffix}.pfm")
                     benchimage.write_png(folder / f"{kind}.png", benchimage.tone_map(benchimage.read_pfm(folder / f"{kind}.pfm")))
-                stats = gi_noise(folder)
+                stats = gi_noise(folder, floor)
                 meta = {"fixture": job["fixture"], "rig": job["rig"], "camera": job["camera"],
                         "cameraName": job["cameraName"], "exposure": job["exposure"], "width": args.width,
-                        "height": args.height, "spp": spp, "engine": engine, "seconds": float(words[2]), **stats}
+                        "height": args.height, "spp": spp, "engine": engine, "seconds": float(words[2]),
+                        "noiseFloor": floor, **stats}
                 (folder / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
                 print(f"gi reference: {name} ok in {words[2]} s, noise {stats['noise']:.4f}", flush=True)
             if process.wait() != 0:
@@ -991,7 +998,7 @@ def gi_score(prism, reference, stops):
     full, direct = ([benchimage.downscale(image[kind], RADIANCE_BLOCK) for image in (reference, prism)]
                     for kind in ("full", "direct"))
     indirect = [full[index] - direct[index] for index in range(2)]
-    floor = float(benchimage.srgb_to_linear(1 / 255)) / 2.0 ** max(stops)
+    floor = gi_radiance_floor(stops)
     metrics = {"flip": float(errors.mean()), "ssim": benchimage.ssim(reference["display"], prism["display"]),
                "psnr": benchimage.psnr(reference["display"], prism["display"]),
                "rel": benchimage.relative_error(*full, floor=floor), "logrmse": benchimage.log_rmse(*full),
@@ -1022,6 +1029,7 @@ def gi_response(first, second):
 def gi_run(args, manifest):
     args.output.mkdir(parents=True, exist_ok=True)
     stops = manifest["gi"]["brackets"]
+    floor = gi_radiance_floor(stops)
     results, responses = [], []
     for fixture in gi_fixtures(manifest, args):
         jobs = gi_jobs(manifest, fixture, args)
@@ -1052,8 +1060,9 @@ def gi_run(args, manifest):
                                  "full": benchimage.read_pfm(folder / "full.pfm"),
                                  "direct": benchimage.read_pfm(folder / "direct.pfm")}
                     result["reference_spp"] = meta["spp"]
-                    result["reference_noise"] = meta["noise"]
-                    result["reference_noise_indirect"] = meta["noiseIndirect"]
+                    noise = meta if meta.get("noiseFloor") == floor else gi_noise(folder, floor)
+                    result["reference_noise"] = noise["noise"]
+                    result["reference_noise_indirect"] = noise["noiseIndirect"]
                     files["reference"] = (reference["display"], f"{name}.reference.png")
                     files["reference_indirect"] = (benchimage.tone_map(reference["full"] - reference["direct"]),
                                                    f"{name}.reference.indirect.png")

@@ -189,6 +189,22 @@
         "responses": [["overcast", "sunlit"]]
       },
       {
+        "name": "sky-sealed",
+        "generated": "sky-sealed",
+        "description": "The same room and overcast rig as sky-aperture, with the skylight covered by an opaque panel. Any visible skylight inside the room is leakage.",
+        "radius": 4,
+        "rigs": [
+          {
+            "name": "overcast",
+            "sky": {"radiance": [1, 1, 1]},
+            "exposure": {"ev100": 0}
+          }
+        ],
+        "cameras": [
+          {"name": "interior", "eye": [0, 1.4, 0.85], "target": [0, 0.52, -0.58], "verticalFov": 54}
+        ]
+      },
+      {
         "name": "sponza",
         "scene": "Sponza/glTF",
         "description": "Crytek Sponza, Khronos variant: a court open to the sky between two floors of arcades. Under a high sun only a strip of the court floor is lit, and the arcades and galleries see bounced light and sky.",

@@ -11,12 +11,12 @@ layout(local_size_x = 32, local_size_y = 1) in;
 
 // Each shadow ray walks the BVH once. An opaque hit blocks all channels. Otherwise
 // the closest thin sheet filters the light, matching the layer used by the raster shadows.
-vec3 probeLightVisibility(vec3 origin, TraceLightSample light, uint sourceSheet)
+vec3 probeLightVisibility(vec3 origin, vec3 direction, float distance, uint sourceSheet)
 {
     probeSourceSheet = sourceSheet;
-    probeShadowSheet.t = light.distance;
+    probeShadowSheet.t = distance;
     probeShadowSheet.instance = TraceNone;
-    if (traceAny(origin, light.direction, light.distance * (1.0 - 1e-3)))
+    if (traceAny(origin, direction, distance * (1.0 - 1e-3)))
         return vec3(0.0);
     if (probeShadowSheet.instance == TraceNone)
         return vec3(1.0);
@@ -48,9 +48,28 @@ vec3 probeDirectRadiance(TraceSurface s, uint instance, vec3 reflectance, vec3 t
             continue;
         vec3 origin = traceOffset(s.position, s.geometric, light.direction);
         uint sourceSheet = cosine < 0.0 ? instance : TraceNone;
-        result += lobe * light.radiance * abs(cosine) * probeLightVisibility(origin, light, sourceSheet);
+        result += lobe * light.radiance * abs(cosine) * probeLightVisibility(origin, light.direction, light.distance, sourceSheet);
     }
     return result / TracePi;
+}
+
+// Outside reliable probe coverage, sample the sky along a cosine-weighted ray from the hit.
+// The cosine divided by the sampling density is pi, applied by the irradiance caller.
+vec3 probeSkyRadiance(vec3 position, vec3 geometric, vec3 normal, uint sourceSheet, inout TraceRandom random)
+{
+    float u   = traceNext(random);
+    float phi = 2.0 * TracePi * traceNext(random);
+    vec3 up = abs(normal.z) < 0.999 ? vec3(0, 0, 1) : vec3(1, 0, 0);
+    vec3 tangent = normalize(cross(up, normal));
+    vec3 direction = sqrt(u) * (tangent * cos(phi) + cross(normal, tangent) * sin(phi)) + normal * sqrt(1.0 - u);
+    if (dot(direction, geometric) <= 0.0)
+        return vec3(0.0);
+
+    vec3 sky = traceEnvironmentRadiance(direction);
+    if (all(equal(sky, vec3(0.0))))
+        return sky;
+    vec3 origin = traceOffset(position, geometric, direction);
+    return sky * probeLightVisibility(origin, direction, ProbeMissDistance, sourceSheet);
 }
 
 void main()
@@ -115,9 +134,9 @@ void main()
         {
             // Emissive surfaces light the probes that see them through their emission, and from
             // there every surface the probes light: sampling them again at the hit would count
-            // their light twice. Past the volumes, the environment around the normal stands in for
-            // the light of the probes. A cache hit supplies a local bounce gathered by another
-            // probe ray; misses keep the existing probe and environment estimate.
+            // their light twice. Where there is no probe lighting, a shadow ray estimates visible
+            // sky. A cache hit supplies a local bounce gathered by another probe ray.
+            TraceRandom random = traceRandom(uvec2(probe, ray), rays.w, 0u);
             vec3 cached;
             vec3 indirect;
             if (probePushCache != 0u && radianceCacheLookup(probePushCache, radianceCacheCell(s.position), cached))
@@ -127,7 +146,7 @@ void main()
                 vec4 probes = sampleProbeIrradiance(s.position, s.geometric, s.normal);
                 indirect = probes.rgb * probes.a;
                 if (probes.a < 1.0)
-                    indirect += traceEnvironmentRadiance(s.normal) * TracePi * (1.0 - probes.a);
+                    indirect += probeSkyRadiance(s.position, s.geometric, s.normal, TraceNone, random) * TracePi * (1.0 - probes.a);
             }
             emission = s.emission;
             vec4 thin = s.diffuseTransmission;
@@ -139,7 +158,7 @@ void main()
                 vec4 back = sampleProbeIrradiance(s.position, -s.geometric, -s.normal);
                 vec3 transmitted = back.rgb * back.a / TracePi;
                 if (back.a < 1.0)
-                    transmitted += traceEnvironmentRadiance(-s.normal) * (1.0 - back.a);
+                    transmitted += probeSkyRadiance(s.position, -s.geometric, -s.normal, hit.instance, random) * (1.0 - back.a);
                 outgoing += transmittance * transmitted;
             }
             result = vec4(emission + outgoing + probeDirectRadiance(s, hit.instance, reflectance, transmittance), hit.t);

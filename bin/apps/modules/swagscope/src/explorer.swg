@@ -3626,11 +3626,6 @@ impl IWnd for Explorer
                         .entries[preview.index].onlinePending = preview.needsOnline
                     }
 
-                    if preview.index == .selected and not preview.error.isEmpty()
-                    {
-                        .setStatus(preview.error)
-                    }
-
                     if preview.opening
                     {
                         if preview.error.isEmpty() and extracted

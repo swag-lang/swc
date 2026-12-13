@@ -289,6 +289,7 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
 
         case WM_ACTIVATEAPP:
             surface.app.setActivated(wParam ? true : false)
+            surface.applyNativeDwmBorder()
             return 0
 
         case WM_KILLFOCUS:
@@ -1107,6 +1108,12 @@ impl Surface
         var cornerPreference = .directPresentation and not .isMaximized ? DWMWCP_ROUND : DWMWCP_DONOTROUND
         discard DwmSetWindowAttribute(.hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, cast(LPCVOID, ref cornerPreference), #sizeof(cornerPreference))
 
+        .applyNativeDwmBorder()
+    }
+
+    // DWM restores the system activation border when focus changes, so keep the custom frame unbordered.
+    private mtd applyNativeDwmBorder()
+    {
         var borderColor = DWMWA_COLOR_NONE
         discard DwmSetWindowAttribute(.hWnd, DWMWA_BORDER_COLOR, cast(LPCVOID, ref borderColor), #sizeof(borderColor))
     }

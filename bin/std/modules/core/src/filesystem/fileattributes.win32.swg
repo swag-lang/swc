@@ -4,7 +4,7 @@
 
 using Win32
 
-private impl FileAttributes
+internal impl FileAttributes
 {
     func fromDWORD(attributes: DWORD)->FileAttributes
     {

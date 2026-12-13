@@ -25,6 +25,24 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
     Swag.require(changed == 0)
 }
 
+// Folder pinning keeps its command identity and tooltip without drawing the command label.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(Path.combine(testSourceRoot(#curlocation), "fixtures"))
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    window.applyLayout()
+
+    Swag.require(explorer.pinFolder.isLocallyVisible())
+    Swag.require(explorer.pinFolder.name.text.isEmpty())
+    Swag.require(explorer.pinFolder.toolTip == appStrings().explore_PinFolder)
+}
+
 // The caption action stays selected while the information sheet is open and closes it again.
 #[Swag.TestTag("explorer-info-close")]
 #test

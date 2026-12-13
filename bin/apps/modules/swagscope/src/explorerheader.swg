@@ -274,6 +274,7 @@ impl Explorer
         let texts    = appStrings()
         .pinFolder.show(eligible)
         .pinFolder.setIcon(.theme().icon(pinned ? .StarFilled : .Star, themeRowIconSize(.themeMetrics())))
+        .pinFolder.setQuietText("")
         .pinFolder.toolTip = pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder
     }
 

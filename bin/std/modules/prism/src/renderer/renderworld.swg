@@ -551,6 +551,9 @@ internal impl RenderWorld
         }
     }
 
+    // Minimum number of instance slots in a culling batch that can repay a parallel job.
+    const CullBatch = 16384_u64
+
     // Appends to `items` the primitives of the instances in slots `first` until `end` that may be
     // seen through `planes`.
     //

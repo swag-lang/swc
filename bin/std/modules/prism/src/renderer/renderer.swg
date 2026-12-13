@@ -285,10 +285,6 @@ impl Renderer
     internal const MaterialMask  = (1_u64 << 18) - 1
     internal const DrawIndexMask = (1_u64 << 32) - 1
 
-    // Instance slots one culling job tests. A world of fewer slots than two jobs is culled on the
-    // calling thread, where distributing would cost more than it saves.
-    internal const CullBatch = 16384_u64
-
     private const ParallelSortDraws = 8192_u64
 
     // Pipelines of a primitive before any is resolved.
@@ -2958,13 +2954,13 @@ private impl Renderer
     {
         .drawItems.clear()
         let slots = world.slotCount()
-        if slots < CullBatch * 2
+        if slots < RenderWorld.CullBatch * 2
         {
             world.cull(planes, 0, slots, ref .drawItems)
             return
         }
 
-        let jobs = (slots + CullBatch - 1) / CullBatch
+        let jobs = (slots + RenderWorld.CullBatch - 1) / RenderWorld.CullBatch
         if .cullBatches.count < jobs
         {
             .cullBatches.resize(jobs)
@@ -2978,7 +2974,8 @@ private impl Renderer
             let mark  = profiler.beginJob("cull batch", job)
             let batch = ref batches[index]
             batch.clear()
-            world.cull(deref frustum, index * CullBatch, Math.min(slots, (index + 1) * CullBatch), batch)
+            let first = index * RenderWorld.CullBatch
+            world.cull(deref frustum, first, Math.min(slots, first + RenderWorld.CullBatch), batch)
             profiler.endJob(mark)
         }
 

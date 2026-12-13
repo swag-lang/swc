@@ -152,7 +152,11 @@ impl ViewerWorkspace
     mtd explorerPaneOpen(source: *ViewerWindow)->bool
     {
         let scene = .scene()
-        if not scene or not scene.linked or not scene.links.explorer or scene.cellCount() != 2 or scene.views.count > 2
+        if not scene or
+           not scene.linked or
+           not scene.links.explorer or
+           scene.cellCount() != 2 or
+           scene.views.count > 2
         {
             return false
         }
@@ -209,7 +213,7 @@ impl ViewerWorkspace
         scene.links.explorer = false
         scene.linked         = false
         scene.manual         = false
-        var content          = Swag.U64.Max
+        var content = Swag.U64.Max
         for view, index in scene.views where view.document != source
         {
             content = index
@@ -235,7 +239,11 @@ impl ViewerWorkspace
     mtd linkedExplorerView(document: *ViewerWindow)->u64
     {
         let scene = .scene()
-        if not scene or not scene.linked or not scene.links.explorer or scene.compared or document.isExploring()
+        if not scene or
+           not scene.linked or
+           not scene.links.explorer or
+           scene.compared or
+           document.isExploring()
         {
             return Swag.U64.Max
         }
@@ -254,8 +262,8 @@ impl ViewerWorkspace
         for view, index in scene.views
         {
             if let source = view.document where source.isExploring() and
-                                               not source.explorer!.listing.isArchive and
-                                               .explorerContentCell(scene, index) == cell
+                                                not source.explorer!.listing.isArchive and
+                                                .explorerContentCell(scene, index) == cell
             {
                 return index
             }
@@ -363,7 +371,7 @@ impl ViewerWorkspace
         let explorer = unwrap source.explorer
         let current  = document.pendingFile.isEmpty() ? document.currentFile : document.pendingFile
         var files: Array!{u64}
-        var at     = Swag.U64.Max
+        var at       = Swag.U64.Max
         for entry, row in explorer.shown where not explorer.entries[entry].directory
         {
             if Path.equals(explorer.entries[entry].path, current)

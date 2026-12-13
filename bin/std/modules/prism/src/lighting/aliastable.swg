@@ -21,7 +21,7 @@ struct AliasEntry
 struct AliasTable
 {
     entries: Array!{AliasEntry}
-    total:   f64                   // Sum of the weights.
+    total:   f64     // Sum of the weights.
 
     // Work lists of `build`, kept to allocate nothing when a table of the same size is rebuilt.
     small:  Array!{u32}
@@ -59,7 +59,7 @@ impl AliasTable
         for index in count
         {
             let weight = weights[index]
-            scaled[index] = .total > 0 ? weight * cast(f64, count) / .total : 1
+            scaled[index]   = .total > 0 ? weight * cast(f64, count) / .total : 1
             .entries[index] = {threshold: 1, other: cast(u32, index), probability: .total > 0 ? cast(f32, weight / .total) : 1 / cast(f32, count), weight: weight}
             if scaled[index] < 1
             {
@@ -77,7 +77,7 @@ impl AliasTable
             let more = large.backPtr()
             .entries[less].threshold = cast(f32, scaled[less])
             .entries[less].other     = deref more
-            scaled[deref more] -= 1 - scaled[less]
+            scaled[deref more]       -= 1 - scaled[less]
             if scaled[deref more] < 1
             {
                 small.add(large.popBack())

@@ -636,12 +636,12 @@ impl Decoder
                 case .None, .UASTC, .ASTC4x4, .ETC2RGB, .ETC2RGBA: unreachable
                 case .BC6HUnsigned: compressedFormat = .BC6HUnsigned
                 case .BC6HSigned:   compressedFormat = .BC6HSigned
-                case .BC1: compressedFormat = .BC1
-                case .BC2: compressedFormat = .BC2
-                case .BC3: compressedFormat = .BC3
-                case .BC4: compressedFormat = .BC4
-                case .BC5: compressedFormat = .BC5
-                case .BC7: compressedFormat = .BC7
+                case .BC1:          compressedFormat = .BC1
+                case .BC2:          compressedFormat = .BC2
+                case .BC3:          compressedFormat = .BC3
+                case .BC4:          compressedFormat = .BC4
+                case .BC5:          compressedFormat = .BC5
+                case .BC7:          compressedFormat = .BC7
                 }
 
                 try (deref compressedTarget).initialize(compressedFormat,

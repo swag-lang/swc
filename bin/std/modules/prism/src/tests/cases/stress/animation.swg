@@ -75,6 +75,9 @@ using Core, Core.Math
     for instance in instances
     {
         let point = instance.nodeWorld(joint).transformPoint({0, 0, 0})
-        Swag.require(point.x >= box.min.x and point.x <= box.max.x and point.z >= box.min.z and point.z <= box.max.z)
+        Swag.require(point.x >= box.min.x and
+                     point.x <= box.max.x and
+                     point.z >= box.min.z and
+                     point.z <= box.max.z)
     }
 }

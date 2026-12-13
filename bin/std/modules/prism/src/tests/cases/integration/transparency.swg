@@ -12,9 +12,9 @@ using Core
     let gpu: Prism.IDevice = device
 
     var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
-    renderer.settings.shadows.enabled = false
-    renderer.settings.exposure = {0.5}
+    renderer.settings.screenSpace.enabled  = false
+    renderer.settings.shadows.enabled      = false
+    renderer.settings.exposure             = {0.5}
     renderer.settings.environmentIntensity = 0
 
     let target = expect gpu.createTarget({width: 448, height: 320})
@@ -26,16 +26,14 @@ using Core
         "transparency-depth.glb",
         "transparency-mask.glb",
         "transparency-overdraw.glb",
-        "transparency-lighting.glb"
-    ]
+        "transparency-lighting.glb"]
     let captures: [6] string = [
         "prism-transparency-layering.png",
         "prism-transparency-intersection.png",
         "prism-transparency-depth.png",
         "prism-transparency-mask.png",
         "prism-transparency-overdraw.png",
-        "prism-transparency-lighting.png"
-    ]
+        "prism-transparency-lighting.png"]
 
     for index in fixtures.count
     {
@@ -45,6 +43,7 @@ using Core
         {
             Swag.require(scene.lights.count == 2)
         }
+
         if fixtures[index] == "transparency-mask.glb"
         {
             Swag.require(scene.materials[1].alphaMode == .Mask and scene.images.count > 0)
@@ -58,8 +57,8 @@ using Core
         expect renderer.render(ref world, camera, target, {0.025, 0.025, 0.03, 1})
         let image = expect gpu.readTarget(target)
 
-        let corner = image.pixelColor(2, 2)
-        let center = image.pixelColor(224, 160)
+        let corner           = image.pixelColor(2, 2)
+        let center           = image.pixelColor(224, 160)
         let centerBrightness = cast(s32, center.r) + center.g + center.b
         let cornerBrightness = cast(s32, corner.r) + corner.g + corner.b
         Swag.require(centerBrightness > cornerBrightness + 20,

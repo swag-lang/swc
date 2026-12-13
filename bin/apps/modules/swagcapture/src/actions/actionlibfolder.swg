@@ -41,8 +41,8 @@ impl IActionUI for ActionLibFolder
             evt.icon = library.commandFolderIcon()
             if cxt.id == ActionLibFolder.Open
             {
-                evt.help = "Browse the given folder in the capture library."
-                evt.argumentHelp = "Use --path with the absolute path of an existing directory."
+                evt.help             = "Browse the given folder in the capture library."
+                evt.argumentHelp     = "Use --path with the absolute path of an existing directory."
                 evt.argumentRequired = true
             }
 

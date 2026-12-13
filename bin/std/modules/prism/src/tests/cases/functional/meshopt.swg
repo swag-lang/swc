@@ -229,11 +229,12 @@ func cubeView(mode: Meshopt.Mode, loc = #callerlocation)->{bytes: Array!{u8}, en
     for mode in [Meshopt.Mode.Attributes, .Triangles, .Indices]
     {
         let view = cubeView(mode)
-        discard expect Meshopt.decode(view.bytes.toSlice(), view.encoding)
+        let bytes = view.bytes.toSlice()
+        discard expect Meshopt.decode(bytes, view.encoding)
 
-        for length in view.bytes.count
+        for length in bytes.count
         {
-            Swag.require(decodeFails(view.bytes[until length], view.encoding))
+            Swag.require(decodeFails(bytes[until length], view.encoding))
         }
 
         var extended = view.bytes

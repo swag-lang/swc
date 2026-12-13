@@ -20,15 +20,16 @@ using Core
 // ignores names the module does not declare.
 #test
 {
-    var words = loadFixtureWords("resources.spv")
-    let size  = words.count
-    let bindings: [4] Shader.BindingAssignment = [{"Frame", 3, 7}, {"baseColor", 0, 5}, {"Lights", 1, 9}, {"absent", 4, 4}]
+    var words                                   = loadFixtureWords("resources.spv")
+    let size                                    = words.count
+    let bindings: [4] Shader.BindingAssignment  = [{"Frame", 3, 7}, {"baseColor", 0, 5}, {"Lights", 1, 9}, {"absent", 4, 4}]
     let inputs:   [1] Shader.LocationAssignment = [{"layer", 4}]
     let outputs:  [1] Shader.LocationAssignment = [{"result", 2}]
     expect Shader.Remap{bindings: bindings, inputs: inputs, outputs: outputs}.apply(words.toSlice())
     Swag.require(words.count == size)
 
     let stage = expect Shader.Reflection.parse(words.toSlice())
+
     func find(stage: Shader.Reflection, name: string)->Shader.Binding
     {
         for binding in stage.bindings where binding.name == name
@@ -52,7 +53,7 @@ using Core
     Swag.require(stage.outputs[0].location == 2)
 
     let malformed: [3] u32 = [1, 2, 3]
-    var failure: Swag.Error
+    var failure:   Swag.Error
     var copy = malformed
     discard catch Shader.Remap{bindings: bindings}.apply(copy) into failure
     Swag.require(failure.value() != null)

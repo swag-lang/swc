@@ -17,7 +17,7 @@ const AstcSinglePlaneMode = 0x42_u64
 const AstcDualPlaneMode   = 0x442_u64
 
 // The 48 endpoint levels of a dual-plane block: their 8-bit values and the code nearest each byte.
-const Levels48Start = 100_u64
+const Levels48Start       = 100_u64
 const Nearest48: [256] u8 = #run
 {
     var result: [256] u8
@@ -29,7 +29,7 @@ const Nearest48: [256] u8 = #run
             let distance = Math.abs(cast(s32, Uastc.EndpointValues[Levels48Start + code]) - cast(s32, value))
             if distance < best
             {
-                best          = distance
+                best = distance
                 result[value] = cast(u8, code)
             }
         }
@@ -80,14 +80,14 @@ func putTrits(low, high: *u64, codes: [8] u32)
         }
 
         // Plain bits of each value, then its share of the 8 bits that code the group's trits.
-        let trits = cast(u64, Uastc.TritEncode[digits])
+        let trits          = cast(u64, Uastc.TritEncode[digits])
         let parts: [5] u32 = [2, 2, 1, 2, 1]
-        var tritBit = 0_u32
+        var tritBit        = 0_u32
         for i in count
         {
-            stream |= cast(u64, codes[first + i] & 15) << at
-            at += 4
-            stream |= ((trits >> tritBit) & ((1_u64 << parts[i]) - 1)) << at
+            stream  |= cast(u64, codes[first + i] & 15) << at
+            at      += 4
+            stream  |= ((trits >> tritBit) & ((1_u64 << parts[i]) - 1)) << at
             at      += parts[i]
             tritBit += parts[i]
         }

@@ -1686,8 +1686,7 @@ impl LibraryWnd
         .describeCommands(results, query, texts.ui_BarFilter, [ActionLibFilter.Reset])
         if results.collectingCommands
         {
-            .describeCommands(results, query, texts.act_Library,
-                              [ActionLibFolder.Open, ActionLibFilter.Date, ActionLibFilter.Application, ActionLibFilter.Tag])
+            .describeCommands(results, query, texts.act_Library, [ActionLibFolder.Open, ActionLibFilter.Date, ActionLibFilter.Application, ActionLibFilter.Tag])
         }
 
         .describeFolderCommands(results, query)
@@ -1904,9 +1903,9 @@ impl LibraryWnd
 
             with let entry = sectionOf(results, appStrings().ui_BarFolders).addEntry(name)
             {
-                .glyph = me.theme().icon(.Folder)
-                .id       = ActionLibFolder.Open
-                .target   = me
+                .glyph  = me.theme().icon(.Folder)
+                .id     = ActionLibFolder.Open
+                .target = me
                 .arguments.add(Format.toString("--path=%", folder))
 
                 if folder == me.currentFolder()
@@ -1926,7 +1925,7 @@ impl LibraryWnd
         {
             with let entry = sectionOf(results, family).addEntry(all)
             {
-                .glyph = me.main.icon(.Calendar)
+                .glyph  = me.main.icon(.Calendar)
                 .id     = ActionLibFilter.Date
                 .target = me
                 if me.view.filterYear == 0
@@ -1946,9 +1945,9 @@ impl LibraryWnd
 
             with let entry = sectionOf(results, family).addEntry(label)
             {
-                .lead = Format.toString("%", filter.count)
-                .id       = ActionLibFilter.Date
-                .target   = me
+                .lead   = Format.toString("%", filter.count)
+                .id     = ActionLibFilter.Date
+                .target = me
                 .arguments.add(Format.toString("--date=%", libraryDateArgument(filter)))
                 if filter.year == me.view.filterYear and
                    filter.month == me.view.filterMonth and
@@ -1973,9 +1972,9 @@ impl LibraryWnd
 
             with let entry = sectionOf(results, family).addEntry(name)
             {
-                .lead     = Format.toString("%", value.count)
-                .id       = application ? ActionLibFilter.Application : ActionLibFilter.Tag
-                .target   = me
+                .lead   = Format.toString("%", value.count)
+                .id     = application ? ActionLibFilter.Application : ActionLibFilter.Tag
+                .target = me
                 .arguments.add(Format.toString("--name=%", value.name))
 
                 let active = application ? me.applicationFilter.toString() : me.tagFilter.toString()

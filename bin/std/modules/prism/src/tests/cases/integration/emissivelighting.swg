@@ -4,7 +4,7 @@
 using Core, Core.Math
 
 const PanelRadiance = 4_f32
-const FloorAlbedo = 0.75_f32
+const FloorAlbedo   = 0.75_f32
 
 // Builds a white floor under an emissive panel facing down, in a world without other light.
 func panelScene()->Scene
@@ -54,8 +54,8 @@ func blockMeans(image: Pixel.Image, block: s32)->Array!{f64}
 func panelReference(camera: OrbitCamera, size, block: s32)->Array!{f64}
 {
     const Samples = 12
-    let inverse = camera.viewMatrix().multiplied(camera.projectionMatrix(1)).inverted()
-    let eye = camera.position()
+    let inverse    = camera.viewMatrix().multiplied(camera.projectionMatrix(1)).inverted()
+    let eye        = camera.position()
     let pixelScale = 2.0_f32 / cast(f32, size)
     var result: #returntype
     for by in size / block
@@ -100,7 +100,7 @@ func panelReference(camera: OrbitCamera, size, block: s32)->Array!{f64}
     defer closeTestDevice(device)
     let gpu: IDevice = device
 
-    const Size = 32
+    const Size  = 32
     const Block = 4
     let display = expect gpu.createTarget({width: Size, height: Size})
     defer gpu.destroyTarget(display)
@@ -115,7 +115,7 @@ func panelReference(camera: OrbitCamera, size, block: s32)->Array!{f64}
     world.extract(ref scene)
 
     let reference = panelReference(camera, Size, Block)
-    var renderer = expect Renderer.create(gpu)
+    var renderer  = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
     with ref renderer.settings
     {
@@ -152,9 +152,9 @@ func panelReference(camera: OrbitCamera, size, block: s32)->Array!{f64}
     var meanReference, meanRendered: f64
     for i in sum.count
     {
-        worst = Math.max(worst, Math.abs(sum[i] - reference[i]))
+        worst         = Math.max(worst, Math.abs(sum[i] - reference[i]))
         meanReference += reference[i]
-        meanRendered += sum[i]
+        meanRendered  += sum[i]
     }
 
     Console.printf("emissive: brightest %, worst block difference %, means % and %\n", brightest, worst, meanReference / sum.count, meanRendered / sum.count)

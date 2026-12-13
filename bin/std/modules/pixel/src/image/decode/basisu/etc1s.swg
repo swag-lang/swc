@@ -104,10 +104,10 @@ impl Etc1sCodebook
     mtd decodeTables(data: [..] const u8) fail
     {
         var reader = BitReader{source: data}
-        .endpointPredModel  = try reader.readTable()
-        .deltaEndpointModel = try reader.readTable()
-        .selectorModel      = try reader.readTable()
-        .selectorRleModel   = try reader.readTable()
+        .endpointPredModel   = try reader.readTable()
+        .deltaEndpointModel  = try reader.readTable()
+        .selectorModel       = try reader.readTable()
+        .selectorRleModel    = try reader.readTable()
         .selectorHistorySize = reader.read(13)
         if .endpointPredModel.isEmpty() or
            .deltaEndpointModel.isEmpty() or
@@ -130,7 +130,10 @@ impl Etc1sCodebook
         }
 
         let intensityModel = try reader.readTable()
-        if colorModels[0].isEmpty() or colorModels[1].isEmpty() or colorModels[2].isEmpty() or intensityModel.isEmpty()
+        if colorModels[0].isEmpty() or
+           colorModels[1].isEmpty() or
+           colorModels[2].isEmpty() or
+           intensityModel.isEmpty()
         {
             fail InvalidFormatError{"BasisLZ endpoint models are empty"}
         }
@@ -138,12 +141,12 @@ impl Etc1sCodebook
         // Each component is a delta from the previous endpoint; the model depends on that value.
         let grayscale = reader.read(1) != 0
         let channels  = grayscale ? 1 : 3
-        var previous: [3] u32 = [16, 16, 16]
+        var previous:  [3] u32 = [16, 16, 16]
         var intensity: u32
         .endpoints.resize(count)
         for ref endpoint in .endpoints
         {
-            intensity          = (intensity + try reader.decode(intensityModel)) & 7
+            intensity = (intensity + try reader.decode(intensityModel)) & 7
             endpoint.intensity = cast(u8, intensity)
             for c in channels
             {
@@ -206,7 +209,7 @@ impl Etc1sCodebook
                     bytes |= (try reader.decode(deltaModel) & 0xFF) << (row * 8)
                 }
 
-                previous ^= bytes
+                previous      ^= bytes
                 .selectors[i] = previous
             }
         }
@@ -257,7 +260,7 @@ impl Etc1sCodebook
                         if predRepeat
                         {
                             predRepeat -= 1
-                            predBits = previousPredSymbol
+                            predBits   = previousPredSymbol
                         }
                         else
                         {
@@ -290,19 +293,25 @@ impl Etc1sCodebook
                     {
                         fail InvalidFormatError{"BasisLZ slice predicts from outside the image"}
                     }
+
                     endpoint = previousEndpoint
+
                 case 1:
                     if not blockY
                     {
                         fail InvalidFormatError{"BasisLZ slice predicts from outside the image"}
                     }
+
                     endpoint = predictions[other + blockX].endpoint
+
                 case 2:
                     if not blockX or not blockY
                     {
                         fail InvalidFormatError{"BasisLZ slice predicts from outside the image"}
                     }
+
                     endpoint = predictions[other + blockX - 1].endpoint
+
                 default:
                     endpoint = previousEndpoint + try reader.decode(.deltaEndpointModel)
                     if endpoint >= endpointCount
@@ -311,7 +320,7 @@ impl Etc1sCodebook
                     }
                 }
 
-                predBits >>= 2
+                predBits         >>= 2
                 predictions[current + blockX].endpoint = cast(u16, endpoint)
                 previousEndpoint = endpoint
 
@@ -320,7 +329,7 @@ impl Etc1sCodebook
                 if selectorRle
                 {
                     selectorRle -= 1
-                    symbol = selectorCount
+                    symbol      = selectorCount
                 }
                 else
                 {
@@ -335,7 +344,7 @@ impl Etc1sCodebook
                         }
 
                         selectorRle -= 1
-                        symbol = selectorCount
+                        symbol      = selectorCount
                     }
                 }
 
@@ -357,7 +366,7 @@ impl Etc1sCodebook
                 }
                 else
                 {
-                    selector = symbol
+                    selector     = symbol
                     history[historyRover] = selector
                     historyRover += 1
                     if historyRover == .selectorHistorySize

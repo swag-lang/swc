@@ -7,12 +7,12 @@ impl ActionCopyPaste
 {
     const CommandPrefix = "capture.clipboard."
 
-    const Copy = "capture.clipboard.copy"
-    const Paste = "capture.clipboard.paste"
-    const Cut = "capture.clipboard.cut"
+    const Copy             = "capture.clipboard.copy"
+    const Paste            = "capture.clipboard.paste"
+    const Cut              = "capture.clipboard.cut"
     const PasteImageInside = "capture.clipboard.pasteImageInside"
-    const CopyAsImage = "capture.clipboard.copyAsImage"
-    const Duplicate = "capture.clipboard.duplicate"
+    const CopyAsImage      = "capture.clipboard.copyAsImage"
+    const Duplicate        = "capture.clipboard.duplicate"
 }
 
 impl IActionUI for ActionCopyPaste

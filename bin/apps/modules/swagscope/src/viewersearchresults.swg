@@ -364,7 +364,9 @@ impl ViewerSearchResults
 
     mtd describeContextCommands(results: *Lens.Results)
     {
-        if not .canShowContext() or results.prefix == .Line or (results.prefix == .None and results.query.isEmpty())
+        if not .canShowContext() or
+           results.prefix == .Line or
+           (results.prefix == .None and results.query.isEmpty())
         {
             return
         }
@@ -374,7 +376,7 @@ impl ViewerSearchResults
         for radius in ContextRadiusChoices
         {
             let title = Format.toString(texts.ui_SearchResultContextRadius, radius)
-            var hit = Lens.match(results.folded, title)
+            var hit   = Lens.match(results.folded, title)
             if not hit.matched
             {
                 continue
@@ -414,7 +416,7 @@ impl ViewerSearchResults
         for radius in ContextRadiusChoices
         {
             let option = Format.toString("--radius=%", radius)
-            let item = menu.addRadioItem(Format.toString(texts.ui_SearchResultContextRadius, radius), ContextCommand, checked: radius == .contextRadius)
+            let item   = menu.addRadioItem(Format.toString(texts.ui_SearchResultContextRadius, radius), ContextCommand, checked: radius == .contextRadius)
             item.setArguments([option.toString()])
         }
 

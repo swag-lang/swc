@@ -31,10 +31,10 @@ struct Source
 
     // Memory of the chunk reads, guarded by `mutex`: free blocks are kept up to the most bytes
     // that were in flight at once.
-    mutex:         Mutex
-    staging:       StagingArena
-    stagingBytes:  u64
-    stagingPeak:   u64
+    mutex:        Mutex
+    staging:      StagingArena
+    stagingBytes: u64
+    stagingPeak:  u64
 }
 
 // One read of a [[Assets.Streaming.Pack.Source]] and the read of its chunks.
@@ -88,8 +88,8 @@ impl Source
         result.resize(.index.resourceSize(found))
         var read = Read{resource: String.from(name), size: result.count, outputSize: result.count, destination: result.toSlice()}
         var completions: CompletionQueue
-        let reads: [1] *Read = [ref read]
-        let source: ISource  = me
+        let reads:       [1] *Read = [ref read]
+        let source:      ISource   = me
         source.submit(reads, ref completions)
         let queue = ref completions
         helpUntil(func|queue|()->bool
@@ -135,7 +135,11 @@ impl ISource for Source
             }
 
             let entry = .index.resources[resource]
-            if read.codec != .None or read.offset > entry.size or read.size > entry.size - read.offset or not read.size or read.size > read.destination.count
+            if read.codec != .None or
+               read.offset > entry.size or
+               read.size > entry.size - read.offset or
+               not read.size or
+               read.size > read.destination.count
             {
                 read.setFailed("the range is outside the pack resource")
                 failed.add(read)
@@ -194,7 +198,7 @@ private impl Source
         defer .mutex.unlock()
         let block = .staging.take(size)
         .stagingBytes += block.capacity
-        .stagingPeak   = Math.max(.stagingPeak, .stagingBytes)
+        .stagingPeak  = Math.max(.stagingPeak, .stagingBytes)
         return block
     }
 
@@ -228,7 +232,7 @@ private impl Source
             }
 
             let outers: [1] *Read = [outer]
-            let completions = unwrap job.completions
+            let completions       = unwrap job.completions
             .giveStaging(job.block)
             Memory.delete(job)
             discard .inFlight.sub(1)

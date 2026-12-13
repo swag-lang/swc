@@ -28,22 +28,22 @@ struct ShaderKey
 impl ShaderKey
 {
     // Layout of the key, from the least significant bit.
-    const TextureMaskBits = cast(u64, TextureSlotCount)
-    const FeatureShift    = TextureMaskBits     // Prism.MaterialFeatures, 12 bits.
-    const FeatureBits     = 12_u64
-    const AlphaShift      = FeatureShift + FeatureBits     // Prism.AlphaMode, 2 bits.
-    const VertexColorBit  = 1_u64 << 34     // The primitive has COLOR_0.
-    const TexCoordShift   = 35_u64          // Texture coordinate sets beyond the first, 2 bits.
-    const DoubleSidedBit  = 1_u64 << 37     // Back faces are drawn and lit from their side.
-    const MirroredBit     = 1_u64 << 38     // Front faces wind clockwise on screen.
-    const MultisampleBit  = 1_u64 << 39     // The scene color has several samples: masks use alpha to coverage.
-    const DeformedBit     = 1_u64 << 40     // The instance skins or morphs the primitive: kept in every pass.
-    const PassShift       = 41_u64          // ShadingPass, 3 bits.
-    const FlatNormalBit   = 1_u64 << 44     // The primitive has no normals: it is shaded with the normal of each triangle.
-    const ProbesBit       = 1_u64 << 45     // The shading reads the probe volume of global illumination.
-    const LevelFadeBit    = 1_u64 << 46     // The primitive draws levels of detail, crossfaded by a dither its draws push.
-    const FilteredLightBit = 1_u64 << 47     // The scene casts thin, colored shadows.
-    const SharedTransmissionColorBit = 1_u64 << 48     // The transmitted and reflected colors read the same texel.
+    const TextureMaskBits  = cast(u64, TextureSlotCount)
+    const FeatureShift     = TextureMaskBits     // Prism.MaterialFeatures, 12 bits.
+    const FeatureBits      = 12_u64
+    const AlphaShift       = FeatureShift + FeatureBits     // Prism.AlphaMode, 2 bits.
+    const VertexColorBit   = 1_u64 << 34                    // The primitive has COLOR_0.
+    const TexCoordShift    = 35_u64                         // Texture coordinate sets beyond the first, 2 bits.
+    const DoubleSidedBit   = 1_u64 << 37                    // Back faces are drawn and lit from their side.
+    const MirroredBit      = 1_u64 << 38                    // Front faces wind clockwise on screen.
+    const MultisampleBit   = 1_u64 << 39                    // The scene color has several samples: masks use alpha to coverage.
+    const DeformedBit      = 1_u64 << 40                    // The instance skins or morphs the primitive: kept in every pass.
+    const PassShift        = 41_u64                         // ShadingPass, 3 bits.
+    const FlatNormalBit    = 1_u64 << 44                    // The primitive has no normals: it is shaded with the normal of each triangle.
+    const ProbesBit        = 1_u64 << 45                    // The shading reads the probe volume of global illumination.
+    const LevelFadeBit     = 1_u64 << 46                    // The primitive draws levels of detail, crossfaded by a dither its draws push.
+    const FilteredLightBit = 1_u64 << 47                    // The scene casts thin, colored shadows.
+    const SharedTransmissionColorBit = 1_u64 << 48          // The transmitted and reflected colors read the same texel.
 
     const DielectricBit = 1_u64 << 49     // A zero metallic factor removes the metal lobe for every texel.
     const SharedOcclusionRoughnessBit = 1_u64 << 50     // The three ORM channels share a texture lookup.
@@ -51,7 +51,7 @@ impl ShaderKey
     const PunctualOnlyBit = 1_u64 << 51     // Only punctual lights, with zero environment intensity.
 
     const ViewTexturesBit = 1_u64 << 52     // A color map reads the display-encoded output of a view.
-    const SamplesShift    = 53_u64        // Attachment sample count of a pipeline built off-thread, or zero.
+    const SamplesShift    = 53_u64          // Attachment sample count of a pipeline built off-thread, or zero.
     const SamplesMask     = 127_u64 << SamplesShift
 
     // Bits that come from the primitive's vertex streams.
@@ -81,7 +81,9 @@ impl ShaderKey
         }
 
         let base = material.texture(.BaseColor)
-        if features & .DiffuseTransmission and base.isPresent() and base == material.texture(.DiffuseTransmissionColor)
+        if features & .DiffuseTransmission and
+           base.isPresent() and
+           base == material.texture(.DiffuseTransmissionColor)
         {
             result |= SharedTransmissionColorBit
         }
@@ -92,8 +94,10 @@ impl ShaderKey
         }
 
         let roughness = material.texture(.MetallicRoughness)
-        let orm = (1_u32 << cast(u32, TextureSlot.MetallicRoughness)) | (1_u32 << cast(u32, TextureSlot.Occlusion))
-        if (textureMask & orm) == orm and roughness.isPresent() and roughness == material.texture(.Occlusion)
+        let orm       = (1_u32 << cast(u32, TextureSlot.MetallicRoughness)) | (1_u32 << cast(u32, TextureSlot.Occlusion))
+        if (textureMask & orm) == orm and
+           roughness.isPresent() and
+           roughness == material.texture(.Occlusion)
         {
             result |= SharedOcclusionRoughnessBit
         }
@@ -152,9 +156,9 @@ impl ShaderKey
     {
         switch (.bits >> PassShift) & 7
         {
-        case cast(u64, ShadingPass.Depth):   return .Depth
-        case cast(u64, ShadingPass.Opaque):  return .Opaque
-        case cast(u64, ShadingPass.Shadow):  return .Shadow
+        case cast(u64, ShadingPass.Depth):        return .Depth
+        case cast(u64, ShadingPass.Opaque):       return .Opaque
+        case cast(u64, ShadingPass.Shadow):       return .Shadow
         case cast(u64, ShadingPass.ShadowFilter): return .ShadowFilter
         case cast(u64, ShadingPass.GBuffer):      return .GBuffer
         case cast(u64, ShadingPass.Picking):      return .Picking
@@ -168,7 +172,7 @@ impl ShaderKey
         {
         case cast(u64, AlphaMode.Mask):  return .Mask
         case cast(u64, AlphaMode.Blend): return .Blend
-        default:                         return .Opaque
+        default: return .Opaque
         }
     }
 
@@ -184,14 +188,20 @@ impl ShaderKey
     // ([[Prism.Renderer.bakeFallbacks]]).
     mtd const fallback()->ShaderKey
     {
-        let kept = (3_u64 << AlphaShift) | (7_u64 << PassShift) | DeformedBit | FlatNormalBit | MultisampleBit | PrimitiveMask | LevelFadeBit
+        let kept = (3_u64 << AlphaShift) |
+                   (7_u64 << PassShift) |
+                   DeformedBit |
+                   FlatNormalBit |
+                   MultisampleBit |
+                   PrimitiveMask |
+                   LevelFadeBit
         return {.bits & kept}
     }
 
     mtd const features()->MaterialFeatures => cast(MaterialFeatures, cast(u32, (.bits >> FeatureShift) & ((1_u64 << FeatureBits) - 1)))
-    mtd const textureMask()->u32 => cast(u32, .bits & ((1_u64 << TextureMaskBits) - 1))
-    mtd const extraTexCoords()->u32 => cast(u32, (.bits >> TexCoordShift) & 3)
-    mtd const has(bit: u64)->bool => (.bits & bit) != 0
+    mtd const textureMask()->u32           => cast(u32, .bits & ((1_u64 << TextureMaskBits) - 1))
+    mtd const extraTexCoords()->u32        => cast(u32, (.bits >> TexCoordShift) & 3)
+    mtd const has(bit: u64)->bool          => (.bits & bit) != 0
 }
 
 // Material pipeline handles, each named by the [[ShaderKey]] it is built for.
@@ -201,7 +211,7 @@ impl ShaderKey
 #[Swag.NoCopy]
 struct PipelineCache
 {
-    indices:   HashTable!{u64, u32}      // Index of each key in `pipelines`.
+    indices:   HashTable!{u64, u32}     // Index of each key in `pipelines`.
     pipelines: Array!{PipelineHandle}
     keys:      Array!{ShaderKey}
 }

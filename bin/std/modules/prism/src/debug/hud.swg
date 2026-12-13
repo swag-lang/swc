@@ -62,8 +62,8 @@ struct HudRun
 {
     public
     {
-        text: String   // Text to draw in this run.
-        face: TextFace // Face used for the whole run.
+        text: String       // Text to draw in this run.
+        face: TextFace     // Face used for the whole run.
     }
 }
 
@@ -72,8 +72,8 @@ struct HudMessage
 {
     public
     {
-        category: string  = ""          // Text in the category column. The log shows `Log` when it is empty.
-        runs:     [..] const HudRun     // Message text, in display order.
+        category: string  = ""           // Text in the category column. The log shows `Log` when it is empty.
+        runs:     [..] const HudRun      // Message text, in display order.
         icon:     HudIcon = .Message     // Symbol beside the line in the log.
     }
 }
@@ -242,14 +242,14 @@ impl IEmitter for Hud
 #[Swag.NoDoc]
 struct HudLogLine
 {
-    key:     String         // Posts with this key update the line in place; empty for a posted line.
+    key:      String     // Posts with this key update the line in place; empty for a posted line.
     category: String
-    runs:    Array!{HudRun}
-    icon:    HudIcon
-    id:      u64            // Identity across updates of the same line.
-    repeats: u32 = 1        // Posts of the same text the line stands for.
-    serial:  u64            // Order of the last post that changed the line.
-    expires: u64
+    runs:     Array!{HudRun}
+    icon:     HudIcon
+    id:       u64         // Identity across updates of the same line.
+    repeats:  u32 = 1     // Posts of the same text the line stands for.
+    serial:   u64         // Order of the last post that changed the line.
+    expires:  u64
 }
 
 // A line ready to draw, and whether it changed last in its group.
@@ -257,19 +257,19 @@ struct HudLogLine
 struct HudLine
 {
     category: String
-    runs:  Array!{HudRun}
-    icon:  HudIcon
-    id:    u64
-    serial: u64
-    fresh: bool
+    runs:     Array!{HudRun}
+    icon:     HudIcon
+    id:       u64
+    serial:   u64
+    fresh:    bool
 }
 
 // The lines of one anchor of a HUD, in the order they first appeared.
 #[Swag.NoDoc]
 struct HudLog
 {
-    lines:  Array!{HudLogLine}
-    serial: u64     // Serial of the newest post that changed a line.
+    lines:    Array!{HudLogLine}
+    serial:   u64     // Serial of the newest post that changed a line.
     capacity: u64 = Hud.MaxLines
 }
 
@@ -360,7 +360,7 @@ impl HudLog
         .expire(now)
         for line in .lines
         {
-            var runs = line.runs
+            var runs     = line.runs
             var category = line.category
             if .capacity > Hud.MaxLines
             {

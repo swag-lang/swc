@@ -284,7 +284,7 @@ struct ViewerWorkspace
     restoreScan:         ViewerPrivacyScan
     saveAfterRestore:    bool
     startupFiles:        Array!{String}
-    automation:        bool
+    automation:          bool
     startupWindow:       Math.Rectangle
     startupLayout:       SceneLayout
     switchOrder:         Array!{u64}

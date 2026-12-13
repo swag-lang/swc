@@ -45,13 +45,13 @@ struct Action {}
 
 impl Action
 {
-    const CopyAll = "scope.binary.copyAll"
-    const CopyLine = "scope.binary.copyLine"
-    const ExpandAll = "scope.binary.expandAll"
+    const CopyAll     = "scope.binary.copyAll"
+    const CopyLine    = "scope.binary.copyLine"
+    const ExpandAll   = "scope.binary.expandAll"
     const CollapseAll = "scope.binary.collapseAll"
-    const GoTo = "scope.binary.goTo"
-    const Back = "scope.binary.back"
-    const Forward = "scope.binary.forward"
+    const GoTo        = "scope.binary.goTo"
+    const Back        = "scope.binary.back"
+    const Forward     = "scope.binary.forward"
 }
 
 // Lanes one row of the report is read across.
@@ -1232,20 +1232,25 @@ impl Panel
     // Gives the lens the way back and forward through the report.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
-        entries.addPositionCommand("scope.binary.menuGoTo", texts().ui_MenuGoTo, .GoTo, func|view = me|(position)
-        {
-            if not position.count
-            {
-                view.promptGoToOffset()
-                return
-            }
+        entries.addPositionCommand("scope.binary.menuGoTo",
+                                   texts().ui_MenuGoTo,
+                                   .GoTo,
+                                   func|view = me|(position)
+                                   {
+                                       if not position.count
+                                       {
+                                           view.promptGoToOffset()
+                                           return
+                                       }
 
-            let offset = parseFileOffset(position, view.selectedOffset(), view.doc.image.fileSize)
-            if offset != Swag.U64.Max
-            {
-                discard view.revealOffset(offset)
-            }
-        }, disabled: not .doc.image.fileSize, defaultKey: {modifiers: .Control, key: .G})
+                                       let offset = parseFileOffset(position, view.selectedOffset(), view.doc.image.fileSize)
+                                       if offset != Swag.U64.Max
+                                       {
+                                           discard view.revealOffset(offset)
+                                       }
+                                   },
+                                   disabled: not .doc.image.fileSize,
+                                   defaultKey: {modifiers: .Control, key: .G})
 
         // `:` and an offset, in the grammar of Go to Offset, select the row that covers it.
         if entries.prefix == .Line
@@ -1254,8 +1259,7 @@ impl Panel
             if target != Swag.U64.Max
             {
                 let value = Format.toString("%{X}", target)
-                entries.addOptionInvocation("scope.binary.menuGoTo", "position", entries.query,
-                                            Viewer.jumpRowText(appStrings().lens_GoToOffset, value, entries.query), .GoTo)
+                entries.addOptionInvocation("scope.binary.menuGoTo", "position", entries.query, Viewer.jumpRowText(appStrings().lens_GoToOffset, value, entries.query), .GoTo)
             }
 
             return

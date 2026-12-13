@@ -71,21 +71,21 @@ struct Overlay
     culling:   bool = true                      // Whether blocks outside the view are skipped on the GPU.
 
     // Owned by the device thread.
-    active:    Array!{IEmitter}     // Emitters of the frame being declared.
-    slots:     [FrameRing.MaxFramesInFlight] UploadSlot
-    drawer:    DrawRecorder
+    active:       Array!{IEmitter}     // Emitters of the frame being declared.
+    slots:        [FrameRing.MaxFramesInFlight] UploadSlot
+    drawer:       DrawRecorder
     screenDrawer: ScreenDrawRecorder
-    culler:    CullRecorder
-    cull:      bool     // Whether the frame being declared culls its blocks.
-    font:      FontResources
-    library:   ShapeBuffer
-    retired:   Array!{ShapeBuffer}        // Shape buffers the frames in flight may still read.
-    drawn:     Array!{*RetainedBatch}     // Batches of the frame being declared.
-    dropping:  Array!{RetiredBatch}       // Removed batches the frames in flight may still read.
-    layout:    PackedLayout               // Blocks of the frame being declared.
-    created:   bool                       // Whether the pipelines were created.
-    supported: bool                       // Whether the device can draw them.
-    cullable:  bool                       // Whether the device can run the culling pass.
+    culler:       CullRecorder
+    cull:         bool     // Whether the frame being declared culls its blocks.
+    font:         FontResources
+    library:      ShapeBuffer
+    retired:      Array!{ShapeBuffer}        // Shape buffers the frames in flight may still read.
+    drawn:        Array!{*RetainedBatch}     // Batches of the frame being declared.
+    dropping:     Array!{RetiredBatch}       // Removed batches the frames in flight may still read.
+    layout:       PackedLayout               // Blocks of the frame being declared.
+    created:      bool                       // Whether the pipelines were created.
+    supported:    bool                       // Whether the device can draw them.
+    cullable:     bool                       // Whether the device can run the culling pass.
 }
 
 impl Overlay
@@ -325,10 +325,11 @@ impl IRenderOverlay for Overlay
 
         let blocks = frame.blockCount()
         let slot   = ref .slots[context.frameSlot]
+
         // A compute dispatch and a separate indirect-argument buffer cost more than testing a
         // handful of blocks directly, and consume another bindless buffer descriptor per slot.
         // Keep GPU culling for overlays large enough to benefit from it.
-        let cull   = .cull and .cullable and argBlocks >= 8
+        let cull = .cull and .cullable and argBlocks >= 8
         try slot.reserve(device, blocks, cull ? 0 : argBlocks)
         stats.bytes += packFrame(frame, ref .layout, slot.data.buffer, slot.data.buffer + slot.stylesOffset(), slot.data.buffer + slot.boundsOffset())
 
@@ -709,8 +710,8 @@ private impl DrawRecorder
             push.viewport = {outputSize.x, outputSize.y, alpha, 1}
         }
 
-        push.records    = source.records
-        push.styles     = source.styles
+        push.records = source.records
+        push.styles  = source.styles
         commands.setPipeline(.pipelines[kind * 3 + cast(u32, pipeline)])
         commands.setPushConstants(push)
         commands.drawIndirect(.buffer, .argsOffset + cast(u64, source.argsBase + group.start) * UploadSlot.StyleBytes, group.count)

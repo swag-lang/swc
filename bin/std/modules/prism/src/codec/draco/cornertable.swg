@@ -166,9 +166,9 @@ impl VertexFans
                     }
 
                     corners[at] = swung
-                    at += 1
-                    swung = view.swingRight(swung)
-                    steps += 1
+                    at          += 1
+                    swung       = view.swingRight(swung)
+                    steps       += 1
                 }
             }
 
@@ -279,9 +279,9 @@ impl AttributeTable
         // turns the opposite into all ones, which is [[Prism.Draco.Invalid]].
         let cornerCount = table.cornerCount()
         .opposites.resize(cast(u64, cornerCount))
-        let cutOpposites = .opposites.storage()
+        let cutOpposites  = .opposites.storage()
         let baseOpposites = table.opposites.storage()
-        let seams = .edgeOnSeam.storage()
+        let seams         = .edgeOnSeam.storage()
         for corner in cornerCount
         {
             cutOpposites[corner] = baseOpposites[corner] | (Invalid * cast(u32, seams[corner]))

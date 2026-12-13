@@ -5,8 +5,8 @@ struct ActionLibView {}
 
 impl ActionLibView
 {
-    const Menu = "capture.library.view.menu"
-    const Ratings = "capture.library.view.ratings"
+    const Menu        = "capture.library.view.menu"
+    const Ratings     = "capture.library.view.ratings"
     const LinkMarkers = "capture.library.view.linkMarkers"
 }
 
@@ -55,8 +55,11 @@ impl IActionUI for ActionLibView
             libWnd.showViewOptions(libWnd.viewBtn)
             return true
 
-        case .Ratings:     libWnd.showRatingOverlay = not libWnd.showRatingOverlay
-        case .LinkMarkers: libWnd.showLinkOverlay = not libWnd.showLinkOverlay
+        case .Ratings:
+            libWnd.showRatingOverlay = not libWnd.showRatingOverlay
+
+        case .LinkMarkers:
+            libWnd.showLinkOverlay = not libWnd.showLinkOverlay
         }
 
         libWnd.view.invalidate()

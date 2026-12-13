@@ -169,8 +169,9 @@ impl TextureFormat
         case .Rgba16Float, .Rg32Float: return 8
         case .Rgba32Float: return 16
 
-        case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb,
-             .Astc4x4, .Astc4x4Srgb, .Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb:
+        case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4,
+             .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb, .Astc4x4,
+             .Astc4x4Srgb, .Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb:
             return 0
         }
     }
@@ -181,12 +182,13 @@ impl TextureFormat
     {
         switch me
         {
-        case .Bc1, .Bc1Srgb, .Bc4, .Etc2Rgb, .Etc2RgbSrgb:
-            return 8
-        case .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb, .Astc4x4, .Astc4x4Srgb, .Etc2Rgba, .Etc2RgbaSrgb:
+        case .Bc1, .Bc1Srgb, .Bc4, .Etc2Rgb, .Etc2RgbSrgb: return 8
+
+        case .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc5, .Bc6hUfloat, .Bc6hSfloat,
+             .Bc7, .Bc7Srgb, .Astc4x4, .Astc4x4Srgb, .Etc2Rgba, .Etc2RgbaSrgb:
             return 16
-        default:
-            return 0
+
+        default: return 0
         }
     }
 

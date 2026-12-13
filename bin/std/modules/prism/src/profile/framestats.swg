@@ -28,12 +28,12 @@ struct PassTiming
 {
     public
     {
-        name:    string = ""       // Name the render graph gave the pass; valid while its profiler lives.
-        queue:   QueueKind         // Queue the pass ran on.
-        startMs: f64               // Start, from the start of the first pass of the frame.
-        endMs:   f64               // End, from the start of the first pass of the frame.
-        gpuMs:   f64               // Duration on the GPU.
-        recent:  TimingStats       // Durations of the passes of this name over the recent frames.
+        name:    string = ""     // Name the render graph gave the pass; valid while its profiler lives.
+        queue:   QueueKind       // Queue the pass ran on.
+        startMs: f64             // Start, from the start of the first pass of the frame.
+        endMs:   f64             // End, from the start of the first pass of the frame.
+        gpuMs:   f64             // Duration on the GPU.
+        recent:  TimingStats     // Durations of the passes of this name over the recent frames.
     }
 }
 
@@ -43,15 +43,15 @@ struct JobTiming
 {
     public
     {
-        name:     string = ""      // Name of the job; valid while its profiler lives.
-        thread:   u64              // Identifier of the thread that ran it.
-        parent:   u32              // One more than the index of the job it belongs to, zero for a frame job.
-        waits:    bool             // Whether the job waits rather than works ([[Prism.FrameProfiler.beginWait]]).
-        startMs:  f64              // Start, from the start of the frame.
-        endMs:    f64              // End, from the start of the frame.
-        cpuMs:    f64              // Duration.
-        critical: bool             // Whether the job is on the critical path of the frame.
-        recent:   TimingStats      // Durations of the jobs of this name and parent kind over the recent frames.
+        name:     string = ""     // Name of the job; valid while its profiler lives.
+        thread:   u64             // Identifier of the thread that ran it.
+        parent:   u32             // One more than the index of the job it belongs to, zero for a frame job.
+        waits:    bool            // Whether the job waits rather than works ([[Prism.FrameProfiler.beginWait]]).
+        startMs:  f64             // Start, from the start of the frame.
+        endMs:    f64             // End, from the start of the frame.
+        cpuMs:    f64             // Duration.
+        critical: bool            // Whether the job is on the critical path of the frame.
+        recent:   TimingStats     // Durations of the jobs of this name and parent kind over the recent frames.
     }
 }
 
@@ -72,25 +72,25 @@ struct FrameStats
 {
     public
     {
-        frameIndex:     u64        // Number of frames the profiler ended before this one.
-        frameMs:        f64        // From the end of the previous frame to the end of this one; zero for the first.
-        cpuMs:          f64        // From the start of the first job to the end of the last.
-        jobsMs:         f64        // Sum of the frame jobs, those without a parent, that work.
-        waitMs:         f64        // Sum of the frame jobs that wait.
-        gpuMs:          f64        // From the start of the first pass to the end of the last.
-        passesMs:       f64        // Sum of the passes.
-        criticalPathMs: f64        // Frame jobs, then the GPU time.
-        gpuTimed:       bool       // Whether the passes were timed: the device has timestamps and profiling is on.
-        droppedJobs:    u32        // Jobs not recorded because the frame held [[Prism.FrameProfiler.MaxJobs]].
-        startNs:        u64        // Profiler clock at the start of the frame, in nanoseconds.
-        submitNs:       u64        // Profiler clock when the frame was submitted, in nanoseconds.
-        jobs:           Array!{JobTiming}     // Jobs in the order they started.
-        passes:         Array!{PassTiming}    // Timed passes in the order they ran.
+        frameIndex:     u64                    // Number of frames the profiler ended before this one.
+        frameMs:        f64                    // From the end of the previous frame to the end of this one; zero for the first.
+        cpuMs:          f64                    // From the start of the first job to the end of the last.
+        jobsMs:         f64                    // Sum of the frame jobs, those without a parent, that work.
+        waitMs:         f64                    // Sum of the frame jobs that wait.
+        gpuMs:          f64                    // From the start of the first pass to the end of the last.
+        passesMs:       f64                    // Sum of the passes.
+        criticalPathMs: f64                    // Frame jobs, then the GPU time.
+        gpuTimed:       bool                   // Whether the passes were timed: the device has timestamps and profiling is on.
+        droppedJobs:    u32                    // Jobs not recorded because the frame held [[Prism.FrameProfiler.MaxJobs]].
+        startNs:        u64                    // Profiler clock at the start of the frame, in nanoseconds.
+        submitNs:       u64                    // Profiler clock when the frame was submitted, in nanoseconds.
+        jobs:           Array!{JobTiming}      // Jobs in the order they started.
+        passes:         Array!{PassTiming}     // Timed passes in the order they ran.
 
-        recentFrame:        TimingStats       // `frameMs` over the recent frames.
-        recentCpu:          TimingStats       // `cpuMs` over the recent frames.
-        recentGpu:          TimingStats       // `gpuMs` over the recent frames.
-        recentCriticalPath: TimingStats       // `criticalPathMs` over the recent frames.
+        recentFrame:        TimingStats     // `frameMs` over the recent frames.
+        recentCpu:          TimingStats     // `cpuMs` over the recent frames.
+        recentGpu:          TimingStats     // `gpuMs` over the recent frames.
+        recentCriticalPath: TimingStats     // `criticalPathMs` over the recent frames.
     }
 }
 

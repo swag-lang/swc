@@ -7,20 +7,20 @@ const ConfigureReading  = "scope.hex.configureReading"
 const ConfigureAnalysis = "scope.hex.configureAnalysis"
 
 private enum NumberFormat { Hex, Unsigned, Signed, Float }
-private const ByteRows     = [0_u32, 8, 16, 32, 64]
-private const ValueWidths  = [8_u32, 16, 32, 64]
+private const ByteRows    = [0_u32, 8, 16, 32, 64]
+private const ValueWidths = [8_u32, 16, 32, 64]
 private const Formats     = [NumberFormat.Hex, .Unsigned, .Signed, .Float]
 
 private struct HexOptions
 {
-    rowWidth: u32
+    rowWidth:   u32
     valueWidth: u32
-    format: NumberFormat
-    bigEndian: bool
+    format:     NumberFormat
+    bigEndian:  bool
 }
 
-func rowWidthOption(index: u32)->String => Format.toString("--row-width=%", ByteRows[index])
-func valueWidthOption(index: u32)->String => Format.toString("--value-width=%", ValueWidths[index])
+func rowWidthOption(index: u32)->String     => Format.toString("--row-width=%", ByteRows[index])
+func valueWidthOption(index: u32)->String   => Format.toString("--value-width=%", ValueWidths[index])
 func numberFormatOption(index: u32)->String => Viewer.enumOption("format", Formats[index])
 
 impl Panel
@@ -29,8 +29,8 @@ impl Panel
     {
         var options: HexOptions
         let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-        var row   = .rowWidthIndex
-        var width = .valueWidthIndex
+        var row    = .rowWidthIndex
+        var width  = .valueWidthIndex
         if parsed.isSet.rowWidth
         {
             let index = Slice.findLinear(ByteRows, options.rowWidth)

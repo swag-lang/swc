@@ -78,11 +78,11 @@ struct ResourceEntry
     nameSize:         u32
     descriptorOffset: u32
     descriptorSize:   u32
-    firstPart:  u32
-    partCount:  u32
-    firstChunk: u32
-    chunkCount: u32
-    size:       u64     // Bytes of the resource once decompressed.
+    firstPart:        u32
+    partCount:        u32
+    firstChunk:       u32
+    chunkCount:       u32
+    size:             u64     // Bytes of the resource once decompressed.
 }
 
 #[Swag.NoDoc]

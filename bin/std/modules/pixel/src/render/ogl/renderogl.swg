@@ -84,10 +84,10 @@ internal struct ChromaPlanes
 // GL objects imported from one Vulkan image's dedicated allocation and semaphores.
 private struct ImportedExternalImage
 {
-    memory:    GLuint
-    ready:     GLuint
-    reusable:  GLuint
-    held:      bool
+    memory:   GLuint
+    ready:    GLuint
+    reusable: GLuint
+    held:     bool
 }
 
 // A clipping region drawn as coverage: one channel per device pixel of the target it serves.
@@ -182,7 +182,7 @@ struct RenderOgl
 
         // Same-device Vulkan images imported by GL_EXT_memory_object_win32, keyed by their GL
         // texture names. The app closes the exported Win32 handles immediately after import.
-        externalImages: HashTable!{TextureHandle, ImportedExternalImage}
+        externalImages:         HashTable!{TextureHandle, ImportedExternalImage}
         pendingExternalSignals: Array!{TextureHandle}
 
         // Textures that store their top row first, as the compressed blocks of a top-down
@@ -1137,7 +1137,7 @@ impl RenderOgl
             if imported
             {
                 let textures: [1] GLuint = [cast(GLuint, texture)]
-                let layouts: [1] GLenum = [GL_LAYOUT_GENERAL_EXT]
+                let layouts:  [1] GLenum = [GL_LAYOUT_GENERAL_EXT]
                 glSignalSemaphoreEXT(imported.value.reusable, 0, null, 1, ref textures[0], ref layouts[0])
             }
         }
@@ -2072,6 +2072,7 @@ impl RenderOgl
                 fail RenderResourceError{"this OpenGL device cannot import this Vulkan image handle type"}
             }
         }
+
         #static if #os == Swag.TargetOs.Linux
         {
             if image.handleType != .OpaqueFileDescriptor or
@@ -2081,18 +2082,23 @@ impl RenderOgl
                 fail RenderResourceError{"this OpenGL device cannot import this Vulkan image handle type"}
             }
         }
+
         #static if #os != Swag.TargetOs.Windows and #os != Swag.TargetOs.Linux
         {
             fail RenderResourceError{"this platform cannot import Vulkan images into OpenGL"}
         }
 
-        if not image.memoryHandle or not image.readyHandle or not image.reusableHandle or
-           not image.memorySize or image.width <= 0 or image.height <= 0
+        if not image.memoryHandle or
+           not image.readyHandle or
+           not image.reusableHandle or
+           not image.memorySize or
+           image.width <= 0 or
+           image.height <= 0
         {
             fail RenderResourceError{"the Vulkan image export is incomplete"}
         }
 
-        var driverUuid: [16] u8
+        var driverUuid:  [16] u8
         var deviceCount: GLint
         glGetUnsignedBytevEXT(GL_DRIVER_UUID_EXT, ref driverUuid[0])
         glGetIntegerv(GL_NUM_DEVICE_UUIDS_EXT, ref deviceCount)
@@ -2109,7 +2115,7 @@ impl RenderOgl
             fail RenderResourceError{"Vulkan and OpenGL use different graphics devices or drivers"}
         }
 
-        var imported: ImportedExternalImage
+        var imported:  ImportedExternalImage
         var textureId: GLuint
         defer #fail
         {
@@ -2148,10 +2154,12 @@ impl RenderOgl
             closeExternalHandle(image.handleType, image.memoryHandle)
             handles.memoryHandle = null
         }
+
         #static if #os == Swag.TargetOs.Linux
         {
             glImportMemoryFdEXT(imported.memory, image.memorySize, GL_HANDLE_TYPE_OPAQUE_FD_EXT, cast(s32, cast(u64, image.memoryHandle) - 1))
         }
+
         let memoryImportError = glGetError()
         #static if #os == Swag.TargetOs.Linux
         {
@@ -2160,6 +2168,7 @@ impl RenderOgl
                 handles.memoryHandle = null
             }
         }
+
         if memoryImportError != GL_NO_ERROR
         {
             fail RenderResourceError{"OpenGL could not import the Vulkan image memory"}
@@ -2192,6 +2201,7 @@ impl RenderOgl
                 fail RenderResourceError{"OpenGL could not import the Vulkan reusable semaphore"}
             }
         }
+
         #static if #os == Swag.TargetOs.Linux
         {
             while glGetError() != GL_NO_ERROR {}
@@ -2200,6 +2210,7 @@ impl RenderOgl
             {
                 fail RenderResourceError{"OpenGL could not import the Vulkan ready semaphore"}
             }
+
             handles.readyHandle = null
 
             while glGetError() != GL_NO_ERROR {}
@@ -2208,8 +2219,10 @@ impl RenderOgl
             {
                 fail RenderResourceError{"OpenGL could not import the Vulkan reusable semaphore"}
             }
+
             handles.reusableHandle = null
         }
+
         var previousTexture: GLint
         glGetIntegerv(GL_TEXTURE_BINDING_2D, ref previousTexture)
         glGenTextures(1, ref textureId)
@@ -2249,7 +2262,7 @@ impl RenderOgl
         }
 
         let textures: [1] GLuint = [cast(GLuint, texture.handle)]
-        let layouts: [1] GLenum = [GL_LAYOUT_GENERAL_EXT]
+        let layouts:  [1] GLenum = [GL_LAYOUT_GENERAL_EXT]
         while glGetError() != GL_NO_ERROR {}
         glWaitSemaphoreEXT(imported.value.ready, 0, null, 1, ref textures[0], ref layouts[0])
         if glGetError() != GL_NO_ERROR
@@ -2276,7 +2289,7 @@ impl RenderOgl
         }
 
         let textures: [1] GLuint = [cast(GLuint, texture.handle)]
-        let layouts: [1] GLenum = [GL_LAYOUT_GENERAL_EXT]
+        let layouts:  [1] GLenum = [GL_LAYOUT_GENERAL_EXT]
         while glGetError() != GL_NO_ERROR {}
         glSignalSemaphoreEXT(imported.value.reusable, 0, null, 1, ref textures[0], ref layouts[0])
         if glGetError() != GL_NO_ERROR

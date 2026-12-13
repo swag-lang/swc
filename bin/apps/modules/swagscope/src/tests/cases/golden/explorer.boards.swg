@@ -132,7 +132,7 @@ internal func fillMixedFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
         .duration     = 185
     }
 
-    explorer.selected            = 3
+    explorer.selected = 3
 }
 
 // Fills a folder of films with their posters, one of them left in its middle.
@@ -359,13 +359,13 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 #[Swag.TestTag("golden")]
 #test
 {
-    var host: Testing.HeadlessHost
+    var host:  Testing.HeadlessHost
     let window   = boardWindow(ref host, true, films: false, width: 880, height: 520)
     let explorer = unwrap window.explorer
     let films    = [boardPicture(120, 176, 0x141A3C, 0xC2561E), boardPicture(120, 176, 0x0A0F0C, 0x2B3D2C), boardPicture(120, 176, 0xE8B27A, 0x7A4A20)]
     let covers   = [boardPicture(120, 120, 0xC94F2C, 0x5B1F10), boardPicture(120, 120, 0x2D6A8A, 0x12304A), boardPicture(120, 120, 0xE3C04B, 0x8A6A12), boardPicture(120, 120, 0x5B3C88, 0x24124A)]
     let models   = [boardPicture(160, 120, 0xF45ADF, 0xA0008F), boardPicture(160, 120, 0x5FC4A8, 0x2B5BE0)]
-    let none: Array!{Image}
+    let none:  Array!{Image}
     let empty: Array!{string}
     addFolder(ref host, explorer, "Films", 14, ["image", "image", "image"], films)
     addFolder(ref host, explorer, "Albums", 4, ["image", "image", "image", "image"], covers)

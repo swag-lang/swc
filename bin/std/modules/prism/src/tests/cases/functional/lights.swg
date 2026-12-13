@@ -182,10 +182,10 @@ func litScene()->Scene
 #test
 {
     var world: RenderWorld
-    let turn  = Matrix4x4.createTRS({1, 2, 3}, Quaternion.fromAxisAngle({0, 1, 0}, Math.ConstF32.Pi / 2), {3, 3, 3})
-    let rect  = world.addLight(Light{kind: .Rect, width: 2, height: 1, twoSided: true, intensity: 5}, turn)
-    let tube  = world.addLight(Light{kind: .Tube, length: 4, radius: 0, intensity: 5}, Matrix4x4.createIdentity())
-    let sun   = world.addLight(Light{kind: .Directional, angularDiameter: Angle.fromDegrees(2)}, Matrix4x4.createIdentity())
+    let turn = Matrix4x4.createTRS({1, 2, 3}, Quaternion.fromAxisAngle({0, 1, 0}, Math.ConstF32.Pi / 2), {3, 3, 3})
+    let rect = world.addLight(Light{kind: .Rect, width: 2, height: 1, twoSided: true, intensity: 5}, turn)
+    let tube = world.addLight(Light{kind: .Tube, length: 4, radius: 0, intensity: 5}, Matrix4x4.createIdentity())
+    let sun  = world.addLight(Light{kind: .Directional, angularDiameter: Angle.fromDegrees(2)}, Matrix4x4.createIdentity())
 
     // Turned a quarter around Y: X becomes -Z and -Z becomes -X; the scale changes no size.
     requireVector(world.lightPosition(rect), {1, 2, 3})

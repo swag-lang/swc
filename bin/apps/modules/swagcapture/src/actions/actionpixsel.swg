@@ -6,8 +6,8 @@ impl ActionPixSel
 {
     const CommandPrefix = "capture.pixelSelection."
 
-    const Clear = "capture.pixelSelection.clear"
-    const Fill = "capture.pixelSelection.fill"
+    const Clear     = "capture.pixelSelection.clear"
+    const Fill      = "capture.pixelSelection.fill"
     const SmartFill = "capture.pixelSelection.smartFill"
     const SmartMove = "capture.pixelSelection.smartMove"
 }

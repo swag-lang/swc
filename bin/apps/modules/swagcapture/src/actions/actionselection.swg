@@ -7,13 +7,13 @@ impl ActionSelection
 {
     const CommandPrefix = "capture.selection."
 
-    const SelectAll = "capture.selection.selectAll"
-    const SelectSameAll = "capture.selection.selectSameAll"
-    const DeSelectAll = "capture.selection.deSelectAll"
+    const SelectAll       = "capture.selection.selectAll"
+    const SelectSameAll   = "capture.selection.selectSameAll"
+    const DeSelectAll     = "capture.selection.deSelectAll"
     const InvertSelection = "capture.selection.invertSelection"
     const DeleteSelection = "capture.selection.deleteSelection"
-    const Snap = "capture.selection.snap"
-    const Freeze = "capture.selection.freeze"
+    const Snap            = "capture.selection.snap"
+    const Freeze          = "capture.selection.freeze"
 }
 
 impl IActionUI for ActionSelection

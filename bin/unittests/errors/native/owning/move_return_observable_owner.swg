@@ -19,7 +19,7 @@ struct Holder
 func returnThroughClosure(drops: *u32)->Owner
 {
     var owner = Owner{drops}
-    let take = func|ref owner|()->Owner
+    let take  = func|ref owner|()->Owner
     {
         return #move owner     // swc-expected-error {{sema_err_move_source_no_default}}
     }

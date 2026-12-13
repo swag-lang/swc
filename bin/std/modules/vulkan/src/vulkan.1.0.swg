@@ -18,62 +18,62 @@ const VK_MAX_EXTENSION_NAME_SIZE       = 256_u32
 const VK_MAX_DESCRIPTION_SIZE          = 256_u32
 const VK_MAX_MEMORY_HEAPS              = 16_u32
 
-alias VkBool32 = u32
-alias VkDeviceAddress = u64
-alias VkDeviceSize = u64
-alias VkFlags = u32
-alias VkSampleMask = u32
+alias VkBool32              = u32
+alias VkDeviceAddress       = u64
+alias VkDeviceSize          = u64
+alias VkFlags               = u32
+alias VkSampleMask          = u32
 
 #[Swag.Strict]
-alias VkBuffer = u64
+alias VkBuffer              = u64
 #[Swag.Strict]
-alias VkImage = u64
+alias VkImage               = u64
 #[Swag.Strict]
-alias VkInstance = u64
+alias VkInstance            = u64
 #[Swag.Strict]
-alias VkPhysicalDevice = u64
+alias VkPhysicalDevice      = u64
 #[Swag.Strict]
-alias VkDevice = u64
+alias VkDevice              = u64
 #[Swag.Strict]
-alias VkQueue = u64
+alias VkQueue               = u64
 #[Swag.Strict]
-alias VkSemaphore = u64
+alias VkSemaphore           = u64
 #[Swag.Strict]
-alias VkCommandBuffer = u64
+alias VkCommandBuffer       = u64
 #[Swag.Strict]
-alias VkFence = u64
+alias VkFence               = u64
 #[Swag.Strict]
-alias VkDeviceMemory = u64
+alias VkDeviceMemory        = u64
 #[Swag.Strict]
-alias VkEvent = u64
+alias VkEvent               = u64
 #[Swag.Strict]
-alias VkQueryPool = u64
+alias VkQueryPool           = u64
 #[Swag.Strict]
-alias VkBufferView = u64
+alias VkBufferView          = u64
 #[Swag.Strict]
-alias VkImageView = u64
+alias VkImageView           = u64
 #[Swag.Strict]
-alias VkShaderModule = u64
+alias VkShaderModule        = u64
 #[Swag.Strict]
-alias VkPipelineCache = u64
+alias VkPipelineCache       = u64
 #[Swag.Strict]
-alias VkPipelineLayout = u64
+alias VkPipelineLayout      = u64
 #[Swag.Strict]
-alias VkPipeline = u64
+alias VkPipeline            = u64
 #[Swag.Strict]
-alias VkRenderPass = u64
+alias VkRenderPass          = u64
 #[Swag.Strict]
 alias VkDescriptorSetLayout = u64
 #[Swag.Strict]
-alias VkSampler = u64
+alias VkSampler             = u64
 #[Swag.Strict]
-alias VkDescriptorSet = u64
+alias VkDescriptorSet       = u64
 #[Swag.Strict]
-alias VkDescriptorPool = u64
+alias VkDescriptorPool      = u64
 #[Swag.Strict]
-alias VkFramebuffer = u64
+alias VkFramebuffer         = u64
 #[Swag.Strict]
-alias VkCommandPool = u64
+alias VkCommandPool         = u64
 
 enum VkResult: s32
 {
@@ -821,30 +821,30 @@ enum VkFormat: s32
 #[Swag.EnumFlags]
 enum VkFormatFeatureFlagBits: u32
 {
-    VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT                                                           = 0x1
-    VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT                                                           = 0x2
-    VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT                                                    = 0x4
-    VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT                                                    = 0x8
-    VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT                                                    = 0x10
-    VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_ATOMIC_BIT                                             = 0x20
-    VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT                                                           = 0x40
-    VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT                                                        = 0x80
-    VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT                                                  = 0x100
-    VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT                                                = 0x200
-    VK_FORMAT_FEATURE_BLIT_SRC_BIT                                                                = 0x400
-    VK_FORMAT_FEATURE_BLIT_DST_BIT                                                                = 0x800
-    VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT                                             = 0x1000
-    VK_FORMAT_FEATURE_TRANSFER_SRC_BIT                                                            = 0x4000
-    VK_FORMAT_FEATURE_TRANSFER_DST_BIT                                                            = 0x8000
-    VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT                                                 = 0x20000
-    VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_LINEAR_FILTER_BIT                            = 0x40000
-    VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT           = 0x80000
-    VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_BIT           = 0x100000
+    VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT                                                 = 0x1
+    VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT                                                 = 0x2
+    VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT                                          = 0x4
+    VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT                                          = 0x8
+    VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT                                          = 0x10
+    VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_ATOMIC_BIT                                   = 0x20
+    VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT                                                 = 0x40
+    VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT                                              = 0x80
+    VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT                                        = 0x100
+    VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT                                      = 0x200
+    VK_FORMAT_FEATURE_BLIT_SRC_BIT                                                      = 0x400
+    VK_FORMAT_FEATURE_BLIT_DST_BIT                                                      = 0x800
+    VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT                                   = 0x1000
+    VK_FORMAT_FEATURE_TRANSFER_SRC_BIT                                                  = 0x4000
+    VK_FORMAT_FEATURE_TRANSFER_DST_BIT                                                  = 0x8000
+    VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT                                       = 0x20000
+    VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_LINEAR_FILTER_BIT                  = 0x40000
+    VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT = 0x80000
+    VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_BIT = 0x100000
     VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_FORCEABLE_BIT = 0x200000
-    VK_FORMAT_FEATURE_DISJOINT_BIT                                                                = 0x400000
-    VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT                                                  = 0x800000
-    VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_MINMAX_BIT                                             = 0x10000
-    VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR                                = 0x20000000
+    VK_FORMAT_FEATURE_DISJOINT_BIT                                                      = 0x400000
+    VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT                                        = 0x800000
+    VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_MINMAX_BIT                                   = 0x10000
+    VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR                      = 0x20000000
 }
 
 #[Swag.EnumFlags]
@@ -1038,10 +1038,10 @@ enum VkQueryType: s32
 #[Swag.EnumFlags]
 enum VkQueryResultFlagBits: u32
 {
-    VK_QUERY_RESULT_64_BIT                = 0x1
-    VK_QUERY_RESULT_WAIT_BIT              = 0x2
+    VK_QUERY_RESULT_64_BIT      = 0x1
+    VK_QUERY_RESULT_WAIT_BIT    = 0x2
     VK_QUERY_RESULT_WITH_AVAILABILITY_BIT = 0x4
-    VK_QUERY_RESULT_PARTIAL_BIT           = 0x8
+    VK_QUERY_RESULT_PARTIAL_BIT = 0x8
 }
 
 #[Swag.EnumFlags]
@@ -1058,19 +1058,19 @@ enum VkBufferCreateFlagBits: u32
 #[Swag.EnumFlags]
 enum VkBufferUsageFlagBits: u32
 {
-    VK_BUFFER_USAGE_TRANSFER_SRC_BIT                                     = 0x1
-    VK_BUFFER_USAGE_TRANSFER_DST_BIT                                     = 0x2
-    VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT                             = 0x4
-    VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT                             = 0x8
-    VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT                                   = 0x10
-    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT                                   = 0x20
-    VK_BUFFER_USAGE_INDEX_BUFFER_BIT                                     = 0x40
-    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT                                    = 0x80
-    VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT                                  = 0x100
-    VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT                            = 0x20000
-    VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT_KHR                        = 0x20000
+    VK_BUFFER_USAGE_TRANSFER_SRC_BIT              = 0x1
+    VK_BUFFER_USAGE_TRANSFER_DST_BIT              = 0x2
+    VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT      = 0x4
+    VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT      = 0x8
+    VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT            = 0x10
+    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT            = 0x20
+    VK_BUFFER_USAGE_INDEX_BUFFER_BIT              = 0x40
+    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT             = 0x80
+    VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT           = 0x100
+    VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT     = 0x20000
+    VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT_KHR = 0x20000
     VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR = 0x80000
-    VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR               = 0x100000
+    VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR = 0x100000
 }
 
 enum VkSharingMode: s32
@@ -1413,16 +1413,16 @@ enum VkPipelineBindPoint: s32
     VK_PIPELINE_BIND_POINT_COMPUTE  = 1
 }
 
-alias VkRenderPassCreateFlagBits = VkFlags
+alias VkRenderPassCreateFlagBits   = VkFlags
 
 alias VkSubpassDescriptionFlagBits = VkFlags
 
 #[Swag.EnumFlags]
 enum VkCommandPoolCreateFlagBits: u32
 {
-    VK_COMMAND_POOL_CREATE_TRANSIENT_BIT            = 0x1
+    VK_COMMAND_POOL_CREATE_TRANSIENT_BIT = 0x1
     VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT = 0x2
-    VK_COMMAND_POOL_CREATE_PROTECTED_BIT            = 0x4
+    VK_COMMAND_POOL_CREATE_PROTECTED_BIT = 0x4
 }
 
 #[Swag.EnumFlags]
@@ -1475,81 +1475,81 @@ enum VkStencilFaceFlagBits: u32
 
 enum VkSubpassContents: s32
 {
-    VK_SUBPASS_CONTENTS_INLINE                    = 0
+    VK_SUBPASS_CONTENTS_INLINE = 0
     VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS = 1
 }
 
-alias VkAccessFlags = VkAccessFlagBits
-alias VkImageAspectFlags = VkImageAspectFlagBits
-alias VkFormatFeatureFlags = VkFormatFeatureFlagBits
-alias VkImageCreateFlags = VkImageCreateFlagBits
-alias VkSampleCountFlags = VkSampleCountFlagBits
-alias VkImageUsageFlags = VkImageUsageFlagBits
-alias VkInstanceCreateFlags = VkInstanceCreateFlagBits
-alias VkMemoryHeapFlags = VkMemoryHeapFlagBits
-alias VkMemoryPropertyFlags = VkMemoryPropertyFlagBits
-alias VkQueueFlags = VkQueueFlagBits
-alias VkDeviceCreateFlags = VkFlags
-alias VkDeviceQueueCreateFlags = VkDeviceQueueCreateFlagBits
-alias VkPipelineStageFlags = VkPipelineStageFlagBits
-alias VkMemoryMapFlags = VkMemoryMapFlagBits
-alias VkSparseMemoryBindFlags = VkSparseMemoryBindFlagBits
-alias VkSparseImageFormatFlags = VkSparseImageFormatFlagBits
-alias VkFenceCreateFlags = VkFenceCreateFlagBits
-alias VkSemaphoreCreateFlags = VkFlags
-alias VkEventCreateFlags = VkEventCreateFlagBits
-alias VkQueryPipelineStatisticFlags = VkQueryPipelineStatisticFlagBits
-alias VkQueryPoolCreateFlags = VkFlags
-alias VkQueryResultFlags = VkQueryResultFlagBits
-alias VkBufferCreateFlags = VkBufferCreateFlagBits
-alias VkBufferUsageFlags = VkBufferUsageFlagBits
-alias VkBufferViewCreateFlags = VkFlags
-alias VkImageViewCreateFlags = VkImageViewCreateFlagBits
-alias VkShaderModuleCreateFlags = VkFlags
-alias VkPipelineCacheCreateFlags = VkPipelineCacheCreateFlagBits
-alias VkColorComponentFlags = VkColorComponentFlagBits
-alias VkPipelineCreateFlags = VkPipelineCreateFlagBits
-alias VkPipelineShaderStageCreateFlags = VkPipelineShaderStageCreateFlagBits
-alias VkCullModeFlags = VkCullModeFlagBits
-alias VkPipelineVertexInputStateCreateFlags = VkFlags
+alias VkAccessFlags                           = VkAccessFlagBits
+alias VkImageAspectFlags                      = VkImageAspectFlagBits
+alias VkFormatFeatureFlags                    = VkFormatFeatureFlagBits
+alias VkImageCreateFlags                      = VkImageCreateFlagBits
+alias VkSampleCountFlags                      = VkSampleCountFlagBits
+alias VkImageUsageFlags                       = VkImageUsageFlagBits
+alias VkInstanceCreateFlags                   = VkInstanceCreateFlagBits
+alias VkMemoryHeapFlags                       = VkMemoryHeapFlagBits
+alias VkMemoryPropertyFlags                   = VkMemoryPropertyFlagBits
+alias VkQueueFlags                            = VkQueueFlagBits
+alias VkDeviceCreateFlags                     = VkFlags
+alias VkDeviceQueueCreateFlags                = VkDeviceQueueCreateFlagBits
+alias VkPipelineStageFlags                    = VkPipelineStageFlagBits
+alias VkMemoryMapFlags                        = VkMemoryMapFlagBits
+alias VkSparseMemoryBindFlags                 = VkSparseMemoryBindFlagBits
+alias VkSparseImageFormatFlags                = VkSparseImageFormatFlagBits
+alias VkFenceCreateFlags                      = VkFenceCreateFlagBits
+alias VkSemaphoreCreateFlags                  = VkFlags
+alias VkEventCreateFlags                      = VkEventCreateFlagBits
+alias VkQueryPipelineStatisticFlags           = VkQueryPipelineStatisticFlagBits
+alias VkQueryPoolCreateFlags                  = VkFlags
+alias VkQueryResultFlags                      = VkQueryResultFlagBits
+alias VkBufferCreateFlags                     = VkBufferCreateFlagBits
+alias VkBufferUsageFlags                      = VkBufferUsageFlagBits
+alias VkBufferViewCreateFlags                 = VkFlags
+alias VkImageViewCreateFlags                  = VkImageViewCreateFlagBits
+alias VkShaderModuleCreateFlags               = VkFlags
+alias VkPipelineCacheCreateFlags              = VkPipelineCacheCreateFlagBits
+alias VkColorComponentFlags                   = VkColorComponentFlagBits
+alias VkPipelineCreateFlags                   = VkPipelineCreateFlagBits
+alias VkPipelineShaderStageCreateFlags        = VkPipelineShaderStageCreateFlagBits
+alias VkCullModeFlags                         = VkCullModeFlagBits
+alias VkPipelineVertexInputStateCreateFlags   = VkFlags
 alias VkPipelineInputAssemblyStateCreateFlags = VkFlags
-alias VkPipelineTessellationStateCreateFlags = VkFlags
-alias VkPipelineViewportStateCreateFlags = VkFlags
+alias VkPipelineTessellationStateCreateFlags  = VkFlags
+alias VkPipelineViewportStateCreateFlags      = VkFlags
 alias VkPipelineRasterizationStateCreateFlags = VkFlags
-alias VkPipelineMultisampleStateCreateFlags = VkFlags
-alias VkPipelineDepthStencilStateCreateFlags = VkPipelineDepthStencilStateCreateFlagBits
-alias VkPipelineColorBlendStateCreateFlags = VkPipelineColorBlendStateCreateFlagBits
-alias VkPipelineDynamicStateCreateFlags = VkFlags
-alias VkPipelineLayoutCreateFlags = VkPipelineLayoutCreateFlagBits
-alias VkShaderStageFlags = VkShaderStageFlagBits
-alias VkSamplerCreateFlags = VkSamplerCreateFlagBits
-alias VkDescriptorPoolCreateFlags = VkDescriptorPoolCreateFlagBits
-alias VkDescriptorPoolResetFlags = VkFlags
-alias VkDescriptorSetLayoutCreateFlags = VkDescriptorSetLayoutCreateFlagBits
-alias VkAttachmentDescriptionFlags = VkAttachmentDescriptionFlagBits
-alias VkDependencyFlags = VkDependencyFlagBits
-alias VkFramebufferCreateFlags = VkFramebufferCreateFlagBits
-alias VkRenderPassCreateFlags = VkRenderPassCreateFlagBits
-alias VkSubpassDescriptionFlags = VkSubpassDescriptionFlagBits
-alias VkCommandPoolCreateFlags = VkCommandPoolCreateFlagBits
-alias VkCommandPoolResetFlags = VkCommandPoolResetFlagBits
-alias VkCommandBufferUsageFlags = VkCommandBufferUsageFlagBits
-alias VkQueryControlFlags = VkQueryControlFlagBits
-alias VkCommandBufferResetFlags = VkCommandBufferResetFlagBits
-alias VkStencilFaceFlags = VkStencilFaceFlagBits
+alias VkPipelineMultisampleStateCreateFlags   = VkFlags
+alias VkPipelineDepthStencilStateCreateFlags  = VkPipelineDepthStencilStateCreateFlagBits
+alias VkPipelineColorBlendStateCreateFlags    = VkPipelineColorBlendStateCreateFlagBits
+alias VkPipelineDynamicStateCreateFlags       = VkFlags
+alias VkPipelineLayoutCreateFlags             = VkPipelineLayoutCreateFlagBits
+alias VkShaderStageFlags                      = VkShaderStageFlagBits
+alias VkSamplerCreateFlags                    = VkSamplerCreateFlagBits
+alias VkDescriptorPoolCreateFlags             = VkDescriptorPoolCreateFlagBits
+alias VkDescriptorPoolResetFlags              = VkFlags
+alias VkDescriptorSetLayoutCreateFlags        = VkDescriptorSetLayoutCreateFlagBits
+alias VkAttachmentDescriptionFlags            = VkAttachmentDescriptionFlagBits
+alias VkDependencyFlags                       = VkDependencyFlagBits
+alias VkFramebufferCreateFlags                = VkFramebufferCreateFlagBits
+alias VkRenderPassCreateFlags                 = VkRenderPassCreateFlagBits
+alias VkSubpassDescriptionFlags               = VkSubpassDescriptionFlagBits
+alias VkCommandPoolCreateFlags                = VkCommandPoolCreateFlagBits
+alias VkCommandPoolResetFlags                 = VkCommandPoolResetFlagBits
+alias VkCommandBufferUsageFlags               = VkCommandBufferUsageFlagBits
+alias VkQueryControlFlags                     = VkQueryControlFlagBits
+alias VkCommandBufferResetFlags               = VkCommandBufferResetFlagBits
+alias VkStencilFaceFlags                      = VkStencilFaceFlagBits
 
 #[Swag.CallingConvention(.C)]
-alias PFN_vkAllocationFunction = func(maybe *void, u64, u64, VkSystemAllocationScope)->maybe *void
+alias PFN_vkAllocationFunction                = func(maybe *void, u64, u64, VkSystemAllocationScope)->maybe *void
 #[Swag.CallingConvention(.C)]
-alias PFN_vkFreeFunction = func(maybe *void, maybe *void)
+alias PFN_vkFreeFunction                      = func(maybe *void, maybe *void)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkInternalAllocationNotification = func(maybe *void, u64, VkInternalAllocationType, VkSystemAllocationScope)
+alias PFN_vkInternalAllocationNotification    = func(maybe *void, u64, VkInternalAllocationType, VkSystemAllocationScope)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkInternalFreeNotification = func(maybe *void, u64, VkInternalAllocationType, VkSystemAllocationScope)
+alias PFN_vkInternalFreeNotification          = func(maybe *void, u64, VkInternalAllocationType, VkSystemAllocationScope)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkReallocationFunction = func(maybe *void, maybe *void, u64, u64, VkSystemAllocationScope)->maybe *void
+alias PFN_vkReallocationFunction              = func(maybe *void, maybe *void, u64, u64, VkSystemAllocationScope)->maybe *void
 #[Swag.CallingConvention(.C)]
-alias PFN_vkVoidFunction = func()
+alias PFN_vkVoidFunction                      = func()
 
 struct VkExtent2D
 {
@@ -1620,7 +1620,7 @@ struct VkBufferMemoryBarrier
 {
     public
     {
-        sType:               VkStructureType   = .VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER
+        sType:               VkStructureType = .VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER
         pNext:               maybe *const void
         srcAccessMask:       VkAccessFlags
         dstAccessMask:       VkAccessFlags
@@ -1669,7 +1669,7 @@ struct VkImageMemoryBarrier
 {
     public
     {
-        sType:               VkStructureType         = .VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER
+        sType:               VkStructureType = .VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER
         pNext:               maybe *const void
         srcAccessMask:       VkAccessFlags
         dstAccessMask:       VkAccessFlags
@@ -1698,7 +1698,7 @@ struct VkMemoryBarrier
 {
     public
     {
-        sType:         VkStructureType   = .VK_STRUCTURE_TYPE_MEMORY_BARRIER
+        sType:         VkStructureType = .VK_STRUCTURE_TYPE_MEMORY_BARRIER
         pNext:         maybe *const void
         srcAccessMask: VkAccessFlags
         dstAccessMask: VkAccessFlags
@@ -1734,7 +1734,7 @@ struct VkApplicationInfo
 {
     public
     {
-        sType:              VkStructureType    = .VK_STRUCTURE_TYPE_APPLICATION_INFO
+        sType:              VkStructureType = .VK_STRUCTURE_TYPE_APPLICATION_INFO
         pNext:              maybe *const void
         pApplicationName:   maybe [*] const u8
         applicationVersion: u32
@@ -1770,7 +1770,7 @@ struct VkInstanceCreateInfo
 {
     public
     {
-        sType:                   VkStructureType                    = .VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO
+        sType:                   VkStructureType = .VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO
         pNext:                   maybe *const void
         flags:                   VkInstanceCreateFlags
         pApplicationInfo:        maybe *const VkApplicationInfo
@@ -2005,11 +2005,11 @@ struct VkPhysicalDeviceSparseProperties
 {
     public
     {
-        residencyStandard2DBlockShape:            VkBool32
+        residencyStandard2DBlockShape: VkBool32
         residencyStandard2DMultisampleBlockShape: VkBool32
-        residencyStandard3DBlockShape:            VkBool32
-        residencyAlignedMipSize:                  VkBool32
-        residencyNonResidentStrict:               VkBool32
+        residencyStandard3DBlockShape: VkBool32
+        residencyAlignedMipSize:       VkBool32
+        residencyNonResidentStrict:    VkBool32
     }
 }
 
@@ -2017,9 +2017,9 @@ struct VkQueueFamilyProperties
 {
     public
     {
-        queueFlags:                  VkQueueFlags
-        queueCount:                  u32
-        timestampValidBits:          u32
+        queueFlags:         VkQueueFlags
+        queueCount:         u32
+        timestampValidBits: u32
         minImageTransferGranularity: VkExtent3D
     }
 }
@@ -2028,7 +2028,7 @@ struct VkDeviceCreateInfo
 {
     public
     {
-        sType:                   VkStructureType                         = .VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO
+        sType:                   VkStructureType = .VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO
         pNext:                   maybe *const void
         flags:                   VkDeviceCreateFlags
         queueCreateInfoCount:    u32
@@ -2045,7 +2045,7 @@ struct VkDeviceQueueCreateInfo
 {
     public
     {
-        sType:            VkStructureType          = .VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO
+        sType:            VkStructureType = .VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO
         pNext:            maybe *const void
         flags:            VkDeviceQueueCreateFlags
         queueFamilyIndex: u32
@@ -2067,10 +2067,10 @@ struct VkLayerProperties
 {
     public
     {
-        layerName:             [VK_MAX_EXTENSION_NAME_SIZE] u8
-        specVersion:           u32
+        layerName:   [VK_MAX_EXTENSION_NAME_SIZE] u8
+        specVersion: u32
         implementationVersion: u32
-        description:           [VK_MAX_DESCRIPTION_SIZE] u8
+        description: [VK_MAX_DESCRIPTION_SIZE] u8
     }
 }
 
@@ -2078,7 +2078,7 @@ struct VkSubmitInfo
 {
     public
     {
-        sType:                VkStructureType                      = .VK_STRUCTURE_TYPE_SUBMIT_INFO
+        sType:                VkStructureType = .VK_STRUCTURE_TYPE_SUBMIT_INFO
         pNext:                maybe *const void
         waitSemaphoreCount:   u32
         pWaitSemaphores:      maybe [*] const VkSemaphore
@@ -2094,7 +2094,7 @@ struct VkMappedMemoryRange
 {
     public
     {
-        sType:  VkStructureType   = .VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE
+        sType:  VkStructureType = .VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE
         pNext:  maybe *const void
         memory: VkDeviceMemory
         offset: VkDeviceSize
@@ -2106,7 +2106,7 @@ struct VkMemoryAllocateInfo
 {
     public
     {
-        sType:           VkStructureType   = .VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
+        sType:           VkStructureType = .VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
         pNext:           maybe *const void
         allocationSize:  VkDeviceSize
         memoryTypeIndex: u32
@@ -2127,7 +2127,7 @@ struct VkBindSparseInfo
 {
     public
     {
-        sType:                VkStructureType                                   = .VK_STRUCTURE_TYPE_BIND_SPARSE_INFO
+        sType:                VkStructureType = .VK_STRUCTURE_TYPE_BIND_SPARSE_INFO
         pNext:                maybe *const void
         waitSemaphoreCount:   u32
         pWaitSemaphores:      maybe [*] const VkSemaphore
@@ -2233,7 +2233,7 @@ struct VkFenceCreateInfo
 {
     public
     {
-        sType: VkStructureType    = .VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
         pNext: maybe *const void
         flags: VkFenceCreateFlags
     }
@@ -2243,7 +2243,7 @@ struct VkSemaphoreCreateInfo
 {
     public
     {
-        sType: VkStructureType        = .VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
         pNext: maybe *const void
         flags: VkSemaphoreCreateFlags
     }
@@ -2253,7 +2253,7 @@ struct VkEventCreateInfo
 {
     public
     {
-        sType: VkStructureType    = .VK_STRUCTURE_TYPE_EVENT_CREATE_INFO
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_EVENT_CREATE_INFO
         pNext: maybe *const void
         flags: VkEventCreateFlags
     }
@@ -2263,7 +2263,7 @@ struct VkQueryPoolCreateInfo
 {
     public
     {
-        sType:              VkStructureType               = .VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO
+        sType:              VkStructureType = .VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO
         pNext:              maybe *const void
         flags:              VkQueryPoolCreateFlags
         queryType:          VkQueryType
@@ -2276,7 +2276,7 @@ struct VkBufferCreateInfo
 {
     public
     {
-        sType:                 VkStructureType     = .VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO
+        sType:                 VkStructureType = .VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO
         pNext:                 maybe *const void
         flags:                 VkBufferCreateFlags
         size:                  VkDeviceSize
@@ -2291,7 +2291,7 @@ struct VkBufferViewCreateInfo
 {
     public
     {
-        sType:  VkStructureType         = .VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO
+        sType:  VkStructureType = .VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO
         pNext:  maybe *const void
         flags:  VkBufferViewCreateFlags
         buffer: VkBuffer
@@ -2305,7 +2305,7 @@ struct VkImageCreateInfo
 {
     public
     {
-        sType:                 VkStructureType       = .VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO
+        sType:                 VkStructureType = .VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO
         pNext:                 maybe *const void
         flags:                 VkImageCreateFlags
         imageType:             VkImageType
@@ -2350,7 +2350,7 @@ struct VkImageViewCreateInfo
 {
     public
     {
-        sType:            VkStructureType         = .VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO
+        sType:            VkStructureType = .VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO
         pNext:            maybe *const void
         flags:            VkImageViewCreateFlags
         image:            VkImage
@@ -2365,7 +2365,7 @@ struct VkShaderModuleCreateInfo
 {
     public
     {
-        sType:    VkStructureType           = .VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO
+        sType:    VkStructureType = .VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO
         pNext:    maybe *const void
         flags:    VkShaderModuleCreateFlags
         codeSize: u64
@@ -2377,7 +2377,7 @@ struct VkPipelineCacheCreateInfo
 {
     public
     {
-        sType:           VkStructureType            = .VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO
+        sType:           VkStructureType = .VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO
         pNext:           maybe *const void
         flags:           VkPipelineCacheCreateFlags
         initialDataSize: u64
@@ -2389,7 +2389,7 @@ struct VkComputePipelineCreateInfo
 {
     public
     {
-        sType:              VkStructureType                 = .VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO
+        sType:              VkStructureType = .VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO
         pNext:              maybe *const void
         flags:              VkPipelineCreateFlags
         stage:              VkPipelineShaderStageCreateInfo
@@ -2403,12 +2403,12 @@ struct VkPipelineShaderStageCreateInfo
 {
     public
     {
-        sType:               VkStructureType                   = .VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO
-        pNext:               maybe *const void
-        flags:               VkPipelineShaderStageCreateFlags
-        stage:               VkShaderStageFlagBits
-        module:              VkShaderModule
-        pName:               maybe [*] const u8
+        sType:  VkStructureType = .VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO
+        pNext:  maybe *const void
+        flags:  VkPipelineShaderStageCreateFlags
+        stage:  VkShaderStageFlagBits
+        module: VkShaderModule
+        pName:  maybe [*] const u8
         pSpecializationInfo: maybe *const VkSpecializationInfo
     }
 }
@@ -2438,7 +2438,7 @@ struct VkGraphicsPipelineCreateInfo
 {
     public
     {
-        sType:               VkStructureType                                     = .VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO
+        sType:               VkStructureType = .VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO
         pNext:               maybe *const void
         flags:               VkPipelineCreateFlags
         stageCount:          u32
@@ -2464,7 +2464,7 @@ struct VkPipelineVertexInputStateCreateInfo
 {
     public
     {
-        sType:                           VkStructureType                                   = .VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO
+        sType:                           VkStructureType = .VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO
         pNext:                           maybe *const void
         flags:                           VkPipelineVertexInputStateCreateFlags
         vertexBindingDescriptionCount:   u32
@@ -2499,10 +2499,10 @@ struct VkPipelineInputAssemblyStateCreateInfo
 {
     public
     {
-        sType:                  VkStructureType                         = .VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO
-        pNext:                  maybe *const void
-        flags:                  VkPipelineInputAssemblyStateCreateFlags
-        topology:               VkPrimitiveTopology
+        sType:    VkStructureType = .VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO
+        pNext:    maybe *const void
+        flags:    VkPipelineInputAssemblyStateCreateFlags
+        topology: VkPrimitiveTopology
         primitiveRestartEnable: VkBool32
     }
 }
@@ -2511,9 +2511,9 @@ struct VkPipelineTessellationStateCreateInfo
 {
     public
     {
-        sType:              VkStructureType                        = .VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO
-        pNext:              maybe *const void
-        flags:              VkPipelineTessellationStateCreateFlags
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO
+        pNext: maybe *const void
+        flags: VkPipelineTessellationStateCreateFlags
         patchControlPoints: u32
     }
 }
@@ -2522,7 +2522,7 @@ struct VkPipelineViewportStateCreateInfo
 {
     public
     {
-        sType:         VkStructureType                    = .VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO
+        sType:         VkStructureType = .VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO
         pNext:         maybe *const void
         flags:         VkPipelineViewportStateCreateFlags
         viewportCount: u32
@@ -2549,7 +2549,7 @@ struct VkPipelineRasterizationStateCreateInfo
 {
     public
     {
-        sType:                   VkStructureType                         = .VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO
+        sType:                   VkStructureType = .VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO
         pNext:                   maybe *const void
         flags:                   VkPipelineRasterizationStateCreateFlags
         depthClampEnable:        VkBool32
@@ -2569,7 +2569,7 @@ struct VkPipelineMultisampleStateCreateInfo
 {
     public
     {
-        sType:                 VkStructureType                       = .VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO
+        sType:                 VkStructureType = .VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO
         pNext:                 maybe *const void
         flags:                 VkPipelineMultisampleStateCreateFlags
         rasterizationSamples:  VkSampleCountFlagBits
@@ -2585,7 +2585,7 @@ struct VkPipelineDepthStencilStateCreateInfo
 {
     public
     {
-        sType:                 VkStructureType                        = .VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO
+        sType:                 VkStructureType = .VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO
         pNext:                 maybe *const void
         flags:                 VkPipelineDepthStencilStateCreateFlags
         depthTestEnable:       VkBool32
@@ -2618,7 +2618,7 @@ struct VkPipelineColorBlendStateCreateInfo
 {
     public
     {
-        sType:           VkStructureType                                     = .VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO
+        sType:           VkStructureType = .VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO
         pNext:           maybe *const void
         flags:           VkPipelineColorBlendStateCreateFlags
         logicOpEnable:   VkBool32
@@ -2648,7 +2648,7 @@ struct VkPipelineDynamicStateCreateInfo
 {
     public
     {
-        sType:             VkStructureType                   = .VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO
+        sType:             VkStructureType = .VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO
         pNext:             maybe *const void
         flags:             VkPipelineDynamicStateCreateFlags
         dynamicStateCount: u32
@@ -2660,7 +2660,7 @@ struct VkPipelineLayoutCreateInfo
 {
     public
     {
-        sType:                  VkStructureType                       = .VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO
+        sType:                  VkStructureType = .VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO
         pNext:                  maybe *const void
         flags:                  VkPipelineLayoutCreateFlags
         setLayoutCount:         u32
@@ -2684,7 +2684,7 @@ struct VkSamplerCreateInfo
 {
     public
     {
-        sType:                   VkStructureType      = .VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO
+        sType:                   VkStructureType = .VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO
         pNext:                   maybe *const void
         flags:                   VkSamplerCreateFlags
         magFilter:               VkFilter
@@ -2709,7 +2709,7 @@ struct VkCopyDescriptorSet
 {
     public
     {
-        sType:           VkStructureType   = .VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET
+        sType:           VkStructureType = .VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET
         pNext:           maybe *const void
         srcSet:          VkDescriptorSet
         srcBinding:      u32
@@ -2745,7 +2745,7 @@ struct VkDescriptorPoolCreateInfo
 {
     public
     {
-        sType:         VkStructureType                      = .VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO
+        sType:         VkStructureType = .VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO
         pNext:         maybe *const void
         flags:         VkDescriptorPoolCreateFlags
         maxSets:       u32
@@ -2758,7 +2758,7 @@ struct VkDescriptorPoolSize
 {
     public
     {
-        type:            VkDescriptorType
+        type: VkDescriptorType
         descriptorCount: u32
     }
 }
@@ -2767,7 +2767,7 @@ struct VkDescriptorSetAllocateInfo
 {
     public
     {
-        sType:              VkStructureType                       = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO
+        sType:              VkStructureType = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO
         pNext:              maybe *const void
         descriptorPool:     VkDescriptorPool
         descriptorSetCount: u32
@@ -2791,7 +2791,7 @@ struct VkDescriptorSetLayoutCreateInfo
 {
     public
     {
-        sType:        VkStructureType                              = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
+        sType:        VkStructureType = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
         pNext:        maybe *const void
         flags:        VkDescriptorSetLayoutCreateFlags
         bindingCount: u32
@@ -2803,7 +2803,7 @@ struct VkWriteDescriptorSet
 {
     public
     {
-        sType:            VkStructureType                        = .VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET
+        sType:            VkStructureType = .VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET
         pNext:            maybe *const void
         dstSet:           VkDescriptorSet
         dstBinding:       u32
@@ -2845,7 +2845,7 @@ struct VkFramebufferCreateInfo
 {
     public
     {
-        sType:           VkStructureType             = .VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO
+        sType:           VkStructureType = .VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO
         pNext:           maybe *const void
         flags:           VkFramebufferCreateFlags
         renderPass:      VkRenderPass
@@ -2861,7 +2861,7 @@ struct VkRenderPassCreateInfo
 {
     public
     {
-        sType:           VkStructureType                         = .VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO
+        sType:           VkStructureType = .VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO
         pNext:           maybe *const void
         flags:           VkRenderPassCreateFlags
         attachmentCount: u32
@@ -2877,7 +2877,7 @@ struct VkSubpassDescription
 {
     public
     {
-        flags:                   VkSubpassDescriptionFlags
+        flags: VkSubpassDescriptionFlags
         pipelineBindPoint:       VkPipelineBindPoint
         inputAttachmentCount:    u32
         pInputAttachments:       maybe [*] const VkAttachmentReference
@@ -2908,9 +2908,9 @@ struct VkCommandPoolCreateInfo
 {
     public
     {
-        sType:            VkStructureType          = .VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO
-        pNext:            maybe *const void
-        flags:            VkCommandPoolCreateFlags
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO
+        pNext: maybe *const void
+        flags: VkCommandPoolCreateFlags
         queueFamilyIndex: u32
     }
 }
@@ -2919,7 +2919,7 @@ struct VkCommandBufferAllocateInfo
 {
     public
     {
-        sType:              VkStructureType      = .VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
+        sType:              VkStructureType = .VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
         pNext:              maybe *const void
         commandPool:        VkCommandPool
         level:              VkCommandBufferLevel
@@ -2931,9 +2931,9 @@ struct VkCommandBufferBeginInfo
 {
     public
     {
-        sType:            VkStructureType                             = .VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
-        pNext:            maybe *const void
-        flags:            VkCommandBufferUsageFlags
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
+        pNext: maybe *const void
+        flags: VkCommandBufferUsageFlags
         pInheritanceInfo: maybe *const VkCommandBufferInheritanceInfo
     }
 }
@@ -2942,7 +2942,7 @@ struct VkCommandBufferInheritanceInfo
 {
     public
     {
-        sType:                VkStructureType               = .VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO
+        sType:                VkStructureType = .VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO
         pNext:                maybe *const void
         renderPass:           VkRenderPass
         subpass:              u32
@@ -3055,7 +3055,7 @@ struct VkRenderPassBeginInfo
 {
     public
     {
-        sType:           VkStructureType              = .VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO
+        sType:           VkStructureType = .VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO
         pNext:           maybe *const void
         renderPass:      VkRenderPass
         framebuffer:     VkFramebuffer
@@ -3085,276 +3085,276 @@ union VkClearColorValue
 }
 
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateInstance = func(pCreateInfo: maybe *const VkInstanceCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pInstance: maybe *VkInstance)->VkResult
+alias PFN_vkCreateInstance                               = func(pCreateInfo: maybe *const VkInstanceCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pInstance: maybe *VkInstance)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyInstance = func(instance: VkInstance, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyInstance                              = func(instance: VkInstance, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkEnumeratePhysicalDevices = func(instance: VkInstance, pPhysicalDeviceCount: maybe *u32, pPhysicalDevices: maybe [*] VkPhysicalDevice)->VkResult
+alias PFN_vkEnumeratePhysicalDevices                     = func(instance: VkInstance, pPhysicalDeviceCount: maybe *u32, pPhysicalDevices: maybe [*] VkPhysicalDevice)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDeviceFeatures = func(physicalDevice: VkPhysicalDevice, pFeatures: maybe *VkPhysicalDeviceFeatures)
+alias PFN_vkGetPhysicalDeviceFeatures                    = func(physicalDevice: VkPhysicalDevice, pFeatures: maybe *VkPhysicalDeviceFeatures)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDeviceFormatProperties = func(physicalDevice: VkPhysicalDevice, format: VkFormat, pFormatProperties: maybe *VkFormatProperties)
+alias PFN_vkGetPhysicalDeviceFormatProperties            = func(physicalDevice: VkPhysicalDevice, format: VkFormat, pFormatProperties: maybe *VkFormatProperties)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDeviceImageFormatProperties = func(physicalDevice: VkPhysicalDevice, format: VkFormat, type: VkImageType, tiling: VkImageTiling, usage: VkImageUsageFlags, flags: VkImageCreateFlags, pImageFormatProperties: maybe *VkImageFormatProperties)->VkResult
+alias PFN_vkGetPhysicalDeviceImageFormatProperties       = func(physicalDevice: VkPhysicalDevice, format: VkFormat, type: VkImageType, tiling: VkImageTiling, usage: VkImageUsageFlags, flags: VkImageCreateFlags, pImageFormatProperties: maybe *VkImageFormatProperties)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDeviceProperties = func(physicalDevice: VkPhysicalDevice, pProperties: maybe *VkPhysicalDeviceProperties)
+alias PFN_vkGetPhysicalDeviceProperties                  = func(physicalDevice: VkPhysicalDevice, pProperties: maybe *VkPhysicalDeviceProperties)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDeviceQueueFamilyProperties = func(physicalDevice: VkPhysicalDevice, pQueueFamilyPropertyCount: maybe *u32, pQueueFamilyProperties: maybe [*] VkQueueFamilyProperties)
+alias PFN_vkGetPhysicalDeviceQueueFamilyProperties       = func(physicalDevice: VkPhysicalDevice, pQueueFamilyPropertyCount: maybe *u32, pQueueFamilyProperties: maybe [*] VkQueueFamilyProperties)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPhysicalDeviceMemoryProperties = func(physicalDevice: VkPhysicalDevice, pMemoryProperties: maybe *VkPhysicalDeviceMemoryProperties)
+alias PFN_vkGetPhysicalDeviceMemoryProperties            = func(physicalDevice: VkPhysicalDevice, pMemoryProperties: maybe *VkPhysicalDeviceMemoryProperties)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetInstanceProcAddr = func(instance: VkInstance, pName: maybe [*] const u8)->maybe PFN_vkVoidFunction
+alias PFN_vkGetInstanceProcAddr                          = func(instance: VkInstance, pName: maybe [*] const u8)->maybe PFN_vkVoidFunction
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetDeviceProcAddr = func(device: VkDevice, pName: maybe [*] const u8)->maybe PFN_vkVoidFunction
+alias PFN_vkGetDeviceProcAddr                            = func(device: VkDevice, pName: maybe [*] const u8)->maybe PFN_vkVoidFunction
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateDevice = func(physicalDevice: VkPhysicalDevice, pCreateInfo: maybe *const VkDeviceCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pDevice: maybe *VkDevice)->VkResult
+alias PFN_vkCreateDevice                                 = func(physicalDevice: VkPhysicalDevice, pCreateInfo: maybe *const VkDeviceCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pDevice: maybe *VkDevice)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyDevice = func(device: VkDevice, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyDevice                                = func(device: VkDevice, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkEnumerateInstanceExtensionProperties = func(pLayerName: maybe [*] const u8, pPropertyCount: maybe *u32, pProperties: maybe [*] VkExtensionProperties)->VkResult
+alias PFN_vkEnumerateInstanceExtensionProperties         = func(pLayerName: maybe [*] const u8, pPropertyCount: maybe *u32, pProperties: maybe [*] VkExtensionProperties)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkEnumerateDeviceExtensionProperties = func(physicalDevice: VkPhysicalDevice, pLayerName: maybe [*] const u8, pPropertyCount: maybe *u32, pProperties: maybe [*] VkExtensionProperties)->VkResult
+alias PFN_vkEnumerateDeviceExtensionProperties           = func(physicalDevice: VkPhysicalDevice, pLayerName: maybe [*] const u8, pPropertyCount: maybe *u32, pProperties: maybe [*] VkExtensionProperties)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkEnumerateInstanceLayerProperties = func(pPropertyCount: maybe *u32, pProperties: maybe [*] VkLayerProperties)->VkResult
+alias PFN_vkEnumerateInstanceLayerProperties             = func(pPropertyCount: maybe *u32, pProperties: maybe [*] VkLayerProperties)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkEnumerateDeviceLayerProperties = func(physicalDevice: VkPhysicalDevice, pPropertyCount: maybe *u32, pProperties: maybe [*] VkLayerProperties)->VkResult
+alias PFN_vkEnumerateDeviceLayerProperties               = func(physicalDevice: VkPhysicalDevice, pPropertyCount: maybe *u32, pProperties: maybe [*] VkLayerProperties)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetDeviceQueue = func(device: VkDevice, queueFamilyIndex: u32, queueIndex: u32, pQueue: maybe *VkQueue)
+alias PFN_vkGetDeviceQueue                               = func(device: VkDevice, queueFamilyIndex: u32, queueIndex: u32, pQueue: maybe *VkQueue)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkQueueSubmit = func(queue: VkQueue, submitCount: u32, pSubmits: maybe [*] const VkSubmitInfo, fence: VkFence)->VkResult
+alias PFN_vkQueueSubmit                                  = func(queue: VkQueue, submitCount: u32, pSubmits: maybe [*] const VkSubmitInfo, fence: VkFence)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkQueueWaitIdle = func(queue: VkQueue)->VkResult
+alias PFN_vkQueueWaitIdle                                = func(queue: VkQueue)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDeviceWaitIdle = func(device: VkDevice)->VkResult
+alias PFN_vkDeviceWaitIdle                               = func(device: VkDevice)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkAllocateMemory = func(device: VkDevice, pAllocateInfo: maybe *const VkMemoryAllocateInfo, pAllocator: maybe *const VkAllocationCallbacks, pMemory: maybe *VkDeviceMemory)->VkResult
+alias PFN_vkAllocateMemory                               = func(device: VkDevice, pAllocateInfo: maybe *const VkMemoryAllocateInfo, pAllocator: maybe *const VkAllocationCallbacks, pMemory: maybe *VkDeviceMemory)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkFreeMemory = func(device: VkDevice, memory: VkDeviceMemory, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkFreeMemory                                   = func(device: VkDevice, memory: VkDeviceMemory, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkMapMemory = func(device: VkDevice, memory: VkDeviceMemory, offset: VkDeviceSize, size: VkDeviceSize, flags: VkMemoryMapFlags, ppData: maybe *maybe *void)->VkResult
+alias PFN_vkMapMemory                                    = func(device: VkDevice, memory: VkDeviceMemory, offset: VkDeviceSize, size: VkDeviceSize, flags: VkMemoryMapFlags, ppData: maybe *maybe *void)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkUnmapMemory = func(device: VkDevice, memory: VkDeviceMemory)
+alias PFN_vkUnmapMemory                                  = func(device: VkDevice, memory: VkDeviceMemory)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkFlushMappedMemoryRanges = func(device: VkDevice, memoryRangeCount: u32, pMemoryRanges: maybe [*] const VkMappedMemoryRange)->VkResult
+alias PFN_vkFlushMappedMemoryRanges                      = func(device: VkDevice, memoryRangeCount: u32, pMemoryRanges: maybe [*] const VkMappedMemoryRange)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkInvalidateMappedMemoryRanges = func(device: VkDevice, memoryRangeCount: u32, pMemoryRanges: maybe [*] const VkMappedMemoryRange)->VkResult
+alias PFN_vkInvalidateMappedMemoryRanges                 = func(device: VkDevice, memoryRangeCount: u32, pMemoryRanges: maybe [*] const VkMappedMemoryRange)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetDeviceMemoryCommitment = func(device: VkDevice, memory: VkDeviceMemory, pCommittedMemoryInBytes: maybe *VkDeviceSize)
+alias PFN_vkGetDeviceMemoryCommitment                    = func(device: VkDevice, memory: VkDeviceMemory, pCommittedMemoryInBytes: maybe *VkDeviceSize)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkBindBufferMemory = func(device: VkDevice, buffer: VkBuffer, memory: VkDeviceMemory, memoryOffset: VkDeviceSize)->VkResult
+alias PFN_vkBindBufferMemory                             = func(device: VkDevice, buffer: VkBuffer, memory: VkDeviceMemory, memoryOffset: VkDeviceSize)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkBindImageMemory = func(device: VkDevice, image: VkImage, memory: VkDeviceMemory, memoryOffset: VkDeviceSize)->VkResult
+alias PFN_vkBindImageMemory                              = func(device: VkDevice, image: VkImage, memory: VkDeviceMemory, memoryOffset: VkDeviceSize)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetBufferMemoryRequirements = func(device: VkDevice, buffer: VkBuffer, pMemoryRequirements: maybe *VkMemoryRequirements)
+alias PFN_vkGetBufferMemoryRequirements                  = func(device: VkDevice, buffer: VkBuffer, pMemoryRequirements: maybe *VkMemoryRequirements)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetImageMemoryRequirements = func(device: VkDevice, image: VkImage, pMemoryRequirements: maybe *VkMemoryRequirements)
+alias PFN_vkGetImageMemoryRequirements                   = func(device: VkDevice, image: VkImage, pMemoryRequirements: maybe *VkMemoryRequirements)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetImageSparseMemoryRequirements = func(device: VkDevice, image: VkImage, pSparseMemoryRequirementCount: maybe *u32, pSparseMemoryRequirements: maybe [*] VkSparseImageMemoryRequirements)
+alias PFN_vkGetImageSparseMemoryRequirements             = func(device: VkDevice, image: VkImage, pSparseMemoryRequirementCount: maybe *u32, pSparseMemoryRequirements: maybe [*] VkSparseImageMemoryRequirements)
 #[Swag.CallingConvention(.C)]
 alias PFN_vkGetPhysicalDeviceSparseImageFormatProperties = func(physicalDevice: VkPhysicalDevice, format: VkFormat, type: VkImageType, samples: VkSampleCountFlagBits, usage: VkImageUsageFlags, tiling: VkImageTiling, pPropertyCount: maybe *u32, pProperties: maybe [*] VkSparseImageFormatProperties)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkQueueBindSparse = func(queue: VkQueue, bindInfoCount: u32, pBindInfo: maybe [*] const VkBindSparseInfo, fence: VkFence)->VkResult
+alias PFN_vkQueueBindSparse                              = func(queue: VkQueue, bindInfoCount: u32, pBindInfo: maybe [*] const VkBindSparseInfo, fence: VkFence)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateFence = func(device: VkDevice, pCreateInfo: maybe *const VkFenceCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pFence: maybe *VkFence)->VkResult
+alias PFN_vkCreateFence                                  = func(device: VkDevice, pCreateInfo: maybe *const VkFenceCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pFence: maybe *VkFence)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyFence = func(device: VkDevice, fence: VkFence, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyFence                                 = func(device: VkDevice, fence: VkFence, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkResetFences = func(device: VkDevice, fenceCount: u32, pFences: maybe [*] const VkFence)->VkResult
+alias PFN_vkResetFences                                  = func(device: VkDevice, fenceCount: u32, pFences: maybe [*] const VkFence)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetFenceStatus = func(device: VkDevice, fence: VkFence)->VkResult
+alias PFN_vkGetFenceStatus                               = func(device: VkDevice, fence: VkFence)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkWaitForFences = func(device: VkDevice, fenceCount: u32, pFences: maybe [*] const VkFence, waitAll: VkBool32, timeout: u64)->VkResult
+alias PFN_vkWaitForFences                                = func(device: VkDevice, fenceCount: u32, pFences: maybe [*] const VkFence, waitAll: VkBool32, timeout: u64)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateSemaphore = func(device: VkDevice, pCreateInfo: maybe *const VkSemaphoreCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pSemaphore: maybe *VkSemaphore)->VkResult
+alias PFN_vkCreateSemaphore                              = func(device: VkDevice, pCreateInfo: maybe *const VkSemaphoreCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pSemaphore: maybe *VkSemaphore)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroySemaphore = func(device: VkDevice, semaphore: VkSemaphore, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroySemaphore                             = func(device: VkDevice, semaphore: VkSemaphore, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateEvent = func(device: VkDevice, pCreateInfo: maybe *const VkEventCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pEvent: maybe *VkEvent)->VkResult
+alias PFN_vkCreateEvent                                  = func(device: VkDevice, pCreateInfo: maybe *const VkEventCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pEvent: maybe *VkEvent)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyEvent = func(device: VkDevice, event: VkEvent, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyEvent                                 = func(device: VkDevice, event: VkEvent, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetEventStatus = func(device: VkDevice, event: VkEvent)->VkResult
+alias PFN_vkGetEventStatus                               = func(device: VkDevice, event: VkEvent)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkSetEvent = func(device: VkDevice, event: VkEvent)->VkResult
+alias PFN_vkSetEvent                                     = func(device: VkDevice, event: VkEvent)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkResetEvent = func(device: VkDevice, event: VkEvent)->VkResult
+alias PFN_vkResetEvent                                   = func(device: VkDevice, event: VkEvent)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateQueryPool = func(device: VkDevice, pCreateInfo: maybe *const VkQueryPoolCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pQueryPool: maybe *VkQueryPool)->VkResult
+alias PFN_vkCreateQueryPool                              = func(device: VkDevice, pCreateInfo: maybe *const VkQueryPoolCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pQueryPool: maybe *VkQueryPool)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyQueryPool = func(device: VkDevice, queryPool: VkQueryPool, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyQueryPool                             = func(device: VkDevice, queryPool: VkQueryPool, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetQueryPoolResults = func(device: VkDevice, queryPool: VkQueryPool, firstQuery: u32, queryCount: u32, dataSize: u64, pData: maybe *void, stride: VkDeviceSize, flags: VkQueryResultFlags)->VkResult
+alias PFN_vkGetQueryPoolResults                          = func(device: VkDevice, queryPool: VkQueryPool, firstQuery: u32, queryCount: u32, dataSize: u64, pData: maybe *void, stride: VkDeviceSize, flags: VkQueryResultFlags)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateBuffer = func(device: VkDevice, pCreateInfo: maybe *const VkBufferCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pBuffer: maybe *VkBuffer)->VkResult
+alias PFN_vkCreateBuffer                                 = func(device: VkDevice, pCreateInfo: maybe *const VkBufferCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pBuffer: maybe *VkBuffer)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyBuffer = func(device: VkDevice, buffer: VkBuffer, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyBuffer                                = func(device: VkDevice, buffer: VkBuffer, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateBufferView = func(device: VkDevice, pCreateInfo: maybe *const VkBufferViewCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pView: maybe *VkBufferView)->VkResult
+alias PFN_vkCreateBufferView                             = func(device: VkDevice, pCreateInfo: maybe *const VkBufferViewCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pView: maybe *VkBufferView)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyBufferView = func(device: VkDevice, bufferView: VkBufferView, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyBufferView                            = func(device: VkDevice, bufferView: VkBufferView, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateImage = func(device: VkDevice, pCreateInfo: maybe *const VkImageCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pImage: maybe *VkImage)->VkResult
+alias PFN_vkCreateImage                                  = func(device: VkDevice, pCreateInfo: maybe *const VkImageCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pImage: maybe *VkImage)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyImage = func(device: VkDevice, image: VkImage, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyImage                                 = func(device: VkDevice, image: VkImage, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetImageSubresourceLayout = func(device: VkDevice, image: VkImage, pSubresource: maybe *const VkImageSubresource, pLayout: maybe *VkSubresourceLayout)
+alias PFN_vkGetImageSubresourceLayout                    = func(device: VkDevice, image: VkImage, pSubresource: maybe *const VkImageSubresource, pLayout: maybe *VkSubresourceLayout)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateImageView = func(device: VkDevice, pCreateInfo: maybe *const VkImageViewCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pView: maybe *VkImageView)->VkResult
+alias PFN_vkCreateImageView                              = func(device: VkDevice, pCreateInfo: maybe *const VkImageViewCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pView: maybe *VkImageView)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyImageView = func(device: VkDevice, imageView: VkImageView, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyImageView                             = func(device: VkDevice, imageView: VkImageView, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateShaderModule = func(device: VkDevice, pCreateInfo: maybe *const VkShaderModuleCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pShaderModule: maybe *VkShaderModule)->VkResult
+alias PFN_vkCreateShaderModule                           = func(device: VkDevice, pCreateInfo: maybe *const VkShaderModuleCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pShaderModule: maybe *VkShaderModule)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyShaderModule = func(device: VkDevice, shaderModule: VkShaderModule, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyShaderModule                          = func(device: VkDevice, shaderModule: VkShaderModule, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreatePipelineCache = func(device: VkDevice, pCreateInfo: maybe *const VkPipelineCacheCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pPipelineCache: maybe *VkPipelineCache)->VkResult
+alias PFN_vkCreatePipelineCache                          = func(device: VkDevice, pCreateInfo: maybe *const VkPipelineCacheCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pPipelineCache: maybe *VkPipelineCache)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyPipelineCache = func(device: VkDevice, pipelineCache: VkPipelineCache, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyPipelineCache                         = func(device: VkDevice, pipelineCache: VkPipelineCache, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetPipelineCacheData = func(device: VkDevice, pipelineCache: VkPipelineCache, pDataSize: maybe *u64, pData: maybe *void)->VkResult
+alias PFN_vkGetPipelineCacheData                         = func(device: VkDevice, pipelineCache: VkPipelineCache, pDataSize: maybe *u64, pData: maybe *void)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkMergePipelineCaches = func(device: VkDevice, dstCache: VkPipelineCache, srcCacheCount: u32, pSrcCaches: maybe [*] const VkPipelineCache)->VkResult
+alias PFN_vkMergePipelineCaches                          = func(device: VkDevice, dstCache: VkPipelineCache, srcCacheCount: u32, pSrcCaches: maybe [*] const VkPipelineCache)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateGraphicsPipelines = func(device: VkDevice, pipelineCache: VkPipelineCache, createInfoCount: u32, pCreateInfos: maybe [*] const VkGraphicsPipelineCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pPipelines: maybe [*] VkPipeline)->VkResult
+alias PFN_vkCreateGraphicsPipelines                      = func(device: VkDevice, pipelineCache: VkPipelineCache, createInfoCount: u32, pCreateInfos: maybe [*] const VkGraphicsPipelineCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pPipelines: maybe [*] VkPipeline)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateComputePipelines = func(device: VkDevice, pipelineCache: VkPipelineCache, createInfoCount: u32, pCreateInfos: maybe [*] const VkComputePipelineCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pPipelines: maybe [*] VkPipeline)->VkResult
+alias PFN_vkCreateComputePipelines                       = func(device: VkDevice, pipelineCache: VkPipelineCache, createInfoCount: u32, pCreateInfos: maybe [*] const VkComputePipelineCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pPipelines: maybe [*] VkPipeline)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyPipeline = func(device: VkDevice, pipeline: VkPipeline, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyPipeline                              = func(device: VkDevice, pipeline: VkPipeline, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreatePipelineLayout = func(device: VkDevice, pCreateInfo: maybe *const VkPipelineLayoutCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pPipelineLayout: maybe *VkPipelineLayout)->VkResult
+alias PFN_vkCreatePipelineLayout                         = func(device: VkDevice, pCreateInfo: maybe *const VkPipelineLayoutCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pPipelineLayout: maybe *VkPipelineLayout)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyPipelineLayout = func(device: VkDevice, pipelineLayout: VkPipelineLayout, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyPipelineLayout                        = func(device: VkDevice, pipelineLayout: VkPipelineLayout, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateSampler = func(device: VkDevice, pCreateInfo: maybe *const VkSamplerCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pSampler: maybe *VkSampler)->VkResult
+alias PFN_vkCreateSampler                                = func(device: VkDevice, pCreateInfo: maybe *const VkSamplerCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pSampler: maybe *VkSampler)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroySampler = func(device: VkDevice, sampler: VkSampler, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroySampler                               = func(device: VkDevice, sampler: VkSampler, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateDescriptorSetLayout = func(device: VkDevice, pCreateInfo: maybe *const VkDescriptorSetLayoutCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pSetLayout: maybe *VkDescriptorSetLayout)->VkResult
+alias PFN_vkCreateDescriptorSetLayout                    = func(device: VkDevice, pCreateInfo: maybe *const VkDescriptorSetLayoutCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pSetLayout: maybe *VkDescriptorSetLayout)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyDescriptorSetLayout = func(device: VkDevice, descriptorSetLayout: VkDescriptorSetLayout, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyDescriptorSetLayout                   = func(device: VkDevice, descriptorSetLayout: VkDescriptorSetLayout, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateDescriptorPool = func(device: VkDevice, pCreateInfo: maybe *const VkDescriptorPoolCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pDescriptorPool: maybe *VkDescriptorPool)->VkResult
+alias PFN_vkCreateDescriptorPool                         = func(device: VkDevice, pCreateInfo: maybe *const VkDescriptorPoolCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pDescriptorPool: maybe *VkDescriptorPool)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyDescriptorPool = func(device: VkDevice, descriptorPool: VkDescriptorPool, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyDescriptorPool                        = func(device: VkDevice, descriptorPool: VkDescriptorPool, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkResetDescriptorPool = func(device: VkDevice, descriptorPool: VkDescriptorPool, flags: VkDescriptorPoolResetFlags)->VkResult
+alias PFN_vkResetDescriptorPool                          = func(device: VkDevice, descriptorPool: VkDescriptorPool, flags: VkDescriptorPoolResetFlags)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkAllocateDescriptorSets = func(device: VkDevice, pAllocateInfo: maybe *const VkDescriptorSetAllocateInfo, pDescriptorSets: maybe [*] VkDescriptorSet)->VkResult
+alias PFN_vkAllocateDescriptorSets                       = func(device: VkDevice, pAllocateInfo: maybe *const VkDescriptorSetAllocateInfo, pDescriptorSets: maybe [*] VkDescriptorSet)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkFreeDescriptorSets = func(device: VkDevice, descriptorPool: VkDescriptorPool, descriptorSetCount: u32, pDescriptorSets: maybe [*] const VkDescriptorSet)->VkResult
+alias PFN_vkFreeDescriptorSets                           = func(device: VkDevice, descriptorPool: VkDescriptorPool, descriptorSetCount: u32, pDescriptorSets: maybe [*] const VkDescriptorSet)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkUpdateDescriptorSets = func(device: VkDevice, descriptorWriteCount: u32, pDescriptorWrites: maybe [*] const VkWriteDescriptorSet, descriptorCopyCount: u32, pDescriptorCopies: maybe [*] const VkCopyDescriptorSet)
+alias PFN_vkUpdateDescriptorSets                         = func(device: VkDevice, descriptorWriteCount: u32, pDescriptorWrites: maybe [*] const VkWriteDescriptorSet, descriptorCopyCount: u32, pDescriptorCopies: maybe [*] const VkCopyDescriptorSet)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateFramebuffer = func(device: VkDevice, pCreateInfo: maybe *const VkFramebufferCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pFramebuffer: maybe *VkFramebuffer)->VkResult
+alias PFN_vkCreateFramebuffer                            = func(device: VkDevice, pCreateInfo: maybe *const VkFramebufferCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pFramebuffer: maybe *VkFramebuffer)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyFramebuffer = func(device: VkDevice, framebuffer: VkFramebuffer, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyFramebuffer                           = func(device: VkDevice, framebuffer: VkFramebuffer, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateRenderPass = func(device: VkDevice, pCreateInfo: maybe *const VkRenderPassCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pRenderPass: maybe *VkRenderPass)->VkResult
+alias PFN_vkCreateRenderPass                             = func(device: VkDevice, pCreateInfo: maybe *const VkRenderPassCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pRenderPass: maybe *VkRenderPass)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyRenderPass = func(device: VkDevice, renderPass: VkRenderPass, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyRenderPass                            = func(device: VkDevice, renderPass: VkRenderPass, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkGetRenderAreaGranularity = func(device: VkDevice, renderPass: VkRenderPass, pGranularity: maybe *VkExtent2D)
+alias PFN_vkGetRenderAreaGranularity                     = func(device: VkDevice, renderPass: VkRenderPass, pGranularity: maybe *VkExtent2D)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateCommandPool = func(device: VkDevice, pCreateInfo: maybe *const VkCommandPoolCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pCommandPool: maybe *VkCommandPool)->VkResult
+alias PFN_vkCreateCommandPool                            = func(device: VkDevice, pCreateInfo: maybe *const VkCommandPoolCreateInfo, pAllocator: maybe *const VkAllocationCallbacks, pCommandPool: maybe *VkCommandPool)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyCommandPool = func(device: VkDevice, commandPool: VkCommandPool, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyCommandPool                           = func(device: VkDevice, commandPool: VkCommandPool, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkResetCommandPool = func(device: VkDevice, commandPool: VkCommandPool, flags: VkCommandPoolResetFlags)->VkResult
+alias PFN_vkResetCommandPool                             = func(device: VkDevice, commandPool: VkCommandPool, flags: VkCommandPoolResetFlags)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkAllocateCommandBuffers = func(device: VkDevice, pAllocateInfo: maybe *const VkCommandBufferAllocateInfo, pCommandBuffers: maybe [*] VkCommandBuffer)->VkResult
+alias PFN_vkAllocateCommandBuffers                       = func(device: VkDevice, pAllocateInfo: maybe *const VkCommandBufferAllocateInfo, pCommandBuffers: maybe [*] VkCommandBuffer)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkFreeCommandBuffers = func(device: VkDevice, commandPool: VkCommandPool, commandBufferCount: u32, pCommandBuffers: maybe [*] const VkCommandBuffer)
+alias PFN_vkFreeCommandBuffers                           = func(device: VkDevice, commandPool: VkCommandPool, commandBufferCount: u32, pCommandBuffers: maybe [*] const VkCommandBuffer)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkBeginCommandBuffer = func(commandBuffer: VkCommandBuffer, pBeginInfo: maybe *const VkCommandBufferBeginInfo)->VkResult
+alias PFN_vkBeginCommandBuffer                           = func(commandBuffer: VkCommandBuffer, pBeginInfo: maybe *const VkCommandBufferBeginInfo)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkEndCommandBuffer = func(commandBuffer: VkCommandBuffer)->VkResult
+alias PFN_vkEndCommandBuffer                             = func(commandBuffer: VkCommandBuffer)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkResetCommandBuffer = func(commandBuffer: VkCommandBuffer, flags: VkCommandBufferResetFlags)->VkResult
+alias PFN_vkResetCommandBuffer                           = func(commandBuffer: VkCommandBuffer, flags: VkCommandBufferResetFlags)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdBindPipeline = func(commandBuffer: VkCommandBuffer, pipelineBindPoint: VkPipelineBindPoint, pipeline: VkPipeline)
+alias PFN_vkCmdBindPipeline                              = func(commandBuffer: VkCommandBuffer, pipelineBindPoint: VkPipelineBindPoint, pipeline: VkPipeline)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdSetViewport = func(commandBuffer: VkCommandBuffer, firstViewport: u32, viewportCount: u32, pViewports: maybe [*] const VkViewport)
+alias PFN_vkCmdSetViewport                               = func(commandBuffer: VkCommandBuffer, firstViewport: u32, viewportCount: u32, pViewports: maybe [*] const VkViewport)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdSetScissor = func(commandBuffer: VkCommandBuffer, firstScissor: u32, scissorCount: u32, pScissors: maybe [*] const VkRect2D)
+alias PFN_vkCmdSetScissor                                = func(commandBuffer: VkCommandBuffer, firstScissor: u32, scissorCount: u32, pScissors: maybe [*] const VkRect2D)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdSetLineWidth = func(commandBuffer: VkCommandBuffer, lineWidth: f32)
+alias PFN_vkCmdSetLineWidth                              = func(commandBuffer: VkCommandBuffer, lineWidth: f32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdSetDepthBias = func(commandBuffer: VkCommandBuffer, depthBiasConstantFactor: f32, depthBiasClamp: f32, depthBiasSlopeFactor: f32)
+alias PFN_vkCmdSetDepthBias                              = func(commandBuffer: VkCommandBuffer, depthBiasConstantFactor: f32, depthBiasClamp: f32, depthBiasSlopeFactor: f32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdSetBlendConstants = func(commandBuffer: VkCommandBuffer, blendConstants: [4] f32)
+alias PFN_vkCmdSetBlendConstants                         = func(commandBuffer: VkCommandBuffer, blendConstants: [4] f32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdSetDepthBounds = func(commandBuffer: VkCommandBuffer, minDepthBounds: f32, maxDepthBounds: f32)
+alias PFN_vkCmdSetDepthBounds                            = func(commandBuffer: VkCommandBuffer, minDepthBounds: f32, maxDepthBounds: f32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdSetStencilCompareMask = func(commandBuffer: VkCommandBuffer, faceMask: VkStencilFaceFlags, compareMask: u32)
+alias PFN_vkCmdSetStencilCompareMask                     = func(commandBuffer: VkCommandBuffer, faceMask: VkStencilFaceFlags, compareMask: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdSetStencilWriteMask = func(commandBuffer: VkCommandBuffer, faceMask: VkStencilFaceFlags, writeMask: u32)
+alias PFN_vkCmdSetStencilWriteMask                       = func(commandBuffer: VkCommandBuffer, faceMask: VkStencilFaceFlags, writeMask: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdSetStencilReference = func(commandBuffer: VkCommandBuffer, faceMask: VkStencilFaceFlags, reference: u32)
+alias PFN_vkCmdSetStencilReference                       = func(commandBuffer: VkCommandBuffer, faceMask: VkStencilFaceFlags, reference: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdBindDescriptorSets = func(commandBuffer: VkCommandBuffer, pipelineBindPoint: VkPipelineBindPoint, layout: VkPipelineLayout, firstSet: u32, descriptorSetCount: u32, pDescriptorSets: maybe [*] const VkDescriptorSet, dynamicOffsetCount: u32, pDynamicOffsets: maybe [*] const u32)
+alias PFN_vkCmdBindDescriptorSets                        = func(commandBuffer: VkCommandBuffer, pipelineBindPoint: VkPipelineBindPoint, layout: VkPipelineLayout, firstSet: u32, descriptorSetCount: u32, pDescriptorSets: maybe [*] const VkDescriptorSet, dynamicOffsetCount: u32, pDynamicOffsets: maybe [*] const u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdBindIndexBuffer = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, indexType: VkIndexType)
+alias PFN_vkCmdBindIndexBuffer                           = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, indexType: VkIndexType)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdBindVertexBuffers = func(commandBuffer: VkCommandBuffer, firstBinding: u32, bindingCount: u32, pBuffers: maybe [*] const VkBuffer, pOffsets: maybe [*] const VkDeviceSize)
+alias PFN_vkCmdBindVertexBuffers                         = func(commandBuffer: VkCommandBuffer, firstBinding: u32, bindingCount: u32, pBuffers: maybe [*] const VkBuffer, pOffsets: maybe [*] const VkDeviceSize)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdDraw = func(commandBuffer: VkCommandBuffer, vertexCount: u32, instanceCount: u32, firstVertex: u32, firstInstance: u32)
+alias PFN_vkCmdDraw                                      = func(commandBuffer: VkCommandBuffer, vertexCount: u32, instanceCount: u32, firstVertex: u32, firstInstance: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdDrawIndexed = func(commandBuffer: VkCommandBuffer, indexCount: u32, instanceCount: u32, firstIndex: u32, vertexOffset: s32, firstInstance: u32)
+alias PFN_vkCmdDrawIndexed                               = func(commandBuffer: VkCommandBuffer, indexCount: u32, instanceCount: u32, firstIndex: u32, vertexOffset: s32, firstInstance: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdDrawIndirect = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, drawCount: u32, stride: u32)
+alias PFN_vkCmdDrawIndirect                              = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, drawCount: u32, stride: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdDrawIndexedIndirect = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, drawCount: u32, stride: u32)
+alias PFN_vkCmdDrawIndexedIndirect                       = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, drawCount: u32, stride: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdDispatch = func(commandBuffer: VkCommandBuffer, groupCountX: u32, groupCountY: u32, groupCountZ: u32)
+alias PFN_vkCmdDispatch                                  = func(commandBuffer: VkCommandBuffer, groupCountX: u32, groupCountY: u32, groupCountZ: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdDispatchIndirect = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize)
+alias PFN_vkCmdDispatchIndirect                          = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdCopyBuffer = func(commandBuffer: VkCommandBuffer, srcBuffer: VkBuffer, dstBuffer: VkBuffer, regionCount: u32, pRegions: maybe [*] const VkBufferCopy)
+alias PFN_vkCmdCopyBuffer                                = func(commandBuffer: VkCommandBuffer, srcBuffer: VkBuffer, dstBuffer: VkBuffer, regionCount: u32, pRegions: maybe [*] const VkBufferCopy)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdCopyImage = func(commandBuffer: VkCommandBuffer, srcImage: VkImage, srcImageLayout: VkImageLayout, dstImage: VkImage, dstImageLayout: VkImageLayout, regionCount: u32, pRegions: maybe [*] const VkImageCopy)
+alias PFN_vkCmdCopyImage                                 = func(commandBuffer: VkCommandBuffer, srcImage: VkImage, srcImageLayout: VkImageLayout, dstImage: VkImage, dstImageLayout: VkImageLayout, regionCount: u32, pRegions: maybe [*] const VkImageCopy)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdBlitImage = func(commandBuffer: VkCommandBuffer, srcImage: VkImage, srcImageLayout: VkImageLayout, dstImage: VkImage, dstImageLayout: VkImageLayout, regionCount: u32, pRegions: maybe [*] const VkImageBlit, filter: VkFilter)
+alias PFN_vkCmdBlitImage                                 = func(commandBuffer: VkCommandBuffer, srcImage: VkImage, srcImageLayout: VkImageLayout, dstImage: VkImage, dstImageLayout: VkImageLayout, regionCount: u32, pRegions: maybe [*] const VkImageBlit, filter: VkFilter)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdCopyBufferToImage = func(commandBuffer: VkCommandBuffer, srcBuffer: VkBuffer, dstImage: VkImage, dstImageLayout: VkImageLayout, regionCount: u32, pRegions: maybe [*] const VkBufferImageCopy)
+alias PFN_vkCmdCopyBufferToImage                         = func(commandBuffer: VkCommandBuffer, srcBuffer: VkBuffer, dstImage: VkImage, dstImageLayout: VkImageLayout, regionCount: u32, pRegions: maybe [*] const VkBufferImageCopy)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdCopyImageToBuffer = func(commandBuffer: VkCommandBuffer, srcImage: VkImage, srcImageLayout: VkImageLayout, dstBuffer: VkBuffer, regionCount: u32, pRegions: maybe [*] const VkBufferImageCopy)
+alias PFN_vkCmdCopyImageToBuffer                         = func(commandBuffer: VkCommandBuffer, srcImage: VkImage, srcImageLayout: VkImageLayout, dstBuffer: VkBuffer, regionCount: u32, pRegions: maybe [*] const VkBufferImageCopy)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdUpdateBuffer = func(commandBuffer: VkCommandBuffer, dstBuffer: VkBuffer, dstOffset: VkDeviceSize, dataSize: VkDeviceSize, pData: maybe *const void)
+alias PFN_vkCmdUpdateBuffer                              = func(commandBuffer: VkCommandBuffer, dstBuffer: VkBuffer, dstOffset: VkDeviceSize, dataSize: VkDeviceSize, pData: maybe *const void)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdFillBuffer = func(commandBuffer: VkCommandBuffer, dstBuffer: VkBuffer, dstOffset: VkDeviceSize, size: VkDeviceSize, data: u32)
+alias PFN_vkCmdFillBuffer                                = func(commandBuffer: VkCommandBuffer, dstBuffer: VkBuffer, dstOffset: VkDeviceSize, size: VkDeviceSize, data: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdClearColorImage = func(commandBuffer: VkCommandBuffer, image: VkImage, imageLayout: VkImageLayout, pColor: maybe *const VkClearColorValue, rangeCount: u32, pRanges: maybe [*] const VkImageSubresourceRange)
+alias PFN_vkCmdClearColorImage                           = func(commandBuffer: VkCommandBuffer, image: VkImage, imageLayout: VkImageLayout, pColor: maybe *const VkClearColorValue, rangeCount: u32, pRanges: maybe [*] const VkImageSubresourceRange)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdClearDepthStencilImage = func(commandBuffer: VkCommandBuffer, image: VkImage, imageLayout: VkImageLayout, pDepthStencil: maybe *const VkClearDepthStencilValue, rangeCount: u32, pRanges: maybe [*] const VkImageSubresourceRange)
+alias PFN_vkCmdClearDepthStencilImage                    = func(commandBuffer: VkCommandBuffer, image: VkImage, imageLayout: VkImageLayout, pDepthStencil: maybe *const VkClearDepthStencilValue, rangeCount: u32, pRanges: maybe [*] const VkImageSubresourceRange)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdClearAttachments = func(commandBuffer: VkCommandBuffer, attachmentCount: u32, pAttachments: maybe [*] const VkClearAttachment, rectCount: u32, pRects: maybe [*] const VkClearRect)
+alias PFN_vkCmdClearAttachments                          = func(commandBuffer: VkCommandBuffer, attachmentCount: u32, pAttachments: maybe [*] const VkClearAttachment, rectCount: u32, pRects: maybe [*] const VkClearRect)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdResolveImage = func(commandBuffer: VkCommandBuffer, srcImage: VkImage, srcImageLayout: VkImageLayout, dstImage: VkImage, dstImageLayout: VkImageLayout, regionCount: u32, pRegions: maybe [*] const VkImageResolve)
+alias PFN_vkCmdResolveImage                              = func(commandBuffer: VkCommandBuffer, srcImage: VkImage, srcImageLayout: VkImageLayout, dstImage: VkImage, dstImageLayout: VkImageLayout, regionCount: u32, pRegions: maybe [*] const VkImageResolve)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdSetEvent = func(commandBuffer: VkCommandBuffer, event: VkEvent, stageMask: VkPipelineStageFlags)
+alias PFN_vkCmdSetEvent                                  = func(commandBuffer: VkCommandBuffer, event: VkEvent, stageMask: VkPipelineStageFlags)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdResetEvent = func(commandBuffer: VkCommandBuffer, event: VkEvent, stageMask: VkPipelineStageFlags)
+alias PFN_vkCmdResetEvent                                = func(commandBuffer: VkCommandBuffer, event: VkEvent, stageMask: VkPipelineStageFlags)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdWaitEvents = func(commandBuffer: VkCommandBuffer, eventCount: u32, pEvents: maybe [*] const VkEvent, srcStageMask: VkPipelineStageFlags, dstStageMask: VkPipelineStageFlags, memoryBarrierCount: u32, pMemoryBarriers: maybe [*] const VkMemoryBarrier, bufferMemoryBarrierCount: u32, pBufferMemoryBarriers: maybe [*] const VkBufferMemoryBarrier, imageMemoryBarrierCount: u32, pImageMemoryBarriers: maybe [*] const VkImageMemoryBarrier)
+alias PFN_vkCmdWaitEvents                                = func(commandBuffer: VkCommandBuffer, eventCount: u32, pEvents: maybe [*] const VkEvent, srcStageMask: VkPipelineStageFlags, dstStageMask: VkPipelineStageFlags, memoryBarrierCount: u32, pMemoryBarriers: maybe [*] const VkMemoryBarrier, bufferMemoryBarrierCount: u32, pBufferMemoryBarriers: maybe [*] const VkBufferMemoryBarrier, imageMemoryBarrierCount: u32, pImageMemoryBarriers: maybe [*] const VkImageMemoryBarrier)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdPipelineBarrier = func(commandBuffer: VkCommandBuffer, srcStageMask: VkPipelineStageFlags, dstStageMask: VkPipelineStageFlags, dependencyFlags: VkDependencyFlags, memoryBarrierCount: u32, pMemoryBarriers: maybe [*] const VkMemoryBarrier, bufferMemoryBarrierCount: u32, pBufferMemoryBarriers: maybe [*] const VkBufferMemoryBarrier, imageMemoryBarrierCount: u32, pImageMemoryBarriers: maybe [*] const VkImageMemoryBarrier)
+alias PFN_vkCmdPipelineBarrier                           = func(commandBuffer: VkCommandBuffer, srcStageMask: VkPipelineStageFlags, dstStageMask: VkPipelineStageFlags, dependencyFlags: VkDependencyFlags, memoryBarrierCount: u32, pMemoryBarriers: maybe [*] const VkMemoryBarrier, bufferMemoryBarrierCount: u32, pBufferMemoryBarriers: maybe [*] const VkBufferMemoryBarrier, imageMemoryBarrierCount: u32, pImageMemoryBarriers: maybe [*] const VkImageMemoryBarrier)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdBeginQuery = func(commandBuffer: VkCommandBuffer, queryPool: VkQueryPool, query: u32, flags: VkQueryControlFlags)
+alias PFN_vkCmdBeginQuery                                = func(commandBuffer: VkCommandBuffer, queryPool: VkQueryPool, query: u32, flags: VkQueryControlFlags)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdEndQuery = func(commandBuffer: VkCommandBuffer, queryPool: VkQueryPool, query: u32)
+alias PFN_vkCmdEndQuery                                  = func(commandBuffer: VkCommandBuffer, queryPool: VkQueryPool, query: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdResetQueryPool = func(commandBuffer: VkCommandBuffer, queryPool: VkQueryPool, firstQuery: u32, queryCount: u32)
+alias PFN_vkCmdResetQueryPool                            = func(commandBuffer: VkCommandBuffer, queryPool: VkQueryPool, firstQuery: u32, queryCount: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdWriteTimestamp = func(commandBuffer: VkCommandBuffer, pipelineStage: VkPipelineStageFlagBits, queryPool: VkQueryPool, query: u32)
+alias PFN_vkCmdWriteTimestamp                            = func(commandBuffer: VkCommandBuffer, pipelineStage: VkPipelineStageFlagBits, queryPool: VkQueryPool, query: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdCopyQueryPoolResults = func(commandBuffer: VkCommandBuffer, queryPool: VkQueryPool, firstQuery: u32, queryCount: u32, dstBuffer: VkBuffer, dstOffset: VkDeviceSize, stride: VkDeviceSize, flags: VkQueryResultFlags)
+alias PFN_vkCmdCopyQueryPoolResults                      = func(commandBuffer: VkCommandBuffer, queryPool: VkQueryPool, firstQuery: u32, queryCount: u32, dstBuffer: VkBuffer, dstOffset: VkDeviceSize, stride: VkDeviceSize, flags: VkQueryResultFlags)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdPushConstants = func(commandBuffer: VkCommandBuffer, layout: VkPipelineLayout, stageFlags: VkShaderStageFlags, offset: u32, size: u32, pValues: maybe *const void)
+alias PFN_vkCmdPushConstants                             = func(commandBuffer: VkCommandBuffer, layout: VkPipelineLayout, stageFlags: VkShaderStageFlags, offset: u32, size: u32, pValues: maybe *const void)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdBeginRenderPass = func(commandBuffer: VkCommandBuffer, pRenderPassBegin: maybe *const VkRenderPassBeginInfo, contents: VkSubpassContents)
+alias PFN_vkCmdBeginRenderPass                           = func(commandBuffer: VkCommandBuffer, pRenderPassBegin: maybe *const VkRenderPassBeginInfo, contents: VkSubpassContents)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdNextSubpass = func(commandBuffer: VkCommandBuffer, contents: VkSubpassContents)
+alias PFN_vkCmdNextSubpass                               = func(commandBuffer: VkCommandBuffer, contents: VkSubpassContents)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdEndRenderPass = func(commandBuffer: VkCommandBuffer)
+alias PFN_vkCmdEndRenderPass                             = func(commandBuffer: VkCommandBuffer)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdExecuteCommands = func(commandBuffer: VkCommandBuffer, commandBufferCount: u32, pCommandBuffers: maybe [*] const VkCommandBuffer)
+alias PFN_vkCmdExecuteCommands                           = func(commandBuffer: VkCommandBuffer, commandBufferCount: u32, pCommandBuffers: maybe [*] const VkCommandBuffer)

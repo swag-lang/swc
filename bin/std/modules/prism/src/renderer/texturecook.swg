@@ -13,10 +13,10 @@ using Core, Core.Math, Assets
 // belongs to the renderer, which outlives the decodes.
 struct TextureCook
 {
-    enabled:     bool       // Whether the image is cooked into a pack.
-    key:         Cook.Key   // Key of the pack, once the lookup computed it.
-    blocks:      bool       // Whether the levels are BC7 blocks rather than RGBA8 texels.
-    linearLight: bool       // Whether finer levels average color in linear light: images only read as color.
+    enabled:     bool         // Whether the image is cooked into a pack.
+    key:         Cook.Key     // Key of the pack, once the lookup computed it.
+    blocks:      bool         // Whether the levels are BC7 blocks rather than RGBA8 texels.
+    linearLight: bool         // Whether finer levels average color in linear light: images only read as color.
 }
 
 // The descriptor of a cooked texture in its pack.
@@ -94,7 +94,10 @@ impl TextureCook
         var head: CookedTextureDescriptor
         Memory.copy(ref head, descriptor.buffer, #sizeof(CookedTextureDescriptor))
         let format = .blocks ? cast(u32, TextureFormat.Bc7) : cast(u32, TextureFormat.Rgba8)
-        return head.format == format and head.width and head.height and head.levels == levelCountOf(head.width, head.height)
+        return head.format == format and
+               head.width and
+               head.height and
+               head.levels == levelCountOf(head.width, head.height)
     }
 
     // Returns the levels of a full chain for level zero of `width` by `height`.
@@ -104,7 +107,7 @@ impl TextureCook
         var result = 1_u32
         while size > 1
         {
-            size >>= 1
+            size   >>= 1
             result += 1
         }
 
@@ -157,7 +160,7 @@ impl TextureCook
         }
 
         let descriptor = CookedTextureDescriptor{cast(u32, cooked.format), cooked.width, cooked.height, cast(u32, cooked.levels.count)}
-        var writer = Streaming.Pack.Writer.create(cooker().producer(), .key.value64())
+        var writer     = Streaming.Pack.Writer.create(cooker().producer(), .key.value64())
         writer.add(cast(u32, CookedSection.Texture), Resource, parts.toSlice(), Swag.makeSlice(cast([*] const u8, ref descriptor), #sizeof(CookedTextureDescriptor)))
         let bytes = writer.finish()
         cache.publish(cooker(), .key, bytes.toSlice())
@@ -268,11 +271,11 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
 // What the decode of a range of cooked levels needs, captured by value by its closure.
 struct CookedLevelDecode
 {
-    first:  u32               // Largest level of the range.
-    count:  u32               // Levels of the range, down to the smallest.
+    first:  u32     // Largest level of the range.
+    count:  u32     // Levels of the range, down to the smallest.
     format: TextureFormat
-    width:  u32               // Width of level zero.
-    height: u32               // Height of level zero.
+    width:  u32     // Width of level zero.
+    height: u32     // Height of level zero.
 }
 
 // Turns a range of cooked levels, read smallest first, into a streamed range, largest first.
@@ -423,8 +426,11 @@ internal impl ImageStreaming
         }
 
         let resource = index.find(TextureCook.Resource)
-        if index.producer != TextureCook.cooker().producer() or index.key != image.cook.key.value64() or resource == Streaming.Pack.NoResource or
-           index.resourceKind(resource) != cast(u32, CookedSection.Texture) or not image.cook.accepts(index.descriptor(resource))
+        if index.producer != TextureCook.cooker().producer() or
+           index.key != image.cook.key.value64() or
+           resource == Streaming.Pack.NoResource or
+           index.resourceKind(resource) != cast(u32, CookedSection.Texture) or
+           not image.cook.accepts(index.descriptor(resource))
         {
             .recook(image)
             return
@@ -461,9 +467,9 @@ internal impl ImageStreaming
     // Requests `count` cooked levels of an image from `first` down, read as one range of its pack.
     mtd requestCookedRange(image: *StreamedImage, first, count: u32, after: [..] const Streaming.Request)->Streaming.Request
     {
-        let low  = image.levels.range(first + count - 1).offset
-        let high = image.levels.range(first).offset + image.levels.range(first).size
-        let job  = CookedLevelDecode{first, count, image.cook.blocks ? .Bc7 : .Rgba8, image.levels.width, image.levels.height}
+        let low    = image.levels.range(first + count - 1).offset
+        let high   = image.levels.range(first).offset + image.levels.range(first).size
+        let job    = CookedLevelDecode{first, count, image.cook.blocks ? .Bc7 : .Rgba8, image.levels.width, image.levels.height}
         let decode = func|job|(context: *Streaming.DecodeContext) fail
         {
             try decodeCookedLevels(context, job)

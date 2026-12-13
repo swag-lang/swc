@@ -11,10 +11,10 @@ const RangeMergeGap = 64 * 1024_u64
 struct ViewEncoding
 {
     decoder:    maybe *const Swag.TypeInfoStruct     // An `IBufferViewDecoder`; null for a plain view.
-    view:       u64             // Index of the view in the document, for errors.
-    byteStride: u64             // Bytes per element of the decoded view.
-    count:      u64             // Elements of the decoded view.
-    byteLength: u64             // Bytes of the view, kept from the decoded ones.
+    view:       u64     // Index of the view in the document, for errors.
+    byteStride: u64     // Bytes per element of the decoded view.
+    count:      u64     // Elements of the decoded view.
+    byteLength: u64     // Bytes of the view, kept from the decoded ones.
     mode:       String
     filter:     String
 }
@@ -98,14 +98,14 @@ struct PrimitiveRecipe
     primitive:    PrimitiveEntry
     accessors:    Array!{AccessorEntry}
     views:        Array!{BufferViewEntry}
-    viewRanges:   Array!{u32}     // Index in `PrimitiveFile.ranges` of the range holding each view.
-    viewOffsets:  Array!{u64}     // Offset of each view in the decoded bytes of its range.
-    texCoordSets: u32             // Bit `n` set when a material reads coordinate set `n`.
-    quantized:    bool            // Whether `KHR_mesh_quantization` widens the accepted encodings.
-    tangentSet:   u32 = Missing   // Coordinate set of the tangents generated when the file has none; `Missing` for none.
+    viewRanges:   Array!{u32}       // Index in `PrimitiveFile.ranges` of the range holding each view.
+    viewOffsets:  Array!{u64}       // Offset of each view in the decoded bytes of its range.
+    texCoordSets: u32               // Bit `n` set when a material reads coordinate set `n`.
+    quantized:    bool              // Whether `KHR_mesh_quantization` widens the accepted encodings.
+    tangentSet:   u32 = Missing     // Coordinate set of the tangents generated when the file has none; `Missing` for none.
     dracoDecoder: maybe *const Swag.TypeInfoStruct     // Decoder of a Draco primitive, chosen at import.
-    maxBytes:     u64             // Bytes the decoded arrays may take, the import's input limit.
-    user:         String          // Names the primitive in errors.
+    maxBytes:     u64               // Bytes the decoded arrays may take, the import's input limit.
+    user:         String            // Names the primitive in errors.
 }
 
 impl PrimitiveRecipe
@@ -115,17 +115,19 @@ impl PrimitiveRecipe
     mtd const decode(ranges: [..] [..] const u8)->Primitive fail
     {
         var parser: Parser
-        parser.document.accessors   = .accessors
-        parser.document.bufferViews = .views
+        parser.document.accessors    = .accessors
+        parser.document.bufferViews  = .views
         parser.options.maxInputBytes = .maxBytes
-        parser.quantized    = .quantized
-        parser.dracoDecoder = .dracoDecoder
+        parser.quantized             = .quantized
+        parser.dracoDecoder          = .dracoDecoder
         parser.accessorStorage.resize(.accessors.count)
         for view, index in .views
         {
             let range  = .viewRanges[index]
             let offset = .viewOffsets[index]
-            if range >= ranges.count or offset > ranges[range].count or view.byteLength > ranges[range].count - offset
+            if range >= ranges.count or
+               offset > ranges[range].count or
+               view.byteLength > ranges[range].count - offset
             {
                 fail invalidError("glTF % reads past the bytes read for it", .user)
             }
@@ -178,6 +180,7 @@ impl PrimitiveRecipe
             numbers.add(cast(u64, range))
             numbers.add(.viewOffsets[index])
         }
+
         var result = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, numbers.storage()), numbers.count * #sizeof(u64)), seed)
         result = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref .primitive.attributes), #sizeof(Attributes)), result)
         let draco = ref .primitive.extensions.KHR_draco_mesh_compression
@@ -217,7 +220,7 @@ private func positionBounds(accessor: *const AccessorEntry)->Bounds
         case ComponentUnsignedShort: return value / 65535
         case ComponentByte:          return Math.max(value / 127, -1)
         case ComponentShort:         return Math.max(value / 32767, -1)
-        default:                     return value
+        default: return value
         }
     }
 
@@ -233,10 +236,10 @@ private func positionBounds(accessor: *const AccessorEntry)->Bounds
 // come from, as `Parser.deferPrimitive` collects them.
 private struct Deferral
 {
-    recipe:   PrimitiveRecipe
-    pieces:   Array!{RangePiece}
+    recipe:    PrimitiveRecipe
+    pieces:    Array!{RangePiece}
     accessors: Array!{u32}     // Index in the recipe of each document accessor, plus one.
-    views:    Array!{u32}      // Index in the recipe of each compressed document view, plus one.
+    views:     Array!{u32}     // Index in the recipe of each compressed document view, plus one.
 }
 
 // Marks an accessor or a view that cannot be deferred.
@@ -305,10 +308,10 @@ impl Parser
         // Draco decoder fills reads no view.
         let decoded = ref compressed.attributes
         let target  = ref recipe.primitive.attributes
-        target.position = .deferAccessor(attributes.position, draco != null and decoded.position != Missing, ref deferral)
-        target.normal   = .deferAccessor(attributes.normal, draco != null and decoded.normal != Missing, ref deferral)
-        target.tangent  = .deferAccessor(attributes.tangent, draco != null and decoded.tangent != Missing, ref deferral)
-        target.color0   = .deferAccessor(attributes.color0, draco != null and decoded.color0 != Missing, ref deferral)
+        target.position  = .deferAccessor(attributes.position, draco != null and decoded.position != Missing, ref deferral)
+        target.normal    = .deferAccessor(attributes.normal, draco != null and decoded.normal != Missing, ref deferral)
+        target.tangent   = .deferAccessor(attributes.tangent, draco != null and decoded.tangent != Missing, ref deferral)
+        target.color0    = .deferAccessor(attributes.color0, draco != null and decoded.color0 != Missing, ref deferral)
         target.texCoord0 = .deferAccessor(attributes.texCoord0, draco != null and decoded.texCoord0 != Missing, ref deferral)
         for set in 1 until MaxTexCoordSets where texCoordSets & (1 << set)
         {
@@ -345,10 +348,10 @@ impl Parser
         file.indexCount  = indexCount
 
         mergePieces(ref deferral, ref result.deferred.ranges)
-        recipe.texCoordSets = texCoordSets
-        recipe.quantized    = .quantized
-        recipe.maxBytes     = .options.maxInputBytes
-        recipe.user         = user
+        recipe.texCoordSets    = texCoordSets
+        recipe.quantized       = .quantized
+        recipe.maxBytes        = .options.maxInputBytes
+        recipe.user            = user
         result.deferred.recipe = #move deferral.recipe
         return true
     }
@@ -427,7 +430,7 @@ impl Parser
         let recipe     = ref deferral.recipe
         let compressed = compressedView(view)
         var range: GeometryRange
-        var length = view.byteLength
+        var length     = view.byteLength
         if compressed
         {
             if deferral.views[index]
@@ -541,7 +544,10 @@ private func mergePieces(deferral: *Deferral, ranges: *Array!{GeometryRange})
         {
             let last = ranges.backPtr()
             let end  = last.offset + last.size
-            if not last.isEncoded() and not piece.range.isEncoded() and last.path == piece.range.path and piece.range.offset <= end + RangeMergeGap
+            if not last.isEncoded() and
+               not piece.range.isEncoded() and
+               last.path == piece.range.path and
+               piece.range.offset <= end + RangeMergeGap
             {
                 piece.merged = cast(u32, ranges.count - 1)
                 piece.offset = piece.range.offset - last.offset
@@ -558,7 +564,7 @@ private func mergePieces(deferral: *Deferral, ranges: *Array!{GeometryRange})
     for view in recipe.viewRanges.count
     {
         let piece = ref pieces[recipe.viewRanges[view]]
-        recipe.viewRanges[view]   = piece.merged
+        recipe.viewRanges[view]  = piece.merged
         recipe.viewOffsets[view] += piece.offset
     }
 }

@@ -91,7 +91,9 @@ impl Octahedron
     {
         let max    = .maxValue
         let center = .center
-        if (deref s == 0 and deref t == 0) or (deref s == 0 and deref t == max) or (deref s == max and deref t == 0)
+        if (deref s == 0 and deref t == 0) or
+           (deref s == 0 and deref t == max) or
+           (deref s == max and deref t == 0)
         {
             deref s = max
             deref t = max
@@ -185,8 +187,8 @@ impl Octahedron
             swap(ref us, ref ut)
         }
 
-        us += cornerS
-        ut += cornerT
+        us      += cornerS
+        ut      += cornerT
         deref s = cast #wrap (s32, us) / 2
         deref t = cast #wrap (s32, ut) / 2
     }
@@ -219,26 +221,26 @@ struct ParentAttribute
 // One prediction scheme with its transform, as an integer attribute decoder selected it.
 struct Prediction
 {
-    method:          s32
-    transform:       s32
-    components:      u32
-    minValue:        s32
-    maxValue:        s32
-    maxDifference:   s32
-    octahedron:      Octahedron
-    view:            TableView
-    dataToCorner:    [..] const u32 = []
-    vertexToData:    [..] const u32 = []
-    hasMeshData:     bool
-    parent:          ParentAttribute
-    creaseFlags:     [4] Array!{bool}
-    orientations:    Array!{bool}
-    maxPredicted:    s64 = -1
-    flips:           RansBitDecoder
-    predictions:     Array!{s32}
-    zero:            Array!{s32}
-    positions:       Array!{s32}     // The parent position of every entry, then zeros for a missing one.
-    positionCount:   u32
+    method:        s32
+    transform:     s32
+    components:    u32
+    minValue:      s32
+    maxValue:      s32
+    maxDifference: s32
+    octahedron:    Octahedron
+    view:          TableView
+    dataToCorner:  [..] const u32 = []
+    vertexToData:  [..] const u32 = []
+    hasMeshData:   bool
+    parent:        ParentAttribute
+    creaseFlags:   [4] Array!{bool}
+    orientations:  Array!{bool}
+    maxPredicted:  s64 = -1
+    flips:         RansBitDecoder
+    predictions:   Array!{s32}
+    zero:          Array!{s32}
+    positions:     Array!{s32}     // The parent position of every entry, then zeros for a missing one.
+    positionCount: u32
 }
 
 impl Prediction
@@ -291,6 +293,7 @@ impl Prediction
             }
 
             .orientations.resize(cast(u64, count))
+
             // A zero bit flips the orientation of the entry before.
             var decoder: RansBitDecoder
             try decoder.start(reader)
@@ -350,6 +353,7 @@ impl Prediction
         switch .transform
         {
         case TransformWrap:
+
             // The prediction never overlaps the entry it corrects.
             let minValue = cast(s64, .minValue)
             let maxValue = cast(s64, .maxValue)
@@ -522,7 +526,7 @@ impl Prediction
         .originalValue(unwrap .zero.buffer, values)
         for entry in 1 until mapSize
         {
-            let start = .dataToCorner[entry]
+            let start  = .dataToCorner[entry]
             var corner = start
             var count  = 0_s32
             var steps  = 0_u64
@@ -544,7 +548,7 @@ impl Prediction
                 }
 
                 corner = .view.swingRight(corner)
-                steps += 1
+                steps  += 1
                 if corner == start or steps > limit
                 {
                     corner = Invalid
@@ -596,7 +600,7 @@ impl Prediction
                 }
 
                 corner = isFirst ? .view.swingLeft(corner) : .view.swingRight(corner)
-                steps += 1
+                steps  += 1
                 if corner == start or steps > limit
                 {
                     break
@@ -731,10 +735,10 @@ impl Prediction
                 let pnNorm = cast #wrap (u64, pn[0] * pn[0] + pn[1] * pn[1] + pn[2] * pn[2])
                 if pnNorm != 0
                 {
-                    let cnDotPn  = pn[0] * cn[0] + pn[1] * cn[1] + pn[2] * cn[2]
-                    let pnU      = previousU - nextU
-                    let pnV      = previousV - nextV
-                    let nAbsMax  = Math.max(Math.abs(nextU), Math.abs(nextV))
+                    let cnDotPn = pn[0] * cn[0] + pn[1] * cn[1] + pn[2] * cn[2]
+                    let pnU     = previousU - nextU
+                    let pnV     = previousV - nextV
+                    let nAbsMax = Math.max(Math.abs(nextU), Math.abs(nextV))
                     if cast #wrap (u64, nAbsMax) > cast(u64, Swag.S64.Max) / pnNorm
                     {
                         fail InvalidFormatError{"Draco texture coordinate prediction overflows"}
@@ -746,8 +750,8 @@ impl Prediction
                         fail InvalidFormatError{"Draco texture coordinate prediction overflows"}
                     }
 
-                    let xU      = cast #wrap (s64, cast #wrap (u64, nextU) * pnNorm + cast #wrap (u64, pnU) * cast #wrap (u64, cnDotPn))
-                    let xV      = cast #wrap (s64, cast #wrap (u64, nextV) * pnNorm + cast #wrap (u64, pnV) * cast #wrap (u64, cnDotPn))
+                    let xU       = cast #wrap (s64, cast #wrap (u64, nextU) * pnNorm + cast #wrap (u64, pnU) * cast #wrap (u64, cnDotPn))
+                    let xV       = cast #wrap (s64, cast #wrap (u64, nextV) * pnNorm + cast #wrap (u64, pnV) * cast #wrap (u64, cnDotPn))
                     let pnAbsMax = Math.max(Math.max(Math.abs(pn[0]), Math.abs(pn[1])), Math.abs(pn[2]))
                     if Math.abs(cnDotPn) > Swag.S64.Max / pnAbsMax
                     {
@@ -839,9 +843,9 @@ impl Prediction
             let centerY = cast(s64, center[1])
             let centerZ = cast(s64, center[2])
             var normalX, normalY, normalZ: u64
-            var corner = start
-            var left   = true
-            var steps  = 0_u64
+            var corner  = start
+            var left    = true
+            var steps   = 0_u64
             while corner != Invalid
             {
                 // The area-weighted normal of the face, in wrapping arithmetic as the reference decoder.
@@ -943,9 +947,11 @@ func rotate(s, t: *s32, count: s32)
     case 1:
         deref s = y
         deref t = -x
+
     case 2:
         deref s = -x
         deref t = -y
+
     case 3:
         deref s = -y
         deref t = x

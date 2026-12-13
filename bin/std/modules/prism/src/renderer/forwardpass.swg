@@ -139,8 +139,8 @@ struct Vertex
 // their records and maps through the bindless tables.
 func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList)
 {
-    let pipelines = pass == .Shadow and renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
-    var pipeline  = Swag.U32.Max
+    let pipelines  = pass == .Shadow and renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
+    var pipeline   = Swag.U32.Max
     var primitive  = Swag.U32.Max
     var boundLevel = NoLevel
     var constants  = renderer.forwardConstants()
@@ -225,7 +225,7 @@ struct DepthPrepass
     renderer: *const Renderer
     world:    *const RenderWorld
     frame:    FrameUniforms
-    color:    GraphResource      // Scene color whose depth it writes.
+    color:    GraphResource     // Scene color whose depth it writes.
 }
 
 impl DepthPrepass
@@ -266,8 +266,8 @@ struct ForwardPass
     renderer:       *const Renderer
     world:          *const RenderWorld
     frame:          FrameUniforms
-    color:          GraphResource           // Scene color it draws into.
-    screenLighting: ScreenLightingInputs    // What the screen-space passes computed, when the frame has them.
+    color:          GraphResource            // Scene color it draws into.
+    screenLighting: ScreenLightingInputs     // What the screen-space passes computed, when the frame has them.
 }
 
 impl ForwardPass
@@ -338,7 +338,7 @@ impl IRenderPass for ForwardPass
         // the draws.
         if end > draws
         {
-            let environment = unwrap renderer.frameEnvironment
+            let environment       = unwrap renderer.frameEnvironment
             let disk: [2] Vector4 = [environment.sun, environment.sunDisk]
             commands.setUniforms(SolarDiskBinding, disk)
             commands.setPipeline(renderer.backgroundPipeline)

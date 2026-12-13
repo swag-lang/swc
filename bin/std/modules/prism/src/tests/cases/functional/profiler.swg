@@ -50,8 +50,8 @@ func triangleScene()->Scene
 {
     var result:    #returntype
     var primitive: Primitive
-    let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
-    let indices: [3] u32     = [0, 1, 2]
+    let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    let indices:   [3] u32     = [0, 1, 2]
     primitive.positions.add(corners)
     primitive.indices.add(indices)
 
@@ -86,7 +86,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 // through the longest child without the waits, and summaries of the recent frames.
 #test
 {
-    var now: u64
+    var now:    u64
     var device: RecordingDevice
     device.featureSet.timestamps = false
     let gpu: IDevice = ref device
@@ -176,7 +176,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     let display         = expect gpu.createTarget({width: 4, height: 4})
-    var profiler = FrameProfiler.create()
+    var profiler        = FrameProfiler.create()
     defer profiler.release(gpu)
     var graph: RenderGraph
     defer graph.release(gpu)
@@ -188,7 +188,9 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
         // Reset both queries, start before the barriers, end after everything.
         let queries = submission.queries
         Swag.require(queries.count == 3)
-        Swag.require(queries[0].command.kind == .ResetQueries and queries[0].command.first == index * 2 and queries[0].command.count == 2)
+        Swag.require(queries[0].command.kind == .ResetQueries and
+                     queries[0].command.first == index * 2 and
+                     queries[0].command.count == 2)
         Swag.require(queries[1].command.kind == .WriteTimestamp and queries[1].command.first == index * 2)
         Swag.require(queries[1].before == 0 and queries[1].barriers == 0)
         Swag.require(queries[2].command.kind == .WriteTimestamp and queries[2].command.first == index * 2 + 1)
@@ -204,7 +206,9 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     {
         let queries = device.submissions[index].queries
         let elapsed = queries[2].time - queries[1].time
-        Swag.require(pass.queue == .Graphics and pass.gpuMs == cast(f64, elapsed) / 1_000_000.0 and pass.gpuMs > 0)
+        Swag.require(pass.queue == .Graphics and
+                     pass.gpuMs == cast(f64, elapsed) / 1_000_000.0 and
+                     pass.gpuMs > 0)
         sum += pass.gpuMs
     }
 
@@ -228,9 +232,9 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 {
     var device: RecordingDevice
     device.holdQueues = true
-    let gpu:    IDevice = ref device
-    let display         = expect gpu.createTarget({width: 4, height: 4})
-    var profiler = FrameProfiler.create()
+    let gpu: IDevice = ref device
+    let display      = expect gpu.createTarget({width: 4, height: 4})
+    var profiler     = FrameProfiler.create()
     defer profiler.release(gpu)
     var graph: RenderGraph
     defer graph.release(gpu)
@@ -257,7 +261,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
     renderer.settings.screenSpace.enabled = false
-    let scene    = triangleScene()
+    let scene = triangleScene()
     renderFrames(ref device, ref renderer, ref scene, 2)
 
     let stats = renderer.frameStats()
@@ -300,7 +304,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     device.featureSet.timestamps = false
     var renderer = expect Renderer.create(ref device)
     renderer.settings.screenSpace.enabled = false
-    let scene    = triangleScene()
+    let scene = triangleScene()
     renderFrames(ref device, ref renderer, ref scene, 1)
 
     let stats = renderer.frameStats()
@@ -319,7 +323,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     let display         = expect gpu.createTarget({width: 4, height: 4})
-    var profiler = FrameProfiler.create()
+    var profiler        = FrameProfiler.create()
     defer profiler.release(gpu)
     var graph: RenderGraph
     defer graph.release(gpu)
@@ -336,7 +340,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     }
 
     Swag.require(trace.frameCount() == 2)
-    let json = trace.toJson()
+    let json  = trace.toJson()
     var reader: Serialization.Read.Json
     let nodes = expect reader.indexValues(json.toSlice(), 100_000)
     let text  = json.toString()
@@ -346,7 +350,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
         list = index
     }
 
-    var count: u64
+    var count:   u64
     var escaped: u64
     for node in nodes where node.parent == list
     {

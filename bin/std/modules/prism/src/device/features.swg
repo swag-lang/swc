@@ -56,14 +56,13 @@ impl DeviceFeatures
     {
         switch format
         {
-        case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb:
+        case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb,
+             .Bc4, .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb:
             return .bcTextures
-        case .Astc4x4, .Astc4x4Srgb:
-            return .astcTextures
-        case .Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb:
-            return .etc2Textures
-        default:
-            return true
+
+        case .Astc4x4, .Astc4x4Srgb: return .astcTextures
+        case .Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb: return .etc2Textures
+        default: return true
         }
     }
 

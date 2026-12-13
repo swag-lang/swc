@@ -8,12 +8,12 @@ impl ActionEdit
 {
     const CommandPrefix = "capture.edit."
 
-    const EditText = "capture.edit.editText"
+    const EditText         = "capture.edit.editText"
     const ClearImageInside = "capture.edit.clearImageInside"
-    const ResetRotation = "capture.edit.resetRotation"
-    const Bold = "capture.edit.bold"
-    const Italic = "capture.edit.italic"
-    const ResetSteps = "capture.edit.resetSteps"
+    const ResetRotation    = "capture.edit.resetRotation"
+    const Bold             = "capture.edit.bold"
+    const Italic           = "capture.edit.italic"
+    const ResetSteps       = "capture.edit.resetSteps"
 }
 
 // Returns the face style of the selected text or callout; `found` is false when the selection is

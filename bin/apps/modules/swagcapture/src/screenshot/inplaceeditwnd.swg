@@ -60,21 +60,21 @@ struct InPlaceEditWnd
         hintArea: *CaptureHints
     }
 
-    capture:          maybe *Capture
-    copied:           bool
-    lens:             maybe *Lens.View
+    capture:           maybe *Capture
+    copied:            bool
+    lens:              maybe *Lens.View
     recordingControls: RecordingControls
-    kindButton:       maybe *IconButton
-    linkButton:       maybe *IconButton
-    late source:      *MainWnd     // The application window the capture was started from.
-    late newMain:     *MainWnd
-    editMode:         InPlaceEditMode = .Arrow
-    pictureMode:      InPlaceEditMode = .Arrow     // Tool to restore after recording options.
-    editColor:        Color           = Argb.Red
-    editColorHilight: Color           = Argb.Yellow
-    captureScale:     f32             = 1     // DPI scale of the monitor the capture sits on
-    barRoom:          Math.Rectangle          // Captured monitor in overlay-local logical units.
-    kindButtonWidth:  f32     // Stable width for the three translated kind names.
+    kindButton:        maybe *IconButton
+    linkButton:        maybe *IconButton
+    late source:       *MainWnd     // The application window the capture was started from.
+    late newMain:      *MainWnd
+    editMode:          InPlaceEditMode = .Arrow
+    pictureMode:       InPlaceEditMode = .Arrow     // Tool to restore after recording options.
+    editColor:         Color           = Argb.Red
+    editColorHilight:  Color           = Argb.Yellow
+    captureScale:      f32             = 1     // DPI scale of the monitor the capture sits on
+    barRoom:           Math.Rectangle          // Captured monitor in overlay-local logical units.
+    kindButtonWidth:   f32     // Stable width for the three translated kind names.
 }
 
 // Returns the DPI scale of the monitor the captured area sits on.
@@ -350,7 +350,7 @@ impl InPlaceEditWnd
             for media in KindMedia
             {
                 let option = Format.toString("--kind=%", Reflection.enumName(CaptureMedia, ref media, fullyQualified: false))
-                let item = .addItem(kindName(media), ActionInPlace.Kind, kindIcon(main, .theme(), media), checked: media == g_CaptureMedia)
+                let item   = .addItem(kindName(media), ActionInPlace.Kind, kindIcon(main, .theme(), media), checked: media == g_CaptureMedia)
                 item.setArguments([option.toString()])
             }
         }
@@ -863,10 +863,10 @@ impl IWnd for InPlaceEditWnd
         let recording = g_CaptureMedia != .Picture
         switch
         {
-        case evt.key == .Space and evt.modifiers == .Control: .sendCommandEvent(ActionInPlace.Lens)
+        case evt.key == .Space and evt.modifiers == .Control:               .sendCommandEvent(ActionInPlace.Lens)
         case evt.key == .Escape: .sendCommandEvent(ActionInPlace.Cancel)
         case evt.key == .Return and evt.modifiers == .None and recording:   .sendCommandEvent(ActionInPlace.Record)
-        case evt.key == .Return and evt.modifiers == .None: .sendCommandEvent(ActionInPlace.Copy)
+        case evt.key == .Return and evt.modifiers == .None:                 .sendCommandEvent(ActionInPlace.Copy)
         case evt.key == .S and evt.modifiers == .Control and not recording: .sendCommandEvent(ActionInPlace.Save)
         default: return
         }

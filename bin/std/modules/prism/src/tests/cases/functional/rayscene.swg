@@ -7,7 +7,7 @@ using Core, Core.Math
 // it and as the stored probability says.
 #test
 {
-    var table: AliasTable
+    var table:   AliasTable
     let weights: [6] f32 = [1, 0, 3, 0.5, 7, 0.25]
     table.build(weights)
     Swag.require(Math.abs(table.total - 11.75) < 1e-9)
@@ -115,10 +115,10 @@ using Core, Core.Math
 // The rows of a matrix for row vectors map points as the matrix does.
 #test
 {
-    let transform = Matrix4x4.createScale({2, 2, 2}).multiplied(Matrix4x4.createTranslation({1, 2, 3}))
-    let rows      = affineRows(transform)
-    let p         = Vector3{0.5, -1, 4}
-    let mapped    = transform.transformPoint(p)
+    let transform         = Matrix4x4.createScale({2, 2, 2}).multiplied(Matrix4x4.createTranslation({1, 2, 3}))
+    let rows              = affineRows(transform)
+    let p                 = Vector3{0.5, -1, 4}
+    let mapped            = transform.transformPoint(p)
     let expected: [3] f32 = [mapped.x, mapped.y, mapped.z]
     Swag.require(Math.abs(mapped.x - 2) < 1e-5 and Math.abs(mapped.z - 11) < 1e-5)
     for row in 3
@@ -136,7 +136,7 @@ using Core, Core.Math
 #test
 {
     // Integrand on [0, 1): f(x) = 3 x^2, whose integral is one; target p(x) = x; source uniform.
-    func f(x: f64)->f64 => 3 * x * x
+    func f(x: f64)->f64      => 3 * x * x
     func target(x: f64)->f64 => x
 
     struct Reservoir
@@ -149,9 +149,10 @@ using Core, Core.Math
 
     var random: Random.Generator
     random.seedU32(12345)
+
     func update(r: *Reservoir, x, weight, count, p: f64, u: f64)
     {
-        r.sum += weight
+        r.sum   += weight
         r.count += count
         if weight > 0 and u * r.sum < weight
         {

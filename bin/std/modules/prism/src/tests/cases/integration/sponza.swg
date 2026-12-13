@@ -3,8 +3,8 @@
 
 using Core, Core.Math
 
-const Width = 192_u32
-const Height = 108_u32
+const Width       = 192_u32
+const Height      = 108_u32
 const ProbeFrames = 240
 
 func displayLuminance(color: Pixel.Color)->f32 => (0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b) / 255
@@ -33,7 +33,7 @@ func meanLuminance(image: *const Pixel.Image, x, y, width, height: s32)->f32
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let probes = GlobalIllumination.isSupported(gpu)
+    let probes       = GlobalIllumination.isSupported(gpu)
 
     let scene = expect Scene.load(testFixturePath("mcguire/crytek-sponza.glb"))
     var world: RenderWorld
@@ -55,6 +55,7 @@ func meanLuminance(image: *const Pixel.Image, x, y, width, height: s32)->f32
     for cameraIndex in 2
     {
         camera.fitScene(ref scene, cast(u32, cameraIndex))
+
         // The enclosed gallery receives only bounce on this patch. Expose both readings
         // two stops higher there so its signal spans several 8-bit display codes.
         renderer.settings.exposure = Exposure{}.compensated(cameraIndex == 1 ? 2 : 0)
@@ -94,7 +95,7 @@ func meanLuminance(image: *const Pixel.Image, x, y, width, height: s32)->f32
         }
         else
         {
-            let floor = meanLuminance(ref bounced, 14, 86, 28, 16)
+            let floor       = meanLuminance(ref bounced, 14, 86, 28, 16)
             let directFloor = meanLuminance(ref direct, 14, 86, 28, 16)
             Console.printf("Sponza gallery floor % with probes, % direct only\n", floor, directFloor)
             Swag.require(floor > directFloor + 0.012 and floor < 0.10, "indirect light in the upper gallery is outside the reference range")
@@ -106,21 +107,21 @@ func meanLuminance(image: *const Pixel.Image, x, y, width, height: s32)->f32
 // edges, the support of the temporal resolve's Catmull-Rom filter.
 func requireStable(early, settled: *const Pixel.Image)
 {
-    var total = 0.0_f32
+    var total   = 0.0_f32
     var samples = 0_u32
-    var spikes = 0_u32
+    var spikes  = 0_u32
     for y in 2 until settled.height - 2
     {
         for x in 2 until settled.width - 2
         {
-            var low = 1.0_f32
+            var low  = 1.0_f32
             var high = 0.0_f32
             for row in y - 2 to y + 2
             {
                 for column in x - 2 to x + 2
                 {
                     let luminance = displayLuminance(settled.pixelColor(column, row))
-                    low = Math.min(low, luminance)
+                    low  = Math.min(low, luminance)
                     high = Math.max(high, luminance)
                 }
             }
@@ -131,16 +132,17 @@ func requireStable(early, settled: *const Pixel.Image)
             }
 
             let delta = Math.abs(displayLuminance(early.pixelColor(x, y)) - displayLuminance(settled.pixelColor(x, y)))
-            total += delta
+            total   += delta
             samples += 1
-            spikes += delta > 0.1 ? 1 : 0
+            spikes  += delta > 0.1 ? 1 : 0
         }
     }
 
     Swag.require(samples > cast(u32, settled.width * settled.height) / 2)
-    let error = total / samples
+    let error         = total / samples
     let spikeFraction = cast(f32, spikes) / samples
     Console.printf("Sponza temporal error % and spike fraction %\n", error, spikeFraction)
+
     // The calibrated limestone returns more indirect light, which the probes keep settling for a
     // few frames after the view travels, and its deeper joints change more between jitter phases.
     Swag.require(error < 0.016, "the same Sponza view changes brightness as it settles")
@@ -180,6 +182,7 @@ func requireStable(early, settled: *const Pixel.Image)
     }
 
     let resting = expect gpu.readTarget(target)
+
     // Use a different phase of the eight-frame jitter sequence for the next image.
     for 7
     {
@@ -207,9 +210,9 @@ func requireStable(early, settled: *const Pixel.Image)
 
     // Move through the atrium while turning. A pure orbit does not exercise probes and
     // shadow cascades as the view approaches a new part of the building.
-    let back = (camera.position() - camera.target).normalized()
+    let back  = (camera.position() - camera.target).normalized()
     let right = Vector3{0, 1, 0}.cross(back).normalized()
-    let step = right * 0.06 - back * 0.14
+    let step  = right * 0.06 - back * 0.14
     for 12
     {
         camera.target += step
@@ -245,15 +248,15 @@ func requireStable(early, settled: *const Pixel.Image)
     world.extract(ref scene)
     var camera: OrbitCamera
     camera.fitScene(ref scene)
-    camera.yaw = Angle.fromDegrees(-88)
-    camera.pitch = Angle.fromDegrees(-11)
+    camera.yaw    = Angle.fromDegrees(-88)
+    camera.pitch  = Angle.fromDegrees(-11)
     camera.target += Vector3{-13.2, 0.64, -0.05} - camera.position()
 
     var renderer = expect Renderer.create(gpu)
     renderer.settings.setQuality(.High)
-    renderer.settings.environmentIntensity = 0
+    renderer.settings.environmentIntensity        = 0
     renderer.settings.toneMapper = .Agx
-    renderer.settings.autoExposure.lowPercentile = 0.30
+    renderer.settings.autoExposure.lowPercentile  = 0.30
     renderer.settings.autoExposure.highPercentile = 0.98
     expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: 960, height: 540})
@@ -264,10 +267,10 @@ func requireStable(early, settled: *const Pixel.Image)
         expect renderer.render(ref world, camera, target, black)
     }
 
-    var previous = expect gpu.readTarget(target)
-    var spikes = 0
+    var previous  = expect gpu.readTarget(target)
+    var spikes    = 0
     var luminance = 0.0_f64
-    var total = 0
+    var total     = 0
     for 8
     {
         expect renderer.render(ref world, camera, target, black)
@@ -278,9 +281,9 @@ func requireStable(early, settled: *const Pixel.Image)
             {
                 let a = displayLuminance(previous.pixelColor(x, y))
                 let b = displayLuminance(current.pixelColor(x, y))
-                spikes += Math.abs(b - a) > 12.0 / 255.0 ? 1 : 0
+                spikes    += Math.abs(b - a) > 12.0 / 255.0 ? 1 : 0
                 luminance += b
-                total += 1
+                total     += 1
             }
         }
 

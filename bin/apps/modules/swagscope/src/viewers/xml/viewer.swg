@@ -30,7 +30,7 @@ struct Panel
     document:          Document
     failure:           Viewer.FailureDiagnostic
     rows:              Array!{*ListLine}
-    attributeRows: Array!{maybe *ListLine}
+    attributeRows:     Array!{maybe *ListLine}
     selected:          u64 = Swag.U64.Max
     selectedAttribute: u64 = Swag.U64.Max
     requested:         bool
@@ -179,43 +179,47 @@ impl Panel
             return
         }
 
-        entries.addArgumentCommand(StructureCommand, appStrings().cmd_GoToStructure, .GoTo, func|panel = me|(arguments)
-        {
-            var options: StructureOptions
-            let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-            if parsed.isSet.index
-            {
-                if not options.index
-                {
-                    return
-                }
+        entries.addArgumentCommand(StructureCommand,
+                                   appStrings().cmd_GoToStructure,
+                                   .GoTo,
+                                   func|panel = me|(arguments)
+                                   {
+                                       var options: StructureOptions
+                                       let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+                                       if parsed.isSet.index
+                                       {
+                                           if not options.index
+                                           {
+                                               return
+                                           }
 
-                let index = options.index - 1
-                if options.attribute and index < panel.attributeRows.count
-                {
-                    panel.selectAttribute(index)
-                    revealStructureRow(panel.list, unwrap panel.attributeRows[index])
-                }
-                else if not options.attribute and index < panel.rows.count
-                {
-                    panel.selectElement(index)
-                    revealStructureRow(panel.list, panel.rows[index])
-                }
-            }
-            else if not arguments.count
-            {
-                if panel.selectedAttribute < panel.attributeRows.count
-                {
-                    panel.selectAttribute(panel.selectedAttribute)
-                }
-                else
-                {
-                    let index = panel.selected < panel.rows.count ? panel.selected : 0
-                    panel.selectElement(index)
-                    revealStructureRow(panel.list, panel.rows[index])
-                }
-            }
-        }, disabled: .rows.isEmpty())
+                                           let index = options.index - 1
+                                           if options.attribute and index < panel.attributeRows.count
+                                           {
+                                               panel.selectAttribute(index)
+                                               revealStructureRow(panel.list, unwrap panel.attributeRows[index])
+                                           }
+                                           else if not options.attribute and index < panel.rows.count
+                                           {
+                                               panel.selectElement(index)
+                                               revealStructureRow(panel.list, panel.rows[index])
+                                           }
+                                       }
+                                       else if not arguments.count
+                                       {
+                                           if panel.selectedAttribute < panel.attributeRows.count
+                                           {
+                                               panel.selectAttribute(panel.selectedAttribute)
+                                           }
+                                           else
+                                           {
+                                               let index = panel.selected < panel.rows.count ? panel.selected : 0
+                                               panel.selectElement(index)
+                                               revealStructureRow(panel.list, panel.rows[index])
+                                           }
+                                       }
+                                   },
+                                   disabled: .rows.isEmpty())
 
         let hasElement   = .selected < .document.elements.count
         let hasAttribute = .selectedAttribute < .document.attributes.count
@@ -350,7 +354,7 @@ impl Panel
                 let attributeLine = .list.createLine(label, parentLine: line)
                 attributeLine.level     = Math.min(attributeLine.level, 16)
                 attributeLine.userData1 = cast(*void, item + 1)
-                .attributeRows[item] = attributeLine
+                .attributeRows[item]    = attributeLine
             }
         }
 

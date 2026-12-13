@@ -157,6 +157,7 @@ private func circlePath(cx, cy, r: f32)->String
             softEdge = softEdge or (color.r > 240 and color.g > 20 and color.g < 235)
         }
     }
+
     Swag.require(softEdge)
 }
 

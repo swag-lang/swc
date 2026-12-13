@@ -17,7 +17,7 @@
 using Core
 
 // BC7 pattern of each two-subset UASTC pattern, and whether its subsets are swapped.
-const Bc7Patterns2Ids: [30] u8 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 29, 32, 33, 52]
+const Bc7Patterns2Ids: [30] u8   = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 29, 32, 33, 52]
 const Bc7Invert2:      [30] bool = [
     false, false, true, false, true, false, true, true, false, true, false, true, true, true, false,
     true, true, true, false, false, false, true, true, false, true, false, true, true, true, true]
@@ -32,21 +32,21 @@ const Bc7Patterns7Ids:  [19] u8 = [10, 11, 0, 2, 8, 13, 1, 33, 40, 20, 21, 58, 3
 const Bc7Patterns7Fold: [19] u8 = [4, 4, 3, 4, 5, 4, 2, 2, 3, 4, 0, 3, 0, 2, 1, 3, 1, 4, 3]
 
 // Index precision, endpoint precision and p-bits of the BC7 modes the transcoder writes.
-const Bc7Subsets:      [8] u8 = [3, 2, 3, 2, 1, 1, 1, 2]
-const Bc7ColorIndex:   [8] u8 = [3, 3, 2, 2, 2, 2, 4, 2]
-const Bc7ColorBits:    [8] u8 = [4, 6, 5, 7, 5, 7, 7, 5]
-const Bc7AlphaBits:    [8] u8 = [0, 0, 0, 0, 6, 8, 7, 5]
-const Bc7HasPBits:     [8] bool = [true, true, false, true, false, false, true, true]
-const Bc7SharedPBits:  [8] bool = [false, true, false, false, false, false, false, false]
+const Bc7Subsets:     [8] u8   = [3, 2, 3, 2, 1, 1, 1, 2]
+const Bc7ColorIndex:  [8] u8   = [3, 3, 2, 2, 2, 2, 4, 2]
+const Bc7ColorBits:   [8] u8   = [4, 6, 5, 7, 5, 7, 7, 5]
+const Bc7AlphaBits:   [8] u8   = [0, 0, 0, 0, 6, 8, 7, 5]
+const Bc7HasPBits:    [8] bool = [true, true, false, true, false, false, true, true]
+const Bc7SharedPBits: [8] bool = [false, true, false, false, false, false, false, false]
 
 // Conversion of 5-bit weights to the 4-bit indices of BC7 mode 6. 2-bit weights scale by 5 and
 // 3-bit weights `w` become `2w`, plus one from 4 up: 0, 2, 4, 6, 9, 11, 13, 15.
 const Index4From5: [32] u8 = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 6, 7, 8, 9, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15]
 
 // Index of a solid color in BC7 modes 5 and 6, and its interpolation weight out of 64.
-const SolidIndex5  = 1_u8
-const SolidIndex6  = 5_u8
-const SolidWeight  = 21_u32
+const SolidIndex5 = 1_u8
+const SolidIndex6 = 5_u8
+const SolidWeight = 21_u32
 
 // The 7-bit endpoints whose interpolation at the solid index lands closest to an 8-bit value.
 struct SolidEndpoints
@@ -136,8 +136,8 @@ struct Bc7Block
     rotation:     u32
     low:          [12] u8     // Four components per subset.
     high:         [12] u8
-    pbits:        [6] u8      // Low and high p-bit per subset.
-    colorIndices: u64         // Index of each texel at the mode's precision, the first one lowest.
+    pbits:        [6] u8     // Low and high p-bit per subset.
+    colorIndices: u64        // Index of each texel at the mode's precision, the first one lowest.
     alphaIndices: u64
 }
 
@@ -395,6 +395,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
     switch mode
     {
     case 0, 5, 10, 12, 14, 15, 18:
+
         // One RGB, RGBA or luminance-alpha subset in BC7 mode 6, whose 4-bit indices hold every
         // weight precision.
         block.mode = 6
@@ -407,6 +408,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
         switch mode
         {
         case 18:
+
             // The 5-bit weights take 80 bits: the last four follow the first twelve.
             let rest = (weights >> 60) | (unpacked.packedWeights[1] << 4)
             for i in 16
@@ -416,10 +418,12 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
             }
 
         case 14:
+
             // Each 4-bit field holds at most 3 * 5, so the product carries into no other one.
             block.colorIndices = spread2To4(weights) * 5
 
         case 5, 12:
+
             // `2w` in every field, and its third bit brought down as the extra one.
             let spread = spread3To4(weights)
             block.colorIndices = (spread << 1) | ((spread >> 2) & 0x1111_1111_1111_1111)
@@ -429,6 +433,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
         }
 
     case 1:
+
         // One RGB subset with 2-bit weights, written as BC7 mode 3 with both subsets equal.
         block.mode = 3
         uniquePBits(ref block, 0, 3, PBitCodes7.buffer, endpointValues(ref unpacked, 0, 3))
@@ -444,6 +449,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
         block.colorIndices = weights
 
     case 2, 4:
+
         // Two RGB subsets: mode 2 has 3-bit weights and BC7 mode 1's shared p-bit, mode 4 has
         // 2-bit weights and BC7 mode 3's two p-bits.
         block.mode      = mode == 2 ? 1 : 3
@@ -467,6 +473,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
         block.colorIndices = weights
 
     case 3:
+
         // Three RGB subsets in BC7 mode 2, whose 5-bit endpoints have no p-bit.
         block.mode      = 2
         block.partition = Bc7Patterns3Ids[unpacked.pattern]
@@ -484,6 +491,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
         block.colorIndices = weights
 
     case 7:
+
         // Two RGB subsets written as three BC7 mode 2 subsets, two of them equal.
         block.mode      = 2
         block.partition = Bc7Patterns7Ids[unpacked.pattern]
@@ -513,6 +521,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
         block.colorIndices = weights
 
     case 6, 11, 13, 17:
+
         // Dual-plane modes in BC7 mode 5. BC7 interpolates alpha on the second plane and then
         // swaps it with the rotated component, where ASTC interpolates that component directly.
         block.mode     = 5
@@ -576,6 +585,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
         }
 
     case SolidMode:
+
         // A solid color: BC7 mode 6 when one p-bit reproduces every channel exactly, else mode 5.
         let color = unpacked.color
         var errors: [2] u32
@@ -616,6 +626,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
         }
 
     case 9, 16:
+
         // Two RGBA or luminance-alpha subsets in BC7 mode 7.
         block.mode      = 7
         block.partition = Bc7Patterns2Ids[unpacked.pattern]
@@ -716,8 +727,8 @@ func packBc7(block: *Bc7Block, target: [*] u8)
     }
     else
     {
-        let shape   = TextureBlocks.BlockPartitions[subsets - 2, block.partition]
-        let packed  = cast(u32, Bc7Anchors[subsets - 2, block.partition])
+        let shape  = TextureBlocks.BlockPartitions[subsets - 2, block.partition]
+        let packed = cast(u32, Bc7Anchors[subsets - 2, block.partition])
         anchors[1] = packed & 15
         anchors[2] = packed >> 4
         if colorIndex == 3

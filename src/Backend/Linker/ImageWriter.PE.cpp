@@ -724,8 +724,8 @@ bool PEWriter::emit(ByteArray& outBytes, Diagnostic& outDiag)
 
     // Derive the image timestamp from the stable section content so identical rebuilds keep the
     // same runtime identity. The value is shared by the PE file header and debug-directory entry.
-    uint32_t imageHash = 2166136261u;
-    const auto hashByte = [&imageHash](const uint8_t value) {
+    uint32_t   imageHash = 2166136261u;
+    const auto hashByte  = [&imageHash](const uint8_t value) {
         imageHash ^= value;
         imageHash *= 16777619u;
     };

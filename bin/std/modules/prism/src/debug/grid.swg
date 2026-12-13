@@ -48,17 +48,17 @@ impl GridSettings
 // Per-frame data consumed by the grid shaders, in std140 field order.
 private struct GridUniforms
 {
-    camera:      Vector4
-    rayCenter:   Vector4
-    rayStepX:    Vector4
-    rayStepY:    Vector4
-    stripEdges:  Vector4
-    grid:        Vector4
-    projection:  Vector4
-    minorColor:  Vector4
-    majorColor:  Vector4
-    axisXColor:  Vector4
-    axisZColor:  Vector4
+    camera:     Vector4
+    rayCenter:  Vector4
+    rayStepX:   Vector4
+    rayStepY:   Vector4
+    stripEdges: Vector4
+    grid:       Vector4
+    projection: Vector4
+    minorColor: Vector4
+    majorColor: Vector4
+    axisXColor: Vector4
+    axisZColor: Vector4
 }
 
 // Records the ground strips into the scene pass.
@@ -132,8 +132,8 @@ impl IRenderOverlay for Grid
                                                    pushConstantBytes: 0})
         }
 
-        let valid         = settings.sanitized()
-        let planeHeight   = valid.height - context.eye.y
+        let valid       = settings.sanitized()
+        let planeHeight = valid.height - context.eye.y
         if Math.abs(planeHeight) < 1e-7
         {
             return
@@ -183,5 +183,4 @@ impl IRenderOverlay for Grid
             .pipeline = {}
         }
     }
-
 }

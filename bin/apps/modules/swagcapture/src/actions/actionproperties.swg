@@ -7,10 +7,10 @@ impl ActionProperties
 {
     const CommandPrefix = "capture.properties."
 
-    const Color = "capture.properties.color"
-    const Choice = "capture.properties.choice"
-    const ImageKind = "capture.properties.imageKind"
-    const StepNumber = "capture.properties.stepNumber"
+    const Color         = "capture.properties.color"
+    const Choice        = "capture.properties.choice"
+    const ImageKind     = "capture.properties.imageKind"
+    const StepNumber    = "capture.properties.stepNumber"
     const TextAlignment = "capture.properties.textAlignment"
 
     const Ids = [Color, Choice, ImageKind, StepNumber, TextAlignment]
@@ -24,31 +24,37 @@ private struct TextAlignmentOptions { align: FormTextAlign; vertical: bool }
 
 func sendColorCommand(main: *MainWnd, slot: ColorSlot, color: Color, undoGroup: u64)
 {
-    let role = Format.toString("--slot=%", Reflection.enumName(ColorSlot, ref slot, fullyQualified: false))
-    let argb = Format.toString("--argb=%", cast(u32, color.argb))
+    let role  = Format.toString("--slot=%", Reflection.enumName(ColorSlot, ref slot, fullyQualified: false))
+    let argb  = Format.toString("--argb=%", cast(u32, color.argb))
     let group = Format.toString("--undo-group=%", undoGroup)
     main.sendCommandEvent(ActionProperties.Color, [role.toString(), argb.toString(), group.toString()])
 }
 
 func sendStyleChoice(main: *MainWnd, row: ChoiceRow, value: u32)
 {
-    let name = Format.toString("--row=%", Reflection.enumName(ChoiceRow, ref row, fullyQualified: false))
+    let name   = Format.toString("--row=%", Reflection.enumName(ChoiceRow, ref row, fullyQualified: false))
     let option = Format.toString("--value=%", value)
     main.sendCommandEvent(ActionProperties.Choice, [name.toString(), option.toString()])
 }
 
 private func canSetColor(prop: *PropWnd, slot: ColorSlot)->bool
 {
-    let form = prop.getSelectedBaseForm()
-    let formType = prop.getSelectedFormType()
+    let form           = prop.getSelectedBaseForm()
+    let formType       = prop.getSelectedFormType()
     let pixelSelection = form.subKind == .PixSel
-    let stroke = formType == FormLine or formType == FormArrow or formType == FormDraw
-    let highlight = form.subKind == .Highlight
+    let stroke         = formType == FormLine or formType == FormArrow or formType == FormDraw
+    let highlight      = form.subKind == .Highlight
     switch #complete slot
     {
-    case .Border:        return not pixelSelection and (not highlight or stroke)
-    case .StrokeOutline: return stroke and not pixelSelection and not highlight
-    case .CalloutText:   return formType == FormCallout
+    case .Border:
+        return not pixelSelection and (not highlight or stroke)
+
+    case .StrokeOutline:
+        return stroke and not pixelSelection and not highlight
+
+    case .CalloutText:
+        return formType == FormCallout
+
     case .Fill:
         if not pixelSelection and formType == FormImage
         {
@@ -64,9 +70,9 @@ private func canSetChoice(prop: *PropWnd, row: ChoiceRow)->bool
     let formType = prop.getSelectedFormType()
     switch #complete row
     {
-    case .ShapeKind: return formType == FormShape
-    case .StepKind:  return formType == FormStep
-    case .Dash:      return prop.allSelectedDash()
+    case .ShapeKind:         return formType == FormShape
+    case .StepKind:          return formType == FormStep
+    case .Dash:              return prop.allSelectedDash()
     case .StartCap, .EndCap: return formType == FormLine or formType == FormArrow
     }
 }
@@ -77,9 +83,9 @@ impl IActionUI for ActionProperties
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {
-        let main = mainWndOf(cxt)
+        let main  = mainWndOf(cxt)
         let texts = appStrings()
-        evt.hidden = main.libraryMode or main.inPlaceEdit or main.propWnd == null
+        evt.hidden        = main.libraryMode or main.inPlaceEdit or main.propWnd == null
         evt.updatedFields |= .Name | .Icon | .Hidden | .Disabled
         if not evt.hidden
         {
@@ -87,11 +93,19 @@ impl IActionUI for ActionProperties
             switch cxt.id
             {
             case .Choice:
-                evt.hidden = not canSetChoice(main.propWnd, .ShapeKind) and not canSetChoice(main.propWnd, .StepKind) and
-                             not canSetChoice(main.propWnd, .Dash) and not canSetChoice(main.propWnd, .StartCap)
-            case .ImageKind:      evt.hidden = formType != FormImage
-            case .StepNumber:     evt.hidden = formType != FormStep
-            case .TextAlignment:  evt.hidden = not main.selectedTextStyle().found
+                evt.hidden = not canSetChoice(main.propWnd, .ShapeKind) and
+                             not canSetChoice(main.propWnd, .StepKind) and
+                             not canSetChoice(main.propWnd, .Dash) and
+                             not canSetChoice(main.propWnd, .StartCap)
+
+            case .ImageKind:
+                evt.hidden = formType != FormImage
+
+            case .StepNumber:
+                evt.hidden = formType != FormStep
+
+            case .TextAlignment:
+                evt.hidden = not main.selectedTextStyle().found
             }
         }
 
@@ -99,27 +113,27 @@ impl IActionUI for ActionProperties
         switch cxt.id
         {
         case .Color:
-            evt.name = texts.act_SetColor
+            evt.name         = texts.act_SetColor
             evt.argumentHelp = "Use --slot (Border, StrokeOutline, Fill or CalloutText) and --argb (a 32-bit ARGB color)."
 
         case .Choice:
-            evt.name = texts.act_SetStyleChoice
+            evt.name         = texts.act_SetStyleChoice
             evt.argumentHelp = "Use --row (ShapeKind, StepKind, Dash, StartCap or EndCap) and --value (the zero-based style value)."
 
         case .ImageKind:
-            evt.name = texts.act_SetImageKind
+            evt.name         = texts.act_SetImageKind
             evt.argumentHelp = "Use --kind (Image, Blur, Pixelate, Zoom or Capture)."
 
         case .StepNumber:
-            evt.name = texts.act_SetStepNumber
+            evt.name         = texts.act_SetStepNumber
             evt.argumentHelp = "Use --number from 1 to 999."
 
         case .TextAlignment:
-            evt.name = texts.act_SetTextAlignment
+            evt.name         = texts.act_SetTextAlignment
             evt.argumentHelp = "Use --align (LeftTop, Center or RightBottom). Use --vertical for vertical alignment."
         }
 
-        evt.icon = main.theme().icon(.Edit)
+        evt.icon     = main.theme().icon(.Edit)
         evt.disabled = evt.hidden
         return true
     }
@@ -178,7 +192,7 @@ impl IActionUI for ActionProperties
         case .TextAlignment:
             var options: TextAlignmentOptions
             let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
-            let style = main.selectedTextStyle()
+            let style  = main.selectedTextStyle()
             if parsed.isSet.align and style.found
             {
                 let field = options.vertical ? #nameof(FormText.alignVert) : #nameof(FormText.alignHorz)

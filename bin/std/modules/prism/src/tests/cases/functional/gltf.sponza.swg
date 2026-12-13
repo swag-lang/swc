@@ -39,16 +39,17 @@ using Core, Core.Math
     }
 
     // Check the authored surfaces as well as texture decoding.
-    var baseColors = 0
-    var normals    = 0
+    var baseColors    = 0
+    var normals       = 0
     var roughnessMaps = 0
-    var woven = 0
-    var occluded = 0
+    var woven         = 0
+    var occluded      = 0
     for material in scene.materials
     {
-        baseColors += scene.imageOf(material.texture(.BaseColor)) != NoImage ? 1 : 0
-        normals    += scene.imageOf(material.texture(.Normal)) != NoImage ? 1 : 0
+        baseColors    += scene.imageOf(material.texture(.BaseColor)) != NoImage ? 1 : 0
+        normals       += scene.imageOf(material.texture(.Normal)) != NoImage ? 1 : 0
         roughnessMaps += scene.imageOf(material.texture(.MetallicRoughness)) != NoImage ? 1 : 0
+
         // The calibrated occlusion shares the red channel of the metallic-roughness texture.
         let occlusion = scene.imageOf(material.texture(.Occlusion))
         if occlusion != NoImage
@@ -56,6 +57,7 @@ using Core, Core.Math
             occluded += 1
             Swag.require(occlusion == scene.imageOf(material.texture(.MetallicRoughness)))
         }
+
         if material.sheen.color.x > 0
         {
             woven += 1

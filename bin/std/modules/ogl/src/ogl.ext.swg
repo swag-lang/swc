@@ -605,8 +605,8 @@ const GL_NUM_WINDOW_RECTANGLES_EXT = 0x8F15
 
 /* ---------------------- GL_EXT_external_objects ------------------------- */
 
-const GL_EXT_memory_object = 1
-const GL_EXT_semaphore     = 1
+const GL_EXT_memory_object           = 1
+const GL_EXT_semaphore               = 1
 const GL_DEDICATED_MEMORY_OBJECT_EXT = 0x9581
 const GL_LAYOUT_GENERAL_EXT          = 0x958D
 const GL_NUM_DEVICE_UUIDS_EXT        = 0x9596
@@ -629,7 +629,7 @@ const GL_DRIVER_UUID_EXT             = 0x9598
 
 /* ------------------- GL_EXT_external_objects_fd ------------------------- */
 
-const GL_EXT_memory_object_fd = 1
+const GL_EXT_memory_object_fd      = 1
 const GL_HANDLE_TYPE_OPAQUE_FD_EXT = 0x9586
 
 #[Extension, Swag.PlaceHolder]
@@ -640,8 +640,8 @@ const GL_HANDLE_TYPE_OPAQUE_FD_EXT = 0x9586
 
 /* ------------------ GL_EXT_external_objects_win32 ----------------------- */
 
-const GL_EXT_memory_object_win32 = 1
-const GL_EXT_semaphore_win32     = 1
+const GL_EXT_memory_object_win32      = 1
+const GL_EXT_semaphore_win32          = 1
 const GL_HANDLE_TYPE_OPAQUE_WIN32_EXT = 0x9587
 
 #[Extension, Swag.PlaceHolder]

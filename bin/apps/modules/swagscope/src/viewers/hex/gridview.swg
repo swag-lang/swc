@@ -1132,7 +1132,10 @@ impl GridView
 
         var options: OffsetCommandOptions
         let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-        if parsed.isSet.position and not parsed.isSet.offset and not parsed.isSet.length and not options.select
+        if parsed.isSet.position and
+           not parsed.isSet.offset and
+           not parsed.isSet.length and
+           not options.select
         {
             discard .goToTypedOffset(options.position)
         }
@@ -1163,10 +1166,10 @@ struct Action {}
 impl Action
 {
     const CopyBytes = "scope.hex.copyBytes"
-    const CopyText = "scope.hex.copyText"
-    const CopyDump = "scope.hex.copyDump"
+    const CopyText  = "scope.hex.copyText"
+    const CopyDump  = "scope.hex.copyDump"
     const SelectAll = "scope.hex.selectAll"
-    const GoTo = "scope.hex.goTo"
+    const GoTo      = "scope.hex.goTo"
 }
 
 impl IActionUI for Action

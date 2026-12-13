@@ -179,16 +179,16 @@ private impl RenderWorld
             return
         }
 
-        let node    = ref scene.nodes[index]
-        let mesh    = node.mesh
-        let weights = scene.morphWeights(index)
+        let node        = ref scene.nodes[index]
+        let mesh        = node.mesh
+        let weights     = scene.morphWeights(index)
         let targetFirst = .targetFirst[mesh]
         let targetLast  = .targetFirst[mesh + 1]
         let targets     = targetFirst < targetLast ? .targetBoxes[targetFirst until targetLast] : .targetBoxes.toSlice()
-        let morphed = morphedBounds(.meshBoxes[mesh].toBounds(), targets, weights)
-        let source  = instances[0].slot
-        let skinned = .jointCounts[source] != 0
-        var bounds  = morphed
+        let morphed     = morphedBounds(.meshBoxes[mesh].toBounds(), targets, weights)
+        let source      = instances[0].slot
+        let skinned     = .jointCounts[source] != 0
+        var bounds      = morphed
         if skinned
         {
             // A joint matrix takes bind space to the joint's world, then back to the node's space.

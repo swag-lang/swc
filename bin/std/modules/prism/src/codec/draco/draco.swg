@@ -51,7 +51,7 @@ struct Attribute
     type:           AttributeType
     dataType:       DataType
     componentCount: u32
-    normalized:     bool    // Integer values stand for the range 0 to 1, or -1 to 1 when signed.
+    normalized:     bool           // Integer values stand for the range 0 to 1, or -1 to 1 when signed.
     data:           Array!{u8}     // `pointCount` elements, little-endian, tightly packed.
 }
 
@@ -158,7 +158,7 @@ impl Gltf.IPrimitiveDecoder for GltfDecoder
 // Returns component `index` of an attribute as a float, normalized if the attribute is.
 private func readComponent(attribute: Attribute, index: u64)->f64
 {
-    let data = unwrap attribute.data.buffer
+    let data  = unwrap attribute.data.buffer
     var value: f64
     var scale = 1.0
     switch attribute.dataType
@@ -166,29 +166,39 @@ private func readComponent(attribute: Attribute, index: u64)->f64
     case .S8:
         value = cast(f64, cast #bit (s8, data[index]))
         scale = 127
+
     case .U8, .Bool:
         value = cast(f64, data[index])
         scale = 255
+
     case .S16:
         value = cast(f64, deref cast(*const s16, data + index * 2))
         scale = 32767
+
     case .U16:
         value = cast(f64, deref cast(*const u16, data + index * 2))
         scale = 65535
+
     case .S32:
         value = cast(f64, deref cast(*const s32, data + index * 4))
         scale = 2147483647
+
     case .U32:
         value = cast(f64, deref cast(*const u32, data + index * 4))
         scale = 4294967295
+
     case .S64:
         value = cast(f64, deref cast(*const s64, data + index * 8))
+
     case .U64:
         value = cast(f64, deref cast(*const u64, data + index * 8))
+
     case .F32:
         return cast(f64, deref cast(*const f32, data + index * 4))
+
     case .F64:
         return deref cast(*const f64, data + index * 8)
+
     case .Invalid:
         break
     }
@@ -206,8 +216,7 @@ private func convertAttribute(attribute: Attribute, componentType: u32)->Array!{
     case 5120, 5121: size = 1
     case 5122, 5123: size = 2
     case 5125, 5126: size = 4
-    default:
-        fail InvalidFormatError{"Draco attribute has an unknown glTF component type"}
+    default:         fail InvalidFormatError{"Draco attribute has an unknown glTF component type"}
     }
 
     var result: Array!{u8}
@@ -218,18 +227,12 @@ private func convertAttribute(attribute: Attribute, componentType: u32)->Array!{
         let value = readComponent(attribute, index)
         switch componentType
         {
-        case 5126:
-            deref cast(*f32, target + index * 4) = cast(f32, value)
-        case 5120:
-            target[index] = cast #bit (u8, cast(s8, Math.clamp(attribute.normalized ? Math.round(value * 127) : value, -128.0, 127.0)))
-        case 5121:
-            target[index] = cast(u8, Math.clamp(attribute.normalized ? Math.round(value * 255) : value, 0.0, 255.0))
-        case 5122:
-            deref cast(*s16, target + index * 2) = cast(s16, Math.clamp(attribute.normalized ? Math.round(value * 32767) : value, -32768.0, 32767.0))
-        case 5123:
-            deref cast(*u16, target + index * 2) = cast(u16, Math.clamp(attribute.normalized ? Math.round(value * 65535) : value, 0.0, 65535.0))
-        case 5125:
-            deref cast(*u32, target + index * 4) = cast(u32, Math.clamp(value, 0.0, 4294967295.0))
+        case 5126: deref cast(*f32, target + index * 4) = cast(f32, value)
+        case 5120: target[index] = cast #bit (u8, cast(s8, Math.clamp(attribute.normalized ? Math.round(value * 127) : value, -128.0, 127.0)))
+        case 5121: target[index] = cast(u8, Math.clamp(attribute.normalized ? Math.round(value * 255) : value, 0.0, 255.0))
+        case 5122: deref cast(*s16, target + index * 2) = cast(s16, Math.clamp(attribute.normalized ? Math.round(value * 32767) : value, -32768.0, 32767.0))
+        case 5123: deref cast(*u16, target + index * 2) = cast(u16, Math.clamp(attribute.normalized ? Math.round(value * 65535) : value, 0.0, 65535.0))
+        case 5125: deref cast(*u32, target + index * 4) = cast(u32, Math.clamp(value, 0.0, 4294967295.0))
         }
     }
 

@@ -23,8 +23,8 @@ struct WriterResource
     kind:       u32
     name:       String
     descriptor: Array!{u8}
-    parts: Array!{u64}      // Size of each part.
-    bytes: Array!{u8}       // The parts, one after the other.
+    parts:      Array!{u64}     // Size of each part.
+    bytes:      Array!{u8}      // The parts, one after the other.
 }
 
 impl Writer
@@ -80,12 +80,12 @@ impl Writer
             return a != b ? (a < b ? -1 : 1) : x <=> y
         })
 
-        var sections:  Array!{SectionEntry}
-        var entries:   Array!{ResourceEntry}
-        var parts:     Array!{Range}
-        var chunks:    Array!{ChunkEntry}
-        var payloads:  Array!{Array!{u8}}
-        var strings:   Array!{u8}
+        var sections: Array!{SectionEntry}
+        var entries:  Array!{ResourceEntry}
+        var parts:    Array!{Range}
+        var chunks:   Array!{ChunkEntry}
+        var payloads: Array!{Array!{u8}}
+        var strings:  Array!{u8}
         for index in order
         {
             let resource = ref .resources[index]
@@ -96,13 +96,13 @@ impl Writer
 
             sections.backPtr().resourceCount += 1
             var entry = ResourceEntry{nameOffset: cast(u32, strings.count),
-                                          nameSize: cast(u32, resource.name.count),
-                                          descriptorOffset: cast(u32, strings.count + resource.name.count),
-                                          descriptorSize: cast(u32, resource.descriptor.count),
-                                          firstPart: cast(u32, parts.count),
-                                          partCount: cast(u32, resource.parts.count),
-                                          firstChunk: cast(u32, chunks.count),
-                                          size: resource.bytes.count}
+                                      nameSize: cast(u32, resource.name.count),
+                                      descriptorOffset: cast(u32, strings.count + resource.name.count),
+                                      descriptorSize: cast(u32, resource.descriptor.count),
+                                      firstPart: cast(u32, parts.count),
+                                      partCount: cast(u32, resource.parts.count),
+                                      firstChunk: cast(u32, chunks.count),
+                                      size: resource.bytes.count}
             strings.add(resource.name.toSlice())
             strings.add(resource.descriptor.toSlice())
 
@@ -171,16 +171,16 @@ impl Writer
         }
 
         let header = Header{magic: Magic,
-                                version: Version,
-                                indexSize: cast(u32, indexSize),
-                                producer: .producer,
-                                key: .key,
-                                sectionCount: cast(u32, sections.count),
-                                resourceCount: cast(u32, entries.count),
-                                partCount: cast(u32, parts.count),
-                                chunkCount: cast(u32, chunks.count),
-                                stringsSize: cast(u32, strings.count),
-                                indexHash: Hash.xxHash64(index.toSlice())}
+                            version: Version,
+                            indexSize: cast(u32, indexSize),
+                            producer: .producer,
+                            key: .key,
+                            sectionCount: cast(u32, sections.count),
+                            resourceCount: cast(u32, entries.count),
+                            partCount: cast(u32, parts.count),
+                            chunkCount: cast(u32, chunks.count),
+                            stringsSize: cast(u32, strings.count),
+                            indexHash: Hash.xxHash64(index.toSlice())}
 
         var result: #returntype
         result.reserve(chunks.count ? chunks.backPtr().fileOffset + chunks.backPtr().storedSize : indexSize)

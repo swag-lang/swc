@@ -478,12 +478,12 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
 #test
 {
     var selected: bool
-    var host: Testing.HeadlessHost
+    var host:     Testing.HeadlessHost
     host.setup(320, 200)
     defer host.shutdown()
 
     let popup = MenuCtrl.createPopup(ref host.root)
-    let id = "document.choose"
+    let id    = "document.choose"
     popup.addRadioItem("First choice", id).setArguments(["--choice", "first"])
     let second = popup.addRadioItem("Second choice", id, checked: true)
     scope
@@ -496,8 +496,8 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     {
         if event is CommandStateEvent as state where state.id == id
         {
-            state.name = "Choose"
-            state.checked = false
+            state.name          = "Choose"
+            state.checked       = false
             state.updatedFields |= .Name | .Checked
         }
 

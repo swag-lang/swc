@@ -46,7 +46,7 @@ func drawCover(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, col
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let target = expect gpu.createTarget({width: 16, height: 16})
+    let target       = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
 
     let tested = expect gpu.createPipeline({shaders: {CoverVertex, CoverFragment}, cullMode: .None, pushConstantBytes: 16})

@@ -884,8 +884,13 @@ private impl Panel
             for ref pivot, pivotIndex in sheet.pivots
             {
                 let address = pivot.range.first
-                let entry   = addPivotInvocation(entries, WorkbookCommands.Pivot, index, pivotIndex, "",
-                                                  Format.toString(texts().ui_GoToPivot, pivot.name), icon: .GoTo)
+                let entry   = addPivotInvocation(entries,
+                                                 WorkbookCommands.Pivot,
+                                                 index,
+                                                 pivotIndex,
+                                                 "",
+                                                 Format.toString(texts().ui_GoToPivot, pivot.name),
+                                                 icon: .GoTo)
                 if entry
                 {
                     entry.lead = address.label()
@@ -934,13 +939,21 @@ private impl Panel
 
                 for ref choice, statusIndex in pivot.cache.choices
                 {
-                    let status = cast(u32, statusIndex)
-                    let label  = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
-                    let title  = Format.toString(texts().ui_FocusPivotGroup, pivot.cache.fieldName, label)
-                    let checked = pivot.cache.page ? pivot.pageEdited and pivot.pageChoices.count == 1 and pivot.pageChoices[0] == status :
+                    let status  = cast(u32, statusIndex)
+                    let label   = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
+                    let title   = Format.toString(texts().ui_FocusPivotGroup, pivot.cache.fieldName, label)
+                    let checked = pivot.cache.page ? pivot.pageEdited and
+                                                     pivot.pageChoices.count == 1 and
+                                                     pivot.pageChoices[0] == status :
                                   pivot.status == status
-                    discard addPivotInvocation(entries, WorkbookCommands.PivotStatus, index, pivotIndex, Format.toString("%", status), title,
-                                               checked: checked, disabled: .pivotLoad.started)
+                    discard addPivotInvocation(entries,
+                                               WorkbookCommands.PivotStatus,
+                                               index,
+                                               pivotIndex,
+                                               Format.toString("%", status),
+                                               title,
+                                               checked: checked,
+                                               disabled: .pivotLoad.started)
                 }
 
                 if pivot.status != Swag.U32.Max or pivot.pageEdited

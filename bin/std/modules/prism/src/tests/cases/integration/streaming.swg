@@ -162,18 +162,18 @@ func requireSameFrame(a, b: Pixel.Image)
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
-    let compression = gpu.features().preferredTextureCompression()
+    let compression        = gpu.features().preferredTextureCompression()
     if compression == .None
     {
         return
     }
 
     var renderer = expect Prism.Renderer.create(gpu)
-    let target = expect gpu.createTarget({width: 64, height: 64})
+    let target   = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
 
-    let path  = testFixturePath("flighthelmet-lenses-basecolor.ktx2")
-    let bytes = expect File.readAllBytes(path.toString())
+    let path      = testFixturePath("flighthelmet-lenses-basecolor.ktx2")
+    let bytes     = expect File.readAllBytes(path.toString())
     let container = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-image-%.bin", Guid64.random().value))
     defer catch File.delete(container.toString())
     var embedded: Array!{u8}
@@ -315,7 +315,7 @@ func streamedSquare(path: string)->Prism.Scene
     defer gpu.destroyTarget(target)
 
     // The first renderer cooks the PNG and draws its cooked levels at once.
-    var cold: Pixel.Image
+    var cold:     Pixel.Image
     var packPath: String
     var packKey:  Cook.Key
     scope
@@ -323,18 +323,18 @@ func streamedSquare(path: string)->Prism.Scene
         var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
         var scene    = streamedSquare(path)
         expect renderer.upload(ref scene)
-        cold = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
+        cold     = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
         packKey  = renderer.imageStreaming!.images[0].cook.key
         packPath = renderer.cookCache!.localPath(TextureCook.cooker(), packKey)
         Swag.require(renderer.imageStreamingStats().changes == 1 and File.exists(packPath))
     }
 
     // The levels are those of the cook, smallest first, in BC7 where the device samples it.
-    let blocks = gpu.features().samplesFormat(.Bc7) and gpu.features().samplesFormat(.Bc7Srgb)
-    let index  = expect Streaming.Pack.Index.load(packPath)
+    let blocks  = gpu.features().samplesFormat(.Bc7) and gpu.features().samplesFormat(.Bc7Srgb)
+    let index   = expect Streaming.Pack.Index.load(packPath)
     let texture = index.find("texture")
     Swag.require(index.producer == TextureCook.cooker().producer() and index.partCount(texture) == 9)
-    let cook   = TextureCook.create(true, blocks, true, false)
+    let cook = TextureCook.create(true, blocks, true, false)
     Swag.require(index.key == packKey.value64())
     let source = expect Pixel.Image.decode((expect File.readAllBytes(path.toString())).toSlice())
     let cooked = expect cook.cook(source)
@@ -376,7 +376,7 @@ func streamedSquare(path: string)->Prism.Scene
     bytes[index.chunk(0).fileOffset + 10] ^= 0x20
     discard expect File.writeAllBytes(packPath.toString(), bytes.toSlice())
     var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
-    var damaged = streamedSquare(path)
+    var damaged  = streamedSquare(path)
     expect renderer.upload(ref damaged)
     renderer.setImageUploadBudget(64 * 1024 * 1024)
     let again = drawUntil(gpu, ref renderer, ref damaged, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1 or stats.failed == 1)

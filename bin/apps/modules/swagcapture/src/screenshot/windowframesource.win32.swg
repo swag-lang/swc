@@ -19,7 +19,7 @@ private struct CaptureClosable { vtable: *CaptureClosableMethods }
 #[Swag.CallingConvention(.C)]
 private struct CaptureItemInteropMethods
 {
-    unknown: [3] *void
+    unknown:         [3] *void
     createForWindow: func(*CaptureItemInterop, HWND, *const GUID, *LPVOID)->HRESULT
 }
 
@@ -27,22 +27,22 @@ private struct CaptureItemInteropMethods
 private struct CaptureItemMethods
 {
     beforeSize: [7] *void
-    size: func(*CaptureItem, *WindowCaptureSize)->HRESULT
+    size:       func(*CaptureItem, *WindowCaptureSize)->HRESULT
 }
 
 #[Swag.CallingConvention(.C)]
 private struct CapturePoolFactoryMethods
 {
-    inspectable: [6] *void
+    inspectable:        [6] *void
     createFreeThreaded: func(*CapturePoolFactory, LPVOID, u32, s32, WindowCaptureSize, *LPVOID)->HRESULT
 }
 
 #[Swag.CallingConvention(.C)]
 private struct CapturePoolMethods
 {
-    beforeNext: [7] *void
-    next: func(*CapturePool, *LPVOID)->HRESULT
-    events: [2] *void
+    beforeNext:    [7] *void
+    next:          func(*CapturePool, *LPVOID)->HRESULT
+    events:        [2] *void
     createSession: func(*CapturePool, *CaptureItem, *LPVOID)->HRESULT
 }
 
@@ -50,13 +50,13 @@ private struct CapturePoolMethods
 private struct CaptureSessionMethods
 {
     inspectable: [6] *void
-    start: func(*CaptureSession)->HRESULT
+    start:       func(*CaptureSession)->HRESULT
 }
 
 #[Swag.CallingConvention(.C)]
 private struct CaptureCursorMethods
 {
-    beforeSet: [7] *void
+    beforeSet:  [7] *void
     setEnabled: func(*CaptureCursor, u8)->HRESULT
 }
 
@@ -64,15 +64,15 @@ private struct CaptureCursorMethods
 private struct CaptureFrameMethods
 {
     inspectable: [6] *void
-    surface: func(*CaptureFrame, *LPVOID)->HRESULT
-    time: *void
+    surface:     func(*CaptureFrame, *LPVOID)->HRESULT
+    time:        *void
     contentSize: func(*CaptureFrame, *WindowCaptureSize)->HRESULT
 }
 
 #[Swag.CallingConvention(.C)]
 private struct CaptureDxgiAccessMethods
 {
-    unknown: [3] *void
+    unknown:      [3] *void
     getInterface: func(*CaptureDxgiAccess, *const GUID, *LPVOID)->HRESULT
 }
 
@@ -80,15 +80,15 @@ private struct CaptureDxgiAccessMethods
 private struct CaptureClosableMethods
 {
     inspectable: [6] *void
-    close: func(*CaptureClosable)->HRESULT
+    close:       func(*CaptureClosable)->HRESULT
 }
 
-private const ItemInteropId = GUID{0x3628e81b, 0x3cac, 0x4c60, [0xb7, 0xf4, 0x23, 0xce, 0x0e, 0x0c, 0x33, 0x56]}
-private const ItemId        = GUID{0x79c3f95b, 0x31f7, 0x4ec2, [0xa4, 0x64, 0x63, 0x2e, 0xf5, 0xd3, 0x07, 0x60]}
-private const PoolFactoryId = GUID{0x589b103f, 0x6bbc, 0x5df5, [0xa9, 0x91, 0x02, 0xe2, 0x8b, 0x3b, 0x66, 0xd5]}
-private const CursorId      = GUID{0x2c39ae40, 0x7d2e, 0x5044, [0x80, 0x4e, 0x8b, 0x67, 0x99, 0xd4, 0xcf, 0x9e]}
-private const DxgiAccessId  = GUID{0xa9b3d012, 0x3df2, 0x4ee3, [0xb8, 0xd1, 0x86, 0x95, 0xf4, 0x57, 0xd3, 0xc1]}
-private const ClosableId    = GUID{0x30d5a829, 0x7fa4, 0x4026, [0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e]}
+private const ItemInteropId = GUID{0x3628E81B, 0x3CAC, 0x4C60, [0xB7, 0xF4, 0x23, 0xCE, 0x0E, 0x0C, 0x33, 0x56]}
+private const ItemId        = GUID{0x79C3F95B, 0x31F7, 0x4EC2, [0xA4, 0x64, 0x63, 0x2E, 0xF5, 0xD3, 0x07, 0x60]}
+private const PoolFactoryId = GUID{0x589B103F, 0x6BBC, 0x5DF5, [0xA9, 0x91, 0x02, 0xE2, 0x8B, 0x3B, 0x66, 0xD5]}
+private const CursorId      = GUID{0x2C39AE40, 0x7D2E, 0x5044, [0x80, 0x4E, 0x8B, 0x67, 0x99, 0xD4, 0xCF, 0x9E]}
+private const DxgiAccessId  = GUID{0xA9B3D012, 0x3DF2, 0x4EE3, [0xB8, 0xD1, 0x86, 0x95, 0xF4, 0x57, 0xD3, 0xC1]}
+private const ClosableId    = GUID{0x30D5A829, 0x7FA4, 0x4026, [0x83, 0xBB, 0xD7, 0x5B, 0xAE, 0x4E, 0xA9, 0x9E]}
 
 #[Foreign("combase", callconv: Swag.CallConv.C)]
 private
@@ -164,15 +164,15 @@ private func captureFactory(name: string, id: GUID)->LPVOID fail
 #[Swag.NoCopy]
 struct WindowFrameSource
 {
-    size:        WindowCaptureSize
-    initialized: bool
-    hasFrame:    bool
-    device:      maybe *ID3D11Device
-    context:     maybe *ID3D11DeviceContext
-    staging:     [3] maybe *ID3D11Texture2D
+    size:          WindowCaptureSize
+    initialized:   bool
+    hasFrame:      bool
+    device:        maybe *ID3D11Device
+    context:       maybe *ID3D11DeviceContext
+    staging:       [3] maybe *ID3D11Texture2D
     first, queued: u32
-    pool:        maybe *CapturePool
-    session:     maybe *CaptureSession
+    pool:          maybe *CapturePool
+    session:       maybe *CaptureSession
 }
 
 impl WindowFrameSource
@@ -190,8 +190,17 @@ impl WindowFrameSource
         let item = cast(*CaptureItem, unwrap itemPointer)
         defer captureRelease(item)
         try captureResult(item.vtable.size(item, ref result.size), "cannot read the size of the capture window")
-        try captureResult(D3D11CreateDevice(null, D3D_DRIVER_TYPE_HARDWARE, null, D3D11_CREATE_DEVICE_BGRA_SUPPORT, null, 0,
-                                          D3D11_SDK_VERSION, ref result.device, null, ref result.context), "cannot create the window capture device")
+        try captureResult(D3D11CreateDevice(null,
+                                            D3D_DRIVER_TYPE_HARDWARE,
+                                            null,
+                                            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                                            null,
+                                            0,
+                                            D3D11_SDK_VERSION,
+                                            ref result.device,
+                                            null,
+                                            ref result.context),
+                          "cannot create the window capture device")
         let dxgi = cast(*IDXGIDevice, unwrap try captureQuery(unwrap result.device, IID_IDXGIDevice))
         defer captureRelease(dxgi)
         var direct3DDevice: LPVOID
@@ -247,6 +256,7 @@ impl WindowFrameSource
             {
                 return ready
             }
+
             if Time.monotonicMicroseconds() - start >= 2_000_000
             {
                 fail SystemError{"the window did not present a frame within two seconds"}
@@ -289,14 +299,14 @@ impl WindowFrameSource
         if not .staging[slot]
         {
             let device = unwrap .device
-            let desc = D3D11_TEXTURE2D_DESC{cast(u32, width), cast(u32, height), 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM,
-                                             {1, 0}, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0}
+            let desc   = D3D11_TEXTURE2D_DESC{cast(u32, width), cast(u32, height), 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM,
+                                              {1, 0}, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0}
             try captureResult(device.lpVtbl.CreateTexture2D(device, ref desc, null, ref .staging[slot]), "cannot allocate the window readback texture")
         }
 
         let context = unwrap .context
         let staging = cast(*ID3D11Resource, cast(*void, unwrap .staging[slot]))
-        let region = D3D11_BOX{0, 0, 0, cast(u32, width), cast(u32, height), 1}
+        let region  = D3D11_BOX{0, 0, 0, cast(u32, width), cast(u32, height), 1}
         context.lpVtbl.CopySubresourceRegion(context, staging, 0, 0, 0, 0, cast(*ID3D11Resource, unwrap texture), 0, ref region)
         context.lpVtbl.Flush(context)
         .queued += 1
@@ -312,7 +322,7 @@ impl WindowFrameSource
         let context = unwrap .context
         let staging = cast(*ID3D11Resource, cast(*void, unwrap .staging[.first]))
         var mapped: D3D11_MAPPED_SUBRESOURCE
-        let status = context.lpVtbl.Map(context, staging, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, ref mapped)
+        let status  = context.lpVtbl.Map(context, staging, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, ref mapped)
         if status == DXGI_ERROR_WAS_STILL_DRAWING
         {
             return false
@@ -326,15 +336,15 @@ impl WindowFrameSource
         }
 
         let stride = cast(u64, width) * 4
-        let src = cast([*] const u8, unwrap mapped.pData)
-        let dst = cast([*] u8, target.pixels.storage()) + cast(u64, height - 1) * stride
+        let src    = cast([*] const u8, unwrap mapped.pData)
+        let dst    = cast([*] u8, target.pixels.storage()) + cast(u64, height - 1) * stride
         for row in cast(u64, height)
         {
             Memory.copy(dst - row * stride, src + row * mapped.RowPitch, stride)
         }
 
-        .first = (.first + 1) % cast(u32, .staging.count)
-        .queued -= 1
+        .first    = (.first + 1) % cast(u32, .staging.count)
+        .queued   -= 1
         .hasFrame = true
         return true
     }

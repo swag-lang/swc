@@ -256,7 +256,7 @@ namespace
         inheritCloneContextOptions(result, cloneContext);
         result.suppressedImplicitCastSubstituteRef = AstNodeRef::invalid();
         result.suppressedImplicitCastSourceRef     = AstNodeRef::invalid();
-        result.rebindInlineReturnLiterals         = false;
+        result.rebindInlineReturnLiterals          = false;
         return result;
     }
 

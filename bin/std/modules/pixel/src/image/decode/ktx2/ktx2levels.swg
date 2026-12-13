@@ -65,7 +65,9 @@ impl Ktx2Levels
         }
 
         let bytes = prefix.buffer
-        if Ktx2.readU32(bytes + 28) > 1 or Ktx2.readU32(bytes + 32) > 1 or Ktx2.readU32(bytes + 36) != 1
+        if Ktx2.readU32(bytes + 28) > 1 or
+           Ktx2.readU32(bytes + 32) > 1 or
+           Ktx2.readU32(bytes + 36) != 1
         {
             fail UnsupportedFormatError{"only KTX2 textures of one 2D image per level stream by level"}
         }
@@ -135,7 +137,7 @@ impl Ktx2Levels
     mtd const readCompressedLevel(metadata: [..] const u8, level: u32, bytes: [..] const u8, options: DecodeOptions = {})->CompressedTextureSource fail
     {
         try .checkLevel(metadata, level, bytes)
-        var result: #returntype
+        var result:  #returntype
         var ready = false
         let frame = ImageFrameInfo{kind: .Texture, width: cast(s32, .levelWidth(level)), height: cast(s32, .levelHeight(level)), level: level}
         var decoder: Ktx2.Decoder

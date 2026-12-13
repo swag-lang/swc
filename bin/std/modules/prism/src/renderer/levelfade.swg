@@ -14,9 +14,9 @@ enum LevelFadeUnit
 // during a crossfade, `next` drawing the share `fade` of the pixels and `level` the rest.
 internal struct LevelChoice
 {
-    level: u32             // Level within the primitive, finest first.
-    next:  u32 = NoLevel   // Level it fades toward; `NoLevel` outside a crossfade.
-    fade:  f32             // Share of the pixels `next` draws, from zero to one.
+    level: u32     // Level within the primitive, finest first.
+    next:  u32 = NoLevel     // Level it fades toward; `NoLevel` outside a crossfade.
+    fade:  f32     // Share of the pixels `next` draws, from zero to one.
 }
 
 // Where one draw stands between levels of detail, kept from frame to frame.
@@ -43,14 +43,14 @@ internal struct LevelTransition
 internal struct LevelFades
 {
     transitions: HashTable!{u64, LevelTransition}     // By instance, then primitive.
-    stale:       Array!{u64}                          // Keys of the transitions to forget, kept between frames.
-    clock:       Time.Stopwatch                       // Time since the previous frame, for `.Seconds`.
-    duration:    f32 = 0.25                           // Length of a crossfade, in `unit`; zero switches at once.
+    stale:       Array!{u64}        // Keys of the transitions to forget, kept between frames.
+    clock:       Time.Stopwatch     // Time since the previous frame, for `.Seconds`.
+    duration:    f32 = 0.25         // Length of a crossfade, in `unit`; zero switches at once.
     unit:        LevelFadeUnit = .Seconds
-    hysteresis:  f32 = 0.25                           // Share of the allowed error a coarser level must stay under, below one.
-    frame:       u64                                  // Current frame, counted from one.
-    step:        f32 = 1                              // Progress a crossfade makes in the current frame.
-    fading:      u32                                  // Draws of the current frame in a crossfade.
+    hysteresis:  f32 = 0.25     // Share of the allowed error a coarser level must stay under, below one.
+    frame:       u64            // Current frame, counted from one.
+    step:        f32 = 1        // Progress a crossfade makes in the current frame.
+    fading:      u32            // Draws of the current frame in a crossfade.
 }
 
 internal impl LevelFades
@@ -63,7 +63,7 @@ internal impl LevelFades
     // draw forgotten.
     mtd beginFrame()
     {
-        .frame += 1
+        .frame  += 1
         .fading = 0
         var elapsed = 1_f32
         if .unit == .Seconds
@@ -114,7 +114,7 @@ internal impl LevelFades
 
         if t.shown < resident
         {
-            t.shown = t.target >= resident ? t.target : chooseLevel(levels, resident, NoLevel, scale, allowed, .hysteresis)
+            t.shown    = t.target >= resident ? t.target : chooseLevel(levels, resident, NoLevel, scale, allowed, .hysteresis)
             t.target   = t.shown
             t.progress = 0
         }

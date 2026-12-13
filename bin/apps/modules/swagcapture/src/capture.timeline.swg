@@ -46,8 +46,8 @@ impl Capture
         switch #complete .media
         {
         case .Picture:   return .linkedImage.isEmpty() or CaptureImages.canSave(.linkedImage)
-        case .Animation: return Path.hasExtension(.linkedImage, ".gif") and not .mediaMissing
-        case .Video:     return isCaptureVideoFile(.linkedImage) and not .mediaMissing
+        case .Animation: return not .mediaMissing and not .linkedImage.isEmpty() and Path.hasExtension(.linkedImage, ".gif")
+        case .Video:     return not .mediaMissing and not .linkedImage.isEmpty() and isCaptureVideoFile(.linkedImage)
         }
     }
 

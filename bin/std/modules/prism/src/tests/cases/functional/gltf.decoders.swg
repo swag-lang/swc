@@ -77,8 +77,8 @@ impl Gltf.IImageDecoder for WhiteImageDecoder
 // the registered decoder that replaces it.
 #test
 {
-    let red: [8] u8 = [255, 0, 0, 255, 255, 0, 0, 255]
-    let ktx2        = expect Pixel.Image.create(2, 1, .RGBA8, red).encodeToBytes("red.ktx2")
+    let red:  [8] u8 = [255, 0, 0, 255, 255, 0, 0, 255]
+    let ktx2         = expect Pixel.Image.create(2, 1, .RGBA8, red).encodeToBytes("red.ktx2")
     var json: String = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_texture_basisu"], "extensionsRequired": ["KHR_texture_basisu"],
 "buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": SIZE}],
 "bufferViews": [{"buffer": 0, "byteLength": SIZE}],

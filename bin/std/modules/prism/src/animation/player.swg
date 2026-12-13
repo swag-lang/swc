@@ -12,12 +12,12 @@ struct AnimationPlayer
 {
     public
     {
-        clip:    u32 = NoAnimation     // Index of the clip in the rig, or `NoAnimation` for none.
-        time:    f32                   // Position in the clip, in seconds.
-        speed:   f32 = 1               // Clip seconds per real second; negative plays backward.
-        weight:  f32 = 1               // Share of this player in the blended pose, zero to one.
-        looping: bool = true           // Whether the clip starts over at its end, else holds its last pose.
-        paused:  bool                  // Whether `advance` leaves the time unchanged.
+        clip:    u32  = NoAnimation     // Index of the clip in the rig, or `NoAnimation` for none.
+        time:    f32                    // Position in the clip, in seconds.
+        speed:   f32  = 1               // Clip seconds per real second; negative plays backward.
+        weight:  f32  = 1               // Share of this player in the blended pose, zero to one.
+        looping: bool = true            // Whether the clip starts over at its end, else holds its last pose.
+        paused:  bool                   // Whether `advance` leaves the time unchanged.
     }
 }
 

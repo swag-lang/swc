@@ -55,7 +55,7 @@ impl OrbitCamera
             return false
         }
 
-        let reached = scene.reachedNodes()
+        let reached    = scene.reachedNodes()
         let transforms = scene.worldTransforms()
         for node, index in scene.nodes where reached[index] and node.camera < scene.cameras.count
         {
@@ -66,8 +66,8 @@ impl OrbitCamera
             }
 
             let transform = ref transforms[index]
-            let eye = transform.transformPoint({})
-            let back = eye - transform.transformPoint({0, 0, -1})
+            let eye       = transform.transformPoint({})
+            let back      = eye - transform.transformPoint({0, 0, -1})
             if back.isZero()
             {
                 continue
@@ -113,7 +113,8 @@ impl OrbitCamera
     private mtd const offset()->Vector3 => .backDirection() * .distance
 
     private mtd const backDirection()->Vector3
-        => {.pitch.cos() * .yaw.sin(), .pitch.sin(), .pitch.cos() * .yaw.cos()}
+        =>
+    {.pitch.cos() * .yaw.sin(), .pitch.sin(), .pitch.cos() * .yaw.cos()}
 
     // Returns the transform from world space to camera space.
     mtd const viewMatrix()->Matrix4x4 => Matrix4x4.createLookAt(.position(), .target, {0, 1, 0})

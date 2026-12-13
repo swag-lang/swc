@@ -222,8 +222,8 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_ScriptSetupUnknownNameExplainsScope)
 
         std::string           output;
         Os::ProcessRunOptions options;
-        options.capturedOutput = &output;
-        options.forwardOutput  = false;
+        options.capturedOutput           = &output;
+        options.forwardOutput            = false;
         uint32_t                exitCode = 0;
         const std::vector<Utf8> args     = {"--num-cores", "1", Utf8(script)};
         if (Os::runProcess(exitCode, Os::getExeFullName(), args, directory.path(), &options) != Os::ProcessRunResult::Ok || exitCode == 0)

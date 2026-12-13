@@ -391,7 +391,9 @@ impl Panel
         }
 
         let direction = evt.key == .PageUp ? -1 : evt.key == .PageDown ? 1 : 0
-        if not direction or .refreshBookmarkStaleness() or .bookmarkIndexInDirection(direction) == Swag.U64.Max
+        if not direction or
+           .refreshBookmarkStaleness() or
+           .bookmarkIndexInDirection(direction) == Swag.U64.Max
         {
             return false
         }
@@ -987,7 +989,10 @@ impl Panel
         let position = .typedPosition(argument)
         if position.valid
         {
-            discard .revealLensDestination(position.offset, "", caret: true, caretColumn: position.caretColumn,
+            discard .revealLensDestination(position.offset,
+                                           "",
+                                           caret: true,
+                                           caretColumn: position.caretColumn,
                                            estimatedLine: position.estimated ? position.line : 0)
         }
     }
@@ -1036,10 +1041,10 @@ impl Panel
 
         with let entry = section.addEntry(title)
         {
-            .id       = ViewerCommands.GoToLine
-            .target   = me
+            .id     = ViewerCommands.GoToLine
+            .target = me
             .arguments.add(Format.toString("--position=%", query))
-            .lead     = lead
+            .lead = lead
         }
 
         return true
@@ -1851,14 +1856,18 @@ impl Panel
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         Viewer.describeZoomPresets(entries, "scope.text.setZoom", .zoomPercent, me, func(view, percent) { view.setZoom(percent) })
-        entries.addPositionCommand("scope.text.bookmark.goTo", texts().ui_NextBookmark, .GoTo, func|view = me|(position)
-        {
-            let index = catch StrConv.toU64(position) { return; }
-            if index and index <= view.bookmarks.count
-            {
-                discard view.navigateToBookmark(index - 1)
-            }
-        }, list: false)
+        entries.addPositionCommand("scope.text.bookmark.goTo",
+                                   texts().ui_NextBookmark,
+                                   .GoTo,
+                                   func|view = me|(position)
+                                   {
+                                       let index = catch StrConv.toU64(position) { return; }
+                                       if index and index <= view.bookmarks.count
+                                       {
+                                           discard view.navigateToBookmark(index - 1)
+                                       }
+                                   },
+                                   list: false)
 
         .describeLogLens(entries)
         let strings = texts()
@@ -1904,22 +1913,31 @@ impl Panel
                     func|view = me|() { view.confirmClearBookmarks() },
                     disabled: .bookmarks.isEmpty(),
                     bindId: "scope.text.bookmark.clear")
-        entries.addArgumentCommand(BookmarkRenameCommand, strings.ui_RenameBookmark, .Edit, func|view = me|(arguments)
-        {
-            var options: RenameBookmarkOptions
-            discard catch CommandLine.parse(ref options, arguments) { return; }
-            if options.bookmark and options.bookmark <= view.bookmarks.count
-            {
-                view.promptRenameBookmark(options.bookmark - 1)
-            }
-        }, disabled: .bookmarks.isEmpty(), list: false)
+        entries.addArgumentCommand(BookmarkRenameCommand,
+                                   strings.ui_RenameBookmark,
+                                   .Edit,
+                                   func|view = me|(arguments)
+                                   {
+                                       var options: RenameBookmarkOptions
+                                       discard catch CommandLine.parse(ref options, arguments) { return; }
+                                       if options.bookmark and options.bookmark <= view.bookmarks.count
+                                       {
+                                           view.promptRenameBookmark(options.bookmark - 1)
+                                       }
+                                   },
+                                   disabled: .bookmarks.isEmpty(),
+                                   list: false)
         for bookmark, index in .bookmarks
         {
             let name        = bookmark.label
             let line        = bookmark.line
             let stale       = bookmarkIsStale
-            let destination = entries.addOptionInvocation("scope.text.bookmark.goTo", "position", Format.toString("%", index + 1),
-                                                          name, .GoTo, disabled: stale)
+            let destination = entries.addOptionInvocation("scope.text.bookmark.goTo",
+                                                          "position",
+                                                          Format.toString("%", index + 1),
+                                                          name,
+                                                          .GoTo,
+                                                          disabled: stale)
             if destination
             {
                 destination.detail = stale ? strings.ui_BookmarkStale :
@@ -1927,8 +1945,11 @@ impl Panel
                                      Format.toString(strings.ui_BookmarkOffset, bookmark.offset)
             }
 
-            entries.addOptionInvocation(BookmarkRenameCommand, "bookmark", Format.toString("%", index + 1),
-                                        Format.toString(strings.ui_RenameBookmark, name), .Edit)
+            entries.addOptionInvocation(BookmarkRenameCommand,
+                                        "bookmark",
+                                        Format.toString("%", index + 1),
+                                        Format.toString(strings.ui_RenameBookmark, name),
+                                        .Edit)
         }
 
         entries.add(strings.ui_Wrap, .Wrap, func|view = me|() { view.toggleWrap() }, checked: .wrapping, defaultKey: {modifiers: .CtrlShift, key: .W}, bindId: "scope.text.wrap")

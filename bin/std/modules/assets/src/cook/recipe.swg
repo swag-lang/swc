@@ -15,10 +15,10 @@ struct Recipe
 {
     public
     {
-        cooker:       Cooker              // What cooks the result, by name and version.
-        inputs:       Array!{Input}       // Source ranges read, in order.
-        parameters:   Array!{u8}          // Labelled values, as [[Assets.Cook.Recipe.addParameter]] wrote them.
-        dependencies: Array!{String}      // Names of the assets of a graph this cook depends on, known before it cooks.
+        cooker:       Cooker             // What cooks the result, by name and version.
+        inputs:       Array!{Input}      // Source ranges read, in order.
+        parameters:   Array!{u8}         // Labelled values, as [[Assets.Cook.Recipe.addParameter]] wrote them.
+        dependencies: Array!{String}     // Names of the assets of a graph this cook depends on, known before it cooks.
     }
 }
 

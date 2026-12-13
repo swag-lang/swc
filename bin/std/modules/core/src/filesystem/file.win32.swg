@@ -15,7 +15,7 @@ internal func moveNative(newName, oldName: string, replace = true) fail
 {
     let winOld = Utf16.toZeroTerminated(oldName)
     let winNew = Utf16.toZeroTerminated(newName)
-    let flags = MOVEFILE_COPY_ALLOWED | (replace ? MOVEFILE_REPLACE_EXISTING : 0)
+    let flags  = MOVEFILE_COPY_ALLOWED | (replace ? MOVEFILE_REPLACE_EXISTING : 0)
     catch MoveFileExW(winOld.buffer, winNew.buffer, flags) as e
     {
         // The legacy move cannot replace an open destination, even when its readers share deletion.

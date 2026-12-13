@@ -12,7 +12,7 @@ using Core, Core.Errors
 
 // Public values of the stream's attribute types and data types.
 const AttributeTypes: [5] AttributeType = [.Position, .Normal, .Color, .TexCoord, .Generic]
-const DataTypes: [12] DataType = [.Invalid, .S8, .U8, .S16, .U16, .S32, .U32, .S64, .U64, .F32, .F64, .Bool]
+const DataTypes:      [12] DataType     = [.Invalid, .S8, .U8, .S16, .U16, .S32, .U32, .S64, .U64, .F32, .F64, .Bool]
 
 // The state of one decode: the stream, the connectivity and the attributes.
 struct Decoder
@@ -224,19 +224,23 @@ impl Decoder
                 {
                 case 4:
                     cast([*] u32, target)[point] = cast([*] const u32, source)[entry]
+
                 case 8:
                     cast([*] u64, target)[point] = cast([*] const u64, source)[entry]
+
                 case 12:
                     let values = cast([*] const u32, source) + entry * 3
                     let slot   = cast([*] u32, target) + point * 3
                     slot[0] = values[0]
                     slot[1] = values[1]
                     slot[2] = values[2]
+
                 case 16:
                     let values = cast([*] const u64, source) + entry * 2
                     let slot   = cast([*] u64, target) + point * 2
                     slot[0] = values[0]
                     slot[1] = values[1]
+
                 default:
                     Memory.copy(target + point * elementSize, source + entry * elementSize, elementSize)
                 }

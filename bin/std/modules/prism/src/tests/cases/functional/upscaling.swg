@@ -158,8 +158,8 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
     Swag.require(renderer.renderScale() == 1)
     let full = renderer.renderSize(640, 360)
     Swag.require(full.width == 640 and full.height == 360)
@@ -195,7 +195,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     var device: RecordingDevice
     device.featureSet.storageTextures = false
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
+    var renderer     = expect Renderer.create(gpu)
     renderer.settings.resolution.maxScale = 0.5
     let size = renderer.renderSize(64, 48)
     Swag.require(renderer.renderScale() == 1 and size.width == 64 and size.height == 48)
@@ -208,9 +208,9 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled              = true
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = true
     renderer.settings.screenSpace.antiAliasing.enabled = true
     renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, sharpness: 0.5}
     renderScreenSpace(ref device, ref renderer, 1, 64, 48)
@@ -242,10 +242,10 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = true
-    renderer.settings.resolution          = {maxScale: 1, minScale: 0.25}
+    renderer.settings.resolution = {maxScale: 1, minScale: 0.25}
     renderer.setRenderScale(0.5)
     renderScreenSpace(ref device, ref renderer, 2, 64, 48)
     Swag.require(renderer.temporal.valid and renderer.temporal.width == 32)
@@ -273,9 +273,9 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     for variant in 2
     {
         var device: RecordingDevice
-        let gpu: IDevice = ref device
-        var renderer = expect Renderer.create(gpu)
-        renderer.settings.screenSpace.enabled              = variant == 1
+        let gpu:    IDevice = ref device
+        var renderer        = expect Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled = variant == 1
         renderer.settings.screenSpace.antiAliasing.enabled = variant == 1
         renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, upscaling: .Spatial}
         renderScreenSpace(ref device, ref renderer, 1, 64, 48)
@@ -295,10 +295,10 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = true
-    renderer.settings.resolution          = {maxScale: 0.5, minScale: 0.25}
+    renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25}
     let scene = screenCube()
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -327,10 +327,10 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = true
-    renderer.settings.resolution          = {maxScale: 0.5, minScale: 0.25}
+    renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25}
     renderScreenSpace(ref device, ref renderer, 1, 64, 48)
     let viewport = frameViewport(device)
     Swag.require(viewport.x == 32 and viewport.y == 24 and Math.isEqualEpsilon(viewport.w, -1, 1e-6))

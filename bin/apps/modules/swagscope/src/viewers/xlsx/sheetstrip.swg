@@ -13,7 +13,7 @@ struct SheetStrip
     using wnd: Wnd
 
     late commandTarget: *Wnd     // The viewer that owns the sheet commands.
-    late more:   *IconButton     // Opens the sheets the line has no room for.
+    late more: *IconButton       // Opens the sheets the line has no room for.
 
     names:  Array!{*IconButton}     // One quiet control per sheet the reader can visit, in workbook order.
     sheets: Array!{u64}             // Workbook index of each name.

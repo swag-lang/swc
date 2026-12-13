@@ -8,8 +8,8 @@ using Core, Core.Math
 {
     Swag.require(RadianceCacheCell.at({0.49, 0, -0.01}) == [0, 0, -1])
     Swag.require(RadianceCacheCell.at({0.5, 1, -0.5}) == [1, 2, -1])
-    Swag.require(RadianceCacheCell.hash([-4, 3, 9]) == RadianceCacheCell.hash([-4, 3, 9]))
-    Swag.require(RadianceCacheCell.hash([-4, 3, 9]) != RadianceCacheCell.hash([-4, 3, 10]))
+    Swag.require(RadianceCacheCell.hash([-4, 3, 9]) == 0x351E5315)
+    Swag.require(RadianceCacheCell.hash([-4, 3, 10]) == 0x67807CA9)
 }
 
 // Linear probing keeps colliding world cells distinct, and updates retain their running mean.

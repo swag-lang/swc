@@ -242,7 +242,7 @@ struct Decoder!{T}
     {
         readAllAllocations:      Array!{DecodedInterfaceAllocation}
         trackReadAllAllocations: bool
-        planSlots:               [16] DecoderPlanSlot     // Recent plans, by struct type address.
+        planSlots: [16] DecoderPlanSlot     // Recent plans, by struct type address.
     }
 }
 

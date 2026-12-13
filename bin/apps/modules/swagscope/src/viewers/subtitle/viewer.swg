@@ -1377,36 +1377,44 @@ impl Panel
         let strings = texts()
         let count   = .track!.cueCount()
 
-        entries.addPositionCommand("scope.subtitle.goToTime", strings.ui_GoToTime, .GoTo, func|view = me|(position)
-        {
-            if not position.count
-            {
-                view.promptGoToTime()
-                return
-            }
+        entries.addPositionCommand("scope.subtitle.goToTime",
+                                   strings.ui_GoToTime,
+                                   .GoTo,
+                                   func|view = me|(position)
+                                   {
+                                       if not position.count
+                                       {
+                                           view.promptGoToTime()
+                                           return
+                                       }
 
-            let current = view.currentCue < view.track!.cueCount() ? view.track.cueStartTime(view.currentCue) : 0
-            let target  = Viewer.parseTimeAddress(position, current, view.duration)
-            if target >= 0
-            {
-                view.revealTime(target)
-            }
-        }, disabled: not count)
+                                       let current = view.currentCue < view.track!.cueCount() ? view.track.cueStartTime(view.currentCue) : 0
+                                       let target  = Viewer.parseTimeAddress(position, current, view.duration)
+                                       if target >= 0
+                                       {
+                                           view.revealTime(target)
+                                       }
+                                   },
+                                   disabled: not count)
 
-        entries.addPositionCommand("scope.subtitle.goToCue", strings.ui_GoToCue, .GoTo, func|view = me|(position)
-        {
-            if not position.count
-            {
-                view.promptGoToCue()
-                return
-            }
+        entries.addPositionCommand("scope.subtitle.goToCue",
+                                   strings.ui_GoToCue,
+                                   .GoTo,
+                                   func|view = me|(position)
+                                   {
+                                       if not position.count
+                                       {
+                                           view.promptGoToCue()
+                                           return
+                                       }
 
-            let number = catch StrConv.toU64(position) { return; }
-            if number
-            {
-                discard view.revealCue(number - 1)
-            }
-        }, disabled: not count)
+                                       let number = catch StrConv.toU64(position) { return; }
+                                       if number
+                                       {
+                                           discard view.revealCue(number - 1)
+                                       }
+                                   },
+                                   disabled: not count)
 
         // `:` and an instant goes to the cue on screen then; a whole number is also a cue.
         if entries.prefix == .Line
@@ -1447,12 +1455,12 @@ impl Panel
         entries.add(strings.ui_ExportNormalized, .SaveAs, func|view = me|() { view.promptExportNormalizedTranscript() }, disabled: not count, bindId: "scope.subtitle.exportNormalized")
 
         entries.add(.minimumCueDuration > 0 ? strings.ui_ClearDurationFilter : strings.ui_FilterDuration, .Filter, func|view = me|() { view.promptFilterDuration() }, bindId: "scope.subtitle.filterDuration")
-        entries.addArgumentCommand("scope.subtitle.previousCue", strings.ui_PreviousCue, .ChevronLeft,
+        entries.addArgumentCommand("scope.subtitle.previousCue",
+                                   strings.ui_PreviousCue,
+                                   .ChevronLeft,
                                    func|view = me|(args) { view.navigateCueCommand(false, args) },
                                    defaultKey: {modifiers: .Control, key: .PageUp})
-        entries.addArgumentCommand("scope.subtitle.nextCue", strings.ui_NextCue, .ChevronRight,
-                                   func|view = me|(args) { view.navigateCueCommand(true, args) },
-                                   defaultKey: {modifiers: .Control, key: .PageDown})
+        entries.addArgumentCommand("scope.subtitle.nextCue", strings.ui_NextCue, .ChevronRight, func|view = me|(args) { view.navigateCueCommand(true, args) }, defaultKey: {modifiers: .Control, key: .PageDown})
         entries.add(strings.ui_FirstCue, .ChevronUp, func|view = me|() { discard view.navigateCueBoundary(false) }, defaultKey: {modifiers: .Control, key: .Home}, bindId: "scope.subtitle.firstCue")
         entries.add(strings.ui_LastCue, .ChevronDown, func|view = me|() { discard view.navigateCueBoundary(true) }, defaultKey: {modifiers: .Control, key: .End}, bindId: "scope.subtitle.lastCue")
     }

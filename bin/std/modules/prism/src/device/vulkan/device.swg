@@ -23,7 +23,7 @@ struct VulkanDeviceOptions
 {
     public
     {
-        validation:      bool              // Whether to run under the Khronos validation layer, which must be installed.
+        validation: bool     // Whether to run under the Khronos validation layer, which must be installed.
         // Directory of the pipeline cache and its `shaders` subdirectory of cooked shaders.
         //
         // Empty selects `%LOCALAPPDATA%/Swag/Prism` on Windows, or `swag-prism` under the
@@ -117,12 +117,12 @@ struct VulkanDevice
     maxAnisotropy:    f32
     timestampPeriod:  f64
     deviceAddress:    bool
-    storageImages:    bool       // Storage images in the tables: `storageTextures`.
-    externalImages:   bool       // Platform memory and semaphore exports are available.
-    rayQuery:         bool       // Acceleration structures and ray queries: `rayQuery`.
-    blockFormats:     [3] bool   // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
-    scratchAlignment: u64        // Alignment of the scratch memory of acceleration structure builds.
-    prelude:          String     // Version line and prelude inserted in every stage, for the features of the device.
+    storageImages:    bool         // Storage images in the tables: `storageTextures`.
+    externalImages:   bool         // Platform memory and semaphore exports are available.
+    rayQuery:         bool         // Acceleration structures and ray queries: `rayQuery`.
+    blockFormats:     [3] bool     // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
+    scratchAlignment: u64          // Alignment of the scratch memory of acceleration structure builds.
+    prelude:          String       // Version line and prelude inserted in every stage, for the features of the device.
 
     buffers:    Array!{VulkanBuffer}
     textures:   Array!{VulkanTexture}
@@ -133,9 +133,9 @@ struct VulkanDevice
     structures: Array!{VulkanStructure}
 
     shaderCache:    Shader.Cache
-    shaderFeatures: String               // Device features in every shader key.
+    shaderFeatures: String     // Device features in every shader key.
     pipelineCache:  VkPipelineCache
-    cookThread:     Swag.Executor        // Where the shaders of fallback pipelines cook, one at a time.
+    cookThread:     Swag.Executor     // Where the shaders of fallback pipelines cook, one at a time.
     cookJobs:       Array!{*VulkanCookJob}
 
     // The bindless tables: one descriptor set bound by every command buffer.
@@ -209,9 +209,9 @@ impl VulkanDevice
     mtd stats()->VulkanDeviceStats
     {
         var result = .counters
-        result.allocatedBytes   = .memory.allocatedBytes
-        result.usedBytes        = .memory.usedBytes
-        let shaders             = .shaderCache.stats()
+        result.allocatedBytes = .memory.allocatedBytes
+        result.usedBytes      = .memory.usedBytes
+        let shaders = .shaderCache.stats()
         result.shaderCompiles   = shaders.compiled
         result.shadersFound     = shaders.found
         result.pendingPipelines = cast(u32, .cookJobs.count)
@@ -423,10 +423,10 @@ internal impl VulkanDevice
     {
         var properties: VkPhysicalDeviceProperties
         .vki.vkGetPhysicalDeviceProperties(.physical, ref properties)
-        .limits = properties.limits
+        .limits          = properties.limits
         .timestampPeriod = cast(f64, properties.limits.timestampPeriod)
-        .name     = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
-        .identity = Format.toString("Vulkan %:%:% %", properties.vendorID, properties.deviceID, properties.driverVersion, toString(properties.deviceName))
+        .name            = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
+        .identity        = Format.toString("Vulkan %:%:% %", properties.vendorID, properties.deviceID, properties.driverVersion, toString(properties.deviceName))
 
         var familyCount: u32
         .vki.vkGetPhysicalDeviceQueueFamilyProperties(.physical, ref familyCount, null)
@@ -479,8 +479,8 @@ internal impl VulkanDevice
         var probeAccel = VkPhysicalDeviceAccelerationStructureFeaturesKHR{pNext: ref probeQuery}
         var probe13    = VkPhysicalDeviceVulkan13Features{}
         var probe12    = VkPhysicalDeviceVulkan12Features{pNext: ref probe13}
-        probe13.pNext  = rayExtensions ? ref probeAccel : null
-        var probe      = VkPhysicalDeviceFeatures2{pNext: ref probe12}
+        probe13.pNext = rayExtensions ? ref probeAccel : null
+        var probe = VkPhysicalDeviceFeatures2{pNext: ref probe12}
         .vki.vkGetPhysicalDeviceFeatures2(.physical, ref probe)
         .deviceAddress = probe12.bufferDeviceAddress != 0
         .storageImages = supported.shaderStorageImageExtendedFormats != 0 and
@@ -557,9 +557,9 @@ internal impl VulkanDevice
         // A block family counts when its feature is on and each of its formats samples with
         // filtering; the shorter families repeat their last format.
         let blockFeatures: [3] VkBool32 = [supported.textureCompressionBC, supported.textureCompressionASTC_LDR, supported.textureCompressionETC2]
-        let blockFormats: [3, 12] TextureFormat = [[.Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb],
-                                                   [.Astc4x4, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb],
-                                                   [.Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb]]
+        let blockFormats:  [3, 12] TextureFormat = [[.Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb],
+                                                    [.Astc4x4, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb],
+                                                    [.Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb]]
         for family in 3
         {
             var usable = blockFeatures[family] != 0
@@ -574,6 +574,7 @@ internal impl VulkanDevice
 
             .blockFormats[family] = usable
         }
+
         .maxAnisotropy = supported.samplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 1
 
         var enabled: Array!{maybe [*] const u8}
@@ -595,6 +596,7 @@ internal impl VulkanDevice
                 enabled.add(ExternalSemaphoreExtension.buffer)
             }
         }
+
         with var info: VkDeviceCreateInfo
         {
             .pNext = ref features

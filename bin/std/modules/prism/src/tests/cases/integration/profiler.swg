@@ -113,28 +113,25 @@ func profiledCube()->Prism.Scene
     view.setScene(#move scene)
     let previous = camera
     let provider = Prism.ViewCommands{view: view, camera: ref camera,
-        cameraChanged: func|view, ref camera|()->Prism.CameraChange
-        {
-            return {frameRequest: view.request(camera, 64, 48, {0, 0, 0, 1})}
-        }}
+                                      cameraChanged: func|view, ref camera|()->Prism.CameraChange
+                                      {
+                                          return {frameRequest: view.request(camera, 64, 48, {0, 0, 0, 1})}
+                                      }}
     var catalog: Commands.Catalog
     expect provider.register(ref catalog, "main", "Headless View")
 
     var invalid: Swag.Error
-    catch catalog.run("main", Prism.ViewCommands.Camera.name,
-        ["--yaw-degrees=20", "--pitch-degrees=-90", "--distance=1", "--x=0", "--y=0", "--z=0"]) into invalid
+    catch catalog.run("main", Prism.ViewCommands.Camera.name, ["--yaw-degrees=20", "--pitch-degrees=-90", "--distance=1", "--x=0", "--y=0", "--z=0"]) into invalid
     Swag.require(invalid.value() != null and camera.position() == previous.position())
 
     var change: Prism.CameraChange
-    expect catalog.run("main", Prism.ViewCommands.Camera.name,
-        ["--yaw-degrees=20", "--pitch-degrees=-15", "--distance=4", "--x=1", "--y=2", "--z=3"],
-        func|ref change|(value) fail
+    expect catalog.run("main", Prism.ViewCommands.Camera.name, ["--yaw-degrees=20", "--pitch-degrees=-15", "--distance=4", "--x=1", "--y=2", "--z=3"], func|ref change|(value) fail
+    {
+        if value is Prism.CameraChange as cameraChange
         {
-            if value is Prism.CameraChange as cameraChange
-            {
-                change = deref cameraChange
-            }
-        })
+            change = deref cameraChange
+        }
+    })
     Swag.require(change.frameRequest != 0 and camera.target == Math.Vector3{1, 2, 3} and camera.distance == 4)
 
     for 4
@@ -143,16 +140,18 @@ func profiledCube()->Prism.Scene
     }
 
     var gotTimings = false
-    expect catalog.run("main", Prism.ViewCommands.Timings.name, receive: func|ref gotTimings|(value) fail
-    {
-        if value is Prism.FrameTimings as stats
-        {
-            for pass in stats.passes where pass.name == "forward" and pass.gpuMs > 0
-            {
-                gotTimings = stats.measured and stats.gpuTimed
-            }
-        }
-    })
+    expect catalog.run("main",
+                       Prism.ViewCommands.Timings.name,
+                       receive: func|ref gotTimings|(value) fail
+                       {
+                           if value is Prism.FrameTimings as stats
+                           {
+                               for pass in stats.passes where pass.name == "forward" and pass.gpuMs > 0
+                               {
+                                   gotTimings = stats.measured and stats.gpuTimed
+                               }
+                           }
+                       })
     Swag.require(gotTimings)
 }
 
@@ -167,10 +166,10 @@ func profiledCube()->Prism.Scene
     camera.fit(scene.bounds())
     view.setScene(#move scene)
     let provider = Prism.ViewCommands{view: view, camera: ref camera,
-        cameraChanged: func|view, ref camera|()->Prism.CameraChange
-        {
-            return {frameRequest: view.request(camera, 64, 48, {0, 0, 0, 1}, picking: true)}
-        }}
+                                      cameraChanged: func|view, ref camera|()->Prism.CameraChange
+                                      {
+                                          return {frameRequest: view.request(camera, 64, 48, {0, 0, 0, 1}, picking: true)}
+                                      }}
     var catalog: Commands.Catalog
     var loading = provider
     loading.cameraReady = false
@@ -184,38 +183,37 @@ func profiledCube()->Prism.Scene
     expect provider.register(ref catalog, "main", "Headless View")
 
     var unavailable: Prism.ViewPick
-    expect catalog.run("main", Prism.ViewCommands.Pick.name, ["--x=32", "--y=24"],
-        func|ref unavailable|(value) fail
+    expect catalog.run("main", Prism.ViewCommands.Pick.name, ["--x=32", "--y=24"], func|ref unavailable|(value) fail
+    {
+        if value is Prism.ViewPick as result
         {
-            if value is Prism.ViewPick as result
-            {
-                unavailable = deref result
-            }
-        })
+            unavailable = deref result
+        }
+    })
     Swag.require(not unavailable.available)
 
     var moved: Prism.CameraChange
-    expect catalog.run("main", Prism.ViewCommands.MoveCamera.name, ["--yaw-degrees=10", "--dolly-factor=2"],
-        func|ref moved|(value) fail
+    expect catalog.run("main", Prism.ViewCommands.MoveCamera.name, ["--yaw-degrees=10", "--dolly-factor=2"], func|ref moved|(value) fail
+    {
+        if value is Prism.CameraChange as result
         {
-            if value is Prism.CameraChange as result
-            {
-                moved = deref result
-            }
-        })
+            moved = deref result
+        }
+    })
     Swag.require(moved.frameRequest != 0 and Math.abs(camera.yaw.toDegrees() - 10) < 1e-4)
 
     var status: Prism.ViewStatus
     for 1000
     {
-        expect catalog.run("main", Prism.ViewCommands.Status.name,
-            receive: func|ref status|(value) fail
-            {
-                if value is Prism.ViewStatus as result
-                {
-                    status = deref result
-                }
-            })
+        expect catalog.run("main",
+                           Prism.ViewCommands.Status.name,
+                           receive: func|ref status|(value) fail
+                           {
+                               if value is Prism.ViewStatus as result
+                               {
+                                   status = deref result
+                               }
+                           })
         if status.completedFrame == moved.frameRequest
         {
             break

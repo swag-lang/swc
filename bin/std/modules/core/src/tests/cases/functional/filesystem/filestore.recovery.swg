@@ -9,12 +9,12 @@ using Swag
     let root = CoreTests.makeFilesystemTestPath("core_file_store_journal_tail")
     defer discard catch Directory.delete(root, recurse: true)
     var catalog = expect FileStore.Catalog.open(root)
-    let id = expect catalog.createFile("Committed", {})
+    let id      = expect catalog.createFile("Committed", {})
     expect catalog.addTag(id, "published")
     catalog.close()
 
-    let database = Path.combine(root, FileStore.DatabaseFileName)
-    var stream = expect File.open(database, .Append, .Write, .Zero)
+    let database      = Path.combine(root, FileStore.DatabaseFileName)
+    var stream        = expect File.open(database, .Append, .Write, .Zero)
     let committedSize = expect stream.size()
     expect stream.writeAll([32_u8, 0, 0, 0, 1, 2])
     expect stream.closeChecked()
@@ -31,14 +31,14 @@ using Swag
 // A reused catalog owns only the indexes of the root it just opened.
 #test
 {
-    let firstRoot = CoreTests.makeFilesystemTestPath("core_file_store_first")
+    let firstRoot  = CoreTests.makeFilesystemTestPath("core_file_store_first")
     let secondRoot = CoreTests.makeFilesystemTestPath("core_file_store_second")
     defer discard catch Directory.delete(firstRoot, recurse: true)
     defer discard catch Directory.delete(secondRoot, recurse: true)
 
     var catalog = expect FileStore.Catalog.open(firstRoot)
-    let old = expect catalog.createFile("Old name", {})
-    var second = expect FileStore.Catalog.open(secondRoot)
+    let old     = expect catalog.createFile("Old name", {})
+    var second  = expect FileStore.Catalog.open(secondRoot)
     let current = expect second.createFile("Shared name", {})
     second.close()
 
@@ -54,10 +54,10 @@ using Swag
 {
     let root = CoreTests.makeFilesystemTestPath("core_file_store_failed_rebuild")
     defer discard catch Directory.delete(root, recurse: true)
-    var catalog = expect FileStore.Catalog.open(root)
-    let id = expect catalog.createFile("Intact", {})
+    var catalog  = expect FileStore.Catalog.open(root)
+    let id       = expect catalog.createFile("Intact", {})
     let database = Path.combine(root, FileStore.DatabaseFileName)
-    let invalid = expect FileStore.itemPath(root, Guid128.random())
+    let invalid  = expect FileStore.itemPath(root, Guid128.random())
     expect Directory.create(Path.directoryName(invalid) orelse "", recurse: true)
     discard expect File.writeAllBytes(invalid, [0_u8])
     discard expect File.writeAllBytes(database, [0_u8])
@@ -78,7 +78,7 @@ using Swag
     let root = CoreTests.makeFilesystemTestPath("core_file_store_external_replacement")
     defer discard catch Directory.delete(root, recurse: true)
     var catalog = expect FileStore.Catalog.open(root)
-    let old = expect catalog.createFile("Asset", {})
+    let old     = expect catalog.createFile("Asset", {})
     let oldPath = expect FileStore.itemPath(root, old)
     expect File.delete(oldPath)
 
@@ -92,7 +92,7 @@ using Swag
     Swag.require(matched.count == 1 and matched[0] == replacement)
 
     let database = Path.combine(root, FileStore.DatabaseFileName)
-    let version = expect File.version(database)
+    let version  = expect File.version(database)
     expect catalog.refresh()
     Swag.require(version.sameVersion(expect File.version(database)))
 }

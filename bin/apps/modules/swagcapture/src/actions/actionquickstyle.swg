@@ -14,12 +14,12 @@ impl ActionQuickStyle
 {
     const CommandPrefix = "capture.quickStyle."
 
-    const Reset = "capture.quickStyle.reset"
-    const Keep = "capture.quickStyle.keep"
-    const Apply = "capture.quickStyle.apply"
-    const Rename = "capture.quickStyle.rename"
+    const Reset   = "capture.quickStyle.reset"
+    const Keep    = "capture.quickStyle.keep"
+    const Apply   = "capture.quickStyle.apply"
+    const Rename  = "capture.quickStyle.rename"
     const Replace = "capture.quickStyle.replace"
-    const Remove = "capture.quickStyle.remove"
+    const Remove  = "capture.quickStyle.remove"
 
     const PresetIds = [Apply, Rename, Replace, Remove]
 }
@@ -40,18 +40,23 @@ impl IActionUI for ActionQuickStyle
         case .Keep:
             evt.name = texts.ui_KeepCurrentQuickStyle
             icon     = .Plus
+
         case .Apply:
             evt.name = texts.ui_ApplyQuickStyle
             icon     = .Play
+
         case .Rename:
             evt.name = texts.ui_RenameQuickStyle
             icon     = .Edit
+
         case .Replace:
             evt.name = texts.ui_ReplaceQuickStyle
             icon     = .Update
+
         case .Remove:
             evt.name = texts.ui_RemoveQuickStyle
             icon     = .Remove
+
         case .Reset:
             evt.name = texts.act_RestoreDefaultStyles
             icon     = .Undo
@@ -83,8 +88,12 @@ impl IActionUI for ActionQuickStyle
 
         switch cxt.id
         {
-        case .Reset: quick.resetQuickStyles()
-        case .Keep:  quick.addCurrentStyle()
+        case .Reset:
+            quick.resetQuickStyles()
+
+        case .Keep:
+            quick.addCurrentStyle()
+
         case .Apply, .Rename, .Replace, .Remove:
             if editorCaptureOf(quick.main)
             {

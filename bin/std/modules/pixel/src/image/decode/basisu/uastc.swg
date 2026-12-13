@@ -207,7 +207,7 @@ func paletteWeights()->[248] u16
             for 4
             {
                 result[at] = scale[level]
-                at += 1
+                at         += 1
             }
         }
     }
@@ -262,7 +262,7 @@ func isValidBlock(block: [*] const u8)->bool
 
 // Base-3 digits of each packed trit value and base-5 digits of each packed quint value, three
 // bits per digit, the first digit lowest.
-const TritDigits:  [256] u16 = #run
+const TritDigits: [256] u16 = #run
 {
     return packedDigits(3, 5)
 }
@@ -282,7 +282,7 @@ func packedDigits(radix, count: u32)->[256] u16
         for i in count
         {
             result[value] |= cast(u16, (digits % radix) << (i * 3))
-            digits /= radix
+            digits        /= radix
         }
     }
 
@@ -293,13 +293,13 @@ func packedDigits(radix, count: u32)->[256] u16
 struct Unpacked
 {
     mode:          u32
-    pattern:       u32             // Partition pattern of a multi-subset mode.
-    planeSelector: u32             // Component with its own weights in a dual-plane mode, or 4.
-    color:         u32             // RGBA8 color of a solid block.
-    endpoints:     [24] u8         // Low and high value of each component, component by component, subset by subset.
-    codes:         [24] u8         // The same endpoints as coded, before unquantization.
-    packedWeights: [2] u64         // One weight per texel at the mode's precision, the first one lowest, two interleaved planes in a dual-plane mode.
-    subsetOf:      [*] const u8    // Subset of each texel.
+    pattern:       u32              // Partition pattern of a multi-subset mode.
+    planeSelector: u32              // Component with its own weights in a dual-plane mode, or 4.
+    color:         u32              // RGBA8 color of a solid block.
+    endpoints:     [24] u8          // Low and high value of each component, component by component, subset by subset.
+    codes:         [24] u8          // The same endpoints as coded, before unquantization.
+    packedWeights: [2] u64          // One weight per texel at the mode's precision, the first one lowest, two interleaved planes in a dual-plane mode.
+    subsetOf:      [*] const u8     // Subset of each texel.
 }
 
 // Unpacks a block checked with [[isValidBlock]].
@@ -307,10 +307,10 @@ struct Unpacked
 func unpackPacked(block: [*] const u8)->Unpacked
 {
     var result = Unpacked{subsetOf: ZeroPattern.buffer}
-    let low  = deref cast(*const u64, block)
-    let high = deref cast(*const u64, block + 8)
-    let mode = cast(u32, HuffModes[block[0] & 127])
-    var bit  = cast(u32, ModeCodeBits[mode])
+    let low    = deref cast(*const u64, block)
+    let high   = deref cast(*const u64, block + 8)
+    let mode   = cast(u32, HuffModes[block[0] & 127])
+    var bit    = cast(u32, ModeCodeBits[mode])
     result.mode          = mode
     result.pattern       = 0
     result.planeSelector = 4
@@ -345,12 +345,12 @@ func unpackPacked(block: [*] const u8)->Unpacked
     {
     case 6, 11, 13:
         result.planeSelector = cast(u32, bitsAt(low, high, bit, 2))
-        planes               = 2
-        bit                  += 2
+        planes = 2
+        bit    += 2
 
     case 17:
         result.planeSelector = 3
-        planes               = 2
+        planes = 2
     }
 
     // Endpoints in bounded integer sequence encoding: packed trits or quints first, then the plain
@@ -488,10 +488,18 @@ func decodeBlock(block: [*] const u8, pixels: *[16] u32)
         {
         case 2:
             return (cast(u32, values[0]) * 0x01_0101) | (cast(u32, values[2]) << 24)
+
         case 3:
-            return cast(u32, values[0]) | (cast(u32, values[2]) << 8) | (cast(u32, values[4]) << 16) | 0xFF00_0000
+            return cast(u32, values[0]) |
+                   (cast(u32, values[2]) << 8) |
+                   (cast(u32, values[4]) << 16) |
+                   0xFF00_0000
+
         default:
-            return cast(u32, values[0]) | (cast(u32, values[2]) << 8) | (cast(u32, values[4]) << 16) | (cast(u32, values[6]) << 24)
+            return cast(u32, values[0]) |
+                   (cast(u32, values[2]) << 8) |
+                   (cast(u32, values[4]) << 16) |
+                   (cast(u32, values[6]) << 24)
         }
     }
 

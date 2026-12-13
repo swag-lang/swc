@@ -722,16 +722,16 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 #test
 {
     var received: Array!{String}
-    var host: Testing.HeadlessHost
+    var host:     Testing.HeadlessHost
     host.setup(800, 600)
 
     host.root.hookOnEvent = func|received = ref received|(_, evt)
     {
         if evt is CommandStateEvent as state where state.kind == .Compute and state.id == "test.open"
         {
-            state.name = "Open Document"
-            state.help = "Open a document in this window."
-            state.argumentHelp = "The absolute document path."
+            state.name             = "Open Document"
+            state.help             = "Open a document in this window."
+            state.argumentHelp     = "The absolute document path."
             state.argumentRequired = true
             state.updatedFields.add(.Name)
             state.accepted = true

@@ -56,8 +56,8 @@ struct BloomSettings
 {
     public
     {
-        intensity: f32          // Share of the frame replaced by its blur, from 0 (off) to 1; about 0.04 looks like a clean lens.
-        levels:    u32 = 6      // Levels of the blur chain from half resolution down; each one doubles the glow's reach.
+        intensity: f32         // Share of the frame replaced by its blur, from 0 (off) to 1; about 0.04 looks like a clean lens.
+        levels:    u32 = 6     // Levels of the blur chain from half resolution down; each one doubles the glow's reach.
     }
 }
 
@@ -76,14 +76,14 @@ struct AutoExposure
 {
     public
     {
-        enabled:         bool                // Whether the frame's exposure is metered instead of `RenderSettings.exposure`.
-        minEv100:        f32 = -4            // Darkest exposure value: scenes darker than it render darker.
-        maxEv100:        f32 = 16            // Brightest exposure value: scenes brighter than it render brighter.
-        compensation:    f32                 // Stops added to the metered exposure; positive brightens.
-        localStrength:   f32 = 0.25          // Share of the local/global exposure difference applied before tone mapping, from 0 (off) to 1 (full).
-        lowPercentile:   f32 = 0.1           // Share of the darkest pixels left out of the average.
-        highPercentile:  f32 = 0.9           // Share of pixels, from the darkest, beyond which the brightest are left out.
-        adaptationSpeed: f32 = 2             // Rate at which the exposure follows a change, per second; zero adapts at once.
+        enabled:         bool           // Whether the frame's exposure is metered instead of `RenderSettings.exposure`.
+        minEv100:        f32 = -4       // Darkest exposure value: scenes darker than it render darker.
+        maxEv100:        f32 = 16       // Brightest exposure value: scenes brighter than it render brighter.
+        compensation:    f32            // Stops added to the metered exposure; positive brightens.
+        localStrength:   f32 = 0.25     // Share of the local/global exposure difference applied before tone mapping, from 0 (off) to 1 (full).
+        lowPercentile:   f32 = 0.1      // Share of the darkest pixels left out of the average.
+        highPercentile:  f32 = 0.9      // Share of pixels, from the darkest, beyond which the brightest are left out.
+        adaptationSpeed: f32 = 2        // Rate at which the exposure follows a change, per second; zero adapts at once.
     }
 }
 
@@ -91,8 +91,8 @@ struct AutoExposure
 // ([[Prism.ResolutionSettings]]).
 enum Upscaling
 {
-    Temporal    // Accumulates jittered frames into a history at the target's size, as FSR 2 and TSR do; needs the screen-space passes, and falls back to `Spatial` without them.
-    Spatial     // Reconstructs each frame on its own with an edge-preserving Lanczos filter: no history, so nothing ghosts, but no detail beyond the rendered pixels.
+    Temporal     // Accumulates jittered frames into a history at the target's size, as FSR 2 and TSR do; needs the screen-space passes, and falls back to `Spatial` without them.
+    Spatial      // Reconstructs each frame on its own with an edge-preserving Lanczos filter: no history, so nothing ghosts, but no detail beyond the rendered pixels.
 }
 
 // The resolution a [[Prism.Renderer]] renders its scene at, and how it reaches the size of its
@@ -123,13 +123,13 @@ struct ResolutionSettings
 {
     public
     {
-        maxPixels: u32 = 2560 * 1440      // Most pixels the scene renders, whatever the target's size; zero for no limit: the quality level sets it.
-        maxScale:  f32 = 1                // Largest share of the target's width and height the scene renders at, from 0.25 to 1.
-        minScale:  f32 = 0.5              // Share of the largest render size's width and height dynamic resolution may lower it to, from 0 to 1.
-        dynamic:   bool                   // Whether the render scale follows the frame time; off by default, so that frames do not depend on timing.
-        targetMs:  f32 = 16.6             // Frame time, in milliseconds, that dynamic resolution aims for.
-        upscaling: Upscaling = .Temporal  // How a frame rendered below the target's size is brought up to it.
-        sharpness: f32                    // Strength of the contrast-adaptive sharpening of the upscaled or anti-aliased frame, from 0 (off) to 1.
+        maxPixels: u32       = 2560 * 1440     // Most pixels the scene renders, whatever the target's size; zero for no limit: the quality level sets it.
+        maxScale:  f32       = 1               // Largest share of the target's width and height the scene renders at, from 0.25 to 1.
+        minScale:  f32       = 0.5             // Share of the largest render size's width and height dynamic resolution may lower it to, from 0 to 1.
+        dynamic:   bool                        // Whether the render scale follows the frame time; off by default, so that frames do not depend on timing.
+        targetMs:  f32       = 16.6            // Frame time, in milliseconds, that dynamic resolution aims for.
+        upscaling: Upscaling = .Temporal       // How a frame rendered below the target's size is brought up to it.
+        sharpness: f32                         // Strength of the contrast-adaptive sharpening of the upscaled or anti-aliased frame, from 0 (off) to 1.
     }
 }
 
@@ -172,10 +172,10 @@ impl ResolutionSettings
 // unsupported sample counts.
 enum RenderQuality
 {
-    Low         // At most 960 by 540 pixels, single-sampled, without contact shadows, screen-space AO or reflections.
-    Medium      // At most 1280 by 720 pixels, reduced screen-space and shadow work at half resolution.
-    High        // At most 1920 by 1080 pixels, full standard quality.
-    UltraHigh   // At most 2560 by 1440 pixels, more samples, full-resolution screen-space effects and larger shadow budgets.
+    Low           // At most 960 by 540 pixels, single-sampled, without contact shadows, screen-space AO or reflections.
+    Medium        // At most 1280 by 720 pixels, reduced screen-space and shadow work at half resolution.
+    High          // At most 1920 by 1080 pixels, full standard quality.
+    UltraHigh     // At most 2560 by 1440 pixels, more samples, full-resolution screen-space effects and larger shadow budgets.
 }
 
 // What a frame shows where no surface is drawn.
@@ -191,8 +191,8 @@ struct SolarSkySettings
 {
     public
     {
-        enabled: bool             // Lights the scene with the sky. Replaces its first directional light, or adds one if needed.
-        hour:    f32 = 12         // Local solar time in decimal hours, clamped to 6 through 18. Non-finite values use noon.
+        enabled: bool         // Lights the scene with the sky. Replaces its first directional light, or adds one if needed.
+        hour:    f32 = 12     // Local solar time in decimal hours, clamped to 6 through 18. Non-finite values use noon.
     }
 }
 
@@ -207,25 +207,25 @@ struct RenderSettings
 {
     public
     {
-        exposure:             Exposure                    // Camera exposure applied to scene radiance.
-        toneMapper:           ToneMapper = .PbrNeutral    // Curve from exposed radiance to display range.
-        samples:              u32 = 4                     // Samples per pixel of the scene color, for anti-aliasing.
-        background:           BackgroundMode = .Color     // What shows where no surface is drawn.
-        environmentIntensity: f32 = 1                     // Scale of the environment's radiance, linear.
-        environmentRotation:  Angle                       // Counter-clockwise turn of the environment about +Y, seen from above.
-        headlight:            f32                         // Irradiance of the headlight on a surface facing it; zero for none.
-        neutralLighting:      bool                        // Inspects base colors with a bright, shadow-free camera light, independent of the scene and exposure.
-        shadows:              ShadowSettings              // Shadows of the scene's punctual lights.
-        globalIllumination:   GlobalIlluminationSettings  // Diffuse indirect light from ray-traced probe volumes.
-        screenSpace:          ScreenSpaceSettings         // Ambient occlusion, reflections and diffuse light from the screen (std.prism.023).
-        contactShadows:       ContactShadowSettings       // Short screen-space shadows for the brightest directional scene light.
-        tracedReflections:    TracedReflectionSettings    // Glossy reflections traced through the scene, beside the screen-space ones (std.prism.023).
-        resolution:           ResolutionSettings          // Render size below the target's, and how the frame is upscaled to it.
-        bloom:                BloomSettings               // Glow around light brighter than the display.
-        autoExposure:         AutoExposure                // Exposure metered from the frame, instead of `exposure`.
-        emissiveLights:       bool                        // Whether emissive surfaces light the opaque surfaces of the raster frame, through shadow rays; set before uploading the scene.
-        drawsPerList:         u32 = 2048                  // Fewest draws a part of a pass records when a pass of many draws is recorded and translated in parallel parts; zero records every pass whole.
-        solarSky:             SolarSkySettings            // Clear-sky daylight with a directional sun, used in natural lighting.
+        exposure:             Exposure                         // Camera exposure applied to scene radiance.
+        toneMapper:           ToneMapper     = .PbrNeutral     // Curve from exposed radiance to display range.
+        samples:              u32            = 4               // Samples per pixel of the scene color, for anti-aliasing.
+        background:           BackgroundMode = .Color          // What shows where no surface is drawn.
+        environmentIntensity: f32            = 1               // Scale of the environment's radiance, linear.
+        environmentRotation:  Angle                            // Counter-clockwise turn of the environment about +Y, seen from above.
+        headlight:            f32                              // Irradiance of the headlight on a surface facing it; zero for none.
+        neutralLighting:      bool                             // Inspects base colors with a bright, shadow-free camera light, independent of the scene and exposure.
+        shadows:              ShadowSettings                   // Shadows of the scene's punctual lights.
+        globalIllumination:   GlobalIlluminationSettings       // Diffuse indirect light from ray-traced probe volumes.
+        screenSpace:          ScreenSpaceSettings              // Ambient occlusion, reflections and diffuse light from the screen (std.prism.023).
+        contactShadows:       ContactShadowSettings            // Short screen-space shadows for the brightest directional scene light.
+        tracedReflections:    TracedReflectionSettings         // Glossy reflections traced through the scene, beside the screen-space ones (std.prism.023).
+        resolution:           ResolutionSettings               // Render size below the target's, and how the frame is upscaled to it.
+        bloom:                BloomSettings                    // Glow around light brighter than the display.
+        autoExposure:         AutoExposure                     // Exposure metered from the frame, instead of `exposure`.
+        emissiveLights:       bool                             // Whether emissive surfaces light the opaque surfaces of the raster frame, through shadow rays; set before uploading the scene.
+        drawsPerList:         u32            = 2048            // Fewest draws a part of a pass records when a pass of many draws is recorded and translated in parallel parts; zero records every pass whole.
+        solarSky:             SolarSkySettings                 // Clear-sky daylight with a directional sun, used in natural lighting.
     }
 }
 

@@ -158,18 +158,22 @@ impl Panel
             return
         }
 
-        entries.addArgumentCommand(StructureCommand, appStrings().cmd_GoToStructure, .GoTo, func|panel = me|(arguments)
-        {
-            var options: StructureOptions
-            let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-            let index = parsed.isSet.index ? (options.index ? options.index - 1 : Swag.U64.Max) :
-                        panel.selected == Swag.U64.Max ? 0 : panel.selected
-            if index < panel.rows.count
-            {
-                panel.selectNode(index)
-                revealStructureRow(panel.list, panel.rows[index])
-            }
-        }, disabled: .rows.isEmpty())
+        entries.addArgumentCommand(StructureCommand,
+                                   appStrings().cmd_GoToStructure,
+                                   .GoTo,
+                                   func|panel = me|(arguments)
+                                   {
+                                       var options: StructureOptions
+                                       let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+                                       let index  = parsed.isSet.index ? (options.index ? options.index - 1 : Swag.U64.Max) :
+                                   panel.selected == Swag.U64.Max ? 0 : panel.selected
+                                       if index < panel.rows.count
+                                       {
+                                           panel.selectNode(index)
+                                           revealStructureRow(panel.list, panel.rows[index])
+                                       }
+                                   },
+                                   disabled: .rows.isEmpty())
 
         let hasSelection = .selected < .document.nodes.count
         entries.add(texts().ui_CopyValue,

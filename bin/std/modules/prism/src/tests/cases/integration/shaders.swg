@@ -92,12 +92,12 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let baking  = freshDirectory("baking")
-    let shipped = freshDirectory("shipped")
-    let empty   = freshDirectory("empty")
-    let shared  = freshDirectory("shared")
-    let first   = freshDirectory("first")
-    let second  = freshDirectory("second")
+    let baking          = freshDirectory("baking")
+    let shipped         = freshDirectory("shipped")
+    let empty           = freshDirectory("empty")
+    let shared          = freshDirectory("shared")
+    let first           = freshDirectory("first")
+    let second          = freshDirectory("second")
     let all: [6] String = [baking, shipped, empty, shared, first, second]
     defer deleteDirectories(all)
 
@@ -113,7 +113,7 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     Swag.require(warm.stats().shadersFound != 0)
     closeTestDevice(warm)
 
-    let baked = shaderTier(baking)
+    let baked        = shaderTier(baking)
     let compilerless = expect VulkanDevice.open({validation: true, cacheDirectory: shipped, bakedShaders: baked, compileShaders: false})
     Swag.require(not compilerless.shaders().canCompile())
     Swag.require((expect coverColor(compilerless)).argb == Pixel.Argb.Lime)
@@ -141,9 +141,9 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let cache    = freshDirectory("cooking")
-    let shipped  = freshDirectory("fallbackonly")
-    let empty    = freshDirectory("empty")
+    let cache           = freshDirectory("cooking")
+    let shipped         = freshDirectory("fallbackonly")
+    let empty           = freshDirectory("empty")
     let all: [3] String = [cache, shipped, empty]
     defer deleteDirectories(all)
 
@@ -189,7 +189,7 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     closeTestDevice(baker)
 
     let compilerless = expect VulkanDevice.open({validation: true, cacheDirectory: shipped, bakedShaders: shaderTier(fallbackTier), compileShaders: false})
-    let stuck = expect createCover(compilerless, CoverFragment, RedFragment)
+    let stuck        = expect createCover(compilerless, CoverFragment, RedFragment)
     Swag.require(compilerless.stats().fallbackPipelines == 1)
     Swag.require(compilerless.stats().pendingPipelines == 0)
     Swag.require((expect drawCover(compilerless, stuck)).argb == Pixel.Argb.Red)
@@ -212,10 +212,10 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
 
     let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty})
     defer closeTestDevice(gpu)
-    let before = gpu.stats()
+    let before   = gpu.stats()
     let blocks: [1] string = ["Paint"]
     let pipeline = expect gpu.queueMaterialPipeline({shaders: {CoverVertex, CoverFragment}, uniformBlocks: blocks,
-                                                      cullMode: .None, depthTest: false, attachments: {samples: 1}})
+                                                     cullMode: .None, depthTest: false, attachments: {samples: 1}})
     defer releasePipeline(gpu, pipeline)
     Swag.require(not (expect gpu.materialPipelineReady(pipeline)))
 
@@ -233,7 +233,7 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
 // Builds the textured square scene with a red image.
 func redSquare()->Prism.Scene
 {
-    var result = texturedSquare(Prism.Sampler{})
+    var result      = texturedSquare(Prism.Sampler{})
     let red: [4] u8 = [255, 0, 0, 255]
     result.images.add(Pixel.Image.create(1, 1, .RGBA8, red))
     return result
@@ -340,10 +340,10 @@ func drawCooking(cacheDirectory, baked: String, scene: *Prism.Scene)->u32
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let baking  = freshDirectory("rendererbake")
-    let shipped = freshDirectory("renderershipped")
-    let cooking = freshDirectory("renderercooking")
-    let empty   = freshDirectory("empty")
+    let baking          = freshDirectory("rendererbake")
+    let shipped         = freshDirectory("renderershipped")
+    let cooking         = freshDirectory("renderercooking")
+    let empty           = freshDirectory("empty")
     let all: [4] String = [baking, shipped, cooking, empty]
     defer deleteDirectories(all)
 

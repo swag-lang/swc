@@ -227,7 +227,7 @@ private impl Application
             let app       = me
             let arguments = CommandLine.argumentViews(command.arguments.toSlice())
             let operation = Commands.Binding{spec: {name: command.id},
-                invoke: func|app, evt, stopAt|(_, _, _) fail { app.dispatchEvent(evt, stopAt) }}
+                                             invoke: func|app, evt, stopAt|(_, _, _) fail { app.dispatchEvent(evt, stopAt) }}
             expect operation.run(arguments.toSlice())
             return
         }

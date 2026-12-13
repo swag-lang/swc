@@ -9,20 +9,21 @@ const DatabaseFileName = "catalog.sfs"
 // Extension used by every GUID-named item.
 const ItemExtension = ".scc"
 
-private const ItemKindId          = "b7830000-76a8-43b0-b789-549f1eac0001"
-private const UserInfoTypeId      = "b7830000-76a8-43b0-b789-549f1eac0002"
-private const UserInfoRoleId      = "b7830000-76a8-43b0-b789-549f1eac0003"
-private const ReferencesTypeId    = "b7830000-76a8-43b0-b789-549f1eac0005"
-private const ReferencesRoleId    = "b7830000-76a8-43b0-b789-549f1eac0006"
-private const IndexedPropertyTypeId = "b7830000-76a8-43b0-b789-549f1eac0106"
-private const ReferenceStoreMagic = "SWGREF1\0"
-private const ReferenceStoreVersion = 1_u32
+private const ItemKindId               = "b7830000-76a8-43b0-b789-549f1eac0001"
+private const UserInfoTypeId           = "b7830000-76a8-43b0-b789-549f1eac0002"
+private const UserInfoRoleId           = "b7830000-76a8-43b0-b789-549f1eac0003"
+private const ReferencesTypeId         = "b7830000-76a8-43b0-b789-549f1eac0005"
+private const ReferencesRoleId         = "b7830000-76a8-43b0-b789-549f1eac0006"
+private const IndexedPropertyTypeId    = "b7830000-76a8-43b0-b789-549f1eac0106"
+private const ReferenceStoreMagic      = "SWGREF1\0"
+private const ReferenceStoreVersion    = 1_u32
 private const ReferenceStoreHeaderSize = 20_u64
-private const ReferenceSlotSize = 64_u64
-private const ReferencePairSize = ReferenceSlotSize * 2
-private const ReferenceSlotActive = 1_u8
-private const ReferenceSlotRemoved = 2_u8
-private const MaximumReferenceSlots = 1_000_000_u64
+private const ReferenceSlotSize        = 64_u64
+private const ReferencePairSize        = ReferenceSlotSize * 2
+private const ReferenceSlotActive      = 1_u8
+private const ReferenceSlotRemoved     = 2_u8
+private const MaximumReferenceSlots    = 1_000_000_u64
+
 // Indexed property value kinds. The kind and its matching value field form one logical value.
 const PropertyText     = 1_u8
 const PropertySigned   = 2_u8
@@ -40,11 +41,11 @@ struct Reference
     public
     {
         #[Serialization.TagBinFieldId(1)]
-        targetId: Guid128       // GUID of the referenced item.
+        targetId: Guid128     // GUID of the referenced item.
         #[Serialization.TagBinFieldId(2)]
-        chunkId:  Guid128       // Payload chunk that contains the reference.
+        chunkId: Guid128     // Payload chunk that contains the reference.
         #[Serialization.TagBinFieldId(3)]
-        byteOffset: u64         // Byte offset of the GUID field within the uncompressed payload.
+        byteOffset: u64     // Byte offset of the GUID field within the uncompressed payload.
     }
 
     private
@@ -66,19 +67,19 @@ struct UserInfo
     public
     {
         #[Serialization.TagBinFieldId(1)]
-        id:          Guid128          // Immutable physical identity of the item.
+        id: Guid128     // Immutable physical identity of the item.
         #[Serialization.TagBinFieldId(2)]
-        name:        String           // User-facing name.
+        name: String     // User-facing name.
         #[Serialization.TagBinFieldId(3)]
-        parentId:    Guid128          // Parent folder item, or null for the virtual root.
+        parentId: Guid128     // Parent folder item, or null for the virtual root.
         #[Serialization.TagBinFieldId(4)]
-        tags:        Array!{String}   // Search terms attached to this item.
+        tags: Array!{String}     // Search terms attached to this item.
         #[Serialization.TagBinFieldId(5)]
-        indexData:   Array!{u8}       // Type-specific compact data owned by the item format.
+        indexData: Array!{u8}     // Type-specific compact data owned by the item format.
         #[Serialization.TagBinFieldId(6)]
-        properties:  Array!{IndexedProperty}  // Typed values selected for catalogue search.
+        properties: Array!{IndexedProperty}     // Typed values selected for catalogue search.
         #[Serialization.TagBinFieldId(7)]
-        isFolder:    bool             // Whether this item represents a virtual folder.
+        isFolder: bool     // Whether this item represents a virtual folder.
     }
 }
 
@@ -90,38 +91,38 @@ struct IndexedProperty
     public
     {
         #[Serialization.TagBinFieldId(1)]
-        name:          String    // Stable property name used by metadata queries.
+        name: String     // Stable property name used by metadata queries.
         #[Serialization.TagBinFieldId(2)]
-        kind:          u8        // One of the Property* constants.
+        kind: u8     // One of the Property* constants.
         #[Serialization.TagBinFieldId(3)]
-        textValue:     String    // Value used by PropertyText.
+        textValue: String     // Value used by PropertyText.
         #[Serialization.TagBinFieldId(4)]
-        signedValue:   s64       // Value used by PropertySigned.
+        signedValue: s64     // Value used by PropertySigned.
         #[Serialization.TagBinFieldId(5)]
-        unsignedValue: u64       // Value used by PropertyUnsigned.
+        unsignedValue: u64     // Value used by PropertyUnsigned.
         #[Serialization.TagBinFieldId(6)]
-        floatValue:    f64       // Value used by PropertyFloat.
+        floatValue: f64     // Value used by PropertyFloat.
         #[Serialization.TagBinFieldId(7)]
-        booleanValue:  bool      // Value used by PropertyBoolean.
+        booleanValue: bool     // Value used by PropertyBoolean.
     }
 }
 
 private struct ReferenceSlotValue
 {
-    present:  bool
-    valid:    bool
-    sequence: u64
-    state:    u8
+    present:   bool
+    valid:     bool
+    sequence:  u64
+    state:     u8
     reference: Reference
 }
 
 private struct DecodedReferenceStore
 {
-    capacity:  u64
-    nextSlot:  u64
+    capacity:     u64
+    nextSlot:     u64
     nextSequence: u64
-    nextCopy: u8
-    references: Array!{Reference}
+    nextCopy:     u8
+    references:   Array!{Reference}
 }
 
 private func storeWriteU32(bytes: *Array!{u8}, value: u32)
@@ -164,8 +165,10 @@ private func storeReadU64(bytes: [..] const u8, offset: u64)->u64
 
 private func encodeReferenceSlot(reference: *const Reference, sequence: u64, state: u8)->Array!{u8} fail
 {
-    if not sequence or (state != ReferenceSlotActive and state != ReferenceSlotRemoved) or
-       reference.targetId.isNull() or reference.chunkId.isNull()
+    if not sequence or
+       (state != ReferenceSlotActive and state != ReferenceSlotRemoved) or
+       reference.targetId.isNull() or
+       reference.chunkId.isNull()
     {
         fail BadParameterError{"File Store reference slot is invalid"}
     }
@@ -210,7 +213,7 @@ private func decodeReferenceSlot(bytes: [..] const u8)->ReferenceSlotValue fail
         return result
     }
 
-    result.present = true
+    result.present  = true
     result.sequence = storeReadU64(bytes, 0)
     result.state    = bytes[8]
     if not result.sequence or
@@ -236,7 +239,8 @@ private func decodeReferenceSlot(bytes: [..] const u8)->ReferenceSlotValue fail
     }
 
     result.reference.byteOffset = storeReadU64(bytes, 48)
-    if result.reference.targetId.isNull() or result.reference.chunkId.isNull() or
+    if result.reference.targetId.isNull() or
+       result.reference.chunkId.isNull() or
        result.reference.byteOffset > Swag.U64.Max - 16
     {
         return result
@@ -247,7 +251,7 @@ private func decodeReferenceSlot(bytes: [..] const u8)->ReferenceSlotValue fail
 }
 
 private func encodeReferenceStore(references: [..] const Reference,
-                                 minimumCapacity = 0_u64)->Array!{u8} fail
+                                  minimumCapacity = 0_u64)->Array!{u8} fail
 {
     var nextSlot = 0_u64
     for reference in references
@@ -293,7 +297,7 @@ private func encodeReferenceStore(references: [..] const Reference,
     bytes.resize(ReferenceStoreHeaderSize + capacity * ReferencePairSize)
     for reference in references
     {
-        let slot = try encodeReferenceSlot(reference, 1, ReferenceSlotActive)
+        let slot   = try encodeReferenceSlot(reference, 1, ReferenceSlotActive)
         let offset = ReferenceStoreHeaderSize + reference.slotIndex * ReferencePairSize
         Swag.memcpy(ref bytes[offset], ref slot[0], ReferenceSlotSize)
     }
@@ -334,7 +338,7 @@ private func decodeReferenceStore(bytes: [..] const u8)->DecodedReferenceStore f
     for slot in capacity
     {
         let offset = ReferenceStoreHeaderSize + slot * ReferencePairSize
-        let first = try decodeReferenceSlot(bytes[offset until offset + ReferenceSlotSize])
+        let first  = try decodeReferenceSlot(bytes[offset until offset + ReferenceSlotSize])
         let second = try decodeReferenceSlot(bytes[offset + ReferenceSlotSize until offset + ReferencePairSize])
 
         if not first.valid and not second.valid
@@ -347,21 +351,23 @@ private func decodeReferenceStore(bytes: [..] const u8)->DecodedReferenceStore f
 
             if result.nextSlot == Swag.U64.Max
             {
-                result.nextSlot = slot
+                result.nextSlot     = slot
                 result.nextSequence = 0
-                result.nextCopy = 0
+                result.nextCopy     = 0
             }
+
             continue
         }
 
-        var current = first
+        var current     = first
         var currentCopy = 0_u8
         if not first.valid or (second.valid and second.sequence > first.sequence)
         {
-            current = second
+            current     = second
             currentCopy = 1
         }
-        else if second.valid and second.sequence == first.sequence and
+        else if second.valid and
+                second.sequence == first.sequence and
                 (second.state != first.state or
                  second.reference.targetId != first.reference.targetId or
                  second.reference.chunkId != first.reference.chunkId or
@@ -372,16 +378,16 @@ private func decodeReferenceStore(bytes: [..] const u8)->DecodedReferenceStore f
 
         if current.state == ReferenceSlotActive
         {
-            current.reference.slotIndex = slot
+            current.reference.slotIndex    = slot
             current.reference.slotSequence = current.sequence
-            current.reference.slotCopy = currentCopy
+            current.reference.slotCopy     = currentCopy
             result.references.add(current.reference)
         }
         else if result.nextSlot == Swag.U64.Max
         {
-            result.nextSlot = slot
+            result.nextSlot     = slot
             result.nextSequence = current.sequence
-            result.nextCopy = currentCopy
+            result.nextCopy     = currentCopy
         }
     }
 
@@ -401,9 +407,9 @@ struct CatalogEntry
     public
     {
         #[Serialization.TagBinFieldId(1)]
-        info:         UserInfo
+        info: UserInfo
         #[Serialization.TagBinFieldId(2)]
-        references:   Array!{Reference}
+        references: Array!{Reference}
         #[Serialization.TagBinFieldId(3)]
         versionToken: String
     }
@@ -414,9 +420,9 @@ struct VirtualChild
 {
     public
     {
-        name: String       // Display name of the file or virtual subfolder.
-        id: Guid128        // Stable GUID of the file or folder item.
-        isFolder: bool     // Whether this item represents a virtual folder.
+        name:     String      // Display name of the file or virtual subfolder.
+        id:       Guid128     // Stable GUID of the file or folder item.
+        isFolder: bool        // Whether this item represents a virtual folder.
     }
 }
 
@@ -513,6 +519,7 @@ private func storeRequiredField(record: *const Serialization.Value, id: u32)->*c
     {
         fail InvalidFormatError{"File Store user-info record is missing a required field"}
     }
+
     return field
 }
 
@@ -528,6 +535,7 @@ private func storeEncodeUserInfo(info: *const UserInfo)->Array!{u8} fail
     {
         try tags.appendMove(Serialization.Value.fromText(tag.toString()))
     }
+
     try storeAddField(ref record, 4, #move tags)
     try storeAddField(ref record, 5, Serialization.Value.fromBytes(info.indexData.toSlice()))
 
@@ -544,6 +552,7 @@ private func storeEncodeUserInfo(info: *const UserInfo)->Array!{u8} fail
         try storeAddField(ref item, 7, Serialization.Value.fromBool(property.booleanValue))
         try properties.appendMove(#move item)
     }
+
     try storeAddField(ref record, 6, #move properties)
     try storeAddField(ref record, 7, Serialization.Value.fromBool(info.isFolder))
     return try Serialization.TagBin.encode(ref record)
@@ -558,21 +567,22 @@ private func storeDecodeUserInfo(bytes: [..] const u8)->UserInfo fail
     }
 
     var result: UserInfo
-    let idBytes = try storeRequiredField(ref record, 1).asBytes()
+    let idBytes     = try storeRequiredField(ref record, 1).asBytes()
     let parentBytes = try storeRequiredField(ref record, 3).asBytes()
     if idBytes.count != 16 or parentBytes.count != 16
     {
         fail InvalidFormatError{"File Store user-info GUID must contain 16 bytes"}
     }
+
     for index in 16
     {
-        result.id.bytes[index] = idBytes[index]
+        result.id.bytes[index]       = idBytes[index]
         result.parentId.bytes[index] = parentBytes[index]
     }
 
-    result.name = try storeRequiredField(ref record, 2).asText()
+    result.name      = try storeRequiredField(ref record, 2).asText()
     result.indexData = try storeRequiredField(ref record, 5).asBytes()
-    result.isFolder = try storeRequiredField(ref record, 7).asBool()
+    result.isFolder  = try storeRequiredField(ref record, 7).asBool()
     let tags = try storeRequiredField(ref record, 4).arrayItems()
     for ref tag in tags
     {
@@ -587,6 +597,7 @@ private func storeDecodeUserInfo(bytes: [..] const u8)->UserInfo fail
         {
             fail InvalidFormatError{"File Store indexed property has an invalid type"}
         }
+
         var property: IndexedProperty
         property.name = try storeRequiredField(item, 1).asText()
         let kind = try storeRequiredField(item, 2).asU64()
@@ -594,14 +605,16 @@ private func storeDecodeUserInfo(bytes: [..] const u8)->UserInfo fail
         {
             fail InvalidFormatError{"File Store indexed property kind is out of range"}
         }
-        property.kind = cast(u8, kind)
-        property.textValue = try storeRequiredField(item, 3).asText()
-        property.signedValue = try storeRequiredField(item, 4).asS64()
+
+        property.kind          = cast(u8, kind)
+        property.textValue     = try storeRequiredField(item, 3).asText()
+        property.signedValue   = try storeRequiredField(item, 4).asS64()
         property.unsignedValue = try storeRequiredField(item, 5).asU64()
-        property.floatValue = try storeRequiredField(item, 6).asF64()
-        property.booleanValue = try storeRequiredField(item, 7).asBool()
+        property.floatValue    = try storeRequiredField(item, 6).asF64()
+        property.booleanValue  = try storeRequiredField(item, 7).asBool()
         result.properties.add(property)
     }
+
     return result
 }
 
@@ -611,13 +624,13 @@ struct Writer
 {
     private
     {
-        writer:      Scc.Writer
-        info:        UserInfo
-        referenceItems: Array!{Reference}
-        payloadIds:  HashSet!{Guid128}
-        plainPayloadIds: HashSet!{Guid128}
+        writer:            Scc.Writer
+        info:              UserInfo
+        referenceItems:    Array!{Reference}
+        payloadIds:        HashSet!{Guid128}
+        plainPayloadIds:   HashSet!{Guid128}
         mutablePayloadIds: HashSet!{Guid128}
-        initialized: bool
+        initialized:       bool
     }
 }
 
@@ -675,13 +688,17 @@ impl Writer
         {
             .mutablePayloadIds.add(id)
         }
+
         return id
     }
 
     // Records a GUID reference at a byte offset inside an uncompressed payload chunk.
     mtd addReference(reference: Reference, payloadBytes: [..] const u8) fail
     {
-        if not .initialized or .info.isFolder or reference.targetId.isNull() or reference.chunkId.isNull()
+        if not .initialized or
+           .info.isFolder or
+           reference.targetId.isNull() or
+           reference.chunkId.isNull()
         {
             fail BadParameterError{"File Store reference needs an initialized writer and non-null IDs"}
         }
@@ -714,10 +731,10 @@ impl Writer
             }
         }
 
-    for existing in .referenceItems where existing.chunkId == reference.chunkId
+        for existing in .referenceItems where existing.chunkId == reference.chunkId
         {
             let existingEnd = existing.byteOffset + 16
-            let newEnd = reference.byteOffset + 16
+            let newEnd      = reference.byteOffset + 16
             if reference.byteOffset < existingEnd and existing.byteOffset < newEnd
             {
                 fail BadParameterError{"File Store references cannot overlap in one payload"}
@@ -725,9 +742,9 @@ impl Writer
         }
 
         var storedReference = reference
-        storedReference.slotIndex = .referenceItems.count
+        storedReference.slotIndex    = .referenceItems.count
         storedReference.slotSequence = 1
-        storedReference.slotCopy = 0
+        storedReference.slotCopy     = 0
         .referenceItems.add(storedReference)
     }
 
@@ -761,6 +778,7 @@ impl Writer
 
             generation = existing.generation() + 1
         }
+
         .writer.setIdentity(.info.id, generation)
 
         // Metadata is derived for this save. Keep only the caller's payloads in the writer.
@@ -768,15 +786,15 @@ impl Writer
         var userOptions: Scc.ChunkOptions
         userOptions.typeId = storeId(UserInfoTypeId)
         userOptions.roleId = storeId(UserInfoRoleId)
-        userOptions.flags = .Metadata | .Required
+        userOptions.flags  = .Metadata | .Required
         let userBytes = try storeEncodeUserInfo(ref .info)
         discard try .writer.addChunk(userBytes.toSlice(), userOptions)
 
         var referenceOptions: Scc.ChunkOptions
         referenceOptions.typeId = storeId(ReferencesTypeId)
         referenceOptions.roleId = storeId(ReferencesRoleId)
-        referenceOptions.flags = .Metadata | .Required | .Mutable
-        let reserveSlots = .referenceItems.count * 2
+        referenceOptions.flags  = .Metadata | .Required | .Mutable
+        let reserveSlots   = .referenceItems.count * 2
         let referenceBytes = try encodeReferenceStore(.referenceItems.toSlice(), reserveSlots)
         discard try .writer.addChunk(referenceBytes.toSlice(), referenceOptions)
 
@@ -792,15 +810,15 @@ struct Reader
 {
     private
     {
-        reader:     Scc.Reader
-        info:       UserInfo
-        referenceItems: Array!{Reference}
-        referenceChunkId: Guid128
+        reader:                Scc.Reader
+        info:                  UserInfo
+        referenceItems:        Array!{Reference}
+        referenceChunkId:      Guid128
         referenceSlotCapacity: u64
-        nextReferenceIndex: u64
+        nextReferenceIndex:    u64
         nextReferenceSequence: u64
-        nextReferenceCopy: u8
-        path:       String
+        nextReferenceCopy:     u8
+        path:                  String
     }
 }
 
@@ -823,12 +841,12 @@ impl Reader
         {
             if chunk.roleId == storeId(UserInfoRoleId)
             {
-                userChunk = chunk
+                userChunk  = chunk
                 userChunks += 1
             }
             else if chunk.roleId == storeId(ReferencesRoleId)
             {
-                refsChunk = chunk
+                refsChunk  = chunk
                 refsChunks += 1
             }
         }
@@ -846,7 +864,7 @@ impl Reader
         }
 
         var userBytes = try .reader.readChunk(user.id)
-        var info = try storeDecodeUserInfo(userBytes.toSlice())
+        var info      = try storeDecodeUserInfo(userBytes.toSlice())
         try validateInfo(ref info)
         .info = #move info
         if .info.id != .reader.id()
@@ -867,17 +885,18 @@ impl Reader
 
         var referenceBytes = try .reader.readChunk(referencesInfo.id)
         let referenceStore = try decodeReferenceStore(referenceBytes.toSlice())
-        .referenceItems = referenceStore.references
-        .referenceChunkId = referencesInfo.id
+        .referenceItems        = referenceStore.references
+        .referenceChunkId      = referencesInfo.id
         .referenceSlotCapacity = referenceStore.capacity
-        .nextReferenceIndex = referenceStore.nextSlot
+        .nextReferenceIndex    = referenceStore.nextSlot
         .nextReferenceSequence = referenceStore.nextSequence
-        .nextReferenceCopy = referenceStore.nextCopy
+        .nextReferenceCopy     = referenceStore.nextCopy
         var recoveredReferences: Array!{Reference}
         for ref reference in .referenceItems
         {
             let chunk = .reader.findChunk(reference.chunkId)
-            if reference.targetId.isNull() or not chunk or
+            if reference.targetId.isNull() or
+               not chunk or
                not chunk.flags.has(.Mutable) or
                not chunk.codecId.isNull() or
                reference.byteOffset > chunk.decodedSize or
@@ -919,8 +938,10 @@ impl Reader
                     fail InvalidFormatError{"File Store reference locations overlap"}
                 }
             }
+
             recoveredReferences.add(reference)
         }
+
         .referenceItems = #move recoveredReferences
 
         .path = path
@@ -977,11 +998,11 @@ private func patchReferenceSlot(path: string,
 
     var changed = deref reference
     changed.targetId = targetId
-    let sequence = reference.slotSequence + 1
-    let state = removed ? ReferenceSlotRemoved : ReferenceSlotActive
-    let encoded = try encodeReferenceSlot(ref changed, sequence, state)
+    let sequence  = reference.slotSequence + 1
+    let state     = removed ? ReferenceSlotRemoved : ReferenceSlotActive
+    let encoded   = try encodeReferenceSlot(ref changed, sequence, state)
     let otherCopy = reference.slotCopy == 0 ? 1_u64 : 0_u64
-    let offset = ReferenceStoreHeaderSize + reference.slotIndex * ReferencePairSize + otherCopy * ReferenceSlotSize
+    let offset    = ReferenceStoreHeaderSize + reference.slotIndex * ReferencePairSize + otherCopy * ReferenceSlotSize
     try Scc.patchMutableChunk(path, referenceChunkId, offset, encoded.toSlice())
 }
 
@@ -996,9 +1017,9 @@ private func rewriteReferenceStore(source: *Reader, references: [..] const Refer
     expanded.add(references)
     for ref reference, index in expanded
     {
-        reference.slotIndex = index
+        reference.slotIndex    = index
         reference.slotSequence = 1
-        reference.slotCopy = 0
+        reference.slotCopy     = 0
     }
 
     let bytes = try encodeReferenceStore(expanded.toSlice(), capacity)
@@ -1021,12 +1042,12 @@ private func rewriteReferenceStore(source: *Reader, references: [..] const Refer
     }
 
     var options: Scc.ChunkOptions
-    options.id = referenceChunk.id
-    options.typeId = referenceChunk.typeId
-    options.roleId = referenceChunk.roleId
+    options.id            = referenceChunk.id
+    options.typeId        = referenceChunk.typeId
+    options.roleId        = referenceChunk.roleId
     options.schemaVersion = referenceChunk.schemaVersion
-    options.flags = referenceChunk.flags
-    options.alignment = 8
+    options.flags         = referenceChunk.flags
+    options.alignment     = 8
     discard try writer.addChunk(bytes.toSlice(), options)
     let path = source.path.toString()
     source.close()
@@ -1083,14 +1104,14 @@ func addReference(path: string, reference: Reference) fail
             fail OverflowError{"File Store reference slot sequence is exhausted"}
         }
 
-        added.slotIndex = source.nextReferenceSlot()
+        added.slotIndex    = source.nextReferenceSlot()
         added.slotSequence = source.nextReferenceSequence + 1
-        added.slotCopy = source.nextReferenceSequence ?
-                         (source.nextReferenceCopy == 0 ? 1_u8 : 0_u8) : 0_u8
+        added.slotCopy     = source.nextReferenceSequence ?
+                             (source.nextReferenceCopy == 0 ? 1_u8 : 0_u8) : 0_u8
         let sequence = added.slotSequence
-        let encoded = try encodeReferenceSlot(ref added, sequence, ReferenceSlotActive)
-        let offset = ReferenceStoreHeaderSize + added.slotIndex * ReferencePairSize +
-                     cast(u64, added.slotCopy) * ReferenceSlotSize
+        let encoded  = try encodeReferenceSlot(ref added, sequence, ReferenceSlotActive)
+        let offset   = ReferenceStoreHeaderSize + added.slotIndex * ReferencePairSize +
+                       cast(u64, added.slotCopy) * ReferenceSlotSize
         let referenceChunk = source.referenceChunkId
         source.close()
         try Scc.patchMutableChunk(path, referenceChunk, offset, encoded.toSlice())
@@ -1099,12 +1120,12 @@ func addReference(path: string, reference: Reference) fail
 
     var expanded: Array!{Reference}
     expanded.add(source.references())
-    added.slotIndex = expanded.count
+    added.slotIndex    = expanded.count
     added.slotSequence = 1
-    added.slotCopy = 0
+    added.slotCopy     = 0
     expanded.add(added)
     let nextCapacity = Math.min(MaximumReferenceSlots,
-                     Math.max(64, source.referenceCapacity() * 2))
+                                Math.max(64, source.referenceCapacity() * 2))
     if nextCapacity < expanded.count
     {
         fail OverflowError{"File Store reference slot limit has been reached"}
@@ -1128,6 +1149,7 @@ private func rewriteUserInfo(path: string, info: *const UserInfo) fail
     {
         fail InvalidFormatError{"File Store item has no user-info chunk"}
     }
+
     if source.reader.generation() == Swag.U64.Max
     {
         fail OverflowError{"SCC generation is exhausted"}
@@ -1148,11 +1170,11 @@ private func rewriteUserInfo(path: string, info: *const UserInfo) fail
     }
 
     var options: Scc.ChunkOptions
-    options.id = userChunk.id
-    options.typeId = userChunk.typeId
-    options.roleId = userChunk.roleId
+    options.id            = userChunk.id
+    options.typeId        = userChunk.typeId
+    options.roleId        = userChunk.roleId
     options.schemaVersion = userChunk.schemaVersion
-    options.flags = userChunk.flags
+    options.flags         = userChunk.flags
     let bytes = try storeEncodeUserInfo(info)
     discard try writer.addChunk(bytes.toSlice(), options)
     source.close()
@@ -1166,16 +1188,14 @@ func rename(path: string, name: string, parentId: Guid128) fail
     var reader: Reader
     try reader.initialize(path)
     var info = deref reader.userInfo()
-    info.name = name
+    info.name     = name
     info.parentId = parentId
     reader.close()
     try rewriteUserInfo(path, ref info)
 }
 
 // Replaces searchable tags, typed properties, and type-specific index data for one item.
-func updateIndexData(path: string, tags: [..] const String,
-                     properties: [..] const IndexedProperty,
-                     indexData: [..] const u8) fail
+func updateIndexData(path: string, tags: [..] const String, properties: [..] const IndexedProperty, indexData: [..] const u8) fail
 {
     var reader: Reader
     try reader.initialize(path)

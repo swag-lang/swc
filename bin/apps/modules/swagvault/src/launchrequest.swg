@@ -56,9 +56,9 @@ impl LaunchRequest
 {
     mtd send(surfaceId: string, token: u64, kind: VaultRequestKind, payload: string)->String fail
     {
-        let launch = kind == .Open
+        let launch  = kind == .Open
         let message = launch ? OpenVaultMessage : McpVaultMessage
-        let offset = launch ? 0_u64 : #sizeof(u32)
+        let offset  = launch ? 0_u64 : #sizeof(u32)
         if payload.count > .bytes.count - offset
         {
             fail Core.Errors.BadParameterError{"Vault request payload exceeds 128 KiB"}
@@ -112,7 +112,7 @@ impl LaunchRequest
 
         if launch
         {
-            let path = String.from(cast(string, .bytes[until size]))
+            let path  = String.from(cast(string, .bytes[until size]))
             let reply = window.runVaultRequest(.Open, path)
             if not reply.isEmpty()
             {
@@ -136,7 +136,7 @@ impl LaunchRequest
         }
 
         let payload = String.from(cast(string, .bytes[HeaderSize until size]))
-        var reply = window.runVaultRequest(VaultRequestKinds[code], payload)
+        var reply   = window.runVaultRequest(VaultRequestKinds[code], payload)
         if reply.count > .bytes.count
         {
             reply = #raw """{"status":"response_too_large"}"""
@@ -146,6 +146,7 @@ impl LaunchRequest
         {
             Memory.copy(.bytes.buffer, unwrap reply.buffer, reply.count)
         }
+
         .size = cast(u32, reply.count)
         Atomic.exchange(ref .accepted, 1)
     }

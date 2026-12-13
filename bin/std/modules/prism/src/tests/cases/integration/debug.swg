@@ -91,8 +91,8 @@ func hasGridAxis(image: Pixel.Image, x, y: s32)->bool
     {
         for column in 3
         {
-            let px = Math.clamp(x + cast(s32, column) - 1, 0, image.width - 1)
-            let py = Math.clamp(y + cast(s32, row) - 1, 0, image.height - 1)
+            let px    = Math.clamp(x + cast(s32, column) - 1, 0, image.width - 1)
+            let py    = Math.clamp(y + cast(s32, row) - 1, 0, image.height - 1)
             let pixel = image.pixelColor(px, py)
             if cast(s32, pixel.g) - Math.max(pixel.r, pixel.b) > 20
             {
@@ -124,7 +124,7 @@ func outOfView()->Scene
 // A red unlit box above the grid plane, wide enough to cover the view ray at the origin.
 func gridOcclusionScene()->Scene
 {
-    var result: #returntype
+    var result:    #returntype
     var primitive: Primitive
     for corner in 8
     {
@@ -178,8 +178,8 @@ func gridOcclusionScene()->Scene
     }
 
     var settings: DebugDraw.GridSettings
-    settings.visible  = true
-    settings.cellSize = 0.25
+    settings.visible    = true
+    settings.cellSize   = 0.25
     settings.axisXColor = {0, 1, 0, 1}
     settings.axisZColor = {0, 0, 1, 1}
     grid.set(settings)
@@ -200,25 +200,28 @@ func gridOcclusionScene()->Scene
     for x in [-6.0_f32, 6.0_f32]
     {
         let (pixelX, pixelY) = pixelOf(camera, {x, 0, 0})
-        Swag.require(pixelX >= 0 and pixelX < cast(s32, DebugSize) and pixelY >= 0 and pixelY < cast(s32, DebugSize),
+        Swag.require(pixelX >= 0 and
+                     pixelX < cast(s32, DebugSize) and
+                     pixelY >= 0 and
+                     pixelY < cast(s32, DebugSize),
                      "the test axis point must be inside the camera frustum")
         Swag.require(hasGridAxis(image, pixelX, pixelY),
                      "the infinite grid axis is clipped before reaching the visible ground")
     }
 
-    var labels: DebugDraw.Overlay
+    var labels:       DebugDraw.Overlay
     let labelOverlay: IRenderOverlay = ref labels
     defer labelOverlay.release(gpu)
     let (labelX, labelY) = pixelOf(camera, {-6, 0, 0})
-    let labelFrame = labels.begin()
-    var labelWriter = labelFrame.writer()
+    let labelFrame       = labels.begin()
+    var labelWriter      = labelFrame.writer()
     labelWriter.screenText(cast(f32, labelX - 1), cast(f32, labelY - 1), "I", {background: {0.25, 0, 0.5, 1}})
     labels.publish()
 
     let labeled: [2] IRenderOverlay = [labelOverlay, drawn]
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, labeled)
     let withLabel = expect gpu.readTarget(target)
-    let box = withLabel.pixelColor(labelX, labelY)
+    let box       = withLabel.pixelColor(labelX, labelY)
     Swag.require(Math.abs(cast(s32, box.r) - 64) <= 1 and box.g == 0 and Math.abs(cast(s32, box.b) - 128) <= 1,
                  "the screen label background is not composed over the grid in display color")
 
@@ -249,8 +252,8 @@ func gridOcclusionScene()->Scene
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    var scene = outOfView()
-    var renderer = expect Renderer.create(gpu)
+    var scene        = outOfView()
+    var renderer     = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
     renderer.settings.toneMapper = .Clamp
     expect renderer.upload(ref scene)
@@ -259,14 +262,14 @@ func gridOcclusionScene()->Scene
     let target = expect gpu.createTarget({width: DebugSize, height: DebugSize})
     defer gpu.destroyTarget(target)
 
-    var grid: DebugDraw.Grid
+    var grid:    DebugDraw.Grid
     let overlay: IRenderOverlay = ref grid
     defer overlay.release(gpu)
     grid.set({visible: true, majorEvery: 10, axisXColor: {}, axisZColor: {}})
     let overlays: [1] IRenderOverlay = [overlay]
 
     // At near-vertical pitch a unit cell spans six pixels at this camera distance.
-    var camera = OrbitCamera{pitch: Angle.fromDegrees(89), sceneRadius: 20}
+    var camera   = OrbitCamera{pitch: Angle.fromDegrees(89), sceneRadius: 20}
     let boundary = cast(f32, DebugSize) / (12 * Math.tan(camera.verticalFov.radians * 0.5))
     camera.distance = boundary * 0.98
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
@@ -328,6 +331,7 @@ func gridOcclusionScene()->Scene
     var writer = frame.writer()
     writer.shape(DebugDraw.Shape.Box, Matrix4x4.createScale({0.5, 0.5, 0.5}), {1, 0, 0, 1}, .Solid)
     writer.line({-3, 2, 0}, {3, 2, 0}, {0, 1, 0, 1}, 3)
+
     // This segment stays horizontal on screen while its depth changes by a factor of eight.
     writer.line({-2, -2, 0}, {0.25, -0.25, 7}, {0, 0, 1, 1}, 3)
     overlay.publish()

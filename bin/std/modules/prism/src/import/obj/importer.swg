@@ -27,19 +27,19 @@ private struct MaterialEntry
 
 private struct Builder
 {
-    scene:           Scene
-    mesh:            Mesh
-    primitive:       Primitive
-    texCoords:       Array!{Vector2}
-    materials:       Array!{MaterialEntry}
-    currentMaterial: u32 = NoMaterial
-    hasTexCoords:    bool
+    scene:            Scene
+    mesh:             Mesh
+    primitive:        Primitive
+    texCoords:        Array!{Vector2}
+    materials:        Array!{MaterialEntry}
+    currentMaterial:  u32 = NoMaterial
+    hasTexCoords:     bool
     hasSourceNormals: bool
-    missingNormals:  bool
-    outputVertices:  u64
-    outputIndices:   u64
-    loadedBytes:     u64
-    options:         ImportOptions
+    missingNormals:   bool
+    outputVertices:   u64
+    outputIndices:    u64
+    loadedBytes:      u64
+    options:          ImportOptions
 }
 
 private impl MaterialEntry
@@ -252,7 +252,7 @@ private func resolveIndex(token: string, count: u64, lineNumber: u64, kind: stri
 
 private func parseCorner(token: string, positions, texCoords, normals: u64, lineNumber: u64)->Corner fail
 {
-    var firstSlash = Swag.U64.Max
+    var firstSlash  = Swag.U64.Max
     var secondSlash = Swag.U64.Max
     for index in token.count where token[index] == '/'
     {
@@ -312,8 +312,8 @@ private func project(position: Vector3, axis: u32)->Vector2
 {
     switch axis
     {
-    case 0: return {position.y, position.z}
-    case 1: return {position.x, position.z}
+    case 0:  return {position.y, position.z}
+    case 1:  return {position.x, position.z}
     default: return {position.x, position.y}
     }
 }
@@ -328,7 +328,7 @@ private func triangulate(face: [..] const Corner, positions: [..] const Vector3,
     }
 
     var normal: Vector3
-    var low = positions[face[0].position]
+    var low  = positions[face[0].position]
     var high = low
     for index in face.count
     {
@@ -337,17 +337,17 @@ private func triangulate(face: [..] const Corner, positions: [..] const Vector3,
         normal.x += (current.y - next.y) * (current.z + next.z)
         normal.y += (current.z - next.z) * (current.x + next.x)
         normal.z += (current.x - next.x) * (current.y + next.y)
-        low.x  = Math.min(low.x, current.x)
-        low.y  = Math.min(low.y, current.y)
-        low.z  = Math.min(low.z, current.z)
-        high.x = Math.max(high.x, current.x)
-        high.y = Math.max(high.y, current.y)
-        high.z = Math.max(high.z, current.z)
+        low.x    = Math.min(low.x, current.x)
+        low.y    = Math.min(low.y, current.y)
+        low.z    = Math.min(low.z, current.z)
+        high.x   = Math.max(high.x, current.x)
+        high.y   = Math.max(high.y, current.y)
+        high.z   = Math.max(high.z, current.z)
     }
 
     let normalSize = Vector3{Math.abs(normal.x), Math.abs(normal.y), Math.abs(normal.z)}
-    let axis = normalSize.x >= normalSize.y and normalSize.x >= normalSize.z ? 0_u32 :
-               normalSize.y >= normalSize.z ? 1_u32 : 2_u32
+    let axis       = normalSize.x >= normalSize.y and normalSize.x >= normalSize.z ? 0_u32 :
+                     normalSize.y >= normalSize.z ? 1_u32 : 2_u32
     var points: Array!{Vector2}
     for corner in face
     {
@@ -373,10 +373,12 @@ private func triangulate(face: [..] const Corner, positions: [..] const Vector3,
     {
         fail invalidError("OBJ line % polygon overflows the supported coordinate range", lineNumber)
     }
+
     if Math.abs(area) <= epsilon
     {
         fail invalidError("OBJ line % has a degenerate polygon", lineNumber)
     }
+
     let winding = area > 0 ? 1_f32 : -1_f32
     var active: Array!{u32}
     for index in face.count
@@ -457,11 +459,11 @@ private func flushPrimitive(builder: *Builder)
 
     builder.primitive.material = builder.currentMaterial
     builder.mesh.primitives.add(#move builder.primitive)
-    builder.primitive = {material: builder.currentMaterial}
-    builder.texCoords = {}
-    builder.hasTexCoords   = false
+    builder.primitive        = {material: builder.currentMaterial}
+    builder.texCoords        = {}
+    builder.hasTexCoords     = false
     builder.hasSourceNormals = false
-    builder.missingNormals = false
+    builder.missingNormals   = false
 }
 
 private func addMaterial(builder: *Builder, name: string)->u32 fail
@@ -477,7 +479,7 @@ private func addMaterial(builder: *Builder, name: string)->u32 fail
     }
 
     var material: Material
-    material.name    = String.from(name)
+    material.name     = String.from(name)
     material.metallic = 0
     builder.scene.materials.add(#move material)
     builder.materials.add({String.from(name), cast(u32, builder.scene.materials.count - 1)})
@@ -494,8 +496,7 @@ private func selectMaterial(builder: *Builder, name: string)->u32 fail
     return try addMaterial(builder, name)
 }
 
-private func addFace(builder: *Builder, face: [..] const Corner, positions: [..] const Vector3,
-                     texCoords: [..] const Vector2, normals: [..] const Vector3, lineNumber: u64) fail
+private func addFace(builder: *Builder, face: [..] const Corner, positions: [..] const Vector3, texCoords: [..] const Vector2, normals: [..] const Vector3, lineNumber: u64) fail
 {
     if face.count < 3 or face.count > MaxFaceVertices
     {
@@ -503,7 +504,9 @@ private func addFace(builder: *Builder, face: [..] const Corner, positions: [..]
     }
 
     let newVertices = builder.outputVertices + face.count
-    if newVertices < builder.outputVertices or newVertices > builder.options.maxVertices or newVertices > Swag.U32.Max
+    if newVertices < builder.outputVertices or
+       newVertices > builder.options.maxVertices or
+       newVertices > Swag.U32.Max
     {
         fail limitError("OBJ scene exceeds the limit of % output vertices", Math.min(builder.options.maxVertices, Swag.U32.Max))
     }
@@ -515,7 +518,7 @@ private func addFace(builder: *Builder, face: [..] const Corner, positions: [..]
         fail limitError("OBJ scene exceeds the limit of % triangle indices", builder.options.maxIndices)
     }
 
-    let triangles = try triangulate(face, positions, lineNumber)
+    let triangles        = try triangulate(face, positions, lineNumber)
     var hasSourceNormals = true
     for corner in face where corner.normal == Swag.U32.Max
     {
@@ -527,6 +530,7 @@ private func addFace(builder: *Builder, face: [..] const Corner, positions: [..]
     {
         flushPrimitive(builder)
     }
+
     if builder.primitive.positions.isEmpty()
     {
         builder.hasSourceNormals = hasSourceNormals
@@ -544,11 +548,12 @@ private func addFace(builder: *Builder, face: [..] const Corner, positions: [..]
         else
         {
             let normal = normals[corner.normal]
-            let scale = Math.max(Math.abs(normal.x), Math.max(Math.abs(normal.y), Math.abs(normal.z)))
+            let scale  = Math.max(Math.abs(normal.x), Math.max(Math.abs(normal.y), Math.abs(normal.z)))
             if scale == 0 or not Math.isFinite(scale)
             {
                 fail invalidError("OBJ line % uses a zero-length normal", lineNumber)
             }
+
             builder.primitive.normals.add(Vector3{normal.x / scale, normal.y / scale, normal.z / scale}.normalized())
         }
 
@@ -729,7 +734,8 @@ private func parseMaterialLibrary(builder: *Builder, bytes: [..] const u8, path,
                 }
             }
 
-        case "map_Kd", "map_Ks", "map_Ke", "map_d", "norm", "map_Kn", "bump", "map_bump", "map_Bump":
+        case "map_Kd", "map_Ks", "map_Ke", "map_d", "norm",
+             "map_Kn", "bump", "map_bump", "map_Bump":
             if currentMaterial != Swag.U32.Max
             {
                 var map = MaterialMap.parse(directive.value, line, cursor, relativeDirectory)
@@ -826,6 +832,7 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
     {
         fail limitError("OBJ input exceeds the limit of % bytes", options.maxInputBytes)
     }
+
     if not Utf8.isValid(bytes)
     {
         fail invalidError("OBJ document is not valid UTF-8")
@@ -841,12 +848,13 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
 
     var positions: Array!{Vector3}
     var texCoords: Array!{Vector2}
-    var normals: Array!{Vector3}
+    var normals:   Array!{Vector3}
     var offset = 0_u64
     if bytes.count >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF
     {
         offset = 3
     }
+
     var lineNumber = 1_u64
     while offset < bytes.count
     {
@@ -862,9 +870,9 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
             lineEnd -= 1
         }
 
-        let line = cast(string, bytes[offset until lineEnd])
+        let line      = cast(string, bytes[offset until lineEnd])
         let directive = nextToken(line, 0)
-        var cursor = directive.next
+        var cursor    = directive.next
         switch directive.value
         {
         case "v":
@@ -876,24 +884,30 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
             positions.add({try readFloat(line, ref cursor, lineNumber, "vertex X"),
                            try readFloat(line, ref cursor, lineNumber, "vertex Y"),
                            try readFloat(line, ref cursor, lineNumber, "vertex Z")})
+
         case "vt":
             if texCoords.count >= options.maxVertices
             {
                 fail limitError("OBJ source exceeds the limit of % texture coordinates", options.maxVertices)
             }
-            let u = try readFloat(line, ref cursor, lineNumber, "texture U")
+
+            let u    = try readFloat(line, ref cursor, lineNumber, "texture U")
             let next = nextToken(line, cursor)
-            let v = next.value.count == 0 ? 0_f32 : try parseFloat(next.value, lineNumber, "texture V")
+            let v    = next.value.count == 0 ? 0_f32 : try parseFloat(next.value, lineNumber, "texture V")
+
             // OBJ measures V from the bottom. Prism's texture coordinates start at the top.
             texCoords.add({u, 1 - v})
+
         case "vn":
             if normals.count >= options.maxVertices
             {
                 fail limitError("OBJ source exceeds the limit of % normals", options.maxVertices)
             }
+
             normals.add({try readFloat(line, ref cursor, lineNumber, "normal X"),
                          try readFloat(line, ref cursor, lineNumber, "normal Y"),
                          try readFloat(line, ref cursor, lineNumber, "normal Z")})
+
         case "f":
             var face: Array!{Corner}
             var token = nextToken(line, cursor)
@@ -909,6 +923,7 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
                 {
                     fail limitError("OBJ scene exceeds the limit of % output vertices", options.maxVertices)
                 }
+
                 if newFaceCount >= 3 and builder.outputIndices + (newFaceCount - 2) * 3 > options.maxIndices
                 {
                     fail limitError("OBJ scene exceeds the limit of % triangle indices", options.maxIndices)
@@ -916,10 +931,11 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
 
                 face.add(try parseCorner(token.value, positions.count, texCoords.count, normals.count, lineNumber))
                 cursor = token.next
-                token = nextToken(line, cursor)
+                token  = nextToken(line, cursor)
             }
 
             try addFace(ref builder, face.toSlice(), positions.toSlice(), texCoords.toSlice(), normals.toSlice(), lineNumber)
+
         case "usemtl":
             let name = lineRemainder(line, cursor)
             if name.count == 0
@@ -929,7 +945,9 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
 
             flushPrimitive(ref builder)
             builder.currentMaterial = try selectMaterial(ref builder, name)
+
         default:
+
             // Object/group names, smoothing groups, and other display-only directives do not
             // change the indexed triangle data this importer publishes.
             break
@@ -940,7 +958,7 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
             break
         }
 
-        offset = end + 1
+        offset     = end + 1
         lineNumber += 1
     }
 
@@ -949,6 +967,7 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
     {
         fail invalidError("OBJ document contains no triangle faces")
     }
+
     if options.maxNodes == 0
     {
         fail limitError("OBJ scene exceeds the limit of % nodes", options.maxNodes)

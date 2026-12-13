@@ -40,7 +40,7 @@ func mediaStoreEntry(explorer: *Explorer, name: string)->u64
 #test
 {
     let source = scopeTestFixturePath(MediaStoreFixture)
-    let store = Testing.tempFilePath("scope-media-store-", ".sfs")
+    let store  = Testing.tempFilePath("scope-media-store-", ".sfs")
     defer discard catch Directory.delete(store, recurse: true)
     copyMediaStore(source, store)
 
@@ -48,7 +48,7 @@ func mediaStoreEntry(explorer: *Explorer, name: string)->u64
     host.setup(960, 640)
     defer host.shutdown()
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    let shard = Path.combine(store, "objects", "c", "b")
+    let shard  = Path.combine(store, "objects", "c", "b")
     window.openExplorer(shard)
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
@@ -120,7 +120,7 @@ func mediaStoreEntry(explorer: *Explorer, name: string)->u64
 #test
 {
     let source = scopeTestFixturePath(MediaStoreFixture)
-    let store = Testing.tempFilePath("scope-media-store-payloads-", ".sfs")
+    let store  = Testing.tempFilePath("scope-media-store-payloads-", ".sfs")
     defer discard catch Directory.delete(store, recurse: true)
     copyMediaStore(source, store)
     var catalog = expect FileStore.Catalog.open(store)
@@ -139,15 +139,15 @@ func mediaStoreEntry(explorer: *Explorer, name: string)->u64
         let path = expect FileStore.itemPath(store, matches[0])
         var reader: FileStore.Reader
         expect reader.initialize(path)
-        let payload = expect reader.readChunk(payloadId)
+        let payload      = expect reader.readChunk(payloadId)
         let originalPath = scopeTestFixturePath(item.fixture)
-        let original = expect File.readAllBytes(originalPath)
+        let original     = expect File.readAllBytes(originalPath)
         Swag.require(Slice.equals(payload.toSlice(), original.toSlice()))
     }
 
     let readme = catalog.searchName("readme.md")
-    let image = catalog.searchName("basin.png")
-    let video = catalog.searchName("survey-flight.mp4")
+    let image  = catalog.searchName("basin.png")
+    let video  = catalog.searchName("survey-flight.mp4")
     Swag.require(readme.count == 1 and image.count == 1 and video.count == 1)
     let links = catalog.outgoingReferences(readme[0])
     Swag.require(links.count == 2 and links.contains(image[0]) and links.contains(video[0]))

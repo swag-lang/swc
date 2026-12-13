@@ -137,7 +137,7 @@ impl DirtyRecords
             var last  = first
             while index < .indices.count and .indices[index] <= last + 1
             {
-                last = .indices[index]
+                last  = .indices[index]
                 index += 1
             }
 
@@ -171,7 +171,7 @@ struct GpuDeformation
     skin:        BufferHandle     // `SkinVertex` per vertex, or none.
     offsets:     ElementArray     // Morph offsets, target by target, vertex by vertex.
     targetCount: s32
-    layout:      [4] s32          // As `DeformUniforms.layout`.
+    layout:      [4] s32     // As `DeformUniforms.layout`.
 }
 
 // What the renderer keeps to draw skinned and morphed primitives: the per-primitive data of the
@@ -185,11 +185,11 @@ struct GpuDeformation
 struct DeformationResources
 {
     primitives:       Array!{GpuDeformation}     // Indexed like `Renderer.primitives`.
-    frame:            ElementArray               // Every instance's joint matrices and weights.
-    previous:         ElementArray               // The same, as the previous frame uploaded them.
-    frameElements:    u64                        // Elements of `frame` the last upload wrote.
-    previousElements: u64                        // Elements of `previous` the upload before wrote.
-    binding:          u32                        // Uniform block binding of `DeformUniforms`.
+    frame:            ElementArray     // Every instance's joint matrices and weights.
+    previous:         ElementArray     // The same, as the previous frame uploaded them.
+    frameElements:    u64              // Elements of `frame` the last upload wrote.
+    previousElements: u64              // Elements of `previous` the upload before wrote.
+    binding:          u32              // Uniform block binding of `DeformUniforms`.
 }
 
 // The parts of the deformed forward pipeline that differ from the plain one, kept alive while it
@@ -224,9 +224,9 @@ impl DeformationResources
         storage.uniformBlocks.add("Deform")
 
         var result = desc
-        result.attributes         = storage.attributes.toSlice()
-        result.uniformBlocks      = storage.uniformBlocks.toSlice()
-        result.samplers           = storage.samplers.toSlice()
+        result.attributes    = storage.attributes.toSlice()
+        result.uniformBlocks = storage.uniformBlocks.toSlice()
+        result.samplers      = storage.samplers.toSlice()
         return result
     }
 
@@ -375,7 +375,7 @@ func buildSkinVertices(primitive: *const Primitive)->Array!{SkinVertex}
         var weights: [4] f32
         for set in primitive.influences
         {
-            let values = set.weights[index]
+            let values         = set.weights[index]
             let given: [4] f32 = [values.x, values.y, values.z, values.w]
             for influence in 4 where given[influence] > 0
             {

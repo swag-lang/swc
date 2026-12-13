@@ -326,6 +326,7 @@ impl Decoder
         let levelOffset = readU64(buffer.buffer + levelEntry)
         let levelLength = readU64(buffer.buffer + levelEntry + 8)
         let rawLength   = readU64(buffer.buffer + levelEntry + 16)
+
         // A level read apart, for streaming, comes with the metadata alone in `buffer`.
         if levelData.count and levelData.count != levelLength
         {
@@ -371,8 +372,11 @@ impl Decoder
                                blocks == .ETC2RGB or
                                blocks == .ETC2RGBA or
                                blocks == .ASTC4x4
-        let needsCompressedLevel = compressedTarget and compressedReady and compressedFrame and (canExtractBlocks or blocks == .UASTC)
-        let needsDecodedLevel    = not compressedTarget and options.decodePixels
+        let needsCompressedLevel = compressedTarget and
+                                   compressedReady and
+                                   compressedFrame and
+                                   (canExtractBlocks or blocks == .UASTC)
+        let needsDecodedLevel = not compressedTarget and options.decodePixels
 
         var inflated: Array!{u8}
         var level = levelData.count ? levelData : buffer[levelOffset until levelOffset + levelLength]
@@ -412,7 +416,9 @@ impl Decoder
                 let count       = oneImageLength / Uastc.BlockBytes
                 let isSrgb      = buffer[cast(u64, dfdOffset) + 4 + 10] == 2
                 let channels    = buffer[cast(u64, dfdOffset) + 4 + 24 + 3] & 0x0F
-                let hasAlpha    = channels == UastcChannelsRgba or channels == UastcChannelsRrrg or channels == UastcChannelsRg
+                let hasAlpha    = channels == UastcChannelsRgba or
+                                  channels == UastcChannelsRrrg or
+                                  channels == UastcChannelsRg
                 var transcoded: Array!{u8}
                 var format:     CompressedTextureFormat
                 switch options.transcodeTarget
@@ -420,9 +426,11 @@ impl Decoder
                 case .BC7:
                     transcoded = try Uastc.transcodeBlocksBc7(source, count)
                     format     = .BC7
+
                 case .ASTC4x4:
                     transcoded = try Uastc.transcodeBlocksAstc(source, count)
                     format     = .ASTC4x4
+
                 case .ETC2:
                     transcoded = try Uastc.transcodeBlocksEtc2(source, count, hasAlpha)
                     format     = hasAlpha ? .ETC2RGBA : .ETC2RGB
@@ -440,15 +448,15 @@ impl Decoder
                 case .None, .UASTC: unreachable
                 case .BC6HUnsigned: compressedFormat = .BC6HUnsigned
                 case .BC6HSigned:   compressedFormat = .BC6HSigned
-                case .BC1:      compressedFormat = .BC1
-                case .BC2:      compressedFormat = .BC2
-                case .BC3:      compressedFormat = .BC3
-                case .BC4:      compressedFormat = .BC4
-                case .BC5:      compressedFormat = .BC5
-                case .BC7:      compressedFormat = .BC7
-                case .ETC2RGB:  compressedFormat = .ETC2RGB
-                case .ETC2RGBA: compressedFormat = .ETC2RGBA
-                case .ASTC4x4:  compressedFormat = .ASTC4x4
+                case .BC1:          compressedFormat = .BC1
+                case .BC2:          compressedFormat = .BC2
+                case .BC3:          compressedFormat = .BC3
+                case .BC4:          compressedFormat = .BC4
+                case .BC5:          compressedFormat = .BC5
+                case .BC7:          compressedFormat = .BC7
+                case .ETC2RGB:      compressedFormat = .ETC2RGB
+                case .ETC2RGBA:     compressedFormat = .ETC2RGBA
+                case .ASTC4x4:      compressedFormat = .ASTC4x4
                 }
 
                 let isSrgb = vkFormat == 132 or

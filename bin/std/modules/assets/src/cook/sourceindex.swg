@@ -8,9 +8,9 @@ struct Input
 {
     public
     {
-        path:   String                        // File the range lies in.
-        offset: u64                           // First byte of the range.
-        size:   u64 = Swag.U64.Max            // Bytes of the range; `Swag.U64.Max` for the rest of the file.
+        path:   String     // File the range lies in.
+        offset: u64        // First byte of the range.
+        size:   u64 = Swag.U64.Max     // Bytes of the range; `Swag.U64.Max` for the rest of the file.
     }
 }
 
@@ -129,8 +129,8 @@ impl SourceIndex
             if Memory.compare(ref entry.value.stamp, ref stamp, #sizeof(SourceStamp)) == 0
             {
                 .counters.hits += 1
-                result.found  = true
-                result.digest = entry.value.digest
+                result.found   = true
+                result.digest  = entry.value.digest
             }
         }
 
@@ -195,7 +195,7 @@ impl SourceIndex
         {
             .mutex.lock()
             defer .mutex.unlock()
-            .counters.hashed += 1
+            .counters.hashed      += 1
             .counters.bytesHashed += bytes.count
         }
 
@@ -288,7 +288,7 @@ private impl SourceIndex
 
         .mutex.lock()
         defer .mutex.unlock()
-        .counters.hashed += 1
+        .counters.hashed      += 1
         .counters.bytesHashed += size
         return md5.finalize()
     }
@@ -296,7 +296,7 @@ private impl SourceIndex
     // Reads the entries of the saved index; fails when it is not one of this version.
     mtd load() fail
     {
-        let bytes = try File.readAllBytes(.path)
+        let bytes  = try File.readAllBytes(.path)
         var reader = ByteReader{bytes: bytes.toSlice()}
         if try reader.value!{u64}() != Magic or try reader.value!{u32}() != Version
         {
@@ -306,8 +306,8 @@ private impl SourceIndex
         let count = try reader.value!{u32}()
         for count
         {
-            let size = try reader.value!{u32}()
-            let name = try reader.take(size)
+            let size   = try reader.value!{u32}()
+            let name   = try reader.take(size)
             let record = try reader.value!{SourceRecord}()
             .entries.add(String.from(cast(string, name)), record)
         }

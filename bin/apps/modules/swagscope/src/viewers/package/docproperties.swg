@@ -87,7 +87,7 @@ impl DocumentProperties
 
         // The counts are attributes of one statistics element.
         var scanner = Scanner.create(source)
-        var token:  Token
+        var token: Token
         while scanner.next(ref token)
         {
             if token.kind == .Start and token.isElement("document-statistic")
@@ -113,10 +113,10 @@ impl DocumentProperties
             return result
         }
 
-        var root: String
+        var root:  String
         let text    = readPart(fileName, container)
         var scanner = Scanner.create(text)
-        var token:  Token
+        var token: Token
         while scanner.next(ref token)
         {
             if token.kind == .Start and token.isElement("rootfile")

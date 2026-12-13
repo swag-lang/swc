@@ -222,7 +222,7 @@ impl Parser
                 {
                     for ref joint, position in set.joints where deref joint >= jointCount
                     {
-                        let weights = set.weights[position / 4]
+                        let weights         = set.weights[position / 4]
                         let weight: [4] f32 = [weights.x, weights.y, weights.z, weights.w]
                         if weight[position % 4] != 0
                         {
@@ -268,7 +268,7 @@ impl Parser
                     fail invalidError("glTF % refers to missing sampler %", user, channel.sampler)
                 }
 
-                var path: AnimationPath
+                var path:     AnimationPath
                 let pathName: string = channel.target.path
                 switch pathName
                 {
@@ -277,8 +277,7 @@ impl Parser
                 case "scale":       path = .Scale
                 case "weights":     path = .Weights
                 case "pointer":     continue
-                default:
-                    fail invalidError("glTF % animates the unknown property \"%\"", user, channel.target.path)
+                default:            fail invalidError("glTF % animates the unknown property \"%\"", user, channel.target.path)
                 }
 
                 if channel.target.node == Missing
@@ -334,11 +333,10 @@ impl Parser
         let interpolation: string = entry.interpolation
         switch interpolation
         {
-        case "", "LINEAR": result.interpolation = .Linear
+        case "", "LINEAR":  result.interpolation = .Linear
         case "STEP":        result.interpolation = .Step
         case "CUBICSPLINE": result.interpolation = .CubicSpline
-        default:
-            fail invalidError("glTF % has the unknown interpolation \"%\"", user, entry.interpolation)
+        default:            fail invalidError("glTF % has the unknown interpolation \"%\"", user, entry.interpolation)
         }
 
         let input = try .accessor(entry.input, user)
@@ -372,6 +370,7 @@ impl Parser
         {
         case .Rotation, .Weights:
             allowed |= Encoding.Normalized
+
         default:
             if .quantized
             {

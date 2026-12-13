@@ -14,25 +14,25 @@ using Core
 #[Swag.NoCopy]
 struct ImageDecodes
 {
-    images:      Array!{Pixel.Image}        // Decoded image of each document image; empty when skipped.
-    compressed:  Array!{CompressedImage}    // GPU blocks of each image the importer keeps them for; empty otherwise.
-    failures:    Array!{String}             // Why each image could not be read or decoded; empty when it was.
-    files:       Array!{String}             // File holding each encoded image; empty when its bytes are in memory.
-    sources:     Array!{ImageSource}        // Images to decode, in the order their jobs start.
+    images:      Array!{Pixel.Image}         // Decoded image of each document image; empty when skipped.
+    compressed:  Array!{CompressedImage}     // GPU blocks of each image the importer keeps them for; empty otherwise.
+    failures:    Array!{String}              // Why each image could not be read or decoded; empty when it was.
+    files:       Array!{String}              // File holding each encoded image; empty when its bytes are in memory.
+    sources:     Array!{ImageSource}         // Images to decode, in the order their jobs start.
     options:     Pixel.DecodeOptions
-    compression: TextureCompression         // GPU block format images decoded by [[Pixel.Image.decode]] also keep.
+    compression: TextureCompression     // GPU block format images decoded by [[Pixel.Image.decode]] also keep.
     graph:       Threading.TaskGraph
 }
 
 // One image to read and decode.
 struct ImageSource
 {
-    index:    u64                       // Index of the image in the document.
-    uri:      string                    // URI the document gives, for failure messages.
-    bytes:    [..] const u8 = ""        // Encoded image, when it is not read from a file.
-    size:     u64                       // Encoded size: of `bytes`, or of the file when the import started.
-    decoder:  maybe IImageDecoder       // Registered decoder, or null for [[Pixel.Image.decode]].
-    mimeType: string                    // Type the document declares, for a registered decoder.
+    index:    u64                     // Index of the image in the document.
+    uri:      string                  // URI the document gives, for failure messages.
+    bytes:    [..] const u8 = ""      // Encoded image, when it is not read from a file.
+    size:     u64                     // Encoded size: of `bytes`, or of the file when the import started.
+    decoder:  maybe IImageDecoder     // Registered decoder, or null for [[Pixel.Image.decode]].
+    mimeType: string                  // Type the document declares, for a registered decoder.
 }
 
 impl ImageDecodes

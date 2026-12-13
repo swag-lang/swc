@@ -12,23 +12,23 @@ impl ActionFile
 {
     const CommandPrefix = "capture.file."
 
-    const SaveAsImage = "capture.file.saveAsImage"
-    const Print = "capture.file.print"
-    const SaveAsLinkedImage = "capture.file.saveAsLinkedImage"
-    const OpenImage = "capture.file.openImage"
-    const OpenRecent = "capture.file.openRecent"
-    const UpdateLinkedImage = "capture.file.updateLinkedImage"
-    const CancelCutExport = "capture.file.cancelCutExport"
-    const UnlinkImage = "capture.file.unlinkImage"
-    const DupCapture = "capture.file.dupCapture"
-    const RenameCapture = "capture.file.renameCapture"
-    const CopyImage = "capture.file.copyImage"
-    const DeleteCapture = "capture.file.deleteCapture"
+    const SaveAsImage         = "capture.file.saveAsImage"
+    const Print               = "capture.file.print"
+    const SaveAsLinkedImage   = "capture.file.saveAsLinkedImage"
+    const OpenImage           = "capture.file.openImage"
+    const OpenRecent          = "capture.file.openRecent"
+    const UpdateLinkedImage   = "capture.file.updateLinkedImage"
+    const CancelCutExport     = "capture.file.cancelCutExport"
+    const UnlinkImage         = "capture.file.unlinkImage"
+    const DupCapture          = "capture.file.dupCapture"
+    const RenameCapture       = "capture.file.renameCapture"
+    const CopyImage           = "capture.file.copyImage"
+    const DeleteCapture       = "capture.file.deleteCapture"
     const CaptureFileLocation = "capture.file.captureFileLocation"
-    const LinkedFileLocation = "capture.file.linkedFileLocation"
-    const NewImage = "capture.file.newImage"
-    const NewFromClipboard = "capture.file.newFromClipboard"
-    const FileDetails = "capture.file.fileDetails"
+    const LinkedFileLocation  = "capture.file.linkedFileLocation"
+    const NewImage            = "capture.file.newImage"
+    const NewFromClipboard    = "capture.file.newFromClipboard"
+    const FileDetails         = "capture.file.fileDetails"
 }
 
 // Saves a rendered image using the same options for editor and background library exports.
@@ -148,13 +148,13 @@ impl IActionUI for ActionFile
             evt.icon = main.theme().icon(.OpenFile)
 
         case .OpenRecent:
-            evt.help = "Open a file from the recent list."
-            evt.argumentHelp = "The absolute path of a recent file."
+            evt.help             = "Open a file from the recent list."
+            evt.argumentHelp     = "The absolute path of a recent file."
             evt.argumentRequired = true
-            evt.updatedFields |= .Name | .Icon | .Disabled
-            evt.name          = appStrings().lens_Recent
-            evt.icon          = main.theme().icon(.OpenFile)
-            evt.disabled      = main.recentWnd == null or main.recentWnd.recentView.items.isEmpty()
+            evt.updatedFields    |= .Name | .Icon | .Disabled
+            evt.name             = appStrings().lens_Recent
+            evt.icon             = main.theme().icon(.OpenFile)
+            evt.disabled         = main.recentWnd == null or main.recentWnd.recentView.items.isEmpty()
 
         case .UpdateLinkedImage:
             evt.updatedFields |= .Name | .LongName | .Disabled | .Icon
@@ -259,7 +259,7 @@ impl IActionUI for ActionFile
 
     mtd impl execute(cxt: ActionContext)->bool
     {
-        let main = mainWndOf(cxt)
+        let main     = mainWndOf(cxt)
         let argument = cxt.arguments.count == 1 ? cxt.arguments[0] : ""
         switch cxt.id
         {

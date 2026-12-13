@@ -46,28 +46,29 @@ impl ModelView
 
     mtd showFrameTimings() fail
     {
-        try .runViewCommand(Prism.ViewCommands.Timings.name, receive: func|owner = me|(value) fail
-        {
-            if value is Prism.FrameTimings as stats
-            {
-                if not owner.timingNotice
-                {
-                    owner.timingNotice = Toast.create(owner, "scope.model.frameTimings")
-                }
+        try .runViewCommand(Prism.ViewCommands.Timings.name,
+                            receive: func|owner = me|(value) fail
+                            {
+                                if value is Prism.FrameTimings as stats
+                                {
+                                    if not owner.timingNotice
+                                    {
+                                        owner.timingNotice = Toast.create(owner, "scope.model.frameTimings")
+                                    }
 
-                let strings = texts()
-                if not stats.measured
-                {
-                    owner.timingNotice.show(strings.cmd_FrameTimings, strings.ui_FrameTimingWaiting)
-                }
-                else
-                {
-                    let detail = stats.gpuTimed ? Format.toString(strings.ui_FrameTimingGpu, stats.cpuMs, stats.gpuMs) :
-                                                  Format.toString(strings.ui_FrameTimingCpu, stats.cpuMs)
-                    owner.timingNotice.show(strings.cmd_FrameTimings, detail)
-                }
-            }
-        })
+                                    let strings = texts()
+                                    if not stats.measured
+                                    {
+                                        owner.timingNotice.show(strings.cmd_FrameTimings, strings.ui_FrameTimingWaiting)
+                                    }
+                                    else
+                                    {
+                                        let detail = stats.gpuTimed ? Format.toString(strings.ui_FrameTimingGpu, stats.cpuMs, stats.gpuMs) :
+                            Format.toString(strings.ui_FrameTimingCpu, stats.cpuMs)
+                                        owner.timingNotice.show(strings.cmd_FrameTimings, detail)
+                                    }
+                                }
+                            })
     }
 
     mtd setAnimationCommand(arguments: [..] const string) fail

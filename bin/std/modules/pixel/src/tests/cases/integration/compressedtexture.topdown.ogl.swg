@@ -60,7 +60,7 @@ func drawTopDownTexture(renderer: IRenderer, texture: Texture, width, height: s3
 func drawDecodedBlocks(source: *const CompressedTextureSource)->Image fail
 {
     var decoded = try source.decode()
-    var cpu:    RenderCpu
+    var cpu:         RenderCpu
     let cpuRenderer: IRenderer = ref cpu
     cpuRenderer.init()
     var texture = cpuRenderer.addImage(#move decoded)

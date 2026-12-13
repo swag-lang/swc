@@ -20,21 +20,21 @@ using Core, Core.Math
 // slot freed since the previous frame did not move from where the old one was.
 struct TemporalState
 {
-    frameIndex:             u64            // Frames begun so far, this one included.
-    width:                  u32            // Render size of this frame.
+    frameIndex:             u64     // Frames begun so far, this one included.
+    width:                  u32     // Render size of this frame.
     height:                 u32
-    outputWidth:            u32            // Size the frame is upscaled to.
+    outputWidth:            u32     // Size the frame is upscaled to.
     outputHeight:           u32
     jitterPhases:           u32 = JitterPhases     // Frames of this frame's jitter sequence before it repeats.
-    jitter:                 Vector2        // Offset of this frame's projection, in clip units.
+    jitter:                 Vector2     // Offset of this frame's projection, in clip units.
     previousJitter:         Vector2
-    viewProjection:         Matrix4x4      // World to clip of this frame, without jitter.
-    previousViewProjection: Matrix4x4      // World to clip of the previous frame, without jitter.
+    viewProjection:         Matrix4x4     // World to clip of this frame, without jitter.
+    previousViewProjection: Matrix4x4     // World to clip of the previous frame, without jitter.
     exposure:               f32 = 1
     previousExposure:       f32 = 1
-    valid:                  bool           // Whether the previous frame was finished and had this render size.
-    outputValid:            bool           // Whether the previous frame was finished and had this output size.
-    finished:               bool           // Whether the last frame begun was finished.
+    valid:                  bool                  // Whether the previous frame was finished and had this render size.
+    outputValid:            bool                  // Whether the previous frame was finished and had this output size.
+    finished:               bool                  // Whether the last frame begun was finished.
     previousTransforms:     Array!{Matrix4x4}     // Transform of each instance slot in the previous frame.
     previousGenerations:    Array!{u32}           // Generation of each slot in the previous frame, zero for none.
 }
@@ -52,7 +52,7 @@ impl TemporalState
     func halton(index: u32, base: u32)->f32
     {
         Swag.assert(base >= 2)
-        var result:   f32
+        var result: f32
         var fraction = 1 / cast(f32, base)
         var rest     = index
         while rest
@@ -135,7 +135,9 @@ impl TemporalState
     // current one when the slot held another instance then, or nothing.
     mtd const previousTransform(world: *const RenderWorld, slot: u32)->Matrix4x4
     {
-        if .valid and slot < .previousGenerations.count and .previousGenerations[slot] == world.generations[slot]
+        if .valid and
+           slot < .previousGenerations.count and
+           .previousGenerations[slot] == world.generations[slot]
         {
             return .previousTransforms[slot]
         }

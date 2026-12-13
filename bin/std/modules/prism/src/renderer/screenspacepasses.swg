@@ -57,10 +57,10 @@ enum ScreenBindingKind
 // One descriptor that a [[ScreenDispatch]] learns during the execution of the graph.
 struct ScreenBinding
 {
-    word:     u32                  // Index of the 32-bit push constant word it fills.
+    word:     u32     // Index of the 32-bit push constant word it fills.
     resource: GraphResource
     kind:     ScreenBindingKind
-    index:    u32                  // Level of a storage view, or color image of a target.
+    index:    u32     // Level of a storage view, or color image of a target.
 }
 
 // Records one dispatch of a screen-space compute pass.
@@ -146,7 +146,7 @@ struct ScreenDebugPass
     display:   GraphResource
     source:    GraphResource
     kind:      ScreenBindingKind     // `Texture` for a history image, `Color` for a G-buffer image.
-    color:     u32                   // Color image of the G-buffer shown.
+    color:     u32     // Color image of the G-buffer shown.
     constants: ScreenDebugConstants
 }
 

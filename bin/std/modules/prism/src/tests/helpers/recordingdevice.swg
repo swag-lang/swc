@@ -76,19 +76,19 @@ struct RecordingDevice
                                             sampledDepth: true, maxColorImages: 4, maxBindlessStorageTextures: 1024,
                                             maxBindlessAccelerationStructures: 16, bcTextures: true,
                                             astcTextures: true, etc2Textures: true}
-    cullModes:      Array!{Prism.CullMode}        // Cull mode of each created pipeline, in creation order.
-    pipelines:      Array!{RecordedPipeline}      // Every created pipeline, in creation order.
-    textures:       Array!{RecordedTexture}       // Every created texture, in creation order.
-    contents:       Array!{Array!{u8}}            // Bytes of each buffer, at index id - 1.
-    targetDescs:    Array!{Prism.TargetDesc}      // Description of each target, at index id - 1.
-    samplers:       Array!{Prism.SamplerDesc}     // Every created sampler, in creation order.
-    samplerIds:     Array!{u32}                   // Id of each created sampler, indexed like `samplers`.
-    writes:         Array!{Prism.TextureView}     // Every texture view written, in order.
-    bufferWrites:   Array!{RecordedBufferWrite}   // Every range of device memory written, in order.
-    targetsCreated: u32                           // Number of targets created.
-    bufferQuota:    u32 = Swag.U32.Max            // Buffers created before creation starts to fail.
-    structures:     Array!{RecordedStructure}     // Every created acceleration structure, in creation order.
-    builds:         u32                           // Acceleration structure builds and updates recorded.
+    cullModes:      Array!{Prism.CullMode}          // Cull mode of each created pipeline, in creation order.
+    pipelines:      Array!{RecordedPipeline}        // Every created pipeline, in creation order.
+    textures:       Array!{RecordedTexture}         // Every created texture, in creation order.
+    contents:       Array!{Array!{u8}}              // Bytes of each buffer, at index id - 1.
+    targetDescs:    Array!{Prism.TargetDesc}        // Description of each target, at index id - 1.
+    samplers:       Array!{Prism.SamplerDesc}       // Every created sampler, in creation order.
+    samplerIds:     Array!{u32}                     // Id of each created sampler, indexed like `samplers`.
+    writes:         Array!{Prism.TextureView}       // Every texture view written, in order.
+    bufferWrites:   Array!{RecordedBufferWrite}     // Every range of device memory written, in order.
+    targetsCreated: u32                             // Number of targets created.
+    bufferQuota:    u32 = Swag.U32.Max              // Buffers created before creation starts to fail.
+    structures:     Array!{RecordedStructure}       // Every created acceleration structure, in creation order.
+    builds:         u32                             // Acceleration structure builds and updates recorded.
 }
 
 // One range of a buffer written by `writeBuffer` on a [[RecordingDevice]].
@@ -153,13 +153,13 @@ struct RecordedBatch
 // One pipeline created by a [[RecordingDevice]].
 struct RecordedPipeline
 {
-    id:              u32                        // Id of its handle.
-    cullMode:        Prism.CullMode             // Faces it discards.
-    frontFace:       Prism.FrontFace            // Winding of its front faces.
-    depthTest:       bool                       // Whether it tests depth.
-    depthWrite:      bool                       // Whether it writes depth.
-    blend:           Prism.BlendMode            // How it combines colors with the target.
-    depthCompare:    Prism.CompareOp            // Depth test it applies.
+    id:              u32                 // Id of its handle.
+    cullMode:        Prism.CullMode      // Faces it discards.
+    frontFace:       Prism.FrontFace     // Winding of its front faces.
+    depthTest:       bool                // Whether it tests depth.
+    depthWrite:      bool                // Whether it writes depth.
+    blend:           Prism.BlendMode     // How it combines colors with the target.
+    depthCompare:    Prism.CompareOp     // Depth test it applies.
     depthBias:       f32
     slopeBias:       f32
     colorWrite:      bool                       // Whether it writes color.

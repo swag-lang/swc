@@ -30,17 +30,17 @@ const CellFragment = """
     defer closeTestDevice(device)
     let gpu: IDevice = device
 
-    let corners: [8] f32  = [-1, -1, -0.5, -1, -0.5, -0.5, -1, -0.5]
-    let indices: [6] u32  = [0, 1, 2, 0, 2, 3]
-    let white: [4] u8     = [255, 255, 255, 255]
-    let vertices = expect gpu.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
-    let index    = expect gpu.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
-    let texture  = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
-    let target   = expect gpu.createTarget({width: 32, height: 32})
+    let corners: [8] f32 = [-1, -1, -0.5, -1, -0.5, -0.5, -1, -0.5]
+    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
+    let white:   [4] u8  = [255, 255, 255, 255]
+    let vertices         = expect gpu.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
+    let index            = expect gpu.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
+    let texture          = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
+    let target           = expect gpu.createTarget({width: 32, height: 32})
 
     let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
-    let blocks:     [2] string          = ["Shift", "Paint"]
-    let samplers:   [1] string          = ["image"]
+    let blocks:     [2] string = ["Shift", "Paint"]
+    let samplers:   [1] string = ["image"]
     let pipeline = expect gpu.createPipeline({shaders: {CellVertex, CellFragment},
                                               attributes: attributes,
                                               uniformBlocks: blocks,
@@ -186,7 +186,7 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     let serial = steadyFrame(device, scene)
     Swag.require(serial.parallelLists == 0)
     device.parallelCommands = 0
-    let jobs     = steadyFrame(device, scene)
+    let jobs = steadyFrame(device, scene)
     Swag.require(jobs.parallelLists > 1 and jobs.stateMismatches == 0)
     Swag.require(jobs.draws == serial.draws and jobs.setWrites == serial.setWrites)
     Swag.require(jobs.pushConstantWrites == serial.pushConstantWrites)
@@ -205,14 +205,14 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
 
     let corners: [8] f32 = [-1, -1, 1, -1, 1, 1, -1, 1]
     let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
-    let white: [4] u8    = [255, 255, 255, 255]
-    let vertices = expect gpu.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
-    let index    = expect gpu.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
-    let texture  = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
+    let white:   [4] u8  = [255, 255, 255, 255]
+    let vertices         = expect gpu.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
+    let index            = expect gpu.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
+    let texture          = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
 
     let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
-    let blocks:     [2] string          = ["Shift", "Paint"]
-    let samplers:   [1] string          = ["image"]
+    let blocks:     [2] string = ["Shift", "Paint"]
+    let samplers:   [1] string = ["image"]
     let pipeline = expect gpu.createPipeline({shaders: {CellVertex, CellFragment},
                                               attributes: attributes,
                                               uniformBlocks: blocks,
@@ -324,15 +324,15 @@ func sameImage(a, b: Pixel.Image)->bool
 
     let corners: [8] f32 = [-1, -1, -0.5, -1, -0.5, -0.5, -1, -0.5]
     let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
-    let white: [4] u8    = [255, 255, 255, 255]
-    let vertices = expect gpu.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
-    let index    = expect gpu.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
-    let texture  = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
-    let target   = expect gpu.createTarget({width: 32, height: 32, samples: 4})
+    let white:   [4] u8  = [255, 255, 255, 255]
+    let vertices         = expect gpu.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
+    let index            = expect gpu.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
+    let texture          = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
+    let target           = expect gpu.createTarget({width: 32, height: 32, samples: 4})
 
     let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
-    let blocks:     [2] string          = ["Shift", "Paint"]
-    let samplers:   [1] string          = ["image"]
+    let blocks:     [2] string = ["Shift", "Paint"]
+    let samplers:   [1] string = ["image"]
     let pipeline = expect gpu.createPipeline({shaders: {CellVertex, CellFragment},
                                               attributes: attributes,
                                               uniformBlocks: blocks,
@@ -398,7 +398,7 @@ func sameImage(a, b: Pixel.Image)->bool
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let target = expect gpu.createTarget({width: 8, height: 8})
+    let target       = expect gpu.createTarget({width: 8, height: 8})
     defer gpu.destroyTarget(target)
 
     func message(gpu: IDevice, lists: [..] *const CommandList)->String

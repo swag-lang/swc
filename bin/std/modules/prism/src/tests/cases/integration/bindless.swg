@@ -47,7 +47,7 @@ const FillCompute = """
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let features = gpu.features()
+    let features     = gpu.features()
     Console.printf("prism device: %, compute %\n", features.name, features.compute)
     Swag.require(Utf8.startsWith(features.name, "Vulkan"))
     Swag.require(features.compute and features.storageBuffers and features.indirect and features.timestamps)
@@ -64,13 +64,13 @@ const FillCompute = """
 
     let redPixel:   [4] u8 = [255, 0, 0, 255]
     let greenPixel: [4] u8 = [0, 255, 0, 255]
-    let red     = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, redPixel)
-    let green   = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, greenPixel)
-    let sampler = expect gpu.createSampler({magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None})
-    let redEntry   = expect gpu.createTextureDescriptor(red)
-    let greenEntry = expect gpu.createTextureDescriptor(green)
-    let samplerEntry = expect gpu.createSamplerDescriptor(sampler)
-    let target = expect gpu.createTarget({width: 8, height: 8})
+    let red                = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, redPixel)
+    let green              = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, greenPixel)
+    let sampler            = expect gpu.createSampler({magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None})
+    let redEntry           = expect gpu.createTextureDescriptor(red)
+    let greenEntry         = expect gpu.createTextureDescriptor(green)
+    let samplerEntry       = expect gpu.createSamplerDescriptor(sampler)
+    let target             = expect gpu.createTarget({width: 8, height: 8})
 
     let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, SampleFragment},
                                               cullMode: .None,
@@ -135,13 +135,13 @@ const FillCompute = """
         return
     }
 
-    let values   = expect gpu.createBuffer(BufferDesc{size: 64, usage: .Storage | .CopySource}, [])
-    let readback = expect gpu.createBuffer(BufferDesc{size: 64, usage: .CopyDest, memory: .Readback}, [])
+    let values          = expect gpu.createBuffer(BufferDesc{size: 64, usage: .Storage | .CopySource}, [])
+    let readback        = expect gpu.createBuffer(BufferDesc{size: 64, usage: .CopyDest, memory: .Readback}, [])
     let groups: [3] u32 = [2, 1, 1]
-    let indirect = expect gpu.createBuffer(BufferDesc{size: 12, usage: .Indirect}, Swag.makeSlice(cast([*] const u8, ref groups[0]), 12))
-    let entry    = expect gpu.createBufferDescriptor(values, 0, 0)
-    let timer    = expect gpu.createQueryPool(2)
-    let fill     = expect gpu.createComputePipeline({shaders: {glslCompute: FillCompute}, pushConstantBytes: cast(u32, #sizeof(ExplicitConstants))})
+    let indirect        = expect gpu.createBuffer(BufferDesc{size: 12, usage: .Indirect}, Swag.makeSlice(cast([*] const u8, ref groups[0]), 12))
+    let entry           = expect gpu.createBufferDescriptor(values, 0, 0)
+    let timer           = expect gpu.createQueryPool(2)
+    let fill            = expect gpu.createComputePipeline({shaders: {glslCompute: FillCompute}, pushConstantBytes: cast(u32, #sizeof(ExplicitConstants))})
 
     // Sixteen values from 100, then the first eight again from 200 through the indirect grid.
     var commands: CommandList
@@ -186,9 +186,9 @@ const FillCompute = """
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    var frames = FrameRing.create(2)
-    var ring = expect UploadRing.create(gpu, 1024, frames.count())
-    let texture = expect gpu.createTexture({width: 2, height: 2, format: .Rgba8, mipmaps: false}, [])
+    var frames       = FrameRing.create(2)
+    var ring         = expect UploadRing.create(gpu, 1024, frames.count())
+    let texture      = expect gpu.createTexture({width: 2, height: 2, format: .Rgba8, mipmaps: false}, [])
 
     ring.begin(expect frames.begin(gpu))
     let staged = expect ring.allocate(16)

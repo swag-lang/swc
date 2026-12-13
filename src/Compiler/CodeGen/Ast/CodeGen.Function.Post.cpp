@@ -1915,9 +1915,9 @@ Result AstErrorManagementExpr::codeGenPreNodeChild(CodeGen& codeGen, const AstNo
 Result AstErrorManagementExpr::codeGenPostNode(CodeGen& codeGen) const
 {
     SWC_RESULT(emitNotNullRuntimeSafety(codeGen, codeGen.curNodeRef(), nodeExprRef));
-    SymbolVariable* operandStorage = codeGen.payload(nodeExprRef).runtimeStorageSym;
-    CodeGenNodePayload& payload = codeGen.inheritPayload(codeGen.curNodeRef(), nodeExprRef, codeGen.transparentPayloadTypeRef());
-    const TokenId kind = codeGen.token(codeRef()).id;
+    SymbolVariable*     operandStorage = codeGen.payload(nodeExprRef).runtimeStorageSym;
+    CodeGenNodePayload& payload        = codeGen.inheritPayload(codeGen.curNodeRef(), nodeExprRef, codeGen.transparentPayloadTypeRef());
+    const TokenId       kind           = codeGen.token(codeRef()).id;
     // A contextual cast can share the wrapper's payload. Until it runs, the address
     // and its pending drop still belong to the operand's storage.
     if ((kind == TokenId::KwdTry || kind == TokenId::KwdExpect) && payload.isAddress() && operandStorage && codeGen.hasTemporaryDrop(*operandStorage))

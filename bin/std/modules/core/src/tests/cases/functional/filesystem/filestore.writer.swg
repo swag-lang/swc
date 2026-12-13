@@ -13,11 +13,11 @@ using Swag
 
     let text = cast([..] const u8, "payload")
     let originalChunk = expect writer.addChunk(text, {})
-    let id = expect writer.save(root)
+    let id   = expect writer.save(root)
 
-    let target = Guid128.random()
+    let target      = Guid128.random()
     let targetBytes = cast([..] const u8, target.bytes)
-    let addedChunk = expect writer.addChunk(targetBytes, {flags: .Mutable})
+    let addedChunk  = expect writer.addChunk(targetBytes, {flags: .Mutable})
     expect writer.addReference({targetId: target, chunkId: addedChunk}, targetBytes)
     Swag.require(expect writer.save(root) == id)
 

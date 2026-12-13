@@ -8,16 +8,16 @@ struct ImageStreamingStats
 {
     public
     {
-        images:         u32                       // Images the renderer streams.
-        drawable:       u32                       // Of them, those with levels read from their file on the GPU.
-        complete:       u32                       // Those with every level on the GPU.
-        failed:         u32                       // Those that stopped on an error; their resident levels stay.
-        settled:        u32                       // Those that hold every level the memory budget gives them.
-        visible:        u32                       // Those the last frame drew.
-        visibleSettled: u32                       // Those the last frame drew that are settled.
-        changes:        u64                       // Changes of resident levels since the upload: raises and drops.
-        evicted:        u64                       // Levels dropped since the upload to stay within the memory budget.
-        resident:       u64                       // Bytes of GPU memory the textures of the streamed images hold.
+        images:         u32     // Images the renderer streams.
+        drawable:       u32     // Of them, those with levels read from their file on the GPU.
+        complete:       u32     // Those with every level on the GPU.
+        failed:         u32     // Those that stopped on an error; their resident levels stay.
+        settled:        u32     // Those that hold every level the memory budget gives them.
+        visible:        u32     // Those the last frame drew.
+        visibleSettled: u32     // Those the last frame drew that are settled.
+        changes:        u64     // Changes of resident levels since the upload: raises and drops.
+        evicted:        u64     // Levels dropped since the upload to stay within the memory budget.
+        resident:       u64     // Bytes of GPU memory the textures of the streamed images hold.
         loader:         Streaming.LoaderStats     // Counters of the loader that reads and decodes them.
     }
 }
@@ -37,12 +37,12 @@ internal enum StreamedStage
 // What the decode of a range of KTX2 levels needs, captured by value by its closure.
 internal struct LevelDecode
 {
-    first:       u32                      // Largest level of the range.
-    count:       u32                      // Levels of the range, down to the smallest.
-    sampled:     u64                      // Bit of each texture format the device samples.
-    compression: TextureCompression       // Block format universal textures are transcoded to.
-    colorUse:    bool                     // Whether a material reads the image as color.
-    greenUse:    bool                     // Whether a material reads more than its red channel.
+    first:       u32      // Largest level of the range.
+    count:       u32      // Levels of the range, down to the smallest.
+    sampled:     u64      // Bit of each texture format the device samples.
+    compression: TextureCompression     // Block format universal textures are transcoded to.
+    colorUse:    bool     // Whether a material reads the image as color.
+    greenUse:    bool     // Whether a material reads more than its red channel.
 }
 
 // Head of the data a decode delivers, followed by the levels, largest first, as the device
@@ -50,9 +50,9 @@ internal struct LevelDecode
 internal struct StreamedLevels
 {
     format: TextureFormat     // Format of the levels: linear, the sRGB variant is chosen at upload.
-    width:  u32               // Width of the largest level.
-    height: u32               // Height of the largest level.
-    levels: u32               // Levels held; zero for one image whose chain the device builds.
+    width:  u32     // Width of the largest level.
+    height: u32     // Height of the largest level.
+    levels: u32     // Levels held; zero for one image whose chain the device builds.
 }
 
 // Where the levels of a streamed texture lie in what it is read from, largest first: a KTX2
@@ -80,7 +80,7 @@ internal impl LevelIndex
     }
 
     mtd const range(level: u32)->Pixel.Ktx2LevelRange => .ranges[level]
-    mtd const levelWidth(level: u32)->u32 => Math.max(.width >> level, 1)
+    mtd const levelWidth(level: u32)->u32  => Math.max(.width >> level, 1)
     mtd const levelHeight(level: u32)->u32 => Math.max(.height >> level, 1)
 }
 
@@ -88,68 +88,68 @@ internal impl LevelIndex
 internal struct StreamedImage
 {
     path:      String
-    offset:    u64                            // Offset of the encoded image within the file.
-    size:      u64                            // Bytes of the file.
+    offset:    u64     // Offset of the encoded image within the file.
+    size:      u64     // Bytes of the file.
     ktx2:      bool
-    priority:  f32 = 1                        // Priority the caller gave, one by default; zero pauses.
+    priority:  f32 = 1     // Priority the caller gave, one by default; zero pauses.
     stage:     StreamedStage
     colorUse:  bool
     dataUse:   bool
     greenUse:  bool
-    head:      Streaming.Request              // Header, level index and metadata, held while levels load.
-    headSize:  u64                            // Bytes of the file the level decodes read, to read them again.
-    whole:     Streaming.Request              // The whole file, for images that do not stream by level.
-    levels:    LevelIndex                     // Level index, once the header is read.
-    tailFirst: u32                            // Largest level of the tail, read as one request.
-    resident:  u32                            // First resident level; `levels.levelCount` before the tail.
-    requests:  Array!{Streaming.Request}      // Request of each level not yet resident; the tail's at `tailFirst`.
-    cook:      TextureCook                    // How an image without levels is cooked; disabled for a KTX2 file.
-    cookPath:  String                         // File of its cooked pack, once a lookup found it.
-    looking:   bool                           // Whether `head` is the lookup of its cooked pack.
-    pack:      maybe *Streaming.Pack.Source    // The cooked pack its levels are read from.
+    head:      Streaming.Request                // Header, level index and metadata, held while levels load.
+    headSize:  u64                              // Bytes of the file the level decodes read, to read them again.
+    whole:     Streaming.Request                // The whole file, for images that do not stream by level.
+    levels:    LevelIndex                       // Level index, once the header is read.
+    tailFirst: u32                              // Largest level of the tail, read as one request.
+    resident:  u32                              // First resident level; `levels.levelCount` before the tail.
+    requests:  Array!{Streaming.Request}        // Request of each level not yet resident; the tail's at `tailFirst`.
+    cook:      TextureCook                      // How an image without levels is cooked; disabled for a KTX2 file.
+    cookPath:  String                           // File of its cooked pack, once a lookup found it.
+    looking:   bool                             // Whether `head` is the lookup of its cooked pack.
+    pack:      maybe *Streaming.Pack.Source     // The cooked pack its levels are read from.
 
     // Residency within the memory budget (imageresidency.swg).
-    format:        TextureFormat            // Format of the resident levels, linear; meaningful once `formatKnown`.
+    format:        TextureFormat     // Format of the resident levels, linear; meaningful once `formatKnown`.
     formatKnown:   bool
-    wholeWidth:    u32                      // Size of an image read whole, once resident.
+    wholeWidth:    u32     // Size of an image read whole, once resident.
     wholeHeight:   u32
-    demand:        f32 = UnseenDemand       // Log2 of the most screen pixels one texture unit covered in the last frame.
-    coverage:      f32                      // Fraction of the screen its draws covered in the last frame, at most one.
-    urgency:       f32 = UnseenDemand       // `need` its requests were last given priorities from.
-    target:        u32                      // Finest level the plan keeps resident.
-    dropTo:        u32                      // First level kept by the evictions of the current frame.
-    residentBytes: u64                      // GPU bytes its textures hold.
-    raisedFrame:   u64                      // Frame of its last raise: among equal priorities, the oldest drops first.
+    demand:        f32 = UnseenDemand     // Log2 of the most screen pixels one texture unit covered in the last frame.
+    coverage:      f32                    // Fraction of the screen its draws covered in the last frame, at most one.
+    urgency:       f32 = UnseenDemand     // `need` its requests were last given priorities from.
+    target:        u32                    // Finest level the plan keeps resident.
+    dropTo:        u32                    // First level kept by the evictions of the current frame.
+    residentBytes: u64                    // GPU bytes its textures hold.
+    raisedFrame:   u64                    // Frame of its last raise: among equal priorities, the oldest drops first.
 }
 
 // Reads the images of a scene that the importer left in their files, and holds them until the
 // renderer raises their resident levels (std.prism.024).
 internal struct ImageStreaming
 {
-    activity: maybe *ViewActivityLog
+    activity:    maybe *ViewActivityLog
     loader:      Streaming.Loader
     source:      Streaming.FileSource
-    images:      Array!{StreamedImage}       // Indexed like the scene images; `Idle` for the others.
+    images:      Array!{StreamedImage}     // Indexed like the scene images; `Idle` for the others.
     delivered:   Array!{Streaming.Request}
     sampled:     u64
     compression: TextureCompression
     changes:     u64
-    cache:       maybe *Cook.Cache           // Where images without levels are cooked; null for none. Borrowed from the renderer.
-    onDemand:    bool                        // Whether an image missing from the cache is cooked, or read whole without cooking.
+    cache:       maybe *Cook.Cache     // Where images without levels are cooked; null for none. Borrowed from the renderer.
+    onDemand:    bool     // Whether an image missing from the cache is cooked, or read whole without cooking.
     evicted:     u64
 
     // Residency (imageresidency.swg), kept between frames to allocate nothing in a steady state.
-    viewDemandOnly: bool                     // A view batch requests finer mips only for its measured demand.
-    frame:         u64                       // Frames pumped since creation.
-    residentBytes: u64                       // GPU bytes the textures of every image hold.
-    evictable:     u64                       // Of them, those of levels finer than their image's target.
-    uses:          Array!{ImageUse}          // Streamed images each scene material reads, material by material.
-    useFirst:      Array!{u32}               // First of `uses` of each scene material, then their count.
-    texelScales:   Array!{[2] f32}           // Texture units per local unit of each primitive, by coordinate set.
-    steps:         Array!{PlanStep}          // Finer levels the plan weighs.
-    keys:          Array!{u64}               // Order of `steps`, or of the raises of a frame.
-    raises:        Array!{PlannedRaise}      // Raises of the current frame.
-    parts:         Array!{[..] const u8}     // Data of the levels `raises` gain, largest first per raise.
+    viewDemandOnly: bool                      // A view batch requests finer mips only for its measured demand.
+    frame:          u64                       // Frames pumped since creation.
+    residentBytes:  u64                       // GPU bytes the textures of every image hold.
+    evictable:      u64                       // Of them, those of levels finer than their image's target.
+    uses:           Array!{ImageUse}          // Streamed images each scene material reads, material by material.
+    useFirst:       Array!{u32}               // First of `uses` of each scene material, then their count.
+    texelScales:    Array!{[2] f32}           // Texture units per local unit of each primitive, by coordinate set.
+    steps:          Array!{PlanStep}          // Finer levels the plan weighs.
+    keys:           Array!{u64}               // Order of `steps`, or of the raises of a frame.
+    raises:         Array!{PlannedRaise}      // Raises of the current frame.
+    parts:          Array!{[..] const u8}     // Data of the levels `raises` gain, largest first per raise.
 }
 
 internal impl ImageStreaming
@@ -166,10 +166,10 @@ internal impl ImageStreaming
     func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool)->*ImageStreaming
     {
         let result = Memory.new!{ImageStreaming}()
-        result.cache    = cache
-        result.onDemand = onDemand
-        result.source = Streaming.FileSource.create()
-        result.loader = Streaming.Loader.create({maxReadsInFlight: 32})
+        result.cache       = cache
+        result.onDemand    = onDemand
+        result.source      = Streaming.FileSource.create()
+        result.loader      = Streaming.Loader.create({maxReadsInFlight: 32})
         result.compression = features.preferredTextureCompression()
         for format in TextureFormat where features.samplesFormat(format)
         {
@@ -242,8 +242,8 @@ internal impl ImageStreaming
         image.greenUse = greenUse
         if not image.ktx2
         {
-            let bc7    = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7))) != 0
-            let srgb   = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7Srgb))) != 0
+            let bc7  = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7))) != 0
+            let srgb = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7Srgb))) != 0
             image.cook = TextureCook.create(.cache != null, bc7 and (srgb or not colorUse), colorUse, dataUse)
         }
 
@@ -280,8 +280,8 @@ internal impl ImageStreaming
         if image.cook.enabled
         {
             // The cache belongs to the renderer, which waits for every decode.
-            let cook  = image.cook
-            let cache = unwrap .cache
+            let cook     = image.cook
+            let cache    = unwrap .cache
             let activity = .activity
             decode = func|cook, cache, activity|(context: *Streaming.DecodeContext) fail
             {
@@ -428,9 +428,9 @@ internal impl ImageStreaming
             return .requestCookedRange(image, first, count, after)
         }
 
-        let low  = image.levels.range(first + count - 1).offset
-        let high = image.levels.range(first).offset + image.levels.range(first).size
-        let job  = LevelDecode{first, count, .sampled, .compression, image.colorUse, image.greenUse}
+        let low    = image.levels.range(first + count - 1).offset
+        let high   = image.levels.range(first).offset + image.levels.range(first).size
+        let job    = LevelDecode{first, count, .sampled, .compression, image.colorUse, image.greenUse}
         let decode = func|job|(context: *Streaming.DecodeContext) fail
         {
             try decodeLevels(context, job)
@@ -593,7 +593,7 @@ internal func appendLevel(output: *Array!{u8}, levels: Pixel.Ktx2Levels, metadat
     {
         var options: Pixel.DecodeOptions
         options.transcodeTarget = transcodeTargetOf(job.compression)
-        var source: Pixel.CompressedTextureSource
+        var source:  Pixel.CompressedTextureSource
         var failure: Swag.Error
         catch
         {
@@ -603,7 +603,9 @@ internal func appendLevel(output: *Array!{u8}, levels: Pixel.Ktx2Levels, metadat
         {
             let format = blockFormatOf(source.format)
             let srgb   = format.srgbVariant() != format
-            let usable = (job.sampled & (1_u64 << cast(u64, format))) != 0 and (srgb or not job.colorUse) and (format != .Bc4 or not job.greenUse)
+            let usable = (job.sampled & (1_u64 << cast(u64, format))) != 0 and
+                         (srgb or not job.colorUse) and
+                         (format != .Bc4 or not job.greenUse)
             if usable and source.turnTopDown()
             {
                 output.add(source.data())
@@ -778,12 +780,9 @@ internal impl Renderer
             case .Header:
                 switch streaming.loader.state(image.head)
                 {
-                case .Ready:
-                    streaming.readHeader(image)
-                case .Failed, .Released:
-                    streaming.headerFailed(image)
-                default:
-                    break
+                case .Ready: streaming.readHeader(image)
+                case .Failed, .Released: streaming.headerFailed(image)
+                default:     break
                 }
 
             case .Whole:
@@ -800,9 +799,11 @@ internal impl Renderer
                         streaming.account(image)
                         streaming.changes += 1
                     }
+
                 case .Failed, .Released:
                     streaming.stop(image)
                     image.stage = .Failed
+
                 default:
                     break
                 }
@@ -817,12 +818,9 @@ internal impl Renderer
         {
             switch image.stage
             {
-            case .Levels:
-                streaming.updateRequests(image)
-            case .Header, .Whole:
-                streaming.followDemand(image)
-            default:
-                break
+            case .Levels:         streaming.updateRequests(image)
+            case .Header, .Whole: streaming.followDemand(image)
+            default:              break
             }
         }
 
@@ -945,7 +943,7 @@ internal impl Renderer
 
                         try .device.writeTexture({texture, level, 0, 0}, Swag.makeSlice(part.buffer + offset, size))
                         offset += size
-                        level += 1
+                        level  += 1
                     }
                 }
 

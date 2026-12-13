@@ -20,7 +20,9 @@ using Core
 
     // BC4, BC5 and BC6H have no sRGB variant.
     Swag.require(TextureFormat.Bc1.bytesPerBlock() == 8 and TextureFormat.Bc4.bytesPerBlock() == 8)
-    Swag.require(TextureFormat.Bc5.bytesPerBlock() == 16 and TextureFormat.Bc6hUfloat.bytesPerBlock() == 16 and TextureFormat.Bc6hSfloat.byteCount(5, 3) == 32)
+    Swag.require(TextureFormat.Bc5.bytesPerBlock() == 16 and
+                 TextureFormat.Bc6hUfloat.bytesPerBlock() == 16 and
+                 TextureFormat.Bc6hSfloat.byteCount(5, 3) == 32)
     Swag.require(TextureFormat.Bc1.srgbVariant() == .Bc1Srgb and TextureFormat.Bc3.srgbVariant() == .Bc3Srgb)
     Swag.require(TextureFormat.Bc5.srgbVariant() == .Bc5 and TextureFormat.Bc6hUfloat.srgbVariant() == .Bc6hUfloat)
 }
@@ -47,7 +49,7 @@ using Core
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
+    let gpu:    IDevice = ref device
 
     // 7x5 texels: 2x2 blocks, then 1x1 block for 3x2 and 1x1 texels.
     var blocks: Array!{u8}
@@ -88,7 +90,7 @@ func basisuDocument()->String
     let none = expect Scene.decode(json, "")
     Swag.require(none.images[0].width == 64 and none.compressedImages[0].levels == 0)
 
-    let bc7 = expect Scene.decode(json, "", options: {textureCompression: .Bc7})
+    let bc7    = expect Scene.decode(json, "", options: {textureCompression: .Bc7})
     let blocks = ref bc7.compressedImages[0]
     Swag.require(blocks.format == .Bc7 and blocks.width == 64 and blocks.height == 64 and blocks.levels == 7)
     Swag.require(blocks.blocks.count == 4096 + 1024 + 256 + 64 + 16 * 3)
@@ -104,10 +106,10 @@ func basisuDocument()->String
 // the sRGB variant for a color, and the decoded image elsewhere.
 #test
 {
-    let scene = expect Scene.decode(basisuDocument(), "", options: {textureCompression: .Bc7})
+    let scene    = expect Scene.decode(basisuDocument(), "", options: {textureCompression: .Bc7})
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
-    var before = device.textures.count
+    var before   = device.textures.count
     expect renderer.upload(scene)
     Swag.require(device.textures.count == before + 1)
     Swag.require(device.textures[before].desc.format == .Bc7Srgb and device.textures[before].desc.levels == 7)
@@ -131,7 +133,7 @@ func ddsChain(fourCc: u32, width, height: u32, blockSize: u64, blocks: *Array!{u
     {
         let w = Math.max(width >> levels, 1)
         let h = Math.max(height >> levels, 1)
-        size += ((w + 3) / 4) * ((h + 3) / 4) * blockSize
+        size   += ((w + 3) / 4) * ((h + 3) / 4) * blockSize
         levels += 1
     }
 
@@ -207,11 +209,11 @@ func ddsDocument(dds: [..] const u8, slot: string)->String
 #test
 {
     var blocks: Array!{u8}
-    let bc3   = ddsChain(0x35545844, 16, 8, 16, ref blocks)
-    let color = expect Scene.decode(ddsDocument(bc3.toSlice(), #raw """"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}"""), "", options: {textureCompression: .Bc7})
+    let bc3      = ddsChain(0x35545844, 16, 8, 16, ref blocks)
+    let color    = expect Scene.decode(ddsDocument(bc3.toSlice(), #raw """"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}"""), "", options: {textureCompression: .Bc7})
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
-    var before = device.textures.count
+    var before   = device.textures.count
     expect renderer.upload(color)
     Swag.require(device.textures[before].desc.format == .Bc3Srgb and device.textures[before].desc.levels == 5)
 
@@ -231,19 +233,21 @@ func ddsDocument(dds: [..] const u8, slot: string)->String
 // variant: a color read takes the decoded image, a data read the blocks.
 #test
 {
-    const Base   = #raw """"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}"""
-    const Data   = #raw """"occlusionTexture": {"index": 0}"""
+    const Base = #raw """"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}"""
+    const Data = #raw """"occlusionTexture": {"index": 0}"""
     const Normal = #raw """"normalTexture": {"index": 0}"""
     var blocks: Array!{u8}
     let bc6h  = ddsChain(0x30315844, 16, 8, 16, ref blocks, dxgi: 95)
     let color = expect Scene.decode(ddsDocument(bc6h.toSlice(), Base), "", options: {textureCompression: .Bc7})
     Swag.require(color.images[0].pixelFormat == .RGBF16)
     let kept = ref color.compressedImages[0]
-    Swag.require(kept.format == .Bc6hUfloat and kept.levels == 5 and Slice.equals(kept.blocks.toSlice(), blocks.toSlice()))
+    Swag.require(kept.format == .Bc6hUfloat and
+                 kept.levels == 5 and
+                 Slice.equals(kept.blocks.toSlice(), blocks.toSlice()))
 
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
-    var before = device.textures.count
+    var before   = device.textures.count
     expect renderer.upload(color)
     Swag.require(device.textures[before].desc.format == .Rgba8Srgb)
 
@@ -256,8 +260,8 @@ func ddsDocument(dds: [..] const u8, slot: string)->String
     let sfloat = expect Scene.decode(ddsDocument(signed.toSlice(), Data), "", options: {textureCompression: .Bc7})
     Swag.require(sfloat.compressedImages[0].format == .Bc6hSfloat)
 
-    let bc5   = ddsChain(0x32495441, 16, 8, 16, ref blocks)
-    let rg    = expect Scene.decode(ddsDocument(bc5.toSlice(), Base), "", options: {textureCompression: .Bc7})
+    let bc5 = ddsChain(0x32495441, 16, 8, 16, ref blocks)
+    let rg  = expect Scene.decode(ddsDocument(bc5.toSlice(), Base), "", options: {textureCompression: .Bc7})
     before = device.textures.count
     expect renderer.upload(rg)
     Swag.require(device.textures[before].desc.format == .Rgba8Srgb)

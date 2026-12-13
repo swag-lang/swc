@@ -68,7 +68,7 @@ impl ISceneImporter for Importer
         }
 
         var json = bytes
-        var binary: GlbRange
+        var binary:      GlbRange
         var binaryChunk: [..] const u8 = ""
         if isGlb(bytes)
         {
@@ -76,8 +76,8 @@ impl ISceneImporter for Importer
             {
                 Memory.copy(destination.buffer, bytes.buffer + offset, destination.count)
             })
-            json = bytes[layout.json.offset until layout.json.offset + layout.json.size]
-            binary = layout.binary
+            json        = bytes[layout.json.offset until layout.json.offset + layout.json.size]
+            binary      = layout.binary
             binaryChunk = bytes[binary.offset until binary.offset + binary.size]
         }
 

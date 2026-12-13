@@ -7,19 +7,19 @@ impl ActionToolMode
 {
     const CommandPrefix = "capture.tool."
 
-    const Shape = "capture.tool.shape"
-    const Line = "capture.tool.line"
-    const Arrow = "capture.tool.arrow"
-    const Poly = "capture.tool.poly"
-    const Text = "capture.tool.text"
+    const Shape     = "capture.tool.shape"
+    const Line      = "capture.tool.line"
+    const Arrow     = "capture.tool.arrow"
+    const Poly      = "capture.tool.poly"
+    const Text      = "capture.tool.text"
     const Favorites = "capture.tool.favorites"
     const Selection = "capture.tool.selection"
-    const Draw = "capture.tool.draw"
+    const Draw      = "capture.tool.draw"
     const Highlight = "capture.tool.highlight"
-    const Step = "capture.tool.step"
-    const Img = "capture.tool.img"
-    const PixSel = "capture.tool.pixSel"
-    const Callout = "capture.tool.callout"
+    const Step      = "capture.tool.step"
+    const Img       = "capture.tool.img"
+    const PixSel    = "capture.tool.pixSel"
+    const Callout   = "capture.tool.callout"
 }
 
 impl ActionToolMode

@@ -116,8 +116,8 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled       = true
     renderer.settings.tracedReflections.enabled = true
     renderTracedCube(ref device, ref renderer, 1)
@@ -152,10 +152,10 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = true
-    renderer.settings.tracedReflections.enabled = true
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled        = true
+    renderer.settings.tracedReflections.enabled  = true
     renderer.settings.globalIllumination.enabled = true
     renderer.settings.globalIllumination.useRadianceCache = true
     renderTracedCube(ref device, ref renderer, 1)
@@ -176,7 +176,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     Swag.require(cacheWriters.contains("traced reflection trace"))
 
     var cacheOrdered = false
-    let cacheBuffer = renderer.globalIllumination.cache.buffer
+    let cacheBuffer  = renderer.globalIllumination.cache.buffer
     for pass, i in renderer.graph.passes where pass.live and pass.name == "traced reflection trace"
     {
         for barrier in renderer.graph.barriersBefore({cast(u32, i + 1)}) where barrier.resource == .Buffer and barrier.buffer.id == cacheBuffer.id
@@ -194,8 +194,8 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     var device: RecordingDevice
     device.featureSet.rayQuery = false
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer     = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled        = false
     renderer.settings.globalIllumination.enabled = true
     renderer.settings.globalIllumination.useRadianceCache = true
     renderTracedCube(ref device, ref renderer, 1)

@@ -72,16 +72,11 @@ impl Light
         let r = Math.max(.radius, 0)
         switch .kind
         {
-        case .Rect:
-            return Math.max(.width, 0) * Math.max(.height, 0)
-        case .Disk:
-            return Math.ConstF32.Pi * r * r
-        case .Tube:
-            return 2 * Math.ConstF32.Pi * r * Math.max(.length, 0) + 4 * Math.ConstF32.Pi * r * r
-        case .Point, .Spot:
-            return 4 * Math.ConstF32.Pi * r * r
-        default:
-            return 0
+        case .Rect:         return Math.max(.width, 0) * Math.max(.height, 0)
+        case .Disk:         return Math.ConstF32.Pi * r * r
+        case .Tube:         return 2 * Math.ConstF32.Pi * r * Math.max(.length, 0) + 4 * Math.ConstF32.Pi * r * r
+        case .Point, .Spot: return 4 * Math.ConstF32.Pi * r * r
+        default:            return 0
         }
     }
 
@@ -116,12 +111,16 @@ impl Light
         {
         case .Rect, .Disk:
             return .intensity
+
         case .Point, .Spot:
             return r > 0 ? .intensity / (Math.ConstF32.Pi * r * r) : 0
+
         case .Tube:
+
             // A Lambertian capsule that emits the flux of a point light of the same intensity.
             let surface = .area()
             return surface > 0 ? 4 * .intensity / surface : 0
+
         case .Directional:
             let sinRadius = Math.sin(.angularDiameter.radians * 0.5)
             return sinRadius > 0 ? .intensity / (Math.ConstF32.Pi * sinRadius * sinRadius) : 0
@@ -133,14 +132,10 @@ impl Light
     {
         switch .kind
         {
-        case .Point, .Tube:
-            return 4 * Math.ConstF32.Pi
-        case .Spot:
-            return 2 * Math.ConstF32.Pi * (1 - Math.cos(.outerConeAngle.radians))
-        case .Rect, .Disk:
-            return Math.ConstF32.Pi * .area() * (.twoSided ? 2 : 1)
-        default:
-            return 0
+        case .Point, .Tube: return 4 * Math.ConstF32.Pi
+        case .Spot:         return 2 * Math.ConstF32.Pi * (1 - Math.cos(.outerConeAngle.radians))
+        case .Rect, .Disk:  return Math.ConstF32.Pi * .area() * (.twoSided ? 2 : 1)
+        default:            return 0
         }
     }
 }

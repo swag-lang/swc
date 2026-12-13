@@ -9,7 +9,7 @@ const CubeOffset = Vector3{1.5, 0.5, 0}
 // Builds a unit cube with one red material, placed by node 0 at the origin.
 func offsetCube()->Prism.Scene
 {
-    var result: #returntype
+    var result:    #returntype
     var primitive: Prism.Primitive
     for corner in 8
     {

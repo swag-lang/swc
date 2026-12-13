@@ -36,7 +36,7 @@ func scatteredLights(count: u32)->RenderWorld
     Swag.require(serial.lightCount() == 300)
     requireClustersWithin(ref serial)
 
-    var jobs:   LightGrid
+    var jobs: LightGrid
     jobs.parallelAt = 1
     jobs.build(ref world, view)
     Swag.require(jobs.indices.count == serial.indices.count)
@@ -56,10 +56,10 @@ func scatteredLights(count: u32)->RenderWorld
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var world: RenderWorld
+    let gpu:    IDevice = ref device
+    var world:  RenderWorld
     let sun = world.addLight(Light{kind: .Directional, intensity: 1}, Matrix4x4.createIdentity())
-    var grid: LightGrid
+    var grid:   LightGrid
     defer grid.release(gpu)
     grid.build(ref world, gridView())
     expect grid.upload(gpu)
@@ -95,13 +95,16 @@ func scatteredLights(count: u32)->RenderWorld
     grid.build(ref world, view)
 
     let viewProjection = view.view.multiplied(view.projection)
-    var noise = TestNoise{777}
-    var checked = 0
+    var noise          = TestNoise{777}
+    var checked        = 0
     for 4000
     {
         let point = Vector3{noise.range(-20, 20), noise.range(-5, 8), noise.range(-40, 9)}
         let clip  = viewProjection.transformVector({point.x, point.y, point.z, 1})
-        if clip.w <= view.nearPlane or Math.abs(clip.x) >= clip.w or Math.abs(clip.y) >= clip.w or clip.z >= clip.w
+        if clip.w <= view.nearPlane or
+           Math.abs(clip.x) >= clip.w or
+           Math.abs(clip.y) >= clip.w or
+           clip.z >= clip.w
         {
             continue
         }
@@ -163,8 +166,8 @@ func scatteredLights(count: u32)->RenderWorld
 {
     var world: RenderWorld
     let light = world.addLight(Light{kind: .Point, intensity: 1}, Matrix4x4.createTranslation({0, 0, -5}))
-    var view = gridView()
-    var grid: LightGrid
+    var view  = gridView()
+    var grid:  LightGrid
     grid.build(ref world, view)
     let dim = grid.bounds[0].radius
     Swag.require(Math.abs(dim - 64) < 1e-3)
@@ -180,7 +183,7 @@ func scatteredAreaLights(count: u32)->RenderWorld
 {
     var result: #returntype
     var noise = TestNoise{4242}
-    let kinds: [5] LightKind = [.Point, .Spot, .Tube, .Rect, .Disk]
+    let kinds:  [5] LightKind = [.Point, .Spot, .Tube, .Rect, .Disk]
     for index in count
     {
         var light = Light{kind: kinds[index % 5],
@@ -211,13 +214,16 @@ func scatteredAreaLights(count: u32)->RenderWorld
     grid.build(ref world, view)
 
     let viewProjection = view.view.multiplied(view.projection)
-    var noise = TestNoise{99}
-    var checked = 0
+    var noise          = TestNoise{99}
+    var checked        = 0
     for 4000
     {
         let point = Vector3{noise.range(-20, 20), noise.range(-5, 8), noise.range(-40, 9)}
         let clip  = viewProjection.transformVector({point.x, point.y, point.z, 1})
-        if clip.w <= view.nearPlane or Math.abs(clip.x) >= clip.w or Math.abs(clip.y) >= clip.w or clip.z >= clip.w
+        if clip.w <= view.nearPlane or
+           Math.abs(clip.x) >= clip.w or
+           Math.abs(clip.y) >= clip.w or
+           clip.z >= clip.w
         {
             continue
         }
@@ -233,7 +239,9 @@ func scatteredAreaLights(count: u32)->RenderWorld
                 continue
             }
 
-            if light.kind == .Spot and light.extentX == 0 and light.spotFalloff(toPoint.normalized()) == 0
+            if light.kind == .Spot and
+               light.extentX == 0 and
+               light.spotFalloff(toPoint.normalized()) == 0
             {
                 continue
             }
@@ -280,8 +288,8 @@ func scatteredAreaLights(count: u32)->RenderWorld
                 {
                     let isOne = index == grid.lightIndex(one.slot)
                     let isTwo = index == grid.lightIndex(two.slot)
-                    oneSided += isOne ? 1 : 0
-                    twoSided += isTwo ? 1 : 0
+                    oneSided  += isOne ? 1 : 0
+                    twoSided  += isTwo ? 1 : 0
                     oneBeyond += isOne and beyond ? 1 : 0
                     twoBeyond += isTwo and beyond ? 1 : 0
                 }

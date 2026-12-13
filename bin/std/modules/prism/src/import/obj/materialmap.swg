@@ -203,10 +203,18 @@ private func scalarChannel(color: Pixel.Color, channel: MapChannel)->u8
 {
     switch #complete channel
     {
-    case .Red:   return color.r
-    case .Green: return color.g
-    case .Blue:  return color.b
-    case .Alpha: return color.a
+    case .Red:
+        return color.r
+
+    case .Green:
+        return color.g
+
+    case .Blue:
+        return color.b
+
+    case .Alpha:
+        return color.a
+
     case .Luminance:
         let weighted = cast(u32, color.r) * 54 + cast(u32, color.g) * 183 + cast(u32, color.b) * 19
         return cast(u8, (weighted + 128) / 256)

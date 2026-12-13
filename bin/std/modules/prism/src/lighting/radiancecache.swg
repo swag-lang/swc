@@ -19,8 +19,8 @@ struct RadianceCacheModel
 
 internal impl RadianceCacheCell
 {
-    const ProbeLimit  = 16_u32
-    const SampleLimit = 4096_u32
+    const ProbeLimit    = 16_u32
+    const SampleLimit   = 4096_u32
     const RadianceScale = 256.0
 
     // Converts a world position to a half-meter cell, matching the cache shader.
@@ -29,14 +29,14 @@ internal impl RadianceCacheCell
         return [Math.floorS32(position.x * 2), Math.floorS32(position.y * 2), Math.floorS32(position.z * 2)]
     }
 
-    // Hashes signed cell coordinates to a repeatable bucket.
+    // Hashes the coordinate bits with the same unsigned arithmetic as the cache shader.
     func hash(position: [3] s32)->u32
     {
-        var value = cast(u32, position[0]) * 73856093_u32
-        value ^= cast(u32, position[1]) * 19349663_u32
-        value ^= cast(u32, position[2]) * 83492791_u32
+        var value = cast #bit (u32, position[0]) * #wrap 73856093_u32
+        value ^= cast #bit (u32, position[1]) * #wrap 19349663_u32
+        value ^= cast #bit (u32, position[2]) * #wrap 83492791_u32
         value ^= value >> 16
-        value *= 2246822519_u32
+        value *= #wrap 2246822519_u32
         value ^= value >> 13
         return value
     }

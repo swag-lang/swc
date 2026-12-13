@@ -15,7 +15,7 @@ impl TestContext
     // Creates a buffer of `size` bytes in memory with every `memoryFlags` bit.
     mtd createBuffer(size: VkDeviceSize, usage: VkBufferUsageFlags, memoryFlags: VkMemoryPropertyFlags)->TestBuffer
     {
-        var result: #returntype
+        var result:    #returntype
         with var info: VkBufferCreateInfo
         {
             .size        = size
@@ -46,7 +46,7 @@ impl TestContext
     // Creates a shader module from SPIR-V words.
     mtd createShaderModule(words: [..] const u32)->VkShaderModule
     {
-        var result: #returntype
+        var result:    #returntype
         with var info: VkShaderModuleCreateInfo
         {
             .codeSize = words.count * #sizeof(u32)
@@ -60,7 +60,7 @@ impl TestContext
     // Submits one command buffer to the queue and waits for it with a fence.
     mtd submitAndWait(commands: VkCommandBuffer)
     {
-        var fence: VkFence
+        var fence:     VkFence
         var fenceInfo: VkFenceCreateInfo
         expect Vulkan.check(.vkd.vkCreateFence(.device, ref fenceInfo, null, ref fence), "vkCreateFence")
         defer .vkd.vkDestroyFence(.device, fence, null)
@@ -80,7 +80,7 @@ impl TestContext
     // Creates a command pool on the context queue and allocates one primary command buffer.
     mtd createCommands()->{pool: VkCommandPool, buffer: VkCommandBuffer}
     {
-        var result: #returntype
+        var result:   #returntype
         var poolInfo: VkCommandPoolCreateInfo
         poolInfo.queueFamilyIndex = .queueFamily
         expect Vulkan.check(.vkd.vkCreateCommandPool(.device, ref poolInfo, null, ref result.pool), "vkCreateCommandPool")

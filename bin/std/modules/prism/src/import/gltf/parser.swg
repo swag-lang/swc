@@ -117,18 +117,18 @@ struct Parser
     document:          Document
     options:           ImportOptions
     baseDirectory:     maybe string
-    binaryChunk:       [..] const u8 = ""        // Binary payload when the document was given in memory.
+    binaryChunk:       [..] const u8 = ""     // Binary payload when the document was given in memory.
     binary:            GlbRange
     glbStream:         maybe *File.FileStream     // Open only during import. Deferred resources retain file ranges.
-    loadedBytes:       u64                       // Input bytes read so far, checked against `options.maxInputBytes`.
-    decodedBytes:      u64                       // Bytes of decompressed views and materialized accessors.
-    storage:           Array!{Array!{u8}}        // Owned bytes of decoded data URIs, external files and decoders.
-    buffers:           Array!{[..] const u8}     // Bytes of each buffer, trimmed to its declared length, once loaded.
+    loadedBytes:       u64                        // Input bytes read so far, checked against `options.maxInputBytes`.
+    decodedBytes:      u64                        // Bytes of decompressed views and materialized accessors.
+    storage:           Array!{Array!{u8}}         // Owned bytes of decoded data URIs, external files and decoders.
+    buffers:           Array!{[..] const u8}      // Bytes of each buffer, trimmed to its declared length, once loaded.
     bufferLoaded:      Array!{bool}
     views:             Array!{[..] const u8}     // Bytes of each buffer view, decompressed when it was compressed, once loaded.
     viewLoaded:        Array!{bool}
-    accessorStorage:   Array!{u64}               // One more than the index in `storage` of an accessor built by the importer, else 0.
-    textureImages:     Array!{u32}               // Image read by each texture, or `NoImage`.
+    accessorStorage:   Array!{u64}     // One more than the index in `storage` of an accessor built by the importer, else 0.
+    textureImages:     Array!{u32}     // Image read by each texture, or `NoImage`.
     imageDecodings:    Array!{ImageDecoding}
     imageExtensions:   Array!{u32}     // Index in `ImageExtensionNames` of the decoder of each image, for `ImageDecoding.Decoder`.
     materialTexCoords: Array!{u32}     // Bit `n` is set when a material reads texture coordinate set `n`.
@@ -136,9 +136,9 @@ struct Parser
     vertexCount:       u64
     indexCount:        u64
     instanceCount:     u64
-    sceneNodes:        Array!{u32}               // Index in the scene of each document node, or `Missing` when not imported.
-    imageDecodes:      ImageDecodes              // Image decoding jobs, running while the rest of the document imports.
-    imageFiles:        Array!{ImageFile}         // Images left undecoded with `ImportOptions.deferImageFiles`.
+    sceneNodes:        Array!{u32}           // Index in the scene of each document node, or `Missing` when not imported.
+    imageDecodes:      ImageDecodes          // Image decoding jobs, running while the rest of the document imports.
+    imageFiles:        Array!{ImageFile}     // Images left undecoded with `ImportOptions.deferImageFiles`.
     dracoDecoder:      maybe *const Swag.TypeInfoStruct     // Decoder of Draco primitives chosen at import, for the decode of a deferred one; null reads the registry.
 }
 
@@ -175,6 +175,7 @@ impl Parser
         {
             result.imageFiles = #move .imageFiles
         }
+
         return result
     }
 
@@ -327,7 +328,9 @@ impl Parser
         }
 
         .bufferLoaded.resize(.document.buffers.count)
-        if .binary.offset and .document.buffers.count and .document.buffers[0].uri.isEmpty() and
+        if .binary.offset and
+           .document.buffers.count and
+           .document.buffers[0].uri.isEmpty() and
            .document.buffers[0].byteLength > .binary.size
         {
             fail invalidError("glTF buffer % declares % bytes but holds %", 0, .document.buffers[0].byteLength, .binary.size)
@@ -1579,6 +1582,7 @@ impl Parser
         {
             deref number = Missing
         }
+
         for index in reversed(roots.count)
         {
             pending.add(roots[index])
@@ -1820,12 +1824,17 @@ func blockImage(bytes: [..] const u8, compression: TextureCompression, options: 
         // Only the levels of one 2D image, each half the size of the one before.
         let width  = Math.max(cast(u32, reader.info.frames[0].width) >> cast(u32, level), 1)
         let height = Math.max(cast(u32, reader.info.frames[0].height) >> cast(u32, level), 1)
-        if frame.level != level or frame.layer or frame.face or frame.depthSlice or cast(u32, frame.width) != width or cast(u32, frame.height) != height
+        if frame.level != level or
+           frame.layer or
+           frame.face or
+           frame.depthSlice or
+           cast(u32, frame.width) != width or
+           cast(u32, frame.height) != height
         {
             return {}
         }
 
-        var source = catch reader.readCompressedTexture(cast(u32, level)) { return {}; }
+        var source      = catch reader.readCompressedTexture(cast(u32, level)) { return {}; }
         let levelFormat = blockFormatOf(source.format)
 
         if not source.turnTopDown() or (level and levelFormat != format)

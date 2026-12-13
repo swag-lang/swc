@@ -42,12 +42,12 @@ func createSelfReferencingFile(root: string, name: string)->Guid128 fail
 {
     let root = CoreTests.makeFilesystemTestPath("core_file_store_references")
     defer discard catch Directory.delete(root, recurse: true)
-    var catalog = expect FileStore.Catalog.open(root)
-    let firstTarget = expect catalog.createFile("first-target", Guid128{})
+    var catalog      = expect FileStore.Catalog.open(root)
+    let firstTarget  = expect catalog.createFile("first-target", Guid128{})
     let secondTarget = expect catalog.createFile("second-target", Guid128{})
-    let leaf = expect catalog.createFile("leaf", Guid128{})
-    let branch = expect createFileStoreReference(root, "branch", leaf)
-    let source = expect createFileStoreReference(root, "source", firstTarget)
+    let leaf         = expect catalog.createFile("leaf", Guid128{})
+    let branch       = expect createFileStoreReference(root, "branch", leaf)
+    let source       = expect createFileStoreReference(root, "source", firstTarget)
     expect catalog.refreshItem(branch)
     expect catalog.refreshItem(source)
 
@@ -74,6 +74,7 @@ func createSelfReferencingFile(root: string, name: string)->Guid128 fail
             referenceChunkId = chunk.id
         }
     }
+
     var patchedBytes: [16] u8
     Swag.require(expect reader.readChunkRange(reader.references()[0].chunkId,
                                               reader.references()[0].byteOffset,
@@ -82,10 +83,9 @@ func createSelfReferencingFile(root: string, name: string)->Guid128 fail
     let payloadChunkId = reader.references()[0].chunkId
     reader.close()
 
-    let tornSlotByte: [1] u8 = [secondTarget.bytes[0] ^ 0xff]
+    let tornSlotByte: [1] u8 = [secondTarget.bytes[0] ^ 0xFF]
     const NewSlotTargetOffset = 20 + 64 + 16
-    expect Scc.patchMutableChunk(sourcePath.toString(), referenceChunkId, NewSlotTargetOffset,
-                                 tornSlotByte)
+    expect Scc.patchMutableChunk(sourcePath.toString(), referenceChunkId, NewSlotTargetOffset, tornSlotByte)
     expect catalog.refreshItem(source)
     expect reader.initialize(sourcePath.toString())
     Swag.require(reader.references()[0].targetId == secondTarget)
@@ -115,11 +115,11 @@ func createSelfReferencingFile(root: string, name: string)->Guid128 fail
 {
     let root = CoreTests.makeFilesystemTestPath("core_file_store_graph")
     defer discard catch Directory.delete(root, recurse: true)
-    var catalog = expect FileStore.Catalog.open(root)
-    let end = expect catalog.createFile("end", Guid128{})
-    let middle = expect createFileStoreReference(root, "middle", end)
-    let start = expect createFileStoreReference(root, "start", middle)
-    let other = expect createFileStoreReference(root, "other", end)
+    var catalog       = expect FileStore.Catalog.open(root)
+    let end           = expect catalog.createFile("end", Guid128{})
+    let middle        = expect createFileStoreReference(root, "middle", end)
+    let start         = expect createFileStoreReference(root, "start", middle)
+    let other         = expect createFileStoreReference(root, "other", end)
     let selfReference = expect createSelfReferencingFile(root, "self")
     expect catalog.refreshItem(other)
     expect catalog.refreshItem(middle)
@@ -142,12 +142,12 @@ func createSelfReferencingFile(root: string, name: string)->Guid128 fail
 // An interrupted first write to an unused slot leaves it available for retry.
 #test
 {
-    const ReferenceHeaderSize = 20_u64
+    const ReferenceHeaderSize   = 20_u64
     const ReferenceSlotPairSize = 128_u64
     let root = CoreTests.makeFilesystemTestPath("core_file_store_reference_first_write")
     defer discard catch Directory.delete(root, recurse: true)
 
-    let first = Guid128.random()
+    let first  = Guid128.random()
     let second = Guid128.random()
     var payload: Array!{u8}
     payload.add(cast([..] const u8, first.bytes))
@@ -156,7 +156,7 @@ func createSelfReferencingFile(root: string, name: string)->Guid128 fail
     writer.initialize(FileStore.UserInfo{name: "Two references"})
     let payloadId = expect writer.addChunk(payload.toSlice(), {flags: .Mutable})
     expect writer.addReference({targetId: first, chunkId: payloadId}, payload.toSlice())
-    let id = expect writer.save(root)
+    let id   = expect writer.save(root)
     let path = expect FileStore.itemPath(root, id)
 
     var reader: FileStore.Reader
@@ -166,6 +166,7 @@ func createSelfReferencingFile(root: string, name: string)->Guid128 fail
     {
         slotChunk = chunk.id
     }
+
     reader.close()
 
     expect Scc.patchMutableChunk(path, slotChunk, ReferenceHeaderSize + ReferenceSlotPairSize, [1_u8])

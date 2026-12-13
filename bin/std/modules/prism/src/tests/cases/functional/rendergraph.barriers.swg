@@ -36,19 +36,19 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let display = expect gpu.createTarget({width: 4, height: 4})
-    var graph: RenderGraph
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    var graph:  RenderGraph
     defer graph.release(gpu)
 
     for frame in 2
     {
         graph.begin()
-        let scene  = graph.createTarget("scene", {width: 4, height: 4, format: .Rgba16Float, sampled: true})
-        let shown  = graph.importTarget("display", display)
-        var draw   = BarrierPass{scene, true}
-        var over   = BarrierPass{scene, true}
-        var output = BarrierPass{shown, true}
+        let scene   = graph.createTarget("scene", {width: 4, height: 4, format: .Rgba16Float, sampled: true})
+        let shown   = graph.importTarget("display", display)
+        var draw    = BarrierPass{scene, true}
+        var over    = BarrierPass{scene, true}
+        var output  = BarrierPass{shown, true}
         let forward = graph.addPass("forward")
         graph.write(forward, scene)
         let overlays = graph.addPass("overlays")
@@ -100,22 +100,22 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let display  = expect gpu.createTarget({width: 4, height: 4})
-    let particles = expect gpu.createBuffer(BufferDesc{size: 256, usage: .Storage | .Vertex}, [])
-    let bounds    = expect gpu.createBuffer(BufferDesc{size: 256, usage: .Storage}, [])
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    let particles       = expect gpu.createBuffer(BufferDesc{size: 256, usage: .Storage | .Vertex}, [])
+    let bounds          = expect gpu.createBuffer(BufferDesc{size: 256, usage: .Storage}, [])
     defer gpu.destroyBuffer(bounds)
     var graph: RenderGraph
     defer graph.release(gpu)
 
     graph.begin()
-    let data  = graph.importBuffer("particles", particles)
-    let boxes = graph.importBuffer("bounds", bounds)
-    let shown = graph.importTarget("display", display)
+    let data     = graph.importBuffer("particles", particles)
+    let boxes    = graph.importBuffer("bounds", bounds)
+    let shown    = graph.importTarget("display", display)
     var simulate = BarrierPass{data, false}
     var draw     = BarrierPass{shown, true}
     var count    = BarrierPass{data, false}
-    let update = graph.addPass("simulate", .Compute, .Compute)
+    let update   = graph.addPass("simulate", .Compute, .Compute)
     graph.write(update, data)
     graph.write(update, boxes)
     let render = graph.addPass("draw")
@@ -131,7 +131,9 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     // The compute pass makes the buffer writable by its shaders.
     let first = graph.barriersBefore(update)
     Swag.require(first.count == 2 and first[0].resource == .Buffer and first[0].buffer.id == particles.id)
-    Swag.require(first[0].before == .AnyRead and first[0].after == .ShaderWrite and first[0].afterStages == .Compute)
+    Swag.require(first[0].before == .AnyRead and
+                 first[0].after == .ShaderWrite and
+                 first[0].afterStages == .Compute)
     Swag.require(not first[0].isQueueTransfer())
 
     // The graphics pass acquires it from the compute queue, readable by its shaders.
@@ -143,18 +145,24 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     // The compute list ends with the release half of the transfer.
     Swag.require(device.submissions.count == 3)
     let released = device.submissions[0].barriers.back().barrier
-    Swag.require(device.submissions[0].queue == .Compute and released.isQueueTransfer() and released.toQueue == .Graphics)
+    Swag.require(device.submissions[0].queue == .Compute and
+                 released.isQueueTransfer() and
+                 released.toQueue == .Graphics)
 
     // Both buffers cross queues. The graphics submission waits once and runs both lists.
     Swag.require(device.batches.count == 2)
-    Swag.require(device.batches[0].queue == .Compute and device.batches[1].queue == .Graphics and device.batches[1].count == 2)
+    Swag.require(device.batches[0].queue == .Compute and
+                 device.batches[1].queue == .Graphics and
+                 device.batches[1].count == 2)
     Swag.require(device.batches[1].waits.count == 1 and device.batches[1].waits[0].queue == .Compute)
     Swag.require(device.batches[1].waits[0].value == device.batches[0].ticket.value)
 
     // A compute read after the graphics read needs the content visible to one more stage, and the
     // buffer goes back to its resting state after the last pass.
     let third = graph.barriersBefore(tally)
-    Swag.require(third[0].before == .ShaderRead and third[0].after == .ShaderRead and third[0].afterStages == .Compute)
+    Swag.require(third[0].before == .ShaderRead and
+                 third[0].after == .ShaderRead and
+                 third[0].afterStages == .Compute)
     let last = device.submissions[2].barriers.back().barrier
     Swag.require(last.before == .ShaderRead and last.after == .AnyRead)
     Swag.require(last.beforeStages == (.Vertex | .Fragment | .Compute))
@@ -166,13 +174,13 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let desc = BufferDesc{size: 256, usage: .Storage}
+    let gpu:    IDevice = ref device
+    let desc   = BufferDesc{size: 256, usage: .Storage}
     let result = expect gpu.createBuffer(desc, [])
     defer gpu.destroyBuffer(result)
     var graph: RenderGraph
     defer graph.release(gpu)
-    var empty: BarrierPass
+    var empty:     BarrierPass
     let recorders: [4] IRenderPass = [ref empty, ref empty, ref empty, ref empty]
     for 2
     {
@@ -199,12 +207,16 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
 
         Swag.require(graph.buffer(scratch).id != graph.buffer(tiles).id and graph.pooledCount() == 2)
         Swag.require(device.batches.count == first + 3)
-        let compute = device.batches[first]
+        let compute          = device.batches[first]
         let independentBatch = device.batches[first + 1]
-        let dependentBatch = device.batches[first + 2]
+        let dependentBatch   = device.batches[first + 2]
         Swag.require(compute.queue == .Compute and compute.count == 2)
-        Swag.require(independentBatch.queue == .Graphics and independentBatch.count == 1 and independentBatch.waits.isEmpty())
-        Swag.require(dependentBatch.queue == .Graphics and dependentBatch.count == 1 and dependentBatch.waits.count == 1)
+        Swag.require(independentBatch.queue == .Graphics and
+                     independentBatch.count == 1 and
+                     independentBatch.waits.isEmpty())
+        Swag.require(dependentBatch.queue == .Graphics and
+                     dependentBatch.count == 1 and
+                     dependentBatch.waits.count == 1)
         Swag.require(dependentBatch.waits[0].queue == .Compute and dependentBatch.waits[0].value == compute.ticket.value)
     }
 }
@@ -213,8 +225,8 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let desc = BufferDesc{size: 256, usage: .Storage}
+    let gpu:    IDevice = ref device
+    let desc  = BufferDesc{size: 256, usage: .Storage}
     let saved = expect gpu.createBuffer(desc, [])
     defer gpu.destroyBuffer(saved)
     let shown = expect gpu.createBuffer(desc, [])
@@ -222,11 +234,11 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     var graph: RenderGraph
     defer graph.release(gpu)
     graph.begin()
-    let a = graph.createBuffer("first result", desc)
-    let b = graph.createBuffer("second result", desc)
-    let other = graph.importBuffer("independent result", saved)
+    let a      = graph.createBuffer("first result", desc)
+    let b      = graph.createBuffer("second result", desc)
+    let other  = graph.importBuffer("independent result", saved)
     let output = graph.importBuffer("output", shown)
-    let first = graph.addPass("first", .Compute, .Compute)
+    let first  = graph.addPass("first", .Compute, .Compute)
     graph.write(first, a)
     let second = graph.addPass("second", .Compute, .Compute)
     graph.write(second, b)
@@ -237,13 +249,13 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     graph.read(draw, a)
     graph.write(draw, output)
 
-    var empty: BarrierPass
+    var empty:     BarrierPass
     let recorders: [4] IRenderPass = [ref empty, ref empty, ref empty, ref empty]
     expect graph.execute(gpu, recorders)
     Swag.require(device.batches.count == 3)
-    let ready = device.batches[0]
+    let ready       = device.batches[0]
     let independent = device.batches[1]
-    let graphics = device.batches[2]
+    let graphics    = device.batches[2]
     Swag.require(ready.queue == .Compute and ready.count == 2 and ready.waits.isEmpty())
     Swag.require(independent.queue == .Compute and independent.count == 1 and independent.waits.isEmpty())
     Swag.require(graphics.queue == .Graphics and graphics.count == 1 and graphics.waits.count == 1)
@@ -256,7 +268,7 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     var device: RecordingDevice
     device.featureSet.asyncCompute = false
     let gpu: IDevice = ref device
-    let data = expect gpu.createBuffer(BufferDesc{size: 16, usage: .Storage}, [])
+    let data         = expect gpu.createBuffer(BufferDesc{size: 16, usage: .Storage}, [])
     defer gpu.destroyBuffer(data)
     let display = expect gpu.createTarget({width: 4, height: 4})
     defer gpu.destroyTarget(display)
@@ -264,8 +276,8 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     defer graph.release(gpu)
 
     graph.begin()
-    let buffer = graph.importBuffer("data", data)
-    let target = graph.importTarget("display", display)
+    let buffer  = graph.importBuffer("data", data)
+    let target  = graph.importTarget("display", display)
     let compute = graph.addPass("prepare", .Compute, .Compute)
     graph.write(compute, buffer)
     let draw = graph.addPass("draw")
@@ -288,20 +300,20 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let display = expect gpu.createTarget({width: 4, height: 4})
-    var graph: RenderGraph
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    var graph:  RenderGraph
     defer graph.release(gpu)
 
     graph.begin()
-    let desc = TargetDesc{width: 4, height: 4, format: .Rgba16Float, sampled: true}
-    let a = graph.createTarget("a", desc)
-    let b = graph.createTarget("b", desc)
-    let c = graph.createTarget("c", desc)
-    let d = graph.importTarget("display", display)
-    var passes: [4] BarrierPass = [{a, true}, {b, true}, {c, true}, {d, true}]
+    let desc                         = TargetDesc{width: 4, height: 4, format: .Rgba16Float, sampled: true}
+    let a                            = graph.createTarget("a", desc)
+    let b                            = graph.createTarget("b", desc)
+    let c                            = graph.createTarget("c", desc)
+    let d                            = graph.importTarget("display", display)
+    var passes:    [4] BarrierPass   = [{a, true}, {b, true}, {c, true}, {d, true}]
     let resources: [4] GraphResource = [a, b, c, d]
-    var declared: [4] GraphPass
+    var declared:  [4] GraphPass
     for index in 4
     {
         declared[index] = graph.addPass("chain")
@@ -348,7 +360,7 @@ impl IRenderPass for TextureDrawPass
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
+    let gpu:    IDevice = ref device
     let copy = expect gpu.createTexture({width: 4, height: 4, format: .Rgba16Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(copy)
     let display = expect gpu.createTarget({width: 4, height: 4})
@@ -358,11 +370,11 @@ impl IRenderPass for TextureDrawPass
     for read in [false, true]
     {
         graph.begin()
-        let texture  = graph.importTexture("copy", copy)
-        let shown    = graph.importTarget("display", display)
-        var copier   = TextureDrawPass{texture}
-        var reader   = BarrierPass{shown, true}
-        let written  = graph.addPass("copy")
+        let texture = graph.importTexture("copy", copy)
+        let shown   = graph.importTarget("display", display)
+        var copier  = TextureDrawPass{texture}
+        var reader  = BarrierPass{shown, true}
+        let written = graph.addPass("copy")
         graph.write(written, texture)
         let sampling = graph.addPass("sample")
         if read
@@ -384,7 +396,9 @@ impl IRenderPass for TextureDrawPass
         Swag.require(drawn[0].after == .ColorTarget and drawn[0].discardContent)
 
         let sampled = graph.barriersBefore(sampling)
-        Swag.require(sampled[0].resource == .Texture and sampled[0].before == .ColorTarget and sampled[0].after == .ShaderRead)
+        Swag.require(sampled[0].resource == .Texture and
+                     sampled[0].before == .ColorTarget and
+                     sampled[0].after == .ShaderRead)
         Swag.require(device.stateOf(copy.id) == .ShaderRead)
     }
 }

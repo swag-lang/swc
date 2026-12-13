@@ -8,7 +8,7 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
 {
     host.app.sigFrame += func|host, golden|(_)
     {
-        let menu = unwrap host.capturedPopupMenu()
+        let menu   = unwrap host.capturedPopupMenu()
         let parent = unwrap menu.parent
         Swag.require(menu.wndFlags.has(.TopMost))
         Swag.require(parent.children.back() == menu)

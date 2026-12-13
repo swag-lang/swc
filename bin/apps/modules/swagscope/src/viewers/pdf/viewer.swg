@@ -89,8 +89,8 @@ private const ThumbnailSide  = 192_u32
 private const PageExportDpi  = 300_u32
 private const MaxExportPages = 50_u64
 
-private const ExportPageCommand = "scope.pdf.exportPage"
-private const ExportRangeCommand = "scope.pdf.exportRange"
+private const ExportPageCommand     = "scope.pdf.exportPage"
+private const ExportRangeCommand    = "scope.pdf.exportRange"
 private const ExportMetadataCommand = "scope.pdf.exportXmpPacket"
 
 private struct ExportOptions
@@ -920,14 +920,19 @@ private impl Panel
     internal mtd describeLens(entries: *Viewer.LensEntries)
     {
         const levels = [50, 100, 125, 150, 200]
-        const ids = ["scope.pdf.zoom50", "scope.pdf.zoomActual", "scope.pdf.zoom125", "scope.pdf.zoom150", "scope.pdf.zoom200"]
+        const ids    = ["scope.pdf.zoom50", "scope.pdf.zoomActual", "scope.pdf.zoom125", "scope.pdf.zoom150", "scope.pdf.zoom200"]
         for level, index in levels
         {
-            entries.add(Viewer.zoomText(cast(u32, level)), .ZoomLevels, func|view = me, level|() { view.setZoomPercent(cast(u32, level)) },
-                        checked: .pdfView.pageCount() != 0 and .zoomPercent() == level, disabled: .pdfView.pageCount() == 0, bindId: ids[index])
+            entries.add(Viewer.zoomText(cast(u32, level)),
+                        .ZoomLevels,
+                        func|view = me, level|() { view.setZoomPercent(cast(u32, level)) },
+                        checked: .pdfView.pageCount() != 0 and .zoomPercent() == level,
+                        disabled: .pdfView.pageCount() == 0,
+                        bindId: ids[index])
         }
 
         .steps.addPageJump(entries)
+
         // `:` and a page, by its position or its label, go to that page.
         if entries.prefix == .Line
         {
@@ -957,11 +962,23 @@ private impl Panel
         entries.add(strings.ui_ShowPages, .Grid, func|view = me|() { view.openPages() }, disabled: not .pdfView.pageCount(), bindId: "scope.pdf.thumbnails")
         entries.add(strings.ui_ExportPageShort, .Export, func|view = me|() { view.showExportMenu() }, disabled: not .pdfView.pageCount() or .pageExporting, bindId: "scope.pdf.exportMenu")
         let pageExportUnavailable = not .pdfView.pageCount() or .pageExporting
-        entries.addArgumentCommand(ExportPageCommand, strings.ui_ExportPage, .SaveAs, func|view = me|(args) { view.runExport(false, args) }, disabled: pageExportUnavailable,
+        entries.addArgumentCommand(ExportPageCommand,
+                                   strings.ui_ExportPage,
+                                   .SaveAs,
+                                   func|view = me|(args) { view.runExport(false, args) },
+                                   disabled: pageExportUnavailable,
                                    argumentHelp: "Use --path with the PNG destination, optional one-based --page, and optional --dpi (36 to 1200).")
-        entries.addArgumentCommand(ExportRangeCommand, strings.ui_ExportRange, .Export, func|view = me|(args) { view.runExport(true, args) }, disabled: pageExportUnavailable,
+        entries.addArgumentCommand(ExportRangeCommand,
+                                   strings.ui_ExportRange,
+                                   .Export,
+                                   func|view = me|(args) { view.runExport(true, args) },
+                                   disabled: pageExportUnavailable,
                                    argumentHelp: "Use --path with the destination folder, --range such as 1-3, and optional --dpi (36 to 1200).")
-        entries.addArgumentCommand(ExportMetadataCommand, strings.ui_ExportXmpPacket, .Export, func|view = me|(args) { view.runExportMetadata(args) }, disabled: .xmpPacket.isEmpty(),
+        entries.addArgumentCommand(ExportMetadataCommand,
+                                   strings.ui_ExportXmpPacket,
+                                   .Export,
+                                   func|view = me|(args) { view.runExportMetadata(args) },
+                                   disabled: .xmpPacket.isEmpty(),
                                    argumentHelp: "Use --path with the destination XMP file.")
         entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.pdf.back")
         entries.add(strings.ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.pdf.forward")
@@ -1099,7 +1116,7 @@ private impl Panel
         let dialog = FileDlg.create(surface, options)
         if dialog.doModal() == Dialog.BtnOk
         {
-            let page = Format.toString("--page=%", pageIndex + 1)
+            let page       = Format.toString("--page=%", pageIndex + 1)
             let resolution = Format.toString("--dpi=%", dpi)
             .sendCommandEvent(ExportPageCommand, ["--path", dialog.selectedPath(), page.toString(), resolution.toString()])
         }
@@ -1147,7 +1164,7 @@ private impl Panel
             return
         }
 
-        let selected = Format.toString("--range=%-%", range.first + 1, range.last + 1)
+        let selected   = Format.toString("--range=%-%", range.first + 1, range.last + 1)
         let resolution = Format.toString("--dpi=%", dpi)
         .sendCommandEvent(ExportRangeCommand, ["--path", folderDialog.selectedPath(), selected.toString(), resolution.toString()])
     }
@@ -1324,6 +1341,7 @@ private impl Panel
                 item.icon = {}
             }
         }
+
         menu.addItem("50 %", "scope.pdf.zoom50", checked: percent == 50)
         menu.addItem("100 %", "scope.pdf.zoomActual", checked: percent == 100)
         menu.addItem("125 %", "scope.pdf.zoom125", checked: percent == 125)

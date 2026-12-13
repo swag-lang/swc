@@ -32,13 +32,13 @@ struct ReadChunk
 {
     public
     {
-        storedOffset: u64             // First byte of the chunk in `Read.stored`.
-        storedSize:   u64             // Bytes of the chunk as stored.
-        outputSize:   u64             // Bytes of the chunk once decompressed.
-        codec:        Codec = .None   // Storage of the chunk.
-        hash:         u64             // xxHash64 of the stored bytes.
-        skip:         u64             // Bytes of its output before the ones the read wants.
-        used:         u64             // Bytes of its output the read wants, which follow those of the chunks before it in `destination`.
+        storedOffset: u64     // First byte of the chunk in `Read.stored`.
+        storedSize:   u64     // Bytes of the chunk as stored.
+        outputSize:   u64     // Bytes of the chunk once decompressed.
+        codec:        Codec = .None     // Storage of the chunk.
+        hash:         u64     // xxHash64 of the stored bytes.
+        skip:         u64     // Bytes of its output before the ones the read wants.
+        used:         u64     // Bytes of its output the read wants, which follow those of the chunks before it in `destination`.
     }
 }
 
@@ -67,7 +67,7 @@ struct Read
         target:       ReadTarget = .Staging     // Where the bytes go.
         deviceTarget: u64                       // Opaque name of the GPU buffer of a `Device` read, chosen by its owner.
         deviceOffset: u64                       // Byte offset in that buffer.
-        destination:  [..] u8 = []              // Memory of a `Staging` read, at least as large as the bytes it receives.
+        destination:  [..] u8    = []           // Memory of a `Staging` read, at least as large as the bytes it receives.
         decompressed: bool                      // Set by a source that decompressed the range itself.
         failed:       bool                      // Set by a source that could not read the range.
         error:        String                    // Why the read failed.
@@ -101,8 +101,10 @@ impl Read
         var inflated: Array!{u8}
         for chunk in .chunks
         {
-            if chunk.storedOffset > .stored.count or chunk.storedSize > .stored.count - chunk.storedOffset or
-               chunk.skip > chunk.outputSize or chunk.used > chunk.outputSize - chunk.skip or
+            if chunk.storedOffset > .stored.count or
+               chunk.storedSize > .stored.count - chunk.storedOffset or
+               chunk.skip > chunk.outputSize or
+               chunk.used > chunk.outputSize - chunk.skip or
                chunk.used > .destination.count - written
             {
                 fail Errors.InvalidFormatError{"a chunk lies outside the bytes of its read"}
@@ -166,8 +168,8 @@ struct CompletionQueue
 {
     mutex:  Mutex
     reads:  Array!{*Read}
-    notify: maybe func||()     // Called after each push, outside the lock.
-    active: AtomicValue!{u32}  // Pushes not yet returned, which the owner waits for before it goes.
+    notify: maybe func||()        // Called after each push, outside the lock.
+    active: AtomicValue!{u32}     // Pushes not yet returned, which the owner waits for before it goes.
 }
 
 impl CompletionQueue
@@ -269,7 +271,9 @@ impl ISource for MemorySource
                 }
 
                 let bytes = entry.value
-                if read.offset > bytes.count or read.size > bytes.count - read.offset or read.size > read.destination.count
+                if read.offset > bytes.count or
+                   read.size > bytes.count - read.offset or
+                   read.size > read.destination.count
                 {
                     read.setFailed("the range is outside the resource")
                     continue

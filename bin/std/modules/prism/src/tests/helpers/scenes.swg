@@ -151,7 +151,7 @@ func screenCube()->Scene
 func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, width, height: u32)
 {
     let gpu: IDevice = device
-    let scene = screenCube()
+    let scene        = screenCube()
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

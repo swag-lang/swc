@@ -134,18 +134,18 @@ func historyBarrier(barriers: [..] const Barrier, texture: TextureHandle)->Barri
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let display = expect gpu.createTarget({width: 4, height: 4})
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph
     defer graph.release(gpu)
-    let desc = TextureDesc{width: 4, height: 4, format: .Rgba16Float, mipmaps: false, storage: true}
+    let desc  = TextureDesc{width: 4, height: 4, format: .Rgba16Float, mipmaps: false, storage: true}
     let first = temporalFrame(ref graph, gpu, display, desc, false)
 
     graph.begin()
-    let shown = graph.importTarget("display", display)
+    let shown   = graph.importTarget("display", display)
     let history = graph.createHistory("temporal", desc)
-    let pass = graph.addPass("display previous")
+    let pass    = graph.addPass("display previous")
     graph.read(pass, history.previous)
     graph.write(pass, shown)
     var draw = HistoryPass{shown}
@@ -159,9 +159,9 @@ func historyBarrier(barriers: [..] const Barrier, texture: TextureHandle)->Barri
 
     // The current image is undefined until the first write, even on a warm history.
     graph.begin()
-    let next = graph.createHistory("temporal", desc)
+    let next   = graph.createHistory("temporal", desc)
     let output = graph.importTarget("display", display)
-    let early = graph.addPass("early")
+    let early  = graph.addPass("early")
     graph.read(early, next.current)
     graph.write(early, output)
     var error: Swag.Error

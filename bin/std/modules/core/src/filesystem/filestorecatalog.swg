@@ -3,12 +3,12 @@
 
 using Core.Errors
 
-private const CatalogMagic   = "SWGFSDB\0"
-private const CatalogVersion = 2_u32
-private const CatalogHeaderSize = 24_u64
-private const CatalogMaxEventSize = 64_u32 * 1024 * 1024
+private const CatalogMagic         = "SWGFSDB\0"
+private const CatalogVersion       = 2_u32
+private const CatalogHeaderSize    = 24_u64
+private const CatalogMaxEventSize  = 64_u32 * 1024 * 1024
 private const CatalogCompactEvents = 4096_u64
-private const CatalogCompactBytes = 32_u64 * 1024 * 1024
+private const CatalogCompactBytes  = 32_u64 * 1024 * 1024
 
 private enum CatalogEventKind: u8
 {
@@ -18,7 +18,7 @@ private enum CatalogEventKind: u8
 
 private struct CatalogCursor
 {
-    bytes: [..] const u8
+    bytes:    [..] const u8
     position: u64
 }
 
@@ -153,7 +153,8 @@ private func catalogEncodeEntry(entry: *const CatalogEntry)->Array!{u8} fail
     bytes.add(cast([..] const u8, entry.info.parentId.bytes))
     bytes.add(entry.info.isFolder ? 1_u8 : 0_u8)
 
-    if entry.info.tags.count > Swag.U32.Max or entry.references.count > Swag.U32.Max or
+    if entry.info.tags.count > Swag.U32.Max or
+       entry.references.count > Swag.U32.Max or
        entry.info.indexData.count > Swag.U32.Max
     {
         fail OverflowError{"File Store catalogue collection exceeds its size limit"}
@@ -177,11 +178,11 @@ private func catalogEncodeEntry(entry: *const CatalogEntry)->Array!{u8} fail
         bytes.add(property.kind)
         switch property.kind
         {
-        case PropertyText: try catalogWriteString(ref bytes, property.textValue.toString())
-        case PropertySigned: catalogWriteU64(ref bytes, cast #bit (u64, property.signedValue))
+        case PropertyText:     try catalogWriteString(ref bytes, property.textValue.toString())
+        case PropertySigned:   catalogWriteU64(ref bytes, cast #bit (u64, property.signedValue))
         case PropertyUnsigned: catalogWriteU64(ref bytes, property.unsignedValue)
-        case PropertyFloat: catalogWriteU64(ref bytes, cast #bit (u64, property.floatValue))
-        case PropertyBoolean: bytes.add(property.booleanValue ? 1_u8 : 0_u8)
+        case PropertyFloat:    catalogWriteU64(ref bytes, cast #bit (u64, property.floatValue))
+        case PropertyBoolean:  bytes.add(property.booleanValue ? 1_u8 : 0_u8)
         default: fail BadParameterError{"File Store property kind is invalid"}
         }
     }
@@ -215,14 +216,15 @@ private func catalogDecodeEntry(bytes: [..] const u8)->CatalogEntry fail
     }
 
     var entry: CatalogEntry
-    entry.info.id          = try cursor.readGuid()
-    entry.info.name        = try cursor.readString()
+    entry.info.id       = try cursor.readGuid()
+    entry.info.name     = try cursor.readString()
     entry.info.parentId = try cursor.readGuid()
     let isFolder = try cursor.readByte()
     if isFolder > 1
     {
         fail InvalidFormatError{"File Store catalogue folder marker is invalid"}
     }
+
     entry.info.isFolder = isFolder != 0
 
     let tagCount = try cursor.readU32()
@@ -251,10 +253,18 @@ private func catalogDecodeEntry(bytes: [..] const u8)->CatalogEntry fail
         property.kind = try cursor.readByte()
         switch property.kind
         {
-        case PropertyText: property.textValue = try cursor.readString()
-        case PropertySigned: property.signedValue = cast #bit (s64, try cursor.readU64())
-        case PropertyUnsigned: property.unsignedValue = try cursor.readU64()
-        case PropertyFloat: property.floatValue = cast #bit (f64, try cursor.readU64())
+        case PropertyText:
+            property.textValue = try cursor.readString()
+
+        case PropertySigned:
+            property.signedValue = cast #bit (s64, try cursor.readU64())
+
+        case PropertyUnsigned:
+            property.unsignedValue = try cursor.readU64()
+
+        case PropertyFloat:
+            property.floatValue = cast #bit (f64, try cursor.readU64())
+
         case PropertyBoolean:
             let value = try cursor.readByte()
             if value > 1
@@ -263,7 +273,9 @@ private func catalogDecodeEntry(bytes: [..] const u8)->CatalogEntry fail
             }
 
             property.booleanValue = value != 0
-        default: fail InvalidFormatError{"File Store property kind is invalid"}
+
+        default:
+            fail InvalidFormatError{"File Store property kind is invalid"}
         }
 
         entry.info.properties.add(property)
@@ -287,8 +299,8 @@ private func catalogDecodeEntry(bytes: [..] const u8)->CatalogEntry fail
     for referenceCount
     {
         var reference: Reference
-        reference.targetId  = try cursor.readGuid()
-        reference.chunkId   = try cursor.readGuid()
+        reference.targetId   = try cursor.readGuid()
+        reference.chunkId    = try cursor.readGuid()
         reference.byteOffset = try cursor.readU64()
         entry.references.add(reference)
     }
@@ -337,12 +349,12 @@ private func catalogWriteRecord(stream: *File.FileStream,
         fail OverflowError{"File Store catalogue event exceeds its size limit"}
     }
 
-    var header: [4] u8
+    var header:   [4] u8
     var checksum: [4] u8
     let crc = Hash.Crc32.compute(payload.toSlice())
     for index in 4
     {
-        header[index] = Math.byteAt(cast(u32, payload.count), index)
+        header[index]   = Math.byteAt(cast(u32, payload.count), index)
         checksum[index] = Math.byteAt(crc, index)
     }
 
@@ -395,8 +407,10 @@ private func catalogValidateEntry(entry: *const CatalogEntry) fail
             fail BadParameterError{"File Store catalogue property names must be nonempty valid UTF-8"}
         }
 
-        if property.kind != PropertyText and property.kind != PropertySigned and
-           property.kind != PropertyUnsigned and property.kind != PropertyFloat and
+        if property.kind != PropertyText and
+           property.kind != PropertySigned and
+           property.kind != PropertyUnsigned and
+           property.kind != PropertyFloat and
            property.kind != PropertyBoolean
         {
             fail BadParameterError{"File Store catalogue property kind is invalid"}
@@ -410,7 +424,8 @@ private func catalogValidateEntry(entry: *const CatalogEntry) fail
 
     for ref reference in entry.references
     {
-        if reference.targetId.isNull() or reference.chunkId.isNull() or
+        if reference.targetId.isNull() or
+           reference.chunkId.isNull() or
            reference.byteOffset > Swag.U64.Max - 16
         {
             fail InvalidFormatError{"File Store catalogue reference is invalid"}
@@ -434,11 +449,11 @@ private func catalogPropertyKey(property: *const IndexedProperty)->String
     var key  = Format.toString("%/%/", name.count, name)
     switch property.kind
     {
-    case PropertyText: key += Format.toString("t/%", property.textValue)
-    case PropertySigned: key += Format.toString("i/%", property.signedValue)
+    case PropertyText:     key += Format.toString("t/%", property.textValue)
+    case PropertySigned:   key += Format.toString("i/%", property.signedValue)
     case PropertyUnsigned: key += Format.toString("u/%", property.unsignedValue)
-    case PropertyFloat: key += Format.toString("f/%", cast #bit (u64, property.floatValue))
-    case PropertyBoolean: key += property.booleanValue ? "b/1" : "b/0"
+    case PropertyFloat:    key += Format.toString("f/%", cast #bit (u64, property.floatValue))
+    case PropertyBoolean:  key += property.booleanValue ? "b/1" : "b/0"
     default: Swag.assert(false)
     }
 
@@ -449,7 +464,7 @@ private func catalogPropertyKey(property: *const IndexedProperty)->String
 private struct CatalogMatches
 {
     first: Guid128
-    more: HashSet!{Guid128}
+    more:  HashSet!{Guid128}
 }
 
 private impl CatalogMatches
@@ -486,6 +501,7 @@ private impl CatalogMatches
                     .first = remaining
                     break
                 }
+
                 .more = {}
             }
         }
@@ -510,6 +526,7 @@ private impl CatalogMatches
                 result.add(id)
             }
         }
+
         return result
     }
 }
@@ -523,27 +540,27 @@ struct Catalog
 {
     public readonly
     {
-        root: String       // File Store root directory.
-        count: u64         // Number of indexed items.
+        root:  String     // File Store root directory.
+        count: u64        // Number of indexed items.
     }
 
     private
     {
-        path: String
-        entries: HashTable!{Guid128, CatalogEntry}
-        reverseReferences: HashTable!{Guid128, CatalogMatches}
-        names: HashTable!{String, CatalogMatches}
-        tags: HashTable!{String, CatalogMatches}
-        childrenByParent: HashTable!{Guid128, HashTable!{String, Guid128}}
-        unresolvedParents: HashSet!{Guid128}
-        properties: HashTable!{String, CatalogMatches}
-        unresolvedTargets: HashSet!{Guid128}
+        path:                  String
+        entries:               HashTable!{Guid128, CatalogEntry}
+        reverseReferences:     HashTable!{Guid128, CatalogMatches}
+        names:                 HashTable!{String, CatalogMatches}
+        tags:                  HashTable!{String, CatalogMatches}
+        childrenByParent:      HashTable!{Guid128, HashTable!{String, Guid128}}
+        unresolvedParents:     HashSet!{Guid128}
+        properties:            HashTable!{String, CatalogMatches}
+        unresolvedTargets:     HashSet!{Guid128}
         eventsSinceCheckpoint: u64
-        journalBytes: u64
-        batchStream: File.FileStream
-        batching: bool
-        suspendCompaction: bool
-        initialized: bool
+        journalBytes:          u64
+        batchStream:           File.FileStream
+        batching:              bool
+        suspendCompaction:     bool
+        initialized:           bool
     }
 }
 
@@ -584,6 +601,7 @@ impl Catalog
         {
             try opened.rebuild()
         }
+
         deref me = #move opened
     }
 
@@ -915,7 +933,7 @@ impl Catalog
         var reader: Reader
         try reader.initialize(path.toString())
         var entry: CatalogEntry
-        entry.info         = deref reader.userInfo()
+        entry.info = deref reader.userInfo()
         entry.references.add(reader.references())
         entry.versionToken = version
         if entry.info.id != id
@@ -935,8 +953,8 @@ impl Catalog
         }
 
         var info: UserInfo
-        info.id = Guid128.random()
-        info.name = name
+        info.id       = Guid128.random()
+        info.name     = name
         info.parentId = parentId
         info.isFolder = true
         return try .createItem(#move info)
@@ -951,8 +969,8 @@ impl Catalog
         }
 
         var info: UserInfo
-        info.id = Guid128.random()
-        info.name = name
+        info.id       = Guid128.random()
+        info.name     = name
         info.parentId = parentId
         return try .createItem(#move info)
     }
@@ -964,6 +982,7 @@ impl Catalog
         {
             fail BadParameterError{"File Store createFile cannot create a folder item"}
         }
+
         return try .createItem(#move info)
     }
 
@@ -973,15 +992,18 @@ impl Catalog
         {
             fail BadParameterError{"File Store catalogue is not initialized"}
         }
+
         if info.id.isNull()
         {
             info.id = Guid128.random()
         }
+
         let destination = try itemPath(.root.toString(), info.id)
         if .entries.contains(info.id) or File.exists(destination.toString())
         {
             fail BadParameterError{"File Store item GUID is already in use"}
         }
+
         try .validateParent(info.parentId)
         try .validateSiblingName(info.parentId, info.name.toString())
         try validateInfo(ref info)
@@ -1000,6 +1022,7 @@ impl Catalog
         {
             fail BadParameterError{"File Store tag needs an existing item and nonempty valid UTF-8"}
         }
+
         let normalizedTag = String.from(tag).toLower()
         for existing in entry.value.info.tags
         {
@@ -1013,8 +1036,7 @@ impl Catalog
         tags.add(entry.value.info.tags.toSlice())
         tags.add(String.from(tag))
         let path = try itemPath(.root.toString(), id)
-        try updateIndexData(path.toString(), tags.toSlice(),
-                            entry.value.info.properties.toSlice(), entry.value.info.indexData.toSlice())
+        try updateIndexData(path.toString(), tags.toSlice(), entry.value.info.properties.toSlice(), entry.value.info.indexData.toSlice())
         try .refreshItem(id)
     }
 
@@ -1033,14 +1055,14 @@ impl Catalog
         {
             tags.add(existing)
         }
+
         if tags.count == entry.value.info.tags.count
         {
             return
         }
 
         let path = try itemPath(.root.toString(), id)
-        try updateIndexData(path.toString(), tags.toSlice(),
-                            entry.value.info.properties.toSlice(), entry.value.info.indexData.toSlice())
+        try updateIndexData(path.toString(), tags.toSlice(), entry.value.info.properties.toSlice(), entry.value.info.indexData.toSlice())
         try .refreshItem(id)
     }
 
@@ -1052,7 +1074,7 @@ impl Catalog
             fail BadParameterError{"File Store item is not in the catalogue"}
         }
 
-        var result: Array!{Guid128}
+        var result:  Array!{Guid128}
         var pending: Array!{Guid128}
         var visited: HashSet!{Guid128}
         pending.add(id)
@@ -1060,11 +1082,12 @@ impl Catalog
         for var index = 0_u64; index < pending.count; index += 1
         {
             let current = pending[index]
-            let entry = .entries.tryFind(current)
+            let entry   = .entries.tryFind(current)
             if not entry
             {
                 continue
             }
+
             for reference in entry.value.references
             {
                 let target = reference.targetId
@@ -1076,6 +1099,7 @@ impl Catalog
                 }
             }
         }
+
         return result
     }
 
@@ -1087,7 +1111,7 @@ impl Catalog
             fail BadParameterError{"File Store item is not in the catalogue"}
         }
 
-        var result: Array!{Guid128}
+        var result:  Array!{Guid128}
         var pending: Array!{Guid128}
         var visited: HashSet!{Guid128}
         pending.add(id)
@@ -1099,6 +1123,7 @@ impl Catalog
             {
                 continue
             }
+
             func enqueue(source: Guid128, visited: *HashSet!{Guid128}, result, pending: *Array!{Guid128})
             {
                 if not visited.contains(source)
@@ -1121,6 +1146,7 @@ impl Catalog
                 }
             }
         }
+
         return result
     }
 
@@ -1142,7 +1168,7 @@ impl Catalog
         try .validateSiblingName(parentId, name, id)
         if item.value.info.isFolder
         {
-            var ancestor = parentId
+            var ancestor    = parentId
             var reachedRoot = ancestor.isNull()
             for var depth = 0_u64; depth <= .entries.count; depth += 1
             {
@@ -1215,7 +1241,7 @@ impl Catalog
         }
 
         let objectRoot = Path.combine(.root.toString(), "objects")
-        let files = try Directory.enumerateFiles(objectRoot, ItemExtension, recurse: true)
+        let files      = try Directory.enumerateFiles(objectRoot, ItemExtension, recurse: true)
         var seen: HashSet!{Guid128}
         seen.reserve(files.count)
         for ref file in files
@@ -1237,12 +1263,13 @@ impl Catalog
             {
                 fail BadParameterError{"File Store path does not match the item's stable shard path"}
             }
+
             seen.add(id)
         }
 
         let wasSuspended = .suspendCompaction
-        .batchStream = try File.open(.path.toString(), .Append, .Write, .Zero)
-        .batching = true
+        .batchStream       = try File.open(.path.toString(), .Append, .Write, .Zero)
+        .batching          = true
         .suspendCompaction = true
         defer #fail
         {
@@ -1303,23 +1330,23 @@ impl Catalog
         }
 
         var replacement: Catalog
-        replacement.root = .root
-        replacement.path = temporaryPath
+        replacement.root        = .root
+        replacement.path        = temporaryPath
         replacement.initialized = true
         try catalogAppendFileHeader(temporaryPath)
         try replacement.refresh()
         try File.move(.path.toString(), temporaryPath)
-        ownsTemporary = false
+        ownsTemporary    = false
         replacement.path = .path
-        deref me = #move replacement
+        deref me         = #move replacement
     }
 
     private mtd load() fail
     {
         var mapped = try File.MappedFile.open(.path.toString(), .Read)
         var region = try mapped.mapAll()
-        let bytes = region.bytes()
-        let size = bytes.count
+        let bytes  = region.bytes()
+        let size   = bytes.count
         if size < CatalogHeaderSize
         {
             fail InvalidFormatError{"File Store catalogue header is truncated"}
@@ -1336,7 +1363,7 @@ impl Catalog
             fail InvalidFormatError{"File Store catalogue signature is invalid"}
         }
 
-        var cursor = ByteSource.openMemory(header[8 to])
+        var cursor  = ByteSource.openMemory(header[8 to])
         let version = try cursor.readLittleEndian!{u32}()
         if version != CatalogVersion
         {
@@ -1344,7 +1371,7 @@ impl Catalog
         }
 
         let checkpointOffset = try cursor.readLittleEndian!{u64}()
-        let checksum = try cursor.readLittleEndian!{u32}()
+        let checksum         = try cursor.readLittleEndian!{u32}()
         if checksum != Hash.Crc32.compute(header[until 20])
         {
             fail InvalidFormatError{"File Store catalogue header checksum is invalid"}
@@ -1355,12 +1382,12 @@ impl Catalog
             fail InvalidFormatError{"File Store catalogue checkpoint offset is invalid"}
         }
 
-        var validEnd  = CatalogHeaderSize
-        var records = CatalogCursor{bytes: bytes[CatalogHeaderSize to]}
+        var validEnd = CatalogHeaderSize
+        var records  = CatalogCursor{bytes: bytes[CatalogHeaderSize to]}
         while records.position < size - CatalogHeaderSize
         {
             let recordStart = CatalogHeaderSize + records.position
-            let remaining = size - CatalogHeaderSize - records.position
+            let remaining   = size - CatalogHeaderSize - records.position
             if remaining < 4
             {
                 break
@@ -1388,7 +1415,7 @@ impl Catalog
                 fail InvalidFormatError{"File Store checkpoint offset splits a catalogue event"}
             }
 
-            let payload = try records.readSlice(payloadSize)
+            let payload   = try records.readSlice(payloadSize)
             let storedCrc = try records.readU32()
             if storedCrc != Hash.Crc32.compute(payload)
             {
@@ -1430,8 +1457,8 @@ impl Catalog
     private mtd applyPayload(payload: [..] const u8) fail
     {
         var cursor = CatalogCursor{bytes: payload}
-        let kind = try cursor.readByte()
-        let id   = try cursor.readGuid()
+        let kind   = try cursor.readByte()
+        let id     = try cursor.readGuid()
         if id.isNull()
         {
             fail InvalidFormatError{"File Store catalogue event has a null GUID"}
@@ -1473,7 +1500,7 @@ impl Catalog
         }
 
         var stream = try File.open(.path.toString(), .Append, .Write, .Zero)
-        let size = try catalogWriteRecord(ref stream, kind, id, entry)
+        let size   = try catalogWriteRecord(ref stream, kind, id, entry)
         try stream.closeChecked()
         return size
     }
@@ -1524,9 +1551,9 @@ impl Catalog
 
     private mtd apply(kind: CatalogEventKind, id: Guid128, entry: maybe *const CatalogEntry)
     {
-        var affectedTargets: Array!{Guid128}
+        var affectedTargets:   Array!{Guid128}
         var affectedTargetSet: HashSet!{Guid128}
-        var affectedParents: Array!{Guid128}
+        var affectedParents:   Array!{Guid128}
         var affectedParentSet: HashSet!{Guid128}
         let old = .entries.tryFind(id)
         if old
@@ -1559,7 +1586,7 @@ impl Catalog
 
             for tag in old.value.info.tags
             {
-                let key = tag.toLower()
+                let key    = tag.toLower()
                 let values = .tags.tryFind(key)
                 if values
                 {
@@ -1571,7 +1598,7 @@ impl Catalog
                 }
             }
 
-            let nameKey = old.value.info.name.toLower()
+            let nameKey    = old.value.info.name.toLower()
             let nameValues = .names.tryFind(nameKey)
             if nameValues
             {
@@ -1584,7 +1611,7 @@ impl Catalog
 
             for ref property in old.value.info.properties
             {
-                let key = catalogPropertyKey(property)
+                let key    = catalogPropertyKey(property)
                 let values = .properties.tryFind(key)
                 if values
                 {
@@ -1607,6 +1634,7 @@ impl Catalog
                 affectedParents.add(entry.info.parentId)
                 affectedParentSet.add(entry.info.parentId)
             }
+
             for ref reference in entry.references
             {
                 if not affectedTargetSet.contains(reference.targetId)
@@ -1621,12 +1649,12 @@ impl Catalog
 
             for tag in entry.info.tags
             {
-                let key = tag.toLower()
+                let key    = tag.toLower()
                 let values = .tags.findOrAdd(key)
                 values.value.add(id)
             }
 
-            let nameKey = entry.info.name.toLower()
+            let nameKey    = entry.info.name.toLower()
             let nameValues = .names.findOrAdd(nameKey)
             nameValues.value.add(id)
 
@@ -1634,7 +1662,7 @@ impl Catalog
 
             for ref property in entry.info.properties
             {
-                let key = catalogPropertyKey(property)
+                let key    = catalogPropertyKey(property)
                 let values = .properties.findOrAdd(key)
                 values.value.add(id)
             }
@@ -1645,6 +1673,7 @@ impl Catalog
             affectedParents.add(id)
             affectedParentSet.add(id)
         }
+
         for parentId in affectedParents
         {
             .updateParentState(parentId)
@@ -1682,8 +1711,8 @@ impl Catalog
             return
         }
 
-        let previous = .path
-        let temporary = Format.toString("%.compact-%", previous, Guid128.random())
+        let previous      = .path
+        let temporary     = Format.toString("%.compact-%", previous, Guid128.random())
         var ownsTemporary = false
         defer
         {
@@ -1703,7 +1732,7 @@ impl Catalog
         }
 
         let checkpointOffset = try output.position()
-        let finalHeader = try catalogHeader(checkpointOffset)
+        let finalHeader      = try catalogHeader(checkpointOffset)
         try output.writeAllAt(0, finalHeader.toSlice())
         try output.flush()
         try output.closeChecked()

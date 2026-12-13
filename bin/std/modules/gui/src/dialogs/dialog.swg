@@ -107,9 +107,9 @@ impl IWnd for Dialog
 
 impl Dialog
 {
-    const BtnYes = "gui.dialog.btnYes"
-    const BtnNo = "gui.dialog.btnNo"
-    const BtnOk = "gui.dialog.btnOk"
+    const BtnYes    = "gui.dialog.btnYes"
+    const BtnNo     = "gui.dialog.btnNo"
+    const BtnOk     = "gui.dialog.btnOk"
     const BtnCancel = "gui.dialog.btnCancel"
 
     // Creates and centers a dialog owned by `from`, titled `title`.

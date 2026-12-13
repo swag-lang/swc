@@ -63,7 +63,7 @@ func imageFiles()->ImageFiles
 // of a lone decode, wherever the size ordering of the jobs puts them.
 #test
 {
-    var files   = imageFiles()
+    var files = imageFiles()
     var encoded: Array!{Array!{u8}}
     var entries: Array!{String}
     for index in 12
@@ -98,7 +98,9 @@ func imageFiles()->ImageFiles
     {
         let alone = expect Pixel.Image.decode(bytes.toSlice())
         let image = ref scene.images[index]
-        Swag.require(image.width == alone.width and image.height == alone.height and image.pixelFormat == alone.pixelFormat)
+        Swag.require(image.width == alone.width and
+                     image.height == alone.height and
+                     image.pixelFormat == alone.pixelFormat)
         Swag.require(Memory.compare(image.pixels.storage(), alone.pixels.storage(), alone.byteCount) == 0)
     }
 }

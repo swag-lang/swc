@@ -75,11 +75,11 @@ struct DebugViews
 {
     late overlay: *Prism.DebugDraw.Overlay     // Borrowed; it outlives the views or stops drawing first.
 
-    bounds:     Prism.DebugDraw.Batch
-    normals:    Prism.DebugDraw.Batch
-    wireframe:  Prism.DebugDraw.Batch
-    shapes:     Array!{Prism.DebugDraw.Shape}     // Registered for the scene shown.
-    counts:     DebugCounts
+    bounds:    Prism.DebugDraw.Batch
+    normals:   Prism.DebugDraw.Batch
+    wireframe: Prism.DebugDraw.Batch
+    shapes:    Array!{Prism.DebugDraw.Shape}     // Registered for the scene shown.
+    counts:    DebugCounts
 }
 
 impl DebugViews

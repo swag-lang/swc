@@ -12,7 +12,7 @@ const VK_EXT_DEPTH_CLIP_CONTROL_SPEC_VERSION    = 1_u32
 const VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME  = "VK_EXT_depth_clip_control"
 
 #[Swag.Strict]
-alias VkDebugUtilsMessengerEXT = u64
+alias VkDebugUtilsMessengerEXT       = u64
 
 alias VkDescriptorBindingFlagBitsEXT = VkDescriptorBindingFlagBits
 
@@ -33,22 +33,22 @@ enum VkDebugUtilsMessageTypeFlagBitsEXT: u32
     VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT = 0x4
 }
 
-alias VkDescriptorBindingFlagsEXT = VkDescriptorBindingFlags
-alias VkDebugUtilsMessageTypeFlagsEXT = VkDebugUtilsMessageTypeFlagBitsEXT
-alias VkDebugUtilsMessengerCallbackDataFlagsEXT = VkFlags
-alias VkDebugUtilsMessageSeverityFlagsEXT = VkDebugUtilsMessageSeverityFlagBitsEXT
-alias VkDebugUtilsMessengerCreateFlagsEXT = VkFlags
+alias VkDescriptorBindingFlagsEXT                            = VkDescriptorBindingFlags
+alias VkDebugUtilsMessageTypeFlagsEXT                        = VkDebugUtilsMessageTypeFlagBitsEXT
+alias VkDebugUtilsMessengerCallbackDataFlagsEXT              = VkFlags
+alias VkDebugUtilsMessageSeverityFlagsEXT                    = VkDebugUtilsMessageSeverityFlagBitsEXT
+alias VkDebugUtilsMessengerCreateFlagsEXT                    = VkFlags
 
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDebugUtilsMessengerCallbackEXT = func(VkDebugUtilsMessageSeverityFlagBitsEXT, VkDebugUtilsMessageTypeFlagsEXT, maybe *const VkDebugUtilsMessengerCallbackDataEXT, maybe *void)->VkBool32
+alias PFN_vkDebugUtilsMessengerCallbackEXT                   = func(VkDebugUtilsMessageSeverityFlagBitsEXT, VkDebugUtilsMessageTypeFlagsEXT, maybe *const VkDebugUtilsMessengerCallbackDataEXT, maybe *void)->VkBool32
 
-alias VkDescriptorSetLayoutBindingFlagsCreateInfoEXT = VkDescriptorSetLayoutBindingFlagsCreateInfo
+alias VkDescriptorSetLayoutBindingFlagsCreateInfoEXT         = VkDescriptorSetLayoutBindingFlagsCreateInfo
 
-alias VkPhysicalDeviceDescriptorIndexingFeaturesEXT = VkPhysicalDeviceDescriptorIndexingFeatures
+alias VkPhysicalDeviceDescriptorIndexingFeaturesEXT          = VkPhysicalDeviceDescriptorIndexingFeatures
 
-alias VkPhysicalDeviceDescriptorIndexingPropertiesEXT = VkPhysicalDeviceDescriptorIndexingProperties
+alias VkPhysicalDeviceDescriptorIndexingPropertiesEXT        = VkPhysicalDeviceDescriptorIndexingProperties
 
-alias VkDescriptorSetVariableDescriptorCountAllocateInfoEXT = VkDescriptorSetVariableDescriptorCountAllocateInfo
+alias VkDescriptorSetVariableDescriptorCountAllocateInfoEXT  = VkDescriptorSetVariableDescriptorCountAllocateInfo
 
 alias VkDescriptorSetVariableDescriptorCountLayoutSupportEXT = VkDescriptorSetVariableDescriptorCountLayoutSupport
 
@@ -56,13 +56,13 @@ struct VkPhysicalDeviceMeshShaderFeaturesEXT
 {
     public
     {
-        sType:                                  VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT
-        pNext:                                  maybe *void
-        taskShader:                             VkBool32
-        meshShader:                             VkBool32
-        multiviewMeshShader:                    VkBool32
+        sType:               VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT
+        pNext:               maybe *void
+        taskShader:          VkBool32
+        meshShader:          VkBool32
+        multiviewMeshShader: VkBool32
         primitiveFragmentShadingRateMeshShader: VkBool32
-        meshShaderQueries:                      VkBool32
+        meshShaderQueries:   VkBool32
     }
 }
 
@@ -117,7 +117,7 @@ struct VkDebugUtilsMessengerCallbackDataEXT
 {
     public
     {
-        sType:            VkStructureType                               = .VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT
+        sType:            VkStructureType = .VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT
         pNext:            maybe *const void
         flags:            VkDebugUtilsMessengerCallbackDataFlagsEXT
         pMessageIdName:   maybe [*] const u8
@@ -136,7 +136,7 @@ struct VkDebugUtilsLabelEXT
 {
     public
     {
-        sType:      VkStructureType    = .VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT
+        sType:      VkStructureType = .VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT
         pNext:      maybe *const void
         pLabelName: maybe [*] const u8
         color:      [4] f32
@@ -147,7 +147,7 @@ struct VkDebugUtilsObjectNameInfoEXT
 {
     public
     {
-        sType:        VkStructureType    = .VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT
+        sType:        VkStructureType = .VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT
         pNext:        maybe *const void
         objectType:   VkObjectType
         objectHandle: u64
@@ -159,7 +159,7 @@ struct VkDebugUtilsMessengerCreateInfoEXT
 {
     public
     {
-        sType:           VkStructureType                            = .VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT
+        sType:           VkStructureType = .VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT
         pNext:           maybe *const void
         flags:           VkDebugUtilsMessengerCreateFlagsEXT
         messageSeverity: VkDebugUtilsMessageSeverityFlagsEXT
@@ -173,7 +173,7 @@ struct VkDebugUtilsObjectTagInfoEXT
 {
     public
     {
-        sType:        VkStructureType   = .VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_TAG_INFO_EXT
+        sType:        VkStructureType = .VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_TAG_INFO_EXT
         pNext:        maybe *const void
         objectType:   VkObjectType
         objectHandle: u64
@@ -187,8 +187,8 @@ struct VkPhysicalDeviceDepthClipControlFeaturesEXT
 {
     public
     {
-        sType:            VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT
-        pNext:            maybe *void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT
+        pNext: maybe *void
         depthClipControl: VkBool32
     }
 }
@@ -197,37 +197,37 @@ struct VkPipelineViewportDepthClipControlCreateInfoEXT
 {
     public
     {
-        sType:            VkStructureType   = .VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT
-        pNext:            maybe *const void
+        sType: VkStructureType = .VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT
+        pNext: maybe *const void
         negativeOneToOne: VkBool32
     }
 }
 
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdDrawMeshTasksEXT = func(commandBuffer: VkCommandBuffer, groupCountX: u32, groupCountY: u32, groupCountZ: u32)
+alias PFN_vkCmdDrawMeshTasksEXT              = func(commandBuffer: VkCommandBuffer, groupCountX: u32, groupCountY: u32, groupCountZ: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdDrawMeshTasksIndirectEXT = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, drawCount: u32, stride: u32)
+alias PFN_vkCmdDrawMeshTasksIndirectEXT      = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, drawCount: u32, stride: u32)
 #[Swag.CallingConvention(.C)]
 alias PFN_vkCmdDrawMeshTasksIndirectCountEXT = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, countBuffer: VkBuffer, countBufferOffset: VkDeviceSize, maxDrawCount: u32, stride: u32)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkSetDebugUtilsObjectNameEXT = func(device: VkDevice, pNameInfo: maybe *const VkDebugUtilsObjectNameInfoEXT)->VkResult
+alias PFN_vkSetDebugUtilsObjectNameEXT       = func(device: VkDevice, pNameInfo: maybe *const VkDebugUtilsObjectNameInfoEXT)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkSetDebugUtilsObjectTagEXT = func(device: VkDevice, pTagInfo: maybe *const VkDebugUtilsObjectTagInfoEXT)->VkResult
+alias PFN_vkSetDebugUtilsObjectTagEXT        = func(device: VkDevice, pTagInfo: maybe *const VkDebugUtilsObjectTagInfoEXT)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkQueueBeginDebugUtilsLabelEXT = func(queue: VkQueue, pLabelInfo: maybe *const VkDebugUtilsLabelEXT)
+alias PFN_vkQueueBeginDebugUtilsLabelEXT     = func(queue: VkQueue, pLabelInfo: maybe *const VkDebugUtilsLabelEXT)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkQueueEndDebugUtilsLabelEXT = func(queue: VkQueue)
+alias PFN_vkQueueEndDebugUtilsLabelEXT       = func(queue: VkQueue)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkQueueInsertDebugUtilsLabelEXT = func(queue: VkQueue, pLabelInfo: maybe *const VkDebugUtilsLabelEXT)
+alias PFN_vkQueueInsertDebugUtilsLabelEXT    = func(queue: VkQueue, pLabelInfo: maybe *const VkDebugUtilsLabelEXT)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdBeginDebugUtilsLabelEXT = func(commandBuffer: VkCommandBuffer, pLabelInfo: maybe *const VkDebugUtilsLabelEXT)
+alias PFN_vkCmdBeginDebugUtilsLabelEXT       = func(commandBuffer: VkCommandBuffer, pLabelInfo: maybe *const VkDebugUtilsLabelEXT)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdEndDebugUtilsLabelEXT = func(commandBuffer: VkCommandBuffer)
+alias PFN_vkCmdEndDebugUtilsLabelEXT         = func(commandBuffer: VkCommandBuffer)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCmdInsertDebugUtilsLabelEXT = func(commandBuffer: VkCommandBuffer, pLabelInfo: maybe *const VkDebugUtilsLabelEXT)
+alias PFN_vkCmdInsertDebugUtilsLabelEXT      = func(commandBuffer: VkCommandBuffer, pLabelInfo: maybe *const VkDebugUtilsLabelEXT)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkCreateDebugUtilsMessengerEXT = func(instance: VkInstance, pCreateInfo: maybe *const VkDebugUtilsMessengerCreateInfoEXT, pAllocator: maybe *const VkAllocationCallbacks, pMessenger: maybe *VkDebugUtilsMessengerEXT)->VkResult
+alias PFN_vkCreateDebugUtilsMessengerEXT     = func(instance: VkInstance, pCreateInfo: maybe *const VkDebugUtilsMessengerCreateInfoEXT, pAllocator: maybe *const VkAllocationCallbacks, pMessenger: maybe *VkDebugUtilsMessengerEXT)->VkResult
 #[Swag.CallingConvention(.C)]
-alias PFN_vkDestroyDebugUtilsMessengerEXT = func(instance: VkInstance, messenger: VkDebugUtilsMessengerEXT, pAllocator: maybe *const VkAllocationCallbacks)
+alias PFN_vkDestroyDebugUtilsMessengerEXT    = func(instance: VkInstance, messenger: VkDebugUtilsMessengerEXT, pAllocator: maybe *const VkAllocationCallbacks)
 #[Swag.CallingConvention(.C)]
-alias PFN_vkSubmitDebugUtilsMessageEXT = func(instance: VkInstance, messageSeverity: VkDebugUtilsMessageSeverityFlagBitsEXT, messageTypes: VkDebugUtilsMessageTypeFlagsEXT, pCallbackData: maybe *const VkDebugUtilsMessengerCallbackDataEXT)
+alias PFN_vkSubmitDebugUtilsMessageEXT       = func(instance: VkInstance, messageSeverity: VkDebugUtilsMessageSeverityFlagBitsEXT, messageTypes: VkDebugUtilsMessageTypeFlagsEXT, pCallbackData: maybe *const VkDebugUtilsMessengerCallbackDataEXT)

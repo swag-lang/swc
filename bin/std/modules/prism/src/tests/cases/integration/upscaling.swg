@@ -27,7 +27,7 @@ func fenceScene(share: f32)->Scene
     result.materials.add(lambertian({0.05, 0.08, 0.12}))
     result.materials.add(lambertian({0.2, 0.5, 0.9}))
 
-    var bars = primitiveOf(0)
+    var bars    = primitiveOf(0)
     let spacing = 0.17
     for bar in 12
     {
@@ -159,7 +159,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     var result = studioRenderer(gpu)
     with ref result.settings
     {
-        .samples = 1
+        .samples                          = 1
         .screenSpace.enabled              = true
         .screenSpace.occlusion.enabled    = false
         .screenSpace.reflections.enabled  = false
@@ -193,10 +193,10 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     Swag.require(temporal.renderScale() == 0.5 and temporal.temporal.width == Width / 2)
 
     var spatial = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, upscaling: .Spatial})
-    let single = renderFence(gpu, ref spatial, Frames)
+    let single  = renderFence(gpu, ref spatial, Frames)
 
     var sharpened = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, sharpness: 0.5})
-    let sharp = renderFence(gpu, ref sharpened, Frames)
+    let sharp     = renderFence(gpu, ref sharpened, Frames)
 
     let temporalError = meanDistance(ref upscaled, ref reference)
     let spatialError  = meanDistance(ref single, ref reference)
@@ -224,7 +224,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     var moving = upscalingRenderer(gpu, {maxScale: 1, minScale: 0.25})
     let fence  = uploadFence(ref moving)
     let scales: [4] f32 = [0.5, 0.75, 0.6, 0.8]
-    var image: Pixel.Image
+    var image:  Pixel.Image
     for scale in scales
     {
         moving.setRenderScale(scale)
@@ -255,7 +255,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     let upscaled = renderFence(gpu, ref temporal, Frames, ThinBars)
 
     var spatial = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, upscaling: .Spatial})
-    let single = renderFence(gpu, ref spatial, Frames, ThinBars)
+    let single  = renderFence(gpu, ref spatial, Frames, ThinBars)
 
     let temporalError = meanDistance(ref upscaled, ref reference)
     let spatialError  = meanDistance(ref single, ref reference)
@@ -302,12 +302,12 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     }
 
     var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25})
-    var fence = uploadFence(ref temporal)
+    var fence    = uploadFence(ref temporal)
     discard drawFence(gpu, ref temporal, ref fence, Frames)
     fence.hideBars()
     fence.camera.orbit(Angle.fromDegrees(4), Angle.fromDegrees(1))
-    let uncovered = drawFence(gpu, ref temporal, ref fence, 1)
-    let settled   = drawFence(gpu, ref temporal, ref fence, Frames)
+    let uncovered  = drawFence(gpu, ref temporal, ref fence, 1)
+    let settled    = drawFence(gpu, ref temporal, ref fence, Frames)
     let difference = meanDistance(ref uncovered, ref settled)
     Console.printf("Temporal upscale error on the first uncovered frame %\n", difference)
     Swag.require(difference < 3, "the uncovered wall still shows the moving bars")

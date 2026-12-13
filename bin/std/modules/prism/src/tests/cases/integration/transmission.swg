@@ -9,7 +9,7 @@ using Core, Core.Math
 func addSquare(scene: *Prism.Scene, halfSize, z: f32, material: u32, angle: f32 = 0, scale: f32 = 1, translation: Vector3 = {})
 {
     var primitive: Prism.Primitive
-    let corners: [4] Vector3 = [{-halfSize, -halfSize, z}, {halfSize, -halfSize, z}, {halfSize, halfSize, z}, {-halfSize, halfSize, z}]
+    let corners:   [4] Vector3 = [{-halfSize, -halfSize, z}, {halfSize, -halfSize, z}, {halfSize, halfSize, z}, {-halfSize, halfSize, z}]
     primitive.positions.add(corners)
     for 4
     {
@@ -17,7 +17,7 @@ func addSquare(scene: *Prism.Scene, halfSize, z: f32, material: u32, angle: f32 
     }
 
     let texCoords: [4] Vector2 = [{0, 1}, {1, 1}, {1, 0}, {0, 0}]
-    var set: Array!{Vector2}
+    var set:       Array!{Vector2}
     set.add(texCoords)
     primitive.texCoordSets.add(#move set)
 
@@ -145,8 +145,8 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
 
     const Width  = 16
     const Height = 8
-    var image    = Pixel.Image.create(Width, Height, .RGBF32)
-    let texels   = cast([*] f32, image.pixels.storage())
+    var image  = Pixel.Image.create(Width, Height, .RGBF32)
+    let texels = cast([*] f32, image.pixels.storage())
     for index in Width * Height * 3
     {
         texels[index] = sky
@@ -203,7 +203,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
 
     const Size      = 128
     const Thickness = 0.9_f32
-    let angle       = Angle.fromDegrees(35).radians
+    let angle = Angle.fromDegrees(35).radians
 
     func edge(gpu: Prism.IDevice, renderer: *Prism.Renderer, thickness, scale: f32)->f32
     {

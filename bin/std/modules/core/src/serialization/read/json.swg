@@ -22,7 +22,7 @@ internal struct JsonObject
     firstProperty: u64
     propertyCount: u64
     endPosition:   u64
-    fieldBase:     u64                         // Its plan fields in the reader's field positions.
+    fieldBase:     u64     // Its plan fields in the reader's field positions.
     index:         HashTable!{string, u64}     // Name to value position, above the linear limit only.
 }
 
@@ -283,21 +283,21 @@ public struct Json
 {
     internal
     {
-        stream:            ByteStream                         // Input cursor.
-        input:             maybe [..] const u8                // The bytes of the stream, read directly.
-        containerRanges:   Array!{JsonValueRange}             // Validated containers of the outermost object.
-        stringRanges:      Array!{JsonValueRange}             // Validated long strings without escapes.
-        properties:        Array!{JsonProperty}               // Scanned properties, contiguous per object.
-        pendingProperties: Array!{JsonProperty}               // Properties of the objects being scanned.
-        scanIndexes:       Array!{HashTable!{string, u64}}    // Per scan depth, names of a large object.
-        escapedKeys:       ConcatBuffer = {granularity: 256}  // Decoded names of escaped property keys.
-        keyScratch:        String                             // Decodes one escaped property key.
-        containerHint:     u64                                // Where the next range lookup starts.
-        fieldPositions:    Array!{u64}                        // Per open struct, where each field's value is.
-        objects:           Array!{JsonObject}                 // Active object indexes, outermost first.
-        containerKinds:    [64] u8                            // Zero for arrays and one for objects.
-        firstValues:       [64] bool                          // Whether an active array has read no value yet.
-        containerDepth:    u64                                // Number of active array and object scopes.
+        stream:            ByteStream                            // Input cursor.
+        input:             maybe [..] const u8                   // The bytes of the stream, read directly.
+        containerRanges:   Array!{JsonValueRange}                // Validated containers of the outermost object.
+        stringRanges:      Array!{JsonValueRange}                // Validated long strings without escapes.
+        properties:        Array!{JsonProperty}                  // Scanned properties, contiguous per object.
+        pendingProperties: Array!{JsonProperty}                  // Properties of the objects being scanned.
+        scanIndexes:       Array!{HashTable!{string, u64}}       // Per scan depth, names of a large object.
+        escapedKeys:       ConcatBuffer = {granularity: 256}     // Decoded names of escaped property keys.
+        keyScratch:        String                                // Decodes one escaped property key.
+        containerHint:     u64                                   // Where the next range lookup starts.
+        fieldPositions:    Array!{u64}                           // Per open struct, where each field's value is.
+        objects:           Array!{JsonObject}                    // Active object indexes, outermost first.
+        containerKinds:    [64] u8                               // Zero for arrays and one for objects.
+        firstValues:       [64] bool                             // Whether an active array has read no value yet.
+        containerDepth:    u64                                   // Number of active array and object scopes.
     }
 }
 
@@ -531,7 +531,10 @@ public impl Json
         let plain = try .readStringBody(result)
 
         // Keep only ranges that are large enough to justify indexing instead of rescanning.
-        if plain and not result and not indexed and .stream.position() - start >= JsonMinIndexedStringLength + 2
+        if plain and
+           not result and
+           not indexed and
+           .stream.position() - start >= JsonMinIndexedStringLength + 2
         {
             .stringRanges.add({start: start, end: .stream.position()})
         }
@@ -691,7 +694,7 @@ public impl Json
     private mtd cachedContainerRange(start: u64)->JsonValueRange
     {
         const ForwardProbes = 4_u64
-        let ranges = .containerRanges.toSlice()
+        let ranges   = .containerRanges.toSlice()
         let probeEnd = Math.min(.containerHint + ForwardProbes, ranges.count)
         for index in .containerHint until probeEnd where ranges[index].start == start
         {
@@ -785,10 +788,10 @@ public impl Json
 
         if record
         {
-            let end = .stream.position()
+            let end        = .stream.position()
             with let range = ref .containerRanges[index]
             {
-                .end           = end
+                .end = end
                 .booleanCount  = booleanCount
                 .firstProperty = properties.first
                 .propertyCount = properties.count

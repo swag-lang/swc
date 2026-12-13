@@ -20,7 +20,7 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
 
     var host: Testing.HeadlessHost
     let window = openFramedViewerWindow(ref host, path, false, width: 640, height: 480)
-    let index = window.activeChoiceIndex
+    let index  = window.activeChoiceIndex
     if index >= window.choices.count or window.choices[index].key != "model"
     {
         Swag.check(false, Format.toString("%: the file did not select the model viewer", name))
@@ -38,7 +38,10 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
     view.restoreSceneLighting()
     view.setSwitch(.Grid, false)
     view.setSwitch(.DebugDisplay, false)
-    Swag.check(view.nodeCount > 0 and view.meshCount > 0 and view.triangleCount > 0 and (not triangles or view.triangleCount == triangles),
+    Swag.check(view.nodeCount > 0 and
+               view.meshCount > 0 and
+               view.triangleCount > 0 and
+               (not triangles or view.triangleCount == triangles),
                Format.toString("%: imported % nodes, % meshes, % triangles", name, view.nodeCount, view.meshCount, view.triangleCount))
     Swag.check(view.clipNames.count >= clips, Format.toString("%: expected at least % animation clips, found %", name, clips, view.clipNames.count))
     if eye
@@ -53,7 +56,9 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
 
     discard host.render(window)
     let deadline = Time.monotonicMilliseconds() + 30_000
-    while window.currentView == cast(*Wnd, view) and not view.texture.isValid() and Time.monotonicMilliseconds() < deadline
+    while window.currentView == cast(*Wnd, view) and
+          not view.texture.isValid() and
+          Time.monotonicMilliseconds() < deadline
     {
         Threading.Thread.sleep(10_ms)
         host.runFrames(1)
@@ -71,9 +76,9 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
         return
     }
 
-    let image = host.render(window)
-    let rect = view.surfaceRect()
-    let ground = view.themeColors().view_Bk
+    let image   = host.render(window)
+    let rect    = view.surfaceRect()
+    let ground  = view.themeColors().view_Bk
     var covered = 0_u32
     for y in 48
     {
@@ -170,10 +175,12 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
         Swag.require(File.exists(path), path)
         var host: Testing.HeadlessHost
         let window = openFramedViewerWindow(ref host, path, false, width: 640, height: 480)
-        let index = window.activeChoiceIndex
+        let index  = window.activeChoiceIndex
         Swag.require(index < window.choices.count and window.choices[index].key == "model", name)
         let session = ref window.instances[index]
-        Swag.check(window.currentView is ViewerErrorView and session.failureDiagnostic.kind == .InvalidContent and
-                   not session.failureReason.isEmpty(), name)
+        Swag.check(window.currentView is ViewerErrorView and
+                   session.failureDiagnostic.kind == .InvalidContent and
+                   not session.failureReason.isEmpty(),
+                   name)
     }
 }

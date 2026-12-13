@@ -67,7 +67,10 @@ impl Reader
         try .require(4)
         let at = .source.buffer + .position
         .position += 4
-        return cast(u32, at[0]) | (cast(u32, at[1]) << 8) | (cast(u32, at[2]) << 16) | (cast(u32, at[3]) << 24)
+        return cast(u32, at[0]) |
+               (cast(u32, at[1]) << 8) |
+               (cast(u32, at[2]) << 16) |
+               (cast(u32, at[3]) << 24)
     }
 
     mtd readS32()->s32 fail => cast #wrap (s32, try .readU32())

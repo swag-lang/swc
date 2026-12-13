@@ -32,7 +32,7 @@ func addBox(primitive: *Prism.Primitive, low, high: Vector3)
         {
             let su: f32 = (corner == 1 or corner == 2) ? 1 : -1
             let sv: f32 = corner >= 2 ? 1 : -1
-            let p = normal + u * su + v * sv
+            let p       = normal + u * su + v * sv
             primitive.positions.add(center + Vector3{p.x * half.x, p.y * half.y, p.z * half.z})
             primitive.normals.add(normal)
         }
@@ -62,8 +62,8 @@ func addBoxes(scene: *Prism.Scene, boxes: [..] const ScreenTestBox, material: u3
 // Returns the pixel of a `width` by `height` image where `camera` sees `point`, from its top left.
 func pixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->{x: s32, y: s32}
 {
-    let m    = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, width) / height))
-    let p    = [point.x, point.y, point.z, 1_f32]
+    let m = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, width) / height))
+    let p = [point.x, point.y, point.z, 1_f32]
     var clip: [4] f32
     for j in 4
     {
@@ -122,13 +122,12 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
                 for x in image.width
                 {
                     var near = 1_f32
-                    var far = 0_f32
+                    var far  = 0_f32
                     for i in 4_s32
                     {
-                        let child = texelAt(below, Math.min(2 * x + (i & 1), below.width - 1),
-                                                   Math.min(2 * y + (i >> 1), below.height - 1))
+                        let child = texelAt(below, Math.min(2 * x + (i & 1), below.width - 1), Math.min(2 * y + (i >> 1), below.height - 1))
                         near = Math.min(near, child.x)
-                        far = Math.max(far, child.y)
+                        far  = Math.max(far, child.y)
                     }
 
                     let actual = texelAt(image, x, y)
@@ -173,9 +172,9 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     world.extract(ref scene)
 
     var camera: Prism.OrbitCamera
-    camera.target   = {0, 0.3, 0}
-    camera.distance = 4
-    camera.pitch    = Angle.fromDegrees(30)
+    camera.target      = {0, 0.3, 0}
+    camera.distance    = 4
+    camera.pitch       = Angle.fromDegrees(30)
     camera.sceneRadius = 5
 
     let image  = renderFrames(gpu, ref renderer, ref world, camera, 96, 64, 3)
@@ -376,7 +375,7 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     addBoxes(ref scene, boxes, 0)
 
     var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.enabled    = true
     renderer.settings.contactShadows.enabled = true
     expect renderer.upload(ref scene)
     var world: Prism.RenderWorld
@@ -498,11 +497,11 @@ func antiAliasingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, antiAliasing:
     var result = expect Prism.Renderer.create(gpu)
     with ref result.settings
     {
-        .samples                              = samples
-        .screenSpace.enabled                  = true
-        .screenSpace.occlusion.enabled        = false
-        .screenSpace.reflections.enabled      = false
-        .screenSpace.antiAliasing.enabled     = antiAliasing
+        .samples = samples
+        .screenSpace.enabled = true
+        .screenSpace.occlusion.enabled    = false
+        .screenSpace.reflections.enabled  = false
+        .screenSpace.antiAliasing.enabled = antiAliasing
     }
 
     expect result.upload(scene)
@@ -586,10 +585,10 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     for variant in 2
     {
         var renderer = antiAliasingRenderer(gpu, ref scene, true)
-        renderer.settings.toneMapper = .Clamp
-        renderer.settings.background = .Environment
+        renderer.settings.toneMapper           = .Clamp
+        renderer.settings.background           = .Environment
         renderer.settings.environmentIntensity = 0
-        renderer.settings.exposure.scale = variant == 0 ? 0.125 : 1
+        renderer.settings.exposure.scale       = variant == 0 ? 0.125 : 1
         exposures[variant] = renderFrames(gpu, ref renderer, ref world, camera, 96, 64, 32)
     }
 
@@ -598,8 +597,8 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     {
         for column in exposures[0].width
         {
-            let x = cast(s32, column)
-            let y = cast(s32, row)
+            let x      = cast(s32, column)
+            let y      = cast(s32, row)
             let linear = exposures[0].pixelColor(x, y).toLinear().x * 8
             if linear > 0.15 and linear < 0.75
             {
@@ -810,6 +809,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
         for frame in 16
         {
             var x = frame < 12 ? -1.2 : -1.2 + cast(f32, frame - 11) * 0.35
+
             // For a departure or an upscale, jump on the last frame to isolate the
             // previous mask. Compare to the same jitter phase without history:
             // a converged reference averages different samples of the thin bars.
@@ -897,7 +897,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
     scene.materials.add(Prism.Material{baseColor: {0.4, 0.4, 0.4, 1}, unlit: true})
     scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, unlit: true})
     scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, unlit: true})
-    let back: [1] ScreenTestBox = [{{-8, -8, -10.3}, {8, 8, -10.2}}]
+    let back:  [1] ScreenTestBox = [{{-8, -8, -10.3}, {8, 8, -10.2}}]
     var cells: Array!{ScreenTestBox}
     for j in 30
     {
@@ -915,7 +915,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
     checker.extract(ref scene)
 
     // The wall stands before the camera of the jump, then before the still camera.
-    let walls: [2] [1] ScreenTestBox = [[{{-8, -8, -4.1}, {8, 8, -4}}], [{{-8, -8, -7.1}, {8, 8, -7}}]]
+    let walls:  [2] [1] ScreenTestBox = [[{{-8, -8, -4.1}, {8, 8, -4}}], [{{-8, -8, -7.1}, {8, 8, -7}}]]
     var worlds: [2] Prism.RenderWorld
     for i in 2
     {
@@ -941,7 +941,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
             var renderer = antiAliasingRenderer(gpu, ref scene, true)
             let target   = expect gpu.createTarget({width: 96, height: 64})
             defer gpu.destroyTarget(target)
-            let other    = expect gpu.createTarget({width: 48, height: 32})
+            let other = expect gpu.createTarget({width: 48, height: 32})
             defer gpu.destroyTarget(other)
             for 12
             {
@@ -956,6 +956,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
             {
                 expect renderer.render(ref checker, after, target, {0, 0, 0, 1})
             }
+
             images[variant] = expect gpu.readTarget(target)
         }
 

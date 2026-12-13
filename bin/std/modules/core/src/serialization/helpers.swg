@@ -623,7 +623,7 @@ private func wireFieldKey(name: maybe string, attributes: maybe [..] const Swag.
     // accepts `typeinfo` can select the enclosing struct and leak a type-level
     // attribute onto every field.
     let attribute = Reflection.attributeFromSlice(attributes, Serialization.Key)
-    let key = Reflection.attributeValue(attribute, "name")
+    let key       = Reflection.attributeValue(attribute, "name")
     if key != null
     {
         return assume cast(string, key)

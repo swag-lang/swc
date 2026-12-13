@@ -40,7 +40,7 @@ struct Remap
 {
     public
     {
-        bindings: [..] const BindingAssignment = []      // Set and binding of resources.
+        bindings: [..] const BindingAssignment  = []     // Set and binding of resources.
         inputs:   [..] const LocationAssignment = []     // Locations of input variables.
         outputs:  [..] const LocationAssignment = []     // Locations of output variables.
     }

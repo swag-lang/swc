@@ -51,7 +51,9 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     for index in listed.count
     {
         let info = cooked.infos[cooked.infos.count - 1 - index]
-        Swag.require(listed[index].bytes == info.bytes and listed[index].indexCount == info.indexCount and listed[index].error == info.error)
+        Swag.require(listed[index].bytes == info.bytes and
+                     listed[index].indexCount == info.indexCount and
+                     listed[index].error == info.error)
     }
 
     Swag.require(MeshCook.levelsOf(descriptor.toSlice()[0 until descriptor.count - 1]).count == 0)
@@ -75,13 +77,13 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     var files     = documentFiles()
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
-    let path = writeSpheresDocument(ref files, 1, 4)
+    let path  = writeSpheresDocument(ref files, 1, 4)
     var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     var world: RenderWorld
     world.extract(ref scene)
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
+    let gpu:    IDevice = ref device
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     var near: OrbitCamera
@@ -162,7 +164,7 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     world.extract(ref scene)
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
+    let gpu:    IDevice = ref device
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
 

@@ -51,9 +51,9 @@ struct CookContext
 
     graph:      *Graph
     node:       *GraphNode
-    pending:    Array!{u32}               // Dependencies asked for and not cooked yet.
-    missing:    bool                      // Whether a dependency asked for is missing.
-    discovered: Array!{u32}               // Dependencies discovered, in the order they were asked for.
+    pending:    Array!{u32}     // Dependencies asked for and not cooked yet.
+    missing:    bool            // Whether a dependency asked for is missing.
+    discovered: Array!{u32}     // Dependencies discovered, in the order they were asked for.
 }
 
 impl CookContext
@@ -61,9 +61,9 @@ impl CookContext
     // Returns the bytes of input `index` of the recipe.
     mtd read(index: u64)->Array!{u8} fail
     {
-        let input = .node.recipe.inputs[index]
+        let input  = .node.recipe.inputs[index]
         var stream = try File.openRead(input.path)
-        let size = input.size == Swag.U64.Max ? try stream.size() - input.offset : input.size
+        let size   = input.size == Swag.U64.Max ? try stream.size() - input.offset : input.size
         var result: #returntype
         result.resize(size)
         if not try stream.readExactAt(input.offset, result.toSlice())
@@ -106,9 +106,9 @@ struct AssetResult
     {
         state:  AssetState     // Where the asset stands.
         key:    Key            // Key of its result.
-        path:   String     // File of its result.
-        cooked: bool       // Whether it was cooked by this graph, rather than found.
-        error:  String     // Why it failed: the chain of assets from it down to the first failure.
+        path:   String         // File of its result.
+        cooked: bool           // Whether it was cooked by this graph, rather than found.
+        error:  String         // Why it failed: the chain of assets from it down to the first failure.
     }
 }
 
@@ -132,8 +132,8 @@ struct GraphOptions
 {
     public
     {
-        cook:     bool = true     // Whether an asset that no tier holds is cooked; otherwise it is missing, and the graph only looks up.
-        concurrent: bool = true   // Whether assets run on the workers of the runtime; otherwise one at a time on the thread that runs the graph.
+        cook:       bool = true     // Whether an asset that no tier holds is cooked; otherwise it is missing, and the graph only looks up.
+        concurrent: bool = true     // Whether assets run on the workers of the runtime; otherwise one at a time on the thread that runs the graph.
     }
 }
 
@@ -210,18 +210,18 @@ the pool.
 #[Swag.NoCopy]
 struct Graph
 {
-    cache:    *Cache
-    provider: IAssetProvider
-    mutex:    Mutex
-    nodes:    Array!{*GraphNode}
-    works:    Array!{*Work}                // One unit per start of a node: a node can start again from its own step.
-    byName:   HashTable!{String, u32}
-    inFlight: HashTable!{String, u32}     // Node cooking each final key, by key text.
-    targets:  Array!{u32}
-    ready:    Array!{u32}                 // Nodes whose dependencies settled, to start.
-    remaining: u32                        // Nodes not settled.
-    counters: GraphStats
-    options:  GraphOptions
+    cache:     *Cache
+    provider:  IAssetProvider
+    mutex:     Mutex
+    nodes:     Array!{*GraphNode}
+    works:     Array!{*Work}     // One unit per start of a node: a node can start again from its own step.
+    byName:    HashTable!{String, u32}
+    inFlight:  HashTable!{String, u32}     // Node cooking each final key, by key text.
+    targets:   Array!{u32}
+    ready:     Array!{u32}     // Nodes whose dependencies settled, to start.
+    remaining: u32             // Nodes not settled.
+    counters:  GraphStats
+    options:   GraphOptions
 }
 
 impl Graph
@@ -393,7 +393,7 @@ internal impl Graph
     // there is none. The lock is held.
     mtd pathBetween(source, target: u32)->Array!{u32}
     {
-        var result: #returntype
+        var result:  #returntype
         var visited: HashTable!{u32, bool}
         discard .search(source, target, ref visited, ref result)
         return result
@@ -617,7 +617,7 @@ internal impl Graph
 
         // The dependencies the last cook of this recipe discovered, from its manifest.
         let manifest = .cache.readManifest(node.recipe.cooker, node.sourceKey)
-        var known = manifest.found
+        var known    = manifest.found
         if known
         {
             var listed: Array!{u32}
@@ -713,7 +713,7 @@ internal impl Graph
     // asked for, or for another node cooking the same key.
     mtd cook(index: u32) fail
     {
-        let node = .nodeAt(index)
+        let node    = .nodeAt(index)
         let keyName = node.sourceKey.toString()
         scope
         {
@@ -784,8 +784,8 @@ internal impl Graph
             manifest.dependencies.add(ManifestDependency{dependency.name, dependency.key, true})
         }
 
-        node.key     = node.recipe.finalKey(node.sourceKey, keys.toSlice())
-        manifest.key = node.key
+        node.key         = node.recipe.finalKey(node.sourceKey, keys.toSlice())
+        manifest.key     = node.key
         context.pack.key = node.key.value64()
         let bytes = context.pack.finish()
         .cache.publish(node.recipe.cooker, node.key, bytes.toSlice())
@@ -840,11 +840,14 @@ internal impl Graph
         {
         case .Done:
             return dependency.path
+
         case .Failed:
             fail Errors.InvalidFormatError{Errors.mkString(Format.toString("-> %", dependency.error))}
+
         case .Missing:
             context.missing = true
             fail Errors.InvalidFormatError{Errors.mkString(Format.toString("-> %", dependency.error))}
+
         default:
             context.pending.add(target)
             fail Errors.InvalidFormatError{Errors.mkString(Format.toString("the dependency '%' is not cooked yet", name))}

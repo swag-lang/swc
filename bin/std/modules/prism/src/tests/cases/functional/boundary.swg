@@ -67,7 +67,7 @@ func graphicsApiNamed(source: string)->string
             }
 
             start = i + 1
-            i += 1
+            i     += 1
             continue
         }
 
@@ -86,7 +86,7 @@ func graphicsApiNamed(source: string)->string
         }
 
         start = i + 1
-        i += 1
+        i     += 1
     }
 
     return ""

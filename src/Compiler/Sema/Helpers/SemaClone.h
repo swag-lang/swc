@@ -23,9 +23,9 @@ namespace SemaClone
 
         const Ast* sourceAst = nullptr;
 
-        bool preserveFunctionGenerics  = false;
-        bool preserveBindingExprState  = false;
-        bool duplicateRuntimeStorage   = false;
+        bool preserveFunctionGenerics   = false;
+        bool preserveBindingExprState   = false;
+        bool duplicateRuntimeStorage    = false;
         bool rebindInlineReturnLiterals = false;
 
         // Preserve resolved symbols on same-AST clones, as cross-AST cloning already does.

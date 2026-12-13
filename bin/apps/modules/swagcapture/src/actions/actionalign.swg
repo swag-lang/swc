@@ -7,15 +7,15 @@ impl ActionAlign
 {
     const CommandPrefix = "capture.align."
 
-    const AlignLeft = "capture.align.alignLeft"
-    const AlignCenter = "capture.align.alignCenter"
-    const AlignRight = "capture.align.alignRight"
-    const AlignTop = "capture.align.alignTop"
-    const AlignMiddle = "capture.align.alignMiddle"
-    const AlignBottom = "capture.align.alignBottom"
-    const SendToFront = "capture.align.sendToFront"
-    const SendToBack = "capture.align.sendToBack"
-    const MoveForward = "capture.align.moveForward"
+    const AlignLeft    = "capture.align.alignLeft"
+    const AlignCenter  = "capture.align.alignCenter"
+    const AlignRight   = "capture.align.alignRight"
+    const AlignTop     = "capture.align.alignTop"
+    const AlignMiddle  = "capture.align.alignMiddle"
+    const AlignBottom  = "capture.align.alignBottom"
+    const SendToFront  = "capture.align.sendToFront"
+    const SendToBack   = "capture.align.sendToBack"
+    const MoveForward  = "capture.align.moveForward"
     const MoveBackward = "capture.align.moveBackward"
 }
 

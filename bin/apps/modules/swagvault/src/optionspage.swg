@@ -307,8 +307,9 @@ impl OptionsPage
         for minutes in MainWindow.IdleChoices
         {
             let option = Format.toString("--minutes=%", minutes)
-            let item = menu.addRadioItem(Format.toString(appStrings().ui_Minutes, minutes), VaultCommands.IdleTimeout,
-                                         checked: minutes == .window.autoUnmount.idleMinutes)
+            let item   = menu.addRadioItem(Format.toString(appStrings().ui_Minutes, minutes),
+                                           VaultCommands.IdleTimeout,
+                                           checked: minutes == .window.autoUnmount.idleMinutes)
             item.icon = icon
             item.setArguments([option.toString()])
         }

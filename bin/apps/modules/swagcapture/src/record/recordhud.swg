@@ -605,7 +605,7 @@ impl RecordHud
             .prepOptions.add(createRecordOption(me, .theme().icon(.Volume), texts.ui_AimSoundUnavailable, false, enabled: false))
         }
 
-        .qualityButton             = createQualityOption(me, me, options)
+        .qualityButton = createQualityOption(me, me, options)
         .recordingControls.quality = .qualityButton
     }
 }

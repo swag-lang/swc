@@ -302,11 +302,12 @@ public impl Scene
         let directory = Path.directoryName(fileName) orelse "."
         if options.deferMeshBuffers or options.deferImageFiles
         {
-            var stream = try File.open(fileName, .Open, .Read, .ReadWrite | .Delete)
-            let size   = try stream.size()
+            var stream    = try File.open(fileName, .Open, .Read, .ReadWrite | .Delete)
+            let size      = try stream.size()
             var head: [SignatureHeadBytes] u8
             let signature = head[until Math.min(size, head.count)]
-            if try stream.readExact(signature) and Gltf.isGlb(signature) and
+            if try stream.readExact(signature) and
+               Gltf.isGlb(signature) and
                (try selectImporter(fileName, signature)).type == #typeof(Gltf.Importer)
             {
                 return try Gltf.loadGlbFile(ref stream, size, directory, located)

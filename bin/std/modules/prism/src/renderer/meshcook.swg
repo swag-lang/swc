@@ -39,8 +39,8 @@ struct CookedMeshLevel
 // The levels of a primitive cooked in memory, finest first.
 struct CookedMesh
 {
-    levels: Array!{Array!{u8}}           // Encoded geometry of each level.
-    infos:  Array!{CookedMeshLevel}      // Description of each level.
+    levels: Array!{Array!{u8}}          // Encoded geometry of each level.
+    infos:  Array!{CookedMeshLevel}     // Description of each level.
 }
 
 impl MeshCook
@@ -97,7 +97,10 @@ impl MeshCook
         var head: CookedMeshDescriptor
         Memory.copy(ref head, descriptor.buffer, #sizeof(CookedMeshDescriptor))
         let expected = #sizeof(CookedMeshDescriptor) + cast(u64, head.levels) * #sizeof(CookedMeshLevel)
-        if head.levels == 0 or head.levels > MaxLevels or head.reserved != 0 or descriptor.count != expected
+        if head.levels == 0 or
+           head.levels > MaxLevels or
+           head.reserved != 0 or
+           descriptor.count != expected
         {
             return []
         }
@@ -281,8 +284,8 @@ func encodeLevel(output: *Array!{u8}, source: StreamedGeometry, streams: Geometr
         remap[vertex] = Swag.U32.Max
     }
 
-    var vertices: Array!{Vertex}
-    var extras:   Array!{f32}
+    var vertices:     Array!{Vertex}
+    var extras:       Array!{f32}
     var levelIndices: Array!{u32}
     levelIndices.resize(indices.count)
     for index, position in indices
@@ -363,7 +366,7 @@ func cookedLevelsOf(data: [..] const u8)->{levels: [..] const CookedMeshLevel, p
         fail Errors.InvalidFormatError{"a cooked primitive delivered an invalid descriptor"}
     }
 
-    var parts:  Array!{[..] const u8}
+    var parts: Array!{[..] const u8}
     var offset = size
     for level in levels
     {

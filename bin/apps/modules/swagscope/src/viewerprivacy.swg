@@ -11,16 +11,16 @@ struct ViewerPrivacySource
 // Owns the retention policy and cleanup work for one Scope window.
 struct ViewerPrivacy
 {
-    late window:  *ViewerWindow
-    sources:      Array!{ViewerPrivacySource}
-    scan:         ViewerPrivacyScan
-    dirty:        bool
-    cleanup:      Viewer.BackgroundOperation
-    queue:        Array!{String}
-    batch:        Array!{String}
-    musicChoices: Array!{MusicChoice}
-    folderViews:  Array!{ExplorerFolderState}
-    caption:      maybe *CaptionButton
+    late window:      *ViewerWindow
+    sources:          Array!{ViewerPrivacySource}
+    scan:             ViewerPrivacyScan
+    dirty:            bool
+    cleanup:          Viewer.BackgroundOperation
+    queue:            Array!{String}
+    batch:            Array!{String}
+    musicChoices:     Array!{MusicChoice}
+    folderViews:      Array!{ExplorerFolderState}
+    caption:          maybe *CaptionButton
     fileStoreCaption: maybe *CaptionButton
 }
 
@@ -30,7 +30,7 @@ impl ViewerPrivacy
     {
         .caption = CaptionButton.createLeading(unwrap .window.surface, .Lock)
         .caption.hide()
-        .fileStoreCaption = CaptionButton.createLeading(.window.surface, .Information)
+        .fileStoreCaption         = CaptionButton.createLeading(.window.surface, .Information)
         .fileStoreCaption.toolTip = appStrings().explore_FileStoreMode
         .fileStoreCaption.hide()
     }
@@ -59,7 +59,7 @@ impl ViewerPrivacy
 
         caption.show(privateMode and not .window.fullScreen)
         let fileStoreMode = .window.isExploring() and .window.explorer and .window.explorer.listing.isFileStore
-        let storeCaption = owner.privacy.fileStoreCaption
+        let storeCaption  = owner.privacy.fileStoreCaption
         if storeCaption
         {
             storeCaption.toolTip = appStrings().explore_FileStoreMode

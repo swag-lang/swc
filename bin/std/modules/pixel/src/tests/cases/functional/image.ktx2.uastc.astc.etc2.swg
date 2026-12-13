@@ -172,6 +172,7 @@ const Etc2Options: Pixel.DecodeOptions = {transcodeTarget: .ETC2}
     var etcReader = expect ImageReader.decode("normal.ktx2", bytes.toSlice(), Etc2Options)
     let etc2      = expect etcReader.readCompressedTexture(0)
     Swag.require(etc2.format == .ETC2RGB and etc2.data().count == 16 * 16 * 8 and not etc2.hasAlpha)
+
     // The encoder's ETC hints land about 2 dB under a search of every flip, mode and intensity.
     let transcoded = expect etc2.decode()
     var squared: f64

@@ -213,17 +213,17 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     for distance, index in [3_f32, 24_f32]
     {
         var renderer = expect Renderer.create(gpu)
-        renderer.settings.screenSpace.enabled = true
+        renderer.settings.screenSpace.enabled             = true
         renderer.settings.screenSpace.reflections.enabled = false
-        renderer.settings.tracedReflections.enabled = true
-        renderer.settings.tracedReflections.resolution = .Full
-        renderer.settings.tracedReflections.samples = 1
-        renderer.settings.environmentIntensity = 0.1
+        renderer.settings.tracedReflections.enabled       = true
+        renderer.settings.tracedReflections.resolution    = .Full
+        renderer.settings.tracedReflections.samples       = 1
+        renderer.settings.environmentIntensity            = 0.1
         expect renderer.upload(ref scene)
 
         var camera: OrbitCamera
-        camera.distance = distance
-        camera.pitch = Angle.fromDegrees(30)
+        camera.distance    = distance
+        camera.pitch       = Angle.fromDegrees(30)
         camera.sceneRadius = 16
         for 8
         {
@@ -267,7 +267,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
             addTracedBox(ref scene, {-6, -0.2, -6}, {6, 0, 6}, 1)
         }
 
-        var sky = Pixel.Image.create(16, 8, .RGBF32)
+        var sky    = Pixel.Image.create(16, 8, .RGBF32)
         let texels = Swag.makeSlice(cast([*] Vector3, sky.pixels.storage()), 16 * 8)
         for ref texel in texels
         {
@@ -276,20 +276,20 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
 
         var renderer = expect Renderer.create(gpu)
         renderer.settings.toneMapper = .Clamp
-        renderer.settings.screenSpace.enabled = mirror
+        renderer.settings.screenSpace.enabled             = mirror
         renderer.settings.screenSpace.reflections.enabled = false
-        renderer.settings.tracedReflections.enabled = mirror
-        renderer.settings.tracedReflections.resolution = .Full
-        renderer.settings.tracedReflections.samples = 1
+        renderer.settings.tracedReflections.enabled       = mirror
+        renderer.settings.tracedReflections.resolution    = .Full
+        renderer.settings.tracedReflections.samples       = 1
         expect renderer.setEnvironment(sky)
         expect renderer.upload(ref scene)
         var world: RenderWorld
         world.extract(ref scene)
 
         var camera: OrbitCamera
-        camera.target = mirror ? {} : {0, 0.2, -1.6}
-        camera.distance = mirror ? 4 : 5.612
-        camera.pitch = Angle.fromDegrees(mirror ? 7.125 : -7.125)
+        camera.target      = mirror ? {} : {0, 0.2, -1.6}
+        camera.distance    = mirror ? 4 : 5.612
+        camera.pitch       = Angle.fromDegrees(mirror ? 7.125 : -7.125)
         camera.sceneRadius = 8
         for 12
         {

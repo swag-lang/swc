@@ -35,10 +35,10 @@ struct AnimationSampler
 {
     public
     {
-        times:         Array!{f32}                // Keyframe times in seconds, strictly increasing.
-        values:        Array!{f32}                // Keyframe values, laid out by `interpolation`.
-        components:    u32                        // Numbers per value: 3, 4, or the morph target count.
-        interpolation: Interpolation = .Linear    // How values between keyframes are computed.
+        times:         Array!{f32}     // Keyframe times in seconds, strictly increasing.
+        values:        Array!{f32}     // Keyframe values, laid out by `interpolation`.
+        components:    u32             // Numbers per value: 3, 4, or the morph target count.
+        interpolation: Interpolation = .Linear     // How values between keyframes are computed.
     }
 }
 
@@ -53,9 +53,9 @@ struct AnimationChannel
 {
     public
     {
-        node:    u32               // Index in [[Prism.Scene.nodes]].
+        node:    u32     // Index in [[Prism.Scene.nodes]].
         path:    AnimationPath     // Property of the node.
-        sampler: u32               // Index in the samplers of the animation.
+        sampler: u32     // Index in the samplers of the animation.
     }
 }
 
@@ -66,7 +66,7 @@ struct Animation
 {
     public
     {
-        name:     String                       // Name given by the source file, possibly empty.
+        name:     String     // Name given by the source file, possibly empty.
         channels: Array!{AnimationChannel}     // Animated node properties.
         samplers: Array!{AnimationSampler}     // Keyframes the channels read.
     }
@@ -101,9 +101,9 @@ struct Skin
 {
     public
     {
-        name:                String                // Name given by the source file, possibly empty.
-        joints:              Array!{u32}           // Joint nodes, indices in [[Prism.Scene.nodes]]; see below for absent ones.
+        name:     String                 // Name given by the source file, possibly empty.
+        joints:   Array!{u32}            // Joint nodes, indices in [[Prism.Scene.nodes]]; see below for absent ones.
         inverseBindMatrices: Array!{Matrix4x4}     // One per joint, for row vectors.
-        skeleton:            u32 = Swag.U32.Max    // Common root of the joints when the file names one, else `Swag.U32.Max`.
+        skeleton: u32 = Swag.U32.Max     // Common root of the joints when the file names one, else `Swag.U32.Max`.
     }
 }

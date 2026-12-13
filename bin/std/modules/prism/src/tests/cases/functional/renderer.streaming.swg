@@ -13,11 +13,11 @@ const LevelBytes = 262_144_u64
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var array: ElementArray
+    let gpu:    IDevice = ref device
+    var array:  ElementArray
     defer array.release(gpu)
     var elements: [16] Vector4
-    var dirty: DirtyRecords
+    var dirty:    DirtyRecords
     dirty.markAll()
     expect dirty.write(gpu, ref array, elements, 2)
     Swag.require(array.count == 16 and dirty.isClean() and device.bufferWrites.isEmpty())
@@ -57,8 +57,8 @@ const LevelBytes = 262_144_u64
     addImageFile(ref scene, second)
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(ref device)
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(ref device)
     renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -113,8 +113,8 @@ const LevelBytes = 262_144_u64
     addImageFile(ref scene, second)
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(ref device)
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(ref device)
     renderer.settings.screenSpace.enabled = false
     renderer.settings.emissiveLights      = true
     let budget = 2 * TailBytes + LevelBytes + 4096
@@ -131,7 +131,10 @@ const LevelBytes = 262_144_u64
     drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Renderer)->bool => streamed(renderer, 0).stage == .Complete and streamed(renderer, 1).resident == 1)
     var stats = renderer.imageStreamingStats()
     Swag.require(streamed(ref renderer, 1).target == 1 and stats.evicted == 0)
-    Swag.require(stats.resident == 2 * TailBytes + LevelBytes and stats.visible == 1 and stats.visibleSettled == 1 and stats.settled == 2)
+    Swag.require(stats.resident == 2 * TailBytes + LevelBytes and
+                 stats.visible == 1 and
+                 stats.visibleSettled == 1 and
+                 stats.settled == 2)
 
     camera.fit(squareBounds(1))
     drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Renderer)->bool => streamed(renderer, 1).stage == .Complete)

@@ -680,7 +680,7 @@ impl Grid
     mtd editHeaderFilter(address: Address)
     {
         let arguments = filterArguments(address)
-        let tokens = CommandLine.argumentViews(arguments.toSlice())
+        let tokens    = CommandLine.argumentViews(arguments.toSlice())
         .sendCommandEvent(WorkbookCommands.Filter, tokens.toSlice())
     }
 
@@ -732,7 +732,7 @@ impl Grid
         {
             menu.addSeparator()
             let options = pivotArguments(pivotIndex)
-            let tokens = CommandLine.argumentViews(options.toSlice())
+            let tokens  = CommandLine.argumentViews(options.toSlice())
             menu.addItem(Format.toString("%…", texts().ui_ChoosePivotValues), WorkbookCommands.PivotValues).setArguments(tokens.toSlice())
         }
 
@@ -751,8 +751,7 @@ impl Grid
         {
             if let cell = sheet.cellAt({pivot.filterHeader.row, column})
             {
-                addPivotMenuChoice(menu, cell.text.count ? cell.text : texts().ui_FilterBlank,
-                                   WorkbookCommands.PivotColumn, index, Format.toString("%", column), axis.selected == column)
+                addPivotMenuChoice(menu, cell.text.count ? cell.text : texts().ui_FilterBlank, WorkbookCommands.PivotColumn, index, Format.toString("%", column), axis.selected == column)
             }
         }
 

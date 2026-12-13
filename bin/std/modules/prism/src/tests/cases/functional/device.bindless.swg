@@ -21,13 +21,13 @@ const BindlessSlots: [2] RecordedSlot = [{kind: .Texture, offset: 0, samplerOffs
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let pixel: [4] u8 = [255, 0, 0, 255]
-    let red     = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, pixel)
-    let green   = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, pixel)
-    let sampler = expect gpu.createSampler({})
-    let buffer  = expect gpu.createBuffer(BufferDesc{size: 64, usage: .Storage}, [])
-    let target  = expect gpu.createTarget({width: 4, height: 4, sampled: true})
+    let gpu:    IDevice = ref device
+    let pixel:  [4] u8  = [255, 0, 0, 255]
+    let red             = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, pixel)
+    let green           = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, pixel)
+    let sampler         = expect gpu.createSampler({})
+    let buffer          = expect gpu.createBuffer(BufferDesc{size: 64, usage: .Storage}, [])
+    let target          = expect gpu.createTarget({width: 4, height: 4, sampled: true})
 
     let first  = expect gpu.createTextureDescriptor(red)
     let second = expect gpu.createTextureDescriptor(green)
@@ -49,15 +49,15 @@ const BindlessSlots: [2] RecordedSlot = [{kind: .Texture, offset: 0, samplerOffs
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let pixel: [4] u8 = [0, 255, 0, 255]
-    let texture = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, pixel)
-    let sampler = expect gpu.createSampler({magFilter: .Nearest})
-    let values  = expect gpu.createBuffer(BufferDesc{size: 64, usage: .Storage}, [])
-    let target  = expect gpu.createTarget({width: 4, height: 4})
-    let image   = expect gpu.createTextureDescriptor(texture)
-    let filter  = expect gpu.createSamplerDescriptor(sampler)
-    let storage = expect gpu.createBufferDescriptor(values, 0, 64)
+    let gpu:    IDevice = ref device
+    let pixel:  [4] u8  = [0, 255, 0, 255]
+    let texture         = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, pixel)
+    let sampler         = expect gpu.createSampler({magFilter: .Nearest})
+    let values          = expect gpu.createBuffer(BufferDesc{size: 64, usage: .Storage}, [])
+    let target          = expect gpu.createTarget({width: 4, height: 4})
+    let image           = expect gpu.createTextureDescriptor(texture)
+    let filter          = expect gpu.createSamplerDescriptor(sampler)
+    let storage         = expect gpu.createBufferDescriptor(values, 0, 64)
 
     let draw = expect gpu.createPipeline({shaders: {"vertex", "fragment"},
                                           pushConstantBytes: cast(u32, #sizeof(BindlessConstants)),

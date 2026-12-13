@@ -1137,13 +1137,13 @@ impl View
             return
         }
 
-        let run      = entry.run
-        let id       = entry.commandId()
-        let command  = String.from(id orelse entry.bindId.toString())
-        let values = entry.arguments
+        let run       = entry.run
+        let id        = entry.commandId()
+        let command   = String.from(id orelse entry.bindId.toString())
+        let values    = entry.arguments
         let arguments = CommandLine.argumentViews(values.toSlice())
-        let receiver = entry.target
-        let target   = receiver orelse .ownerOrParent()
+        let receiver  = entry.target
+        let target    = receiver orelse .ownerOrParent()
         if entry.id and not entry.target and arguments.isEmpty()
         {
             .remember(command)

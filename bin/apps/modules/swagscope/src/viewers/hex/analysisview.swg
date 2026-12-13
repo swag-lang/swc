@@ -172,7 +172,6 @@ struct AnalysisView
     algorithms:   AnalysisAlgorithms
     offsetDigits: u64 = 8
     selection:    bool
-
 }
 
 private impl AnalysisView
@@ -266,7 +265,7 @@ private impl AnalysisView
     mtd revealResult(offset, length: u64)
     {
         let start = Format.toString("--offset=%", offset)
-        let size = Format.toString("--length=%", length)
+        let size  = Format.toString("--length=%", length)
         .commandTarget.sendCommandEvent(Action.GoTo, [start.toString(), size.toString()])
     }
 

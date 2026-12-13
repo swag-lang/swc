@@ -724,16 +724,24 @@ private impl Panel
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         entries.add(appStrings().cmd_ReturnToExplorer, .ChevronLeft, func|view = me|() { view.returnToEntries() }, disabled: not .backButton.isEnabled(), bindId: "scope.archive.returnToEntries")
-        entries.add(appStrings().cmd_OpenChosen, .OpenFile, func|view = me|() { view.previewSelectedEntry() },
-                    disabled: .selectedEntryIndex() == Swag.U64.Max, bindId: "scope.archive.previewEntry")
-        entries.addArgumentCommand("scope.archive.sortColumn", appStrings().cmd_SortAscending, .Sort, func|view = me|(args)
-        {
-            let sort = Viewer.sortColumnArguments(args, 2, view.sortColumn, view.descending)
-            if sort.column < 2
-            {
-                view.sortEntries(sort.column, sort.descending)
-            }
-        }, list: false, argumentHelp: "Use --column with a one-based column number. Use --descending=true or --descending=false to specify the direction.")
+        entries.add(appStrings().cmd_OpenChosen,
+                    .OpenFile,
+                    func|view = me|() { view.previewSelectedEntry() },
+                    disabled: .selectedEntryIndex() == Swag.U64.Max,
+                    bindId: "scope.archive.previewEntry")
+        entries.addArgumentCommand("scope.archive.sortColumn",
+                                   appStrings().cmd_SortAscending,
+                                   .Sort,
+                                   func|view = me|(args)
+                                   {
+                                       let sort = Viewer.sortColumnArguments(args, 2, view.sortColumn, view.descending)
+                                       if sort.column < 2
+                                       {
+                                           view.sortEntries(sort.column, sort.descending)
+                                       }
+                                   },
+                                   list: false,
+                                   argumentHelp: "Use --column with a one-based column number. Use --descending=true or --descending=false to specify the direction.")
 
         if entries.prefix == .Action or entries.query.count
         {

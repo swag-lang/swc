@@ -176,6 +176,7 @@ using Core, Gui, Pixel
     window.explorerActive = true
     let file = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("row-media-%.mp3", Guid64.random()))
     discard expect File.writeAllText(file, "fixture")
+
     // The Explorer keys a preview by the part of the settings that changes it.
     let key = expect ThumbnailCache.key(file, settings: ThumbnailSettings.cacheIdentity(ThumbnailSettings.capture(window), file))
     defer

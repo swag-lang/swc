@@ -84,7 +84,7 @@ func lookupOf(loader: *Streaming.Loader, files: *Streaming.FileSource, cache: *C
     let cache0 = ref cache
     let runsOf = ref runs
     let key    = lookup.key
-    let cook = func|cache0, runsOf, key|(context: *Streaming.DecodeContext) fail
+    let cook   = func|cache0, runsOf, key|(context: *Streaming.DecodeContext) fail
     {
         discard runsOf.add(1)
         if not context.isCancelled()
@@ -103,7 +103,7 @@ func lookupOf(loader: *Streaming.Loader, files: *Streaming.FileSource, cache: *C
     // Released before it ran: cancelled.
     var builder = Cook.KeyBuilder.create(Upper)
     builder.addNumber("other", 1)
-    let other = builder.finish()
+    let other     = builder.finish()
     let cancelled = loader.request({priority: 1, key: other.value64(), decode: cook})
     loader.release(cancelled)
     var delivered: Array!{Streaming.Request}

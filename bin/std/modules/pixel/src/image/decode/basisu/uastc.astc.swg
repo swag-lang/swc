@@ -113,8 +113,8 @@ func putSequence(target: *AstcBits, position: u64, codes: [*] const u8, count, b
 
         if radix == 3
         {
-            let t = cast(u64, TritEncode[digits])
-            let firstPart = cast(u64, plain[0]) | ((t & 3) << bits) | (cast(u64, plain[1]) << (2 + bits))
+            let t          = cast(u64, TritEncode[digits])
+            let firstPart  = cast(u64, plain[0]) | ((t & 3) << bits) | (cast(u64, plain[1]) << (2 + bits))
             let secondPart = ((t >> 2) & 3) |
                              (cast(u64, plain[2]) << 2) |
                              (((t >> 4) & 1) << (2 + bits)) |
@@ -127,7 +127,7 @@ func putSequence(target: *AstcBits, position: u64, codes: [*] const u8, count, b
         }
         else
         {
-            let q = cast(u64, QuintEncode[digits])
+            let q     = cast(u64, QuintEncode[digits])
             let group = cast(u64, plain[0]) |
                         ((q & 7) << bits) |
                         (cast(u64, plain[1]) << (3 + bits)) |
@@ -248,7 +248,7 @@ func transcodeAstc(source: [*] const u8, target: [*] u8)
         // The weights fill the block from its top bit down, each with its bits reversed: bit `p`
         // of the packed weights lands at bit `127 - p`, which reverses the whole 128 bits.
         bits.high |= Math.reverse(unpacked.packedWeights[0] ^ mirror[0])
-        bits.low |= Math.reverse(unpacked.packedWeights[1] ^ mirror[1])
+        bits.low  |= Math.reverse(unpacked.packedWeights[1] ^ mirror[1])
     }
 
     let words = cast([*] u64, target)

@@ -117,10 +117,10 @@ func polarCap()->Primitive
 // it has none.
 #test
 {
-    let positions: [7] Vector3 = [{0, 0, 0}, {1, 0, 0.2}, {0, 1, 0}, {1, 1, 0.3}, {1, 0, 0.2}, {2, 0.5, 0}, {1, 0, 0.2}]
-    let normals:   [7] Vector3 = [{0, 0, 1}, {0.1, 0, 0.995}, {0, 0, 1}, {0.2, 0, 0.98}, {0.1, 0, 0.995}, {0, 0, 1}, {0, 0, 1}]
-    let texCoords: [7] Vector2 = [{0, 1}, {0.5, 1}, {0, 0.3}, {0.6, 0.2}, {0.5, 1}, {1, 0.6}, {0.7, 0.9}]
-    let indices:   [12] u32    = [0, 1, 2, 2, 4, 3, 4, 5, 3, 1, 6, 5]
+    let positions: [7] Vector3  = [{0, 0, 0}, {1, 0, 0.2}, {0, 1, 0}, {1, 1, 0.3}, {1, 0, 0.2}, {2, 0.5, 0}, {1, 0, 0.2}]
+    let normals:   [7] Vector3  = [{0, 0, 1}, {0.1, 0, 0.995}, {0, 0, 1}, {0.2, 0, 0.98}, {0.1, 0, 0.995}, {0, 0, 1}, {0, 0, 1}]
+    let texCoords: [7] Vector2  = [{0, 1}, {0.5, 1}, {0, 0.3}, {0.6, 0.2}, {0.5, 1}, {1, 0.6}, {0.7, 0.9}]
+    let indices:   [12] u32     = [0, 1, 2, 2, 4, 3, 4, 5, 3, 1, 6, 5]
     let expected:  [12] Vector4 = [
         {1, 0, 0, 1}, {0.994323, -0.036523, -0.099936, 1}, {0.998068, -0.062137, 0, 1},
         {0.998068, -0.062137, 0, 1}, {0.994323, -0.036523, -0.099936, 1}, {0.97668, -0.079497, -0.19944, 1},
@@ -178,7 +178,7 @@ func polarCap()->Primitive
 // the coordinates of its normal texture.
 #test
 {
-    var scene: Scene
+    var scene:        Scene
     var normalMapped: Material
     normalMapped.setTexture(.Normal, {texture: 0, texCoord: 1})
     var unlit = normalMapped

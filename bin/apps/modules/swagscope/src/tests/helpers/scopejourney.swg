@@ -62,7 +62,7 @@ impl ScopeJourney
 
     mtd copyData(name: string, asName: string, loc: Swag.SourceCodeLocation = #callerlocation)->String
     {
-        let path  = Path.combine(.root, asName)
+        let path   = Path.combine(.root, asName)
         let parent = Path.directoryName(path) orelse ""
         expect Directory.create(parent, recurse: true)
         let bytes = expect File.readAllBytes(scopeTestFixturePath(name, loc))

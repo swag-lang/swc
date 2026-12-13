@@ -7,13 +7,13 @@ impl ActionMoveSel
 {
     const CommandPrefix = "capture.selection.move."
 
-    const Left = "capture.selection.move.left"
-    const Top = "capture.selection.move.top"
-    const Right = "capture.selection.move.right"
-    const Bottom = "capture.selection.move.bottom"
-    const Left1 = "capture.selection.move.left1"
-    const Top1 = "capture.selection.move.top1"
-    const Right1 = "capture.selection.move.right1"
+    const Left    = "capture.selection.move.left"
+    const Top     = "capture.selection.move.top"
+    const Right   = "capture.selection.move.right"
+    const Bottom  = "capture.selection.move.bottom"
+    const Left1   = "capture.selection.move.left1"
+    const Top1    = "capture.selection.move.top1"
+    const Right1  = "capture.selection.move.right1"
     const Bottom1 = "capture.selection.move.bottom1"
 }
 

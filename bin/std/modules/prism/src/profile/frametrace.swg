@@ -26,7 +26,7 @@ struct FrameTrace
     events:    String     // Events of the frames added, separated by commas.
     origin:    u64        // Profiler clock at the start of the first frame added.
     frames:    u32
-    lastFrame: u64        // Index of the last frame added.
+    lastFrame: u64     // Index of the last frame added.
 }
 
 impl FrameTrace
@@ -104,7 +104,11 @@ private impl FrameTrace
         .events += "{\"name\":"
         appendQuoted(ref .events, name)
         .events += Format.toString(",\"cat\":\"%\",\"ph\":\"X\",\"pid\":%,\"tid\":%,\"ts\":%{f3},\"dur\":%{f3}}",
-                                   category, process, thread, start, Math.max(duration, 0.0))
+                                   category,
+                                   process,
+                                   thread,
+                                   start,
+                                   Math.max(duration, 0.0))
     }
 }
 
@@ -129,10 +133,12 @@ private func appendQuoted(output: *String, text: string)
         case '"', '\\':
             output.append('\\'_u8)
             output.append(byte)
+
         case 0 to 0x1F:
             output.append("\\u00")
             output.append(Hex[byte >> 4])
             output.append(Hex[byte & 0xF])
+
         default:
             output.append(byte)
         }

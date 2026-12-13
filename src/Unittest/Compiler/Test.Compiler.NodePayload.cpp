@@ -516,9 +516,9 @@ SWC_TEST_BEGIN(NodePayload_InlineAggregateReturnRebindsItsImplicitCast)
     const AstNodeRef earlyExprRef      = ast.node(earlyRef).cast<AstReturnStmt>().nodeExprRef;
 
     // Publish the callee's implicit cast between two expansions of the same return.
-    const AstNodeRef castRef      = Cast::createCast(sema, ctx.typeMgr().typeU32(), literalRef);
-    const AstNodeRef lateRef      = SemaClone::cloneAst(sema, returnRef, context);
-    const AstNodeRef lateExprRef  = ast.node(lateRef).cast<AstReturnStmt>().nodeExprRef;
+    const AstNodeRef castRef     = Cast::createCast(sema, ctx.typeMgr().typeU32(), literalRef);
+    const AstNodeRef lateRef     = SemaClone::cloneAst(sema, returnRef, context);
+    const AstNodeRef lateExprRef = ast.node(lateRef).cast<AstReturnStmt>().nodeExprRef;
     if (sema.resolvedNodeRef(earlyExprRef) != earlyExprRef || sema.resolvedNodeRef(lateExprRef) != lateExprRef)
         return Result::Error;
     if (sema.resolvedNodeRef(literalRef) != castRef)

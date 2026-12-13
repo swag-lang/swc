@@ -352,16 +352,11 @@ func cubeDirection(face: u32, u, v: f32)->Vector3
 {
     switch face
     {
-    case 0:
-        return Vector3{1, -v, -u}.normalized()
-    case 1:
-        return Vector3{-1, -v, u}.normalized()
-    case 2:
-        return Vector3{u, 1, v}.normalized()
-    case 3:
-        return Vector3{u, -1, -v}.normalized()
-    case 4:
-        return Vector3{u, -v, 1}.normalized()
+    case 0: return Vector3{1, -v, -u}.normalized()
+    case 1: return Vector3{-1, -v, u}.normalized()
+    case 2: return Vector3{u, 1, v}.normalized()
+    case 3: return Vector3{u, -1, -v}.normalized()
+    case 4: return Vector3{u, -v, 1}.normalized()
     }
 
     return Vector3{-u, -v, -1}.normalized()
@@ -408,7 +403,7 @@ func readCubeTexels(gpu: Prism.IDevice, cube: Prism.CubeMap)->CubeTexels
 func referenceSpecular(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
 {
     let a2 = roughness * roughness * roughness * roughness
-    var sum: Vector3
+    var sum:    Vector3
     var weight: f32
     for index in source.directions.count
     {
@@ -422,7 +417,7 @@ func referenceSpecular(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
         let nh = (n + l).normalized().dot(n)
         let d  = nh * nh * (a2 - 1) + 1
         let w  = a2 / (d * d) * nl * source.solidAngle[index]
-        sum += source.radiance[index] * w
+        sum    += source.radiance[index] * w
         weight += w
     }
 
@@ -503,7 +498,7 @@ func referenceSpecular(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
 func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
 {
     let inverse = 1 / Math.max(roughness * roughness, 1e-6)
-    var sum: Vector3
+    var sum:    Vector3
     var weight: f32
     for index in source.directions.count
     {
@@ -517,7 +512,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
         let nh   = (n + l).normalized().dot(n)
         let sinH = Math.sqrt(Math.max(1 - nh * nh, 0))
         let w    = (2 + inverse) * Math.pow(sinH, inverse) * nl * source.solidAngle[index]
-        sum += source.radiance[index] * w
+        sum    += source.radiance[index] * w
         weight += w
     }
 
@@ -719,9 +714,9 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     let image = expect gpu.readTexture({output})
     for i in 5
     {
-        let nv = 0.2_f32 * (cast(f32, i) + 0.5)
+        let nv       = 0.2_f32 * (cast(f32, i) + 0.5)
         let expected = 0.25_f32 / (nv * Math.sqrt(nv * nv * 0.9375 + 0.0625))
-        let actual = texelAt(image, cast(s32, i), 0)
+        let actual   = texelAt(image, cast(s32, i), 0)
         Swag.require(Math.abs(actual.x - 1) < 0.0001 and actual.w == 0)
         Swag.require(Math.abs(actual.y - expected) < 0.0001 and Math.abs(actual.z - expected) < 0.0001)
     }

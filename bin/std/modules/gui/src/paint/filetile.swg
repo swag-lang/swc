@@ -18,10 +18,10 @@ struct FolderItem
 {
     public
     {
-        texture: Texture = {}     // Preview of the item, cropped to its slot.
-        source:  Math.Rectangle   // Part of `texture` holding the preview, in texels; empty takes it whole.
-        icon:    Icon    = {}     // Kind of the item when it has no preview.
-        folder:  bool             // A folder inside the folder, drawn as a small silhouette.
+        texture: Texture = {}       // Preview of the item, cropped to its slot.
+        source:  Math.Rectangle     // Part of `texture` holding the preview, in texels; empty takes it whole.
+        icon:    Icon    = {}       // Kind of the item when it has no preview.
+        folder:  bool               // A folder inside the folder, drawn as a small silhouette.
     }
 }
 
@@ -51,7 +51,7 @@ struct Content
         // degrees. It shows up to four of `inside`, or three and the count of the rest when it
         // holds more than four, and `emptyLabel` when it holds nothing. `held` is
         // `Swag.U64.Max` when the folder was not counted: the silhouette then stands alone.
-        folder:     bool = false
+        folder:     bool   = false
         inside:     [..] const FolderItem = []
         held:       u64    = Swag.U64.Max
         emptyLabel: string = ""
@@ -307,9 +307,12 @@ private func paintFolder(host: *Wnd, painter: *Painter, rect: Math.Rectangle, co
         {
         case 1:
             cell = body
+
         case 2:
             cell = Math.Rectangle{body.x + cast(f32, slot) * (halfW + gap), body.y, halfW, body.height}
+
         case 3:
+
             // Three items: the first stands tall, the two others share the other column.
             let lead = Math.round((body.width - gap) * 0.58)
             if slot == 0
@@ -320,6 +323,7 @@ private func paintFolder(host: *Wnd, painter: *Painter, rect: Math.Rectangle, co
             {
                 cell = Math.Rectangle{body.x + lead + gap, body.y + cast(f32, slot - 1) * (halfH + gap), body.width - lead - gap, halfH}
             }
+
         default:
             cell = Math.Rectangle{body.x + cast(f32, slot % 2) * (halfW + gap), body.y + cast(f32, slot / 2) * (halfH + gap), halfW, halfH}
         }

@@ -51,7 +51,7 @@ public impl Primitive
         {
             let tangent = cornerTangents[corner]
             let source  = .indices[corner]
-            var vertex = source
+            var vertex  = source
             if tangents[vertex].w == 0
             {
                 tangents[vertex] = tangent
@@ -283,9 +283,9 @@ private impl MikkTSpace
         func mix(hash: u64, value: f32)->u64 => (hash ^ bits(value)) * #wrap 0x100000001B3_u64
 
         let count = .flat ? .primitive.indices.count : .primitive.positions.count
-        var items:   Array!{u32}               // Welded item of each item.
-        var byKey:   HashTable!{u64, u32}      // First item of a hash, plus one.
-        var sameKey: Array!{u32}               // Next item of the same hash, plus one.
+        var items:   Array!{u32}     // Welded item of each item.
+        var byKey:   HashTable!{u64, u32}     // First item of a hash, plus one.
+        var sameKey: Array!{u32}     // Next item of the same hash, plus one.
         items.resize(count)
         sameKey.resize(count)
         for i in count
@@ -301,7 +301,10 @@ private impl MikkTSpace
 
             let entry = byKey.findOrAdd(hash)
             var found = entry.value
-            while found and (.position(found - 1) != position or .normal(found - 1) != normal or .texCoord(found - 1) != texCoord)
+            while found and
+                  (.position(found - 1) != position or
+                   .normal(found - 1) != normal or
+                   .texCoord(found - 1) != texCoord)
             {
                 found = sameKey[found - 1]
             }
@@ -508,7 +511,10 @@ private impl MikkTSpace
 
         // The first group to reach a face without a mapping direction gives it its orientation.
         let orient = .groups[group].orientPreserving
-        if info.flags & GroupWithAny and info.groups[0] == NoIndex and info.groups[1] == NoIndex and info.groups[2] == NoIndex
+        if info.flags & GroupWithAny and
+           info.groups[0] == NoIndex and
+           info.groups[1] == NoIndex and
+           info.groups[2] == NoIndex
         {
             info.flags = orient ? info.flags | OrientPreserving : info.flags & ~OrientPreserving
         }
@@ -553,7 +559,9 @@ private impl MikkTSpace
                 {
                     let other    = .groupFaces[group.first + j]
                     let joinsAny = ((flags | .triangles[other].flags) & GroupWithAny) != 0
-                    if joinsAny or other == face or (os[i].dot(os[j]) > SplitCosine and ot[i].dot(ot[j]) > SplitCosine)
+                    if joinsAny or
+                       other == face or
+                       (os[i].dot(os[j]) > SplitCosine and ot[i].dot(ot[j]) > SplitCosine)
                     {
                         members.add(other)
                     }
@@ -566,7 +574,7 @@ private impl MikkTSpace
                 Slice.sort(faces)
 
                 var tangent: Vector3
-                var known    = false
+                var known = false
                 for subgroup in subgroups where subgroup.count == count
                 {
                     if Slice.equals(Swag.makeSlice(members.buffer + subgroup.first, count), faces)
@@ -607,12 +615,12 @@ private impl MikkTSpace
                 continue
             }
 
-            let corner  = cornerOf(info.ids, vertex)
-            let normal  = .normal(vertex)
-            let here    = .position(info.ids[corner])
-            let before  = projectOnto(.position(info.ids[(corner + 2) % 3]) - here, normal)
-            let after   = projectOnto(.position(info.ids[(corner + 1) % 3]) - here, normal)
-            let angle   = Math.acos(Math.clamp(before.dot(after), -1, 1))
+            let corner = cornerOf(info.ids, vertex)
+            let normal = .normal(vertex)
+            let here   = .position(info.ids[corner])
+            let before = projectOnto(.position(info.ids[(corner + 2) % 3]) - here, normal)
+            let after  = projectOnto(.position(info.ids[(corner + 1) % 3]) - here, normal)
+            let angle  = Math.acos(Math.clamp(before.dot(after), -1, 1))
             result += projectOnto(info.os, normal) * angle
         }
 

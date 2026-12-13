@@ -158,10 +158,12 @@ impl Upscaler
     // last seen.
     mtd declareTemporal(graph: *RenderGraph, screenSpace: *const ScreenSpaceLighting, sceneColor: GraphResource, width, height: u32, historyValid: bool, settings: ScreenSpaceSettings, jitterPhases: u32)->GraphResource
     {
-        let colors    = graph.createHistory("upscaled scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let weights   = graph.createHistory("upscale weights", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let valid     = historyValid and screenSpace.previousDepthValid and
-                        graph.isHistoryValid(colors.previous) and graph.isHistoryValid(weights.previous)
+        let colors  = graph.createHistory("upscaled scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let weights = graph.createHistory("upscale weights", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let valid   = historyValid and
+                      screenSpace.previousDepthValid and
+                      graph.isHistoryValid(colors.previous) and
+                      graph.isHistoryValid(weights.previous)
         let constants = TemporalUpscaleConstants{view: screenSpace.viewDescriptor.index,
                                                  historyValid: valid ? 1 : 0,
                                                  outputWidth: width,

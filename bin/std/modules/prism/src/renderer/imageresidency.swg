@@ -83,12 +83,9 @@ internal impl ImageStreaming
     {
         switch image.stage
         {
-        case .Complete, .Failed:
-            return true
-        case .Levels, .Paused:
-            return image.resident <= image.target
-        default:
-            return false
+        case .Complete, .Failed: return true
+        case .Levels, .Paused:   return image.resident <= image.target
+        default: return false
         }
     }
 
@@ -110,10 +107,8 @@ internal impl ImageStreaming
     {
         switch image.stage
         {
-        case .Levels, .Complete, .Paused:
-            return image.levels.levelCount != 0 and image.dropTo < image.target
-        default:
-            return false
+        case .Levels, .Complete, .Paused: return image.levels.levelCount != 0 and image.dropTo < image.target
+        default: return false
         }
     }
 
@@ -176,7 +171,7 @@ internal impl ImageStreaming
             var height = image.wholeHeight
             while width > 1 or height > 1
             {
-                bytes += image.format.byteCount(width, height)
+                bytes  += image.format.byteCount(width, height)
                 width  = Math.max(width >> 1, 1)
                 height = Math.max(height >> 1, 1)
             }
@@ -185,7 +180,7 @@ internal impl ImageStreaming
             bytes *= copiesOf(image)
         }
 
-        .residentBytes = .residentBytes - image.residentBytes + bytes
+        .residentBytes      = .residentBytes - image.residentBytes + bytes
         image.residentBytes = bytes
     }
 
@@ -204,18 +199,20 @@ internal impl ImageStreaming
             {
             case .Idle, .Header:
                 continue
+
             case .Levels, .Paused, .Complete:
                 if not image.levels.levelCount
                 {
                     fixed += image.residentBytes
                     continue
                 }
+
             default:
                 fixed += image.residentBytes
                 continue
             }
 
-            fixed += .rangeBytes(image, .expectedFormat(image), image.tailFirst, image.levels.levelCount)
+            fixed        += .rangeBytes(image, .expectedFormat(image), image.tailFirst, image.levels.levelCount)
             image.target = image.tailFirst
             for step in image.tailFirst
             {
@@ -262,7 +259,7 @@ internal impl ImageStreaming
             if bytes <= room
             {
                 image.target = step.level
-                room -= bytes
+                room         -= bytes
             }
         }
 
@@ -332,10 +329,8 @@ internal impl ImageStreaming
             let count = tail ? image.levels.levelCount - image.tailFirst : 1
             switch .loader.state(image.requests[next])
             {
-            case .Ready, .Failed, .Released:
-                .keys.add((cast(u64, ~orderedBits(.levelPriority(image, next, count))) << 32) | index)
-            default:
-                break
+            case .Ready, .Failed, .Released: .keys.add((cast(u64, ~orderedBits(.levelPriority(image, next, count))) << 32) | index)
+            default: break
             }
         }
 
@@ -345,10 +340,10 @@ internal impl ImageStreaming
         var gpu    = 0_u64
         for key in .keys
         {
-            let index = cast(u32, key & 0xFFFF_FFFF)
-            let image = ref .images[index]
+            let index     = cast(u32, key & 0xFFFF_FFFF)
+            let image     = ref .images[index]
             let partFirst = cast(u32, .parts.count)
-            var level = image.resident
+            var level     = image.resident
             while level > image.target
             {
                 let tail  = level == image.levels.levelCount
@@ -385,8 +380,8 @@ internal impl ImageStreaming
 
                 .parts.add(data)
                 upload += data.count
-                gpu += bytes
-                level = next
+                gpu    += bytes
+                level  = next
             }
 
             let count = cast(u32, .parts.count) - partFirst
@@ -583,7 +578,9 @@ internal impl Renderer
             for image, index in streaming.images where streaming.canDrop(image)
             {
                 let level = streaming.levelPriority(image, image.dropTo, 1)
-                if chosen == Swag.U64.Max or level < priority or (level == priority and image.raisedFrame < streaming.images[chosen].raisedFrame)
+                if chosen == Swag.U64.Max or
+                   level < priority or
+                   (level == priority and image.raisedFrame < streaming.images[chosen].raisedFrame)
                 {
                     chosen   = index
                     priority = level
@@ -596,7 +593,7 @@ internal impl Renderer
             }
 
             let image = ref streaming.images[chosen]
-            freed += streaming.rangeBytes(image, image.format, image.dropTo, image.dropTo + 1)
+            freed        += streaming.rangeBytes(image, image.format, image.dropTo, image.dropTo + 1)
             image.dropTo += 1
         }
 
@@ -631,7 +628,7 @@ internal impl Renderer
 
         streaming.evicted += first - image.resident
         streaming.changes += 1
-        image.resident = first
+        image.resident    = first
         streaming.account(image)
         if image.stage == .Complete
         {

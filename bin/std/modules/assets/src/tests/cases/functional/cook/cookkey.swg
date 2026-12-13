@@ -90,14 +90,22 @@ const Thumbnail = Cook.Cooker{name: "thumbnail", version: 1}
 {
     var manifest = Cook.Manifest{asset: "scene", cooker: "scene", version: 3}
     manifest.sourceKey.digest[0] = 1
-    manifest.key.digest[1] = 2
+    manifest.key.digest[1]       = 2
     manifest.inputs.add(Cook.Input{"scene.txt", 4, 10})
     manifest.dependencies.add(Cook.ManifestDependency{"material", manifest.key, true})
     var bytes = manifest.encode()
-    let read = expect Cook.Manifest.decode(bytes.toSlice())
-    Swag.require(read.asset == "scene" and read.version == 3 and read.sourceKey == manifest.sourceKey and read.key == manifest.key)
-    Swag.require(read.inputs.count == 1 and read.inputs[0].path == "scene.txt" and read.inputs[0].offset == 4 and read.inputs[0].size == 10)
-    Swag.require(read.dependencies.count == 1 and read.dependencies[0].discovered and read.discoveredKeys().count == 1)
+    let read  = expect Cook.Manifest.decode(bytes.toSlice())
+    Swag.require(read.asset == "scene" and
+                 read.version == 3 and
+                 read.sourceKey == manifest.sourceKey and
+                 read.key == manifest.key)
+    Swag.require(read.inputs.count == 1 and
+                 read.inputs[0].path == "scene.txt" and
+                 read.inputs[0].offset == 4 and
+                 read.inputs[0].size == 10)
+    Swag.require(read.dependencies.count == 1 and
+                 read.dependencies[0].discovered and
+                 read.discoveredKeys().count == 1)
 
     bytes[bytes.count - 1] ^= 1
     let damaged = catch Cook.Manifest.decode(bytes.toSlice()) orelse Cook.Manifest{}

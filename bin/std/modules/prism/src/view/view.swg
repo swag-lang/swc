@@ -19,10 +19,10 @@ struct ViewStatus
 {
     public
     {
-        requestedFrame: u64    // Most recent request serial, or zero before the first request.
-        completedFrame: u64    // Last request the worker finished, including failed requests.
-        startupFailed:  bool   // Whether the renderer failed to open.
-        failure:        String // Startup or frame failure, or an empty string.
+        requestedFrame: u64        // Most recent request serial, or zero before the first request.
+        completedFrame: u64        // Last request the worker finished, including failed requests.
+        startupFailed:  bool       // Whether the renderer failed to open.
+        failure:        String     // Startup or frame failure, or an empty string.
     }
 }
 
@@ -31,10 +31,10 @@ struct ViewCookStats
 {
     public
     {
-        shaders:     ViewCookCount    // Shader compilations absent from the cook cache.
-        environment: ViewCookCount    // Environment bakes.
-        meshes:      ViewCookCount    // Mesh level cooks.
-        textures:    ViewCookCount    // Image level cooks.
+        shaders:     ViewCookCount     // Shader compilations absent from the cook cache.
+        environment: ViewCookCount     // Environment bakes.
+        meshes:      ViewCookCount     // Mesh level cooks.
+        textures:    ViewCookCount     // Image level cooks.
     }
 }
 
@@ -43,7 +43,7 @@ struct SharedViewFrame
 {
     public
     {
-        slot:  u32                     // Slot identifier, or zero when no frame is available.
+        slot:  u32     // Slot identifier, or zero when no frame is available.
         image: Pixel.ExternalImage     // New import handles, empty when the slot retains its image.
     }
 }
@@ -52,12 +52,12 @@ struct SharedViewFrame
 #[Swag.EnumFlags]
 enum ViewActivity
 {
-    None = 0       // No new work to report.
-    Upload      = 1     // Preparing scene resources for rendering.
-    Shaders     = 2     // Compiling shader source absent from the cook cache.
-    Environment = 4     // Baking an environment absent from the cook cache.
-    Meshes      = 8     // Cooking levels of a mesh.
-    Textures    = 16    // Cooking levels of a texture.
+    None        = 0      // No new work to report.
+    Upload      = 1      // Preparing scene resources for rendering.
+    Shaders     = 2      // Compiling shader source absent from the cook cache.
+    Environment = 4      // Baking an environment absent from the cook cache.
+    Meshes      = 8      // Cooking levels of a mesh.
+    Textures    = 16     // Cooking levels of a texture.
 }
 
 internal struct ViewActivityLog
@@ -146,12 +146,12 @@ internal func resetViewCooks(log: *ViewActivityLog)
 #[Swag.Opaque, Swag.NoCopy]
 struct View
 {
-    thread: Threading.Thread
-    wake:   Sync.Event     // Signaled when the owner leaves work for the worker.
-    ready:  Sync.Event     // Signaled when the worker started, or published a frame.
+    thread:   Threading.Thread
+    wake:     Sync.Event     // Signaled when the owner leaves work for the worker.
+    ready:    Sync.Event     // Signaled when the worker started, or published a frame.
     activity: ViewActivityLog
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
-    mutex:  Swag.Mutex     // Guards every field below.
+    mutex:    Swag.Mutex     // Guards every field below.
 
     startupFailed: bool             // Terminal failure before the view could process requests.
     scene:         maybe *Scene     // Scene waiting to be uploaded, owned.
@@ -179,8 +179,8 @@ struct View
     hudSettings:   ViewHud         // What the view tells over following frames.
     sceneAt:       u64             // Monotonic milliseconds when the last scene was handed over.
 
-    hud:          DebugDraw.Hud         // The text the view tells over its frames; any thread writes it.
-    hudOverlay:   DebugDraw.Overlay     // Draws `hud`, after the owner's overlays.
+    hud:        DebugDraw.Hud         // The text the view tells over its frames; any thread writes it.
+    hudOverlay: DebugDraw.Overlay     // Draws `hud`, after the owner's overlays.
 }
 
 impl View
@@ -347,8 +347,8 @@ impl View
     mtd setEnvironment(image: #move Pixel.Image)
     {
         Sync.scopedLock(ref .mutex)
-        .environment    = #move image
-        .relight        = true
+        .environment = #move image
+        .relight     = true
         .wake.signal()
     }
 
@@ -532,7 +532,7 @@ private impl View
     mtd failStartup(message: #move String)
     {
         Sync.scopedLock(ref .mutex)
-        .failure = #move message
+        .failure       = #move message
         .startupFailed = true
         .ready.signal()
     }
@@ -544,10 +544,10 @@ private impl View
             return
         }
 
-        let view   = cast(*View, unwrap thread.userParam)
+        let view     = cast(*View, unwrap thread.userParam)
         let activity = ref view.activity
-        let device = catch openObservedDevice({shaderFallbacks: view.fallbacks},
-                                             func|activity|() { reportViewActivity(activity, .Shaders) }) as error
+        let device   = catch openObservedDevice({shaderFallbacks: view.fallbacks},
+                                                func|activity|() { reportViewActivity(activity, .Shaders) }) as error
         {
             view.failStartup(Format.toString("cannot open a graphics device: %", Errors.message(error)))
             return
@@ -572,12 +572,12 @@ private impl View
         view.hudOverlay.addEmitter(ref view.hud)
         view.hudOverlay.clear()
         let hudOverlay: IRenderOverlay = ref view.hudOverlay
-        var hudState: ViewHudState
+        var hudState:   ViewHudState
         var shaderBase: Shader.CacheStats     // Shader counters when the scene was set.
 
         renderer.retainShadowAtlas = true
-        renderer.activity = activity
-        renderer.baker.activity = activity
+        renderer.activity          = activity
+        renderer.baker.activity    = activity
         var swappedPipelines = 0_u32
         if ScreenSpaceLighting.supports(device.features())
         {
@@ -643,22 +643,23 @@ private impl View
             var requested = false
             var relight   = false
             var profiling = true
-            var sharedSlot: u32
+            var sharedSlot:     u32
             var uploadSettings: RenderSettings
             scope
             {
                 Sync.scopedLock(ref view.mutex)
-                newScene       = view.scene
-                view.scene     = null
-                uploadSettings = view.settings
-                request        = view.wanted
-                requested      = view.requested
+                newScene          = view.scene
+                view.scene        = null
+                uploadSettings    = view.settings
+                request           = view.wanted
+                requested         = view.requested
                 hudState.settings = view.hudSettings
-                profiling      = view.profiling or (view.hudSettings.visible and view.hudSettings.frameRate)
+                profiling         = view.profiling or (view.hudSettings.visible and view.hudSettings.frameRate)
                 if newScene
                 {
                     hudState.sceneAt = view.sceneAt
                 }
+
                 if requested and view.sharedFrames
                 {
                     if not view.sharedFrame.slot
@@ -677,12 +678,13 @@ private impl View
                 {
                     view.requested = false
                 }
+
                 if view.playersSet
                 {
                     players.clear()
                     players.add(view.players.toSlice())
                     view.playersSet = false
-                    posed           = false
+                    posed = false
                 }
 
                 if view.relight
@@ -731,7 +733,7 @@ private impl View
                 reportViewActivity(activity, .Upload)
                 resetViewCooks(activity)
                 shaderBase = vulkan.shaders().stats()
-                scene = #move deref newScene
+                scene      = #move deref newScene
                 Memory.delete(newScene)
                 let extracting = profiler.beginJob("extract")
                 world.extract(ref scene)
@@ -814,7 +816,7 @@ private impl View
                     catch
                     {
                         deref slot = try vulkan.createSharedTarget(request.width, request.height)
-                        export = try vulkan.exportSharedTarget(slot)
+                        export     = try vulkan.exportSharedTarget(slot)
                     }
                     {
                         vulkan.destroySharedTarget(slot)

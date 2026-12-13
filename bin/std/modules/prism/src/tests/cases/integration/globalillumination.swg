@@ -92,8 +92,8 @@ func giCamera(target: Vector3 = {}, distance: f32 = 5)->OrbitCamera
 func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
 {
     var result = try Renderer.create(gpu)
-    result.settings.screenSpace.enabled = false
-    result.settings.toneMapper           = .Clamp
+    result.settings.screenSpace.enabled  = false
+    result.settings.toneMapper = .Clamp
     result.settings.environmentIntensity = 0
     with ref result.settings.globalIllumination
     {
@@ -120,9 +120,9 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
         return
     }
 
-    var scene = cornellRoom(5)
+    var scene    = cornellRoom(5)
     var renderer = expect giRenderer(gpu, [4, 2, 4], 1)
-    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.enabled       = true
     renderer.settings.tracedReflections.enabled = gpu.features().rayQuery
     renderer.settings.globalIllumination.useRadianceCache = true
     expect renderer.upload(ref scene)
@@ -152,7 +152,7 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     {
         Swag.require(cacheWriters.contains("traced reflection trace"), "reflections write their hits to the shared cache")
         var cacheOrdered = false
-        let cacheBuffer = renderer.globalIllumination.cache.buffer
+        let cacheBuffer  = renderer.globalIllumination.cache.buffer
         for pass, i in renderer.graph.passes where pass.live and pass.name == "traced reflection trace"
         {
             for barrier in renderer.graph.barriersBefore({cast(u32, i + 1)}) where barrier.resource == .Buffer and barrier.buffer.id == cacheBuffer.id
@@ -194,10 +194,10 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     // Half floats: 1.5 is 0x3E00, 64 is 0x5400 and 4096 is 0x6C00.
     let irradiance = volume.atlasSize(ProbeVolume.IrradianceTexels)
     var texels: Array!{u16}
-    let mapRows = volume.atlasTiles().rows * (ProbeVolume.IrradianceTexels + 2)
+    let mapRows    = volume.atlasTiles().rows * (ProbeVolume.IrradianceTexels + 2)
     for pixel in irradiance.width * mapRows
     {
-        let column = (pixel % irradiance.width) / (ProbeVolume.IrradianceTexels + 2)
+        let column     = (pixel % irradiance.width) / (ProbeVolume.IrradianceTexels + 2)
         let value: u16 = alternateColumns and column % 2 == 0 ? 0 : 0x3E00
         texels.add([value, value, value, 0x3C00])
     }
@@ -223,7 +223,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    var scene = blendedFloor()
+    var scene        = blendedFloor()
     scene.materials[0].metallic = 1
     var renderer = expect giRenderer(gpu, [8, 8, 8], 1)
     renderer.settings.globalIllumination.enabled = false
@@ -237,7 +237,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     camera.pitch = Angle.fromDegrees(45)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     fillProbes(gpu, ref renderer, .Active, alternateColumns: true)
-    let center = cast(s32, GiSize / 2)
+    let center    = cast(s32, GiSize / 2)
     var reference = 0_f32
     for step in 9
     {
@@ -350,13 +350,15 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    if not GlobalIllumination.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features()) or gpu.features().maxColorImages < 3
+    if not GlobalIllumination.isSupported(gpu) or
+       not ScreenSpaceLighting.supports(gpu.features()) or
+       gpu.features().maxColorImages < 3
     {
         return
     }
 
     var scene: Scene
-    var mesh: Mesh
+    var mesh:  Mesh
     mesh.primitives.add(giQuad({}, {1.5, 0, 0}, {0, 0, 1.5}, 0))
     mesh.primitives.add(giQuad({0, 0.6, -0.5}, {0, 0.6, 0}, {1.2, 0, 0}, 1))
     scene.meshes.add(#move mesh)
@@ -380,11 +382,11 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
         }
 
         var renderer = expect giRenderer(gpu, [8, 8, 8], 1)
-        renderer.settings.globalIllumination.enabled = false
-        renderer.settings.screenSpace.enabled = true
-        renderer.settings.screenSpace.diffuse.enabled = true
+        renderer.settings.globalIllumination.enabled     = false
+        renderer.settings.screenSpace.enabled            = true
+        renderer.settings.screenSpace.diffuse.enabled    = true
         renderer.settings.screenSpace.diffuse.resolution = .Full
-        renderer.settings.screenSpace.debugView = .IndirectDiffuse
+        renderer.settings.screenSpace.debugView          = .IndirectDiffuse
         expect renderer.upload(ref scene)
         renderer.settings.globalIllumination.enabled = true
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
@@ -434,12 +436,13 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     {
         let scene    = cornellRoom(glow)
         var renderer = try giRenderer(gpu, [5, 6, 5], 0.5)
-        renderer.settings.emissiveLights               = false
+        renderer.settings.emissiveLights              = false
         renderer.settings.screenSpace.enabled         = screen
         renderer.settings.screenSpace.diffuse.enabled = screen
         renderer.settings.tracedReflections.enabled   = hardwareBvh
         try renderer.upload(scene)
         Swag.require(renderer.rayStructures.isBuilt() == hardwareBvh, "GI scene builds structures only for the hardware traversal case")
+
         // Build hardware structures at upload, then disable their only non-GI consumer. The GI
         // probe pass now compares ray queries with software traversal under the same settings.
         renderer.settings.tracedReflections.enabled = false
@@ -477,7 +480,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     Swag.require(floor > 0.1, "the glowing ceiling does not light the floor through the probes")
     if gpu.features().rayQuery
     {
-        let hardwareLit = expect renderRoom(gpu, target, 0.5, 8, hardwareBvh: true)
+        let hardwareLit   = expect renderRoom(gpu, target, 0.5, 8, hardwareBvh: true)
         let hardwareFloor = giLinear(hardwareLit, center, center)
         Swag.require(Math.abs(hardwareFloor - floor) < 0.05, "software BVH probe lighting diverges from ray-query lighting")
     }
@@ -511,7 +514,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     }
 
     var scene: Scene
-    var mesh: Mesh
+    var mesh:  Mesh
     mesh.primitives.add(giQuad({0, 0, 0}, {2, 0, 0}, {0, 0, 1}, 0))
     mesh.primitives.add(giQuad({0, 2, 0}, {0, 0, 1}, {2, 0, 0}, 0))
     mesh.primitives.add(giQuad({0, 1, -1}, {0, 1, 0}, {2, 0, 0}, 0))
@@ -526,7 +529,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
 
     var renderer = expect giRenderer(gpu, [8, 6, 8], 1)
     renderer.settings.shadows.enabled = true
-    renderer.settings.exposure.scale = 0.21
+    renderer.settings.exposure.scale  = 0.21
     expect renderer.upload(scene)
     var world: RenderWorld
     world.extract(scene)
@@ -546,10 +549,10 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
-    let center = cast(s32, GiSize / 2)
+    let center   = cast(s32, GiSize / 2)
     let isolated = giLinear(expect gpu.readTarget(target), center, center)
     camera.target.x = -camera.target.x
-    camera.yaw = Angle.fromDegrees(-34)
+    camera.yaw      = Angle.fromDegrees(-34)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let lit = giLinear(expect gpu.readTarget(target), center, center)
     Console.printf("coplanar probe partition: isolated %, lit %\n", isolated, lit)
@@ -569,7 +572,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
         return
     }
 
-    var scene = cornellRoom(0.5)
+    var scene    = cornellRoom(0.5)
     let material = cast(u32, scene.materials.count)
     scene.materials.add(Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 1, doubleSided: true})
     var panel = giQuad({0, 1.1, 0}, {1, 0, 0}, {0, 0, 1}, material)
@@ -592,7 +595,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     let target = expect gpu.createTarget({width: GiSize, height: GiSize})
     defer gpu.destroyTarget(target)
     let camera = giCamera({}, 0.8)
-    let paths = gpu.features().rayQuery ? 2 : 1
+    let paths  = gpu.features().rayQuery ? 2 : 1
     for path in paths
     {
         var renderer = expect giRenderer(gpu, [5, 6, 5], 0.5)
@@ -649,6 +652,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
 
         let center = cast(s32, GiSize / 2)
         let image  = try gpu.readTarget(target)
+
         // Average a patch of ground so one pixel's probe interpolation does not dominate
         // the measured response.
         var red = 0.0_f32
@@ -704,8 +708,9 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     func bounced(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, camera: OrbitCamera, target: TargetHandle, center: s32)->f32 fail
     {
         try renderer.render(world, camera, target, {0, 0, 0, 1})
+
         // A block of pixels, so that the mean sees steps finer than one code of the target.
-        let image  = try gpu.readTarget(target)
+        let image       = try gpu.readTarget(target)
         var result: f32 = 0
         for y in center - 3 to center + 3
         {
@@ -747,7 +752,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     }
 
     // The first frame from which the light stays within a tenth of the change from the settled light.
-    let step = settled - overhead
+    let step    = settled - overhead
     var reached = Frames
     for frame in Frames
     {
@@ -786,7 +791,7 @@ func probeWords(gpu: IDevice, renderer: *Renderer)->Array!{u32}
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
+    let gpu:   IDevice = device
     let scene = redWallYard()
     var world: RenderWorld
     world.extract(ref scene)
@@ -794,7 +799,7 @@ func probeWords(gpu: IDevice, renderer: *Renderer)->Array!{u32}
     expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: GiSize, height: GiSize})
     defer gpu.destroyTarget(target)
-    var camera = giCamera({}, 2)
+    var camera        = giCamera({}, 2)
     let grid: [3] s32 = [-1, 3, 0]
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let index = renderer.globalIllumination.volume.indexAt(0, grid)
@@ -831,7 +836,7 @@ func scheduleStatus(words: Array!{u32}, volume: ProbeVolume)->Array!{ProbeStatus
             current = current and cast #bit (s32, words[base + 4 + axis]) == grid[axis]
         }
 
-        let word              = words[base + 3]
+        let word = words[base + 3]
         let state: ProbeState = word == 1 ? .Active : (word == 2 ? .Inactive : (word == 3 ? .Pending : .Fresh))
         result.add(ProbeStatus{current: current, state: state, updates: words[base + 7], excess: cast #bit (f32, words[base + 10])})
     }
@@ -902,7 +907,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     // Before the first frame, the volume holds nothing: every probe is fresh.
     let prepared = renderer.globalIllumination.data.isValid()
     var cursors: [3] u32
-    var words: Array!{u32}
+    var words:   Array!{u32}
     if prepared
     {
         cursors = readSchedule(gpu, renderer).cursors
@@ -920,7 +925,9 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     result.status = scheduleStatus(words, renderer.globalIllumination.volume)
     let expected = renderer.globalIllumination.volume.scheduled(result.status.toSlice(), cursors)
     Swag.require(sameProbes(result.full, expected.full) and sameProbes(result.partial, expected.partial), "the GPU schedule differs from its CPU statement")
-    Swag.require(result.cursors[0] == expected.cursors[0] and result.cursors[1] == expected.cursors[1] and result.cursors[2] == expected.cursors[2])
+    Swag.require(result.cursors[0] == expected.cursors[0] and
+                 result.cursors[1] == expected.cursors[1] and
+                 result.cursors[2] == expected.cursors[2])
     return result
 }
 
@@ -1042,7 +1049,7 @@ struct GiTimedLayout
     let scene  = cornellRoom(0.5)
     let camera = giCamera({0, 0, 0}, 1.5)
 
-    const Names: [5] string = ["probe trace", "probe relocation", "probe irradiance", "probe distances", "forward"]
+    const Names:   [5] string        = ["probe trace", "probe relocation", "probe irradiance", "probe distances", "forward"]
     const Layouts: [2] GiTimedLayout = [{[5, 6, 5], 0.5, 64}, {[10, 12, 10], 0.25, 128}]
     for layout in Layouts
     {

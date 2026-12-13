@@ -14,9 +14,9 @@ struct HelmetTexture
 const HelmetTextures: [5] HelmetTexture = [
     {"glassplastic", 25.5},
     {"leatherparts", 33.5},
-    {"lenses", 33.5},
-    {"metalparts", 24},
-    {"rubberwood", 30}]
+    {"lenses",       33.5},
+    {"metalparts",   24},
+    {"rubberwood",   30}]
 
 // Peak signal-to-noise ratio of `actual` against `expected`, over RGB or RGBA.
 func psnr(actual, expected: Image, withAlpha: bool)->f64
@@ -75,8 +75,8 @@ func loadFixtureBytes(fileName: string)->Array!{u8}
     // Each level stays close to a 2x2 reduction of the level above it.
     for level in 4
     {
-        let upper   = expect reader.read(cast(u32, level))
-        let lower   = expect reader.read(cast(u32, level + 1))
+        let upper = expect reader.read(cast(u32, level))
+        let lower = expect reader.read(cast(u32, level + 1))
         var squared: f64
         for y in lower.height
         {
@@ -122,6 +122,7 @@ func loadFixtureBytes(fileName: string)->Array!{u8}
 #test
 {
     var state = 0x9E3779B9_u32
+
     func next(state: *u32)->u32
     {
         deref state ^= deref state << 13

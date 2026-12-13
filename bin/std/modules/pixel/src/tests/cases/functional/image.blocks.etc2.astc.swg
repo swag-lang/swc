@@ -116,7 +116,7 @@ func astcVoidExtent(red, green, blue, alpha: u32)->AstcBlock
     var expected: [16] u32
     for x in 4
     {
-        expected[x], expected[4 + x]       = top[x]
+        expected[x], expected[4 + x]      = top[x]
         expected[8 + x], expected[12 + x] = bottom[x]
     }
 
@@ -132,7 +132,7 @@ func astcVoidExtent(red, green, blue, alpha: u32)->AstcBlock
     var expected: [16] u32
     for x in 4
     {
-        expected[x], expected[4 + x]       = top[x]
+        expected[x], expected[4 + x]      = top[x]
         expected[8 + x], expected[12 + x] = bottom[x]
     }
 
@@ -391,12 +391,12 @@ func astcVoidExtent(red, green, blue, alpha: u32)->AstcBlock
     block.weightBits(0, 26, 0x025238C6)
 
     // Partition 1 covers the upper left of the block for partition index 5.
-    let first  = rgb(134, 124, 90)
-    let middle = rgb(137, 118, 92)
-    let last   = rgb(139, 112, 95)
-    let dark   = gray(20)
-    let light  = gray(241, 129)
-    let blend  = gray(131, 192)
+    let first    = rgb(134, 124, 90)
+    let middle   = rgb(137, 118, 92)
+    let last     = rgb(139, 112, 95)
+    let dark     = gray(20)
+    let light    = gray(241, 129)
+    let blend    = gray(131, 192)
     let expected = [first, middle, last, light,
                     middle, last, light, blend,
                     middle, dark, light, dark,
@@ -412,7 +412,7 @@ func astcVoidExtent(red, green, blue, alpha: u32)->AstcBlock
     block.field(11, 2, 3)
     block.field(13, 10, 777)
     block.values(29, 8, [10_u32, 0, 60, 0, 120, 0, 240, 0])
-    let map = [0_u32, 3, 3, 3, 0, 1, 3, 3, 0, 1, 3, 3, 1, 1, 3, 2]
+    let map    = [0_u32, 3, 3, 3, 0, 1, 3, 3, 0, 1, 3, 3, 1, 1, 3, 2]
     let levels = [10_u32, 60, 120, 240]
     var expected: [16] u32
     for index in 16
@@ -567,7 +567,7 @@ func blocksKtx2(vkFormat: u32, blocks: [..] const u8)->ConcatBuffer
 // KTX2 exposes ASTC 4x4 and ETC2 levels as compressed textures, and decodes them top down.
 #test
 {
-    var astc = astcSingle(0x42, 8, [10_u32, 250, 20, 200, 30, 100])
+    var astc    = astcSingle(0x42, 8, [10_u32, 250, 20, 200, 30, 100])
     let weights = [0_u32, 1, 2, 3, 3, 2, 1, 0, 0, 0, 3, 3, 1, 1, 2, 2]
     astc.weights(2, weights)
     let astcTexels = astc.decode()
@@ -580,7 +580,7 @@ func blocksKtx2(vkFormat: u32, blocks: [..] const u8)->ConcatBuffer
     var etcAlphaTexels = etcTexels
     TextureBlocks.decodeEacAlpha(cast([*] const u8, ref etcAlpha), ref etcAlphaTexels)
 
-    const VkFormats: [4] u32                       = [157, 158, 147, 152]
+    const VkFormats: [4] u32 = [157, 158, 147, 152]
     const Formats:   [4] CompressedTextureFormat = [.ASTC4x4, .ASTC4x4, .ETC2RGB, .ETC2RGBA]
     for index in VkFormats.count
     {
@@ -591,9 +591,11 @@ func blocksKtx2(vkFormat: u32, blocks: [..] const u8)->ConcatBuffer
         case 0, 1:
             blocks   = astc.bytes
             expected = astcTexels
+
         case 2:
             blocks   = Etc
             expected = etcTexels
+
         default:
             blocks   = etcAlpha
             expected = etcAlphaTexels

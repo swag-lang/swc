@@ -273,6 +273,14 @@ private func cameraAxes(camera: *const Prism.OrbitCamera)->{right, up, back: Mat
     return {right, back.cross(right), back}
 }
 
+// Paints `text` in `style.ink` on a band `width` wide whose top left corner is at `x` and `y`,
+// as the debug display draws a line over the scene.
+private func paintDebugBand(painter: *Painter, x, y, width: f32, text: string, font: *Font, style: DebugDisplayStyle)
+{
+    painter.fillRect({x, y, width, font.height + style.padding.y * 2}, Color.fromVector4(style.veil))
+    painter.drawString(x + style.padding.x, y + style.padding.y, text, font, Color.fromVector4(style.ink))
+}
+
 private struct RenderViewChoice
 {
     view: Prism.ScreenSpaceDebugView
@@ -789,30 +797,34 @@ impl ModelView
         }
     }
 
-    // The renderer may still be busy with its first frame, so the interface paints the log.
+    // The renderer may still be busy with its first frame, so the interface paints the log, as
+    // the debug display would: the newest line at the bottom right, on bands that touch.
     private mtd paintActivity(painter: *Painter)
     {
-        if .activityLog.lines.isEmpty()
+        var lines: Array!{DebugDisplayLine}
+        .activityLog.collect(ref lines, Time.monotonicMilliseconds())
+        if lines.isEmpty()
         {
             return
         }
 
-        let metrics = .themeMetrics()
-        let colors  = .themeColors()
-        let font    = unwrap .theme().res.fontDefaultFs.regular
-        let padding = metrics.keycap_Padding
-        let gap     = metrics.toast_Gap
-        let height  = font.height + padding * 2
-        let rect    = .clientRect()
-        var y       = rect.bottom() - gap - height
-        for index in reversed(.activityLog.lines.count)
+        let style = DebugDisplayStyle{}
+        let font   = .theme().createDefaultFontFs(cast(u32, style.size))
+        let height = font.height + style.padding.y * 2
+        let rect   = .clientRect()
+        var y      = rect.bottom() - style.margin - height
+        for index in reversed(lines.count)
         {
-            let text  = .activityLog.lines[index].text
-            let width = Painter.measureString(text, font).width + padding * 2
-            let x     = rect.right() - gap - width
-            painter.fillRoundRect({x, y, width, height}, metrics.corner_Chip, metrics.corner_Chip, colors.surface)
-            painter.drawString(x + padding, y + padding, text, font, colors.text)
-            y -= height + padding
+            let line = lines[index]
+            let band = Painter.measureString(line.text, font).width + style.padding.x * 2
+            var ink  = style
+            if not line.fresh
+            {
+                ink.ink = style.softInk
+            }
+
+            paintDebugBand(painter, rect.right() - style.margin - band, y, band, line.text, font, ink)
+            y -= height
         }
     }
 
@@ -860,41 +872,49 @@ impl ModelView
             return
         }
 
-        let colors = .themeColors()
-        let metrics = .themeMetrics()
-        let style = Prism.DebugDraw.TextStyle{size: cast(f32, metrics.defaultFixedFontSize) * density,
-                                              color: colors.text.toVector4(), background: colors.surface.toVector4(),
-                                              padding: metrics.keycap_Padding * density}
-        .views.display.setLayout(style, metrics.toast_Gap * density, .modeLabel())
+        let labels = .debugLabels()
+        .views.display.setLayout(DebugDisplayStyle{}.scaled(density), labels.toSlice())
     }
 
-    mtd modeLabel()->string
+    // Returns the states the view is in, the camera mode first, then each inspection drawing
+    // and the animation, in the order the debug page lists them.
+    mtd debugLabels()->Array!{DebugLabel}
     {
         let strings = texts()
-        switch
+        var result: #returntype
+        result.add({String.from(cameraModeLabel(.cameraMode)), false})
+        if .settings.wireframeVisible
         {
-        case .gesture != .None: return cameraModeLabel(.cameraMode)
-        case .settings.wireframeVisible: return strings.mode_Wireframe
-        case .settings.normalsVisible: return strings.ui_Normals
-        case .settings.boundsVisible: return strings.mode_Bounds
-        case .player.clip != Prism.NoAnimation: return .isAnimationPlaying() ? strings.ui_Animation : strings.mode_Paused
-        default: return cameraModeLabel(.cameraMode)
+            result.add({String.from(strings.mode_Wireframe), true})
         }
+
+        if .settings.normalsVisible
+        {
+            result.add({String.from(strings.ui_Normals), true})
+        }
+
+        if .settings.boundsVisible
+        {
+            result.add({String.from(strings.mode_Bounds), true})
+        }
+
+        if .player.clip != Prism.NoAnimation
+        {
+            result.add({String.from(.isAnimationPlaying() ? strings.ui_Animation : strings.mode_Paused), true})
+        }
+
+        return result
     }
 
-    // Draws the frame statistics over the presented image in either render mode.
+    // Draws the frame statistics over the presented image in either render mode, as the debug
+    // display draws its lines.
     mtd paintTiming(painter: *Painter)
     {
-        let metrics = .themeMetrics()
-        let colors  = .themeColors()
-        let font    = unwrap .theme().res.fontDefaultFs.regular
-        let margin  = metrics.toast_Gap
-        let padding = metrics.keycap_Padding
-        let width   = Painter.measureString(.timing, font).width + padding * 2
-        let height  = font.height + padding * 2
-        let y       = .clientRect().bottom() - margin - height
-        painter.fillRect({margin, y, width, height}, colors.surface)
-        painter.drawString(margin + padding, y + padding, .timing, font, colors.text)
+        let style = DebugDisplayStyle{}
+        let font  = .theme().createDefaultFontFs(cast(u32, style.size))
+        let band  = Painter.measureString(.timing, font).width + style.padding.x * 2
+        let y     = .clientRect().bottom() - style.margin - font.height - style.padding.y * 2
+        paintDebugBand(painter, style.margin, y, band, .timing, font, style)
     }
 
     // Presents the newest frame through a shared texture, or uploads a CPU frame when needed.

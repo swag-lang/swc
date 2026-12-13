@@ -174,7 +174,8 @@ func debugViewScene()->Prism.Scene
     var writer = frame.writer()
     settings.setOn(.DebugDisplay, false)
     views.show(settings)
-    views.display.setLayout({background: {0, 0, 0, 1}}, 12, "Orbit")
+    let labels: [1] Viewers.Model.DebugLabel = [{String.from("Orbit"), false}]
+    views.display.setLayout({}, labels)
     views.display.post(.BottomRight, "A message")
     emitter.emit(ref context, ref writer)
     Swag.require(frame.recordCount() == 0 and not settings.shows(.Grid) and settings.shows(.FrameRate))
@@ -182,7 +183,7 @@ func debugViewScene()->Prism.Scene
 
     settings.setOn(.DebugDisplay, true)
     views.show(settings)
-    views.display.setLayout({background: {0, 0, 0, 1}}, 12, "Orbit")
+    views.display.setLayout({}, labels)
     emitter.emit(ref context, ref writer)
     Swag.require(frame.recordCount() > 0 and settings.shows(.Grid))
     Swag.require(views.display.modes and views.display.logs)
@@ -209,37 +210,100 @@ func debugViewScene()->Prism.Scene
     Swag.require(textPlacement(.BottomRight, 200, 300, margin, {}).point == Vector2{188, 288})
 }
 
-// Only the newest lines remain, ordered away from the anchor and expiring independently.
+// Only the newest lines remain, in the order they appeared, expiring independently.
 #test
 {
     var log: Viewers.Model.DebugLog
     log.post("lost\none\ntwo\nthree\nfour", 100, lifetime: 100)
     log.post("five", 150, lifetime: 200)
-    var top, bottom: String
-    log.append(ref top, .TopCenter, 150)
-    log.append(ref bottom, .BottomCenter, 150)
-    Swag.require(top == "five\nfour\nthree\ntwo\none")
-    Swag.require(bottom == "one\ntwo\nthree\nfour\nfive")
-    bottom.clear()
-    log.append(ref bottom, .BottomCenter, 200)
-    Swag.require(bottom == "five")
-    bottom.clear()
-    log.append(ref bottom, .BottomCenter, 350)
-    Swag.require(bottom.isEmpty() and log.lines.isEmpty())
+    Swag.require(logText(ref log, 150) == "one\ntwo\nthree\nfour\nfive")
+    Swag.require(logText(ref log, 200) == "five")
+    Swag.require(logText(ref log, 350).isEmpty() and log.lines.isEmpty())
 
     log.post("still here", 400, lifetime: 200)
     log.post("a\nb\nc\nd", 400, lifetime: 20)
     log.post("new", 420)
-    log.append(ref bottom, .BottomCenter, 420)
-    Swag.require(bottom == "still here\nnew")
+    Swag.require(logText(ref log, 420) == "still here\nnew")
 
+    // Keeping work alive neither counts a repeat nor moves the line.
     log.refresh("compiling", 500)
     log.refresh("textures", 510)
     log.refresh("compiling", 520)
-    bottom.clear()
-    log.append(ref bottom, .BottomCenter, 520)
-    Swag.require(bottom == "still here\nnew\ncompiling\ntextures")
-    bottom.clear()
-    log.append(ref bottom, .BottomCenter, 510 + Viewers.Model.DebugLog.LifetimeMs)
-    Swag.require(bottom == "compiling")
+    Swag.require(logText(ref log, 520) == "still here\nnew\ncompiling\ntextures")
+    Swag.require(logText(ref log, 510 + Viewers.Model.DebugLog.LifetimeMs) == "compiling")
+}
+
+// A repeated post counts on its line, and a keyed post rewrites its line in place; the line that
+// changed last is the fresh one.
+#test
+{
+    var log: Viewers.Model.DebugLog
+    log.post("Compiling shaders", 100)
+    log.set("textures", "Textures 1/4", 110)
+    log.post("Compiling shaders", 120)
+    log.post("Compiling shaders", 130)
+    Swag.require(logText(ref log, 130) == "Compiling shaders x3\nTextures 1/4")
+
+    log.set("textures", "Textures 3/4", 140)
+    var lines: Array!{Viewers.Model.DebugDisplayLine}
+    log.collect(ref lines, 140)
+    Swag.require(lines.count == 2 and lines[1].text == "Textures 3/4")
+    Swag.require(not lines[0].fresh and lines[1].fresh)
+
+    // A keyed line keeps its place when a newer line arrives, and its lifetime restarts with each update.
+    log.post("Model ready", 150)
+    log.set("textures", "Textures 4/4", 160)
+    Swag.require(logText(ref log, 160) == "Compiling shaders x3\nTextures 4/4\nModel ready")
+    Swag.require(logText(ref log, 130 + Viewers.Model.DebugLog.LifetimeMs) == "Textures 4/4\nModel ready")
+
+    // A plain line with the text of a keyed one is a line of its own.
+    log.post("Textures 4/4", 170)
+    Swag.require(logText(ref log, 170) == "Textures 4/4\nModel ready\nTextures 4/4")
+}
+
+// Each line and each label sits on its own band; a state that is on adds its square.
+#test
+{
+    let overlay = Memory.new!{Prism.DebugDraw.Overlay}()
+    defer Memory.delete(overlay)
+    var views: Viewers.Model.DebugViews
+    views.attach(overlay)
+    var settings: Viewers.Model.ViewerSettings
+    settings.setOn(.Mode, true)
+    settings.setOn(.Log, true)
+    views.show(settings)
+
+    let labels: [2] Viewers.Model.DebugLabel = [{String.from("Orbit"), false}, {String.from("Wireframe"), true}]
+    views.display.setLayout({}, labels)
+    views.display.post(.BottomRight, "older\nnewest")
+
+    var context: Prism.OverlayContext
+    context.width  = 800
+    context.height = 600
+    let emitter: Prism.DebugDraw.IEmitter = ref views.display
+    var frame: Prism.DebugDraw.Frame
+    frame.reset({})
+    var writer = frame.writer()
+    emitter.emit(ref context, ref writer)
+
+    // Two label bands, one mark and two line bands, then one glyph a visible character.
+    Swag.require(frame.recordCount() == 5 + "ORBIT".count + "WIREFRAME".count + "older".count + "newest".count)
+}
+
+func logText(log: *Viewers.Model.DebugLog, now: u64)->String
+{
+    var lines: Array!{Viewers.Model.DebugDisplayLine}
+    log.collect(ref lines, now)
+    var result: String
+    for line, index in lines
+    {
+        if index
+        {
+            result += "\n"
+        }
+
+        result += line.text
+    }
+
+    return result
 }

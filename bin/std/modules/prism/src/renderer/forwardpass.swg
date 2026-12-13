@@ -28,6 +28,24 @@ struct TextureMapping
     row1: Vector4     // V from U and V, plus the V offset.
 }
 
+impl TextureMapping
+{
+    func of(reference: TextureRef)->TextureMapping
+    {
+        let transform = reference.transform
+        let cosine = transform.rotation.cos()
+        let sine   = transform.rotation.sin()
+        return {{cosine * transform.scale.x, sine * transform.scale.y, transform.offset.x, cast(f32, Math.min(reference.texCoord, 3))},
+                {-sine * transform.scale.x, cosine * transform.scale.y, transform.offset.y, 0}}
+    }
+
+    mtd const apply(uv: Vector2)->Vector2
+    {
+        let point = Vector4{uv.x, uv.y, 1, 0}
+        return {.row0.dot(point), .row1.dot(point)}
+    }
+}
+
 // The table entries of the map of one texture slot: its texture, then its sampler, zero for none.
 struct MaterialMap
 {
@@ -89,12 +107,7 @@ impl MaterialRecord
 
         for reference, slot in material.textures
         {
-            // u' = a u + b v + c and v' = d u + e v + f: scale, then rotation, then offset.
-            let transform = reference.transform
-            let cosine    = transform.rotation.cos()
-            let sine      = transform.rotation.sin()
-            result.textures[slot].row0 = {cosine * transform.scale.x, sine * transform.scale.y, transform.offset.x, cast(f32, Math.min(reference.texCoord, 3))}
-            result.textures[slot].row1 = {-sine * transform.scale.x, cosine * transform.scale.y, transform.offset.y, 0}
+            result.textures[slot] = TextureMapping.of(reference)
         }
 
         return result

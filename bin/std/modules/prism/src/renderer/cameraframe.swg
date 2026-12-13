@@ -129,9 +129,8 @@ impl ViewCulling
         // normal batches would leave workers idle.
         let workers   = cast(u64, Swag.workerCount())
         let share     = (workers + viewCount - 1) / viewCount
-        let minSlots  = RenderWorld.CullBatch / 2
         let batches   = (slots + RenderWorld.CullBatch - 1) / RenderWorld.CullBatch
-        let ranges    = Math.max(batches, Math.min(share, slots / minSlots))
+        let ranges    = Math.max(batches, Math.min(share, slots / RenderWorld.MinCullBatch))
         return graph.add(func|cull, world, planes, items, profiler, slots, ranges|(job)
         {
             let mark = profiler.beginJob("cull")

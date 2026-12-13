@@ -975,6 +975,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.023 — Light scenes with real-time global illumination
 
+- Ray materials use the same affine texture mappings as the forward passes. Each mapped slot
+  applies its transform before sampling the ray hit's first UV set. The material table grows
+  by 224 bytes per material, with no change to traced vertices or the ray budget. A Vulkan
+  regression puts an off-screen emitter on the transparent part of its transformed alpha map.
+  Its false red reflection drops from 248 to 50 codes, matching the clear control. A second
+  case reads the black part of an emissive map after applying its transform. Selecting UV
+  sets beyond the first in the traced geometry remains separate work.
+
 - Ground-truth ambient occlusion evaluates the directional limit of a mirror lobe against the
   open cone around the bent normal. Finite lobes use their actual area to normalize the
   overlap. In the Vulkan white furnace, enabling ambient occlusion on an open mirror used
@@ -2944,6 +2952,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Related: std.prism.009, std.prism.026, std.prism.029, std.prism.030, app.scope.model.008
 
 ### std.prism.028 — Render opaque and transparent surfaces through separate paths
+
+- The forward transparency benchmark includes Vitrine, an assembly of five public models behind
+  independently placed glass panes and translucent films. At 640x400, 46,411 pixels from the front
+  orbit see transparent fragments from at least two of the nine object groups. A pixel sees up to
+  five groups and nine fragments. Babylon.js shows both films through the front pane; Prism's
+  single scene copy misses the films in this layout. The [checked-in fixture and reference
+  views](../tools/render-benchmark/README.md#forward-transparency) cover three orbit angles.
+- Measured at one sample per pixel, the original Bistro has up to 223 alpha fragments in the
+  oblique street view and 234 in the front view at 640x360. The Stained Glass Lamp has up to six
+  refractive fragments at 640x400. A bounded compositor needs an overflow strategy for the dense
+  cases. In a separate two-plane test, reversing the roots flips the color of the full
+  intersection in the center-sorted path; the physical front surface switches at the crossing.
 
 - Evidence: blending needs the surfaces behind a fragment to be drawn first, so transparent
   surfaces cannot share the opaque path. The glTF material extensions (clearcoat, sheen,

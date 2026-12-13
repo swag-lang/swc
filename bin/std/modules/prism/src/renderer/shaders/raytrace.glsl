@@ -80,6 +80,7 @@ const uint TraceShadowFilter        = 16u;
 const uint TraceMaterialBlended     = 32u;
 const uint TraceSpecularTransmission = 64u;
 const uint TraceThinGlass            = 128u;
+const uint TraceTextureMapping      = 256u;
 const uint TraceMaterialAlpha       = TraceMaterialMasked | TraceMaterialBlended;
 
 struct TraceHit
@@ -187,28 +188,49 @@ vec3 traceTransformDirection(vec4 r0, vec4 r1, vec4 r2, vec3 d)
 // scale, specular factor), texture entries and sampler entries of the base color,
 // metallic-roughness, normal and emissive maps, the alpha cutoff, opacity map and IOR, then
 // the diffuse transmission color/factor and the texture and sampler pairs of its factor and color.
-vec4  traceMaterialBase(uint material)     { return traceMaterial(material * 8u); }
-vec4  traceMaterialEmission(uint material) { return traceMaterial(material * 8u + 1u); }
-vec4  traceMaterialSurface(uint material)  { return traceMaterial(material * 8u + 2u); }
-uvec4 traceMaterialTextures(uint material) { return floatBitsToUint(traceMaterial(material * 8u + 3u)); }
-uvec4 traceMaterialSamplers(uint material) { return floatBitsToUint(traceMaterial(material * 8u + 4u)); }
+const uint TraceMaterialStride = 22u;
+const uint TraceMapBaseColor = 0u;
+const uint TraceMapMetallicRoughness = 1u;
+const uint TraceMapNormal = 2u;
+const uint TraceMapEmissive = 3u;
+const uint TraceMapOpacity = 4u;
+const uint TraceMapDiffuseTransmission = 5u;
+const uint TraceMapDiffuseTransmissionColor = 6u;
+
+vec4  traceMaterialBase(uint material)     { return traceMaterial(material * TraceMaterialStride); }
+vec4  traceMaterialEmission(uint material) { return traceMaterial(material * TraceMaterialStride + 1u); }
+vec4  traceMaterialSurface(uint material)  { return traceMaterial(material * TraceMaterialStride + 2u); }
+uvec4 traceMaterialTextures(uint material) { return floatBitsToUint(traceMaterial(material * TraceMaterialStride + 3u)); }
+uvec4 traceMaterialSamplers(uint material) { return floatBitsToUint(traceMaterial(material * TraceMaterialStride + 4u)); }
 uint  traceMaterialFlags(uint material)    { return floatBitsToUint(traceMaterialEmission(material).w); }
-float traceMaterialIor(uint material)      { return traceMaterial(material * 8u + 5u).w; }
+float traceMaterialIor(uint material)      { return traceMaterial(material * TraceMaterialStride + 5u).w; }
 
 vec4 traceSampleTexture(uint textureEntry, uint samplerEntry, vec2 uv)
 {
     return textureLod(prismTexture2D(none, textureEntry, samplerEntry), uv, 0.0);
 }
 
-#ifdef PROBE_TRACES
-vec4 traceDiffuseTransmission(uint material, vec2 uv)
+vec2 traceMaterialUv(vec2 uv, uint material, uint flags, uint slot)
 {
-    vec4 value = traceMaterial(material * 8u + 6u);
-    uvec4 maps = floatBitsToUint(traceMaterial(material * 8u + 7u));
+    if ((flags & (TraceTextureMapping << slot)) == 0u)
+        return uv;
+
+    uint index = material * TraceMaterialStride + 8u + slot * 2u;
+    vec3 u = traceMaterial(index).xyz;
+    vec3 v = traceMaterial(index + 1u).xyz;
+    vec3 point = vec3(uv, 1.0);
+    return vec2(dot(u, point), dot(v, point));
+}
+
+#ifdef PROBE_TRACES
+vec4 traceDiffuseTransmission(uint material, uint flags, vec2 uv)
+{
+    vec4 value = traceMaterial(material * TraceMaterialStride + 6u);
+    uvec4 maps = floatBitsToUint(traceMaterial(material * TraceMaterialStride + 7u));
     if (maps.x != 0u)
-        value.a *= traceSampleTexture(maps.x, maps.y, uv).a;
+        value.a *= traceSampleTexture(maps.x, maps.y, traceMaterialUv(uv, material, flags, TraceMapDiffuseTransmission)).a;
     if (maps.z != 0u)
-        value.rgb *= traceSampleTexture(maps.z, maps.w, uv).rgb;
+        value.rgb *= traceSampleTexture(maps.z, maps.w, traceMaterialUv(uv, material, flags, TraceMapDiffuseTransmissionColor)).rgb;
     return clamp(value, 0.0, 1.0);
 }
 #endif
@@ -220,11 +242,17 @@ bool traceAlphaRejects(uint material, uint flags, vec2 uv, vec3 origin, vec3 dir
     float alpha = traceMaterialBase(material).a;
     uint baseColorEntry = traceMaterialTextures(material).x;
     if (baseColorEntry != 0u)
-        alpha *= traceSampleTexture(baseColorEntry, traceMaterialSamplers(material).x, uv).a;
-    vec4 opacity = traceMaterial(material * 8u + 5u);
+    {
+        vec2 sampleUv = traceMaterialUv(uv, material, flags, TraceMapBaseColor);
+        alpha *= traceSampleTexture(baseColorEntry, traceMaterialSamplers(material).x, sampleUv).a;
+    }
+    vec4 opacity = traceMaterial(material * TraceMaterialStride + 5u);
     uvec2 map = floatBitsToUint(opacity.yz);
     if (map.x != 0u)
-        alpha *= traceSampleTexture(map.x, map.y, uv).r;
+    {
+        vec2 sampleUv = traceMaterialUv(uv, material, flags, TraceMapOpacity);
+        alpha *= traceSampleTexture(map.x, map.y, sampleUv).r;
+    }
 
     if ((flags & TraceMaterialMasked) != 0u)
         return alpha < opacity.x;
@@ -644,9 +672,12 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement)
     uvec4 samplers  = traceMaterialSamplers(s.material);
 
     if (textures.x != 0u)
-        base *= traceSampleTexture(textures.x, samplers.x, uv);
+    {
+        vec2 baseUv = traceMaterialUv(uv, s.material, flags, TraceMapBaseColor);
+        base *= traceSampleTexture(textures.x, samplers.x, baseUv);
+    }
 #ifdef PROBE_TRACES
-    s.diffuseTransmission = (flags & TraceDiffuseTransmission) != 0u ? traceDiffuseTransmission(s.material, uv) : vec4(0.0);
+    s.diffuseTransmission = (flags & TraceDiffuseTransmission) != 0u ? traceDiffuseTransmission(s.material, flags, uv) : vec4(0.0);
 #endif
     s.baseColor = base.rgb;
     s.metallic  = surface.x;
@@ -654,7 +685,7 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement)
     s.specular  = surface.w;
     if (textures.y != 0u)
     {
-        vec4 mr = traceSampleTexture(textures.y, samplers.y, uv);
+        vec4 mr = traceSampleTexture(textures.y, samplers.y, traceMaterialUv(uv, s.material, flags, TraceMapMetallicRoughness));
         s.roughness *= mr.g;
         s.metallic  *= mr.b;
     }
@@ -664,7 +695,7 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement)
         vec3 tangent   = normalize(traceTransformDirection(o0, o1, o2, objectTangent.xyz));
         tangent        = normalize(tangent - normal * dot(normal, tangent));
         vec3 bitangent = cross(normal, tangent) * (objectTangent.w < 0.0 ? -1.0 : 1.0);
-        vec3 mapped    = traceSampleTexture(textures.z, samplers.z, uv).xyz * 2.0 - 1.0;
+        vec3 mapped    = traceSampleTexture(textures.z, samplers.z, traceMaterialUv(uv, s.material, flags, TraceMapNormal)).xyz * 2.0 - 1.0;
         mapped.xy     *= surface.z;
         normal         = normalize(tangent * mapped.x + bitangent * mapped.y + normal * mapped.z);
     }
@@ -681,7 +712,7 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement)
 
     vec3 emitted = emission.rgb;
     if (textures.w != 0u)
-        emitted *= traceSampleTexture(textures.w, samplers.w, uv).rgb;
+        emitted *= traceSampleTexture(textures.w, samplers.w, traceMaterialUv(uv, s.material, flags, TraceMapEmissive)).rgb;
     s.emission = s.front || (flags & TraceMaterialDoubleSided) != 0u ? emitted : vec3(0.0);
     return s;
 }
@@ -780,13 +811,16 @@ vec3 traceEmissiveVertex(uint index, uint corner) { return traceEmissive(index *
 vec3 traceEmissiveRadiance(uint index, vec3 w)
 {
     uint material = floatBitsToUint(traceEmissive(index * 5u + 1u).w);
-    vec3 radiance = traceMaterialEmission(material).rgb;
+    vec4 emission = traceMaterialEmission(material);
+    vec3 radiance = emission.rgb;
     uint emissiveTexture = traceMaterialTextures(material).w;
     if (emissiveTexture != 0u)
     {
         vec4 uv01 = traceEmissive(index * 5u + 3u);
         vec2 uv2  = traceEmissive(index * 5u + 4u).xy;
-        radiance *= traceSampleTexture(emissiveTexture, traceMaterialSamplers(material).w, uv01.xy * w.x + uv01.zw * w.y + uv2 * w.z).rgb;
+        vec2 uv = uv01.xy * w.x + uv01.zw * w.y + uv2 * w.z;
+        uv = traceMaterialUv(uv, material, floatBitsToUint(emission.w), TraceMapEmissive);
+        radiance *= traceSampleTexture(emissiveTexture, traceMaterialSamplers(material).w, uv).rgb;
     }
 
     return radiance;

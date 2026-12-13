@@ -155,6 +155,50 @@ WebGL capture exercises the renderer's material path. Measure frame rate on a GP
 [dragon-dispersion-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/DragonDispersion/glTF-Binary/DragonDispersion.glb
 [dragon-dispersion-notes]: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/DragonDispersion
 
+## Forward transparency
+
+[Vitrine](../../bin/std/modules/prism/src/tests/fixtures/glb/transparency-vitrine.glb)
+assembles five public models behind overlapping clear and tinted glass, translucent film
+and a reflective metal frame. Three orbit views exercise intersections between independently
+placed props and windows. The [fixture sources and licenses](../../bin/std/modules/prism/src/tests/README.md#vitrine-transparency-scene)
+credit the original models.
+
+| Model in Vitrine | Source and reference |
+| --- | --- |
+| A Beautiful Game | [GLB][game-glb] · [Babylon.js render][game-image] |
+| Commercial Refrigerator | [GLB][fridge-glb] · [Khronos render][fridge-image] |
+| Stained Glass Lamp | [glTF and textures][stained-source] · [Babylon.js render][stained-image] · [Photograph and render][stained-photo] |
+| Glass Vase Flowers | [GLB][vase-glb] · [Reference render][vase-image] |
+| Glass Hurricane Candle Holder | [GLB][candle-glb] · [Reference render][candle-image] |
+
+[fridge-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/CommercialRefrigerator/glTF-Binary/CommercialRefrigerator.glb
+[fridge-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/CommercialRefrigerator/screenshot/screenshot_Large.jpg
+[stained-source]: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/StainedGlassLamp/glTF
+[stained-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/StainedGlassLamp/screenshot/screenshot_large.jpg
+[stained-photo]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/StainedGlassLamp/screenshot/photo_and_screenshot.jpg
+[vase-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlassVaseFlowers/glTF-Binary/GlassVaseFlowers.glb
+[vase-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlassVaseFlowers/screenshot/screenshot_large.jpg
+[candle-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlassHurricaneCandleHolder/glTF-Binary/GlassHurricaneCandleHolder.glb
+[candle-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlassHurricaneCandleHolder/screenshot/screenshot_large.jpg
+
+Run the checked-in fixture from the repository root. Set prismbench to the Release
+driver built below and sky to the Cannon_Exterior HDR downloaded by the reference run.
+
+~~~sh
+bench=$(mktemp -d)
+fixture=bin/std/modules/prism/src/tests/fixtures/glb/transparency-vitrine.glb
+for yaw in -28 0 28; do
+  "$prismbench" "$fixture" "$bench/vitrine-$yaw.png" 768 480 12 \
+    -target 0 1.05 0 -distance 3.8 -radius 3.1 -yaw "$yaw" -pitch 8 -fov 46 \
+    -environment "$sky" -environment-rotation -90 -samples 1 \
+    -screen-space true -screen-diffuse false -traced-reflections true
+done
+~~~
+
+Check the films behind the frontage, the lamp through both panes, the refrigerator door,
+and the vase from each angle. The orbit checks whether the composition follows the
+per-pixel order of surfaces from different objects.
+
 ## Build and run
 
 Run these commands from the repository root with a Release Linux compiler built from the

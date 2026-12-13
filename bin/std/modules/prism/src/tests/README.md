@@ -9,7 +9,7 @@ The fixtures at the top of this directory are generated for this repository and 
 The fixtures in `khronos/` are unmodified sample models published by the Khronos Group; their
 sources and licenses follow, with those of the converted model in `mcguire/`.
 
-The `transparency-*.glb` files are standalone, repository-owned test scenes. Each contains the
+The six small transparency GLBs below are standalone, repository-owned test scenes. Each contains the
 geometry and glTF materials for one transparency case; none is assembled by test code.
 
 | Fixture | Case |
@@ -25,6 +25,28 @@ geometry and glTF materials for one transparency case; none is assembled by test
 `cases/integration/transparency.swg` renders each GLB through Vulkan and saves six diagnostic
 captures named `prism-transparency-<case>.png` in the host's temporary directory. Transmission and
 volume keep their own scene and assertions in `cases/integration/transmission.swg`.
+
+## Vitrine transparency scene
+
+[transparency-vitrine.glb](fixtures/glb/transparency-vitrine.glb) places five public models
+on and behind a display table with independently placed glass panes and translucent films.
+The assembly combines the source geometry, textures and materials, positions and scales each
+model, and adds the room, display table, panes and films. Its SHA-256 is
+`3fb47ccc335e931bd120be3de5c292cb1edcd7b37076a770adf910ffdbb8d026`.
+
+The model sources below are pinned to glTF-Sample-Assets commit
+[e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models).
+
+| Source model | Attribution | License |
+| --- | --- | --- |
+| [A Beautiful Game](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/ABeautifulGame) | ASWF (2020), Ed Mackey (2022) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Commercial Refrigerator](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/CommercialRefrigerator) | Darmstadt Graphics Group GmbH and Sean Thomas (2025) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Stained Glass Lamp](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/StainedGlassLamp) | Wayfair (2021) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Glass Vase with Flowers](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlassVaseFlowers) | Public (2023) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [Glass Hurricane Candle Holder](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlassHurricaneCandleHolder) | Wayfair, LLC (2021) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Khronos marks](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/LICENSES/LicenseRef-LegalMark-Khronos.txt) |
+
+The [forward transparency benchmark](../../../../../../tools/render-benchmark/README.md#forward-transparency)
+lists the camera, lighting and public reference images.
 
 ## Repository-generated fixtures
 

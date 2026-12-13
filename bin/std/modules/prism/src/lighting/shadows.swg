@@ -352,8 +352,10 @@ internal impl ShadowMaps
             let workers = cast(u64, Swag.workerCount())
             if dirtyViews < workers
             {
-                // Give idle workers another range when a frustum crosses more casters in one part.
-                let parts = Math.min(slots / RenderWorld.CullBatch, (2 * workers + dirtyViews - 1) / dirtyViews)
+                // A few views can split smaller ranges to use their share of the workers.
+                let share    = (workers + dirtyViews - 1) / dirtyViews
+                let capacity = Math.max(slots / RenderWorld.CullBatch, Math.min(share, slots / RenderWorld.MinCullBatch))
+                let parts    = Math.min(capacity, (2 * workers + dirtyViews - 1) / dirtyViews)
                 .cullByRange(world, slots, parts, job, profiler, mark)
                 return
             }

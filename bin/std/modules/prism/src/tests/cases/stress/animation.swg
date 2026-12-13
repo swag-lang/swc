@@ -41,7 +41,10 @@ using Core, Core.Math
     Swag.require(world.instanceCount() == Count + 1)
 
     var animator: Animator
+    let revisionBefore = world.transformRevision
+    instances[0].root = Matrix4x4.createTranslation({1, 0, 0})
     expect animator.evaluate(instances.toSlice(), ref world, 1 / 60.0)
+    Swag.require(world.transformRevision != revisionBefore)
 
     // Steady frames: measure the parallel evaluation.
     var watch: Time.Stopwatch

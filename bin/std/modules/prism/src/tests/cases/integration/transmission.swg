@@ -205,11 +205,12 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     const Thickness = 0.9_f32
     let angle = Angle.fromDegrees(35).radians
 
-    func edge(gpu: Prism.IDevice, renderer: *Prism.Renderer, thickness, scale: f32)->f32
+    func edge(gpu: Prism.IDevice, renderer: *Prism.Renderer, thickness, scale: f32, depthScale: f32 = 1)->f32
     {
         var slab = Prism.Material{metallic: 0, roughness: 0, transmission: 1}
         slab.volume.thickness = thickness
         var scene = refractingScene(slab, Angle.fromDegrees(35).radians, scale)
+        scene.nodes[1].scale.z *= depthScale
         let row   = expect middleRow(gpu, renderer, ref scene, Size)
         return edgePosition(normalized(row, Size / 4, Size * 3 / 4))
     }
@@ -235,6 +236,41 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     Swag.require(Math.abs(thin - Size / 2) <= 1)
     Swag.require(shift < -5 and Math.abs(thick - (Size / 2 - shift)) <= 1.5)
     Swag.require(Math.abs(scaled - thick) <= 1)
+
+    // Compress the slab along its rotated local Z axis. The refraction direction stays in
+    // world space and only the distance traveled along it shrinks.
+    const DepthScale = 0.25_f32
+    let localX = refracted.x * Math.cos(angle) - refracted.z * Math.sin(angle)
+    let localZ = normal.dot(refracted) / DepthScale
+    let compressedExit = exit / Math.sqrt(localX * localX + localZ * localZ)
+    let compressedShift = compressedExit.x / ((camera.distance - compressedExit.z) * Math.tan(camera.verticalFov.radians * 0.5)) * Size / 2
+    let compressed = edge(gpu, ref renderer, Thickness, 1, DepthScale)
+    Swag.require(Math.abs(compressed - (Size / 2 - compressedShift)) <= 1.5,
+                 "a nonuniform node scale changes the direction of the refracted ray")
+}
+
+// Baked ambient occlusion on a glass sheet describes light arriving at its surface. A white
+// object behind the sheet retains its radiance even where the sheet's occlusion map is black.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    var scene = refractingScene(Prism.Material{metallic: 0, roughness: 0, transmission: 1})
+
+    const Size = 128_u32
+    const Sample = Size * 3 / 4
+    let clear = expect middleRow(gpu, ref renderer, ref scene, Size)
+    let texel: [4] u8 = [0, 0, 0, 255]
+    scene.images.add(Pixel.Image.create(1, 1, .RGBA8, texel))
+    scene.textures.add(Prism.Texture{image: 1, sampler: 0})
+    scene.materials[1].setTexture(.Occlusion, {texture: 1})
+    scene.materials[1].occlusionStrength = 1
+    let occluded = expect middleRow(gpu, ref renderer, ref scene, Size)
+    Swag.require(clear[Sample] > 0.5 and Math.abs(occluded[Sample] - clear[Sample]) <= 1 / 255_f32,
+                 "ambient occlusion on the glass darkens the scene behind it")
 }
 
 // Builds a wall one unit behind the origin, unlit and white, or black with a white square in

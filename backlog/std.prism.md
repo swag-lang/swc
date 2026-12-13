@@ -734,6 +734,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   are the differences of the Sample Viewer's source listed above, chiefly its lobe stretched with
   the aspect of the view. A physically based blur would grow with the distance from the surface
   to what it refracts, read from the scene depth, as the volume thickness of the next step would.
+- Evidence: on AnisotropyBarnLamp with the same camera and constant sky, the clear bulb nearly
+  disappears in Prism. It has a dark silhouette in Babylon.js and a visible glass outline in
+  Cycles. The bulb has no ambient occlusion texture, and the node is unscaled. Use a smooth
+  glass sphere and a nearby opaque blocker to isolate reflected radiance from the refraction
+  source before choosing how transparent surfaces should read scene reflections.
 - Evidence: generated tangents are not the cause of CompareAnisotropy's cap. The importer now
   generates missing tangents with MikkTSpace (`Primitive.generateTangents`, `src/scene/mikktspace.swg`)
   instead of the renderer's per-vertex average. In devmode its corners match the Sample Viewer's

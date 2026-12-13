@@ -570,8 +570,14 @@ vec3 modelScale()
 // The path refracted light takes through the volume, from the entry point to the exit point.
 vec3 volumeTransmissionRay(vec3 n, vec3 v, float thickness, float ior)
 {
+    if (thickness <= 0.0)
+        return vec3(0.0);
+
     vec3 refracted = refract(-v, normalize(n), 1.0 / ior);
-    return normalize(refracted) * thickness * modelScale();
+    // Measure the ray in mesh units to scale its length without bending its world-space direction.
+    mat3 worldToMesh = transpose(mat3(drawRecord().normalMatrix));
+    float meshLength = length(worldToMesh * refracted);
+    return meshLength > 0.0 ? refracted * (thickness / meshLength) : vec3(0.0);
 }
 
 // Light that travels `distance` through the volume, after Beer's law.
@@ -873,13 +879,15 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #endif
     diffuse = mix(diffuse, scattered, m.diffuseTransmissionFactor);
 #endif
-#ifdef MATERIAL_TRANSMISSION
-    diffuse = mix(diffuse, iblVolumeRefraction(m, position, v) * m.occlusion, m.transmissionFactor);
-#endif
     if (screen.diffuse)
         diffuse = screen.indirect.rgb * baseColor + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
     else if (m.ambientVisibility < 1.0)
         diffuse *= multiBounceVisibility(m.ambientVisibility, baseColor * (1.0 - m.metallic));
+#ifdef MATERIAL_TRANSMISSION
+    // The scene copy already contains shaded radiance. Surface occlusion belongs to the
+    // reflected diffuse lobe and must not darken the objects viewed through the glass.
+    diffuse = mix(diffuse, iblVolumeRefraction(m, position, v), m.transmissionFactor);
+#endif
 
     vec3 specular = needsSpecular ? probeSpecularLight(specularNormal, v, m.perceptualRoughness, reflected, probes.a, m.specularOcclusion) : vec3(0.0);
     specular = screen.reflection.rgb + specular * (1.0 - screen.reflection.a);

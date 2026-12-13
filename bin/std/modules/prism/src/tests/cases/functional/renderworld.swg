@@ -54,6 +54,23 @@ func frontPlanes()->CullPlanes
     return CullPlanes.from(camera.viewMatrix().multiplied(camera.projectionMatrix(1)))
 }
 
+// Touching any clip plane keeps the box, including boxes with zero extent on that plane.
+#test
+{
+    let planes = CullPlanes.from(Matrix4x4.createIdentity())
+    let normals: [6] Vector3 = [{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}]
+    let extent = Vector3{0.25, 0.25, 0.25}
+    for normal in normals
+    {
+        Swag.require(planes.classify({normal, {}}) == .Inside)
+        Swag.require(planes.classify({normal * 0.75, extent}) == .Inside)
+        Swag.require(planes.classify({normal * 1.25, extent}) == .Partial)
+        Swag.require(planes.classify({normal * 1.5, extent}) == .Outside)
+    }
+
+    Swag.require(planes.classify(WorldBox.from(Bounds{})) == .Outside)
+}
+
 // Each node a root reaches and that places a mesh becomes one instance, with its world
 // transform, normal matrix, box and winding, in the order of the roots and children.
 #test

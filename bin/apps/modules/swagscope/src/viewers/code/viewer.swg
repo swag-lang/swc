@@ -1165,11 +1165,11 @@ impl Panel
                 return true
 
             case KeyEvent as keyEvt where keyEvt.kind == .Pressed and keyEvt.key == .W and keyEvt.modifiers == .CtrlShift:
-                view.toggleWrap()
+                view.sendCommandEvent("scope.code.wrap")
                 return true
 
             case KeyEvent as keyEvt where keyEvt.kind == .Pressed and keyEvt.key == .Oem6 and keyEvt.modifiers == .Control:
-                discard view.goToMatchingDelimiter()
+                view.sendCommandEvent("scope.code.matchingDelimiter")
                 return true
 
             case KeyEvent as keyEvt where keyEvt.kind == .Pressed and (keyEvt.key == .Down or keyEvt.key == .PageDown or keyEvt.key == .Space):

@@ -952,7 +952,8 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     window.lens.close()
 
     // Protecting the hidden volume is a choice of the next mount, said on the vault's line.
-    window.chooseVault(otherPath)
+    window.sendCommandEvent(VaultCommands.SelectVault, ["--path", otherPath.toString()])
+    Swag.require(window.chosenPath == otherPath and not window.lens.isOpen())
     discard window.runCommand(VaultCommands.ProtectHidden)
     Swag.require(window.protectHiddenOnMount)
     Swag.require(Utf8.contains(window.vaultIdentity(otherPath), texts.ui_StateProtected))

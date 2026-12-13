@@ -167,7 +167,7 @@ impl OptionsPage
 
         result.head.back.sigPressed += func|window|(_)
         {
-            window.showPage(.List)
+            window.sendCommandEvent(VaultCommands.Vaults)
         }
 
         result.privacy                    = result.addRow(texts.ui_PrivacyMode, texts.ui_PrivacyModeHelp, first: true)
@@ -176,14 +176,14 @@ impl OptionsPage
         result.idle                       = result.addRow(texts.ui_UnmountOnIdle, texts.ui_UnmountOnIdleHelp)
         result.resident                   = result.addRow(texts.ui_Resident, texts.ui_ResidentHelp)
         result.startup                    = result.addRow(texts.ui_SessionStartup, texts.ui_SessionStartupHelp)
-        result.resident.toggle.sigChanged += func|window|(button) { window.resident.setEnabled(button.isChecked()) }
-        result.startup.toggle.sigChanged  += func|window|(button) { window.resident.setSessionStartup(button.isChecked()) }
+        result.resident.toggle.sigChanged += func|window|(_) { window.sendCommandEvent(VaultCommands.Resident) }
+        result.startup.toggle.sigChanged  += func|window|(_) { window.sendCommandEvent(VaultCommands.SessionStartup) }
 
         with result.shortcuts = PushButton.create(result.column, Gui.strings().shortcuts_Open, form: .Flat)
         {
             .margin.y = RowPadding * 2
             .fitWidthToLabel(result.themeMetrics().btnPush_Width)
-            .sigPressed += func|window|(_) { window.lens.showKeyboardShortcuts() }
+            .sigPressed += func|window|(_) { window.sendCommandEvent(VaultCommands.Shortcuts) }
         }
 
         #static if SupportsWinFspInstall

@@ -34,6 +34,17 @@ private func writeRandomKeyFile(path: string) fail
 
 impl IWnd for KeyFileField
 {
+    mtd impl onComputeStateEvent(evt: *CommandStateEvent)
+    {
+        evt.accepted = .computeKeyFileCommandState(evt)
+    }
+
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        let arguments = CommandLine.argumentViews(evt.arguments.toSlice())
+        evt.accepted = .runKeyFileCommand(evt.id, arguments.toSlice())
+    }
+
     mtd impl measureContent(_: Math.Point)->Math.Point
     {
         let metrics    = .themeMetrics()
@@ -206,6 +217,75 @@ private impl KeyFileField
 
 impl KeyFileField
 {
+    mtd computeKeyFileCommandState(evt: *CommandStateEvent)->bool
+    {
+        let texts = appStrings()
+        var name: string
+        var icon: ThemeIcons
+        switch evt.id
+        {
+        case VaultCommands.AddKeyFile:
+            name = texts.ui_AddKeyFiles
+            icon = .Plus
+        case VaultCommands.GenerateKeyFile:
+            name         = texts.ui_GenerateKeyFile
+            icon         = .SaveAs
+            evt.hidden   = not .generate.isLocallyVisible()
+            evt.disabled = evt.hidden
+        case VaultCommands.RemoveKeyFile:
+            name         = texts.ui_RemoveKeyFile
+            icon         = .Remove
+            evt.disabled = not .remove.isEnabled()
+        default:
+            return false
+        }
+
+        evt.name = name
+        evt.icon = .theme().icon(icon, .themeMetrics().menuPopup_IconSize)
+        evt.updatedFields |= .Name | .Icon | .Disabled | .Hidden
+        return true
+    }
+
+    mtd runKeyFileCommand(id: WndId, arguments: [..] const string)->bool
+    {
+        switch id
+        {
+        case VaultCommands.AddKeyFile:
+            if not arguments.count
+            {
+                .chooseExisting()
+            }
+            else
+            {
+                var options: VaultPathOptions
+                discard catch CommandLine.parse(ref options, arguments) { return true; }
+                if options.path.count
+                {
+                    var paths: Array!{String}
+                    paths.add(#move options.path)
+                    .addPaths(#move paths)
+                }
+            }
+
+        case VaultCommands.GenerateKeyFile:
+            if not arguments.count and .generate.isLocallyVisible()
+            {
+                .generateRandom()
+            }
+
+        case VaultCommands.RemoveKeyFile:
+            if not arguments.count
+            {
+                .removeSelected()
+            }
+
+        default:
+            return false
+        }
+
+        return true
+    }
+
     const VisibleRows = 5
 
     // Creates an empty selector in `parent`. `canGenerate` offers the action that creates a random
@@ -231,20 +311,20 @@ impl KeyFileField
         with result.add = IconButton.createQuiet(result.actions, menu: false)
         {
             .setIcon(result.theme().icon(.Plus, themeRowIconSize(result.themeMetrics())))
-            .sigPressed += func|field = result|(_) { field.chooseExisting() }
+            .sigPressed += func|field = result|(_) { field.sendCommandEvent(VaultCommands.AddKeyFile) }
         }
 
         with result.generate = IconButton.createQuiet(result.actions, menu: false)
         {
             .show(canGenerate)
             .setIcon(result.theme().icon(.SaveAs, themeRowIconSize(result.themeMetrics())))
-            .sigPressed += func|field = result|(_) { field.generateRandom() }
+            .sigPressed += func|field = result|(_) { field.sendCommandEvent(VaultCommands.GenerateKeyFile) }
         }
 
         with result.remove = IconButton.createQuiet(result.actions, menu: false)
         {
             .setIcon(result.theme().icon(.WndClose, themeRowIconSize(result.themeMetrics())))
-            .sigPressed += func|field = result|(_) { field.removeSelected() }
+            .sigPressed += func|field = result|(_) { field.sendCommandEvent(VaultCommands.RemoveKeyFile) }
         }
 
         result.files.sigSelectionChanged += func|field = result|(list)

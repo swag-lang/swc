@@ -15,6 +15,15 @@ namespace VaultCommands
     const Mount            = "vault.mount"
     const Unmount          = "vault.unmount"
     const OpenDrive        = "vault.openDrive"
+    const CreateContainer  = "vault.createContainer"
+    const ChooseLocation   = "vault.chooseLocation"
+    const CreateKeyFiles   = "vault.createKeyFiles"
+    const UnlockKeyFiles   = "vault.unlockKeyFiles"
+    const AddKeyFile       = "vault.addKeyFile"
+    const GenerateKeyFile  = "vault.generateKeyFile"
+    const RemoveKeyFile    = "vault.removeKeyFile"
+    const EditMenu         = "vault.editMenu"
+    const Shortcuts        = "vault.shortcuts"
     const ReadOnly         = "vault.readOnly"
     const ProtectHidden    = "vault.protectHidden"
     const AtStartup        = "vault.atStartup"
@@ -36,6 +45,11 @@ namespace VaultCommands
     const Resident         = "vault.resident"
     const SessionStartup   = "vault.sessionStartup"
     const InstallWinFsp    = "vault.installWinFsp"
+}
+
+struct VaultPathOptions
+{
+    path: String
 }
 
 impl MainWindow
@@ -84,6 +98,11 @@ impl MainWindow
             .addCommands(func()->string => appStrings().lens_Privacy, [VaultCommands.PrivacyMode, VaultCommands.UnmountOnLock, VaultCommands.UnmountOnSuspend,
                                                                        VaultCommands.UnmountOnIdle])
             .addCommands(func()->string => appStrings().ui_UnmountOnIdle, VaultCommands.IdleTimeouts, inMenu: false)
+            .addCommands(func()->string => appStrings().lens_Vault,
+                         [VaultCommands.CreateContainer, VaultCommands.ChooseLocation, VaultCommands.CreateKeyFiles,
+                          VaultCommands.UnlockKeyFiles, VaultCommands.AddKeyFile, VaultCommands.RemoveKeyFile,
+                          VaultCommands.EditMenu, VaultCommands.Shortcuts],
+                         inMenu: false)
         }
 
         .appearanceButton.addToLens(.lens)
@@ -135,6 +154,7 @@ impl MainWindow
                 .checked    = me.chosenPath == path
                 .glyph      = me.theme().fileGlyph(path, false, me.themeMetrics().menuPopup_IconSize)
                 .id         = VaultCommands.SelectVault
+                .arguments.add("--path")
                 .arguments.add(path)
             }
         }
@@ -178,6 +198,12 @@ impl MainWindow
         let menu = MenuCtrl.createPopup(button, owner: me)
         menu.addItems(VaultEditIds)
         discard menu.doModal(button, autoDestroy: true)
+    }
+
+    private mtd activeKeyFiles()->maybe *KeyFileField
+    {
+        let field = .list.card.keyFileList
+        return .page == .List and .chosenLockedPath().count and field.isLocallyVisible() ? field : null
     }
 
     // Describes one command of the window for the lens and every other presenter: its name, and
@@ -284,6 +310,49 @@ impl MainWindow
             {
                 name = Format.toString(texts.ui_OpenDrive, drive.mountLabel)
             }
+
+        case VaultCommands.CreateContainer:
+            name     = texts.ui_CreateVault
+            icon     = .Plus
+            hidden   = .page != .Create
+            disabled = not ready or not .canCreate()
+
+        case VaultCommands.ChooseLocation:
+            name     = texts.ui_Browse
+            icon     = .OpenFile
+            hidden   = .page != .Create
+            disabled = not ready
+
+        case VaultCommands.CreateKeyFiles:
+            name     = texts.ui_AddKeyFilesLink
+            icon     = .File
+            hidden   = .page != .Create
+            disabled = not ready
+
+        case VaultCommands.UnlockKeyFiles:
+            name     = texts.ui_KeyFilesLink
+            icon     = .File
+            hidden   = .page != .List or not locked
+            disabled = not ready
+
+        case VaultCommands.AddKeyFile, VaultCommands.RemoveKeyFile:
+            if let field = .activeKeyFiles()
+            {
+                return field.computeKeyFileCommandState(evt)
+            }
+
+            hidden = true
+            disabled = true
+
+        case VaultCommands.EditMenu:
+            name     = texts.ui_ModifyVault
+            icon     = .Edit
+            hidden   = .page != .List or not locked
+            disabled = not ready
+
+        case VaultCommands.Shortcuts:
+            name = Gui.strings().shortcuts_Open
+            icon = .LineNumbers
 
         case VaultCommands.ReadOnly:
             name    = texts.ui_ReadOnly
@@ -417,6 +486,45 @@ impl MainWindow
         return true
     }
 
+    mtd runNamedCommand(id: WndId, arguments: [..] const string)->bool
+    {
+        if id == VaultCommands.AddKeyFile or id == VaultCommands.RemoveKeyFile
+        {
+            if let field = .activeKeyFiles()
+            {
+                return field.runKeyFileCommand(id, arguments)
+            }
+
+            return true
+        }
+
+        if not arguments.count
+        {
+            return .runCommand(id)
+        }
+
+        switch id
+        {
+        case VaultCommands.OpenFile, VaultCommands.SelectVault, VaultCommands.OpenDrive, VaultCommands.Unmount:
+            if arguments.count == 1 and not CommandLine.isOption(arguments[0], {})
+            {
+                return .runCommand(id, arguments[0])
+            }
+
+            var options: VaultPathOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            if not options.path.isEmpty()
+            {
+                return .runCommand(id, options.path)
+            }
+
+            return true
+
+        default:
+            return false
+        }
+    }
+
     // Runs one command of the window, and reports whether it was one.
     mtd runCommand(id: WndId, argument: string = "")->bool
     {
@@ -453,8 +561,40 @@ impl MainWindow
         case VaultCommands.Options:          .showPage(.Options)
         case VaultCommands.InstallWinFsp:    .startDriverInstall()
         case VaultCommands.Mount:            .mountContainer()
-        case VaultCommands.Unmount:          .unmountVault(String.from(.chosenPath))
-        case VaultCommands.OpenDrive:        .openDrive(String.from(.chosenPath))
+        case VaultCommands.Unmount:          .unmountVault(argument.count ? argument : .chosenPath.toString())
+        case VaultCommands.OpenDrive:        .openDrive(argument.count ? argument : .chosenPath.toString())
+        case VaultCommands.CreateContainer:
+            if .page == .Create
+            {
+                .submitCreate()
+            }
+
+        case VaultCommands.ChooseLocation:
+            if .page == .Create
+            {
+                .chooseContainer(.createPath, true)
+            }
+
+        case VaultCommands.CreateKeyFiles:
+            if .page == .Create
+            {
+                .chooseCreateKeyFiles()
+            }
+
+        case VaultCommands.UnlockKeyFiles:
+            if .page == .List and .chosenLockedPath().count
+            {
+                .chooseUnlockKeyFiles()
+            }
+
+        case VaultCommands.EditMenu:
+            if .page == .List and .chosenLockedPath().count and .list.card.header.modify
+            {
+                .showVaultEditMenu(.list.card.header.modify)
+            }
+
+        case VaultCommands.Shortcuts:        .lens.showKeyboardShortcuts()
+
         case VaultCommands.ReadOnly:         .toggleReadOnly()
         case VaultCommands.ProtectHidden:    .toggleProtectHidden()
         case VaultCommands.AtStartup:        .toggleStartup(String.from(.chosenPath))

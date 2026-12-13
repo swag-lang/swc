@@ -52,7 +52,7 @@ impl UnlockCard
         result.form                  = FormLayoutCtrl.create(result.panel, formOptions)
         result.password              = result.form.addPasswordField(appStrings().ui_Password, placeholder: appStrings().ui_ContainerPassword)
         result.password.sigChanged   += func|window|(_) { window.refreshActions() }
-        result.password.sigSubmitted += func|window|(_) { window.submitMount() }
+        result.password.sigSubmitted += func|window|(_) { window.sendCommandEvent(VaultCommands.Mount) }
 
         // The quiet choices of the mount, in the order a reader settles them.
         let metrics = list.themeMetrics()
@@ -83,7 +83,7 @@ impl UnlockCard
             .margin.x = 0
             .margin.z = metrics.dialog_BtnPadding
             .setArrowPosition(.RightDownward)
-            .sigPressed += func|window|(_) { window.list.card.toggleKeyFiles() }
+            .sigPressed += func|window|(_) { window.sendCommandEvent(VaultCommands.UnlockKeyFiles) }
         }
 
         result.keyFileList = KeyFileField.create(result.panel, canGenerate: false)
@@ -103,7 +103,7 @@ impl UnlockCard
 
         with result.mount = PushButton.create(result.panel, appStrings().ui_Mount, form: .Strong)
         {
-            .sigPressed += func|window|(_) { window.mountContainer() }
+            .sigPressed += func|window|(_) { window.sendCommandEvent(VaultCommands.Mount) }
         }
 
         return result

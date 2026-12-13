@@ -199,7 +199,7 @@ impl VaultList
         result.title = createPageTitle(result, texts.ui_VaultsTitle)
         with result.options = createQuietLink(result, texts.ui_OptionsLink)
         {
-            .sigPressed += func|window|(_) { window.showPage(.Options) }
+            .sigPressed += func|window|(_) { window.sendCommandEvent(VaultCommands.Options) }
         }
 
         result.notice = NoticeLine.create(result)
@@ -224,13 +224,13 @@ impl VaultList
         with result.newVault = PushButton.create(result, texts.ui_NewVault)
         {
             .setIcon(.theme().icon(.Plus, iconSize))
-            .sigPressed += func|window|(_) { window.showPage(.Create) }
+            .sigPressed += func|window|(_) { window.sendCommandEvent(VaultCommands.NewVault) }
         }
 
         with result.openFile = PushButton.create(result, texts.ui_OpenFile, form: .Flat)
         {
             .setIcon(.theme().icon(.OpenFile, iconSize))
-            .sigPressed += func|window|(_) { window.openVaultFile() }
+            .sigPressed += func|window|(_) { window.sendCommandEvent(VaultCommands.OpenFile) }
         }
 
         result.built = true

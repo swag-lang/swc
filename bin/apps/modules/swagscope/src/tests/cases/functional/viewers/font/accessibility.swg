@@ -5,7 +5,7 @@ using Core, Gui, Viewers
 
 func glyphNode(nodes: [..] const Accessibility.Node, character: rune)->maybe *const Accessibility.Node
 {
-    for ref node in nodes where node.id.role == .Cell and cast(rune, cast(u32, node.id.address)) == character
+    for ref node in nodes where node.id.role == .Cell and cast(rune, cast #wrap (u32, node.id.address)) == character
     {
         return node
     }

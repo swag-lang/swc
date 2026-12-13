@@ -51,6 +51,18 @@ using Core, Core.Math
     Swag.require(device.pipeline(a.shadowPipelines.handle(0).id).depthBias == 1)
     Swag.require(device.pipeline(b.shadowPipelines.handle(0).id).depthBias == 3)
     Swag.require(a.temporal.width == 48 and b.temporal.width == 24)
+    var instanceUploads = 0_u32
+    for job in a.frameProfiler.frameStats().jobs where job.name == "draw table upload"
+    {
+        instanceUploads += 1
+    }
+
+    Swag.require(instanceUploads == 1)
+    for job in b.frameProfiler.frameStats().jobs
+    {
+        Swag.require(job.name != "draw table upload")
+    }
+
     let mainProjection = main.viewMatrix().multiplied(main.projectionMatrix(1.5))
     let sideProjection = side.viewMatrix().multiplied(side.projectionMatrix(1))
     Swag.require(Math.abs(a.temporal.previousViewProjection.m[0, 0] - mainProjection.m[0, 0]) < 1e-5)

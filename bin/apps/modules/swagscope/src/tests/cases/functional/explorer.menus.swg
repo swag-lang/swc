@@ -180,10 +180,12 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, window: *ViewerWind
         var point = breadcrumb.localToSurface(breadcrumb.items[index].bodyRect.center())
         host.surface.surfaceToScreen(ref point)
         Swag.require(host.mouseTargetAt(point) == breadcrumb)
+        let previousActions = postedActions
         host.clickPopupMenuItemWhenShown(ViewerCommands.CopyLocation)
         host.click(point, .Right)
         let intended = index + 1 == breadcrumb.items.count ? folder : root
         Swag.require(host.autoHandled)
+        Swag.require(postedActions == previousActions + 1)
         Swag.require(Path.equals(Clipboard.getString(), intended), Format.toString("copied %, expected %", Clipboard.getString(), intended))
     }
 
@@ -194,19 +196,20 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, window: *ViewerWind
         var point = mode == .Details ? explorer.list.listView.localToSurface(Math.Point{50, explorer.list.lineHeight() * 0.5}) :
                     explorer.grid.localToSurface(explorer.grid.tileRect(0).center())
         host.surface.surfaceToScreen(ref point)
+        let previousActions = postedActions
         host.clickPopupMenuItemWhenShown(ViewerCommands.CopyPath)
         host.click(point, .Right)
         Swag.require(host.autoHandled and Path.equals(Clipboard.getString(), file))
+        Swag.require(postedActions == previousActions + 1)
         Swag.require(window.currentFile.isEmpty())
     }
 
-    Swag.require(postedActions == 0)
-
+    let previousActions = postedActions
     window.sendCommandEvent(ViewerCommands.CopyLocation)
     Swag.require(Path.equals(Clipboard.getString(), folder))
     window.sendCommandEvent(ViewerCommands.CopyPath)
     Swag.require(Path.equals(Clipboard.getString(), file))
-    Swag.require(postedActions == 2)
+    Swag.require(postedActions == previousActions + 2)
 }
 
 // Chooses `rows` one after the other in the view options sheet the View button opens, through

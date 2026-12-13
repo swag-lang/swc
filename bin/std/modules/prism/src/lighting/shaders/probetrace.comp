@@ -32,11 +32,12 @@ vec3 probeLightVisibility(vec3 origin, vec3 direction, float distance, uint sour
     uvec3 tri = traceTriangleRecord(probeShadowSheet.triangle).xyz;
     vec2 bary = probeShadowSheet.barycentrics;
     vec2 uv = traceVertexUv(tri.x) * (1.0 - bary.x - bary.y) + traceVertexUv(tri.y) * bary.x + traceVertexUv(tri.z) * bary.y;
-    vec4 transmission = traceDiffuseTransmission(material, uv);
+    uint flags = traceMaterialFlags(material);
+    vec4 transmission = traceDiffuseTransmission(material, flags, uv);
     float metallic = traceMaterialSurface(material).x;
     uint mr = traceMaterialTextures(material).y;
     if (mr != 0u)
-        metallic *= traceSampleTexture(mr, traceMaterialSamplers(material).y, uv).b;
+        metallic *= traceSampleTexture(mr, traceMaterialSamplers(material).y, traceMaterialUv(uv, material, flags, TraceMapMetallicRoughness)).b;
     return pane * transmission.rgb * transmission.a * (1.0 - clamp(metallic, 0.0, 1.0));
 }
 

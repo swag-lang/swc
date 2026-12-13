@@ -40,7 +40,7 @@ struct TracedPrimitive
     triangleCount: u32
 }
 
-// One material as the shaders read it: eight four-word texels.
+// One material as the shaders read it: eight four-word texels followed by texture mappings.
 struct TracedMaterial
 {
     baseColor:        Vector4     // Linear base color and opacity.
@@ -55,7 +55,10 @@ struct TracedMaterial
     ior:              f32         // Index of refraction of the dielectric.
     transmission:     Vector4     // Diffuse transmission color and factor.
     transmissionMaps: [4] u32     // Factor texture and sampler, then color texture and sampler.
+    mappings:         [7] TextureMapping
 }
+
+#assert(#sizeof(TracedMaterial) == 22 * #sizeof(Vector4))
 
 // One instance of a primitive in the world: 112 bytes.
 struct TracedInstance
@@ -470,6 +473,7 @@ impl RayScene
     const BlendedFlag              = 32_u32
     const SpecularTransmissionFlag = 64_u32
     const ThinGlassFlag             = 128_u32
+    const TextureMappingFlag      = 256_u32   // The next seven bits mark the affine mappings.
     const AlphaFlags               = MaskedFlag | BlendedFlag
     const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag | ThinGlassFlag
     private const SkinDeformation  = 1_u8
@@ -1195,6 +1199,17 @@ private impl RayScene
             result.samplers[i] = try .describe(device, sampler.id, true)
         }
 
+        let mappedSlots: [7] TextureSlot = [.BaseColor, .MetallicRoughness, .Normal, .Emissive, .Opacity, .DiffuseTransmission, .DiffuseTransmissionColor]
+        for slot, i in mappedSlots
+        {
+            let reference = material.texture(slot)
+            if reference.isPresent() and not reference.transform.isIdentity()
+            {
+                result.flags |= TextureMappingFlag << cast(u32, i)
+                result.mappings[i] = TextureMapping.of(reference)
+            }
+        }
+
         return result
     }
 
@@ -1245,11 +1260,12 @@ private impl RayScene
             return {decode(color.r), decode(color.g), decode(color.b)}
         }
 
+        let mapping = TextureMapping.of(reference)
         for t in result.count
         {
-            let a       = texCoords[primitive.indices[t * 3]]
-            let b       = texCoords[primitive.indices[t * 3 + 1]]
-            let c       = texCoords[primitive.indices[t * 3 + 2]]
+            let a       = mapping.apply(texCoords[primitive.indices[t * 3]])
+            let b       = mapping.apply(texCoords[primitive.indices[t * 3 + 1]])
+            let c       = mapping.apply(texCoords[primitive.indices[t * 3 + 2]])
             let sum     = fetch(map, a) + fetch(map, b) + fetch(map, c) + fetch(map, (a + b + c) * (1 / 3.0))
             let average = sum * 0.25
 

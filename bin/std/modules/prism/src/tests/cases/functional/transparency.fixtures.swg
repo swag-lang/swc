@@ -28,3 +28,25 @@ using Core
     Swag.require(lighting.lights.count == 2)
     Swag.require(lighting.lights[0].kind == .Point and lighting.lights[1].kind == .Point)
 }
+
+// The showroom keeps independently placed objects and both transparent material paths.
+#test
+{
+    let scene = expect Prism.Scene.load(testFixturePath("transparency-vitrine.glb"), {deferImageFiles: true, deferMeshBuffers: true})
+    Swag.require(scene.roots.count == 14 and scene.meshes.count > scene.roots.count)
+    var blended, refractive: u32
+    for material in scene.materials
+    {
+        if material.alphaMode == .Blend
+        {
+            blended += 1
+        }
+
+        if material.transmission > 0
+        {
+            refractive += 1
+        }
+    }
+
+    Swag.require(blended >= 3 and refractive >= 5)
+}

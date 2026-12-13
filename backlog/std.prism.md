@@ -2953,6 +2953,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.028 — Render opaque and transparent surfaces through separate paths
 
+- The forward transparency benchmark includes Vitrine, an assembly of five public models behind
+  independently placed glass panes and translucent films. At 640x400, 46,411 pixels from the front
+  orbit see transparent fragments from at least two of the nine object groups. A pixel sees up to
+  five groups and nine fragments. Babylon.js shows both films through the front pane; Prism's
+  single scene copy misses the films in this layout. The [checked-in fixture and reference
+  views](../tools/render-benchmark/README.md#forward-transparency) cover three orbit angles.
+- Measured at one sample per pixel, the original Bistro has up to 223 alpha fragments in the
+  oblique street view and 234 in the front view at 640x360. The Stained Glass Lamp has up to six
+  refractive fragments at 640x400. A bounded compositor needs an overflow strategy for the dense
+  cases. In a separate two-plane test, reversing the roots flips the color of the full
+  intersection in the center-sorted path; the physical front surface switches at the crossing.
+
 - Evidence: blending needs the surfaces behind a fragment to be drawn first, so transparent
   surfaces cannot share the opaque path. The glTF material extensions (clearcoat, sheen,
   iridescence, anisotropy, transmission, volume) carry too many parameters for a G-buffer, and

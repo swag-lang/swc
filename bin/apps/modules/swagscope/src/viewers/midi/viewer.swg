@@ -87,7 +87,7 @@ impl ViewerSettings
 var g_ViewerSettings: ViewerSettings
 
 // Widths of the piano keyboard, in pixels, for each `keyboardWidthMode`: compact, standard, wide.
-private const KeyboardWidths: [3] f32 = [56, 72, 112]
+internal const KeyboardWidths: [3] f32 = [56, 72, 112]
 
 private func addViewerOptions(grid: *PropertiesCtrl, section: string) => grid.addStruct(g_ViewerSettings, section)
 

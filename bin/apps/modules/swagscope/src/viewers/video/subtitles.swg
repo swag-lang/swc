@@ -68,7 +68,7 @@ struct SubtitleSettings
 
 var g_SubtitleSettings: SubtitleSettings
 
-private func addViewerOptions(grid: *PropertiesCtrl, section: string) => grid.addStruct(g_SubtitleSettings, section)
+internal func addViewerOptions(grid: *PropertiesCtrl, section: string) => grid.addStruct(g_SubtitleSettings, section)
 
 // Owns a manually loaded track until the video overlay accepts it, including cancelled loads.
 #[Swag.NoCopy]

@@ -8,8 +8,8 @@ const ConfigureReading = "scope.markdown.configure"
 private enum ReadingWidth { Narrow, Medium, Wide, Fluid }
 private enum ReadingTheme { App, GitHub, Newsprint, Night, Pixyll, Whitey }
 
-private const ReadingWidths = [ReadingWidth.Narrow, .Medium, .Wide, .Fluid]
-private const ReadingThemes = [ReadingTheme.App, .GitHub, .Newsprint, .Night, .Pixyll, .Whitey]
+internal const ReadingWidths = [ReadingWidth.Narrow, .Medium, .Wide, .Fluid]
+internal const ReadingThemes = [ReadingTheme.App, .GitHub, .Newsprint, .Night, .Pixyll, .Whitey]
 
 private struct ReadingOptions
 {

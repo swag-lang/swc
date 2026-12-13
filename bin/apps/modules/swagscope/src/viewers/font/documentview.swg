@@ -28,8 +28,8 @@ private
     // One character cell: its width, the air between two of them, and the air it keeps inside its own
     // edges. Its height is measured rather than fixed, because it is whatever the glyph and the code
     // label need.
-    const CellWidth   = 88.0
-    const CellGap     = 8.0
+    internal const CellWidth   = 88.0
+    internal const CellGap     = 8.0
     const CellPadding = 8.0
 
     // Sizes the document sets its own chrome at, and the sizes the specimen is shown at.

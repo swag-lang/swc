@@ -12,31 +12,31 @@ struct LensEntries
 {
     public
     {
-        label: String              // Section the rows stand under: the name of the viewer.
+        label: String     // Section the rows stand under: the name of the viewer.
 
         readonly
         {
-            prefix: Lens.Prefix    // Search category, or Actions when resolving a named command.
-            collectingShortcuts: bool    // Whether to include actions normally shown after a query.
-            collectingCommands:  bool    // Whether the caller can supply arguments to named commands.
+            prefix: Lens.Prefix           // Search category, or Actions when resolving a named command.
+            collectingShortcuts: bool     // Whether to include actions normally shown after a query.
+            collectingCommands:  bool     // Whether the caller can supply arguments to named commands.
         }
 
         // What the reader typed, without its prefix: the query of `results`.
         readonly query: String
     }
 
-    results:       maybe *Lens.Results
-    commandTarget: maybe *Wnd
-    requestedId:   WndId = ""
-    resolvedIcon:  ThemeIcons
-    resolved:      Lens.Entry
-    invoke:        maybe func||([..] const string)
-    positionInvoke: maybe func||(string)
-    argumentHelp:   String
+    results:          maybe *Lens.Results
+    commandTarget:    maybe *Wnd
+    requestedId:      WndId = ""
+    resolvedIcon:     ThemeIcons
+    resolved:         Lens.Entry
+    invoke:           maybe func||([..] const string)
+    positionInvoke:   maybe func||(string)
+    argumentHelp:     String
     argumentRequired: bool
-    theme:        *Theme
-    section:      maybe *Lens.Section
-    labelAnswers: bool     // Whether the query names the viewer, which brings every row.
+    theme:            *Theme
+    section:          maybe *Lens.Section
+    labelAnswers:     bool     // Whether the query names the viewer, which brings every row.
 }
 
 impl LensEntries
@@ -61,7 +61,7 @@ impl LensEntries
     // Evaluates a named action without a lens or a search query.
     internal func resolve(id: WndId, theme: *Theme)->LensEntries
     {
-        return LensEntries{requestedId: id, theme: theme, prefix: .Action, collectingShortcuts: true}
+        return LensEntries{requestedId: id, theme: theme, prefix: .Action, collectingShortcuts: true, collectingCommands: true}
     }
 
     internal mtd commandState(id: WndId)->CommandStateEvent
@@ -77,11 +77,11 @@ impl LensEntries
             return state
         }
 
-        state.updatedFields |= .Name | .Icon | .Disabled
-        state.name          = .resolved.title
-        state.icon          = .theme.icon(.resolvedIcon, .theme.metrics.menuPopup_IconSize)
-        state.disabled      = .resolved.disabled
-        state.argumentHelp  = .argumentHelp
+        state.updatedFields    |= .Name | .Icon | .Disabled
+        state.name             = .resolved.title
+        state.icon             = .theme.icon(.resolvedIcon, .theme.metrics.menuPopup_IconSize)
+        state.disabled         = .resolved.disabled
+        state.argumentHelp     = .argumentHelp
         state.argumentRequired = .argumentRequired
         if .resolved.checked or .resolved.checkable
         {
@@ -169,8 +169,8 @@ impl LensEntries
             }
 
             .resolvedIcon = icon
-            entry = ref .resolved
-            entry.title = title
+            entry         = ref .resolved
+            entry.title   = title
         }
         else
         {
@@ -184,7 +184,7 @@ impl LensEntries
 
         with entry
         {
-            .glyph      = me.theme.icon(icon, me.theme.metrics.menuPopup_IconSize)
+            .glyph = me.theme.icon(icon, me.theme.metrics.menuPopup_IconSize)
             if bindId.count and me.commandTarget
             {
                 .target = me.commandTarget
@@ -194,10 +194,10 @@ impl LensEntries
                 .run = run
             }
 
-            .checked    = checked
-            .disabled   = disabled
-            .bindId     = bindId
-            .defaultKey.key = defaultKey.key
+            .checked              = checked
+            .disabled             = disabled
+            .bindId               = bindId
+            .defaultKey.key       = defaultKey.key
             .defaultKey.modifiers = defaultKey.modifiers
             if defaultKey.key == .OemPlus
             {
@@ -221,8 +221,8 @@ impl LensEntries
     {
         if .describeArgumentCommand(id, title, icon, disabled, defaultKey, list)
         {
-            .invoke = run
-            .argumentHelp = argumentHelp
+            .invoke           = run
+            .argumentHelp     = argumentHelp
             .argumentRequired = not list
         }
     }
@@ -232,7 +232,7 @@ impl LensEntries
         if .describeArgumentCommand(id, title, icon, disabled, defaultKey, list)
         {
             .positionInvoke = run
-            .argumentHelp = "Use --position with the position format of the current viewer."
+            .argumentHelp   = "Use --position with the position format of the current viewer."
         }
     }
 
@@ -245,11 +245,11 @@ impl LensEntries
                 return false
             }
 
-            .resolved.title    = title
-            .resolved.disabled = disabled
-            .resolved.detail   = Input.formatKeyShortcut(defaultKey.modifiers, defaultKey.key)
+            .resolved.title      = title
+            .resolved.disabled   = disabled
+            .resolved.detail     = Input.formatKeyShortcut(defaultKey.modifiers, defaultKey.key)
             .resolved.monoDetail = true
-            .resolvedIcon = icon
+            .resolvedIcon        = icon
             return true
         }
 
@@ -265,7 +265,7 @@ impl LensEntries
                 entry.defaultKey.modifiers = defaultKey.modifiers
                 if defaultKey.key != .None
                 {
-                    entry.detail = Input.formatKeyShortcut(defaultKey.modifiers, defaultKey.key)
+                    entry.detail     = Input.formatKeyShortcut(defaultKey.modifiers, defaultKey.key)
                     entry.monoDetail = true
                 }
             }
@@ -285,8 +285,8 @@ impl LensEntries
 
         if let entry = .matchEntry(title, answered)
         {
-            entry.id       = id
-            entry.target   = .commandTarget
+            entry.id     = id
+            entry.target = .commandTarget
             for argument in arguments
             {
                 entry.arguments.add(argument)
@@ -328,18 +328,19 @@ impl LensEntries
 
         if let entry = .matchEntry(title, answered: false)
         {
-            entry.glyph = state.icon
+            entry.glyph  = state.icon
             entry.target = target
             if not .commandTarget
             {
                 entry.run = func|target, id|() { target.sendCommandEvent(id) }
             }
-            entry.checked = state.checked
-            entry.checkable = state.updatedFields.has(.Checked)
-            entry.disabled = state.disabled
-            entry.critical = state.renderingHint.has(.Critical)
-            entry.bindId = id
-            entry.detail = state.disabled and not state.reason.isEmpty() ? state.reason : state.shortcut
+
+            entry.checked    = state.checked
+            entry.checkable  = state.updatedFields.has(.Checked)
+            entry.disabled   = state.disabled
+            entry.critical   = state.renderingHint.has(.Critical)
+            entry.bindId     = id
+            entry.detail     = state.disabled and not state.reason.isEmpty() ? state.reason : state.shortcut
             entry.monoDetail = not state.disabled or state.reason.isEmpty()
             for shortcut in target.keyShortcuts where shortcut.id == id
             {
@@ -353,7 +354,7 @@ impl LensEntries
     {
         // The row takes the answer of its title along, so the lens does not match it again.
         let results = unwrap .results
-        var found = Lens.match(results.folded, title)
+        var found   = Lens.match(results.folded, title)
         if not answered and not .labelAnswers and not found.matched
         {
             return null

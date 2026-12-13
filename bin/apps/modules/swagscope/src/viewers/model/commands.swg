@@ -7,20 +7,20 @@ struct ModelCommands {}
 
 impl ModelCommands
 {
-    const Options     = "scope.model.options"
-    const Reset       = "scope.model.resetOptions"
-    const Recenter    = "scope.model.resetCamera"
-    const Grid        = "scope.model.grid"
+    const Options  = "scope.model.options"
+    const Reset    = "scope.model.resetOptions"
+    const Recenter = "scope.model.resetCamera"
+    const Grid     = "scope.model.grid"
 
-    const MoveCamera  = Prism.ViewCommands.MoveCamera.name
-    const SetCamera = Prism.ViewCommands.Camera.name
+    const MoveCamera   = Prism.ViewCommands.MoveCamera.name
+    const SetCamera    = Prism.ViewCommands.Camera.name
     const FrameTimings = Prism.ViewCommands.Timings.name
-    const Animation   = "scope.model.setAnimation"
-    const Diagnostic  = "scope.model.setDiagnostic"
+    const Animation    = "scope.model.setAnimation"
+    const Diagnostic   = "scope.model.setDiagnostic"
 
     const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic]
     const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Bounds, .Normals,
-                                     .Wireframe, .DebugDisplay]
+                                      .Wireframe, .DebugDisplay]
 
     func switchFor(id: WndId)->maybe *const ViewSwitch
     {
@@ -46,7 +46,7 @@ impl IActionUI for ModelCommands
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {
-        let view = assume cast(*ModelView, unwrap cxt.wnd)
+        let view    = assume cast(*ModelView, unwrap cxt.wnd)
         let strings = texts()
         if let spec = sharedCommand(cxt.id)
         {
@@ -54,34 +54,36 @@ impl IActionUI for ModelCommands
             if cxt.id == ModelCommands.FrameTimings
             {
                 evt.name = strings.cmd_FrameTimings
+                evt.icon = view.theme().icon(.PlaybackSpeed, themeRowIconSize(view.themeMetrics()))
+                evt.updatedFields.add(.Icon)
             }
 
-            evt.disabled = view.paintedFrames == 0
+            evt.disabled      = view.paintedFrames == 0
             evt.updatedFields |= .Disabled
             return true
         }
 
         if Slice.contains(ModelCommands.Parameterized, cxt.id)
         {
-            evt.disabled = view.paintedFrames == 0
+            evt.disabled         = view.paintedFrames == 0
             evt.argumentRequired = true
-            evt.updatedFields |= .Name | .Disabled
+            evt.updatedFields    |= .Name | .Disabled
             switch cxt.id
             {
             case .Animation:
-                evt.name = "Set Model Animation"
-                evt.help = "Play or pause the active model animation."
+                evt.name         = "Set Model Animation"
+                evt.help         = "Play or pause the active model animation."
                 evt.argumentHelp = "Use --playing=true to play or --playing=false to pause."
                 if view.clipNames.isEmpty()
                 {
-                    evt.disabled = true
-                    evt.reason = "The model has no animation clips."
+                    evt.disabled      = true
+                    evt.reason        = "The model has no animation clips."
                     evt.updatedFields |= .Reason
                 }
 
             case .Diagnostic:
-                evt.name = "Set Model Diagnostic"
-                evt.help = "Select a diagnostic for the rendered model."
+                evt.name         = "Set Model Diagnostic"
+                evt.help         = "Select a diagnostic for the rendered model."
                 evt.argumentHelp = "Use --view with normal, probes, probe-state, probe-light, probe-depth, bvh, diffuse, ao, reflections, motion, direct, or unshadowed."
             }
 
@@ -91,19 +93,19 @@ impl IActionUI for ModelCommands
         var glyph: ThemeIcons
         if let found = ModelCommands.switchFor(cxt.id)
         {
-            let option = deref found
-            let wording = switchWording(option)
+            let option   = deref found
+            let wording  = switchWording(option)
             let disabled = option == .Grid and not view.canShowGrid()
-            evt.name = wording.label
-            evt.longName = view.settings.isOn(option) and not disabled ? wording.hide : wording.show
-            evt.toolTip = evt.longName
-            evt.checked = view.settings.isOn(option) and not disabled
-            evt.disabled = disabled
+            evt.name          = wording.label
+            evt.longName      = view.settings.isOn(option) and not disabled ? wording.hide : wording.show
+            evt.toolTip       = evt.longName
+            evt.checked       = view.settings.isOn(option) and not disabled
+            evt.disabled      = disabled
             evt.updatedFields |= .LongName | .Checked | .Disabled
             if disabled
             {
-                evt.reason = strings.ui_EnableDebugForGrid
-                evt.toolTip = evt.reason
+                evt.reason        = strings.ui_EnableDebugForGrid
+                evt.toolTip       = evt.reason
                 evt.updatedFields |= .Reason
             }
 
@@ -115,11 +117,11 @@ impl IActionUI for ModelCommands
             {
             case .Options:
                 evt.name = appStrings().cmd_Options
-                glyph = .Settings
+                glyph    = .Settings
 
             case .Reset:
                 evt.name = strings.cmd_ResetModelOptions
-                glyph = .Undo
+                glyph    = .Undo
 
             case .Recenter:
                 evt.name    = strings.cmd_ResetCamera
@@ -155,15 +157,13 @@ impl IActionUI for ModelCommands
 
         switch cxt.id
         {
-        case .MoveCamera, .SetCamera:
-            catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
-        case .FrameTimings:
-            catch view.showFrameTimings() { return false }
-        case .Animation:   catch view.setAnimationCommand(cxt.arguments) { return false }
-        case .Diagnostic:  catch view.setDiagnosticCommand(cxt.arguments) { return false }
-        case .Options:     view.showOptions()
-        case .Reset:       view.resetOptions()
-        case .Recenter:    view.resetCamera()
+        case .MoveCamera, .SetCamera: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
+        case .FrameTimings: catch view.showFrameTimings() { return false }
+        case .Animation:    catch view.setAnimationCommand(cxt.arguments) { return false }
+        case .Diagnostic:   catch view.setDiagnosticCommand(cxt.arguments) { return false }
+        case .Options:      view.showOptions()
+        case .Reset:        view.resetOptions()
+        case .Recenter:     view.resetCamera()
         }
 
         return true

@@ -314,7 +314,8 @@ private func captureFontFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.F
     host.finishAnimations()
     let row = unwrap lensRow(ref host, window, "U+0639")
     Swag.require(row.title == Format.toString(Typeface.texts().ui_ShowCharacter, "U+0639 ع") and not row.disabled)
-    row.run!()
+    let arguments = CommandLine.argumentViews(row.arguments.toSlice())
+    window.sendCommandEvent(row.commandId(), arguments.toSlice())
     window.lens.close()
     host.finishAnimations()
     Swag.require(view.document.shown == 'ع' and
@@ -376,7 +377,8 @@ private func captureFontFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.F
     Swag.require(namedGlyph != null)
     let named = namedGlyph
     Swag.require(named.title == Format.toString(Typeface.texts().ui_ShowGlyphName, glyphName, glyphIndex) and not named.disabled)
-    named.run!()
+    let namedArguments = CommandLine.argumentViews(named.arguments.toSlice())
+    window.sendCommandEvent(named.commandId(), namedArguments.toSlice())
     window.lens.close()
     host.finishAnimations()
     Swag.require(view.document.shown == 'ع')
@@ -396,7 +398,8 @@ private func captureFontFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.F
     Swag.require(glyphRow != null)
     let found = glyphRow
     Swag.require(found.title == Format.toString(Typeface.texts().ui_ShowGlyph, glyphQuery) and not found.disabled)
-    found.run!()
+    let glyphArguments = CommandLine.argumentViews(found.arguments.toSlice())
+    window.sendCommandEvent(found.commandId(), glyphArguments.toSlice())
     window.lens.close()
     host.finishAnimations()
     Swag.require(view.document.shown == 'ع')

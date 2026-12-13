@@ -61,6 +61,14 @@ internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults
     Swag.require(pane.snippets.isEmpty() and window.searchMatches.count == 2)
     window.findNext()
     Swag.require(window.searchIndex == 0)
+
+    window.lens.open(Format.toString(">%", appStrings().cmd_GoToSearchMatch))
+    Swag.require(window.lens.chosenEntry()!.commandId() == ViewerCommands.SearchMatch)
+    window.lens.close()
+    window.sendCommandEvent(ViewerCommands.SearchMatch, ["--match=invalid"])
+    Swag.require(window.searchIndex == 0)
+    window.sendCommandEvent(ViewerCommands.SearchMatch, ["--match", "2"])
+    Swag.require(not pane.isLocallyVisible() and window.searchIndex == 1)
 }
 
 // The map spans the full source even when there are large gaps. An occupied interval reveals its

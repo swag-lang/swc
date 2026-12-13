@@ -1376,7 +1376,8 @@ impl IWnd for MainWindow
 
     mtd impl onCommandEvent(evt: *CommandEvent)
     {
-        evt.accepted = .runCommand(evt.id, evt.argument)
+        let argument = evt.arguments.count == 1 ? evt.arguments[0].toString() : ""
+        evt.accepted = evt.arguments.count <= 1 and .runCommand(evt.id, argument)
     }
 
     mtd impl onDestroyEvent(evt: *DestroyEvent)

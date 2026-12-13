@@ -234,6 +234,7 @@ cmd_CancelSha256 Annuler le calcul SHA-256
 cmd_CopySha256 Copier SHA-256
 cmd_FullScreen Plein écran
 cmd_EditLocation Saisir un emplacement
+cmd_GoToSearchMatch Aller à une occurrence…
 cmd_SearchResults Résultats de recherche
 cmd_SearchProjection Occurrences uniquement
 cmd_SortName Trier par nom

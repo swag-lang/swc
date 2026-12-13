@@ -992,7 +992,8 @@ impl View
                         }
                         else if let receiver = entry.target orelse .ownerOrParent()
                         {
-                            receiver.sendCommandEvent(entry.commandId(), entry.argument)
+                            let arguments = CommandLine.argumentViews(entry.arguments.toSlice())
+                            receiver.sendCommandEvent(entry.commandId(), arguments.toSlice())
                         }
                     }
 
@@ -1098,7 +1099,8 @@ impl View
             }
             else if picture.id and owner
             {
-                owner.postCommandEvent(picture.id, picture.argument)
+                let arguments = CommandLine.argumentViews(picture.arguments.toSlice())
+                owner.postCommandEvent(picture.id, arguments.toSlice())
             }
 
             return
@@ -1136,9 +1138,11 @@ impl View
         let run      = entry.run
         let id       = entry.commandId()
         let command  = String.from(id orelse "")
-        let argument = entry.argument
-        let target   = entry.target orelse .ownerOrParent()
-        if entry.id and not entry.target and argument.isEmpty()
+        let values = entry.arguments
+        let arguments = CommandLine.argumentViews(values.toSlice())
+        let receiver = entry.target
+        let target   = receiver orelse .ownerOrParent()
+        if entry.id and not entry.target and arguments.isEmpty()
         {
             .remember(command)
         }
@@ -1150,9 +1154,13 @@ impl View
             {
                 run()
             }
+            else if id and receiver
+            {
+                receiver.sendCommandEvent(command, arguments.toSlice())
+            }
             else if id and target
             {
-                target.postCommandEvent(command, argument)
+                target.postCommandEvent(command, arguments.toSlice())
             }
 
             return
@@ -1164,7 +1172,7 @@ impl View
         }
         else if id and target
         {
-            target.sendCommandEvent(command, argument)
+            target.sendCommandEvent(command, arguments.toSlice())
         }
 
         let chosen  = .chosen

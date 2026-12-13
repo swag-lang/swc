@@ -1031,7 +1031,7 @@ impl Panel
         {
             .id       = ViewerCommands.GoToLine
             .target   = me
-            .argument = query
+            .arguments.add(Format.toString("--position=%", query))
             .lead     = lead
         }
 
@@ -1703,10 +1703,21 @@ impl IWnd for Panel
 
     mtd impl onCommandEvent(evt: *CommandEvent)
     {
-        evt.accepted = evt.id == ViewerCommands.GoToLine and not evt.argument.isEmpty()
+        if Utf8.startsWith(evt.id, "scope.text.")
+        {
+            evt.accepted = Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+            return
+        }
+
+        evt.accepted = evt.id == ViewerCommands.GoToLine and not evt.arguments.isEmpty()
         if evt.accepted
         {
-            .goToPosition(evt.argument)
+            let arguments = CommandLine.argumentViews(evt.arguments.toSlice())
+            let position  = CommandLine.isOption(arguments[0], {}) ? Viewer.positionArgument(arguments.toSlice()) : String.from(arguments[0])
+            if not position.isEmpty()
+            {
+                .goToPosition(position)
+            }
         }
     }
 
@@ -1726,7 +1737,7 @@ impl IWnd for Panel
         }
         else if isWrapKey(evt)
         {
-            .toggleWrap()
+            .sendCommandEvent("scope.text.wrap")
         }
         else
         {
@@ -1836,6 +1847,15 @@ impl Panel
     // Gives the lens the layout of the text, its encodings and its zoom.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        entries.addPositionCommand("scope.text.bookmark.goTo", texts().ui_NextBookmark, .GoTo, func|view = me|(position)
+        {
+            let index = catch StrConv.toU64(position) { return; }
+            if index and index <= view.bookmarks.count
+            {
+                discard view.navigateToBookmark(index - 1)
+            }
+        }, list: false)
+
         .describeLogLens(entries)
         let strings = texts()
         discard .refreshBookmarkStaleness()
@@ -1885,10 +1905,8 @@ impl Panel
             let name        = bookmark.label
             let line        = bookmark.line
             let stale       = bookmarkIsStale
-            let destination = entries.add(name,
-                                          .GoTo,
-                                          func|view = me, index|() { discard view.navigateToBookmark(index) },
-                                          disabled: stale)
+            let destination = entries.addOptionInvocation("scope.text.bookmark.goTo", "position", Format.toString("%", index + 1),
+                                                          name, .GoTo, disabled: stale)
             if destination
             {
                 destination.detail = stale ? strings.ui_BookmarkStale :
@@ -1930,7 +1948,7 @@ impl Panel
 
     mtd describeOptions(page: *OptionSheet.Page)
     {
-        describeReadingOptions(me, page)
+        describeReadingOptions(me, page, "scope.text")
         let icon = .theme().icon(.Appearance, themeRowIconSize(.themeMetrics()))
         page.addToggle(texts().ui_Monospace, .monospace, func|view = me|(enabled) { view.setMonospace(enabled) }, icon: icon)
     }
@@ -2007,7 +2025,7 @@ impl Panel
                 return true
 
             case KeyEvent as keyEvt where isWrapKey(keyEvt):
-                view.toggleWrap()
+                view.sendCommandEvent("scope.text.wrap")
                 return true
 
             case KeyEvent as keyEvt where keyEvt.kind == .Pressed and
@@ -2185,30 +2203,30 @@ func describeEncodingCommands!{T}(view: *T, entries: *Viewer.LensEntries, bindPr
 }
 
 // Builds the reading options shared by the basic text and source-code viewers.
-func describeReadingOptions!{T}(view: *T, page: *OptionSheet.Page)
+func describeReadingOptions!{T}(view: *T, page: *OptionSheet.Page, bindPrefix: string)
 {
     let strings = texts()
     let theme   = view.theme()
     let size    = themeRowIconSize(view.themeMetrics())
-    page.addToggle(strings.ui_Wrap, view.wrapping, func|view|(_) { view.toggleWrap() }, icon: theme.icon(.Wrap, size))
-    page.addToggle(strings.ui_Numbers, view.lineNumbers, func|view|(_) { view.toggleLineNumbers() }, icon: theme.icon(.LineNumbers, size))
-    page.addToggle(strings.ui_Blanks, view.blanks, func|view|(_) { view.toggleBlanks() }, icon: theme.icon(.Whitespace, size))
+    page.addToggle(strings.ui_Wrap, view.wrapping, func|view, bindPrefix|(_) { view.sendCommandEvent(Format.toString("%.wrap", bindPrefix)) }, icon: theme.icon(.Wrap, size))
+    page.addToggle(strings.ui_Numbers, view.lineNumbers, func|view, bindPrefix|(_) { view.sendCommandEvent(Format.toString("%.numbers", bindPrefix)) }, icon: theme.icon(.LineNumbers, size))
+    page.addToggle(strings.ui_Blanks, view.blanks, func|view, bindPrefix|(_) { view.sendCommandEvent(Format.toString("%.blanks", bindPrefix)) }, icon: theme.icon(.Whitespace, size))
 
-    let tabWidths = func|view|(widths: *OptionSheet.Page)
+    let tabWidths = func|view, bindPrefix|(widths: *OptionSheet.Page)
     {
         for width in Viewer.TabWidths
         {
-            widths.addChoice(Format.toString("%", width), width == view.tabWidth, func|view, width|() { view.setTabWidth(width) })
+            widths.addChoice(Format.toString("%", width), width == view.tabWidth, func|view, bindPrefix, width|() { view.sendCommandEvent(Format.toString("%.tabWidth.%", bindPrefix, width)) })
         }
     }
 
     page.addLink(strings.ui_TabWidth, Format.toString("%", view.tabWidth), tabWidths, icon: theme.icon(.Whitespace, size))
 
-    let encodings = func|view|(choices: *OptionSheet.Page)
+    let encodings = func|view, bindPrefix|(choices: *OptionSheet.Page)
     {
         for encoding in Encodings
         {
-            choices.addChoice(Viewer.encodingName(encoding), encoding == view.encoding, func|view, encoding|() { view.applyEncoding(encoding) })
+            choices.addChoice(Viewer.encodingName(encoding), encoding == view.encoding, func|view, bindPrefix, encoding|() { view.sendCommandEvent(Format.toString("%.encoding.%", bindPrefix, encoding)) })
         }
     }
 

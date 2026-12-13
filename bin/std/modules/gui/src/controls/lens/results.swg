@@ -48,7 +48,7 @@ func splitPrefix(query: string)->{prefix: Prefix, rest: string}
 // One row of the lens: a command, a file, a line, a symbol.
 //
 // A row is chosen with the keys or the pointer. Choosing it closes the lens, then runs `run`
-// when it is set, and posts the identified command with its argument otherwise.
+// when it is set. Otherwise it sends the command to an explicit target or posts it to the owner.
 struct Entry
 {
     public
@@ -70,7 +70,7 @@ struct Entry
         checked:    bool                     // Whether the row is the choice or the setting in force, marked with a check in Arc.
         checkable:  bool                     // Whether the row is a setting or a choice, which `Ctrl Enter` runs keeping the lens open.
         id:         maybe WndId              // Command identifier, borrowed for the life of the row.
-        argument:   String                   // Optional value passed with the command.
+        arguments:  Array!{String}            // Owned argument tokens passed to the command.
         target:     maybe *Wnd               // Window receiving the command, defaulting to the owner of the lens.
         run:        maybe func||()           // Action run when the row is chosen, once the lens has left the screen.
         bindId:     String                   // Stable identifier for a bindable action supplied by a lens source.
@@ -107,7 +107,7 @@ struct Picture
         title: String             // What the picture shows, said when the pointer rests on it.
         paint: maybe func||(*Painter, Math.Rectangle)     // Paints the picture into its cell, in local coordinates.
         id: maybe WndId           // Command sent to the owner of the lens.
-        argument: String          // Optional value passed with the command.
+        arguments: Array!{String} // Owned argument tokens passed to the command.
         run:   maybe func||()     // Action run when the picture is chosen, once the lens has left the screen.
     }
 }

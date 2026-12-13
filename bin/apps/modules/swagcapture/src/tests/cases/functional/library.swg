@@ -920,7 +920,7 @@ impl IAllocator for LibraryRejectAllocator
 
     let command = unwrap chromeEntry
     Swag.require(command.id == ActionLibFilter.Application and command.target == lib)
-    lib.sendCommandEvent(command.id, command.argument)
+    lib.sendCommandEvent(command.id, command.arguments[0])
     Swag.require(lib.applicationFilter == "Chrome")
     Swag.require(lib.view.items.count == 1)
     Swag.require(lib.view.items[0] == chrome)
@@ -1024,8 +1024,8 @@ impl IAllocator for LibraryRejectAllocator
     Swag.require(lib.sidebarApplications.count == 2)
     Swag.require(lib.currentFilterNames(applications: true).count == 2)
 
-    Swag.require(chromeCommand.id == ActionLibFilter.Application and chromeCommand.argument == "Chrome")
-    lib.sendCommandEvent(chromeCommand.id, chromeCommand.argument)
+    Swag.require(chromeCommand.id == ActionLibFilter.Application and chromeCommand.arguments.count == 1 and chromeCommand.arguments[0] == "Chrome")
+    lib.sendCommandEvent(chromeCommand.id, chromeCommand.arguments[0])
     Swag.require(lib.applicationFilter == "Chrome")
 }
 

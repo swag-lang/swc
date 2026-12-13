@@ -312,7 +312,7 @@ impl SceneComparison
         {
             .lead     = Format.toString("%", number)
             .id       = ViewerCommands.GoToLine
-            .argument = argument
+            .arguments.add(Format.toString("--position=%", argument))
         }
     }
 

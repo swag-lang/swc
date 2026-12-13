@@ -26,6 +26,7 @@ using Core, Gui, Viewers
             for ref entry in section.entries where (entry.commandId() or entry.run) and entry.lead.isEmpty() and not entry.paint
             {
                 let id = entry.commandId() orelse ""
+                Swag.require(id.count and not entry.run, entry.title)
                 if not entry.bindId.isEmpty()
                 {
                     Swag.require(id.count and entry.bindId == id and not entry.run, entry.title)

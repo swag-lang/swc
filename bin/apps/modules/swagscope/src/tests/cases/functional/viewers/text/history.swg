@@ -30,7 +30,7 @@ private func textHistoryRows(view: *PlainText.Panel, host: *Testing.HeadlessHost
     var lineResults = Testing.lensResults("3", .Line)
     Swag.require(view.describeTypedPosition(ref lineResults))
     let firstJump = unwrap lineResults.sections[0]
-    view.sendCommandEvent(firstJump.entries[0].id, firstJump.entries[0].argument)
+    view.sendCommandEvent(firstJump.entries[0].id, firstJump.entries[0].arguments[0])
     completeTextReads(ref host, view)
     let thirdLine = view.lines.offsetOfLine(fileName, 3, view.encoding, view.contentStart)
     Swag.require(view.lensHistory.count == 2 and
@@ -88,7 +88,7 @@ private func textHistoryRows(view: *PlainText.Panel, host: *Testing.HeadlessHost
     lineResults = Testing.lensResults("4", .Line)
     Swag.require(view.describeTypedPosition(ref lineResults))
     let fourthJump = unwrap lineResults.sections[0]
-    view.sendCommandEvent(fourthJump.entries[0].id, fourthJump.entries[0].argument)
+    view.sendCommandEvent(fourthJump.entries[0].id, fourthJump.entries[0].arguments[0])
     completeTextReads(ref host, view)
     Swag.require(view.lensHistory[view.lensHistoryIndex] == view.lines.offsetOfLine(fileName, 4, view.encoding, view.contentStart))
 
@@ -104,7 +104,7 @@ private func textHistoryRows(view: *PlainText.Panel, host: *Testing.HeadlessHost
     lineResults = Testing.lensResults("3", .Line)
     Swag.require(view.describeTypedPosition(ref lineResults))
     let thirdAgain = unwrap lineResults.sections[0]
-    view.sendCommandEvent(thirdAgain.entries[0].id, thirdAgain.entries[0].argument)
+    view.sendCommandEvent(thirdAgain.entries[0].id, thirdAgain.entries[0].arguments[0])
     completeTextReads(ref host, view)
     Swag.require(view.lensHistory[view.lensHistoryIndex - 1] == secondLine)
     var returnResults = textHistoryRows(view, ref host, "Back in Text")

@@ -39,6 +39,7 @@ namespace ViewerCommands
     const FindNext          = "scope.findNext"
     const FindPrevious      = "scope.findPrevious"
     const SearchResults     = "scope.search.results"
+    const SearchMatch       = "scope.search.match"
     const SearchProjection  = "scope.search.projection"
     const SearchMode        = "scope.search.mode.search"
     const FilterMode        = "scope.search.mode.filter"
@@ -221,7 +222,7 @@ impl ViewerWindow
             .addCommands(func()->string => appStrings().explore_ThumbnailFraming, ViewerCommands.ThumbnailCrops, inMenu: false)
             .addCommands(func()->string => appStrings().lens_Artwork, ViewerCommands.Artwork, inMenu: false)
             .addCommands(func()->string => appStrings().lens_Find, [ViewerCommands.GoToLine, ViewerCommands.Find, ViewerCommands.FindNext,
-                                                                    ViewerCommands.FindPrevious, ViewerCommands.SearchResults, ViewerCommands.SearchProjection])
+                                                                    ViewerCommands.FindPrevious, ViewerCommands.SearchResults, ViewerCommands.SearchProjection, ViewerCommands.SearchMatch])
             .addCommands(func()->string => appStrings().lens_Find,
                          [ViewerCommands.SearchMode, ViewerCommands.FilterMode, ViewerCommands.MatchCase,
                           ViewerCommands.WholeWord, ViewerCommands.RegularExpression],
@@ -324,7 +325,7 @@ impl ViewerWindow
                     {
                         .checked  = choice.key == "archive"
                         .id       = ViewerCommands.ChooseViewer
-                        .argument = choice.key
+                        .arguments.add(Format.toString("--viewer=%", choice.key))
                     }
                 }
             }
@@ -357,7 +358,7 @@ impl ViewerWindow
             {
                 .checked  = index == me.activeChoiceIndex
                 .id       = ViewerCommands.ChooseViewer
-                .argument = choice.key
+                .arguments.add(Format.toString("--viewer=%", choice.key))
             }
         }
     }
@@ -614,7 +615,7 @@ impl ViewerWindow
                 {
                     .lead = Format.toString("%", wanted)
                     .id       = ViewerCommands.RevealOffset
-                    .argument = Format.toString("%:0", start)
+                    .arguments.add(Format.toString("--offset=%", start))
                 }
 
                 return
@@ -642,7 +643,7 @@ impl ViewerWindow
             {
                 .lead = Format.toString("%:%", wanted, reached)
                 .id       = ViewerCommands.RevealOffset
-                .argument = Format.toString("%:0", offset)
+                .arguments.add(Format.toString("--offset=%", offset))
             }
 
             return
@@ -689,7 +690,8 @@ impl ViewerWindow
                     .lead      = Format.toString("%", line + 1)
                     .monoTitle = key == "code"
                     .id         = ViewerCommands.RevealOffset
-                    .argument   = Format.toString("%:%", hit, length)
+                    .arguments.add(Format.toString("--offset=%", hit))
+                    .arguments.add(Format.toString("--length=%", length))
                 }
             }
 
@@ -852,7 +854,7 @@ impl ViewerWindow
                 .monoDetail = true
                 let exploring = me.isExploring()
                 .id       = exploring ? ViewerCommands.Explore : ViewerCommands.Open
-                .argument = exploring ? folder : one.file.toString()
+                .arguments.add(Format.toString("--path=%", exploring ? folder : one.file.toString()))
             }
         }
     }
@@ -892,7 +894,7 @@ impl ViewerWindow
                 .detail     = Path.directoryName(file) orelse ""
                 .monoDetail = true
                 .id         = remember ? ViewerCommands.Open : ViewerCommands.OpenSibling
-                .argument   = file
+                .arguments.add(Format.toString("--path=%", file))
                 if me.index.namePlugin(file, ref pluginIndex)
                 {
                     .glyph = me.pluginIcon(ref me.index.plugins[pluginIndex], me.themeMetrics().menuPopup_IconSize)
@@ -1137,6 +1139,11 @@ impl ViewerWindow
             checked = .searchResults.isLocallyVisible() and not .searchResults.projected
             hidden  = not checked and not .canOpenSearchResults()
             toggle  = true
+
+        case ViewerCommands.SearchMatch:
+            name     = texts.cmd_GoToSearchMatch
+            icon     = .commandGlyph(.GoTo)
+            disabled = not .canOpenSearchResults()
 
         case ViewerCommands.SearchProjection:
             name    = texts.cmd_SearchProjection
@@ -1757,6 +1764,12 @@ impl ViewerWindow
         case ViewerCommands.SearchResults:
             .toggleSearchResults()
 
+        case ViewerCommands.SearchMatch:
+            if .canOpenSearchResults() and not .searchResults.isLocallyVisible()
+            {
+                .toggleSearchResults()
+            }
+
         case ViewerCommands.SearchProjection:
             .toggleSearchProjection()
 
@@ -2097,5 +2110,82 @@ func sortCommandName(column: u32)->string
     case 3:  return texts.cmd_SortModified
     case 5, 6, 7, 8, 9: return explorerColumnTitle(ExplorerColumnValues[column])
     default: return texts.cmd_SortName
+    }
+}
+
+private struct PathOptions { path: String }
+private struct ViewerOptions { viewer: String }
+private struct OffsetOptions { offset, length: u64 }
+private struct TabOptions { tab: u64 }
+private struct SearchMatchOptions { match: u64 }
+
+impl ViewerWindow
+{
+    mtd runWindowCommand(id: WndId, arguments: [..] const string)->bool
+    {
+        if not arguments.count
+        {
+            return .runCommand(id)
+        }
+
+        if arguments.count == 1 and not CommandLine.isOption(arguments[0], {})
+        {
+            return .runCommand(id, arguments[0])
+        }
+
+        switch id
+        {
+        case ViewerCommands.Open, ViewerCommands.OpenSibling, ViewerCommands.Explore:
+            var options: PathOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            if not options.path.isEmpty()
+            {
+                discard .runCommand(id, options.path)
+            }
+
+        case ViewerCommands.ChooseViewer:
+            var options: ViewerOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            if not options.viewer.isEmpty()
+            {
+                discard .runCommand(id, options.viewer)
+            }
+
+        case ViewerCommands.GoToLine:
+            let position = Viewer.positionArgument(arguments)
+            if not position.isEmpty()
+            {
+                discard .runCommand(id, position)
+            }
+
+        case ViewerCommands.RevealOffset:
+            var options: OffsetOptions
+            let result = catch CommandLine.parse(ref options, arguments) { return true; }
+            if result.isSet.offset and .acceptsViewCommands()
+            {
+                .revealLensOffset(options.offset, options.length)
+            }
+
+        case ViewerCommands.SearchMatch:
+            var options: SearchMatchOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            if options.match and .canOpenSearchResults()
+            {
+                .searchResults.revealMatch(options.match - 1)
+            }
+
+        case TabCommands.Select:
+            var options: TabOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            if options.tab
+            {
+                .workspace?.selectScene(options.tab - 1)
+            }
+
+        default:
+            return false
+        }
+
+        return true
     }
 }

@@ -128,7 +128,8 @@ using Core, Gui, Gui.Testing, Viewers
     host.finishAnimations()
     let section = unwrap window.lens.results.sections[0]
     Swag.require(section.entries[0].title == Format.toString(Xlsx.texts().ui_GoToCell, "C5"))
-    section.entries[0].run!()
+    let arguments = CommandLine.argumentViews(section.entries[0].arguments.toSlice())
+    window.sendCommandEvent(section.entries[0].commandId(), arguments.toSlice())
     window.lens.close()
     host.finishAnimations()
     let grid = unwrap view.grid

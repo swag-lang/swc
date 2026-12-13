@@ -973,14 +973,15 @@ impl IWnd for ViewerWindow
 
     mtd impl onCommandEvent(evt: *CommandEvent)
     {
-        if .runCommand(evt.id, evt.argument)
+        let arguments = CommandLine.argumentViews(evt.arguments.toSlice())
+        if .runWindowCommand(evt.id, arguments.toSlice())
         {
             evt.accepted = true
             return
         }
 
         var commands = .resolveViewerCommand(evt.id)
-        evt.accepted = commands.runCommand(evt.id)
+        evt.accepted = commands.runCommand(evt.id, arguments.toSlice())
     }
 }
 

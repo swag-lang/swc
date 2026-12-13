@@ -51,6 +51,7 @@ impl IActionUI for ActionLibFolder
     mtd impl execute(cxt: ActionContext)->bool
     {
         let library = assume cast(*LibraryWnd, cxt.wnd)
+        let argument = cxt.arguments.count == 1 ? cxt.arguments[0] : ""
         switch cxt.id
         {
         case .Root:
@@ -66,9 +67,9 @@ impl IActionUI for ActionLibFolder
             library.setLibraryFolder("")
 
         case .Open:
-            if cxt.argument.count and Directory.exists(cxt.argument)
+            if argument.count and Directory.exists(argument)
             {
-                library.navigateFolder(cxt.argument)
+                library.navigateFolder(argument)
             }
         }
 

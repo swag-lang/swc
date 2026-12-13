@@ -3236,7 +3236,7 @@ impl MainWnd
             with let picture = section.addPicture(name)
             {
                 .id       = ActionFile.OpenRecent
-                .argument = item.file
+                .arguments.add(item.file)
                 .paint = func|preview = item.preview|(painter, rect) { paintLensRecent(painter, rect, preview) }
             }
         }

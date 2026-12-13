@@ -785,11 +785,11 @@ impl Grid
             if column
             {
                 let item = catch StrConv.toU32(result) { return; }
-                .applyPivotColumn(index, item)
+                .postPivotCommand(WorkbookCommands.PivotColumn, index, item)
             }
             else if result == "pivot.page.values"
             {
-                .editPivotPageChoices(index)
+                .postPivotCommand(WorkbookCommands.PivotValues, index, Swag.U32.Max)
             }
             else if Utf8.startsWith(result, "s")
             {
@@ -799,7 +799,7 @@ impl Grid
             else
             {
                 let group = catch StrConv.toU32(result) { return; }
-                .applyPivotGroup(index, group)
+                .postPivotCommand(WorkbookCommands.PivotGroup, index, group)
             }
         }
     }

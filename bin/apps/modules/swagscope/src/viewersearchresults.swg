@@ -473,12 +473,16 @@ impl ViewerSearchResults
 
     private mtd activate(index: u32)
     {
-        if not .isLocallyVisible() or index >= .list.lineCount()
+        if .isLocallyVisible() and index < .list.lineCount()
         {
-            return
+            let option = Format.toString("--match=%", cast(u64, index) + 1)
+            .window.sendCommandEvent(ViewerCommands.SearchMatch, [option.toString()])
         }
+    }
 
-        if not .verifySource()
+    mtd revealMatch(index: u64)
+    {
+        if index >= .window.searchMatches.count or not .verifySource()
         {
             return
         }

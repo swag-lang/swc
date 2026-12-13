@@ -1482,6 +1482,21 @@ impl Panel
     // commands.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        entries.addPositionCommand("scope.table.goToRow", appStrings().cmd_GoToLine, .GoTo, func|view = me|(position)
+        {
+            if not position.count
+            {
+                view.sendCommandEvent(ViewerCommands.GoToLine)
+                return
+            }
+
+            let row = catch StrConv.toU64(position) { return; }
+            if row and row <= view.document.rows.count
+            {
+                view.revealLine(cast(u32, row - 1))
+            }
+        }, disabled: .document.rows.isEmpty())
+
         if entries.prefix != .Line
         {
             let empty   = not .document.rows.count
@@ -1522,7 +1537,7 @@ impl Panel
             return
         }
 
-        let entry = entries.add(Format.toString(texts().ui_GoToRow, row), .GoTo, func|view = me, row|() { view.revealLine(cast(u32, row - 1)) })
+        let entry = entries.addOptionInvocation("scope.table.goToRow", "position", query, Format.toString(texts().ui_GoToRow, row), .GoTo)
         if entry
         {
             entry.lead = Format.toString("%", row)

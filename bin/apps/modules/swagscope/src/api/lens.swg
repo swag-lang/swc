@@ -29,6 +29,8 @@ struct LensEntries
     requestedId:   WndId = ""
     resolvedIcon:  ThemeIcons
     resolved:      Lens.Entry
+    invoke:        maybe func||([..] const string)
+    positionInvoke: maybe func||(string)
     theme:        *Theme
     section:      maybe *Lens.Section
     labelAnswers: bool     // Whether the query names the viewer, which brings every row.
@@ -66,7 +68,7 @@ impl LensEntries
         }
 
         var state = CommandStateEvent{id: id}
-        if not .resolved.run
+        if not .resolved.run and not .invoke and not .positionInvoke
         {
             return state
         }
@@ -99,22 +101,44 @@ impl LensEntries
         return state
     }
 
-    internal mtd runCommand(id: WndId)->bool
+    internal mtd runCommand(id: WndId, arguments: [..] const string)->bool
     {
         if let target = .resolved.target
         {
-            target.sendCommandEvent(id)
+            target.sendCommandEvent(id, arguments)
             return true
         }
 
-        if not .resolved.run
+        if not .resolved.run and not .invoke and not .positionInvoke
         {
             return false
         }
 
         if not .resolved.disabled
         {
-            .resolved.run()
+            if .invoke
+            {
+                .invoke(arguments)
+            }
+            else if .positionInvoke
+            {
+                if not arguments.count
+                {
+                    .positionInvoke("")
+                }
+                else
+                {
+                    let position = positionArgument(arguments)
+                    if not position.isEmpty()
+                    {
+                        .positionInvoke(position)
+                    }
+                }
+            }
+            else if not arguments.count
+            {
+                .resolved.run!()
+            }
         }
 
         return true
@@ -183,6 +207,89 @@ impl LensEntries
         }
 
         return entry
+    }
+
+    // Registers a command that accepts a value from a caller or a contextual result.
+    // The handler interprets an empty argument as an invocation from the command catalog.
+    internal mtd addArgumentCommand(id: WndId, title: string, icon: ThemeIcons, run: func||([..] const string), disabled = false, defaultKey: KeyShortcut = {}, list = true)
+    {
+        if .describeArgumentCommand(id, title, icon, disabled, defaultKey, list)
+        {
+            .invoke = run
+        }
+    }
+
+    internal mtd addPositionCommand(id: WndId, title: string, icon: ThemeIcons, run: func||(string), disabled = false, defaultKey: KeyShortcut = {}, list = true)
+    {
+        if .describeArgumentCommand(id, title, icon, disabled, defaultKey, list)
+        {
+            .positionInvoke = run
+        }
+    }
+
+    private mtd describeArgumentCommand(id: WndId, title: string, icon: ThemeIcons, disabled: bool, defaultKey: KeyShortcut, list: bool)->bool
+    {
+        if .requestedId.count
+        {
+            if .requestedId != id or .resolved.run or .resolved.target or .invoke or .positionInvoke
+            {
+                return false
+            }
+
+            .resolved.title    = title
+            .resolved.disabled = disabled
+            .resolved.detail   = Input.formatKeyShortcut(defaultKey.modifiers, defaultKey.key)
+            .resolved.monoDetail = true
+            .resolvedIcon = icon
+            return true
+        }
+
+        if list and .prefix != .Line
+        {
+            if let entry = .matchEntry(title, answered: false)
+            {
+                entry.target               = .commandTarget
+                entry.bindId               = id
+                entry.glyph                = .theme.icon(icon, .theme.metrics.menuPopup_IconSize)
+                entry.disabled             = disabled
+                entry.defaultKey.key       = defaultKey.key
+                entry.defaultKey.modifiers = defaultKey.modifiers
+                if defaultKey.key != .None
+                {
+                    entry.detail = Input.formatKeyShortcut(defaultKey.modifiers, defaultKey.key)
+                    entry.monoDetail = true
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Presents one value of a command registered by the viewer, with an owned argument.
+    #[Swag.Discardable]
+    internal mtd addInvocation(id: WndId, arguments: [..] const string, title: string, icon: ThemeIcons, checked = false, disabled = false, answered = false)->maybe *Lens.Entry
+    {
+        if .requestedId.count
+        {
+            return null
+        }
+
+        if let entry = .matchEntry(title, answered)
+        {
+            entry.id       = id
+            entry.target   = .commandTarget
+            for argument in arguments
+            {
+                entry.arguments.add(argument)
+            }
+
+            entry.glyph    = .theme.icon(icon, .theme.metrics.menuPopup_IconSize)
+            entry.checked  = checked
+            entry.disabled = disabled
+            return entry
+        }
+
+        return null
     }
 
     // Presents a viewer command with the same state and routing as a command on a menu or button.

@@ -255,6 +255,7 @@ impl IActionUI for ActionFile
     mtd impl execute(cxt: ActionContext)->bool
     {
         let main = mainWndOf(cxt)
+        let argument = cxt.arguments.count == 1 ? cxt.arguments[0] : ""
         switch cxt.id
         {
         case .NewImage:
@@ -270,7 +271,7 @@ impl IActionUI for ActionFile
             return true
 
         case .OpenRecent:
-            main.openRecentFile(cxt.argument)
+            main.openRecentFile(argument)
             return true
 
         case .CancelCutExport:

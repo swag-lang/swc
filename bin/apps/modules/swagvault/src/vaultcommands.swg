@@ -135,7 +135,7 @@ impl MainWindow
                 .checked    = me.chosenPath == path
                 .glyph      = me.theme().fileGlyph(path, false, me.themeMetrics().menuPopup_IconSize)
                 .id         = VaultCommands.SelectVault
-                .argument   = path
+                .arguments.add(path)
             }
         }
     }

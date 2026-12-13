@@ -156,7 +156,7 @@ impl ViewerWindow
             {
                 .checked = index == workspace.active
                 .id       = TabCommands.Select
-                .argument = Format.toString("%", index + 1)
+                .arguments.add(Format.toString("--tab=%", index + 1))
             }
         }
     }

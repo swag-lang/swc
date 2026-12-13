@@ -440,6 +440,7 @@ struct AppStrings
     cmd_CopySha256:           string = "Copy SHA-256"                   // Command copying the complete hash to the clipboard.
     cmd_FullScreen:           string = "Full Screen"                    // Command filling the monitor with the document.
     cmd_EditLocation:         string = "Type a Location"                // Command turning the explored path into a field.
+    cmd_GoToSearchMatch:      string = "Go to Search Match…"
     cmd_SearchResults:        string = "Search Results"                 // Command opening the complete result list for the current text query.
     cmd_SearchProjection:     string = "Matches Only"                   // Command showing search matches in place of the source document.
     cmd_SortName:             string = "Sort by Name"                   // Command ordering the explored folder by name.

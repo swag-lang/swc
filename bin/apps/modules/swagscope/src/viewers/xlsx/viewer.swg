@@ -306,12 +306,27 @@ private impl Panel
 
             .grid.sigPivotStatus += func|view = me|(_, index, status)
             {
-                view.requestPivotStatus(view.sheet, index, status)
+                view.grid?.postPivotCommand(WorkbookCommands.PivotStatus, index, status)
             }
 
             .grid.sigPivotPage += func|view = me|(_, index, choices, edited)
             {
-                view.requestPivotPage(view.sheet, index, choices, edited)
+                var options = pivotArguments(index, sheet: view.sheet + 1)
+                if not edited
+                {
+                    options.add("--restore")
+                }
+                else if choices.count
+                {
+                    options.add("--choices")
+                    for choice in choices
+                    {
+                        options.add(Format.toString("%", choice))
+                    }
+                }
+
+                let arguments = CommandLine.argumentViews(options.toSlice())
+                view.postCommandEvent(WorkbookCommands.PivotPage, arguments.toSlice())
             }
 
             .grid.sigFilterChanged += func|view = me|(_)
@@ -806,9 +821,11 @@ private impl Panel
 
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        .addWorkbookCommands(entries)
         if entries.prefix == .Line
         {
             let query  = entries.query.toString()
+            let option = Format.toString("--address=%", query)
             let target = catch .cellDestination(query)
             {
                 let named = catch .definedCellDestination(query) { return; }
@@ -823,18 +840,7 @@ private impl Panel
                 }
 
                 let title = Format.toString(texts().ui_GoToDefinedName, named.name, .workbook.sheets[index].name, label)
-                if let entry = entries.add(title,
-                                           .GoTo,
-                                           func|view = me, first, last, index, range|()
-                                           {
-                                               view.showSheet(index)
-                                               view.revealCell(first)
-                                               if range
-                                               {
-                                                   view.grid?.selectAddress(last, reveal: false, extend: true)
-                                               }
-                                           },
-                                           answered: true)
+                if let entry = entries.addInvocation(WorkbookCommands.Cell, [option.toString()], title, .GoTo, answered: true)
                 {
                     entry.lead = label
                 }
@@ -847,14 +853,7 @@ private impl Panel
             let label   = address.label()
             let title   = target.qualified ? Format.toString(texts().ui_GoToSheetCell, label, .workbook.sheets[index].name) :
                           Format.toString(texts().ui_GoToCell, label)
-            let entry = entries.add(title,
-                                    .GoTo,
-                                    func|view = me, address, index|()
-                                    {
-                                        view.showSheet(index)
-                                        view.revealCell(address)
-                                    },
-                                    answered: true)
+            let entry = entries.addInvocation(WorkbookCommands.Cell, [option.toString()], title, .GoTo, answered: true)
             if entry
             {
                 entry.lead = label
@@ -906,11 +905,8 @@ private impl Panel
             for ref pivot, pivotIndex in sheet.pivots
             {
                 let address = pivot.range.first
-                let entry   = entries.add(Format.toString(texts().ui_GoToPivot, pivot.name), .GoTo, func|view = me, index, address|()
-                {
-                    view.showSheet(index)
-                    view.revealCell(address)
-                })
+                let entry   = addPivotInvocation(entries, WorkbookCommands.Pivot, index, pivotIndex, "",
+                                                  Format.toString(texts().ui_GoToPivot, pivot.name), icon: .GoTo)
                 if entry
                 {
                     entry.lead = address.label()
@@ -923,13 +919,13 @@ private impl Panel
                     if label.count
                     {
                         let title = Format.toString(texts().ui_FocusPivotGroup, pivot.rows[0], label)
-                        entries.add(title, .Filter, func|view = me, index, pivotIndex, group|() { view.setPivotGroup(index, pivotIndex, group) }, checked: pivot.selected == group)
+                        discard addPivotInvocation(entries, WorkbookCommands.PivotGroup, index, pivotIndex, Format.toString("%", group), title, checked: pivot.selected == group)
                     }
                 }
 
                 if pivot.selected != Swag.U32.Max
                 {
-                    entries.add(Format.toString(texts().ui_ResetPivotGroups, pivot.name), .Filter, func|view = me, index, pivotIndex|() { view.setPivotGroup(index, pivotIndex, Swag.U32.Max) })
+                    discard addPivotInvocation(entries, WorkbookCommands.PivotGroup, index, pivotIndex, "all", Format.toString(texts().ui_ResetPivotGroups, pivot.name))
                 }
 
                 let axis = ref pivot.columns
@@ -941,31 +937,20 @@ private impl Panel
                         {
                             let label = cell.text.count ? cell.text : texts().ui_FilterBlank
                             let title = Format.toString(texts().ui_FocusPivotGroup, axis.field, label)
-                            entries.add(title, .Filter, func|view = me, index, pivotIndex, column|() { view.setPivotColumn(index, pivotIndex, column) }, checked: axis.selected == column)
+                            discard addPivotInvocation(entries, WorkbookCommands.PivotColumn, index, pivotIndex, Format.toString("%", column), title, checked: axis.selected == column)
                         }
                     }
 
                     if axis.selected != Swag.U32.Max
                     {
-                        entries.add(Format.toString(texts().ui_ResetPivotColumns, axis.field),
-                                    .Filter,
-                                    func|view = me, index, pivotIndex|() { view.setPivotColumn(index, pivotIndex, Swag.U32.Max) })
+                        discard addPivotInvocation(entries, WorkbookCommands.PivotColumn, index, pivotIndex, "all", Format.toString(texts().ui_ResetPivotColumns, axis.field))
                     }
                 }
 
                 if pivot.cache.page
                 {
-                    let header = pivot.cache.pageCell
-                    let title  = Format.toString("% · %", texts().ui_ChoosePivotValues, pivot.cache.fieldName)
-                    entries.add(title,
-                                .Filter,
-                                func|view = me, index, pivotIndex, header|()
-                                {
-                                    view.showSheet(index)
-                                    view.revealCell(header)
-                                    view.grid?.editPivotPageChoices(pivotIndex)
-                                },
-                                disabled: .pivotLoad.started)
+                    let title = Format.toString("% · %", texts().ui_ChoosePivotValues, pivot.cache.fieldName)
+                    discard addPivotInvocation(entries, WorkbookCommands.PivotValues, index, pivotIndex, "", title, disabled: .pivotLoad.started)
                 }
 
                 for ref choice, statusIndex in pivot.cache.choices
@@ -973,21 +958,26 @@ private impl Panel
                     let status = cast(u32, statusIndex)
                     let label  = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
                     let title  = Format.toString(texts().ui_FocusPivotGroup, pivot.cache.fieldName, label)
-                    entries.add(title,
-                                .Filter,
-                                func|view = me, index, pivotIndex, status|() { view.requestPivotStatus(index, pivotIndex, status) },
-                                checked: pivot.cache.page ? pivot.pageEdited and
-                                                            pivot.pageChoices.count == 1 and
-                                                            pivot.pageChoices[0] == status :
-                                pivot.status == status,
-                                disabled: .pivotLoad.started)
+                    let checked = pivot.cache.page ? pivot.pageEdited and pivot.pageChoices.count == 1 and pivot.pageChoices[0] == status :
+                                  pivot.status == status
+                    discard addPivotInvocation(entries, WorkbookCommands.PivotStatus, index, pivotIndex, Format.toString("%", status), title,
+                                               checked: checked, disabled: .pivotLoad.started)
                 }
 
                 if pivot.status != Swag.U32.Max or pivot.pageEdited
                 {
-                    let reset = pivot.cache.page ? String.from(texts().ui_RestorePivotPage) :
-                                Format.toString(texts().ui_ResetPivotStatus, pivot.cache.fieldName)
-                    entries.add(reset, .Filter, func|view = me, index, pivotIndex|() { view.requestPivotStatus(index, pivotIndex, Swag.U32.Max) }, disabled: .pivotLoad.started)
+                    if pivot.cache.page
+                    {
+                        var options = pivotArguments(pivotIndex, sheet: index + 1)
+                        options.add("--restore")
+                        let arguments = CommandLine.argumentViews(options.toSlice())
+                        entries.addInvocation(WorkbookCommands.PivotPage, arguments.toSlice(), texts().ui_RestorePivotPage, .Filter, disabled: .pivotLoad.started)
+                    }
+                    else
+                    {
+                        let title = Format.toString(texts().ui_ResetPivotStatus, pivot.cache.fieldName)
+                        discard addPivotInvocation(entries, WorkbookCommands.PivotStatus, index, pivotIndex, "all", title, disabled: .pivotLoad.started)
+                    }
                 }
             }
         }

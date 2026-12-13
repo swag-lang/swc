@@ -5,7 +5,7 @@ public struct ActionContext
     {
         wnd:      maybe *Wnd     // Window receiving the command, when available.
         id:       WndId          // Command identifier.
-        argument: string = ""    // Optional value supplied for execution, borrowed for the call.
+        arguments: [..] const string = []    // Parsed by the action using Core.CommandLine, borrowed for the call.
     }
 }
 

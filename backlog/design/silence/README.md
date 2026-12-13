@@ -362,7 +362,9 @@ line, console or MCP adapter can use that route with the appropriate active targ
 
 A result that identifies a file, filter or destination supplies the value to the same command.
 Keep paths, names and positions in the invocation, independent of translated labels, search text
-and row positions. The handler validates that value against the current target before acting. A
+and row positions. Supply arguments as an ordered list of tokens, with typed options parsed by
+`Core.CommandLine.parse`, as in an application's command line. A path containing spaces remains
+one token. The handler validates the parsed arguments against its current target before acting. A
 control owns its continuous interactions, such as dragging a selection or moving a scrollbar, and
 exposes named commands for their discrete equivalents when those are useful.
 

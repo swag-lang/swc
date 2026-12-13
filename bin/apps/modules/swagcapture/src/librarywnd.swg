@@ -1903,7 +1903,7 @@ impl LibraryWnd
                 .glyph = me.theme().icon(.Folder)
                 .id       = ActionLibFolder.Open
                 .target   = me
-                .argument = folder
+                .arguments.add(folder)
 
                 if folder == me.currentFolder()
                 {
@@ -1945,7 +1945,7 @@ impl LibraryWnd
                 .lead = Format.toString("%", filter.count)
                 .id       = ActionLibFilter.Date
                 .target   = me
-                .argument = libraryDateArgument(filter)
+                .arguments.add(libraryDateArgument(filter))
                 if filter.year == me.view.filterYear and
                    filter.month == me.view.filterMonth and
                    filter.day == me.view.filterDay
@@ -1972,7 +1972,7 @@ impl LibraryWnd
                 .lead     = Format.toString("%", value.count)
                 .id       = application ? ActionLibFilter.Application : ActionLibFilter.Tag
                 .target   = me
-                .argument = value.name
+                .arguments.add(value.name)
 
                 let active = application ? me.applicationFilter.toString() : me.tagFilter.toString()
                 if Utf8.compare(value.name.toSlice(), active, .Latin1NoCase) == 0

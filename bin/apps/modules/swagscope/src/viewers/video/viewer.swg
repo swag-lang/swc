@@ -980,6 +980,12 @@ impl Panel
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.video.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
         switch evt.kind
@@ -1482,12 +1488,32 @@ private impl Panel
         .bottomVeil.timeButton.enable(.hasFrame)
     }
 
+    mtd describeTimeCommand(entries: *Viewer.LensEntries, ready: bool)
+    {
+        entries.addPositionCommand("scope.video.goToTime", Film.texts().cmd_GoToTime, .GoTo, func|view = me|(position)
+        {
+            if not position.count
+            {
+                view.promptGoToTime()
+                return
+            }
+
+            let target = Viewer.parseTimeAddress(position, view.currentSeconds(), view.video.durationInSeconds())
+            if target >= 0
+            {
+                view.jumpTo(target)
+            }
+        }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G})
+    }
+
     // Gives the lens the transport, the frame steps, the sound and the options of the film.
     internal mtd describeLens(entries: *Viewer.LensEntries)
     {
         let texts      = appStrings()
         let ready      = .playButton.isEnabled()
         let frameReady = .canGoToFrame()
+        .describeTrackCommands(entries)
+
 
         // `:` and an instant, or a displacement in seconds, go there.
         if entries.prefix == .Line
@@ -1495,14 +1521,14 @@ private impl Panel
             let target = ready ? Viewer.parseTimeAddress(entries.query.toString(), .currentSeconds(), .video.durationInSeconds()) : -1
             if target >= 0
             {
-                entries.add(Viewer.timeJumpText(target, entries.query.toString()), .GoTo, func|view = me, target|() { view.jumpTo(target) })
+                entries.addOptionInvocation("scope.video.goToTime", "position", entries.query, Viewer.timeJumpText(target, entries.query), .GoTo)
             }
 
             return
         }
 
         // At rest the lens offers what the film can use without a search query.
-        if entries.query.isEmpty()
+        if entries.query.isEmpty() and not entries.collectingShortcuts
         {
             let strings = Film.texts()
             if ready
@@ -1511,7 +1537,8 @@ private impl Panel
             }
 
             entries.add(strings.cmd_Subtitles, .Wrap, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describeSubtitles(page) }) }, bindId: "scope.video.subtitles")
-            entries.add(strings.cmd_GoToTime, .GoTo, func|view = me|() { view.promptGoToTime() }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G}, bindId: "scope.video.goToTime")
+
+            .describeTimeCommand(entries, ready)
             entries.add(strings.cmd_GoToFrame, .GoTo, func|view = me|() { view.promptGoToFrame() }, disabled: not frameReady, bindId: "scope.video.goToFrame")
             if .audio and .video.audioTrackCount() > 1
             {
@@ -1538,7 +1565,8 @@ private impl Panel
         let strings = Film.texts()
         entries.add(strings.cmd_Subtitles, .Wrap, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describeSubtitles(page) }) }, disabled: not ready, bindId: "scope.video.subtitles")
         entries.add(strings.cmd_LoadSubtitles, .OpenFile, func|view = me|() { view.promptSubtitle() }, disabled: not ready or .subtitleLoad.started, bindId: "scope.video.loadSubtitles")
-        entries.add(strings.cmd_GoToTime, .GoTo, func|view = me|() { view.promptGoToTime() }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G}, bindId: "scope.video.goToTime")
+
+        .describeTimeCommand(entries, ready)
         entries.add(strings.cmd_GoToFrame, .GoTo, func|view = me|() { view.promptGoToFrame() }, disabled: not frameReady, bindId: "scope.video.goToFrame")
         entries.add(Format.toString(texts.cmd_CopyTime, Viewer.timeText(.currentSeconds())), .Copy, func|view = me|() { Clipboard.setString(Viewer.timeText(view.currentSeconds())) }, disabled: not .hasFrame, bindId: "scope.video.copyTime")
         entries.add(strings.cmd_CopyFrame, .Copy, func|view = me|() { view.copyFrame() }, disabled: not .canCopyFrame(), defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.video.copyFrame")

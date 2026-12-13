@@ -182,18 +182,19 @@ impl IActionUI for ActionLibFilter
     {
         let libWnd = assume cast(*LibraryWnd, cxt.wnd)
 
+        let argument = cxt.arguments.count == 1 ? cxt.arguments[0] : ""
         switch cxt.id
         {
-        case .Application: libWnd.setApplicationFilter(cxt.argument)
-        case .Tag:         libWnd.setTagFilter(cxt.argument)
+        case .Application: libWnd.setApplicationFilter(argument)
+        case .Tag:         libWnd.setTagFilter(argument)
         case .Date:
-            if not cxt.argument.count
+            if not argument.count
             {
                 libWnd.applyDateFilter({})
             }
             else
             {
-                for filter in libWnd.dateFilters where libraryDateArgument(deref filter) == cxt.argument
+                for filter in libWnd.dateFilters where libraryDateArgument(deref filter) == argument
                 {
                     libWnd.applyDateFilter(deref filter)
                     break

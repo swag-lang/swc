@@ -125,11 +125,7 @@ impl ViewerWindow
     // [[ViewerWindow.setSearchOption]] applies either.
     private mtd showSearchOptionsMenu()
     {
-        let chosen = .createSearchOptionsMenu().doModal(.searchOptionsButton, autoDestroy: true) orelse ""
-        if chosen.count
-        {
-            .setSearchOption(chosen)
-        }
+        discard .createSearchOptionsMenu().doModal(.searchOptionsButton, autoDestroy: true)
     }
 
     // Builds the current search choices. Kept module-visible so the menu's checked state can be

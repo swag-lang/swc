@@ -369,7 +369,8 @@ func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt
     host.finishAnimations()
     let times = unwrap window.lens.results.sections[0]
     Swag.require(times.entries[0].title == Format.toString(appStrings().lens_GoToTime, "0:03"), times.entries[0].title)
-    times.entries[0].run!()
+    let arguments = CommandLine.argumentViews(times.entries[0].arguments.toSlice())
+    window.sendCommandEvent(times.entries[0].commandId(), arguments.toSlice())
     window.lens.close()
     host.finishAnimations()
     Swag.require(view.currentCue == 1)
@@ -385,8 +386,9 @@ func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt
     var found = false
     for ref entry in window.lens.results.sections[0]!.entries where entry.title == Format.toString(Captions.texts().ui_GoToCueNumber, 1)
     {
-        Swag.require(entry.lead == "1")
-        entry.run!()
+        Swag.require(entry.lead == "1" and entry.commandId() == "scope.subtitle.goToCue")
+        let cueArguments = CommandLine.argumentViews(entry.arguments.toSlice())
+        window.sendCommandEvent(entry.commandId(), cueArguments.toSlice())
         found = true
     }
 

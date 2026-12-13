@@ -452,6 +452,12 @@ struct Panel
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.pdf.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .clearThumbnails()
@@ -899,6 +905,15 @@ private impl Panel
     // Gives the lens the pages and the zoom of the document.
     internal mtd describeLens(entries: *Viewer.LensEntries)
     {
+        const levels = [50, 100, 125, 150, 200]
+        const ids = ["scope.pdf.zoom50", "scope.pdf.zoomActual", "scope.pdf.zoom125", "scope.pdf.zoom150", "scope.pdf.zoom200"]
+        for level, index in levels
+        {
+            entries.add(Viewer.zoomText(cast(u32, level)), .ZoomLevels, func|view = me, level|() { view.setZoomPercent(cast(u32, level)) },
+                        checked: .pdfView.pageCount() != 0 and .zoomPercent() == level, disabled: .pdfView.pageCount() == 0, bindId: ids[index])
+        }
+
+        .steps.addPageJump(entries, "scope.pdf.goToPage")
         // `:` and a page, by its position or its label, go to that page.
         if entries.prefix == .Line
         {
@@ -910,11 +925,7 @@ private impl Panel
 
             let label = .pageLabelOf(index)
             let named = label.count ? Format.toString("% (%)", label, index + 1) : Format.toString("%", index + 1)
-            let entry = entries.add(Format.toString(appStrings().lens_GoToPage, named), .GoTo, func|view = me, index|()
-            {
-                view.history.visit(view.pdfView.readingPosition())
-                view.pdfView.showPage(index)
-            })
+            let entry = entries.addOptionInvocation("scope.pdf.goToPage", "page", entries.query, Format.toString(appStrings().lens_GoToPage, named), .GoTo)
 
             // The row leads with the page's position, as the other numbered jump rows do: a label
             // with its position would not fit the narrow column before the title.
@@ -930,7 +941,6 @@ private impl Panel
         entries.add(strings.ui_Previous, .ChevronLeft, func|view = me|() { view.pdfView.previousPage() }, disabled: not .previousButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.pdf.previous")
         entries.add(strings.ui_Next, .ChevronRight, func|view = me|() { view.pdfView.nextPage() }, disabled: not .nextButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.pdf.next")
         entries.add(strings.ui_ShowPages, .Grid, func|view = me|() { view.openPages() }, disabled: not .pdfView.pageCount(), bindId: "scope.pdf.thumbnails")
-        .steps.addPageJump(entries, "scope.pdf.goToPage")
         entries.add(strings.ui_ExportPage, .SaveAs, func|view = me|() { view.promptExportPage() }, disabled: not .pdfView.pageCount() or .pageExporting, bindId: "scope.pdf.exportPage")
         entries.add(strings.ui_ExportRange, .Export, func|view = me|() { view.promptExportRange() }, disabled: not .pdfView.pageCount() or .pageExporting, bindId: "scope.pdf.exportRange")
         entries.add(strings.ui_ExportXmpPacket,
@@ -1123,13 +1133,9 @@ private impl Panel
         }
 
         let menu = MenuCtrl.createPopup(me, owner: me)
-        menu.addItem(texts().ui_ExportPage, "scope.pdf.exportCurrent", .theme().icon(.SaveAs, themeRowIconSize(.themeMetrics())))
+        menu.addItem(texts().ui_ExportPage, "scope.pdf.exportPage", .theme().icon(.SaveAs, themeRowIconSize(.themeMetrics())))
         menu.addItem(texts().ui_ExportRange, "scope.pdf.exportRange", .theme().icon(.Export, themeRowIconSize(.themeMetrics())))
-        switch menu.doModal(.exportPageButton, autoDestroy: true) orelse ""
-        {
-        case "scope.pdf.exportCurrent": .promptExportPage()
-        case "scope.pdf.exportRange":   .promptExportRange()
-        }
+        discard menu.doModal(.exportPageButton, autoDestroy: true)
     }
 
     mtd showExportNotice(message: string, tone: ToastTone)
@@ -1237,30 +1243,19 @@ private impl Panel
         menu.addItem("200 %", "scope.pdf.zoom200", checked: percent == 200)
         menu.addSeparator()
         menu.addItem(texts().ui_Fit,
-                     "scope.pdf.zoomFit",
+                     "scope.pdf.fit",
                      .theme().icon(.FitView, themeRowIconSize(.themeMetrics())),
                      rightName: .keyShortcutName("scope.pdf.fit", "F"),
                      checked: .pdfView.zoomMode == .FitPage)
         menu.addItem(texts().ui_FitWidth,
-                     "scope.pdf.zoomFitWidth",
+                     "scope.pdf.fitWidth",
                      .theme().icon(.FitWidth, themeRowIconSize(.themeMetrics())),
                      rightName: .keyShortcutName("scope.pdf.fitWidth", "W"),
                      checked: .pdfView.zoomMode == .FitWidth)
         menu.addSeparator()
         menu.addItem(texts().ui_Continuous, "scope.pdf.layoutContinuous", .theme().icon(.Outline, themeRowIconSize(.themeMetrics())), checked: .pdfView.pageLayout == .Continuous)
         menu.addItem(texts().ui_SinglePage, "scope.pdf.layoutSingle", .theme().icon(.File, themeRowIconSize(.themeMetrics())), checked: .pdfView.pageLayout == .Single)
-        switch menu.doModal(.zoomLabel, autoDestroy: true) orelse ""
-        {
-        case "scope.pdf.zoom50":           .setZoomPercent(50)
-        case "scope.pdf.zoomActual":       .pdfView.actualSize()
-        case "scope.pdf.zoom125":          .setZoomPercent(125)
-        case "scope.pdf.zoom150":          .setZoomPercent(150)
-        case "scope.pdf.zoom200":          .setZoomPercent(200)
-        case "scope.pdf.zoomFit":          .pdfView.zoomToFit()
-        case "scope.pdf.zoomFitWidth":     .pdfView.zoomToFitWidth()
-        case "scope.pdf.layoutContinuous": .pdfView.setPageLayout(.Continuous)
-        case "scope.pdf.layoutSingle":     .pdfView.setPageLayout(.Single)
-        }
+        discard menu.doModal(.zoomLabel, autoDestroy: true)
     }
 
     // Creates the page view of `fileName`, with pagination in `commands` and zoom in `info`, and starts

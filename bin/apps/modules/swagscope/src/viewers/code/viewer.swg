@@ -866,7 +866,7 @@ impl Panel
         }
     }
 
-    mtd describeOptions(page: *OptionSheet.Page) => PlainText.describeReadingOptions(me, page)
+    mtd describeOptions(page: *OptionSheet.Page) => PlainText.describeReadingOptions(me, page, "scope.code")
 
     mtd showOptions()
     {
@@ -1233,6 +1233,12 @@ impl Panel
 
 impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.code.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     // The count of the whole file arrives: the sheet can give its lines and how they end.
     mtd impl onTaskEvent(evt: *TaskEvent)
     {

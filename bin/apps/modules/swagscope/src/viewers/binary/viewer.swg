@@ -1226,6 +1226,21 @@ impl Panel
     // Gives the lens the way back and forward through the report.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        entries.addPositionCommand("scope.binary.menuGoTo", texts().ui_MenuGoTo, .GoTo, func|view = me|(position)
+        {
+            if not position.count
+            {
+                view.promptGoToOffset()
+                return
+            }
+
+            let offset = parseFileOffset(position, view.selectedOffset(), view.doc.image.fileSize)
+            if offset != Swag.U64.Max
+            {
+                discard view.revealOffset(offset)
+            }
+        }, disabled: not .doc.image.fileSize, defaultKey: {modifiers: .Control, key: .G})
+
         // `:` and an offset, in the grammar of Go to Offset, select the row that covers it.
         if entries.prefix == .Line
         {
@@ -1233,7 +1248,8 @@ impl Panel
             if target != Swag.U64.Max
             {
                 let value = Format.toString("%{X}", target)
-                entries.add(Viewer.jumpRowText(appStrings().lens_GoToOffset, value.toString(), entries.query.toString()), .GoTo, func|view = me, target|() { discard view.revealOffset(target) })
+                entries.addOptionInvocation("scope.binary.menuGoTo", "position", entries.query,
+                                            Viewer.jumpRowText(appStrings().lens_GoToOffset, value, entries.query), .GoTo)
             }
 
             return
@@ -1260,7 +1276,6 @@ impl Panel
         entries.add(strings.ui_MenuForward, .ChevronRight, func|view = me|() { discard view.navigateHistory(1) }, disabled: not .forwardButton.isEnabled(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.binary.menuForward")
 
         // The commands of the report's context menu, so none of them needs a right click.
-        entries.add(strings.ui_MenuGoTo, .GoTo, func|view = me|() { view.promptGoToOffset() }, disabled: not .doc.image.fileSize, defaultKey: {modifiers: .Control, key: .G}, bindId: "scope.binary.menuGoTo")
         entries.add(strings.ui_MenuCopyAll, .Copy, func|view = me|() { view.copyReport() }, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.binary.menuCopyAll")
         entries.add(strings.ui_MenuCopyLine, .Copy, func|view = me|() { view.copySelectedLine() }, disabled: .list.selectedLine() == null, bindId: "scope.binary.menuCopyLine")
         entries.add(strings.ui_MenuExpand, .ChevronRight, func|view = me|() { view.setExpandedAll(true) }, defaultKey: {modifiers: .Control, key: .E}, bindId: "scope.binary.menuExpand")

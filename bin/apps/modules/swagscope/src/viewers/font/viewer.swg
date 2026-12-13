@@ -774,6 +774,15 @@ private impl Panel
     // Gives the lens the sample, the pages of the glyph grid and the blocks it can jump to.
     internal mtd describeLens(entries: *Viewer.LensEntries)
     {
+        entries.addPositionCommand("scope.font.showCharacter", texts().ui_CharacterRange, .GoTo, func|view = me|(position)
+        {
+            let character = queriedCharacter(position)
+            if character and not view.load.isPending() and view.document != null and view.document.face and view.document.face.hasChar(character)
+            {
+                view.jumpToCharacter(character)
+            }
+        }, list: false)
+
         let strings = texts()
         .steps.addPageJump(entries, "scope.font.goToPage")
         entries.add(strings.ui_FontTables, .File, func|view = me|() { view.showFontTables() }, disabled: .document == null, bindId: "scope.font.tables")
@@ -826,13 +835,8 @@ private impl Panel
         {
             let code   = Format.toString("U+%{X04} %", cast(u32, character), character)
             let mapped = .document.face and .document.face.hasChar(character)
-            let entry  = entries.add(Format.toString(strings.ui_ShowCharacter, code),
-                                     .GoTo,
-                                     func|view = me, character|()
-                                    {
-                                        view.jumpToCharacter(character)
-                                    },
-                                     disabled: not mapped)
+            let entry  = entries.addOptionInvocation("scope.font.showCharacter", "position", Format.toString("U+%{X04}", cast(u32, character)),
+                                                  Format.toString(strings.ui_ShowCharacter, code), .GoTo, disabled: not mapped)
             if entry and not mapped
             {
                 entry.detail = strings.ui_NotInFont
@@ -848,13 +852,8 @@ private impl Panel
             let mapped    = inFont and .document.glyphCharacters[glyphIndex] != 0
             let title     = Format.toString(strings.ui_ShowGlyph, Format.toString("#%", glyphIndex))
             let character = mapped ? .document.glyphCharacters[glyphIndex] : cast(rune, 0)
-            let entry     = entries.add(title,
-                                        .GoTo,
-                                        func|view = me, character|()
-                                    {
-                                        view.jumpToCharacter(character)
-                                    },
-                                        disabled: not mapped)
+            let entry     = entries.addOptionInvocation("scope.font.showCharacter", "position", Format.toString("U+%{X04}", cast(u32, character)),
+                                                  title, .GoTo, disabled: not mapped)
             if entry and not mapped
             {
                 entry.detail = inFont ? strings.ui_GlyphNoCharacter : strings.ui_GlyphIdAbsent
@@ -890,13 +889,8 @@ private impl Panel
                 let mapped     = glyphIndex < .document.glyphCharacters.count and .document.glyphCharacters[glyphIndex] != 0
                 let character  = mapped ? .document.glyphCharacters[glyphIndex] : cast(rune, 0)
                 let title      = Format.toString(strings.ui_ShowGlyphName, name, glyphIndex)
-                let entry      = entries.add(title,
-                                             .GoTo,
-                                             func|view = me, character|()
-                                        {
-                                            view.jumpToCharacter(character)
-                                        },
-                                             disabled: not mapped)
+                let entry      = entries.addOptionInvocation("scope.font.showCharacter", "position", Format.toString("U+%{X04}", cast(u32, character)),
+                                                  title, .GoTo, disabled: not mapped)
                 if entry and not mapped
                 {
                     entry.detail = strings.ui_GlyphNoCharacter
@@ -926,28 +920,25 @@ private impl Panel
         let icon      = .theme().icon(.GoTo, themeRowIconSize(.themeMetrics()))
         with let menu = MenuCtrl.createPopup(me, owner: me)
         {
-            .addItem(texts().ui_BasicLatin, "scope.font.range.basic", icon, disabled: me.facts.coverage[0] == 0)
-            .addItem(texts().ui_Latin1, "scope.font.range.latin1", icon, disabled: me.facts.coverage[1] == 0)
-            .addItem(texts().ui_Greek, "scope.font.range.greek", icon, disabled: me.facts.coverage[2] == 0)
-            .addItem(texts().ui_Cyrillic, "scope.font.range.cyrillic", icon, disabled: me.facts.coverage[3] == 0)
-            .addItem(texts().ui_Symbols, "scope.font.range.symbols", icon, disabled: me.facts.coverage[4] == 0)
+            let names = blockNames()
+            for range, index in BlockFirst
+            {
+                .addItem(names[index], Format.toString("scope.font.block.%", range), icon, disabled: me.facts.coverage[index] == 0)
+            }
         }
 
-        switch menu.doModal(.pageLabel, autoDestroy: true) orelse ""
-        {
-        case "scope.font.range.basic":    .jumpToBlock(0x20)
-        case "scope.font.range.latin1":   .jumpToBlock(0xA0)
-        case "scope.font.range.greek":    .jumpToBlock(0x370)
-        case "scope.font.range.cyrillic": .jumpToBlock(0x400)
-        case "scope.font.range.symbols":  .jumpToBlock(0x2000)
-        }
-
-        .refreshPageCommands()
+        discard menu.doModal(.pageLabel, autoDestroy: true)
     }
 }
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = Utf8.startsWith(evt.id, "scope.font.") and
+                       Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
         evt.accepted = .handleHistoryKey(evt) or .handlePageKey(evt)

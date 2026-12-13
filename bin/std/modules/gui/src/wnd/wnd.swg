@@ -3251,10 +3251,10 @@ impl Wnd
         .sendEvent(ref evt)
     }
 
-    // Queues `cmdId` and a copy of `argument` from this window for the next frame.
+    // Queues a copy of the command and its argument tokens from this window for the next frame.
     //
     // A `null` identifier posts nothing.
-    mtd postCommandEvent(cmdId: maybe WndId, argument: string = "")
+    mtd postCommandEvent(cmdId: maybe WndId, arguments: [..] const string)
     {
         if cmdId == null
         {
@@ -3265,8 +3265,15 @@ impl Wnd
         let evt       = Event.create!{CommandEvent}()
         evt.id       = safeCmdId
         evt.source   = me
-        evt.argument = argument
+        evt.setArguments(arguments)
         .postEvent(evt)
+    }
+
+    // Queues a command with an optional single positional argument.
+    mtd postCommandEvent(cmdId: maybe WndId, argument: string = "")
+    {
+        let arguments = [argument]
+        .postCommandEvent(cmdId, arguments[until (argument.count ? 1 : 0)])
     }
 
     // Invokes the local hook, then dispatches the event unless the hook consumes it.
@@ -3362,10 +3369,10 @@ impl Wnd
         return evtState
     }
 
-    // Sends `cmdId` and `argument` to this window when its computed state permits execution.
+    // Sends `cmdId` and its argument tokens to this window when its computed state permits execution.
     //
     // A `null` identifier sends nothing.
-    mtd sendCommandEvent(cmdId: maybe WndId, argument: string = "")
+    mtd sendCommandEvent(cmdId: maybe WndId, arguments: [..] const string)
     {
         if cmdId == null
         {
@@ -3381,9 +3388,17 @@ impl Wnd
 
         if not evtState.updatedFields.has(.Disabled) or not evtState.disabled
         {
-            var evtc = CommandEvent{id: safeCmdId, argument: argument}
+            var evtc = CommandEvent{id: safeCmdId}
+            evtc.setArguments(arguments)
             .sendEvent(ref evtc)
         }
+    }
+
+    // Sends a command with an optional single positional argument.
+    mtd sendCommandEvent(cmdId: maybe WndId, argument: string = "")
+    {
+        let arguments = [argument]
+        .sendCommandEvent(cmdId, arguments[until (argument.count ? 1 : 0)])
     }
 
     // Actions
@@ -3415,7 +3430,8 @@ impl Wnd
 
     private mtd executeAction(evt: *CommandEvent)->bool
     {
-        let cxt = ActionContext{me, evt.id orelse "", evt.argument}
+        let arguments = CommandLine.argumentViews(evt.arguments.toSlice())
+        let cxt = ActionContext{me, evt.id orelse "", arguments.toSlice()}
 
         for act in .actions
         {

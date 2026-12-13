@@ -5,14 +5,16 @@ struct ActionMoveSel {}
 
 impl ActionMoveSel
 {
-    newCmdId("Left")
-    newCmdId("Top")
-    newCmdId("Right")
-    newCmdId("Bottom")
-    newCmdId("Left1")
-    newCmdId("Top1")
-    newCmdId("Right1")
-    newCmdId("Bottom1")
+    const CommandPrefix = "capture.selection.move."
+
+    const Left = "capture.selection.move.left"
+    const Top = "capture.selection.move.top"
+    const Right = "capture.selection.move.right"
+    const Bottom = "capture.selection.move.bottom"
+    const Left1 = "capture.selection.move.left1"
+    const Top1 = "capture.selection.move.top1"
+    const Right1 = "capture.selection.move.right1"
+    const Bottom1 = "capture.selection.move.bottom1"
 }
 
 impl IActionUI for ActionMoveSel

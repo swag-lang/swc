@@ -5,12 +5,12 @@ struct ActionAbout {}
 
 impl ActionAbout
 {
-    newCmdId("About")
+    const About = "capture.about"
 }
 
 impl IActionUI for ActionAbout
 {
-    acceptOwnCmdIds()
+    mtd impl accept(cxt: ActionContext)->bool => cxt.id == About
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {

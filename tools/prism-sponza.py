@@ -29,6 +29,12 @@ The source is `sponza.zip` from McGuire's Computer Graphics Archive
 - Images. Base color images are scaled down to `--texture-size` texels on their longest side, and
   normal maps to `--normal-size`, with Lanczos filtering; smaller images keep their size. Every
   texture reads one sampler: trilinear filtering, repeat.
+- Calibration. With `--pbr-source`, the converted materials are then calibrated (CALIBRATION
+  below): the stone's base color is brightened and, for the orange vaults and arches,
+  desaturated; an occlusion map derived from each masonry normal map goes in the red channel of
+  its metallic-roughness texture and darkens its joints; the masonry normals are deepened; and
+  the fabrics' sheen takes their own color. `--refine` applies only this step to a GLB converted
+  without it, so the fixture can be calibrated without the original sources.
 - Lighting and cameras. A directional sun through the roof opening and two warm point lights in
   the arcades use KHR_lights_punctual. Perspective cameras frame the atrium and upper gallery.
   Light intensities are authored for unit exposure with no environment illumination.
@@ -38,6 +44,7 @@ and PNG encoders).
 
     python3 tools/prism-sponza.py --source DIR --output FILE.glb [--scale 0.01]
         [--texture-size 1024] [--normal-size 512] [--jpeg-quality 90] [--bump-strength 4]
+    python3 tools/prism-sponza.py --refine CONVERTED.glb --output FILE.glb [--jpeg-quality 90]
 """
 
 import argparse
@@ -209,16 +216,203 @@ class Writer:
             self.texture_indices[data] = index
         return index
 
-    def glb(self):
+    def finish(self):
+        """Returns the document and its binary chunk, with the buffer that holds the chunk."""
         while len(self.binary) % 4:
             self.binary.append(0)
         self.document["buffers"].append({"byteLength": len(self.binary)})
-        text = json.dumps(self.document, separators=(",", ":")).encode()
-        text += b" " * (-len(text) % 4)
-        total = 12 + 8 + len(text) + 8 + len(self.binary)
-        return (struct.pack("<III", 0x46546C67, 2, total) +
-                struct.pack("<II", len(text), 0x4E4F534A) + text +
-                struct.pack("<II", len(self.binary), 0x004E4942) + bytes(self.binary))
+        return self.document, self.binary
+
+
+def pack(document, binary):
+    """Returns the GLB file of `document` and its binary chunk."""
+    text = json.dumps(document, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    binary = bytes(binary) + b"\0" * (-len(binary) % 4)
+    total = 12 + 8 + len(text) + 8 + len(binary)
+    return (struct.pack("<III", 0x46546C67, 2, total) +
+            struct.pack("<II", len(text), 0x4E4F534A) + text +
+            struct.pack("<II", len(binary), 0x004E4942) + binary)
+
+
+def unpack(path):
+    """Returns the document and the binary chunk of the GLB file at `path`."""
+    data = open(path, "rb").read()
+    length = struct.unpack("<I", data[12:16])[0]
+    document = json.loads(data[20:20 + length])
+    start = 20 + length
+    size = struct.unpack("<I", data[start:start + 4])[0]
+    return document, bytearray(data[start + 8:start + 8 + size])
+
+
+# Calibration of the PBR materials, judged under the solar sky in Swag Scope against a
+# photographic reference of a sunlit stone courtyard:
+#
+# - `albedo` scales the linear base color. Pestana's stone averages 0.25 to 0.34, darker than
+#   limestone; brighter stone returns more light into the arcades.
+# - `saturation` scales the linear base color's distance from its luminance. The vaults and
+#   arches were orange where limestone is cream.
+# - `cavity` is the depth of the occlusion derived from the normal map: how much a texel that
+#   lies below its surroundings, in the height integrated from the normals, loses of its ambient
+#   light. The map goes in the red channel of the metallic-roughness texture, as glTF's
+#   occlusion, multiplied into the floor's own occlusion. `cavityAlbedo` darkens the base color
+#   by the same map, for the grime that collects in joints and pores.
+# - `normal` scales the normal map, whose slopes are shallow on the floor and the masonry.
+# - `sheen` tints the sheen of the woven fabrics by their own base color texture instead of a
+#   gray, which veiled the dyed cloth, and `color` deepens their base color.
+CALIBRATION = {
+    "floor": {"cavity": 0.6, "normal": 3, "albedo": 1.35, "cavityAlbedo": 0.4},
+    "bricks": {"cavity": 0.8, "normal": 2.5, "albedo": 1.45, "cavityAlbedo": 0.4, "saturation": 0.85},
+    "arch": {"cavity": 0.8, "normal": 2.5, "albedo": 1.6, "cavityAlbedo": 0.4, "saturation": 0.8},
+    "ceiling": {"cavity": 0.8, "normal": 2, "albedo": 1.15, "cavityAlbedo": 0.4, "saturation": 0.7},
+    "column_a": {"cavity": 0.8, "normal": 1.5, "albedo": 1.35, "cavityAlbedo": 0.4, "saturation": 0.85},
+    "column_b": {"cavity": 0.8, "normal": 1.5, "albedo": 1.5, "cavityAlbedo": 0.4, "saturation": 0.85},
+    "column_c": {"cavity": 0.8, "normal": 1.5, "albedo": 1.25, "cavityAlbedo": 0.4},
+    "details": {"cavity": 0.8, "normal": 1.5},
+    "Material__298": {"cavity": 0.7},
+    "Material__25": {"cavity": 0.7},
+    "vase": {"cavity": 0.7},
+    "vase_round": {"cavity": 0.7},
+    "roof": {"cavity": 0.6},
+    **{f"fabric_{letter}": {"sheen": 0.12, "color": 0.62} for letter in "acdefg"},
+}
+CALIBRATED = "swag tools/prism-sponza.py, calibrated materials"
+CAVITY_RADII = (2, 8, 24)
+
+
+def height_from_normals(normal):
+    """Integrates a tiling glTF tangent-space normal map into heights, in texels, by the
+    Frankot-Chellappa projection onto integrable surfaces."""
+    n = numpy.asarray(normal.convert("RGB"), numpy.float64) / 255 * 2 - 1
+    nz = numpy.maximum(n[..., 2], 0.2)
+    du = -n[..., 0] / nz
+    # +Y points up the image, and rows run down it.
+    dv = n[..., 1] / nz
+    rows, columns = du.shape
+    wu, wv = numpy.meshgrid(numpy.fft.fftfreq(columns) * 2 * math.pi,
+                            numpy.fft.fftfreq(rows) * 2 * math.pi)
+    denominator = wu ** 2 + wv ** 2
+    denominator[0, 0] = 1
+    spectrum = (-1j * wu * numpy.fft.fft2(du) - 1j * wv * numpy.fft.fft2(dv)) / denominator
+    spectrum[0, 0] = 0
+    return numpy.real(numpy.fft.ifft2(spectrum))
+
+
+def blur(values, sigma):
+    """Gaussian blur of a tiling map, by `sigma` texels."""
+    rows, columns = values.shape
+    fv = numpy.fft.fftfreq(rows)[:, None]
+    fu = numpy.fft.fftfreq(columns)[None, :]
+    kernel = numpy.exp(-2 * (math.pi * sigma) ** 2 * (fu ** 2 + fv ** 2))
+    return numpy.real(numpy.fft.ifft2(numpy.fft.fft2(values) * kernel))
+
+
+def cavity_map(normal, depth):
+    """Returns the occlusion of each texel by its surroundings, from one (open) down to
+    1 - depth, averaged over several radii. Each radius is normalized by its 99th percentile."""
+    heights = height_from_normals(normal)
+    result = numpy.ones_like(heights)
+    for radius in CAVITY_RADII:
+        below = numpy.maximum(blur(heights, radius) - heights, 0)
+        scale = numpy.percentile(below, 99) + 1e-6
+        result *= 1 - depth * numpy.clip(below / scale, 0, 1) / len(CAVITY_RADII)
+    return result
+
+
+def calibrate(document, binary, jpeg_quality):
+    """Applies CALIBRATION to the converted PBR document and returns the new binary chunk,
+    without the image data it replaces."""
+    def image_of(info):
+        index = document["textures"][info["index"]]["source"]
+        view = document["bufferViews"][document["images"][index]["bufferView"]]
+        start = view.get("byteOffset", 0)
+        return index, Image.open(io.BytesIO(bytes(binary[start:start + view["byteLength"]])))
+
+    replaced = {}
+
+    def replace(index, image, mime):
+        if index in replaced:
+            sys.exit(f"image {index} is shared by two calibrated materials")
+        data = encode(image, mime, jpeg_quality)
+        while len(binary) % 4:
+            binary.append(0)
+        document["bufferViews"].append({"buffer": 0, "byteOffset": len(binary), "byteLength": len(data)})
+        binary.extend(data)
+        replaced[index] = {"bufferView": len(document["bufferViews"]) - 1, "mimeType": mime}
+
+    for material in document["materials"]:
+        settings = CALIBRATION.get(material["name"])
+        if not settings:
+            continue
+        pbr = material["pbrMetallicRoughness"]
+        if "normal" in settings:
+            material["normalTexture"]["scale"] = settings["normal"]
+        if "color" in settings:
+            pbr["baseColorFactor"] = [settings["color"]] * 3 + [1.0]
+        if "sheen" in settings:
+            material["extensions"]["KHR_materials_sheen"].update(
+                sheenColorFactor=[settings["sheen"]] * 3,
+                sheenColorTexture={"index": pbr["baseColorTexture"]["index"]})
+
+        occlusion = None
+        if "cavity" in settings:
+            _, normal = image_of(material["normalTexture"])
+            index, packed = image_of(pbr["metallicRoughnessTexture"])
+            occlusion = cavity_map(normal, settings["cavity"])
+            channels = (numpy.repeat(numpy.asarray(packed)[..., None], 3, axis=2) if packed.mode == "L"
+                        else numpy.asarray(packed.convert("RGB")).copy())
+            if "occlusionTexture" in material:
+                # The floor's packed texture already holds its own occlusion in red.
+                occlusion = occlusion * channels[..., 0] / 255
+            channels[..., 0] = numpy.clip(numpy.rint(occlusion * 255), 0, 255).astype(numpy.uint8)
+            replace(index, Image.fromarray(channels, "RGB"), "image/png")
+            material["occlusionTexture"] = {"index": pbr["metallicRoughnessTexture"]["index"]}
+
+        if {"albedo", "saturation", "cavityAlbedo"} & settings.keys():
+            index, color = image_of(pbr["baseColorTexture"])
+            srgb = numpy.asarray(color.convert("RGB"), numpy.float64) / 255
+            linear = numpy.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
+            linear = linear * settings.get("albedo", 1.0)
+            if "saturation" in settings:
+                luminance = (linear @ numpy.array([0.2126, 0.7152, 0.0722]))[..., None]
+                linear = luminance + settings["saturation"] * (linear - luminance)
+            if "cavityAlbedo" in settings:
+                linear = linear * (1 - settings["cavityAlbedo"] * (1 - occlusion))[..., None]
+            linear = numpy.clip(linear, 0, 0.85)
+            srgb = numpy.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055)
+            rgb = Image.fromarray(numpy.clip(numpy.rint(srgb * 255), 0, 255).astype(numpy.uint8), "RGB")
+            if color.mode == "RGBA":
+                rgb.putalpha(color.getchannel("A"))
+                replace(index, rgb, "image/png")
+            else:
+                replace(index, rgb, "image/jpeg")
+
+    for index, image in replaced.items():
+        document["images"][index] = image
+
+    # Keep only the views that images and accessors still use, in their original order.
+    used = {image["bufferView"] for image in document["images"]}
+    used |= {accessor["bufferView"] for accessor in document["accessors"] if "bufferView" in accessor}
+    kept, views, result = {}, [], bytearray()
+    for index, view in enumerate(document["bufferViews"]):
+        if index not in used:
+            continue
+        while len(result) % 4:
+            result.append(0)
+        start = view.get("byteOffset", 0)
+        moved = dict(view, byteOffset=len(result))
+        result.extend(binary[start:start + view["byteLength"]])
+        kept[index] = len(views)
+        views.append(moved)
+    while len(result) % 4:
+        result.append(0)
+    document["bufferViews"] = views
+    for item in document["images"] + document["accessors"]:
+        if "bufferView" in item:
+            item["bufferView"] = kept[item["bufferView"]]
+    document["buffers"] = [{"byteLength": len(result)}]
+    document["asset"]["generator"] = CALIBRATED
+    return result
 
 
 def add_lighting_and_cameras(document, scale):
@@ -450,14 +644,30 @@ def convert(options):
         out.document["scenes"][0]["nodes"].append(len(out.document["nodes"]) - 1)
 
     add_lighting_and_cameras(out.document, options.scale)
+    document, binary = out.finish()
+    if options.pbr_source:
+        binary = calibrate(document, binary, options.jpeg_quality)
 
     with open(options.output, "wb") as target:
-        target.write(out.glb())
+        target.write(pack(document, binary))
+
+
+def refine(options):
+    """Calibrates the materials of a GLB converted with --pbr-source before calibration existed."""
+    document, binary = unpack(options.refine)
+    if "Pestana" not in document["asset"].get("copyright", ""):
+        sys.exit(f"{options.refine}: not converted with --pbr-source")
+    if document["asset"].get("generator") == CALIBRATED:
+        sys.exit(f"{options.refine}: the materials are already calibrated")
+    binary = calibrate(document, binary, options.jpeg_quality)
+    with open(options.output, "wb") as target:
+        target.write(pack(document, binary))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--source", required=True, help="the unzipped sponza.zip")
+    parser.add_argument("--source", help="the unzipped sponza.zip")
+    parser.add_argument("--refine", help="a GLB converted with --pbr-source, to calibrate without its sources")
     parser.add_argument("--pbr-source", help="Pestana's directory containing sponzaPBR.mtl and textures_pbr")
     parser.add_argument("--floor-tiles", help="directory with the three Poly Haven Floor Tiles 02 1k PNG maps")
     parser.add_argument("--output", required=True, help="the GLB file to write")
@@ -467,6 +677,13 @@ def main():
     parser.add_argument("--jpeg-quality", type=int, default=90)
     parser.add_argument("--bump-strength", type=float, default=4.0)
     options = parser.parse_args()
+    if options.refine:
+        if options.source or options.pbr_source or options.floor_tiles:
+            parser.error("--refine reads only the GLB it calibrates")
+        refine(options)
+        return
+    if not options.source:
+        parser.error("--source is required")
     if options.floor_tiles and not options.pbr_source:
         parser.error("--floor-tiles requires --pbr-source")
     convert(options)

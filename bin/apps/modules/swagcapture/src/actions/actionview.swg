@@ -6,10 +6,12 @@ struct ActionView {}
 
 impl ActionView
 {
-    newCmdId("Clip")
-    newCmdId("Lens")
-    newCmdId("Inspector")
-    newCmdId("Recent")
+    const CommandPrefix = "capture.view."
+
+    const Clip = "capture.view.clip"
+    const Lens = "capture.view.lens"
+    const Inspector = "capture.view.inspector"
+    const Recent = "capture.view.recent"
 }
 
 impl IActionUI for ActionView

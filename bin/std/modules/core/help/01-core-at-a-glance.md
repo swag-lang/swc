@@ -13,6 +13,7 @@ an area by the problem you need to solve:
 | Inspect borrowed UTF-8 data | [[Core.Utf8]] and slices |
 | Work with files and paths | [[Core.File]], [[Core.Directory]], and [[Core.Path]] |
 | Encode structured data | [[Core.Serialization]] |
+| Expose named operations on live instances | [[Core.Commands.Catalog]] |
 | Measure time or dates | [[Core.Time]] |
 | Run concurrent work | [[Swag.Task]], [[Core.Threading]], and [[Core.Sync]] |
 | Inspect types at runtime | [[Core.Reflection]] |

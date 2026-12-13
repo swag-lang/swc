@@ -5,8 +5,10 @@ struct ActionUndo {}
 
 impl ActionUndo
 {
-    newCmdId("DoUndo")
-    newCmdId("DoRedo")
+    const CommandPrefix = "capture.history."
+
+    const DoUndo = "capture.history.doUndo"
+    const DoRedo = "capture.history.doRedo"
 }
 
 impl IActionUI for ActionUndo

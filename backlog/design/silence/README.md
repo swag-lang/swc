@@ -354,13 +354,18 @@ discoverability. Direct controls route through the same command identifiers and 
 
 ### Command identity and execution
 
-Treat each command as an action in a virtual console. Give it a stable, language-independent GUI
-identifier. Resolve its wording, availability, checked state and shortcut in the active window or
-viewer. A key, a menu, a direct control and the lens send that identifier through GUI command
-routing. A UI callback can collect arguments and dispatch the command. The command handler calls
-the operation. Swag Scope, Swag Capture and Swag Vault expose the shared Lens catalog and route through
-MCP `list_commands` and `run_command`. The name and argv tokens also let a command-line or console
-adapter invoke the action without opening the lens.
+Give each command a stable, language-independent name. Start with the owning application or
+module, then use dot-separated lower camel case segments, such as `capture.properties.color`
+or `prism.view.camera.set`. An indexed choice may use a decimal suffix. Use the same canonical
+name in command calls and saved shortcuts.
+
+Use `Core.Commands` to describe and execute operations. GUI resolves the active window and
+supplies wording, availability, checked state, shortcuts and argument examples. A key, a menu,
+a direct control and the lens send the same name through the window's command routing. An
+application can also register that window's commands in the shared catalog. A module registers
+its operations under the live target it owns. Swag Scope, Swag Capture and Swag Vault expose
+these commands through MCP `list_commands` and `run_command`. A console can use the same
+catalog and ordered argument tokens.
 
 A result that identifies a file, filter or destination supplies the value to the same command.
 Keep paths, names and positions in the invocation, independent of translated labels, search text

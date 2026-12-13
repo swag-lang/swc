@@ -45,13 +45,13 @@ struct Action {}
 
 impl Action
 {
-    newCmdId("CopyAll")
-    newCmdId("CopyLine")
-    newCmdId("ExpandAll")
-    newCmdId("CollapseAll")
-    newCmdId("GoTo")
-    newCmdId("Back")
-    newCmdId("Forward")
+    const CopyAll = "scope.binary.copyAll"
+    const CopyLine = "scope.binary.copyLine"
+    const ExpandAll = "scope.binary.expandAll"
+    const CollapseAll = "scope.binary.collapseAll"
+    const GoTo = "scope.binary.goTo"
+    const Back = "scope.binary.back"
+    const Forward = "scope.binary.forward"
 }
 
 // Lanes one row of the report is read across.

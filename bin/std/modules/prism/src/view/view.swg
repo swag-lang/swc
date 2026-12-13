@@ -420,7 +420,8 @@ impl View
     }
 
     // Turns the measuring of the frames requested from now on on or off; it is on when the view
-    // opens. See [[Prism.FrameProfiler.setEnabled]].
+    // opens. The frame-rate HUD also enables measuring while it is visible.
+    // See [[Prism.FrameProfiler.setEnabled]].
     mtd setProfiling(enabled: bool)
     {
         Sync.scopedLock(ref .mutex)

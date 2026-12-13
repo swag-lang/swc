@@ -12,14 +12,6 @@ private struct CameraMove
     dollyFactor:  f32 = 1
 }
 
-private struct CameraPose
-{
-    yawDegrees:   f32
-    pitchDegrees: f32
-    distance:     f32
-    x, y, z:      f32
-}
-
 private struct DiagnosticRequest
 {
     view: String
@@ -59,31 +51,59 @@ impl ModelView
         try .applyCommandCamera(camera)
     }
 
-    mtd setCameraCommand(arguments: [..] const string) fail
+    mtd registerViewCommands(catalog: *Commands.Catalog, label: string) fail
     {
-        var input: CameraPose
-        let parsed = try CommandLine.parse(ref input, arguments)
-        if not parsed.isSet.x or not parsed.isSet.y or not parsed.isSet.z or
-           not parsed.isSet.distance or not parsed.isSet.yawDegrees or not parsed.isSet.pitchDegrees
+        if .view and .paintedFrames
         {
-            fail BadParameterError{"A camera pose needs x, y, z, distance, yaw-degrees and pitch-degrees"}
+            try .commandProvider.register(catalog, .commandTarget, label)
         }
+    }
 
-        if not Math.isFinite(input.yawDegrees) or
-           not Math.isFinite(input.pitchDegrees) or
-           Math.abs(input.pitchDegrees) > Prism.OrbitCamera.MaxPitch or
-           not Math.isFinite(input.distance) or
-           input.distance <= 0
+    mtd submitCommandCamera()->Prism.CameraChange
+    {
+        .cameraChangedByCommand()
+        .requestFrame()
+        return {revision: .cameraRevision, frameRequest: .requestedCamera == .cameraRevision ? .requestedFrame : 0}
+    }
+
+    mtd runViewCommand(name: string, arguments: [..] const string = [], receive: maybe Commands.Receive = null) fail
+    {
+        var catalog: Commands.Catalog
+        try .registerViewCommands(ref catalog, "")
+        try catalog.run(.commandTarget, name, arguments, receive)
+    }
+
+    private mtd cameraChangedByCommand()
+    {
+        .orbitPivot = .camera.target
+        .stopNavigation()
+        .invalidateCamera()
+    }
+
+    mtd showFrameTimings() fail
+    {
+        try .runViewCommand(Prism.ViewCommands.Timings.name, receive: func|owner = me|(value) fail
         {
-            fail BadParameterError{"Camera pose needs finite angles, a pitch within 89 degrees, and a positive distance"}
-        }
+            if value is Prism.FrameTimings as stats
+            {
+                if not owner.timingNotice
+                {
+                    owner.timingNotice = Toast.create(owner, "scope.model.frameTimings")
+                }
 
-        var camera = .camera
-        camera.target   = {input.x, input.y, input.z}
-        camera.distance = input.distance
-        camera.yaw      = Math.Angle.fromDegrees(input.yawDegrees).normalizedSigned()
-        camera.pitch    = Math.Angle.fromDegrees(input.pitchDegrees)
-        try .applyCommandCamera(camera)
+                let strings = texts()
+                if not stats.measured
+                {
+                    owner.timingNotice.show(strings.cmd_FrameTimings, strings.ui_FrameTimingWaiting)
+                }
+                else
+                {
+                    let detail = stats.gpuTimed ? Format.toString(strings.ui_FrameTimingGpu, stats.cpuMs, stats.gpuMs) :
+                                                  Format.toString(strings.ui_FrameTimingCpu, stats.cpuMs)
+                    owner.timingNotice.show(strings.cmd_FrameTimings, detail)
+                }
+            }
+        })
     }
 
     private mtd applyCommandCamera(camera: Prism.OrbitCamera) fail
@@ -98,9 +118,7 @@ impl ModelView
         }
 
         .camera = camera
-        .orbitPivot = camera.target
-        .stopNavigation()
-        .invalidateCamera()
+        .cameraChangedByCommand()
     }
 
     mtd setAnimationCommand(arguments: [..] const string) fail

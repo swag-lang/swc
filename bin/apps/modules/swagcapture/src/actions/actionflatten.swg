@@ -5,8 +5,10 @@ struct ActionFlatten {}
 
 impl ActionFlatten
 {
-    newCmdId("Flatten")
-    newCmdId("FlattenAll")
+    const CommandPrefix = "capture.flatten."
+
+    const Flatten = "capture.flatten.flatten"
+    const FlattenAll = "capture.flatten.flattenAll"
 }
 
 impl IActionUI for ActionFlatten

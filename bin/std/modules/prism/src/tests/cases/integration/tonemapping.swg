@@ -43,7 +43,7 @@ func aces(color: Vector3)->Vector3
 
 // AgX with its default look as Benjamin Wrensch's minimal implementation computes it, with its
 // matrices written row by row.
-func agx(color: Vector3)->Vector3
+func agx(color: Vector3, punchy = false)->Vector3
 {
     const MinEv: f32 = -12.47393
     const MaxEv: f32 = 4.026069
@@ -57,10 +57,19 @@ func agx(color: Vector3)->Vector3
     }
 
     func display(value: f32)->f32 => Math.pow(Math.max(value, 0), 2.2)
+    func look(value, luma: f32)->f32 => luma + 1.4 * (Math.pow(Math.max(value, 0), 1.35) - luma)
 
-    let v = Vector3{curve(0.842479062253094 * color.x + 0.0784335999999992 * color.y + 0.0792237451477643 * color.z),
+    var v = Vector3{curve(0.842479062253094 * color.x + 0.0784335999999992 * color.y + 0.0792237451477643 * color.z),
                     curve(0.0423282422610123 * color.x + 0.878468636469772 * color.y + 0.0791661274605434 * color.z),
                     curve(0.0423756549057051 * color.x + 0.0784336 * color.y + 0.879142973793104 * color.z)}
+    // Blender's Punchy look: an ASC CDL power of 1.35, then a saturation of 1.4 around the
+    // luminance of the encoded value before the power.
+    if punchy
+    {
+        let luma = 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z
+        v = {look(v.x, luma), look(v.y, luma), look(v.z, luma)}
+    }
+
     return {display(1.19687900512017 * v.x - 0.0980208811401368 * v.y - 0.0990297440797205 * v.z),
             display(-0.0528968517574562 * v.x + 1.15190312990417 * v.y - 0.0989611768448433 * v.z),
             display(-0.0529716355144438 * v.x - 0.0980434501171241 * v.y + 1.15107367264116 * v.z)}
@@ -143,7 +152,16 @@ impl IRenderPass for FillPass
         requireShown(show(ref graph, gpu, renderer.toneMapPipeline, display, hdr, .Aces), aces(color))
         requireShown(show(ref graph, gpu, renderer.toneMapPipeline, display, hdr, .Clamp), color)
         requireShown(show(ref graph, gpu, renderer.toneMapPipeline, display, hdr, .Agx), agx(color))
+        requireShown(show(ref graph, gpu, renderer.toneMapPipeline, display, hdr, .AgxPunchy), agx(color, true))
     }
+
+    // The Punchy look deepens a dark gray and strengthens the hue of a colored pixel.
+    let dark = Vector4{0.05, 0.05, 0.05, 1}
+    Swag.require(show(ref graph, gpu, renderer.toneMapPipeline, display, dark, .AgxPunchy).r < show(ref graph, gpu, renderer.toneMapPipeline, display, dark, .Agx).r)
+    let red = Vector4{0.4, 0.08, 0.04, 1}
+    let plain = show(ref graph, gpu, renderer.toneMapPipeline, display, red, .Agx)
+    let punchy = show(ref graph, gpu, renderer.toneMapPipeline, display, red, .AgxPunchy)
+    Swag.require(cast(s32, punchy.r) - cast(s32, punchy.g) > cast(s32, plain.r) - cast(s32, plain.g))
 
     // A gray ramp of one stop per step, from far below middle gray to well above white, maps
     // through AgX as the reference does and never decreases: shadows lift, and white is reached

@@ -271,3 +271,16 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
     Swag.require(host.app.hotKeyShortcut(.Control, .F6).id == null)
     Swag.require(host.app.hotKeyShortcut(.CtrlShift, .F9).id == First)
 }
+
+// A saved chord is only applied to the command it names.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    host.root.registerKeyShortcut(.Control, .F1, First)
+    var saved: Array!{ShortcutOverride}
+    setShortcutOverride(ref saved, "shortcuts.unknown", .Control, .F3)
+    host.app.restoreShortcuts(saved)
+    Swag.require(host.root.keyShortcut(.Control, .F1) == First)
+    Swag.require(host.root.keyShortcut(.Control, .F3) == null)
+}

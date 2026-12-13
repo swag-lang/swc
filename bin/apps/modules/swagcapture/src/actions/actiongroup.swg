@@ -5,8 +5,10 @@ struct ActionGroup {}
 
 impl ActionGroup
 {
-    newCmdId("Group")
-    newCmdId("Ungroup")
+    const CommandPrefix = "capture.group."
+
+    const Group = "capture.group.group"
+    const Ungroup = "capture.group.ungroup"
 }
 
 impl IActionUI for ActionGroup

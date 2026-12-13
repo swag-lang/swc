@@ -5,13 +5,15 @@ struct ActionSelection {}
 
 impl ActionSelection
 {
-    newCmdId("SelectAll")
-    newCmdId("SelectSameAll")
-    newCmdId("DeSelectAll")
-    newCmdId("InvertSelection")
-    newCmdId("DeleteSelection")
-    newCmdId("Snap")
-    newCmdId("Freeze")
+    const CommandPrefix = "capture.selection."
+
+    const SelectAll = "capture.selection.selectAll"
+    const SelectSameAll = "capture.selection.selectSameAll"
+    const DeSelectAll = "capture.selection.deSelectAll"
+    const InvertSelection = "capture.selection.invertSelection"
+    const DeleteSelection = "capture.selection.deleteSelection"
+    const Snap = "capture.selection.snap"
+    const Freeze = "capture.selection.freeze"
 }
 
 impl IActionUI for ActionSelection

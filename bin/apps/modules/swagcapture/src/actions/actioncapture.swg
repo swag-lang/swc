@@ -6,22 +6,24 @@ struct ActionCapture {}
 
 impl ActionCapture
 {
-    newCmdId("DoIt")
-    newCmdId("Repeat")
-    newCmdId("Area")
-    newCmdId("Record")
-    newCmdId("RecordVideo")
-    newCmdId("RecordScreen")
-    newCmdId("RecordActiveWindow")
-    newCmdId("CancelRecording")
-    newCmdId("LastArea")
-    newCmdId("FullScreen")
-    newCmdId("ActiveWnd")
-    newCmdId("HideEditor")
-    newCmdId("CaptureCursor")
-    newCmdId("ToInPlace")
-    newCmdId("ToEditor")
-    newCmdId("ToClipboard")
+    const CommandPrefix = "capture.screen."
+
+    const DoIt = "capture.screen.doIt"
+    const Repeat = "capture.screen.repeat"
+    const Area = "capture.screen.area"
+    const Record = "capture.screen.record"
+    const RecordVideo = "capture.screen.recordVideo"
+    const RecordScreen = "capture.screen.recordScreen"
+    const RecordActiveWindow = "capture.screen.recordActiveWindow"
+    const CancelRecording = "capture.screen.cancelRecording"
+    const LastArea = "capture.screen.lastArea"
+    const FullScreen = "capture.screen.fullScreen"
+    const ActiveWnd = "capture.screen.activeWnd"
+    const HideEditor = "capture.screen.hideEditor"
+    const CaptureCursor = "capture.screen.captureCursor"
+    const ToInPlace = "capture.screen.toInPlace"
+    const ToEditor = "capture.screen.toEditor"
+    const ToClipboard = "capture.screen.toClipboard"
 
     // The same still-image commands run from the hub, the editor and global shortcuts.
     func pictureTarget(id: WndId)->{found: bool, mode: CaptureMode, monitor: u64}
@@ -66,7 +68,7 @@ impl ActionCapture
             screenIds.reserve(index + 1)
             while screenIds.count <= index
             {
-                screenIds.add(Format.toString("%.Screen%", #scopename, screenIds.count))
+                screenIds.add(Format.toString("%screen%", CommandPrefix, screenIds.count))
             }
         }
 
@@ -92,7 +94,7 @@ impl ActionCapture
             recordScreenIds.reserve(index + 1)
             while recordScreenIds.count <= index
             {
-                recordScreenIds.add(Format.toString("%.RecordScreen%", #scopename, recordScreenIds.count))
+                recordScreenIds.add(Format.toString("%recordScreen%", CommandPrefix, recordScreenIds.count))
             }
         }
 

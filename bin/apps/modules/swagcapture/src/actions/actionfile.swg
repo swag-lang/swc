@@ -10,23 +10,25 @@ func canOpenCaptureMedia(path: string)->bool => isCaptureVideoFile(path) or Capt
 
 impl ActionFile
 {
-    newCmdId("SaveAsImage")
-    newCmdId("Print")
-    newCmdId("SaveAsLinkedImage")
-    newCmdId("OpenImage")
-    newCmdId("OpenRecent")
-    newCmdId("UpdateLinkedImage")
-    newCmdId("CancelCutExport")
-    newCmdId("UnlinkImage")
-    newCmdId("DupCapture")
-    newCmdId("RenameCapture")
-    newCmdId("CopyImage")
-    newCmdId("DeleteCapture")
-    newCmdId("CaptureFileLocation")
-    newCmdId("LinkedFileLocation")
-    newCmdId("NewImage")
-    newCmdId("NewFromClipboard")
-    newCmdId("FileDetails")
+    const CommandPrefix = "capture.file."
+
+    const SaveAsImage = "capture.file.saveAsImage"
+    const Print = "capture.file.print"
+    const SaveAsLinkedImage = "capture.file.saveAsLinkedImage"
+    const OpenImage = "capture.file.openImage"
+    const OpenRecent = "capture.file.openRecent"
+    const UpdateLinkedImage = "capture.file.updateLinkedImage"
+    const CancelCutExport = "capture.file.cancelCutExport"
+    const UnlinkImage = "capture.file.unlinkImage"
+    const DupCapture = "capture.file.dupCapture"
+    const RenameCapture = "capture.file.renameCapture"
+    const CopyImage = "capture.file.copyImage"
+    const DeleteCapture = "capture.file.deleteCapture"
+    const CaptureFileLocation = "capture.file.captureFileLocation"
+    const LinkedFileLocation = "capture.file.linkedFileLocation"
+    const NewImage = "capture.file.newImage"
+    const NewFromClipboard = "capture.file.newFromClipboard"
+    const FileDetails = "capture.file.fileDetails"
 }
 
 // Saves a rendered image using the same options for editor and background library exports.

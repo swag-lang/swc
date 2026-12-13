@@ -143,6 +143,6 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Progress: the upscaler rejects reprojected depth disagreements and drops the moving
   silhouette's history when it reveals the background. The native Vulkan integration
   compares the first uncovered frame with the same view after settling.
-- Review: open the scene through the Swag Scope MCP server and use `scope.model.setCamera` with saved
-  coordinates to repeat a view. Select a probe or screen-space diagnostic with
-  `scope.model.setDiagnostic` and wait for the requested frame before capturing it.
+- Review: open the scene through the Swag Scope MCP server and call `prism.view.camera.set` through
+  `run_command` with the view's target and saved coordinates. Select a probe or screen-space
+  diagnostic with `scope.model.setDiagnostic` and wait for the requested frame before capturing it.

@@ -5,20 +5,20 @@ struct ActionLibSort {}
 
 impl ActionLibSort
 {
-    newCmdId("Recent")
-    newCmdId("Modified")
-    newCmdId("Name")
-    newCmdId("Application")
-    newCmdId("WindowTitle")
-    newCmdId("Dimensions")
-    newCmdId("FileSize")
-    newCmdId("Similar")
-    newCmdId("Invert")
+    const Recent = "capture.library.sort.recent"
+    const Modified = "capture.library.sort.modified"
+    const Name = "capture.library.sort.name"
+    const Application = "capture.library.sort.application"
+    const WindowTitle = "capture.library.sort.windowTitle"
+    const Dimensions = "capture.library.sort.dimensions"
+    const FileSize = "capture.library.sort.fileSize"
+    const Similar = "capture.library.sort.similar"
+    const Invert = "capture.library.sort.invert"
 }
 
 impl IActionUI for ActionLibSort
 {
-    mtd impl accept(cxt: ActionContext)->bool => Utf8.startsWith(cxt.id, "ActionLibSort.") and libraryWndOf(cxt) != null
+    mtd impl accept(cxt: ActionContext)->bool => acceptsCommandFamily(cxt.id, "capture.library.sort.") and libraryWndOf(cxt) != null
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {

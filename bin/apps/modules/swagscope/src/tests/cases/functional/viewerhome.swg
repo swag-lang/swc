@@ -52,8 +52,9 @@ internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640,
     {
         // The native video decoders can produce different preview pixels on Windows and Linux.
         // Home's visual test owns a lossless cached preview so it checks the layout on both hosts.
-        let video = homeFixture(Names[5])
-        fixedVideoPreviewKey = expect ThumbnailCache.key(video, settings: ThumbnailSettings.capture(window, localArtworkOnly: true))
+        let video    = homeFixture(Names[5])
+        let settings = ThumbnailSettings.capture(window, localArtworkOnly: true)
+        fixedVideoPreviewKey = expect ThumbnailCache.key(video, settings: ThumbnailSettings.cacheIdentity(settings, video))
         var image = expect Image.load(homeFixture("png/qrcode.png"))
         expect ThumbnailCache.write(fixedVideoPreviewKey, ref image, video)
     }

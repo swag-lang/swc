@@ -140,6 +140,8 @@ struct GraphPassEntry
     queue:        QueueKind
     firstAccess:  u32     // First entry of the pass in `accesses`.
     accessCount:  u32
+    firstWrite:   u32     // First entry of the pass in `writes`.
+    writeCount:   u32
     firstBinding: u32     // First entry of the pass in `bindings`.
     bindingCount: u32
     firstRelease: u32     // One past the first transient released after the pass.
@@ -387,6 +389,7 @@ struct RenderGraph
     resources:     Array!{GraphResourceEntry}
     passes:        Array!{GraphPassEntry}
     accesses:      Array!{GraphAccess}
+    writes:        Array!{u32}                    // Resource indices written, grouped by pass.
     bindings:      Array!{u32}                    // Transients and histories to bind, grouped by pass.
     barriers:      Array!{Barrier}                // Barriers before each pass, pass after pass.
     post:          Array!{GraphPostBarrier}       // Barriers after passes, chained in declaration order per pass.
@@ -453,6 +456,7 @@ impl RenderGraph
         .resources.clear()
         .passes.clear()
         .accesses.clear()
+        .writes.clear()
         .bindings.clear()
         .barriers.clear()
         .post.clear()
@@ -599,7 +603,8 @@ impl RenderGraph
     {
         Swag.assert(queue != .Transfer or kind == .Copy, "only copy passes run on the transfer queue")
         .passes.add(GraphPassEntry{name: name, kind: kind, queue: queue,
-                                   firstAccess: cast(u32, .accesses.count), firstBinding: cast(u32, .bindings.count)})
+                                   firstAccess: cast(u32, .accesses.count), firstWrite: cast(u32, .writes.count),
+                                   firstBinding: cast(u32, .bindings.count)})
         return {cast(u32, .passes.count)}
     }
 
@@ -651,10 +656,13 @@ impl RenderGraph
     {
         Swag.assert(pass.id == .passes.count, "declare the accesses of a pass right after the pass")
         Swag.assert(resource.isValid() and resource.id <= .resources.count, "the resource is not declared")
-        let entry = ref .resources[resource.id - 1]
+        let current = .passes.backPtr()
+        let entry   = ref .resources[resource.id - 1]
         if usage.isWrite()
         {
             entry.written = true
+            .writes.add(resource.id - 1)
+            current.writeCount += 1
         }
         else if not entry.written and not .badRead
         {
@@ -663,7 +671,6 @@ impl RenderGraph
 
         // Preserve declaration order for diagnostics and combine only related accesses
         // when computing barriers. A pass with N distinct inputs now visits N uses.
-        let current = .passes.backPtr()
         let index   = cast(u32, .accesses.count)
         if entry.lastAccess > current.firstAccess
         {
@@ -845,10 +852,9 @@ private impl RenderGraph
             let pass          = ref .passes[index]
             pass.live         = false
             pass.firstRelease = 0
-            for i in pass.firstAccess until pass.firstAccess + pass.accessCount
+            for write in pass.firstWrite until pass.firstWrite + pass.writeCount
             {
-                let access = .accesses[i]
-                if access.usage.isWrite() and .resources[access.resource].needed
+                if .resources[.writes[write]].needed
                 {
                     pass.live = true
                     break
@@ -1016,27 +1022,34 @@ private impl RenderGraph
 
         for i in passEntry.firstAccess until passEntry.firstAccess + passEntry.accessCount
         {
-            let resourceIndex = .accesses[i].resource
-            let resource      = ref .resources[resourceIndex]
+            let access   = ref .accesses[i]
+            let resource = ref .resources[access.resource]
             if resource.lastPass == pass + 1
             {
                 continue     // Every usage of the pass was combined at its first access.
             }
 
-            let need = .neededStates(i)
-            if need.usesMain
+            if not access.next and (access.usage == .Sampled or access.usage == .StorageRead)
             {
-                let shaderState = need.main == .ShaderRead or
-                                  need.main == .ShaderWrite or
-                                  need.main == .UniformRead or
-                                  need.main == .AccelerationRead
-                .transition(resource, .Color, need.main, shaderState ? stages : .All, pass)
+                .transition(resource, .Color, .ShaderRead, stages, pass)
             }
-
-            // Only a target has a depth image; a texture drawn into has its color image alone.
-            if need.usesDepth and resource.kind == .Target
+            else
             {
-                .transition(resource, .Depth, need.depth, .All, pass)
+                let need = .neededStates(i)
+                if need.usesMain
+                {
+                    let shaderState = need.main == .ShaderRead or
+                                      need.main == .ShaderWrite or
+                                      need.main == .UniformRead or
+                                      need.main == .AccelerationRead
+                    .transition(resource, .Color, need.main, shaderState ? stages : .All, pass)
+                }
+
+                // Only a target has a depth image; a texture drawn into has its color image alone.
+                if need.usesDepth and resource.kind == .Target
+                {
+                    .transition(resource, .Depth, need.depth, .All, pass)
+                }
             }
 
             resource.lastPass    = pass + 1

@@ -108,6 +108,51 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     return result
 }
 
+// An emitter outside a closed room lights its floor only when the ceiling transmits. The
+// emitter is geometry, so there is no punctual light or environment for the probes to sample.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    var scene = cornellRoom(0)
+    scene.materials[1] = scene.materials[0]
+    scene.materials[2] = scene.materials[0]
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, emissive: {1, 1, 1}, emissiveStrength: 1})
+    scene.meshes[0].primitives.add(giQuad({0, 2.35, 0}, {0, 0, 1.5}, {1.5, 0, 0}, 4))
+
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+    let camera = giCamera({}, 1.2)
+    var pixels: [2] Pixel.Color
+    for transmission, index in [0_f32, 1_f32]
+    {
+        scene.materials[3] = Material{baseColor: {0.1, 0.9, 0.1, 1}, metallic: 0, roughness: 0, transmission: transmission}
+        var renderer = expect giRenderer(gpu, [6, 6, 6], 0.5)
+        expect renderer.upload(ref scene)
+        var world: RenderWorld
+        world.extract(ref scene)
+        for 24
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        pixels[index] = (expect gpu.readTarget(target)).pixelColor(GiSize / 2, GiSize / 2)
+    }
+
+    let opaque = pixels[0]
+    let glass  = pixels[1]
+    Console.printf("enclosed floor green, opaque % and glass % with red %\n", opaque.g, glass.g, glass.r)
+    Swag.require(cast(s32, glass.g) > cast(s32, opaque.g) + 20 and cast(s32, glass.g) > cast(s32, glass.r) + 20 and glass.g < 250,
+                 "the probes should see the emitter through the tinted ceiling")
+}
+
 // The optional radiance cache is imported once, then its probe pass writes it in the frame graph.
 #[Swag.TestTag("integration.renderer.vulkan.radiancecache")]
 #test

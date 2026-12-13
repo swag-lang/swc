@@ -471,9 +471,16 @@ impl RayScene
     const SpecularTransmissionFlag = 64_u32
     const ThinGlassFlag             = 128_u32
     const AlphaFlags               = MaskedFlag | BlendedFlag
-    const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag
+    const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag | ThinGlassFlag
     private const SkinDeformation  = 1_u8
     private const MorphDeformation = 2_u8
+
+    func isThinGlass(material: Material)->bool
+    {
+        return not material.unlit and material.transmission == 1 and material.metallic == 0 and
+               material.roughness == 0 and material.volume.thickness == 0 and
+               material.alphaMode != .Blend and not material.texture(.Transmission).isPresent()
+    }
 
     // An update takes the staged proxies once they hold this many triangles, or once the oldest
     // waited this many frames (std.prism.024, stage 9).
@@ -1152,8 +1159,7 @@ private impl RayScene
         if not material.unlit and material.transmission > 0
         {
             result.flags |= SpecularTransmissionFlag
-            if material.transmission == 1 and material.metallic == 0 and material.roughness == 0 and
-               material.volume.thickness == 0 and material.alphaMode != .Blend and not material.texture(.Transmission).isPresent()
+            if isThinGlass(material)
             {
                 result.flags |= ThinGlassFlag
             }

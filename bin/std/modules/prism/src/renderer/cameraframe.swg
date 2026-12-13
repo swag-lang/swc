@@ -1,0 +1,162 @@
+#global internal
+
+using Core, Core.Math, Core.Threading
+
+// The projection shared by culling, the scene passes, and the temporal history of one view.
+struct CameraFrame
+{
+    outputWidth:        u32
+    outputHeight:       u32
+    width:              u32
+    height:             u32
+    view:               Matrix4x4
+    projection:         Matrix4x4
+    outputProjection:   Matrix4x4
+    viewProjection:     Matrix4x4
+    planes:             CullPlanes
+    resolution:         DynamicResolution
+    measuredFrame:      u64
+    jitter:             Vector2
+    jitterPhases:       u32
+    screenSpace:        bool
+    temporalUpscaling:  bool
+    antiAliasing:       bool
+    probeDebug:         ProbeDebugView
+}
+
+impl CameraFrame
+{
+    mtd prepare(camera: OrbitCamera, settings: *const RenderSettings, state: *const RenderViewState, features: DeviceFeatures, lighting: bool)
+    {
+        let resolution  = settings.resolution.forTarget(.outputWidth, .outputHeight)
+        .resolution     = state.dynamicResolution
+        .measuredFrame  = state.measuredFrame
+        .updateScale(state, resolution)
+        let size       = renderSize(.outputWidth, .outputHeight, resolution.clampScale(.resolution.scale), Upscaler.supports(features))
+        .width         = size.width
+        .height        = size.height
+        .view          = camera.viewMatrix()
+        .projection    = camera.projectionMatrix(cast(f32, .outputWidth) / .outputHeight)
+        .outputProjection = .view.multiplied(.projection)
+        .viewProjection   = .outputProjection
+
+        // The probe diagnostics show current measurements. The temporal upscaler resolves
+        // jitter in place of anti-aliasing and uses the same scene projection as culling.
+        let probeLighting  = lighting and not settings.neutralLighting and settings.globalIllumination.enabled and GlobalIllumination.supports(features)
+        let upscaling      = .width != .outputWidth or .height != .outputHeight
+        .probeDebug        = probeLighting ? settings.globalIllumination.debugView : ProbeDebugView.None
+        .screenSpace       = not settings.neutralLighting and settings.screenSpace.enabled and ScreenSpaceLighting.supports(features)
+        .temporalUpscaling = .screenSpace and upscaling and .probeDebug == .None and settings.resolution.upscaling == .Temporal
+        .antiAliasing      = .screenSpace and .probeDebug == .None and settings.screenSpace.antiAliasing.enabled and not .temporalUpscaling
+        if .screenSpace
+        {
+            .jitterPhases   = TemporalState.jitterPhasesOf(.width, .height, .outputWidth, .outputHeight)
+            let jitter     = .probeDebug == .None and (settings.screenSpace.temporal.jitter or .antiAliasing or .temporalUpscaling)
+            .jitter        = jitter ? TemporalState.jitterOf(state.temporal.frameIndex + 1, .width, .height, .jitterPhases) : Vector2{}
+            .viewProjection = TemporalState.jittered(.outputProjection, .jitter)
+        }
+
+        .planes = CullPlanes.from(.viewProjection)
+    }
+
+    func renderSize(width, height: u32, scale: f32, upscaling: bool)->{width: u32, height: u32}
+    {
+        if not upscaling or scale >= 1
+        {
+            return {width, height}
+        }
+
+        let scaledWidth  = Math.max(cast(u32, Math.round(width * scale)), 1)
+        let scaledHeight = Math.max(cast(u32, Math.round(height * scale)), 1)
+        return {Math.min(scaledWidth, width), Math.min(scaledHeight, height)}
+    }
+
+    // Prepare the next scale without changing the state of a view whose draw might be skipped.
+    private mtd updateScale(state: *const RenderViewState, resolution: ResolutionSettings)
+    {
+        if not resolution.dynamic
+        {
+            let scale = state.requestedScale > 0 ? state.requestedScale : 1
+            if DynamicResolution.snapped(scale, resolution) != .resolution.scale
+            {
+                .resolution.reset(scale, resolution)
+            }
+
+            return
+        }
+
+        var frameMs = 0_f32
+        if state.frameProfiler.hasFrameStats()
+        {
+            let stats = state.frameProfiler.frameStats()
+            if stats.frameIndex != .measuredFrame
+            {
+                .measuredFrame = stats.frameIndex
+                frameMs        = cast(f32, stats.gpuTimed ? stats.gpuMs : stats.criticalPathMs)
+            }
+        }
+
+        discard .resolution.update(frameMs, resolution)
+    }
+}
+
+#[Swag.NoCopy]
+struct ViewCulling
+{
+    batches: Array!{Array!{DrawItem}}
+}
+
+impl ViewCulling
+{
+    // A view's dependents start after every slot range has been culled and joined in slot order.
+    mtd schedule(graph: *TaskGraph, world: *const RenderWorld, planes: *const CullPlanes, items: *Array!{DrawItem}, profiler: *FrameProfiler, parallelViews: bool)->TaskNode
+    {
+        let cull  = me
+        let slots = world.slotCount()
+        if slots < RenderWorld.CullBatch * 2
+        {
+            let body = func|world, planes, items, profiler, slots|(_: TaskJob) fail
+            {
+                let mark = profiler.beginJob("cull")
+                items.clear()
+                world.cull(deref planes, 0, slots, items)
+                profiler.endJob(mark)
+            }
+            return parallelViews ? graph.add(body) : graph.addCaller(body)
+        }
+
+        return graph.add(func|cull, world, planes, items, profiler, slots|(job)
+        {
+            let mark   = profiler.beginJob("cull")
+            let ranges = (slots + RenderWorld.CullBatch - 1) / RenderWorld.CullBatch
+            if cull.batches.count < ranges - 1
+            {
+                cull.batches.resize(ranges - 1)
+            }
+
+            let join = job.spawn(func|cull, items, profiler, mark, ranges|(_)
+            {
+                for index in ranges - 1
+                {
+                    items.add(cull.batches[index].toSlice())
+                }
+
+                profiler.endJob(mark)
+            })
+            for index in ranges
+            {
+                let batch = job.spawn(func|cull, world, planes, items, profiler, mark, index, slots|(_)
+                {
+                    let part  = profiler.beginJob("cull batch", mark)
+                    // The first range already occupies the start of the joined list.
+                    let draws = index == 0 ? items : ref cull.batches[index - 1]
+                    let first = index * RenderWorld.CullBatch
+                    draws.clear()
+                    world.cull(deref planes, first, Math.min(slots, first + RenderWorld.CullBatch), draws)
+                    profiler.endJob(part)
+                })
+                job.graph().precede(batch, join)
+            }
+        })
+    }
+}

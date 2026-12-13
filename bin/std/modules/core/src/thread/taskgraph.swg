@@ -22,6 +22,10 @@ immediately, and work that spans several frames, such as loading or streaming re
 as its own graph at `Background` priority beside the frame graphs, while a frame job only checks
 [[Core.Threading.TaskGraph.isDone]].
 
+Jobs added with [[Core.Threading.TaskGraph.addCaller]] run while the thread that started the
+graph waits for it. They can depend on pool jobs and still borrow resources owned by that
+thread, such as a graphics context.
+
 ```swag
 var cullResults: [4] u32
 var graph:       Threading.TaskGraph
@@ -47,6 +51,11 @@ struct TaskGraph
     mutex:     Swag.Mutex                  // Guards node storage and the first failure.
     remaining: AtomicValue!{u32}           // Added nodes that have not completed while the graph runs.
     started:   bool                        // Whether the graph was started and not reset since.
+    hasCaller: bool                        // Whether a job must run on the calling thread.
+    callerId:  u64                         // Thread that starts and waits for caller jobs.
+    callerHead: maybe *TaskGraphNode       // Ready caller jobs, guarded by mutex.
+    callerTail: maybe *TaskGraphNode
+    callerReady: AtomicFlag               // The queue contains a job the caller can run.
     cancelled: AtomicFlag                  // Raised by a failure or a cancellation request.
     failure:   Swag.Error                  // The first error a job raised.
 }
@@ -82,6 +91,7 @@ struct TaskGraphNode
     lock:         Swag.Mutex            // Guards `successors` against `completed`.
     completed:    bool
     held:         bool     // Whether the hold is still counted in `pending`.
+    onCaller:     bool     // Runs in wait, on the thread that starts the graph.
     successors:   Array!{*TaskGraphNode}     // Jobs that wait for this one; kept between builds.
     firstSpawned: maybe *TaskGraphNode       // Jobs spawned by this one, released when its body returns.
     nextSpawned:  maybe *TaskGraphNode
@@ -155,6 +165,20 @@ impl TaskGraph
         return {node}
     }
 
+    // Adds a job to run on the thread that starts the graph.
+    //
+    // The thread runs it when it waits for the graph, after its predecessors complete.
+    // Start and wait for a graph with caller jobs on the same thread. A caller job can spawn
+    // pool jobs through [[Core.Threading.TaskJob.spawn]].
+    mtd addCaller(body: func||(TaskJob) fail)->TaskNode
+    {
+        let node      = .reserveRoot()
+        node.body     = body
+        node.onCaller = true
+        .hasCaller    = true
+        return {node}
+    }
+
     // Makes `after` start only once `before` has completed.
     //
     // `after` must not have started: it is a job added before the graph started, or one spawned
@@ -192,6 +216,7 @@ impl TaskGraph
     {
         let target = unwrap node.node
         Swag.assert(target.held, "a job is pinned before it starts")
+        Swag.assert(not target.onCaller, "a caller job already has a thread")
         target.executor = executor
     }
 
@@ -203,8 +228,8 @@ impl TaskGraph
         target.priority = priority
     }
 
-    // Starts the graph and returns at once; [[Core.Threading.TaskGraph.wait]] or
-    // [[Core.Threading.TaskGraph.join]] waits for it.
+    // Starts the graph and returns at once. [[Core.Threading.TaskGraph.wait]] or
+    // [[Core.Threading.TaskGraph.join]] waits for it and runs any caller jobs.
     //
     // Panics when the jobs form a cycle.
     mtd start()
@@ -213,18 +238,25 @@ impl TaskGraph
         .started = true
         .checkCycles(null)
         .remaining.store(.roots)
-        if .roots == 0
+        if .hasCaller
         {
-            return
+            .callerId = Env.Process.currentThreadId()
         }
 
-        for index in .used
+        // Link the roots before any job can spawn children and grow the node storage.
+        var root: maybe *TaskGraphNode
+        for index in .roots
         {
-            let node = .nodeAt(index)
-            if not node.parent
-            {
-                .releaseHold(node)
-            }
+            let node       = .nodeAt(.roots - index - 1)
+            node.nextReady = root
+            root           = node
+        }
+
+        while root
+        {
+            let node = root
+            root = node.nextReady
+            .releaseHold(node)
         }
     }
 
@@ -235,6 +267,7 @@ impl TaskGraph
     //
     // The waiting thread runs ready work of the pool meanwhile ([[Swag.helpUntil]]), so it must not
     // hold a lock a job needs. A job may wait for another graph this way.
+    // With caller jobs the waiting thread must be the one that started the graph.
     mtd wait()
     {
         if not .started
@@ -243,7 +276,22 @@ impl TaskGraph
         }
 
         let graph = me
-        Swag.helpUntil(func|graph|()->bool => graph.remaining.load() == 0)
+        if .hasCaller
+        {
+            Swag.assert(.callerId == Env.Process.currentThreadId(), "caller jobs run on the thread that starts the graph")
+            while .remaining.load()
+            {
+                Swag.helpUntil(func|graph|()->bool => graph.callerReady.isRaised() or graph.remaining.load() == 0)
+                if let node = .takeCaller()
+                {
+                    .runNode(node)
+                }
+            }
+        }
+        else
+        {
+            Swag.helpUntil(func|graph|()->bool => graph.remaining.load() == 0)
+        }
 
         // A job publishes its completion just before its unit reads as done.
         for index in .used
@@ -281,6 +329,7 @@ impl TaskGraph
         .used    = 0
         .roots   = 0
         .started = false
+        .hasCaller = false
         .cancelled.reset()
         .failure.reset()
     }
@@ -302,6 +351,7 @@ impl TaskGraph
             node.priority     = .Normal
             node.completed    = false
             node.held         = false
+            node.onCaller     = false
             node.firstSpawned = null
             node.nextSpawned  = null
             node.successors.clear()
@@ -363,8 +413,45 @@ impl TaskGraph
             return
         }
 
+        if node.onCaller
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            node.nextReady = null
+            if let tail = .callerTail
+            {
+                tail.nextReady = node
+            }
+            else
+            {
+                .callerHead = node
+            }
+
+            .callerTail = node
+            discard .callerReady.raise()
+            return
+        }
+
         let graph = me
         node.work.submit(func|graph, node|() { graph.runNode(node) }, node.priority, node.executor)
+    }
+
+    private mtd takeCaller()->maybe *TaskGraphNode
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        let node = .callerHead
+        if node
+        {
+            .callerHead = node.nextReady
+            if not .callerHead
+            {
+                .callerTail = null
+                .callerReady.reset()
+            }
+        }
+
+        return node
     }
 
     private mtd runNode(node: *TaskGraphNode)

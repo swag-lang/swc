@@ -188,6 +188,8 @@ struct Renderer
     public settings: RenderSettings     // Lighting, exposure, tone mapping and anti-aliasing of following frames.
 
     using viewState:     RenderViewState
+    frameJobs:           Threading.TaskGraph
+    cameraFrames:        Array!{CameraFrame}
     graph:               RenderGraph     // Shared transient resources and pass recording.
     views:               Array!{RenderViewSlot}
     activeView:          RenderViewHandle
@@ -266,14 +268,12 @@ struct Renderer
     lodPixels:          f32                           // Pixels a unit of length covers at a distance of one in the current frame.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
-    drawItems:       Array!{DrawItem}          // Draws the camera sees, then the casters of each shadow view.
     drawPipelines:   Array!{DrawPipelines}     // Pipelines of each kept draw, indexed like `drawItems`.
     pickingTarget:   TargetHandle
     pickingSize:     {width: u32, height: u32}
     drawKeys:        Array!{u64}     // Opaque draws: pipeline, material, then index in `drawItems`.
     transparentKeys: Array!{u64}     // Transparent draws: distance, farthest first, then index.
     drawSortScratch, transparentSortScratch: Array!{u64}
-    cullBatches:     Array!{Array!{DrawItem}}     // Draws kept by each culling job.
 }
 
 impl Renderer
@@ -1032,9 +1032,9 @@ impl Renderer
     // ready, within [[Prism.Renderer.setImageUploadBudget]].
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
-        discard try .device.targetDesc(target)
+        let desc = try .device.targetDesc(target)
         try .beginStreamingFrame()
-        try .renderView(world, camera, target, background, overlays)
+        try .renderFrame(world, camera, target, desc, background, overlays)
     }
 
     // Renders the display and returns the depth and instance snapshot of the same view.
@@ -1058,7 +1058,7 @@ impl Renderer
                 .pickingSize   = {desc.width, desc.height}
             }
 
-            try .renderView(world, camera, target, background, overlays, .pickingTarget)
+            try .renderFrame(world, camera, target, desc, background, overlays, .pickingTarget)
             let reading = .frameProfiler.beginWait("picking readback")
             defer .frameProfiler.endJob(reading)
             let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, desc.width) / desc.height))
@@ -1069,7 +1069,36 @@ impl Renderer
         fail Errors.BadParameterError{"picking needs a device with target texel readback"}
     }
 
-    private mtd renderView(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay, picking: TargetHandle = {}) fail
+    private mtd renderFrame(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, desc: TargetDesc, background: Vector4, overlays: [..] const IRenderOverlay, picking: TargetHandle = {}) fail
+    {
+        var frame = CameraFrame{outputWidth: desc.width, outputHeight: desc.height}
+        let request  = RenderView{camera: camera, target: target, settings: .settings, background: background, overlays: overlays}
+        let renderer = me
+        let input    = ref request
+        let features = .device.features()
+        let cull     = scheduleCamera(ref .frameJobs, world, input, ref .viewState, ref frame, ref features, .lighting, false)
+        let draw     = .frameJobs.addCaller(func|renderer, world, input, ref frame, picking|(_) fail
+        {
+            try renderer.renderView(world, input, ref frame, picking)
+        })
+        .frameJobs.precede(cull, draw)
+        defer .frameJobs.reset()
+        try .frameJobs.run()
+    }
+
+    private func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, features: *const DeviceFeatures, lighting, parallelViews: bool)->Threading.TaskNode
+    {
+        let body = func|request, state, frame, features, lighting|(_: Threading.TaskJob) fail
+        {
+            frame.prepare(request.camera, ref request.settings, state, deref features, lighting)
+        }
+        let prepare = parallelViews ? graph.add(body) : graph.addCaller(body)
+        let cull    = state.culling.schedule(graph, world, ref frame.planes, ref state.drawItems, ref state.frameProfiler, parallelViews)
+        graph.precede(prepare, cull)
+        return cull
+    }
+
+    private mtd renderView(world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, picking: TargetHandle = {}) fail
     {
         defer #fail
         {
@@ -1083,18 +1112,20 @@ impl Renderer
         let profiler = ref .frameProfiler
         defer #fail profiler.abandonFrame()
 
-        let targetDesc = try .device.targetDesc(target)
-        let aspect     = cast(f32, targetDesc.width) / targetDesc.height
+        let camera     = request.camera
+        let target     = request.target
+        let background = request.background
+        let overlays   = request.overlays
         let eye        = camera.position()
 
         // The scene passes run at the render size; the upscaler brings their result to the output
         // size, the target's, where the passes after it work (std.prism.034).
-        let outputWidth  = targetDesc.width
-        let outputHeight = targetDesc.height
-        .updateRenderScale(outputWidth, outputHeight)
-        let renderSize = .renderSize(outputWidth, outputHeight)
-        let width      = renderSize.width
-        let height     = renderSize.height
+        let outputWidth  = cameraFrame.outputWidth
+        let outputHeight = cameraFrame.outputHeight
+        .dynamicResolution = cameraFrame.resolution
+        .measuredFrame     = cameraFrame.measuredFrame
+        let width      = cameraFrame.width
+        let height     = cameraFrame.height
         let upscaling  = width != outputWidth or height != outputHeight
 
         // The headlight comes from above and to the left of the viewer, wherever it stands.
@@ -1104,20 +1135,15 @@ impl Renderer
         let toLight = (up * 0.7 - right * 0.4 - forward * 0.6).normalized()
 
         var frame: FrameUniforms
-        frame.viewProjection        = camera.viewMatrix().multiplied(camera.projectionMatrix(aspect))
+        frame.viewProjection        = cameraFrame.viewProjection
         frame.inverseViewProjection = frame.viewProjection.inverted()
-        let outputViewProjection = frame.viewProjection
+        let outputViewProjection = cameraFrame.outputProjection
         frame.cameraPosition = {eye.x, eye.y, eye.z, 1}
         frame.lightDirection = {toLight.x, toLight.y, toLight.z, 0}
         frame.lightColor     = {.settings.headlight, .settings.headlight, .settings.headlight, 1}
         let exposure = neutral ? 1_f32 : .settings.exposure.scale
         frame.exposure = {exposure, neutral ? 1_f32 : 0_f32, 0, 0}
 
-        // The probe diagnostics show measured data in the current view. A temporal image history
-        // would reproject the atlas and spheres with motion vectors that belong to scene geometry.
-        // Screen-space lighting (std.prism.023) needs the previous frame, and a jitter when asked.
-        // The temporal upscaler reads its G-buffer, and resolves the jitter in place of the
-        // anti-aliasing.
         var lightingBounds: Bounds
         if not neutral
         {
@@ -1130,36 +1156,21 @@ impl Renderer
             try .prepareGlobalIllumination(eye, lightingBounds)
         }
 
-        let probeDebug  = not neutral and .globalIllumination.active ? .settings.globalIllumination.debugView : ProbeDebugView.None
-        let screenSpace = not neutral and
-                          .settings.screenSpace.enabled and
-                          ScreenSpaceLighting.supports(.device.features())
-        let temporalUpscaling = upscaling and
-                                screenSpace and
-                                probeDebug == .None and
-                                .settings.resolution.upscaling == .Temporal
-        let antiAliasing = screenSpace and
-                           probeDebug == .None and
-                           .settings.screenSpace.antiAliasing.enabled and
-                           not temporalUpscaling
+        let probeDebug        = cameraFrame.probeDebug
+        let screenSpace       = cameraFrame.screenSpace
+        let temporalUpscaling = cameraFrame.temporalUpscaling
+        let antiAliasing      = cameraFrame.antiAliasing
         .screenSpaceFrame = screenSpace
         if screenSpace
         {
-            let jitter = probeDebug == .None and (.settings.screenSpace.temporal.jitter or antiAliasing or temporalUpscaling)
-            frame.viewProjection        = .temporal.begin(frame.viewProjection, width, height, outputWidth, outputHeight, .settings.exposure.scale, jitter)
-            frame.inverseViewProjection = frame.viewProjection.inverted()
+            .temporal.beginProjected(outputViewProjection, width, height, outputWidth, outputHeight, .settings.exposure.scale, cameraFrame.jitter, cameraFrame.jitterPhases)
             try .screenSpace.prepare(.device)
-            try .screenSpace.writeView(.device, ref .temporal, frame.viewProjection, camera.viewMatrix(), camera.projectionMatrix(aspect), eye)
+            try .screenSpace.writeView(.device, ref .temporal, frame.viewProjection, cameraFrame.view, cameraFrame.projection, eye)
         }
         else
         {
             .temporal.reset()
         }
-
-        // Keep what the camera may see, then order the draws of each pass.
-        let culling = profiler.beginJob("cull")
-        .cull(world, CullPlanes.from(frame.viewProjection), culling)
-        profiler.endJob(culling)
 
         .measureViewDemand(world, camera, outputWidth, outputHeight)
 
@@ -1197,7 +1208,7 @@ impl Renderer
         if .lighting and not neutral
         {
             let lights = profiler.beginJob("lights")
-            shadowViews = try .prepareLights(world, lightingBounds, camera, aspect, width, height, lights)
+            shadowViews = try .prepareLights(world, lightingBounds, camera.depthRange(), cameraFrame, lights)
             profiler.endJob(lights)
             if .lightGrid.lightCount()
             {
@@ -1421,6 +1432,7 @@ impl Renderer
                     {
                         var lightFrame = frame
                         lightFrame.viewProjection = view.viewProjection
+                        lightFrame.inverseViewProjection = view.viewProjection.inverted()
                         let pass = .addPass("shadow transmission")
                         readViewTextures(graph, pass, inputs.toSlice())
                         .write(pass, filter)
@@ -1929,23 +1941,31 @@ impl Renderer
 
         try .beginViewBatch(views)
 
-        for request in views
+        let renderer = me
+        let features = .device.features()
+        var previous: Threading.TaskNode
+        for request, index in views
         {
-            let state = unwrap .stateOf(request.view)
-            swap(ref .viewState, state)
-            swap(ref .graph.history, ref .viewState.histories)
-            .activeView = request.view
-            .settings   = request.settings
-            defer
+            let state  = unwrap .stateOf(request.view)
+            let frame  = ref .cameraFrames[index]
+            let input  = ref views[index]
+            let cull   = scheduleCamera(ref .frameJobs, world, input, state, frame, ref features, .lighting, views.count > 1)
+            let draw   = .frameJobs.addCaller(func|renderer, world, input, state, frame|(_) fail
             {
-                .activeView       = {}
-                .frameEnvironment = null
-                swap(ref .graph.history, ref .viewState.histories)
-                swap(ref .viewState, state)
+                try renderer.renderViewRequest(world, input, state, frame)
+            })
+            .frameJobs.precede(cull, draw)
+            if previous.isValid()
+            {
+                // Views share GPU tables and may sample the targets of earlier draws.
+                .frameJobs.precede(previous, draw)
             }
 
-            try .renderViewRequest(world, request)
+            previous = draw
         }
+
+        defer .frameJobs.reset()
+        try .frameJobs.run()
     }
 
     // Clears a display target and draws sampled view outputs into its rectangles in order.
@@ -2092,20 +2112,8 @@ impl Renderer
     // where the device does not upscale.
     mtd const renderSize(width, height: u32)->{width: u32, height: u32}
     {
-        if not .supportsUpscaling()
-        {
-            return {width, height}
-        }
-
         let scale = .settings.resolution.forTarget(width, height).clampScale(.dynamicResolution.scale)
-        if scale >= 1
-        {
-            return {width, height}
-        }
-
-        let scaledWidth  = Math.max(cast(u32, Math.round(width * scale)), 1)
-        let scaledHeight = Math.max(cast(u32, Math.round(height * scale)), 1)
-        return {Math.min(scaledWidth, width), Math.min(scaledHeight, height)}
+        return CameraFrame.renderSize(width, height, scale, .supportsUpscaling())
     }
 }
 
@@ -2165,38 +2173,6 @@ internal impl Renderer
     // Reports whether the device runs the upscalers, so that frames may render below the target's
     // size.
     mtd const supportsUpscaling()->bool => Upscaler.supports(.device.features())
-
-    // Moves the render scale for the frame about to begin into a target of `outputWidth` by
-    // `outputHeight` pixels: to the bounds of the resolution settings for that target, then, with
-    // dynamic resolution, after the time of the last frame measured. The GPU time is the measure
-    // when the passes are timed, the critical path of the frame otherwise.
-    mtd updateRenderScale(outputWidth, outputHeight: u32)
-    {
-        let resolution = .settings.resolution.forTarget(outputWidth, outputHeight)
-        if not resolution.dynamic
-        {
-            let scale = .requestedScale > 0 ? .requestedScale : 1
-            if DynamicResolution.snapped(scale, resolution) != .dynamicResolution.scale
-            {
-                .dynamicResolution.reset(scale, resolution)
-            }
-
-            return
-        }
-
-        var frameMs = 0_f32
-        if .frameProfiler.hasFrameStats()
-        {
-            let stats = .frameProfiler.frameStats()
-            if stats.frameIndex != .measuredFrame
-            {
-                .measuredFrame = stats.frameIndex
-                frameMs        = cast(f32, stats.gpuTimed ? stats.gpuMs : stats.criticalPathMs)
-            }
-        }
-
-        discard .dynamicResolution.update(frameMs, resolution)
-    }
 
     // Returns what does not change between the forward draws of a frame.
     mtd const forwardConstants()->ForwardConstants
@@ -2263,6 +2239,7 @@ private impl Renderer
     {
         .viewOutputs.clear()
         .viewHandles.clear()
+        .cameraFrames.resize(views.count)
         for request, index in views
         {
             if not .stateOf(request.view) or .viewHandles.contains(request.view.slot)
@@ -2277,7 +2254,9 @@ private impl Renderer
 
             discard .viewHandles.add(request.view.slot)
             discard .viewOutputs.add(request.target.id, index)
-            discard try .device.targetDesc(request.target)
+            let target = try .device.targetDesc(request.target)
+            .cameraFrames[index].outputWidth  = target.width
+            .cameraFrames[index].outputHeight = target.height
         }
 
         for request, index in views where request.textures.count
@@ -2314,8 +2293,20 @@ private impl Renderer
         }
     }
 
-    mtd renderViewRequest(world: *const RenderWorld, request: RenderView) fail
+    mtd renderViewRequest(world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *const CameraFrame) fail
     {
+        swap(ref .viewState, state)
+        swap(ref .graph.history, ref .viewState.histories)
+        .activeView = request.view
+        .settings   = request.settings
+        defer
+        {
+            .activeView       = {}
+            .frameEnvironment = null
+            swap(ref .graph.history, ref .viewState.histories)
+            swap(ref .viewState, state)
+        }
+
         defer #fail
         {
             .graph.resetHistories()
@@ -2360,7 +2351,7 @@ private impl Renderer
         }
 
         .targetTextures = request.textures
-        try .renderView(world, request.camera, request.target, request.background, request.overlays)
+        try .renderView(world, request, frame)
     }
 
     mtd beginStreamingFrame(viewDemandOnly: bool = false) fail
@@ -2529,7 +2520,7 @@ private impl Renderer
                                material.diffuseTransmission.factor > 0 and
                                material.diffuseTransmission.color != Vector3{} and
                                (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent())
-        result.filtersLight = (material.alphaMode == .Blend and material.baseColor.w > 0) or thinTransmission
+        result.filtersLight = (material.alphaMode == .Blend and material.baseColor.w > 0) or thinTransmission or RayScene.isThinGlass(material)
         return result
     }
 
@@ -2830,16 +2821,15 @@ private impl Renderer
     // Builds the light grid of the frame, then plans and culls its shadow views within the budget
     // of the settings, adds their casters to the draw lists, and uploads the light data. Returns
     // the number of shadow views to draw.
-    mtd prepareLights(world: *const RenderWorld, bounds: Bounds, camera: OrbitCamera, aspect: f32, width, height: u32, job: ProfileJob)->u64 fail
+    mtd prepareLights(world: *const RenderWorld, bounds: Bounds, range: {nearPlane: f32, farPlane: f32}, frame: *const CameraFrame, job: ProfileJob)->u64 fail
     {
-        let range = camera.depthRange()
         var view: LightView
-        view.view       = camera.viewMatrix()
-        view.projection = camera.projectionMatrix(aspect)
+        view.view       = frame.view
+        view.projection = frame.projection
         view.nearPlane  = range.nearPlane
         view.farPlane   = range.farPlane
-        view.width      = width
-        view.height     = height
+        view.width      = frame.width
+        view.height     = frame.height
         view.exposure   = .settings.exposure.scale
         let gridding = .frameProfiler.beginJob("light grid", job)
         .lightGrid.buildWithSun(world, view, .frameSun())
@@ -3111,47 +3101,6 @@ private impl Renderer
     {
         let gpu = .materials[material]
         return (gpu.textures[cast(u32, slot)], gpu.samplers[cast(u32, slot)])
-    }
-
-    // Fills `drawItems` with the draws of `world` that `planes` may see, in slot order.
-    //
-    // Slots are culled in batches by parallel jobs, each into its own list kept between frames;
-    // the lists are then joined in order, so the result does not depend on the scheduling.
-    //
-    // The culling jobs are measured as jobs of `job`.
-    internal mtd cull(world: *const RenderWorld, planes: CullPlanes, job: ProfileJob = {})
-    {
-        .drawItems.clear()
-        let slots = world.slotCount()
-        if slots < RenderWorld.CullBatch * 2
-        {
-            world.cull(planes, 0, slots, ref .drawItems)
-            return
-        }
-
-        let jobs = (slots + RenderWorld.CullBatch - 1) / RenderWorld.CullBatch
-        if .cullBatches.count < jobs
-        {
-            .cullBatches.resize(jobs)
-        }
-
-        let batches  = ref .cullBatches
-        let frustum  = ref planes
-        let profiler = ref .frameProfiler
-        parallel for |world, frustum, batches, slots, profiler, job| index in jobs
-        {
-            let mark  = profiler.beginJob("cull batch", job)
-            let batch = ref batches[index]
-            batch.clear()
-            let first = index * RenderWorld.CullBatch
-            world.cull(deref frustum, first, Math.min(slots, first + RenderWorld.CullBatch), batch)
-            profiler.endJob(mark)
-        }
-
-        for index in jobs
-        {
-            .drawItems.add(.cullBatches[index].toSlice())
-        }
     }
 
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.

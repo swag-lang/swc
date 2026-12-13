@@ -98,7 +98,7 @@ uint probeSourceSheet = TraceNone;
 #endif
 
 #ifdef TRACE_THIN_GLASS
-// Keep the nearest clear pane separately from the opaque hit of a reflection ray.
+// Keep the nearest clear pane separately from the opaque hit.
 bool traceThroughGlass = false;
 TraceHit traceGlassSheet;
 #endif
@@ -529,10 +529,6 @@ TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
     uint flags = anyHit ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
     if (traceGuard.w > 0.0)
         flags |= gl_RayFlagsNoOpaqueEXT;
-#ifdef TRACE_THIN_GLASS
-    if (traceThroughGlass)
-        flags |= gl_RayFlagsNoOpaqueEXT;
-#endif
 #ifdef PROBE_TRACES
     const uint mask = 1u; // Persistent probe lighting excludes deforming instances (bit 1).
 #else
@@ -636,7 +632,7 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement)
     // Placement needs the authored normal to move origins in contact with a surface.
     s.backface = !s.front && (flags & TraceMaterialDoubleSided) == 0u;
     s.geometric = geometric;
-    if (placement || s.backface)
+    if (placement || (s.backface && (flags & TraceThinGlass) == 0u))
         return s;
 #endif
     vec4 a2 = traceVertex(tri.x * 3u + 2u), b2 = traceVertex(tri.y * 3u + 2u), c2 = traceVertex(tri.z * 3u + 2u);
@@ -709,6 +705,22 @@ vec3 traceFresnel(vec3 f0, float cosine)
 {
     return f0 + (1.0 - f0) * pow(1.0 - clamp(cosine, 0.0, 1.0), 5.0);
 }
+
+#ifdef TRACE_THIN_GLASS
+// A smooth sheet of zero thickness transmits along the original direction. Apply its tint
+// and dielectric transmission only if the pane is before the ray's opaque hit or endpoint.
+vec3 traceThinGlassTransmission(float distance, vec3 direction)
+{
+    if (traceGlassSheet.instance == TraceNone || traceGlassSheet.t >= distance)
+        return vec3(1.0);
+
+    TraceSurface glass = traceSurface(traceGlassSheet, direction);
+    float ior = max(traceMaterialIor(glass.material), 0.0);
+    float f0 = (ior - 1.0) / (ior + 1.0);
+    float fresnel = ior != 1.0 ? traceFresnel(vec3(f0 * f0), abs(dot(glass.normal, direction))).r * clamp(glass.specular, 0.0, 1.0) : 0.0;
+    return clamp(glass.baseColor, 0.0, 1.0) * (1.0 - fresnel);
+}
+#endif
 
 float traceGgx(float alpha, float nh)
 {

@@ -102,6 +102,15 @@ impl TemporalState
     // with: jittered when `jitter` is set.
     mtd begin(viewProjection: Matrix4x4, width, height, outputWidth, outputHeight: u32, exposure: f32, jitter: bool)->Matrix4x4
     {
+        let phases = jitterPhasesOf(width, height, outputWidth, outputHeight)
+        let offset = jitter ? jitterOf(.frameIndex + 1, width, height, phases) : Vector2{}
+        .beginProjected(viewProjection, width, height, outputWidth, outputHeight, exposure, offset, phases)
+        return jittered(viewProjection, offset)
+    }
+
+    // Records the jitter already chosen for this view's culling and draw jobs.
+    mtd beginProjected(viewProjection: Matrix4x4, width, height, outputWidth, outputHeight: u32, exposure: f32, jitter: Vector2, jitterPhases: u32)
+    {
         .valid       = .finished and .width == width and .height == height
         .outputValid = .finished and .outputWidth == outputWidth and .outputHeight == outputHeight
         if .finished
@@ -126,9 +135,8 @@ impl TemporalState
         .outputHeight   = outputHeight
         .viewProjection = viewProjection
         .exposure       = exposure
-        .jitterPhases   = jitterPhasesOf(width, height, outputWidth, outputHeight)
-        .jitter         = jitter ? jitterOf(.frameIndex, width, height, .jitterPhases) : Vector2{}
-        return jittered(viewProjection, .jitter)
+        .jitterPhases   = jitterPhases
+        .jitter         = jitter
     }
 
     // Returns the transform instance slot `slot` of `world` had in the previous frame: its

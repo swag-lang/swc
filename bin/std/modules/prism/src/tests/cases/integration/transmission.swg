@@ -273,6 +273,42 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
                  "ambient occlusion on the glass darkens the scene behind it")
 }
 
+// A tilted glass sheet reflects an off-screen red panel. The panel cannot enter the opaque scene
+// copy and the setting for traced reflections controls whether the glass sees it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    with ref renderer.settings.screenSpace
+    {
+        .enabled             = true
+        .occlusion.enabled   = false
+        .reflections.enabled = false
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{metallic: 0, roughness: 0, transmission: 1})
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {1, 0, 0, 1}})
+    addSquare(ref scene, 1, 0, 0, Angle.fromDegrees(35).radians)
+    addSquare(ref scene, 0.5, 0, 1, Angle.fromDegrees(-90).radians, translation: {2.1, 0, 0.76})
+
+    let without = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
+    renderer.settings.tracedReflections.enabled = true
+    let withReflection = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
+    let dark = without.pixelColor(64, 64)
+    let lit  = withReflection.pixelColor(64, 64)
+    Swag.require(dark.r < 3 and lit.r > 20 and lit.g < 3 and lit.b < 3,
+                 "the glass misses the red panel in its reflection")
+}
+
 // Builds a wall one unit behind the origin, unlit and white, or black with a white square in
 // the middle of the view, and a small slab of the roughest glass, `slab`, near the top left
 // corner of the view.

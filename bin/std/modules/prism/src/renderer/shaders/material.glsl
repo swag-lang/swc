@@ -710,6 +710,8 @@ ScreenLighting screenLighting()
             result.diffuse  = true;
         }
     }
+#elif defined(PASS_TRANSPARENT) && defined(MATERIAL_TRANSMISSION)
+    result.reflection = glassReflection();
 #endif
     return result;
 }

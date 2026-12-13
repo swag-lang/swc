@@ -736,9 +736,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   to what it refracts, read from the scene depth, as the volume thickness of the next step would.
 - Evidence: on AnisotropyBarnLamp with the same camera and constant sky, the clear bulb nearly
   disappears in Prism. It has a dark silhouette in Babylon.js and a visible glass outline in
-  Cycles. The bulb has no ambient occlusion texture, and the node is unscaled. Use a smooth
-  glass sphere and a nearby opaque blocker to isolate reflected radiance from the refraction
-  source before choosing how transparent surfaces should read scene reflections.
+  Cycles. The bulb has no ambient occlusion texture, and the node is unscaled. A bounded
+  ray-query grid restores a smooth pane's reflection of an off-screen panel, but does not
+  change the bulb. On the isolated bulb mask, the Cycles transmission pass supplies about
+  90% of the luminance. Compare transmission through the bulb's interfaces with the current
+  projected opaque scene copy before increasing the reflection budget.
 - Evidence: generated tangents are not the cause of CompareAnisotropy's cap. The importer now
   generates missing tangents with MikkTSpace (`Primitive.generateTangents`, `src/scene/mikktspace.swg`)
   instead of the renderer's per-vertex average. In devmode its corners match the Sample Viewer's

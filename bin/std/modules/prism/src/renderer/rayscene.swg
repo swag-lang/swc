@@ -468,6 +468,7 @@ impl RayScene
     const DiffuseTransmissionFlag  = 8_u32
     const ShadowFilterFlag         = 16_u32
     const BlendedFlag              = 32_u32
+    const SpecularTransmissionFlag = 64_u32
     const AlphaFlags               = MaskedFlag | BlendedFlag
     const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag
     private const SkinDeformation  = 1_u8
@@ -1139,6 +1140,11 @@ private impl RayScene
             let (texture, sampler) = renderer.materialTexture(index, .Opacity)
             result.opacityTexture = try .describe(device, texture.id, false)
             result.opacitySampler = try .describe(device, sampler.id, true)
+        }
+
+        if not material.unlit and material.transmission > 0
+        {
+            result.flags |= SpecularTransmissionFlag
         }
 
         if not material.unlit and

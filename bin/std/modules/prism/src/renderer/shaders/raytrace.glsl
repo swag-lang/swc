@@ -78,6 +78,7 @@ const uint TraceMaterialMasked      = 4u;
 const uint TraceDiffuseTransmission = 8u;
 const uint TraceShadowFilter        = 16u;
 const uint TraceMaterialBlended     = 32u;
+const uint TraceSpecularTransmission = 64u;
 const uint TraceMaterialAlpha       = TraceMaterialMasked | TraceMaterialBlended;
 
 struct TraceHit

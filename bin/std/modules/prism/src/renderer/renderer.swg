@@ -194,6 +194,7 @@ struct Renderer
     toneMapPipeline:    PipelineHandle
     backgroundPipeline: PipelineHandle
     transparentVisibilityPipeline: PipelineHandle
+    glassReflectionPipeline: PipelineHandle
     copyPipeline:       PipelineHandle
     downsamplePipeline: PipelineHandle     // Builds the levels of the transmission copy; none without storage textures.
     defaultSampler:     SamplerHandle      // Trilinear and repeating, for textures without a glTF sampler.
@@ -278,6 +279,7 @@ impl Renderer
     private const ProbesSource     = #include("../lighting/shaders/probes.glsl")
     private const ProbesForward    = #include("../lighting/shaders/probesforward.glsl")
     private const ForwardOcclusion = #include("shaders/forwardocclusion.glsl")
+    private const ForwardGlass     = #include("shaders/glassreflections.glsl")
 
     // Layout of an opaque draw sort key, from the most significant bit: the pipeline, the
     // material, then the index of the draw, which keeps the cull order within a material.
@@ -451,6 +453,7 @@ impl Renderer
         .device.destroyPipeline(.copyPipeline)
         .device.destroyPipeline(.compositionPipeline)
         .device.destroyPipeline(.transparentVisibilityPipeline)
+        .device.destroyPipeline(.glassReflectionPipeline)
         if .downsamplePipeline.id
         {
             .device.destroyPipeline(.downsamplePipeline)
@@ -1262,7 +1265,8 @@ impl Renderer
             .post.prepare(outputWidth, outputHeight, .settings.bloom)
         }
 
-        let transmits  = not neutral and .needsTransmission()
+        var glassBounds: Bounds
+        let transmits = not neutral and .needsTransmission(world, reflects ? ref glassBounds : null)
         let opaqueCopy = (antiAliasing or temporalUpscaling) and
                          .transparentKeys.count and
                          .settings.screenSpace.antiAliasing.transparencyResponse > 0
@@ -1297,6 +1301,7 @@ impl Renderer
         var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline}
         var transparentPass = TransparentPass{renderer: me, world: world, frame: frame}
         var blendOcclusion: TransparentVisibilityPass
+        var glassReflections: GlassReflectionPass
         var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
         outputPass.uniforms.background = background
         outputPass.uniforms.toneMapper = cast(s32, .settings.toneMapper)
@@ -1462,6 +1467,20 @@ impl Renderer
                 {
                     probes = me.globalIllumination.declareRead(graph)
                 }
+            }
+
+            if reflects and transmits and top.isValid() and me.settings.tracedReflections.distance > 0
+            {
+                if not me.glassReflectionPipeline.isValid()
+                {
+                    me.glassReflectionPipeline = try TracedReflections.createGlassPipeline(me.device)
+                }
+
+                let volume = probes.irradiance.isValid() ? me.globalIllumination.probeVolumeIndex() : 0
+                glassReflections = GlassReflectionPass{pipeline: me.glassReflectionPipeline, constants: me.rayScene.constants()}
+                transparentPass.reflections = glassReflections.declare(graph, top, probes, volume, width, height,
+                                                                       me.settings.tracedReflections, glassBounds, frame.viewProjection)
+                recorders.add(ref glassReflections)
             }
 
             // Emissive lighting: the light of the emissive triangles at the surface of each pixel.
@@ -1690,6 +1709,11 @@ impl Renderer
                 if transparentPass.visibility.isValid()
                 {
                     .read(blended, transparentPass.visibility)
+                }
+
+                if transparentPass.reflections.isValid()
+                {
+                    .read(blended, transparentPass.reflections)
                 }
 
                 .write(blended, sceneColor)
@@ -2590,6 +2614,11 @@ private impl Renderer
             }
         }
 
+        if pass == .Transparent and (key.features() & .Transmission)
+        {
+            result.fragment += cast(string, ForwardGlass)
+        }
+
         result.fragment += cast(string, MaterialSource)
         result.fragment += cast(string, FragmentShader)
         return result
@@ -2992,20 +3021,27 @@ private impl Renderer
         return true
     }
 
-    // Reports whether a transparent draw of the frame refracts the opaque scene.
-    mtd const needsTransmission()->bool
+    // Reports whether a draw refracts the opaque scene and, when needed, bounds those draws.
+    mtd const needsTransmission(world: *const RenderWorld, bounds: maybe *Bounds)->bool
     {
+        var found = false
         for key in .transparentKeys
         {
             let index = key & DrawIndexMask
             let state = .drawPipelines[index]
             if .pipelines.key(state.shading).features() & .Transmission
             {
-                return true
+                if not bounds
+                {
+                    return true
+                }
+
+                bounds.add(world.boxes[.drawItems[index].instance].toBounds())
+                found = true
             }
         }
 
-        return false
+        return found
     }
 
     // Returns the texture of `slot` of material `material` and its sampler, invalid for none.

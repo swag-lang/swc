@@ -218,10 +218,10 @@ impl SelectionBar
                                                     main.propWnd.slotColor(slot),
                                                     ref main.recentColors)
                     popover.hangFrom(button, main.selectionSurfaceRect())
-                    popover.sigColorChanged += func|main, button, slot, var first = true|(pop)
+                    let undoGroup = main.getCapture()?.undoMgr.newSerial() orelse 0
+                    popover.sigColorChanged += func|main, button, slot, undoGroup|(pop)
                     {
-                        main.propWnd.setSlotColor(slot, pop.color, first)
-                        first = false
+                        sendColorCommand(main, slot, pop.color, undoGroup)
                         button.invalidate()
                     }
                 }
@@ -357,10 +357,11 @@ impl SelectionBar
                 {
                     .userData = alignUserData(align, vertical)
                     .setChecked((vertical ? style.alignVert : style.align) == align)
-                    .sigPressed += func|bar = me, main = me.main, type = style.type, vertical|(btn)
+                    .sigPressed += func|bar = me, main = me.main, vertical|(btn)
                     {
-                        let field = vertical ? #nameof(FormText.alignVert) : #nameof(FormText.alignHorz)
-                        main.propWnd.pushTypedValue(cast(u32, alignOfUserData(btn.userData)), type, field, true)
+                        let align = alignOfUserData(btn.userData)
+                        let option = Format.toString("--align=%", Reflection.enumName(FormTextAlign, ref align, fullyQualified: false))
+                        main.sendCommandEvent(ActionProperties.TextAlignment, [option.toString(), vertical ? "--vertical=true" : "--vertical=false"])
                         for item in bar.items
                         {
                             if item.wnd is IconButton as other where other.flags.has(.Radio) and alignIsVertical(other.userData) == vertical
@@ -401,7 +402,7 @@ impl SelectionBar
             // The shapes are radios of the bar: choosing one unchecks the others.
             button.sigPressed += func|bar = me, main = me.main|(btn)
             {
-                main.propWnd.pushTypedValue(cast(u32, enumFromUserData!{FormShapeKind}(btn.userData)), FormStep, #nameof(FormStep.kind), true)
+                sendStyleChoice(main, .StepKind, cast(u32, enumFromUserData!{FormShapeKind}(btn.userData)))
                 for item in bar.items
                 {
                     if item.wnd is IconButton as other where other.flags.has(.Radio)
@@ -431,7 +432,8 @@ impl SelectionBar
             .sigChanged += func|main = me.main|(wnd)
             {
                 let value = (assume cast(*Stepper, wnd)).value
-                main.propWnd.pushTypedValue(cast(u32, value), FormStep, #nameof(FormStep.index), true)
+                let option = Format.toString("--number=%", value)
+                main.sendCommandEvent(ActionProperties.StepNumber, [option.toString()])
             }
         }
 

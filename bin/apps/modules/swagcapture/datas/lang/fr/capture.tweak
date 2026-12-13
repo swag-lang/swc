@@ -411,6 +411,11 @@ dlg_TitleRenameCapture Renommer la capture
 ui_Outline             Contour
 ui_PropFill            Fond
 ui_PropOutline         Contour
+act_SetColor           Définir la couleur
+act_SetStyleChoice     Définir une option de style
+act_SetImageKind       Définir le type d’image
+act_SetStepNumber      Définir le numéro de l’étape
+act_SetTextAlignment   Définir l’alignement du texte
 ui_PropColor           Couleur
 ui_PropStart           Début
 ui_PropEnd             Fin

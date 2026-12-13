@@ -1408,6 +1408,26 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     near.inflate(16)
     Swag.require(frame.intersects(near))
     button.hidePopup()
+
+    let slot = main.miniBar.swatchSlot()
+    let original = main.propWnd.slotColor(slot)
+    let group = capture.undoMgr.newSerial()
+    let first = Pixel.Color.fromArgb(0xFF123456_u32)
+    let second = Pixel.Color.fromArgb(0xFF654321_u32)
+    sendColorCommand(main, slot, first, group)
+    sendColorCommand(main, slot, second, group)
+    Swag.require(main.propWnd.slotColor(slot) == second)
+    capture.undo()
+    Swag.require(main.propWnd.slotColor(slot) == original)
+
+    let catalog = expect main.lens.listMcpCommands(#raw """{"query":"ActionProperties.Color"}""")
+    Swag.require(Utf8.contains(catalog, "ActionProperties.Color") and Utf8.contains(catalog, "--argb"))
+    let name = Reflection.enumName(ColorSlot, ref slot, fullyQualified: false)
+    let request = Format.toString(#raw """{"name":"ActionProperties.Color","arguments":["--slot=%","--argb=%"]}""", name, cast(u32, first.argb))
+    let call = expect main.lens.runMcpCommand(request)
+    Swag.require(Utf8.contains(call, "queued"))
+    host.pumpPostedEvents()
+    Swag.require(main.propWnd.slotColor(slot) == first)
 }
 
 // Returns the colour popover open under `wnd`, if any.

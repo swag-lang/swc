@@ -193,6 +193,11 @@ struct AppStrings
     ui_Outline:                   string = "Outline"            // Label of the outline thickness slider.
     ui_PropFill:                  string = "Fill"               // Fill color swatch of the tool panel.
     ui_PropOutline:               string = "Outline"            // Outline color swatch of the tool panel.
+    act_SetColor:                 string = "Set Color"
+    act_SetStyleChoice:           string = "Set Style Choice"
+    act_SetImageKind:             string = "Set Image Kind"
+    act_SetStepNumber:            string = "Set Step Number"
+    act_SetTextAlignment:         string = "Set Text Alignment"
     ui_PropColor:                 string = "Color"              // Stroke color swatch, for the forms that have no fill.
     ui_PropStart:                 string = "Start"              // Start cap of a line or an arrow.
     ui_PropEnd:                   string = "End"                // End cap of a line or an arrow.

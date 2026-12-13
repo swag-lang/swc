@@ -1,4 +1,4 @@
-using Core, Gui
+using Core, Gui, Pixel
 
 // Commands of the in-place editor that prepares a capture before sending it elsewhere.
 struct ActionInPlace {}
@@ -7,6 +7,7 @@ impl ActionInPlace
 {
     newCmdId("Lens")
     newCmdId("Tool")
+    newCmdId("Color")
     newCmdId("Kind")
     newCmdId("Pin")
     newCmdId("Editor")
@@ -16,9 +17,10 @@ impl ActionInPlace
     newCmdId("Cancel")
     newCmdId("FollowTarget")
 
-    const OutputIds = [Pin, Editor, Save, Copy, Record, FollowTarget, Cancel]
+    const OutputIds = [Color, Pin, Editor, Save, Copy, Record, FollowTarget, Cancel]
 }
 
+private struct InPlaceColorOptions { argb: u32 }
 private struct InPlaceToolOptions { tool: InPlaceEditMode }
 private struct InPlaceKindOptions { kind: CaptureMedia }
 private struct InPlaceTargetOptions { follow: bool }
@@ -35,6 +37,10 @@ impl IActionUI for ActionInPlace
         var icon: ThemeIcons
         switch cxt.id
         {
+        case .Color:
+            evt.name   = texts.act_SetColor
+            icon       = .Edit
+            evt.hidden = recording
         case .Tool:
             evt.name   = texts.lens_Tools
             icon       = .Edit
@@ -88,6 +94,14 @@ impl IActionUI for ActionInPlace
         switch cxt.id
         {
         case .Lens: editor.lens?.open()
+        case .Color where not recording:
+            var options: InPlaceColorOptions
+            let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            if parsed.isSet.argb
+            {
+                editor.setToolColor(Pixel.Color.fromArgb(options.argb))
+            }
+
         case .Tool where not recording:
             var options: InPlaceToolOptions
             let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }

@@ -317,16 +317,8 @@ impl InPlaceEditWnd
                 let popover = ColorPopover.open(assume cast(*IconButton, btn), appStrings().ui_PropColor, editor.toolColor(), ref editor.newMain.recentColors)
                 popover.sigColorChanged += func|editor, btn|(pop)
                 {
-                    if editor.editMode == .Marker
-                    {
-                        editor.editColorHilight = pop.color
-                    }
-                    else
-                    {
-                        editor.editColor = pop.color
-                    }
-
-                    editor.updateEditMode()
+                    let option = Format.toString("--argb=%", cast(u32, pop.color.argb))
+                    editor.sendCommandEvent(ActionInPlace.Color, [option.toString()])
                     btn.invalidate()
                 }
             }
@@ -622,6 +614,21 @@ impl InPlaceEditWnd
     {
         g_Exit     = true
         g_GrabDone = grabDone
+    }
+
+    mtd setToolColor(color: Color)
+    {
+        if .editMode == .Marker
+        {
+            .editColorHilight = color
+        }
+        else
+        {
+            .editColor = color
+        }
+
+        .updateEditMode()
+        .bar.invalidate()
     }
 
     mtd updateEditMode()

@@ -217,7 +217,7 @@ impl PropWnd
     // Sets field `name` to `val`: on the model of the active tool when nothing is selected,
     // otherwise on the selected forms as one undo step that replaces the previous step of the same
     // edit unless `first`. `common` applies the value to every selected kind of form.
-    mtd pushTypedValue(val: u32, type: typeinfo, name: string, first: bool, common = false)
+    mtd pushTypedValue(val: u32, type: typeinfo, name: string, first: bool, common = false, serial: u64 = 0)
     {
         let capture = .main.getCapture()
 
@@ -248,7 +248,7 @@ impl PropWnd
                 .valRef = unwrap Reflection.findField(type, name)
             }
 
-            capture.pushUndo(undo)
+            capture.pushUndo(undo, serial)
         }
 
         .main.quickWnd.updateSelection()
@@ -641,15 +641,15 @@ impl PropWnd
 
     // Sets the colour `slot` stands for, as one undo step that replaces the previous step of the
     // same pick unless `first`.
-    mtd setSlotColor(slot: ColorSlot, color: Color, first: bool)
+    mtd setSlotColor(slot: ColorSlot, color: Color, first: bool, serial: u64 = 0)
     {
         switch #complete slot
         {
         case .Border:
-            .pushTypedValue(color.argb, BaseForm, #nameof(BaseForm.borderColor), first, true)
+            .pushTypedValue(color.argb, BaseForm, #nameof(BaseForm.borderColor), first, true, serial)
 
         case .StrokeOutline:
-            .setStrokeOutlineColor(color, first)
+            .setStrokeOutlineColor(color, first, serial)
 
         case .Fill:
             if .getSelectedBaseForm().subKind == .PixSel
@@ -658,11 +658,11 @@ impl PropWnd
             }
             else
             {
-                .pushTypedValue(color.argb, BaseForm, #nameof(BaseForm.backColor), first, true)
+                .pushTypedValue(color.argb, BaseForm, #nameof(BaseForm.backColor), first, true, serial)
             }
 
         case .CalloutText:
-            .pushTypedValue(color.argb, FormCallout, #nameof(FormCallout.textColor), first)
+            .pushTypedValue(color.argb, FormCallout, #nameof(FormCallout.textColor), first, serial: serial)
         }
     }
 
@@ -731,12 +731,10 @@ impl PropWnd
             prop.colorPicking = true
             popover.standBeside(prop.main.inspector, button)
 
-            // The undo step waits for the colour to change: opening the popover and closing it
-            // without a pick leaves none, and later picks replace the step of the first.
-            popover.sigColorChanged += func|prop, slot, button, var first = true|(pop)
+            let undoGroup = prop.main.getCapture()?.undoMgr.newSerial() orelse 0
+            popover.sigColorChanged += func|prop, slot, button, undoGroup|(pop)
             {
-                prop.setSlotColor(slot, pop.color, first)
-                first = false
+                sendColorCommand(prop.main, slot, pop.color, undoGroup)
                 button.invalidate()
             }
         }
@@ -881,7 +879,7 @@ impl PropWnd
             button.sigPressed += func|prop = me, row, stack|(btn)
             {
                 let value = cast(u32, cast(u64, btn.userData))
-                prop.applyChoice(row, value)
+                sendStyleChoice(prop.main, row, value)
                 for other in stack.children
                 {
                     let glyph = assume cast(*IconButton, other)
@@ -1054,7 +1052,9 @@ impl PropWnd
             // The panel is built again once the kind changed, which checks the new one.
             button.sigPressed += func|prop = me|(btn)
             {
-                prop.pushTypedValue(cast(u32, enumFromUserData!{FormImageKind}(btn.userData)), FormImage, #nameof(FormImage.kind), true)
+                let kind = enumFromUserData!{FormImageKind}(btn.userData)
+                let option = Format.toString("--kind=%", Reflection.enumName(FormImageKind, ref kind, fullyQualified: false))
+                prop.main.sendCommandEvent(ActionProperties.ImageKind, [option.toString()])
             }
         }
     }
@@ -1184,12 +1184,12 @@ impl PropWnd
     // Records the contour color against the concrete storage type, including FormLine inside
     // FormArrow. A stale color-picker callback can run after a selection change, so ignore a
     // selection that no longer has a stroke contour rather than reinterpret its bytes.
-    mtd setStrokeOutlineColor(color: Color, first: bool)
+    mtd setStrokeOutlineColor(color: Color, first: bool, serial: u64 = 0)
     {
         switch .getSelectedFormType()
         {
-        case FormLine, FormArrow: .pushTypedValue(color.argb, FormLine, #nameof(FormLine.outlineColor), first)
-        case FormDraw: .pushTypedValue(color.argb, FormDraw, #nameof(FormDraw.outlineColor), first)
+        case FormLine, FormArrow: .pushTypedValue(color.argb, FormLine, #nameof(FormLine.outlineColor), first, serial: serial)
+        case FormDraw: .pushTypedValue(color.argb, FormDraw, #nameof(FormDraw.outlineColor), first, serial: serial)
         }
     }
 

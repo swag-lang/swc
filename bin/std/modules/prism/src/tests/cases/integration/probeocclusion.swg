@@ -203,7 +203,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
 
     let target = expect gpu.createTarget({width: CorridorSize, height: CorridorSize})
     defer gpu.destroyTarget(target)
-    func wall(gpu: IDevice, target: TargetHandle, tint: Vector3, blocked: bool)->Pixel.Color fail
+    func wall(gpu: IDevice, target: TargetHandle, tint: Vector3, blocked: bool, blendOpacity = -1_f32)->Pixel.Color fail
     {
         var scene = glowingCorridor()
         scene.materials[1] = Material{metallic: 0, roughness: 1, baseColor: {0, 0, 0, 1},
@@ -213,7 +213,14 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
         scene.roots.add(1)
         if blocked
         {
-            scene.meshes[0].primitives.add(corridorQuad({0, 2.1, 0}, {0, 0, 3.2}, {0.6, 0, 0}, 0))
+            var material = 0_u32
+            if blendOpacity >= 0
+            {
+                material = cast(u32, scene.materials.count)
+                scene.materials.add(Material{baseColor: {0, 0, 0, blendOpacity}, alphaMode: .Blend, doubleSided: true})
+            }
+
+            scene.meshes[0].primitives.add(corridorQuad({0, 2.1, 0}, {0, 0, 3.2}, {0.6, 0, 0}, material))
         }
 
         var renderer = try Renderer.create(gpu)
@@ -252,4 +259,12 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
                    red.r, red.g, red.b, blue.r, blue.g, blue.b, dark.r, dark.g, dark.b)
     Swag.require(red.r > red.b + 15 and blue.b > blue.r + 15)
     Swag.require(dark.r + 15 < red.r)
+
+    let clear = expect wall(gpu, target, {1, 0, 0}, true, 0)
+    let half  = expect wall(gpu, target, {1, 0, 0}, true, 0.5)
+    let solid = expect wall(gpu, target, {1, 0, 0}, true, 1)
+    Console.printf("corridor wall red, clear % half % solid %\n", clear.r, half.r, solid.r)
+    Swag.require(Math.abs(cast(s32, clear.r) - red.r) <= 2, "zero blend opacity passes sunlight to the probes")
+    Swag.require(half.r > solid.r + 5 and half.r + 5 < clear.r, "partial coverage passes some sunlight")
+    Swag.require(solid.r <= dark.r + 2, "full blend opacity occludes sunlight from the probes")
 }

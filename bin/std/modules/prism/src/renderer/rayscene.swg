@@ -49,7 +49,10 @@ struct TracedMaterial
     surface:   Vector4     // Metallic, roughness, normal scale, specular factor.
     textures:  [4] u32     // Texture entries of the base color, metallic-roughness, normal and emissive maps.
     samplers:  [4] u32     // Their sampler entries.
-    extra:     Vector4     // Alpha cutoff.
+    alphaCutoff:    f32
+    opacityTexture: u32
+    opacitySampler: u32
+    reserved:       u32
     transmission: Vector4         // Diffuse transmission color and factor.
     transmissionMaps: [4] u32     // Factor texture and sampler, then color texture and sampler.
 }
@@ -463,6 +466,8 @@ impl RayScene
     const MaskedFlag      = 4_u32
     const DiffuseTransmissionFlag = 8_u32
     const ShadowFilterFlag = 16_u32
+    const BlendedFlag      = 32_u32
+    const AlphaFlags       = MaskedFlag | BlendedFlag
     private const SkinDeformation  = 1_u8
     private const MorphDeformation = 2_u8
 
@@ -815,6 +820,12 @@ internal impl RayScene
                 material.transmissionMaps[i * 2] = descriptor.index
                 .materialsDirty.mark(index)
             }
+
+            if material.opacityTexture == previous.index
+            {
+                material.opacityTexture = descriptor.index
+                .materialsDirty.mark(index)
+            }
         }
 
         device.destroyDescriptor(previous)
@@ -1098,7 +1109,7 @@ private impl RayScene
         result.baseColor = material.baseColor
         result.emission  = material.emissive * material.emissiveStrength
         result.surface   = {material.metallic, material.roughness, material.normalScale, material.specular.factor}
-        result.extra     = {material.alphaCutoff, 0, 0, 0}
+        result.alphaCutoff = material.alphaCutoff
         if material.unlit
         {
             result.flags |= UnlitFlag
@@ -1112,6 +1123,17 @@ private impl RayScene
         if material.alphaMode == .Mask
         {
             result.flags |= MaskedFlag
+        }
+        else if material.alphaMode == .Blend
+        {
+            result.flags |= BlendedFlag
+        }
+
+        if result.flags & AlphaFlags
+        {
+            let (texture, sampler) = renderer.materialTexture(index, .Opacity)
+            result.opacityTexture = try .describe(device, texture.id, false)
+            result.opacitySampler = try .describe(device, sampler.id, true)
         }
 
         if not material.unlit and material.alphaMode != .Blend and material.transmission == 0 and material.diffuseTransmission.factor > 0

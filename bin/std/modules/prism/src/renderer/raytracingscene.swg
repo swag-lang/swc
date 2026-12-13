@@ -157,13 +157,13 @@ impl RayTracingScene
                 continue
             }
 
-            let masked = primitive.material < scene.materials.count and (scene.materials[primitive.material].flags & RayScene.MaskedFlag) != 0
+            let hasAlpha = primitive.material < scene.materials.count and (scene.materials[primitive.material].flags & RayScene.AlphaFlags) != 0
             let geometries: [1] AccelerationGeometry = [{vertexBuffer: .positions,
                                                          vertexCount: cast(u32, scene.vertices.count),
                                                          indexBuffer: .indices,
                                                          indexOffset: cast(u64, primitive.firstTriangle) * 12,
                                                          indexCount: primitive.triangleCount * 3,
-                                                         opaque: not masked}]
+                                                         opaque: not hasAlpha}]
             .bottoms.add(try device.createAccelerationStructure({level: .Bottom, geometries: geometries}))
             .building.add(cast(u32, index))
         }
@@ -202,12 +202,12 @@ impl RayTracingScene
         inputs.positions = try device.createBuffer(BufferDesc{size: positionBytes.count, usage: .AccelerationInput}, positionBytes)
         inputs.indices   = try device.createBuffer(BufferDesc{size: indexBytes.count, usage: .AccelerationInput}, indexBytes)
 
-        let masked = record.material < scene.materials.count and (scene.materials[record.material].flags & RayScene.MaskedFlag) != 0
+        let hasAlpha = record.material < scene.materials.count and (scene.materials[record.material].flags & RayScene.AlphaFlags) != 0
         let geometries: [1] AccelerationGeometry = [{vertexBuffer: inputs.positions,
                                                      vertexCount: span.vertexCount,
                                                      indexBuffer: inputs.indices,
                                                      indexCount: record.triangleCount * 3,
-                                                     opaque: not masked}]
+                                                     opaque: not hasAlpha}]
         .bottoms[primitive] = try device.createAccelerationStructure({level: .Bottom, geometries: geometries})
         .building.add(primitive)
         .placements.clear()     // The new bottom replaces a masked placeholder.

@@ -172,6 +172,18 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     Swag.require(reflected[1].x > reflected[1].y * 2, "the traced reflection is red")
     Swag.require(reflected[0].x < reflected[0].y * 1.5, "the screen-space reflection does not see the slab")
     Swag.require(near[1].x - near[0].x < (reflected[1].x - reflected[0].x) * 0.2, "the floor away from the slab's reflection gets little of its light")
+
+    scene.materials[1].alphaMode = .Blend
+    let texel: [4] u8 = [255, 255, 255, 0]
+    scene.images.add(Pixel.Image.create(1, 1, .RGBA8, texel))
+    scene.textures.add(Texture{image: 0})
+    scene.materials[1].setTexture(.BaseColor, {texture: 0})
+    var uv: Array!{Vector2}
+    uv.resize(scene.meshes[1].primitives[0].positions.count)
+    scene.meshes[1].primitives[0].texCoordSets.add(#move uv)
+    let clear = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
+    Swag.require(clear.x + 40 < reflected[1].x and clear.x < clear.y * 1.5,
+                 "traced reflections pass through a blended surface with zero texture alpha")
 }
 
 // The traced reflection passes are timed on the GPU, and the frame prints what each costs, at

@@ -3,8 +3,8 @@
 // 2015), or with INDIRECT_DIFFUSE a ray of the cosine-weighted hemisphere for diffuse light.
 //
 // The output stores the ray for the resolve pass, which reuses the rays of neighboring texels:
-// a hit as its texture coordinates and stored depth with 1 in A; a miss as the octahedral
-// coordinates of its direction with 0 in A; no ray (the sky, or a surface too rough for screen
+// a hit as its texture coordinates and stored depth with 1 plus its radiance confidence in A;
+// a miss as its octahedral direction with 0 in A; no ray (the sky, or a surface too rough for screen
 // reflections) as -1 in A.
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -100,7 +100,11 @@ void main()
         if (hitDepth < 1.0 && dot(separation, n) > 0.001 * depth &&
             dot(separation, separation) <= pc.distance * pc.distance)
         {
-            imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(trace.position.xy, hitDepth, 1.0));
+            float confidence = 1.0;
+#ifndef INDIRECT_DIFFUSE
+            confidence = specularHistoryConfidence(view.camera.xyz - hitPosition, l, trace.roughness, trace.metallic);
+#endif
+            imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(trace.position.xy, hitDepth, 1.0 + confidence));
 #ifdef SCREEN_PROBES
             if (pc.probeVolume != 0u)
             {

@@ -15,8 +15,8 @@
 // its light, nor below sixteen times the white of the exposure, so that sunlit hits among shaded
 // ones keep theirs. Only an isolated ray far above white is bounded, and the mean of what the
 // display shows is kept, where weights that favor dark rays (Karis) darken every lobe that mixes
-// sunlit and shaded hits. The output, in RGB, is the mean light of the rays the screen-space
-// reflections do not cover, or of every ray where they cover all of them; A is 1
+// sunlit and shaded hits. The output, in RGB, is the mean light of the portion of the lobe
+// left uncovered by the screen, or of the whole lobe if coverage is complete; A is 1
 // where rays were found, 0 elsewhere.
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -52,7 +52,7 @@ struct WeightedRay
     vec3  light;
     float weight;
     float distance;
-    bool  missed;
+    float uncovered;
 };
 
 struct ReflectionSum
@@ -62,11 +62,12 @@ struct ReflectionSum
     float distance;
 };
 
-void accumulateRay(inout ReflectionSum sum, WeightedRay ray)
+void accumulateRay(inout ReflectionSum sum, WeightedRay ray, float fraction)
 {
-    sum.light    += ray.light * ray.weight;
-    sum.weight   += ray.weight;
-    sum.distance += ray.distance * ray.weight;
+    float weight = ray.weight * fraction;
+    sum.light    += ray.light * weight;
+    sum.weight   += weight;
+    sum.distance += ray.distance * weight;
 }
 
 void main()
@@ -105,7 +106,7 @@ void main()
     // neighbors to cancellation when a single specular hit dominates the lobe.
     ReflectionSum allRays   = ReflectionSum(vec3(0.0), 0.0, 0.0);
     ReflectionSum uncovered = allRays;
-    WeightedRay peak = WeightedRay(vec3(0.0), 0.0, 0.0, false);
+    WeightedRay peak = WeightedRay(vec3(0.0), 0.0, 0.0, 0.0);
     float brightest = -1.0;
     float second    = 0.0;
     float sum       = 0.0;
@@ -147,7 +148,7 @@ void main()
 
         vec4 light = fetchTexel(pc.radiance, other, 0);
         WeightedRay sampleRay = WeightedRay(light.rgb, similarity * value / density,
-                                            hit ? length(ray.xyz - position) : parameters.distance, light.a > 0.5);
+                                            hit ? length(ray.xyz - position) : parameters.distance, light.a);
         float luminance = dot(light.rgb, vec3(0.2126, 0.7152, 0.0722));
         if (luminance > brightest)
         {
@@ -161,9 +162,8 @@ void main()
 
         second = max(second, luminance);
         sum   += luminance * sampleRay.weight;
-        accumulateRay(allRays, sampleRay);
-        if (sampleRay.missed)
-            accumulateRay(uncovered, sampleRay);
+        accumulateRay(allRays, sampleRay, 1.0);
+        accumulateRay(uncovered, sampleRay, sampleRay.uncovered);
     }
 
     if (allRays.weight > 1e-6 * (allRays.weight + peak.weight))
@@ -174,9 +174,8 @@ void main()
             peak.light *= bound / brightest;
     }
 
-    accumulateRay(allRays, peak);
-    if (peak.missed)
-        accumulateRay(uncovered, peak);
+    accumulateRay(allRays, peak, 1.0);
+    accumulateRay(uncovered, peak, peak.uncovered);
 
     ReflectionSum chosen = uncovered.weight > 0.0 ? uncovered : allRays;
     vec4 result = vec4(0.0);

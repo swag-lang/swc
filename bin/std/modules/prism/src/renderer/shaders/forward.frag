@@ -136,6 +136,7 @@ void main()
 #endif
 #ifdef MATERIAL_UNLIT
     m.perceptualRoughness = 1.0;
+    m.metallic = 0.0;
 #endif
 #ifdef GBUFFER_REFLECTANCE
 #ifdef MATERIAL_UNLIT
@@ -147,7 +148,7 @@ void main()
     reflectance = vec4(albedo, any(greaterThan(m.emissive, vec3(0.0))) ? 0.0 : 1.0);
 #endif
 #endif
-    fragment = vec4(encodeOctahedral(m.n), m.perceptualRoughness, 1.0);
+    fragment = vec4(encodeOctahedral(m.n), m.perceptualRoughness, m.metallic);
     // Clip W is the view depth of the actual previous skinned or morphed point. Keep it
     // with the motion vector; projecting the current point cannot recover that depth.
     bool wasVisible = previousClip.w > 0.0;

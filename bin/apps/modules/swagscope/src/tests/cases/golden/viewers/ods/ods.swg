@@ -13,14 +13,14 @@ using Core, Gui, Viewers
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.ods.budget.encre")
+    assertScopeImageGolden(ref image, "viewer.ods.budget.encre")
 }
 
 // A producer-converted monthly budget with cached amounts reads on Papier.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestFixturePath("ods/monthly-budget.ods"), true, "sample.ods.monthly.paper", 1100, 740)
+    picturedViewer(scopeTestFixturePath("ods/monthly-budget.ods"), true, "viewer.ods.monthly.paper", 1100, 740)
 }
 
 // Text reading and French sheet controls fit a narrow Papier window.
@@ -37,5 +37,5 @@ using Core, Gui, Viewers
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.ods.reading.fr.paper")
+    assertScopeImageGolden(ref image, "viewer.ods.reading.fr.paper")
 }

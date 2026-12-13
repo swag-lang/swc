@@ -16,7 +16,7 @@ using Core, Pixel, Gui, Viewers
     host.settleAnimations(window, 4)
 
     var image = host.render(ref host.surfaceWnd)
-    assertScopeImageGolden(ref image, "sample.subtitle.ink")
+    assertScopeImageGolden(ref image, "viewer.subtitle.ink")
 }
 
 // A narrow transcript stacks the words below the clock. The adjoining specimen uses its own script.
@@ -34,5 +34,5 @@ using Core, Pixel, Gui, Viewers
     Swag.require(transcript.sheet.wordsOrigin.y >= Captions.CueSheet.TimesHeight)
     Swag.require(font.document.specimenMark.count and font.document.specimenMark != "Aa")
     let image = host.renderSettled(ref host.surfaceWnd)
-    assertScopeImageGolden(ref image, "sample.subtitle.font.compact.paper")
+    assertScopeImageGolden(ref image, "viewer.subtitle.font.compact.paper")
 }

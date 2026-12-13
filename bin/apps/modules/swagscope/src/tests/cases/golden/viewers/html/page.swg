@@ -35,5 +35,5 @@ using Core, Pixel, Gui, Viewers
     Swag.require(panel.children.count == 1 and panel.children[0] == cast(*Wnd, panel.view))
     Swag.require(not window.currentSidePanelHost!.isLocallyVisible())
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.html.centered.encre")
+    assertScopeImageGolden(ref image, "viewer.html.centered.encre")
 }

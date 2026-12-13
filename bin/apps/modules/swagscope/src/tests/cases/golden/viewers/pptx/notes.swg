@@ -17,5 +17,5 @@ using Core, Gui, Viewers
     host.notify(.LanguageChanged)
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "sample.pptx.notes.fr.encre")
+    assertScopeImageGolden(ref image, "viewer.pptx.notes.fr.encre")
 }

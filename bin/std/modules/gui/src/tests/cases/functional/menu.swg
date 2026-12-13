@@ -627,6 +627,10 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
             host.moveMouse(host.mousePos)
             host.fireTimer(popup.timer)
             Swag.require(popup.subVisible == sub)
+            var point = sub.surfaceRect().center()
+            host.surface.surfaceToScreen(ref point)
+            host.sendMouseEvent(popup, .Leave, point, .Left, .None)
+            Swag.require(popup.selectedIdx == 0)
             deref opened = true
         }
         else if not deref clicked

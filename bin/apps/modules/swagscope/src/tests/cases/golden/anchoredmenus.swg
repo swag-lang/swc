@@ -9,6 +9,9 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     host.app.sigFrame += func|host, golden|(_)
     {
         let menu = unwrap host.capturedPopupMenu()
+        let parent = unwrap menu.parent
+        Swag.require(menu.wndFlags.has(.TopMost))
+        Swag.require(parent.children.back() == menu)
         for item in menu.items where item and not item.separator and not item.label
         {
             Swag.require(item.icon.isValid(), item.id)

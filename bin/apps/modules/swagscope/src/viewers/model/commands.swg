@@ -12,7 +12,7 @@ impl ModelCommands
     const Recenter    = "scope.model.resetCamera"
     const Grid        = "scope.model.grid"
 
-    const MoveCamera  = "scope.model.moveCamera"
+    const MoveCamera  = Prism.ViewCommands.MoveCamera.name
     const SetCamera = Prism.ViewCommands.Camera.name
     const FrameTimings = Prism.ViewCommands.Timings.name
     const Animation   = "scope.model.setAnimation"
@@ -48,10 +48,9 @@ impl IActionUI for ModelCommands
     {
         let view = assume cast(*ModelView, unwrap cxt.wnd)
         let strings = texts()
-        if cxt.id == ModelCommands.SetCamera or cxt.id == ModelCommands.FrameTimings
+        if let spec = sharedCommand(cxt.id)
         {
-            let spec = cxt.id == ModelCommands.FrameTimings ? Prism.ViewCommands.Timings : Prism.ViewCommands.Camera
-            Gui.describeCommand(evt, spec)
+            Gui.describeCommand(evt, deref spec)
             if cxt.id == ModelCommands.FrameTimings
             {
                 evt.name = strings.cmd_FrameTimings
@@ -69,11 +68,6 @@ impl IActionUI for ModelCommands
             evt.updatedFields |= .Name | .Disabled
             switch cxt.id
             {
-            case .MoveCamera:
-                evt.name = "Move Camera"
-                evt.help = "Orbit, translate, or dolly the current 3D camera."
-                evt.argumentHelp = "Pass one or more of --yaw-degrees, --pitch-degrees, --right, --up, --forward, and --dolly-factor. Translation uses scene units. For example, use --yaw-degrees=20."
-
             case .Animation:
                 evt.name = "Set Model Animation"
                 evt.help = "Play or pause the active model animation."
@@ -161,9 +155,8 @@ impl IActionUI for ModelCommands
 
         switch cxt.id
         {
-        case .MoveCamera:  catch view.moveCameraCommand(cxt.arguments) { return false }
-        case .SetCamera:
-            catch view.runViewCommand(ModelCommands.SetCamera, cxt.arguments) { return false }
+        case .MoveCamera, .SetCamera:
+            catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
         case .FrameTimings:
             catch view.showFrameTimings() { return false }
         case .Animation:   catch view.setAnimationCommand(cxt.arguments) { return false }
@@ -175,4 +168,15 @@ impl IActionUI for ModelCommands
 
         return true
     }
+}
+
+private func sharedCommand(id: WndId)->maybe *const Commands.Spec
+{
+    const specs = [Prism.ViewCommands.Camera, Prism.ViewCommands.MoveCamera, Prism.ViewCommands.Timings]
+    for ref spec in specs where spec.name == id
+    {
+        return spec
+    }
+
+    return null
 }

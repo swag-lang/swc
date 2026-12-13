@@ -99,6 +99,15 @@ With `-screen-space true`, use `-screen-diffuse false` or `-screen-reflections f
 remove one contribution at a time while keeping temporal anti-aliasing and the probe setup.
 `-traced-reflections` independently selects the reflections traced through scene geometry.
 
+For coverage beyond the terrace, keep the same lights and radius and substitute either camera
+below. The oblique view includes the storefront windows and the side street. The elevated view
+shows the roofs, sunlit façades and shadowed streets.
+
+| View | `-target` | `-distance` | `-yaw` | `-pitch` | `-fov` |
+|---|---|---:|---:|---:|---:|
+| Oblique street | `0 3 -5` | `17.822458` | `-51.842773` | `-2.572711` | `46` |
+| Elevated overview | `12 5 -2` | `92.563492` | `-41.877870` | `32.695197` | `50` |
+
 ## Build and run
 
 Run these commands from the repository root with a Release Linux compiler built from the

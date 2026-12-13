@@ -14,6 +14,30 @@ private struct FrameRequest
     picking:    bool
 }
 
+// Reports the render worker's progress and its latest error.
+struct ViewStatus
+{
+    public
+    {
+        requestedFrame: u64    // Most recent request serial, or zero before the first request.
+        completedFrame: u64    // Last request the worker finished, including failed requests.
+        startupFailed:  bool   // Whether the renderer failed to open.
+        failure:        String // Startup or frame failure, or an empty string.
+    }
+}
+
+// Counts resource preparation for the scene the worker is processing.
+struct ViewCookStats
+{
+    public
+    {
+        shaders:     ViewCookCount    // Shader compilations absent from the cook cache.
+        environment: ViewCookCount    // Environment bakes.
+        meshes:      ViewCookCount    // Mesh level cooks.
+        textures:    ViewCookCount    // Image level cooks.
+    }
+}
+
 // A rendered GPU image handed from a [[Prism.View]] to its presenter.
 struct SharedViewFrame
 {
@@ -341,6 +365,21 @@ impl View
         return #move .frame
     }
 
+    // Samples the newest completed picking snapshot still owned by the view.
+    //
+    // Coordinates are in output pixels. Pass an expected request serial to detect a stale
+    // snapshot, or zero to use the latest one. A consumed or failed frame has no snapshot.
+    mtd pick(x, y: u32, expectedFrame: u64 = 0)->ViewPick
+    {
+        Sync.scopedLock(ref .mutex)
+        if not .failure.isEmpty()
+        {
+            return {frameRequest: .frameSerial}
+        }
+
+        return .picking.sample(x, y, .frameSerial, expectedFrame)
+    }
+
     // Takes the completed picking snapshot for `serial`, or an empty buffer if it is unavailable.
     //
     // Does not wait. A later completed request replaces an untaken snapshot.
@@ -410,6 +449,27 @@ impl View
         var result: FrameStats
         result.copyFrom(ref .stats)
         return result
+    }
+
+    // Returns the worker's request serials and failure state in one snapshot.
+    //
+    // A completed request can be waiting for presentation in the host.
+    mtd status()->ViewStatus
+    {
+        Sync.scopedLock(ref .mutex)
+        return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed, failure: .failure}
+    }
+
+    // Reads resource preparation counters without clearing [[Prism.View.takeActivity]].
+    //
+    // The worker clears the counters when it begins uploading a new scene.
+    mtd cookStats()->ViewCookStats
+    {
+        Sync.scopedLock(ref .activity.mutex)
+        return {shaders: .activity.cooks[cast(u32, ViewCook.Shaders)],
+                environment: .activity.cooks[cast(u32, ViewCook.Environment)],
+                meshes: .activity.cooks[cast(u32, ViewCook.Meshes)],
+                textures: .activity.cooks[cast(u32, ViewCook.Textures)]}
     }
 
     // Returns the reason startup or the last requested frame failed, or an empty string.

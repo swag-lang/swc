@@ -1044,4 +1044,8 @@ func linearContrast(image: Pixel.Image, low, high: {x: s32, y: s32})->f32
 
     Console.printf("anti-aliasing sharpness: bar contrast % with one sample, % with four, % resolved still, % moving\n", contrast[0], contrast[1], contrast[2], contrast[3])
     Swag.require(contrast[3] >= contrast[2] * 0.8, "the moving bars keep most of their contrast")
+    if device.supportedSamples(4) == 4
+    {
+        Swag.require(contrast[2] >= contrast[1] * 0.97, "the stationary resolve keeps the contrast of multisampling")
+    }
 }

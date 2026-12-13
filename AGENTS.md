@@ -126,11 +126,15 @@ When adding, migrating, renaming, styling, packaging, or testing an official app
 uses a two-word `Swag Name` display identity and a lowercase technical stem, a specific generated icon, the Silence window
 (nothing on screen but the work), and the application-workspace validation flow.
 
+When adding a feature, include the named `Core.Commands` operations needed to drive or
+inspect it from a tool. Follow the [command contract](.agents/skills/design-swag-bin-modules/SKILL.md#design-commands-with-the-feature)
+for canonical names, target ownership, typed arguments, and validation.
+
 When adding or changing an application action, including in a viewer, follow
 [Command identity and execution](backlog/design/silence/README.md#command-identity-and-execution).
-Route each discrete application action through one named GUI command shared by Lens, direct
-controls, and MCP. Use the Core command-line helpers for its arguments so a command line or console can
-invoke the same operation by name.
+Route each discrete application action through one named `Core.Commands` operation shared by
+Lens, direct controls, and MCP. Use the Core command-line helpers for its arguments so a command
+line or console can invoke the same operation by name.
 
 Everything this repository intends to do, and every lead it has recorded and not yet explained,
 lives in one file per domain under [backlog/](backlog/). Evidence, open decisions, and committed

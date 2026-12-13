@@ -6,7 +6,7 @@
 // filter of five bilinear taps, which keeps it sharp under resampling. The history is clipped
 // toward the mean of the current neighborhood, in YCoCg and coverage, within `clipGamma`
 // deviations and its bounding box, so that what the scene no longer shows cannot ghost; then the
-// current color is averaged in radiance at rest to preserve subpixel energy, with luminance
+// current raster samples accumulate in their pixel at rest to preserve subpixel detail, with luminance
 // weighting on moving pixels to reduce flicker. The scene color holds pre-exposed linear radiance
 // premultiplied by its coverage;
 // the history follows a change of exposure by its ratio. Background texels, which the G-buffer
@@ -107,7 +107,6 @@ void main()
     if (centerDepth >= 1.0)
         nearestForeground(view, pc.depth, p, nearest, closest);
 
-    vec4 result = current;
     vec2 motion;
     float expectedDepth;
     bool uncovered = false;
@@ -127,6 +126,13 @@ void main()
         motion = uv - view.jitter.xy * 0.5 - previousCoordinates(view, world);
         expectedDepth = previousDepth(view, world);
     }
+
+    // At rest every raster sample already lies inside this pixel's footprint. Reconstructing
+    // it at the center would also mix in the adjacent pixels before the temporal average.
+    float moving = smoothstep(0.0, 1.0, length(motion * size));
+    if (valid)
+        current = mix(fetchTexel(pc.color, p, 0), current, moving);
+    vec4 result = current;
 
     // The reactive mask: how much the transparent draws change the neighborhood, so that the
     // pixels of a transparent surface that leaves their color unchanged follow it as well.
@@ -157,7 +163,6 @@ void main()
         // At rest the jitter samples different fractions of the same visible surfaces.
         // Keep their full color range there. Tighten the box as the footprint moves
         // into a new pixel and the previous mixture of colors can leave a trail.
-        float moving   = smoothstep(0.0, 1.0, length(motion * size));
         vec4  boxLow   = mix(low, max(low, mean - deviation * pc.clipGamma), moving);
         vec4  boxHigh  = mix(high, min(high, mean + deviation * pc.clipGamma), moving);
         vec4  center   = (boxLow + boxHigh) * 0.5;

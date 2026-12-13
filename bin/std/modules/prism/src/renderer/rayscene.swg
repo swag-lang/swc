@@ -439,6 +439,8 @@ struct RayScene
     lightWeights:     Array!{f32}
     lightTable:       AliasTable
     punctual:         Array!{TracedLight}
+    frameDirectionals: Array!{TracedLight}
+    frameLocalLights:  Array!{TracedLight}
     frame:            TraceFrameData
 
     // GPU copies.
@@ -730,6 +732,8 @@ impl RayScene
 
         // Punctual lights as the world places them.
         .punctual.clear()
+        .frameDirectionals.clear()
+        .frameLocalLights.clear()
         let lights      = world.lights.records.toSlice()
         let sunSlot     = solarLightSlot(lights, sun)
         let countLights = lights.count + cast(u64, sunSlot == lights.count)
@@ -738,8 +742,34 @@ impl RayScene
             let light = slot == sunSlot ? sun : lights[slot]
             if light.live
             {
-                .punctual.add(TracedLight{light.position, light.range, light.direction, cast(u32, light.kind), light.radiance, 0, light.spotScale, light.spotOffset})
+                let traced = TracedLight{light.position, light.range, light.direction, cast(u32, light.kind),
+                                         light.radiance, 0, light.spotScale, light.spotOffset}
+                if light.kind == .Directional
+                {
+                    .frameDirectionals.add(traced)
+                }
+                else
+                {
+                    .frameLocalLights.add(traced)
+                }
             }
+        }
+
+        // Keep the same brightest directional sources as the raster light grid.
+        .frameDirectionals.sort(func(a, b: TracedLight)->s32
+        {
+            let brightnessA = a.radiance.x + a.radiance.y + a.radiance.z
+            let brightnessB = b.radiance.x + b.radiance.y + b.radiance.z
+            return brightnessA > brightnessB ? -1 : brightnessA < brightnessB ? 1 : 0
+        })
+        for light, index in .frameDirectionals where index < LightGrid.MaxDirectionalLights
+        {
+            .punctual.add(light)
+        }
+
+        for light in .frameLocalLights
+        {
+            .punctual.add(light)
         }
 
         if .punctual.isEmpty() and not headlight.radiance.isZero()

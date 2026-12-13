@@ -35,6 +35,7 @@ struct TemporalState
     valid:                  bool                  // Whether the previous frame was finished and had this render size.
     outputValid:            bool                  // Whether the previous frame was finished and had this output size.
     finished:               bool                  // Whether the last frame begun was finished.
+    previousRevision:       u64                  // Instance transform revision of the saved snapshot.
     previousTransforms:     Array!{Matrix4x4}     // Transform of each instance slot in the previous frame.
     previousGenerations:    Array!{u32}           // Generation of each slot in the previous frame, zero for none.
 }
@@ -161,13 +162,19 @@ impl TemporalState
     // `world`, so that the next frame knows where its instances were.
     mtd finish(world: *const RenderWorld)
     {
-        let slots = world.slotCount()
-        .previousTransforms.resize(slots)
-        .previousGenerations.resize(slots)
-        if slots
+        let revision = world.transformRevision
+        if not revision or revision != .previousRevision
         {
-            Memory.copy(unwrap .previousTransforms.buffer, unwrap world.transforms.buffer, slots * #sizeof(Matrix4x4))
-            Memory.copy(unwrap .previousGenerations.buffer, unwrap world.generations.buffer, slots * #sizeof(u32))
+            let slots = world.slotCount()
+            .previousTransforms.resize(slots)
+            .previousGenerations.resize(slots)
+            if slots
+            {
+                Memory.copy(unwrap .previousTransforms.buffer, unwrap world.transforms.buffer, slots * #sizeof(Matrix4x4))
+                Memory.copy(unwrap .previousGenerations.buffer, unwrap world.generations.buffer, slots * #sizeof(u32))
+            }
+
+            .previousRevision = revision
         }
 
         .finished = true

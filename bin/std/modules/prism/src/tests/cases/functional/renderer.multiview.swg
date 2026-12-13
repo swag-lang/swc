@@ -51,6 +51,14 @@ using Core, Core.Math
     Swag.require(device.pipeline(a.shadowPipelines.handle(0).id).depthBias == 1)
     Swag.require(device.pipeline(b.shadowPipelines.handle(0).id).depthBias == 3)
     Swag.require(a.temporal.width == 48 and b.temporal.width == 24)
+    var boundsJobs      = 0_u32
+    for job in a.frameProfiler.frameStats().jobs where job.name == "lighting bounds"
+    {
+        boundsJobs += 1
+    }
+
+    Swag.require(boundsJobs == 1)
+
     var instanceUploads = 0_u32
     for job in a.frameProfiler.frameStats().jobs where job.name == "draw table upload"
     {
@@ -60,7 +68,7 @@ using Core, Core.Math
     Swag.require(instanceUploads == 1)
     for job in b.frameProfiler.frameStats().jobs
     {
-        Swag.require(job.name != "draw table upload")
+        Swag.require(job.name != "draw table upload" and job.name != "lighting bounds")
     }
 
     let mainProjection = main.viewMatrix().multiplied(main.projectionMatrix(1.5))

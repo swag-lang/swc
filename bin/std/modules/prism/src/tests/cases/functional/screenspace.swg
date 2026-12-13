@@ -184,6 +184,8 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     requireMatrix(state.previousTransform(ref world, first.slot), start, 0)
     state.finish(ref world)
 
+    discard state.begin(viewProjectionAt({1, 0, 5}), 8, 8, 8, 8, 1, false)
+    state.finish(ref world)
     world.setTransform(first, moved)
     discard state.begin(viewProjectionAt({0, 0, 5}), 8, 8, 8, 8, 1, false)
     requireMatrix(state.previousTransform(ref world, first.slot), start, 0)
@@ -200,6 +202,18 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     // A slot past the previous frame's is new too.
     let third = world.add(0, Matrix4x4.createTranslation({0, 0, 1}))
     requireMatrix(state.previousTransform(ref world, third.slot), world.transforms[third.slot], 0)
+
+    // A replacement can start with the previous occupant's model and a different generation.
+    state.finish(ref world)
+    let before = world.transforms[second.slot]
+    world.remove(second)
+    let replacement = world.add(0, before)
+    Swag.require(replacement.slot == second.slot and replacement.generation != second.generation)
+    discard state.begin(viewProjectionAt({0, 0, 5}), 8, 8, 8, 8, 1, false)
+    state.finish(ref world)
+    world.setTransform(replacement, moved)
+    discard state.begin(viewProjectionAt({0, 0, 5}), 8, 8, 8, 8, 1, false)
+    requireMatrix(state.previousTransform(ref world, replacement.slot), before, 0)
 }
 
 // The hierarchical depth starts at half the next power of two, halves exactly, and ends at one

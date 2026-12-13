@@ -560,18 +560,22 @@ impl Renderer
         {
             let requested = .settings.solarSky.hour
             let hour      = Math.isFinite(requested) ? Math.clamp(requested, 6, 18) : 12_f32
-            if not .solarEnvironment or hour != .solarHour
+            if not .solarEnvironment or
+               hour != .solarHour or
+               .settings.solarSky.atmosphere != .solarAtmosphere or
+               .settings.solarSky.sunColor != .solarColor
             {
-                let sky   = SolarSky.create(hour)
+                let sky   = SolarSky.create(hour, .settings.solarSky.atmosphere, .settings.solarSky.sunColor)
                 let image = sky.image()
                 let baked = Memory.new!{Environment}()
                 defer #fail Memory.delete(baked)
                 deref baked   = try .baker.bakeImage(image, SolarOptions, false)
-                baked.sunDisk = sky.disk
 
                 .discardEnvironment(.solarEnvironment)
                 .solarEnvironment = baked
                 .solarHour        = hour
+                .solarAtmosphere  = .settings.solarSky.atmosphere
+                .solarColor       = .settings.solarSky.sunColor
                 .solarSun         = sky.sun
             }
 
@@ -1078,14 +1082,26 @@ impl Renderer
         })
         let upload   = .scheduleDrawTable(world, ref .frameProfiler)
         let cull = scheduleCamera(ref .frameJobs, world, input, ref .viewState, ref frame, ref features, .lighting, 1)
-        let draw     = .frameJobs.addCaller(func|renderer, world, input, ref frame, picking|(_) fail
+        var bounds: Bounds
+        var lightingBounds: Threading.TaskNode
+        if world.instanceCount() and .needsLightingBounds(ref request.settings, world.lightCount() != 0)
+        {
+            lightingBounds = .scheduleLightingBounds(world, ref bounds, ref .frameProfiler)
+        }
+
+        let draw = .frameJobs.addCaller(func|renderer, world, input, ref frame, ref bounds, picking|(_) fail
         {
             let pickingTarget = picking ? renderer.pickingTarget : TargetHandle{}
-            try renderer.renderView(world, input, ref frame, pickingTarget)
+            try renderer.renderView(world, input, ref frame, ref bounds, pickingTarget)
         })
         .frameJobs.precede(prepare, upload)
         .frameJobs.precede(cull, draw)
         .frameJobs.precede(upload, draw)
+        if lightingBounds.isValid()
+        {
+            .frameJobs.precede(lightingBounds, draw)
+        }
+
         defer .frameJobs.reset()
         defer #fail .frameProfiler.abandonFrame()
         try .frameJobs.run()
@@ -1129,7 +1145,25 @@ impl Renderer
         })
     }
 
-    private mtd renderView(world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, picking: TargetHandle = {}) fail
+    private mtd const needsLightingBounds(settings: *const RenderSettings, hasLights: bool)->bool
+    {
+        return .lighting and not settings.neutralLighting and
+               (settings.globalIllumination.enabled or (settings.shadows.enabled and (hasLights or settings.solarSky.enabled)))
+    }
+
+    // Probes and shadows enclose the live instances, including moved and deformed meshes.
+    private mtd scheduleLightingBounds(world: *const RenderWorld, bounds: *Bounds, profiler: *FrameProfiler)->Threading.TaskNode
+    {
+        let work = func|world, bounds, profiler|(_: Threading.TaskJob) fail
+        {
+            let mark = profiler.beginJob("lighting bounds")
+            deref bounds = world.bounds()
+            profiler.endJob(mark)
+        }
+        return world.slotCount() >= RenderWorld.CullBatch ? .frameJobs.add(work) : .frameJobs.addCaller(work)
+    }
+
+    private mtd renderView(world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, bounds: maybe *const Bounds, picking: TargetHandle = {}) fail
     {
         defer #fail
         {
@@ -1174,15 +1208,9 @@ impl Renderer
         let exposure = neutral ? 1_f32 : .settings.exposure.scale
         frame.exposure = {exposure, neutral ? 1_f32 : 0_f32, exposure > 0 ? 1 / exposure : 0, 0}
 
-        var lightingBounds: Bounds
+        let lightingBounds = bounds ? deref bounds : Bounds{}
         if not neutral
         {
-            // Probes and shadows enclose the live instances, including moved and deformed meshes.
-            if .lighting and (.settings.globalIllumination.enabled or (.settings.shadows.enabled and (world.lightCount() != 0 or .frameSun().live)))
-            {
-                lightingBounds = world.bounds()
-            }
-
             try .prepareGlobalIllumination(eye, lightingBounds)
         }
 
@@ -1962,18 +1990,38 @@ impl Renderer
         .frameJobs.precede(prepare, previous)
 
         var submitted = 0_u64
+        var bounds: Bounds
+        var lightingBounds: Threading.TaskNode
+        let hasLights    = world.lightCount() != 0
+        let hasInstances = world.instanceCount() != 0
         for request, index in views
         {
             let state  = unwrap .stateOf(request.view)
-            let frame  = ref .cameraFrames[index]
-            let input  = ref views[index]
-            let cull   = scheduleCamera(ref .frameJobs, world, input, state, frame, ref features, .lighting, views.count)
-            let draw   = .frameJobs.addCaller(func|renderer, world, input, state, frame, ref submitted|(_) fail
+            let input = ref views[index]
+            var region: maybe *const Bounds
+            if hasInstances and .needsLightingBounds(ref input.settings, hasLights)
             {
-                try renderer.renderViewRequest(world, input, state, frame)
+                if not lightingBounds.isValid()
+                {
+                    lightingBounds = .scheduleLightingBounds(world, ref bounds, ref state.frameProfiler)
+                }
+
+                region = ref bounds
+            }
+
+            let frame = ref .cameraFrames[index]
+            let cull  = scheduleCamera(ref .frameJobs, world, input, state, frame, ref features, .lighting, views.count)
+            let draw  = .frameJobs.addCaller(func|renderer, world, input, state, frame, region, ref submitted|(_) fail
+            {
+                try renderer.renderViewRequest(world, input, state, frame, region)
                 submitted += 1
             })
             .frameJobs.precede(cull, draw)
+            if region
+            {
+                .frameJobs.precede(lightingBounds, draw)
+            }
+
             // Views share GPU tables and may sample the targets of earlier draws.
             .frameJobs.precede(previous, draw)
             previous = draw
@@ -2318,7 +2366,7 @@ private impl Renderer
         }
     }
 
-    mtd renderViewRequest(world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *const CameraFrame) fail
+    mtd renderViewRequest(world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *const CameraFrame, bounds: maybe *const Bounds) fail
     {
         swap(ref .viewState, state)
         swap(ref .graph.history, ref .viewState.histories)
@@ -2376,7 +2424,7 @@ private impl Renderer
         }
 
         .targetTextures = request.textures
-        try .renderView(world, request, frame)
+        try .renderView(world, request, frame, bounds)
     }
 
     mtd beginStreamingFrame(viewDemandOnly: bool = false) fail

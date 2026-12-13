@@ -203,12 +203,17 @@ impl OptionsPage
         // used by every inline action label in GUI.
         result.timeout = result.idle.help
         result.timeout.updateFlags(.LinkActions)
-        result.timeout.sigLinkActivated += func|page = result|(_, _) { page.chooseTimeout() }
+        result.timeout.sigLinkActivated += func|window|(_, _) { window.sendCommandEvent(VaultCommands.IdleTimeout) }
 
-        result.privacy.toggle.sigChanged += func|window|(_) { window.readPrivacyControl() }
-        for row in [result.lock, result.suspend, result.idle]
+        let switches = [result.privacy.toggle, result.lock.toggle, result.suspend.toggle, result.idle.toggle]
+        let commands = [VaultCommands.PrivacyMode, VaultCommands.UnmountOnLock, VaultCommands.UnmountOnSuspend, VaultCommands.UnmountOnIdle]
+        for control, index in switches
         {
-            row.toggle.sigChanged += func|window|(_) { window.readAutoUnmountControls() }
+            control.sigChanged += func|window, id = commands[index], control|(_)
+            {
+                let option = control.isChecked() ? "--enabled=true" : "--enabled=false"
+                window.sendCommandEvent(id, [option])
+            }
         }
 
         return result
@@ -298,7 +303,16 @@ impl OptionsPage
     mtd chooseTimeout()
     {
         let menu = MenuCtrl.createPopup(me, owner: .window)
-        menu.addItems(VaultCommands.IdleTimeouts)
+        let icon = .theme().icon(.HourGlass, .themeMetrics().menuPopup_IconSize)
+        for minutes in MainWindow.IdleChoices
+        {
+            let option = Format.toString("--minutes=%", minutes)
+            let item = menu.addRadioItem(Format.toString(appStrings().ui_Minutes, minutes), VaultCommands.IdleTimeout,
+                                         checked: minutes == .window.autoUnmount.idleMinutes)
+            item.icon = icon
+            item.setArguments([option.toString()])
+        }
+
         let link   = .timeout.firstLinkRect()
         let bounds = .timeout.surfaceRect()
         discard menu.doModal(Math.Point{bounds.x + link.x, bounds.y + link.bottom()}, .TopLeft, autoDestroy: true)

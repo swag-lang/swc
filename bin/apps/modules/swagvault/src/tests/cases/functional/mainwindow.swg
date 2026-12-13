@@ -1437,24 +1437,23 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     var host: Testing.HeadlessHost
     let window = testSetupMainWindow(ref host)
     defer host.shutdown()
-    let id = VaultCommands.IdleTimeouts[3]
+    let id = VaultCommands.IdleTimeout
     if window.autoUnmount.onIdle
     {
         window.sendCommandEvent(VaultCommands.UnmountOnIdle)
     }
     Swag.require(window.sendComputeCommandStateEvent(id).disabled)
     let previous = window.autoUnmount.idleMinutes
-    window.sendCommandEvent(id)
+    window.sendCommandEvent(id, ["--minutes=60"])
     Swag.require(window.autoUnmount.idleMinutes == previous)
 
-    window.sendCommandEvent(VaultCommands.UnmountOnIdle)
+    window.sendCommandEvent(VaultCommands.UnmountOnIdle, ["--enabled=true"])
     Swag.require(not window.sendComputeCommandStateEvent(id).disabled)
-    window.sendCommandEvent(id)
+    window.sendCommandEvent(id, ["--minutes", "60"])
     Swag.require(window.autoUnmount.idleMinutes == MainWindow.IdleChoices[3])
-    let state = window.sendComputeCommandStateEvent(id)
-    window.lens.open(Format.toString(">%", state.name))
+    window.lens.open(Format.toString(">%", Format.toString(appStrings().ui_Minutes, 60)))
     let row = unwrap window.lens.chosenEntry()
-    Swag.require(row.commandId() == id and row.checked)
+    Swag.require(row.commandId() == id and row.checked and row.arguments.count == 1 and row.arguments[0] == "--minutes=60")
     window.lens.close()
 }
 

@@ -37,6 +37,7 @@ namespace VaultCommands
     const UnmountOnLock    = "vault.unmountOnLock"
     const UnmountOnSuspend = "vault.unmountOnSuspend"
     const UnmountOnIdle    = "vault.unmountOnIdle"
+    const IdleTimeout      = "vault.idleTimeout"
     const IdleTimeouts     = ["vault.idle.5", "vault.idle.15", "vault.idle.30", "vault.idle.60"]
     const ShowWindow       = "vault.showWindow"
     const UnmountAll       = "vault.unmountAll"
@@ -51,6 +52,9 @@ struct VaultPathOptions
 {
     path: String
 }
+
+private struct VaultSwitchOptions { enabled: bool }
+private struct VaultIdleOptions { minutes: u32 }
 
 impl MainWindow
 {
@@ -97,7 +101,8 @@ impl MainWindow
 
             .addCommands(func()->string => appStrings().lens_Privacy, [VaultCommands.PrivacyMode, VaultCommands.UnmountOnLock, VaultCommands.UnmountOnSuspend,
                                                                        VaultCommands.UnmountOnIdle])
-            .addCommands(func()->string => appStrings().ui_UnmountOnIdle, VaultCommands.IdleTimeouts, inMenu: false)
+            .addCommand(func()->string => appStrings().lens_Privacy, VaultCommands.IdleTimeout, inMenu: false)
+            .addSource(.Action, func|window = me|(results) { window.describeIdleTimeouts(results) })
             .addCommands(func()->string => appStrings().lens_Vault,
                          [VaultCommands.CreateContainer, VaultCommands.ChooseLocation, VaultCommands.CreateKeyFiles,
                           VaultCommands.UnlockKeyFiles, VaultCommands.AddKeyFile, VaultCommands.RemoveKeyFile,
@@ -440,6 +445,11 @@ impl MainWindow
             toggle  = true
             checked = .autoUnmount.onIdle
 
+        case VaultCommands.IdleTimeout:
+            name     = texts.ui_IdleTimeout
+            icon     = .HourGlass
+            disabled = not .autoUnmount.onIdle
+
         default:
             for id, index in VaultCommands.IdleTimeouts where evt.id == id
             {
@@ -486,6 +496,84 @@ impl MainWindow
         return true
     }
 
+    private mtd describeIdleTimeouts(results: *Lens.Results)
+    {
+        if results.prefix == .None and results.query.isEmpty()
+        {
+            return
+        }
+
+        let texts = appStrings()
+        var section: maybe *Lens.Section
+        for minutes in IdleChoices
+        {
+            let title = Format.toString(texts.ui_Minutes, minutes)
+            var hit = Lens.match(results.folded, title)
+            if not hit.matched
+            {
+                continue
+            }
+
+            if not section
+            {
+                section = results.addSection(texts.ui_IdleTimeout)
+            }
+
+            with let row = section.addEntry(title, #move hit)
+            {
+                .id        = VaultCommands.IdleTimeout
+                .target    = me
+                .glyph     = me.theme().icon(.HourGlass, me.themeMetrics().menuPopup_IconSize)
+                .disabled  = not me.autoUnmount.onIdle
+                .checked   = me.autoUnmount.idleMinutes == minutes
+                .checkable = true
+                .arguments.add(Format.toString("--minutes=%", minutes))
+            }
+        }
+    }
+
+    private mtd setIdleTimeout(minutes: u32)
+    {
+        if not .autoUnmount.onIdle
+        {
+            return
+        }
+
+        for choice, index in IdleChoices where choice == minutes
+        {
+            .optionsPage.setTimeout(cast(u32, index))
+            .readAutoUnmountControls()
+            return
+        }
+    }
+
+    private mtd setPrivacyOption(id: WndId, arguments: [..] const string = [])
+    {
+        var options: VaultSwitchOptions
+        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        switch id
+        {
+        case VaultCommands.PrivacyMode:
+            .privacyModeControl.setChecked(parsed.isSet.enabled ? options.enabled : not .privacyMode)
+            .readPrivacyControl()
+
+        default:
+            switch id
+            {
+            case VaultCommands.UnmountOnLock:
+                .unmountOnLock.setChecked(parsed.isSet.enabled ? options.enabled : not .autoUnmount.onSessionLock)
+
+            case VaultCommands.UnmountOnSuspend:
+                .unmountOnSuspend.setChecked(parsed.isSet.enabled ? options.enabled : not .autoUnmount.onSuspend)
+
+            case VaultCommands.UnmountOnIdle:
+                .unmountOnIdle.setChecked(parsed.isSet.enabled ? options.enabled : not .autoUnmount.onIdle)
+            }
+
+            .readAutoUnmountControls()
+        }
+    }
+
     mtd runNamedCommand(id: WndId, arguments: [..] const string)->bool
     {
         if id == VaultCommands.AddKeyFile or id == VaultCommands.RemoveKeyFile
@@ -505,6 +593,16 @@ impl MainWindow
 
         switch id
         {
+        case VaultCommands.PrivacyMode, VaultCommands.UnmountOnLock, VaultCommands.UnmountOnSuspend, VaultCommands.UnmountOnIdle:
+            .setPrivacyOption(id, arguments)
+            return true
+
+        case VaultCommands.IdleTimeout:
+            var options: VaultIdleOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            .setIdleTimeout(options.minutes)
+            return true
+
         case VaultCommands.OpenFile, VaultCommands.SelectVault, VaultCommands.OpenDrive, VaultCommands.Unmount:
             if arguments.count == 1 and not CommandLine.isOption(arguments[0], {})
             {
@@ -604,19 +702,19 @@ impl MainWindow
         case VaultCommands.CreateHidden:     .createHiddenContainer()
         case VaultCommands.Forget:           .forgetVault(String.from(.chosenPath))
         case VaultCommands.Stop:             .stopLongOperation()
-        case VaultCommands.PrivacyMode:      .privacyModeControl.toggle()
-        case VaultCommands.UnmountOnLock:    .unmountOnLock.toggle()
-        case VaultCommands.UnmountOnSuspend: .unmountOnSuspend.toggle()
-        case VaultCommands.UnmountOnIdle:    .unmountOnIdle.toggle()
+        case VaultCommands.PrivacyMode, VaultCommands.UnmountOnLock, VaultCommands.UnmountOnSuspend, VaultCommands.UnmountOnIdle:
+            .setPrivacyOption(id)
+
+        case VaultCommands.IdleTimeout:
+            if .autoUnmount.onIdle
+            {
+                .optionsPage.chooseTimeout()
+            }
+
         default:
             for timeout, index in VaultCommands.IdleTimeouts where id == timeout
             {
-                if .autoUnmount.onIdle
-                {
-                    .optionsPage.setTimeout(cast(u32, index))
-                    .readAutoUnmountControls()
-                }
-
+                .setIdleTimeout(IdleChoices[index])
                 return true
             }
 

@@ -20,7 +20,7 @@ private struct ColorCandidate
     values:       [8] u16
 }
 
-private struct ColorPlan
+internal struct ColorPlan
 {
     count:      u32
     used:       u32

@@ -18,7 +18,7 @@ const Mp41BrandId              = fourCc('m'_u32, 'p'_u32, '4'_u32, '1'_u32)
 const EncodePixelAspectRatioId = fourCc('p'_u32, 'a'_u32, 's'_u32, 'p'_u32)
 
 private const MaxFrameSide = 65_535_s32
-private const UndLanguage  = 0x55C4_u16
+internal const UndLanguage  = 0x55C4_u16
 
 // One sample recorded while its payload is streamed into `mdat`.
 private struct EncodedFrame
@@ -28,26 +28,26 @@ private struct EncodedFrame
 }
 
 // Appends one byte.
-private func writeU8(sink: *ByteSink, value: u8) fail => try sink.writeByte(value)
+internal func writeU8(sink: *ByteSink, value: u8) fail => try sink.writeByte(value)
 
 // Appends a big-endian 16-bit integer.
-private func writeU16(sink: *ByteSink, value: u16) fail => try sink.writeBigEndian(value)
+internal func writeU16(sink: *ByteSink, value: u16) fail => try sink.writeBigEndian(value)
 
 // Appends a big-endian 32-bit integer.
-private func writeU32(sink: *ByteSink, value: u32) fail => try sink.writeBigEndian(value)
+internal func writeU32(sink: *ByteSink, value: u32) fail => try sink.writeBigEndian(value)
 
 // Appends a big-endian 64-bit integer.
-private func writeU64(sink: *ByteSink, value: u64) fail => try sink.writeBigEndian(value)
+internal func writeU64(sink: *ByteSink, value: u64) fail => try sink.writeBigEndian(value)
 
 // Rewrites a big-endian 32-bit integer.
-private func patchU32(sink: *ByteSink, offset: u64, value: u32) fail
+internal func patchU32(sink: *ByteSink, offset: u64, value: u32) fail
 {
     let stored = Math.nativeToBigEndian(value)
     try sink.patch(offset, Swag.makeSlice(cast([*] const u8, ref stored), #sizeof(u32)))
 }
 
 // Rewrites a big-endian 64-bit integer.
-private func patchU64(sink: *ByteSink, offset: u64, value: u64) fail
+internal func patchU64(sink: *ByteSink, offset: u64, value: u64) fail
 {
     let stored = Math.nativeToBigEndian(value)
     try sink.patch(offset, Swag.makeSlice(cast([*] const u8, ref stored), #sizeof(u64)))
@@ -55,7 +55,7 @@ private func patchU64(sink: *ByteSink, offset: u64, value: u64) fail
 
 // Starts a compact box and returns its stream offset.
 #[Swag.Propagate]
-private func beginBox(sink: *ByteSink, kind: u32)->u64 fail
+internal func beginBox(sink: *ByteSink, kind: u32)->u64 fail
 {
     let start = sink.position()
     writeU32(sink, 0)
@@ -64,7 +64,7 @@ private func beginBox(sink: *ByteSink, kind: u32)->u64 fail
 }
 
 // Finishes a compact box by patching its size.
-private func endBox(sink: *ByteSink, start: u64) fail
+internal func endBox(sink: *ByteSink, start: u64) fail
 {
     let size = sink.position() - start
     if size > Swag.U32.Max
@@ -77,7 +77,7 @@ private func endBox(sink: *ByteSink, start: u64) fail
 
 // Writes the version and 24-bit flags of a full box.
 #[Swag.Propagate]
-private func writeFullBox(sink: *ByteSink, version: u8, flags: u32) fail
+internal func writeFullBox(sink: *ByteSink, version: u8, flags: u32) fail
 {
     writeU8(sink, version)
     writeU8(sink, cast(u8, ((flags >> 16) & 0xFF)))
@@ -86,7 +86,7 @@ private func writeFullBox(sink: *ByteSink, version: u8, flags: u32) fail
 }
 
 // Writes the identity transform used by movie and track headers.
-private func writeIdentityMatrix(sink: *ByteSink) fail
+internal func writeIdentityMatrix(sink: *ByteSink) fail
 {
     const Matrix: [9] u32 = [0x0001_0000, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000]
     for value in Matrix

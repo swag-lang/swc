@@ -234,7 +234,7 @@ func readUncompressedLayout(configuration, definitions: [..] const u8)->Uncompre
     return result
 }
 
-private func alignedUncompressedSize(size: u64, alignment: u32)->u64
+internal func alignedUncompressedSize(size: u64, alignment: u32)->u64
 {
     if not alignment
     {

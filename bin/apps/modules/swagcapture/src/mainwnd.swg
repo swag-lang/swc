@@ -3098,6 +3098,7 @@ impl MainWnd
             .addRestSource(func|main = me|(results) { main.describeLensContext(results) })
             .addRestSource(func|main = me|(results) { main.describeRecentCaptures(results) })
             .addSource(.None, func|main = me|(results) { main.describeRecentCaptures(results) })
+            .addSource(.Action, func|main = me|(results) { main.quickWnd.describePresetCommands(results) })
             .addSource(.None, func|main = me|(results)
             {
                 if main.libraryMode
@@ -3151,6 +3152,7 @@ impl MainWnd
             .addCommands(func()->string => appStrings().ui_MenuImage, ImageFlattenIds, menuSection: 2)
             .addCommands(func()->string => appStrings().ui_MenuImage, ImageTransformIds, menuSection: 3)
             .addCommands(func()->string => appStrings().lens_Tools, ToolMenuIds, inMenu: false)
+            .addCommands(func()->string => appStrings().lens_Tools, [ActionQuickStyle.Keep, ActionQuickStyle.Reset], inMenu: false)
             .addCommands(func()->string => appStrings().ui_MenuView, ViewPanelIds)
             .addCommand(func()->string => appStrings().act_Library, ActionGlobal.ShowLibrary, func()->string => appStrings().search_Library, menuFamily: func()->string => appStrings().ui_MenuView)
             .addCommands(func()->string => appStrings().ui_MenuView, ViewZoomIds, menuSection: 1)

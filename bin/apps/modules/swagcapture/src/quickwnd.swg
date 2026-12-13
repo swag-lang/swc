@@ -316,11 +316,11 @@ impl PresetPopover
         let quick = .quick
         if cell.isModel
         {
-            quick.addCurrentStyle()
+            quick.sendCommandEvent(ActionQuickStyle.Keep)
         }
         else if not cell.isTransient
         {
-            quick.applyPreset(unwrap cell.formItf, fromPopover: true)
+            quick.sendPresetCommand(ActionQuickStyle.Apply, unwrap cell.formItf, fromPopover: true)
         }
     }
 }
@@ -686,81 +686,153 @@ impl QuickWnd
         .main.updateState()
     }
 
-    // Shows the quick-style menu at `pos`: keep the current style, edit a saved preset, or reset.
+    // Shows the quick-style commands for the preset under the pointer.
     mtd btnPopup(btn: maybe *Button, pos: Math.Point)
     {
         let canAdd    = .canAddCurrentStyle()
-        with let menu = MenuCtrl.createPopup(me)
+        with let menu = MenuCtrl.createPopup(me, owner: me)
         {
             if canAdd
             {
-                .addItem(appStrings().ui_KeepCurrentQuickStyle, "add", icon: .theme().icon(.Plus))
-            }
-
-            if canAdd
-            {
+                .addItem(ActionQuickStyle.Keep)
                 .addSeparator()
             }
 
-            .addItem(appStrings().ui_RenameQuickStyle, "rename", icon: .theme().icon(.Edit), disabled: not btn)
-            .addItem(appStrings().ui_ReplaceQuickStyle, "replace", icon: .theme().icon(.Update), disabled: not btn)
-            .addItem(appStrings().ui_RemoveQuickStyle, "0", icon: .theme().icon(.Remove), disabled: not btn).critical = true
+            .addItem(appStrings().ui_RenameQuickStyle, ActionQuickStyle.Rename, icon: .theme().icon(.Edit), disabled: not btn)
+            .addItem(appStrings().ui_ReplaceQuickStyle, ActionQuickStyle.Replace, icon: .theme().icon(.Update), disabled: not btn)
+            .addItem(appStrings().ui_RemoveQuickStyle, ActionQuickStyle.Remove, icon: .theme().icon(.Remove), disabled: not btn).critical = true
             .addSeparator()
             .addItem(ActionQuickStyle.Reset)
-        }
-
-        let result = menu.doModal(pos, autoDestroy: true)
-        if not result or not .currentStyle
-        {
-            return
-        }
-
-        if result == "add"
-        {
-            .addCurrentStyle()
-            return
-        }
-
-        if not btn
-        {
-            return
-        }
-
-        let qbtn  = assume cast(*QuickButton, btn)
-        let style = .currentStyle
-        let form  = unwrap qbtn.formItf
-        let index = style.indexOf(form)
-        switch result
-        {
-        case "0":
-            style.remove(form)
-            qbtn.destroy()
-
-        case "rename":
-            let name = style.nameOf(index)
-            var options: EditDlgOptions
-            options.title   = appStrings().dlg_TitleRenameQuickStyle
-            options.message = appStrings().ui_QuickStyleName
-            options.text    = name
-            let dialog = EditDlg.createSingleLine(unwrap .surface, options)
-            if dialog.doModal() == Dialog.BtnOk
+            .userData = btn
+            .onPrepareItem = func(menuCtrl, item)
             {
+                if item.id == ActionQuickStyle.Rename or item.id == ActionQuickStyle.Replace or item.id == ActionQuickStyle.Remove
+                {
+                    item.disabled = menuCtrl.userData == null
+                }
+            }
+        }
+
+        let id = menu.doModal(pos, autoDestroy: true, dispatchCommand: false)
+        if id == ActionQuickStyle.Keep or id == ActionQuickStyle.Reset
+        {
+            .sendCommandEvent(id)
+        }
+        else if id and btn
+        {
+            let cell = assume cast(*QuickButton, btn)
+            .sendPresetCommand(id, unwrap cell.formItf)
+        }
+    }
+
+    mtd sendPresetCommand(id: WndId, form: IForm, fromPopover = false)
+    {
+        if let style = .currentStyle
+        {
+            let index = style.indexOf(form)
+            if index < style.forms.count
+            {
+                let option = Format.toString("--preset=%", index + 1)
+                if fromPopover
+                {
+                    .sendCommandEvent(id, [option.toString(), "--from-popover"])
+                }
+                else
+                {
+                    .sendCommandEvent(id, [option.toString()])
+                }
+            }
+        }
+    }
+
+    mtd editPreset(id: WndId, options: QuickStyleCommandOptions)
+    {
+        let style = .currentStyle
+        if not style or not options.preset or options.preset > style.forms.count
+        {
+            return
+        }
+
+        let index = options.preset - 1
+        switch id
+        {
+        case ActionQuickStyle.Apply:
+            .applyPreset(style.forms[index], fromPopover: options.fromPopover)
+            return
+
+        case ActionQuickStyle.Remove:
+            style.remove(style.forms[index])
+
+        case ActionQuickStyle.Rename:
+            if not options.name.isEmpty()
+            {
+                style.setName(index, options.name)
+            }
+            else
+            {
+                let name = style.nameOf(index)
+                var dlgOptions: EditDlgOptions
+                dlgOptions.title   = appStrings().dlg_TitleRenameQuickStyle
+                dlgOptions.message = appStrings().ui_QuickStyleName
+                dlgOptions.text    = name
+                let dialog = EditDlg.createSingleLine(unwrap .surface, dlgOptions)
+                if dialog.doModal() != Dialog.BtnOk
+                {
+                    return
+                }
+
                 style.setName(index, dialog.text())
             }
 
-        case "replace":
-
-            // The preset takes the style of the tool, or of the selection, keeping its name.
-            if index < style.forms.count
-            {
-                let model = .main.newFormFromModel(.presetMode().mode)
-                QuickStyle.deleteOne(style.forms[index])
-                model.setup(null)
-                style.forms[index] = model
-            }
+        case ActionQuickStyle.Replace:
+            // The preset keeps its name and takes the style of the tool or selection.
+            let model = .main.newFormFromModel(.presetMode().mode)
+            QuickStyle.deleteOne(style.forms[index])
+            model.setup(null)
+            style.forms[index] = model
         }
 
         .updateQuickStyles(forceRebuild: true)
+    }
+
+    mtd describePresetCommands(results: *Lens.Results)
+    {
+        let style = .currentStyle
+        if not style or .main.libraryMode or not .main.getCapture() or style.forms.isEmpty()
+        {
+            return
+        }
+
+        var section: maybe *Lens.Section
+        for index in style.forms.count
+        {
+            let presetName = style.nameOf(index)
+            let option     = Format.toString("--preset=%", index + 1)
+            for id in ActionQuickStyle.PresetIds
+            {
+                let state = .main.sendComputeCommandStateEvent(id)
+                let title = presetName.isEmpty() ? Format.toString("% · %", state.name, index + 1) : Format.toString("% · %", state.name, presetName)
+                var match = Lens.match(results.folded, title)
+                if not match.matched
+                {
+                    continue
+                }
+
+                if not section
+                {
+                    section = results.addSection(appStrings().lens_Tools)
+                }
+
+                with let entry = section.addEntry(title, #move match)
+                {
+                    .id = id
+                    .glyph = state.icon
+                    .disabled = state.disabled
+                    .critical = id == ActionQuickStyle.Remove
+                    .arguments.add(option)
+                }
+            }
+        }
     }
 
     // Builds the quick style strip: one row of preset chips, scrolling sideways when they outnumber
@@ -785,6 +857,7 @@ impl QuickWnd
             .keyCell = Swag.U64.Max
 
             .main = main
+            .registerAction!{ActionQuickStyle}()
         }
 
         return quick
@@ -1569,7 +1642,7 @@ impl QuickWnd
                 return
             }
 
-            button.quickWnd.applyPreset(unwrap button.formItf, fromPopover: button.inPopover)
+            button.quickWnd.sendPresetCommand(ActionQuickStyle.Apply, unwrap button.formItf, fromPopover: button.inPopover)
         }
 
         return button
@@ -1783,7 +1856,7 @@ impl QuickWnd
             }
             else if cell.isModel
             {
-                .addCurrentStyle()
+                .sendCommandEvent(ActionQuickStyle.Keep)
             }
             else if cell.isTransient
             {
@@ -1791,7 +1864,7 @@ impl QuickWnd
             }
             else
             {
-                .applyPreset(unwrap cell.formItf)
+                .sendPresetCommand(ActionQuickStyle.Apply, unwrap cell.formItf)
                 .chooseRowCell(.rowStart())
             }
 
@@ -1901,7 +1974,7 @@ impl QuickWnd
             .iconPainter     = func(button, bc, _, _) { paintAddPreset(bc.painter, assume cast(*QuickButton, button)) }
         }
 
-        btn.sigPressed += func|quickWnd = me|(_) { quickWnd.addCurrentStyle() }
+        btn.sigPressed += func|quickWnd = me|(_) { quickWnd.sendCommandEvent(ActionQuickStyle.Keep) }
         return btn
     }
 

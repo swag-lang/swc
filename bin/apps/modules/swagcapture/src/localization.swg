@@ -44,6 +44,7 @@ struct AppStrings
     ui_FilterLinks:               string = "Linked Images"      // Filters on the state of the images linked to captures.
     ui_BarFilter:                 string = "Filter"
     ui_BarFolders:                string = "Folders"
+    ui_ApplyQuickStyle:           string = "Apply Quick Style"
     ui_RenameQuickStyle:          string = "Rename Quick Style…"                   // Names a quick style.
     ui_ReplaceQuickStyle:         string = "Replace with Current Style"            // Gives a quick style the style of the tool or the selection.
     ui_KeepCurrentQuickStyle:     string = "Keep Current Style as Quick Style"     // Saves the current tool or selection style as a preset.

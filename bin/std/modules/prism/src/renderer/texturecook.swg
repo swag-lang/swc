@@ -128,10 +128,22 @@ impl TextureCook
         result.format = .format
         result.width  = cast(u32, image.width)
         result.height = cast(u32, image.height)
-        var level = image.convertedTo(.RGBA8)
+        var filtered: Pixel.Image
+        var level: *const Pixel.Image = ref image
+        if image.pixelFormat != .RGBA8
+        {
+            filtered = image.convertedTo(.RGBA8)
+            level = ref filtered
+        }
+
         let count = levelCountOf(result.width, result.height)
         result.levels.reserve(count)
-        let curve = SrgbCurve.create()
+        var curve: SrgbCurve
+        if .linearLight
+        {
+            curve = SrgbCurve.create()
+        }
+
         for index in count
         {
             if .format.isCompressed()
@@ -139,13 +151,13 @@ impl TextureCook
                 var bytes: Array!{u8}
                 if encoder and .format == .Bc7 and index == 0
                 {
-                    bytes = encoder.tryEncode(level)
+                    bytes = encoder.tryEncode(deref level)
                     result.vulkanBc7 = not bytes.isEmpty()
                 }
 
                 if bytes.isEmpty()
                 {
-                    let blocks = try Pixel.CompressedTextureSource.encode(level, .format == .Bc4 ? .BC4 : .BC7)
+                    let blocks = try Pixel.CompressedTextureSource.encode(deref level, .format == .Bc4 ? .BC4 : .BC7)
                     bytes.add(blocks.data())
                 }
 
@@ -159,7 +171,8 @@ impl TextureCook
 
             if index + 1 < count
             {
-                level = halve(level, .linearLight ? ref curve : null)
+                filtered = halve(level, .linearLight ? ref curve : null)
+                level = ref filtered
             }
         }
 
@@ -214,51 +227,56 @@ impl SrgbCurve
     }
 }
 
-// Returns an RGBA8 image of half the size of `image`, at least one texel, each texel the average
-// of the two by two texels it covers, counted from the top row as the GPU counts them; an odd last
-// row or column is repeated. Color averages in linear light when `curve` is given.
-func halve(image: Pixel.Image, curve: maybe *const SrgbCurve)->Pixel.Image
+// Returns half the size of an RGBA8 image, at least one texel. The box filter starts at the
+// top of the source and repeats the single row or column when a dimension is already one.
+func halve(image: *const Pixel.Image, curve: maybe *const SrgbCurve)->Pixel.Image
 {
+    const EvenBytes = 0x00FF_00FF_u32
+    const Rounding  = 0x0002_0002_u32
     let width   = cast(u64, image.width)
     let height  = cast(u64, image.height)
+    let stride  = cast(u64, image.rowStride)
     let targetW = Math.max(width >> 1, 1)
     let targetH = Math.max(height >> 1, 1)
     var result  = Pixel.Image.create(cast(s32, targetW), cast(s32, targetH), .RGBA8)
-    let source  = image.pixels.toSlice()
-    let target  = result.pixels.storage()
+    let source  = image.pixels.toSlice().buffer
+    let target  = cast([*] u32, result.pixels.storage())
+    let nextRow = height > 1 ? stride : 0
+    let nextCol = width > 1 ? 1_u64 : 0
     for top in targetH
     {
-        // Rows are stored bottom first.
-        let row0 = (height - 1 - Math.min(top * 2, height - 1)) * width * 4
-        let row1 = (height - 1 - Math.min(top * 2 + 1, height - 1)) * width * 4
-        let out  = (targetH - 1 - top) * targetW * 4
+        let row0 = source + (height - 1 - top * 2) * stride
+        let first  = cast([*] const u32, row0)
+        let second = cast([*] const u32, row0 - nextRow)
+        let out    = target + (targetH - 1 - top) * targetW
         for x in targetW
         {
-            let column0 = Math.min(x * 2, width - 1) * 4
-            let column1 = Math.min(x * 2 + 1, width - 1) * 4
-            let corners: [4] u64 = [row0 + column0, row0 + column1, row1 + column0, row1 + column1]
-            for channel in 4
+            let a = first[x * 2]
+            let b = first[x * 2 + nextCol]
+            let c = second[x * 2]
+            let d = second[x * 2 + nextCol]
+            if curve
             {
-                if curve and channel < 3
+                // RGB averages in linear light. Alpha is already linear.
+                var pixel = ((a >> 24) + (b >> 24) + (c >> 24) + (d >> 24) + 2) >> 2
+                pixel <<= 24
+                for channel in 3
                 {
-                    var sum = 0_f32
-                    for corner in corners
-                    {
-                        sum += curve.toLinear[source[corner + channel]]
-                    }
-
-                    target[out + x * 4 + channel] = curve.toCode[cast(u64, Math.round(sum * 1024))]
+                    let shift = channel * 8
+                    let sum = curve.toLinear[(a >> shift) & 255] + curve.toLinear[(b >> shift) & 255] +
+                              curve.toLinear[(c >> shift) & 255] + curve.toLinear[(d >> shift) & 255]
+                    pixel |= cast(u32, curve.toCode[cast(u64, Math.round(sum * 1024))]) << shift
                 }
-                else
-                {
-                    var sum = 2_u32
-                    for corner in corners
-                    {
-                        sum += source[corner + channel]
-                    }
 
-                    target[out + x * 4 + channel] = cast(u8, sum >> 2)
-                }
+                out[x] = pixel
+            }
+            else
+            {
+                // Widen two byte pairs into separate accumulators, so additions never carry
+                // into a neighbouring channel.
+                let even = (a & EvenBytes) + (b & EvenBytes) + (c & EvenBytes) + (d & EvenBytes)
+                let odd  = ((a >> 8) & EvenBytes) + ((b >> 8) & EvenBytes) + ((c >> 8) & EvenBytes) + ((d >> 8) & EvenBytes)
+                out[x] = (((even + Rounding) >> 2) & EvenBytes) | ((((odd + Rounding) >> 2) & EvenBytes) << 8)
             }
         }
     }

@@ -1076,8 +1076,7 @@ impl Renderer
             }
         })
         let upload   = .scheduleDrawTable(world, ref .frameProfiler)
-        let parallelCull = world.slotCount() >= RenderWorld.CullBatch * 2
-        let cull = scheduleCamera(ref .frameJobs, world, input, ref .viewState, ref frame, ref features, .lighting, parallelCull)
+        let cull = scheduleCamera(ref .frameJobs, world, input, ref .viewState, ref frame, ref features, .lighting, 1)
         let draw     = .frameJobs.addCaller(func|renderer, world, input, ref frame, picking|(_) fail
         {
             let pickingTarget = picking ? renderer.pickingTarget : TargetHandle{}
@@ -1104,14 +1103,15 @@ impl Renderer
         .pickingSize   = {width, height}
     }
 
-    private func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, features: *const DeviceFeatures, lighting, useWorkers: bool)->Threading.TaskNode
+    private func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, features: *const DeviceFeatures, lighting: bool, viewCount: u64)->Threading.TaskNode
     {
         let body = func|request, state, frame, features, lighting|(_: Threading.TaskJob) fail
         {
             frame.prepare(request.camera, ref request.settings, state, deref features, lighting)
         }
-        let prepare = useWorkers ? graph.add(body) : graph.addCaller(body)
-        let cull    = state.culling.schedule(graph, world, ref frame.planes, ref state.drawItems, ref state.frameProfiler, useWorkers)
+        let useWorkers = viewCount > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
+        let prepare    = useWorkers ? graph.add(body) : graph.addCaller(body)
+        let cull       = state.culling.schedule(graph, world, ref frame.planes, ref state.drawItems, ref state.frameProfiler, viewCount)
         graph.precede(prepare, cull)
         return cull
     }
@@ -1939,7 +1939,6 @@ impl Renderer
         })
         let features = .device.features()
         let profiler = ref (unwrap .stateOf(views[0].view)).frameProfiler
-        let parallelCull = views.count > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
         var previous = .scheduleDrawTable(world, profiler)
         .frameJobs.precede(prepare, previous)
 
@@ -1949,7 +1948,7 @@ impl Renderer
             let state  = unwrap .stateOf(request.view)
             let frame  = ref .cameraFrames[index]
             let input  = ref views[index]
-            let cull   = scheduleCamera(ref .frameJobs, world, input, state, frame, ref features, .lighting, parallelCull)
+            let cull   = scheduleCamera(ref .frameJobs, world, input, state, frame, ref features, .lighting, views.count)
             let draw   = .frameJobs.addCaller(func|renderer, world, input, state, frame, ref submitted|(_) fail
             {
                 try renderer.renderViewRequest(world, input, state, frame)

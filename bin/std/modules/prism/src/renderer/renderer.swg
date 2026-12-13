@@ -220,6 +220,7 @@ struct Renderer
     alphaResolvePipeline: PipelineHandle
     copyPipeline:       PipelineHandle
     downsamplePipeline: PipelineHandle     // Builds the levels of the transmission copy; none without storage textures.
+    transmissionRefreshPipeline: PipelineHandle
     defaultSampler:     SamplerHandle      // Trilinear and repeating, for textures without a glTF sampler.
     clampSampler:       SamplerHandle      // Trilinear and clamped, for the transmission copy.
     baker:              EnvironmentBaker
@@ -314,6 +315,7 @@ impl Renderer
     private const BackgroundShader = #include("shaders/background.frag")
     private const CopyShader       = #include("shaders/copy.frag")
     private const DownsampleShader = #include("shaders/downsample.comp")
+    private const TransmissionRefreshShader = #include("shaders/transmissionrefresh.comp")
     private const FullScreenShader = #include("shaders/fullscreen.vert")
     private const ToneMapShader    = #include("shaders/tonemap.frag")
     private const ProbesSource     = #include("../lighting/shaders/probes.glsl")
@@ -407,6 +409,8 @@ impl Renderer
         {
             result.downsamplePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, DownsampleShader)},
                                                                           pushConstantBytes: cast(u32, #sizeof(DownsampleConstants))})
+            result.transmissionRefreshPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, TransmissionRefreshShader)},
+                                                                                   pushConstantBytes: cast(u32, #sizeof(TransmissionRefreshConstants))})
         }
 
         var backgroundSource = String.from("#version 450\n")
@@ -499,6 +503,7 @@ impl Renderer
         .device.destroyPipeline(.toneMapPipeline)
         .device.destroyPipeline(.backgroundPipeline)
         .device.destroyPipeline(.copyPipeline)
+        .device.destroyPipeline(.transmissionRefreshPipeline)
         .device.destroyPipeline(.compositionPipeline)
         .device.destroyPipeline(.transparentVisibilityPipeline)
         .device.destroyPipeline(.glassReflectionPipeline)
@@ -1581,6 +1586,7 @@ impl Renderer
             .itemsPerList = me.settings.drawsPerList
             let sceneColor = .createTarget("scene color", sceneColorDesc,
                                            antiAliasing or upscaling or sceneColorDesc.sampledDepth or
+                                           (transmits and me.transparentKeys.count > 1 and me.transmissionRefreshPipeline.isValid()) or
                                            (screenSpace and me.settings.volumetricFog.enabled and not neutral))
             let display    = .importTarget("display", target)
             var inputs:       Array!{GraphResource}
@@ -1914,8 +1920,13 @@ impl Renderer
             let partitioned = transmits and me.settings.samples == 1 and me.device.features().sampledDepth and
                               me.partitionTransmission(transparentPass.keys, ref paneKeys, ref blendKeys)
             let splitsAlpha = partitioned and not blendKeys.isEmpty()
-            let layersPanes = partitioned and (not splitsAlpha or orderedAlpha) and
-                              me.canLayerPanes(world, paneKeys.toSlice(), blendKeys.toSlice(), frame.viewProjection, width, height)
+            var overlap: TransmissionRegion
+            if partitioned and (not splitsAlpha or orderedAlpha)
+            {
+                overlap = me.paneOverlap(world, paneKeys.toSlice(), blendKeys.toSlice(), frame.viewProjection, width, height)
+            }
+
+            let layersPanes = not overlap.isEmpty()
             var paneDepth: GraphResource
             if (splitsAlpha or layersPanes) and try me.preparePaneDepth(paneKeys.toSlice())
             {
@@ -2023,7 +2034,10 @@ impl Renderer
                     copyPass.copy       = transmissionSource
                     copyPass.width      = width
                     copyPass.height     = height
-                    let copied = .addPass(drawsRearPane ? "transmission copy behind rear glass" : "transmission copy")
+                    let refresh = not drawsRearPane and rearPane.keys.count != 0 and
+                                  me.transmissionRefreshPipeline.isValid() and not overlap.isFull(width, height)
+                    let copyName = drawsRearPane ? "transmission copy behind rear glass" : "transmission copy"
+                    let copied = .addPass(refresh ? "transmission refresh" : copyName, refresh ? .Compute : .Graphics)
                     .read(copied, sceneColor)
                     .write(copied, transmissionSource)
                     if drawsRearPane
@@ -2033,6 +2047,13 @@ impl Renderer
                     }
                     else
                     {
+                        if refresh
+                        {
+                            copyPass.refresh = me.transmissionRefreshPipeline
+                            copyPass.region  = overlap
+                            copyPass.sampler = me.defaultEntry
+                        }
+
                         recorders.add(ref copyPass)
                     }
 
@@ -3889,7 +3910,7 @@ private impl Renderer
 
     // Separated pane bounds need only one shading pass. Compare the projected draw bounds
     // directly for small groups, and use conservative grid occupancy for many panes.
-    mtd const canLayerPanes(world: *const RenderWorld, panes, blends: [..] const u64, viewProjection: Matrix4x4, width, height: u32)->bool
+    mtd const paneOverlap(world: *const RenderWorld, panes, blends: [..] const u64, viewProjection: Matrix4x4, width, height: u32)->TransmissionRegion
     {
         // Keep pane depth storage within 8 MiB. Mixed views have two depth images and a
         // geometry budget for both the rear pane and the alpha that needs another capture.
@@ -3898,7 +3919,7 @@ private impl Renderer
         let maxIndices = (mixed ? 64_u64 : 32_u64) * 1024 * 3
         if panes.count < 2 or cast(u64, width) * height > maxPixels
         {
-            return false
+            return {}
         }
 
         var indices = 0_u64
@@ -3912,13 +3933,16 @@ private impl Renderer
                 indices += level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount
                 if indices > maxIndices
                 {
-                    return false
+                    return {}
                 }
             }
         }
 
         var projected: [64] OccludedDrawBounds
         let compareBounds = panes.count <= projected.count
+        var regionLow  = Vector2{1, 1}
+        var regionHigh = Vector2{-1, -1}
+        var overlaps = false
         var occupied: [16] u32
         for key, index in panes
         {
@@ -3928,27 +3952,35 @@ private impl Renderer
             let box   = state.level == NoLevel ? gpu.drawBounds : .meshLevels[state.level].drawBounds
             if box.isEmpty() or .pipelines.key(state.shading).has(ShaderKey.DeformedBit)
             {
-                return true
+                return TransmissionRegion.full(width, height)
             }
 
             let bounds = OccludedDrawBounds.of(box, world.transforms[item.instance], viewProjection)
             if bounds.nearest <= 0
             {
-                return true
+                return TransmissionRegion.full(width, height)
             }
 
             if compareBounds
             {
-                for other in projected[0 until index]
+                if not overlaps
                 {
-                    if bounds.low.x <= other.high.x and other.low.x <= bounds.high.x and
-                       bounds.low.y <= other.high.y and other.low.y <= bounds.high.y
+                    for other in projected[0 until index]
                     {
-                        return true
+                        if bounds.low.x <= other.high.x and other.low.x <= bounds.high.x and
+                           bounds.low.y <= other.high.y and other.low.y <= bounds.high.y
+                        {
+                            overlaps = true
+                            break
+                        }
                     }
+
+                    projected[index] = bounds
                 }
 
-                projected[index] = bounds
+                // A draw can overlap itself, so include its whole footprint in the refresh.
+                regionLow  = {Math.min(regionLow.x, bounds.low.x), Math.min(regionLow.y, bounds.low.y)}
+                regionHigh = {Math.max(regionHigh.x, bounds.high.x), Math.max(regionHigh.y, bounds.high.y)}
                 continue
             }
 
@@ -3963,13 +3995,13 @@ private impl Renderer
             {
                 if occupied[row] & mask
                 {
-                    return true
+                    return TransmissionRegion.full(width, height)
                 }
                 occupied[row] |= mask
             }
         }
 
-        return false
+        return overlaps ? TransmissionRegion.projected(regionLow, regionHigh, width, height) : TransmissionRegion{}
     }
 
     // Finds the transmissive draws and the sorted prefix entirely behind their world bounds.

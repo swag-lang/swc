@@ -8,14 +8,63 @@ struct CopyUniforms
     background: Vector4     // Linear background radiance under the uncovered samples, pre-exposed.
 }
 
-// Push constants of the downsampling of the transmission copy: the storage entries of the level
-// read and of the level written.
+// Exclusive pixel bounds of the transmission area that one copy or downsample writes.
+struct TransmissionRegion
+{
+    left, top:     u32
+    right, bottom: u32
+}
+
+impl TransmissionRegion
+{
+    func full(width, height: u32)->TransmissionRegion => {right: width, bottom: height}
+
+    func projected(low, high: Vector2, width, height: u32)->TransmissionRegion
+    {
+        let size = Vector2{cast(f32, width), cast(f32, height)}
+        let first = (low * 0.5 + Vector2{0.5, 0.5}) * size
+        let last  = (high * 0.5 + Vector2{0.5, 0.5}) * size
+        // Pad by a pixel for rasterization rounding, then clamp to the view.
+        return {cast(u32, Math.clamp(Math.floor(first.x) - 1, 0, size.x)),
+                cast(u32, Math.clamp(Math.floor(first.y) - 1, 0, size.y)),
+                cast(u32, Math.clamp(Math.ceil(last.x) + 1, 0, size.x)),
+                cast(u32, Math.clamp(Math.ceil(last.y) + 1, 0, size.y))}
+    }
+
+    mtd const isEmpty()->bool => .left >= .right or .top >= .bottom
+
+    mtd const isFull(width, height: u32)->bool => .left == 0 and .top == 0 and .right == width and .bottom == height
+
+    // Every destination box that includes any area of a changed source texel must be rebuilt.
+    mtd const downsampled(width, height, nextWidth, nextHeight: u32)->TransmissionRegion
+    {
+        let left   = cast(s32, cast(u64, .left) * nextWidth / width)
+        let top    = cast(s32, cast(u64, .top) * nextHeight / height)
+        let right  = cast(u32, (cast(u64, .right) * nextWidth + width - 1) / width)
+        let bottom = cast(u32, (cast(u64, .bottom) * nextHeight + height - 1) / height)
+        // Include neighbors at the boundary of the filter's floating-point weights.
+        return {cast(u32, Math.max(left - 1, 0)), cast(u32, Math.max(top - 1, 0)),
+                Math.min(right + 1, nextWidth), Math.min(bottom + 1, nextHeight)}
+    }
+}
+
 struct DownsampleConstants
 {
     source:      u32
     destination: u32
     unused0:     u32
     unused1:     u32
+    region:      TransmissionRegion
+}
+
+struct TransmissionRefreshConstants
+{
+    source:      u32
+    destination: u32
+    sampler:     u32
+    unused:      u32
+    region:      TransmissionRegion
+    background:  Vector4
 }
 
 // Copies the scene behind the glass into the mip-chained texture that transmission refracts.
@@ -34,6 +83,9 @@ struct TransmissionCopyPass
 {
     pipeline:   PipelineHandle
     downsample: PipelineHandle     // Builds each level from the one above; none to use blits.
+    refresh:    PipelineHandle     // Updates a region of an existing copy through a storage image.
+    region:     TransmissionRegion
+    sampler:    Descriptor
     width:      u32     // Size of the first level of the copy.
     height:     u32
     sceneColor: GraphResource     // Resolved scene color behind the glass.
@@ -46,38 +98,60 @@ impl IRenderPass for TransmissionCopyPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         let copy = graph.texture(.copy)
-        commands.beginTexturePass({copy}, {})
-        commands.setPipeline(.pipeline)
-        commands.setUniforms(0, .uniforms)
-        commands.setTexture(0, graph.target(.sceneColor))
-        commands.draw(3)
-        commands.endPass()
-
-        // The graph knows the copy as drawn into; building its levels happens within the pass,
-        // which leaves it in that state.
-        if not .downsample.id
+        var region = TransmissionRegion.full(.width, .height)
+        if .refresh.isValid()
         {
-            commands.barrier(Barrier.ofTexture(copy, .ColorTarget, .CopyDest))
-            commands.generateMipmaps(copy)
-            commands.barrier(Barrier.ofTexture(copy, .CopyDest, .ColorTarget))
-            return
+            region = .region
+            let source      = graph.textureDescriptor(.sceneColor)
+            let destination = graph.storageDescriptor(.copy)
+            commands.setPipeline(.refresh)
+            commands.setPushConstants(TransmissionRefreshConstants{source.index, destination.index, .sampler.index, 0, region, .uniforms.background})
+            commands.dispatch((region.right - region.left + 7) / 8, (region.bottom - region.top + 7) / 8)
+            commands.barrier({resource: .Texture, texture: copy, before: .ShaderWrite, after: .ShaderWrite, levelCount: 1})
+        }
+        else
+        {
+            commands.beginTexturePass({copy}, {})
+            commands.setPipeline(.pipeline)
+            commands.setUniforms(0, .uniforms)
+            commands.setTexture(0, graph.target(.sceneColor))
+            commands.draw(3)
+            commands.endPass()
+
+            // The graph knows the full copy as drawn into, which is how the pass leaves it.
+            if not .downsample.id
+            {
+                commands.barrier(Barrier.ofTexture(copy, .ColorTarget, .CopyDest))
+                commands.generateMipmaps(copy)
+                commands.barrier(Barrier.ofTexture(copy, .CopyDest, .ColorTarget))
+                return
+            }
+
+            commands.barrier(Barrier.ofTexture(copy, .ColorTarget, .ShaderWrite))
         }
 
-        commands.barrier(Barrier.ofTexture(copy, .ColorTarget, .ShaderWrite))
         commands.setPipeline(.downsample)
         let levels = 32 - Math.leadingZeros(Math.max(.width, .height))
+        var width = .width
+        var height = .height
         for level in 1_u32 until levels
         {
-            let width       = Math.max(.width >> level, 1)
-            let height      = Math.max(.height >> level, 1)
+            let nextWidth  = Math.max(width >> 1, 1)
+            let nextHeight = Math.max(height >> 1, 1)
+            region          = region.downsampled(width, height, nextWidth, nextHeight)
             let source      = graph.storageDescriptor(.copy, level - 1)
             let destination = graph.storageDescriptor(.copy, level)
-            commands.setPushConstants(DownsampleConstants{source.index, destination.index})
-            commands.dispatch((width + 7) / 8, (height + 7) / 8)
+            commands.setPushConstants(DownsampleConstants{source.index, destination.index, 0, 0, region})
+            commands.dispatch((region.right - region.left + 7) / 8, (region.bottom - region.top + 7) / 8)
             commands.barrier({resource: .Texture, texture: copy, before: .ShaderWrite, after: .ShaderWrite, level: level, levelCount: 1})
+            width  = nextWidth
+            height = nextHeight
         }
 
-        commands.barrier(Barrier.ofTexture(copy, .ShaderWrite, .ColorTarget))
+        if not .refresh.isValid()
+        {
+            commands.barrier(Barrier.ofTexture(copy, .ShaderWrite, .ColorTarget))
+        }
     }
 }
 

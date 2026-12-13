@@ -3113,7 +3113,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Reversed submission matches all pixels on the emissive crossing at 0 and ±15 degrees.
   At 768x480 with probe GI, the sum of median transparency passes in Vitrine goes from
   64 to 92 ms from the front and from 51 to 82 ms from the right on software Vulkan.
-- Next: measure on a hardware GPU and limit additional rear work to overlapping regions.
+- The second color copy refreshes only the union of projected pane bounds and the texels of
+  each transmission mip that depend on that region. Unknown bounds use the full copy.
+  Native testing compares the cropped and full copies pixel for pixel at 131x127 with a rough
+  front pane. The Vitrine views at yaw -28, 0 and 28 degrees and the three public glass
+  scenes keep their previous pixels. On software Vulkan, the median second copy in Vitrine
+  at 768x480 goes from 2.29 to 1.51 ms from the front. The 257x259 crossing control goes
+  from 1.29 to 0.70 ms and matches with reversed submission.
+- Next: measure on a hardware GPU and limit the extra depth and rear shading to overlap.
   The Stained Glass Lamp reference still shows more light in the amber beads.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.

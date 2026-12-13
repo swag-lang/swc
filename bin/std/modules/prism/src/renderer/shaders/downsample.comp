@@ -10,7 +10,7 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-PRISM_PUSH_CONSTANTS { uint sourceIndex; uint destinationIndex; uint unused0; uint unused1; };
+PRISM_PUSH_CONSTANTS { uint sourceIndex; uint destinationIndex; uint unused0; uint unused1; uvec4 region; };
 PRISM_IMAGE(rgba16f, image2D, levels);
 
 // Length of the span from `low` to `high` that texel `index` covers.
@@ -22,8 +22,8 @@ float overlap(int index, float low, float high)
 void main()
 {
     ivec2 size  = imageSize(prismImage(levels, destinationIndex));
-    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-    if (texel.x >= size.x || texel.y >= size.y)
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy + region.xy);
+    if (any(greaterThanEqual(uvec2(texel), region.zw)))
         return;
 
     ivec2 sourceSize = imageSize(prismImage(levels, sourceIndex));

@@ -543,6 +543,43 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     }
 }
 
+// A rough foreground pane can sample across the refresh boundary and from coarser mips of
+// odd-sized images. A regional refresh produces the same radiance as rebuilding the copy.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().sampledDepth
+    {
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    renderer.settings.samples = 1
+    let refresh = renderer.transmissionRefreshPipeline
+    if not refresh.isValid()
+    {
+        return
+    }
+
+    var front = Prism.Material{metallic: 0, roughness: 0.6, transmission: 1}
+    front.volume.thickness = 0.4
+    var scene = refractingScene(front, Angle.fromDegrees(13).radians)
+    scene.nodes[1].scale = {0.64, 0.64, 0.64}
+    scene.materials.add(Prism.Material{baseColor: {0.6, 0.9, 0.7, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1})
+    addSquare(ref scene, 0.55, -0.3, 2, translation: {-0.21, 0.13, 0})
+
+    let updated = expect drawnFromFront(gpu, ref renderer, ref scene, 131, 127)
+    Swag.require(livePasses(ref renderer, "transmission refresh") == 1)
+    renderer.transmissionRefreshPipeline = {}
+    defer renderer.transmissionRefreshPipeline = refresh
+    let complete = expect drawnFromFront(gpu, ref renderer, ref scene, 131, 127)
+    Swag.require(livePasses(ref renderer, "transmission copy") == 1)
+    Swag.require(updated.pixels.toSlice() == complete.pixels.toSlice())
+}
+
 // An oblique, nonuniformly scaled volume gives its dispersed rays different path lengths.
 // With spectrally neutral absorption, the longer paths through the slab transmit less light.
 #[Swag.TestTag("integration.renderer.vulkan")]

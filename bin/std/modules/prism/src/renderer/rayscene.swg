@@ -143,7 +143,7 @@ struct TraceFrameData
     environmentRotation:    Matrix4x4     // Turns world directions into environment directions.
     cameraPosition:         Vector4       // Exposure scale in W.
     environment:            Vector4       // Intensity, then cube, sampler and BRDF table entries packed as bits.
-    counts:                 [4] u32       // Emissive triangles and punctual lights.
+    counts:                 [4] u32       // Emissive triangles, all punctual lights, directional prefix.
     structures:             [4] u32       // Top level of Prism.RayTracingScene in the acceleration structure table, zero for none.
 }
 
@@ -706,6 +706,7 @@ impl RayScene
             .punctual.add(light)
         }
 
+        var directionals = cast(u32, .punctual.count)
         for light in .frameLocalLights
         {
             .punctual.add(light)
@@ -714,9 +715,10 @@ impl RayScene
         if .punctual.isEmpty() and not headlight.radiance.isZero()
         {
             .punctual.add(headlight)
+            directionals = 1
         }
 
-        .frame.counts = [cast(u32, .lightWeights.count), cast(u32, .punctual.count), 0, 0]
+        .frame.counts = [cast(u32, .lightWeights.count), cast(u32, .punctual.count), directionals, 0]
         if .punctual.isEmpty()
         {
             .punctual.add(TracedLight{})

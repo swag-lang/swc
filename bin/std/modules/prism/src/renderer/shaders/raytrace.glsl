@@ -34,7 +34,7 @@ struct TraceFrameData
     mat4  environmentRotation;     // Turns world directions into environment directions.
     vec4  cameraPosition;          // Exposure scale in W.
     vec4  environment;             // Intensity, then cube, sampler and BRDF table entries packed as bits.
-    uvec4 counts;                  // Emissive triangles and punctual lights.
+    uvec4 counts;                  // Emissive triangles, all punctual lights, directional prefix.
     uvec4 structures;              // Top level acceleration structure of the instances, zero for none.
 };
 

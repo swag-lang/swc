@@ -18,25 +18,6 @@ layout(local_size_x = 8, local_size_y = 8) in;
 // Largest light the half floats of the radiance image hold.
 const float HalfMax = 60000.0;
 
-// Returns the light the punctual lights of the traced scene send from surface `s` toward `wo`,
-// each light's shadow traced.
-vec3 reflectedDirectLight(TraceSurface s, vec3 wo)
-{
-    vec3 result = vec3(0.0);
-    for (uint i = 0u; i < traceFrame.counts.y; i++)
-    {
-        TraceLightSample light = tracePunctual(i, s.position);
-        vec3 value = traceEvaluate(s, wo, light.direction) * light.radiance;
-        if (all(equal(value, vec3(0.0))))
-            continue;
-        if (traceAny(traceOffset(s.position, s.geometric, light.direction), light.direction, light.distance * (1.0 - 1e-3)))
-            continue;
-        result += value;
-    }
-
-    return result;
-}
-
 void main()
 {
     TracedReflectionParameters parameters = TRACED_REFLECTION_PARAMETERS(passTables.w);
@@ -98,7 +79,7 @@ void main()
     if (s.unlit)
         radiance = s.baseColor;
     else if (s.front || (traceMaterialFlags(s.material) & TraceMaterialDoubleSided) != 0u)
-        radiance = reflectedDirectLight(s, -l) + reflectedIndirectLight(s, -l);
+        radiance = reflectedDirectLight(s, -l, traceFrame.counts.y) + reflectedIndirectLight(s, -l);
 
     // Let reflected hits improve the persistent cache used by the probe and reflection bounces.
     if (passParams.w != 0xffffffffu && any(greaterThan(radiance, vec3(0.0))))

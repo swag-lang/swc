@@ -37,7 +37,11 @@ vec4 traceGlassReflection(uvec2 cell)
     if (surface.unlit)
         radiance = surface.baseColor;
     else if (surface.front || (traceMaterialFlags(surface.material) & TraceMaterialDoubleSided) != 0u)
-        radiance = reflectedIndirectLight(surface, -reflected);
+    {
+        // Shade the reflected hit with the bounded directional prefix of the world lights.
+        traceGuard = vec4(surface.geometric, 1.0);
+        radiance = reflectedDirectLight(surface, -reflected, traceFrame.counts.z) + reflectedIndirectLight(surface, -reflected);
+    }
 
     float depth = (traceFrame.viewProjection * vec4(receiver.position, 1.0)).w;
     return vec4(min(radiance, vec3(60000.0)), depth);

@@ -753,6 +753,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   viewport edge. The mirror panel, the panel moved to the edge of the view and AnisotropyBarnLamp
   give identical pixels at 640x400. Software Vulkan pass medians in those views fall from
   0.83, 0.70 and 0.77 ms to 0.57, 0.45 and 0.54 ms; hardware timings are still needed.
+- The glass reflection pass shades its reflected hits with the same direct-light evaluation as
+  the opaque reflection tracer. It traces shadows for the directional lights already selected
+  by the raster light grid, up to four, on the bounded mirror grid. The native regression uses
+  a red panel outside the camera and a blocker on its light path. The lit panel and its shadow
+  appear in Prism and Cycles. The Babylon.js test without world-space rays shows no panel.
+  The reversed submission matches all pixels at yaw -12, 0 and 12 degrees. On software
+  Vulkan at 384x384 with one directional light, the median of three glass pass medians is
+  0.70 ms before and 0.75 ms after. Vitrine, Commercial Refrigerator, A Beautiful Game and
+  Stained Glass Lamp under the shared panorama keep their previous pixels at three angles.
+  Local lights need a spatial light lookup for off-screen reflection hits.
 - Progress: with the G-buffer available, transmission reads its opaque depth at the projected
   exit. A sample in front of the glass falls back to the unobstructed view at the entry pixel.
   The Vulkan regression moves a red card from in front of a clear pane to behind its exit point.

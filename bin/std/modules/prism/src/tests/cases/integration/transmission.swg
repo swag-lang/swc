@@ -741,6 +741,50 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
                  "the cropped reflection grid loses the panel at the edge of the view")
 }
 
+// The window reflects the direct light on a panel that lies outside the camera's view.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    renderer.settings.headlight = 0
+    renderer.settings.tracedReflections.enabled = true
+    with ref renderer.settings.screenSpace
+    {
+        .enabled             = true
+        .occlusion.enabled   = false
+        .reflections.enabled = false
+    }
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{metallic: 0, roughness: 0, transmission: 1})
+    scene.materials.add(Prism.Material{metallic: 0, roughness: 1, baseColor: {1, 0, 0, 1}})
+    scene.materials.add(Prism.Material{metallic: 0, roughness: 1, baseColor: {0, 0, 0, 1}, doubleSided: true})
+    let side = Angle.fromDegrees(-90).radians
+    addSquare(ref scene, 1, 0, 0, Angle.fromDegrees(35).radians)
+    addSquare(ref scene, 0.5, 0, 1, side, translation: {2.1, 0, 0.76})
+
+    let dark = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    scene.lights.add(Prism.Light{kind: .Directional, intensity: 8})
+    scene.roots.add(cast(u32, scene.nodes.count))
+    scene.nodes.add(Prism.Node{light: 0, rotation: Quaternion.fromAxisAngle({0, 1, 0}, side)})
+    let lit = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+
+    // Intercept the light without intersecting the ray from the window to the panel.
+    addSquare(ref scene, 0.13, 0, 2, side, translation: {1.4, 0, 0.76})
+    let shadowed = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    Console.printf("reflected directional light: dark %, lit %, shadowed %\n", dark.r, lit.r, shadowed.r)
+    Swag.require(dark.r < 3 and lit.r > 30 and lit.r > lit.g * 3 and lit.r > lit.b * 3,
+                 "direct light on the off-screen panel is missing from the glass reflection")
+    Swag.require(shadowed.r < lit.r / 3, "the glass reflection misses the shadow on the panel")
+}
+
 // Builds a wall one unit behind the origin, unlit and white, or black with a white square in
 // the middle of the view, and a small slab of the roughest glass, `slab`, near the top left
 // corner of the view.

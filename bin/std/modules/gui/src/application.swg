@@ -220,8 +220,23 @@ private impl Application
         evt.target.processEvent(ref evt)
     }
 
-    // Sends an event through the global hooks, its target, then the owners of the target until one accepts it.
     mtd sendEventPrivate(evt: IEvent, stopAt: maybe *Wnd)
+    {
+        if evt is CommandEvent as command where command.id.count
+        {
+            let app       = me
+            let arguments = CommandLine.argumentViews(command.arguments.toSlice())
+            let operation = Commands.Binding{spec: {name: command.id},
+                invoke: func|app, evt, stopAt|(_, _, _) fail { app.dispatchEvent(evt, stopAt) }}
+            expect operation.run(arguments.toSlice())
+            return
+        }
+
+        .dispatchEvent(evt, stopAt)
+    }
+
+    // Sends an event through the global hooks, its target, then the owners of the target until one accepts it.
+    mtd dispatchEvent(evt: IEvent, stopAt: maybe *Wnd)
     {
         // Global hook events
         for hook in .hookOnEvent

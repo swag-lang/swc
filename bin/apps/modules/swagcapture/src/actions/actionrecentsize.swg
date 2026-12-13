@@ -5,12 +5,14 @@ struct ActionRecentSize {}
 
 impl ActionRecentSize
 {
-    newCmdId("RecentSmall")
-    newCmdId("RecentMedium")
-    newCmdId("RecentBig")
-    newCmdId("LibSmall")
-    newCmdId("LibMedium")
-    newCmdId("LibBig")
+    const CommandPrefix = "capture.recentSize."
+
+    const RecentSmall = "capture.recentSize.recentSmall"
+    const RecentMedium = "capture.recentSize.recentMedium"
+    const RecentBig = "capture.recentSize.recentBig"
+    const LibSmall = "capture.recentSize.libSmall"
+    const LibMedium = "capture.recentSize.libMedium"
+    const LibBig = "capture.recentSize.libBig"
 }
 
 impl IActionUI for ActionRecentSize

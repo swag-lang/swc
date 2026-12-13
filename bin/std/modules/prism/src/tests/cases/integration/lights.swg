@@ -317,6 +317,47 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     Swag.require(color.g == blocked.g and color.b == blocked.b)
     Swag.require(filtered.pixelColor(litX, litY) == shadowed.pixelColor(litX, litY))
 
+    // A blended square filters direct light by its sampled opacity, including transparent
+    // gaps between opaque and semitransparent regions of the same mirrored caster.
+    var coverage = litGround(sun, place, occluder: true)
+    coverage.nodes[0].scale = {-1, 1, 1}
+    let caster = ref coverage.meshes[0].primitives[1]
+    caster.material = 1
+    let coords: [4] Vector2 = [{0, 0}, {0, 0}, {1, 0}, {1, 0}]
+    var uv: Array!{Vector2}
+    uv.add(coords)
+    caster.texCoordSets.add(#move uv)
+    let texels: [12] u8 = [255, 255, 255, 0, 255, 255, 255, 128, 255, 255, 255, 255]
+    coverage.images.add(Pixel.Image.create(3, 1, .RGBA8, texels))
+    coverage.samplers.add(Sampler{magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
+    coverage.textures.add(Texture{image: 0, sampler: 0})
+    var blended = Material{alphaMode: .Blend}
+    blended.setTexture(.BaseColor, {texture: 0})
+    coverage.materials.add(blended)
+
+    let covered = expect renderLinear(gpu, ref coverage, camera)
+    let withoutCoverage = expect renderLinear(gpu, ref coverage, camera, shadows: false)
+    let lands: [3] f32 = [-0.37, 0, 0.37]
+    let opacities: [3] f32 = [0, 128.0 / 255.0, 1]
+    for z, i in lands
+    {
+        let (x, y) = pixelOf(viewProjection, {1, 0, z})
+        let unblocked = linearRed(withoutCoverage, x, y)
+        let received = linearRed(covered, x, y)
+        Swag.require(unblocked > 0.12 and Math.abs(received - unblocked * (1 - opacities[i])) < 0.025,
+                     "a blended caster's shadow does not follow its opacity")
+    }
+
+    // A second caster behind the transparent region still casts through the gap.
+    coverage.materials.add(Material{alphaMode: .Blend, baseColor: {1, 1, 1, 0.5}})
+    var behind = square(0.8, 0.65, {-0.35, 0, 0})
+    behind.material = 2
+    coverage.meshes[0].primitives.add(#move behind)
+    let coveredGap = expect renderLinear(gpu, ref coverage, camera)
+    let (gapX, gapY) = pixelOf(viewProjection, {1, 0, lands[0]})
+    Swag.require(Math.abs(linearRed(coveredGap, gapX, gapY) - linearRed(covered, gapX, gapY) * 0.5) < 0.025,
+                 "a clear fragment hides the shadow of a caster behind it")
+
     // An opaque square between the sheet and the receiver still blocks every channel.
     var blocker = square(0.6, 0.5, {0.5, 0, 0})
     scene.meshes[0].primitives.add(#move blocker)

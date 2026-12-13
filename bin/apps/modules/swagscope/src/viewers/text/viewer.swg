@@ -1935,7 +1935,7 @@ impl Panel
         entries.add(strings.ui_Numbers, .LineNumbers, func|view = me|() { view.toggleLineNumbers() }, checked: .lineNumbers, bindId: "scope.text.numbers")
         entries.add(strings.ui_Blanks, .Whitespace, func|view = me|() { view.toggleBlanks() }, checked: .blanks, bindId: "scope.text.blanks")
 
-        for width in Viewer.TabWidths where entries.query.count or entries.collectingShortcuts
+        for width in Viewer.TabWidths where entries.query.count or entries.collectingShortcuts or entries.collectingCommands
         {
             entries.add(Viewer.tabWidthRowText(strings.ui_TabWidth, width), .Whitespace, func|view = me, width|() { view.setTabWidth(width) }, checked: .tabWidth == width, bindId: Format.toString("scope.text.tabWidth.%", width))
         }
@@ -2199,17 +2199,20 @@ impl Panel
     }
 }
 
+private func encodingCommandId(prefix: string, encoding: Text.Encoding)->String
+    => Format.toString("%.encoding.%", prefix, Format.toString("%", encoding).toLower())
+
 // Both readers list the same formats and mark the decoder currently in use.
 func describeEncodingCommands!{T}(view: *T, entries: *Viewer.LensEntries, bindPrefix: string)
 {
-    for encoding in Encodings where entries.query.count or entries.collectingShortcuts
+    for encoding in Encodings where entries.query.count or entries.collectingShortcuts or entries.collectingCommands
     {
         let name = Format.toString("% · %", texts().ui_Encoding, Viewer.encodingName(encoding))
         entries.add(name,
                     .FileCode,
                     func|view, encoding|() { view.applyEncoding(encoding) },
                     checked: encoding == view.encoding,
-                    bindId: Format.toString("%.encoding.%", bindPrefix, encoding))
+                    bindId: encodingCommandId(bindPrefix, encoding))
     }
 }
 
@@ -2237,7 +2240,7 @@ func describeReadingOptions!{T}(view: *T, page: *OptionSheet.Page, bindPrefix: s
     {
         for encoding in Encodings
         {
-            choices.addChoice(Viewer.encodingName(encoding), encoding == view.encoding, func|view, bindPrefix, encoding|() { view.sendCommandEvent(Format.toString("%.encoding.%", bindPrefix, encoding)) })
+            choices.addChoice(Viewer.encodingName(encoding), encoding == view.encoding, func|view, bindPrefix, encoding|() { view.sendCommandEvent(encodingCommandId(bindPrefix, encoding)) })
         }
     }
 

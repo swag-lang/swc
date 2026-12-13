@@ -1420,10 +1420,10 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     capture.undo()
     Swag.require(main.propWnd.slotColor(slot) == original)
 
-    let catalog = expect main.lens.listMcpCommands(#raw """{"query":"ActionProperties.Color"}""")
-    Swag.require(Utf8.contains(catalog, "ActionProperties.Color") and Utf8.contains(catalog, "--argb"))
+    let catalog = expect main.lens.listMcpCommands(#raw """{"query":"capture.properties.color","target":"app"}""")
+    Swag.require(Utf8.contains(catalog, "capture.properties.color") and Utf8.contains(catalog, "--argb"))
     let name = Reflection.enumName(ColorSlot, ref slot, fullyQualified: false)
-    let request = Format.toString(#raw """{"name":"ActionProperties.Color","arguments":["--slot=%","--argb=%"]}""", name, cast(u32, first.argb))
+    let request = Format.toString(#raw """{"name":"capture.properties.color","arguments":["--slot=%","--argb=%"]}""", name, cast(u32, first.argb))
     let call = expect main.lens.runMcpCommand(request)
     Swag.require(Utf8.contains(call, "queued"))
     host.pumpPostedEvents()

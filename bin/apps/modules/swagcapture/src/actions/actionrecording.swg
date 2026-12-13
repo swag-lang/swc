@@ -5,12 +5,12 @@ struct ActionRecording {}
 
 impl ActionRecording
 {
-    newCmdId("Start")
-    newCmdId("Pause")
-    newCmdId("Stop")
-    newCmdId("ScreenMenu")
-    newCmdId("SelectScreen")
-    newCmdId("Configure")
+    const Start = "capture.recording.start"
+    const Pause = "capture.recording.pause"
+    const Stop = "capture.recording.stop"
+    const ScreenMenu = "capture.recording.screenMenu"
+    const SelectScreen = "capture.recording.selectScreen"
+    const Configure = "capture.recording.configure"
 
     const Ids = [Start, Pause, Stop, ScreenMenu]
 }

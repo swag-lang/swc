@@ -1550,7 +1550,7 @@ private impl Panel
         }
 
         // At rest the lens offers what the film can use without a search query.
-        if entries.query.isEmpty() and not entries.collectingShortcuts
+        if entries.query.isEmpty() and not entries.collectingShortcuts and not entries.collectingCommands
         {
             let strings = Film.texts()
             if ready

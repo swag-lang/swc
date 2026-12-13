@@ -18,5 +18,8 @@ using Core, Gui, Viewers
 
     let view = assume cast(*PlainText.Panel, window.currentView)
     Swag.require(view.zoomPercent == 125 and not window.lens.isOpen())
-    window.sendCommandEvent("scope.text.setZoom", ["--percent=100"])
+    var commands: Commands.Catalog
+    expect window.lens.registerCommands(ref commands)
+    expect commands.run(Lens.ApplicationTarget, "scope.text.setZoom", ["--percent=100"])
+    Swag.require(view.zoomPercent == 100)
 }

@@ -91,6 +91,7 @@ func profiledCube()->Prism.Scene
     Swag.require(stats.gpuTimed and stats.passMs("forward") > 0 and stats.passesMs <= stats.gpuMs)
     Swag.require(stats.jobMs("readback") > 0 and stats.waitMs >= stats.jobMs("readback"))
 
+    view.setHud({frameRate: false})
     view.setProfiling(false)
     for 3
     {
@@ -98,4 +99,59 @@ func profiledCube()->Prism.Scene
     }
 
     Swag.require(view.frameStats().frameIndex <= stats.frameIndex + 2)
+}
+
+// A native host can bind and invoke view commands and get typed results without GUI or MCP.
+#[Swag.TestTag("integration.renderer.vulkan.commands")]
+#test
+{
+    let view = expect Prism.View.open(shaderFallbacks: false)
+    defer Prism.View.close(view)
+    var scene = profiledCube()
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    view.setScene(#move scene)
+    let previous = camera
+    let provider = Prism.ViewCommands{view: view, camera: ref camera,
+        cameraChanged: func|view, ref camera|()->Prism.CameraChange
+        {
+            return {frameRequest: view.request(camera, 64, 48, {0, 0, 0, 1})}
+        }}
+    var catalog: Commands.Catalog
+    expect provider.register(ref catalog, "main", "Headless View")
+
+    var invalid: Swag.Error
+    catch catalog.run("main", Prism.ViewCommands.Camera.name,
+        ["--yaw-degrees=20", "--pitch-degrees=-90", "--distance=1", "--x=0", "--y=0", "--z=0"]) into invalid
+    Swag.require(invalid.value() != null and camera.position() == previous.position())
+
+    var change: Prism.CameraChange
+    expect catalog.run("main", Prism.ViewCommands.Camera.name,
+        ["--yaw-degrees=20", "--pitch-degrees=-15", "--distance=4", "--x=1", "--y=2", "--z=3"],
+        func|ref change|(value) fail
+        {
+            if value is Prism.CameraChange as cameraChange
+            {
+                change = deref cameraChange
+            }
+        })
+    Swag.require(change.frameRequest != 0 and camera.target == Math.Vector3{1, 2, 3} and camera.distance == 4)
+
+    for 4
+    {
+        discard expect view.render(camera, 64, 48, {0, 0, 0, 1})
+    }
+
+    var gotTimings = false
+    expect catalog.run("main", Prism.ViewCommands.Timings.name, receive: func|ref gotTimings|(value) fail
+    {
+        if value is Prism.FrameTimings as stats
+        {
+            for pass in stats.passes where pass.name == "forward" and pass.gpuMs > 0
+            {
+                gotTimings = stats.measured and stats.gpuTimed
+            }
+        }
+    })
+    Swag.require(gotTimings)
 }

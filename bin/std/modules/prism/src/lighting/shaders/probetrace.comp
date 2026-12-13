@@ -6,7 +6,7 @@
 // the inactive probes listed to trace their fixed rays only, so that they wake up when the scene
 // changes around them.
 
-// Walk the GPU BVH for the probe rays, including the shadow rays they launch at each hit.
+// The probe rays and the shadow rays they launch share the scene's traced geometry.
 layout(local_size_x = 32, local_size_y = 1) in;
 
 // Each shadow ray walks the BVH once. An opaque hit blocks all channels. Otherwise
@@ -16,7 +16,7 @@ vec3 probeLightVisibility(vec3 origin, TraceLightSample light, uint sourceSheet)
     probeSourceSheet = sourceSheet;
     probeShadowSheet.t = light.distance;
     probeShadowSheet.instance = TraceNone;
-    if (traceScene(origin, light.direction, light.distance * (1.0 - 1e-3), true).instance != TraceNone)
+    if (traceAny(origin, light.direction, light.distance * (1.0 - 1e-3)))
         return vec3(0.0);
     if (probeShadowSheet.instance == TraceNone)
         return vec3(1.0);
@@ -71,7 +71,7 @@ void main()
 
     vec3     origin    = probePosition(probe, grid);
     vec3     direction = probeRayDirection(probe, ray);
-    TraceHit hit       = traceScene(origin, direction, ProbeMissDistance, false);
+    TraceHit hit       = traceClosest(origin, direction, ProbeMissDistance);
     vec4     result;
     vec3     emission = vec3(0.0);
     if (hit.instance == TraceNone)

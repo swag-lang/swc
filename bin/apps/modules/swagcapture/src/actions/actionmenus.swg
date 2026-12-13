@@ -5,10 +5,12 @@ struct ActionMenus {}
 
 impl ActionMenus
 {
-    newCmdId("Capture")
-    newCmdId("Size")
-    newCmdId("Zoom")
-    newCmdId("UnavailableShortcuts")
+    const CommandPrefix = "capture.menu."
+
+    const Capture = "capture.menu.capture"
+    const Size = "capture.menu.size"
+    const Zoom = "capture.menu.zoom"
+    const UnavailableShortcuts = "capture.menu.unavailableShortcuts"
 }
 
 impl IActionUI for ActionMenus

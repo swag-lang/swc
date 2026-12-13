@@ -62,6 +62,16 @@ impl ViewerWindow
                 window.hideSearch()
             }
 
+            // An Explorer's empty field folds back to its glyph once the keyboard has gone
+            // elsewhere, leaving the room to the name of the folder.
+            .sigFocusLost += func|window = me|(_)
+            {
+                if window.isExploring() and window.searchBox.text().count == 0
+                {
+                    window.explorer!.foldFilter()
+                }
+            }
+
             .enable(false)
         }
 
@@ -223,6 +233,7 @@ impl ViewerWindow
         }
 
         let label = footer ? .workspace!.mediaCaption(me, name) : String.from(name)
+        .refreshFollowLink(footer)
         caption.setFile(path, label)
         caption.markActive(footer and .workspace!.marksActiveCell(me))
         caption.setFramed(not footer)
@@ -241,6 +252,26 @@ impl ViewerWindow
         caption.place(origin.x, origin.y, width)
     }
 
+    // Names, at the end of the reading line, the folder of the linked Explorer this cell follows.
+    private mtd refreshFollowLink(footer: bool)
+    {
+        let folder = footer ? .workspace!.linkedExplorerFolder(me) : String{}
+        if folder.isEmpty()
+        {
+            .followLink.hide()
+            return
+        }
+
+        let words = Format.toString(appStrings().scene_FollowsExplorer, Path.fileName(folder) orelse folder)
+        if .followLink.text() != words
+        {
+            .followLink.setQuietText(words)
+        }
+
+        .followLink.toolTip = folder
+        .followLink.show()
+    }
+
     private mtd createCellCaption()
     {
         .cellCaption = ViewerFileCaption.create(me)
@@ -257,6 +288,16 @@ impl ViewerWindow
         }
 
         .readingLine.caption = .cellCaption
+
+        // A content cell fed by a linked Explorer says which one, quietly, and goes back to it.
+        with .followLink = IconButton.createQuiet(.readingLine, menu: false)
+        {
+            .style.setFont(me.theme().createDefaultFontFs(ViewerReadingLine.FontSize), .Regular)
+            .style.setStyleSheetColors("btnIcon_Text $label_TextFaint")
+            .resize(0, Explorer.ControlSize)
+            .sigPressed += func|document = me|(_) { discard document.workspace?.focusLinkedExplorer(document) orelse false }
+            .hide()
+        }
     }
 
     // Builds the sheet of readings `I` opens.

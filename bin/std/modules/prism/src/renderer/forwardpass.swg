@@ -152,9 +152,11 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         let state     = renderer.drawPipelines[index]
         let depthOnly = pass == .Depth or pass == .Shadow or pass == .ShadowFilter
         var drawn     = depthOnly ? state.depth : state.shading
-        if pass == .GBuffer
+        switch pass
         {
-            drawn = state.gbuffer
+        case .GBuffer: drawn = state.gbuffer
+        case .Picking: drawn = state.picking
+        default:       break
         }
 
         if drawn != pipeline

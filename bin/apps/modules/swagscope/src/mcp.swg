@@ -1,4 +1,4 @@
-using Core, Core.Errors, Gui, Pixel, Video, Viewers.Model
+using Core, Core.Errors, Gui, Pixel, Video
 
 private const EmptyInput = #raw """{"type":"object","additionalProperties":false}"""
 
@@ -43,6 +43,10 @@ private struct ModelState
 {
     path:             String
     status:           String
+    commandTarget:    String
+    cameraRevision:   u64
+    displayedRevision: u64
+    displayedRequest: u64
     position:         Math.Vector3
     target:           Math.Vector3
     yawDegrees:       f32
@@ -56,27 +60,11 @@ private struct ModelState
     rect:             WindowRect
 }
 
-private struct ModelPassTiming
-{
-    name:  String
-    gpuMs: f64
-}
-
-private struct ModelFrameStats
-{
-    frameIndex: u64
-    frameMs:    f64
-    cpuMs:      f64
-    gpuMs:      f64
-    gpuTimed:   bool
-    passes:     Array!{ModelPassTiming}
-}
-
 private var g_McpWorkspace: maybe *ViewerWorkspace
 
 func runScopeMcp() fail
 {
-    let tools: [6] Mcp.Tool = [
+    let tools: [5] Mcp.Tool = [
         {"inspect_file", "Report local file size, eligible Scope viewers, and available image or video metadata.", #raw """
         {"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}
         """, ref inspectMcpFile},
@@ -84,9 +72,8 @@ func runScopeMcp() fail
         {"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":16},"layout":{"enum":["auto","side_by_side","grid"]},"rect":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"width":{"type":"integer","minimum":1,"maximum":65535},"height":{"type":"integer","minimum":1,"maximum":65535}},"required":["width","height"],"additionalProperties":false},"activate":{"type":"boolean","default":true}},"required":["paths"],"additionalProperties":false}
         """, ref openMcpFiles},
         {"get_camera", "Report the active 3D model's load state, camera pose and last displayed frame.", EmptyInput, ref getMcpCamera},
-        {"get_model_frame_stats", "Read the renderer's latest frame and GPU pass timings for the active model.", EmptyInput, ref getMcpFrameStats},
-        {"list_commands", "Discover Swag Scope GUI commands by stable name, with help and arguments.", Lens.ListCommandSchema, ref listScopeCommands},
-        {"run_command", "Queue a GUI command by its stable name in Swag Scope.", Lens.RunCommandSchema, ref runScopeCommand}
+        {"list_commands", "Discover Swag Scope commands and their targets, with help and arguments.", Lens.ListCommandSchema, ref listScopeCommands},
+        {"run_command", "Run a named command in Swag Scope, optionally on an explicit target.", Lens.RunCommandSchema, ref runScopeCommand}
     ]
     try Mcp.serve("swagscope", tools, ref pumpScope)
 }
@@ -125,13 +112,47 @@ private func scopeMcpLens()->*Lens.View fail
 private func listScopeCommands(args: string)->String fail
 {
     let lens = try scopeMcpLens()
-    return try lens.listMcpCommands(args)
+    let catalog = try scopeCommandCatalog()
+    return try lens.listMcpCommands(args, modules: ref catalog)
 }
 
 private func runScopeCommand(args: string)->String fail
 {
     let lens = try scopeMcpLens()
-    return try lens.runMcpCommand(args)
+    let catalog = try scopeCommandCatalog()
+    return try lens.runMcpCommand(args, modules: ref catalog)
+}
+
+private func scopeCommandCatalog()->Commands.Catalog fail
+{
+    var catalog: #returntype
+    if let workspace = g_McpWorkspace
+    {
+        for scene in workspace.scenes where scene
+        {
+            for ref view in scene.views
+            {
+                if let document = view.document
+                {
+                    try registerDocumentCommands(ref catalog, document)
+                }
+            }
+        }
+    }
+
+    return catalog
+}
+
+private func registerDocumentCommands(catalog: *Commands.Catalog, document: *ViewerWindow) fail
+{
+    if document.pendingFile.isEmpty() and document.activeChoiceIndex < document.instances.count
+    {
+        let session = ref document.instances[document.activeChoiceIndex]
+        if let source = session.commandSource where session.view and session.view == document.currentView
+        {
+            try source(catalog, document.currentFile)
+        }
+    }
 }
 
 private func inspectMcpFile(arguments: string)->String fail
@@ -277,32 +298,16 @@ private func screenRect(bounds: Math.Rectangle)->WindowRect
     =>
 {cast(s32, bounds.x), cast(s32, bounds.y), cast(s32, bounds.width), cast(s32, bounds.height)}
 
-private func mcpModel()->*ModelView fail
-{
-    let workspace = g_McpWorkspace
-    if not workspace
-    {
-        fail SystemError{"Open a model in Swag Scope first"}
-    }
-
-    let document = workspace.activeDocument()
-    if document.pendingFile.isEmpty()
-    {
-        if document.currentView is ModelView as model where model.paintedFrames != 0
-        {
-            return model
-        }
-    }
-
-    fail SystemError{"The active document has no rendered 3D model. Use get_camera to check its state."}
-}
-
-private func cameraState(model: *ModelView)->ModelState
+private func cameraState(model: *Viewers.Model.ModelView)->ModelState
 {
     let camera = ref model.camera
     return {
         path: g_McpWorkspace!.activeDocument().currentFile,
         status: "ready",
+        commandTarget: model.commandTarget,
+        cameraRevision: model.cameraRevision,
+        displayedRevision: model.displayedCamera,
+        displayedRequest: model.displayedFrame,
         position: camera.position(),
         target: camera.target,
         yawDegrees: camera.yaw.toDegrees(),
@@ -327,7 +332,7 @@ private func getMcpCamera(_: string)->String fail
             state.path   = document.pendingFile
             state.status = "loading"
         }
-        else if document.currentView is ModelView as model
+        else if document.currentView is Viewers.Model.ModelView as model
         {
             if model.paintedFrames
             {
@@ -341,20 +346,4 @@ private func getMcpCamera(_: string)->String fail
     }
 
     return try Mcp.encode(ModelState{status: "no_window"})
-}
-
-private func getMcpFrameStats(_: string)->String fail
-{
-    let model = try mcpModel()
-    let view = unwrap model.view
-    view.setProfiling(true)
-    let stats = view.frameStats()
-    var result = ModelFrameStats{frameIndex: stats.frameIndex, frameMs: stats.frameMs, cpuMs: stats.cpuMs,
-                                 gpuMs: stats.gpuMs, gpuTimed: stats.gpuTimed}
-    for pass in stats.passes
-    {
-        result.passes.add({name: pass.name, gpuMs: pass.gpuMs})
-    }
-
-    return try Mcp.encode(result)
 }

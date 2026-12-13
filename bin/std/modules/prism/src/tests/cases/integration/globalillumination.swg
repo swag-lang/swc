@@ -386,13 +386,17 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
         Swag.require(renderer.rayScene.instances.count == 6)
         Swag.require((renderer.rayScene.frame.structures[0] != 0) == hardwareBvh,
                      "probe GI follows the selected BVH traversal path")
-        var tracedProbes = false
+        var tracedProbes, readTop: bool
         for pass in renderer.graph.passes where pass.live and pass.name == "probe trace"
         {
             tracedProbes = true
+            for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount]
+            {
+                readTop = readTop or access.usage == .AccelerationRead
+            }
         }
 
-        Swag.require(tracedProbes, "the software BVH path updates probes through the probe trace pass")
+        Swag.require(tracedProbes and readTop == hardwareBvh, "the probe trace reads the selected acceleration structure")
         return try gpu.readTarget(target)
     }
 
@@ -458,20 +462,26 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
 
     var world: RenderWorld
     world.extract(ref scene)
-    var renderer = expect giRenderer(gpu, [5, 6, 5], 0.5)
-    expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: GiSize, height: GiSize})
     defer gpu.destroyTarget(target)
     let camera = giCamera({}, 0.8)
-    for 24
+    let paths = gpu.features().rayQuery ? 2 : 1
+    for path in paths
     {
-        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    }
+        var renderer = expect giRenderer(gpu, [5, 6, 5], 0.5)
+        renderer.settings.tracedReflections.enabled = path == 1
+        expect renderer.upload(ref scene)
+        renderer.settings.tracedReflections.enabled = false
+        for 24
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
 
-    let image = expect gpu.readTarget(target)
-    let center = cast(s32, GiSize / 2)
-    let floor = giLinear(image, center, center)
-    Swag.require(floor > 0.1, Format.toString("the morphed panel's bind geometry still blocks the probes, floor %", floor))
+        let image  = expect gpu.readTarget(target)
+        let center = cast(s32, GiSize / 2)
+        let floor  = giLinear(image, center, center)
+        Swag.require(floor > 0.1, Format.toString("the morphed panel's bind geometry blocks the probes on path %, floor %", path, floor))
+    }
 }
 
 // The sun moves from overhead to low in the west and lights a red wall it grazed before: the red

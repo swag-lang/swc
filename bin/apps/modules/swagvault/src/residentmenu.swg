@@ -138,7 +138,7 @@ impl ResidentMenu
             window.resident.showWindow()
         }
 
-        window.postCommandEvent(command)
+        window.postCommandEvent(command, path)
     }
 }
 

@@ -489,10 +489,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   drop the flag (the defect lapses by itself when the pinned version changes). Compare frames at several animation times,
   not only time zero, once the reference can be stepped the same way. Run the scenes with
   punctual lights a second time with Prism's shadows on, as their own measure, since the reference
-  has none. Add Filament and Babylon.js as further references. Add the large published
-  environments that the sandbox cannot fetch (Intel's Sponza with its curtains and ivy, Amazon
-  Lumberyard Bistro, NVIDIA ORCA scenes, McGuire's San Miguel) as an optional tier fetched on a
-  workstation. Run the benchmark on Windows on a real GPU and keep its reports.
+  has none. Add Filament and Babylon.js as further references. Add an optional tier for large
+  published environments (Intel's Sponza with its curtains and ivy, Amazon Lumberyard Bistro,
+  other NVIDIA ORCA scenes, McGuire's San Miguel). The benchmark README lists
+  [external sources and Cloud import steps](../tools/render-benchmark/README.md#external-scenes).
+  Run the benchmark on Windows on a real GPU and keep its reports.
 - Done when: one command produces, on a GPU machine, a report with an image score and frame
   times for every scene of every tier, and a change to Prism is judged by the score and the
   times it moves.
@@ -835,10 +836,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `KHR_materials_diffuse_transmission` at a factor of 0.5. In the realtime renderer,
   each affected light view keeps the nearest thin surface in a separate color map up
   to 512 texels across. The forward pass samples it once after opaque shadow testing.
-  Both maps reuse unchanged light views. Overlapping sheets currently filter light once.
-  The Vulkan light test measures half the unoccluded red irradiance through a red sheet
-  with factor 0.5, verifies its backlit face, and checks that a second opaque caster
-  blocks all channels.
+  The filter also reads the authored opacity of alpha-blended casters, such as the Bistro
+  foliage. Fully transparent fragments leave room for casters behind them. Both maps reuse
+  unchanged light views and overlapping sheets still filter light once. The Vulkan light
+  test measures half the unoccluded red irradiance through a red sheet with factor 0.5,
+  verifies its backlit face, and checks that a second opaque caster blocks all channels.
+  It also checks clear, partial and opaque regions of a mirrored blended caster.
 
 - Evidence: the world's punctual lights (`src/lighting/lights.swg`) are clustered by
   `Prism.LightGrid` (16 by 9 tiles, 24 logarithmic slices, built on the CPU, as TaskGraph jobs
@@ -1810,6 +1813,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Measure higher probe-ray budgets with hardware ray queries on a mid-range GPU, against the
   pinned offline reference and an interactive frame-time budget. Render the pinned 1280x720,
   1024-sample reference once on a workstation and keep its cache.
+- Extend the same-camera path-traced comparison to the Bistro exterior. Measure the indirect
+  light on the pavement, shaded facades and the arcade before and after the probes settle.
+  The original GLB's black material occlusion maps make gaps in probe and screen-ray coverage
+  visible wherever the renderer still relies on the untraced environment.
+  [Bistro fixture and public renders](../tools/render-benchmark/README.md#external-scenes)
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
   traced reference.
@@ -2708,7 +2716,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   color and depth; compute passes and buffer usages are declared like the renderer's own), so
   the graph orders them, places their barriers and records them in parallel. A game that never
   builds an overlay declares no pass and pays nothing; deleting `src/debug/` and its tests
-  leaves the module compiling. The namespace is not `Debug`, which would hide `Core.Debug` in
+  leaves the module compiling. The view HUD uses `DebugDraw` panels. `Gui` tools belong to the
+  application hosting the view. The namespace is not `Debug`, which would hide `Core.Debug` in
   generic code instantiated inside the module.
 - Outcome: screen draws are declared alongside scene overlays, then run after tone mapping and
   screen-space debug views. The first screen draw keeps the display color and clears its depth.
@@ -2716,9 +2725,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Their draw constants use the display dimensions. A Vulkan pixel test checks the bottom and
   right HUD margins at full resolution and with a smaller internal render target.
   World-space debug draws still use the depth of the opaque scene.
-- Outcome: the HUD atlas holds regular, bold and italic Roboto Mono alongside tinted icon masks.
-  The bottom-right log uses a stable category and message layout. It favors the newest entries,
-  reports the number of hidden entries, and animates the remaining rows as older entries fade.
+- Outcome: the HUD uses a shared placement and style for its panels, with active modes grouped in
+  the top left. The bottom-right log has stable category and message columns and shows actual
+  cooking activity, failures, and first-frame timing. Cache hits stay silent. The log favors the
+  newest entries, counts the hidden entries, and animates the remaining rows as older entries fade.
 - Decision: the debug path targets the explicit device contract and Vulkan only. Its shaders are
   Vulkan GLSL 4.50 (push constants, the bindless buffer table at set 0 binding 2,
   `gl_VertexIndex`); a device without native bindless tables, storage buffers and indirect draws

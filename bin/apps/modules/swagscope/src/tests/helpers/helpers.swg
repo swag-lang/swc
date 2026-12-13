@@ -3,6 +3,12 @@
 
 using Core, Gui, Pixel, Video, Viewers
 
+// The room left on a volume belongs to the machine: pictures and counts must not depend on it.
+#init
+{
+    g_ExplorerReadsFreeSpace = false
+}
+
 func writeReloadFile(fileName, text: string)
 {
     var file = expect File.openWrite(fileName)

@@ -628,6 +628,13 @@ impl ViewerWindow
             return
         }
 
+        // A cell an Explorer feeds walks the files in the order the Explorer shows them, and the
+        // Explorer's choice follows.
+        if .workspace?.navigateLinkedExplorer(me, delta) orelse false
+        {
+            return
+        }
+
         if .siblingsDirty
         {
             .rebuildSiblings()

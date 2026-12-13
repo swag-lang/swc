@@ -141,6 +141,14 @@ void main()
     vec2 velocity = wasVisible ? (currentClip.xy / currentClip.w - previousClip.xy / previousClip.w) * 0.5 : vec2(0.0);
     motion = vec4(velocity, wasVisible ? log2(previousClip.w) : -65504.0, 0.0);
 #elif defined(PASS_SHADOW_FILTER)
+#ifdef ALPHA_BLEND
+    // Opacity is the share of the light's footprint covered by the surface. Discard completely
+    // clear fragments so that they leave the filter depth free for casters behind them.
+    float opacity = clamp(evaluateBaseColor(s).a, 0.0, 1.0);
+    if (opacity <= 0.0)
+        discard;
+    vec3 absorption = vec3(opacity);
+#else
 #ifdef ALPHA_MASK
     if (evaluateBaseColor(s).a < materialAlphaCutoff())
         discard;
@@ -155,11 +163,23 @@ void main()
     if (MATERIAL_RECORD.maps[SlotMetallicRoughness].x != 0u)
         metallic *= materialTexture(metallicRoughnessMap, materialTexCoord(s, SlotMetallicRoughness)).b;
     vec3 throughput = transmission.rgb * transmission.a * (1.0 - clamp(metallic, 0.0, 1.0));
+    vec3 absorption = 1.0 - clamp(throughput, 0.0, 1.0);
+#endif
     // Store absorption and its weighted reverse depth. A clear texel contributes zero to
     // both, so bilinear filtering preserves the depth of a sheet at its silhouette.
-    vec3 absorption = 1.0 - clamp(throughput, 0.0, 1.0);
     float reverseDepth = max(1.0 - gl_FragCoord.z - fwidth(gl_FragCoord.z) - 2e-6, 0.0);
     fragment = vec4(absorption, dot(absorption, vec3(1.0 / 3.0)) * reverseDepth);
+#elif defined(PASS_PICKING)
+#if defined(ALPHA_MASK)
+    if (evaluateBaseColor(s).a < materialAlphaCutoff())
+        discard;
+#elif defined(ALPHA_BLEND)
+    if (evaluateBaseColor(s).a <= 0.0)
+        discard;
+#endif
+    // Two exact 16-bit halves preserve the instance slot through float attachments.
+    uint slot = prismPush.drawIndex;
+    fragment = vec4(gl_FragCoord.z, float(slot & 0xFFFFu), float(slot >> 16), 1.0);
 #elif defined(PASS_DEPTH)
 #ifndef PASS_SHADOW
     fragment = vec4(0.0);

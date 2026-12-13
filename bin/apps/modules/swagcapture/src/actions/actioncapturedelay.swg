@@ -5,11 +5,13 @@ struct ActionCaptureDelay {}
 
 impl ActionCaptureDelay
 {
-    newCmdId("Delay")
-    newCmdId("Delay0")
-    newCmdId("Delay3")
-    newCmdId("Delay5")
-    newCmdId("Delay10")
+    const CommandPrefix = "capture.delay."
+
+    const Delay = "capture.delay.delay"
+    const Delay0 = "capture.delay.delay0"
+    const Delay3 = "capture.delay.delay3"
+    const Delay5 = "capture.delay.delay5"
+    const Delay10 = "capture.delay.delay10"
 }
 
 // One wait the capture menu offers: its seconds and the command that chooses it.

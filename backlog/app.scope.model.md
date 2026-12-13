@@ -30,13 +30,11 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.002 — Navigate the camera with pointer, keyboard, and standard views
 
 - Evidence: the first slice only orbits around the scene bounds.
-- Progress: the mouse orbits and zooms at the pointer or looks in place in first person. A
-  middle drag pans. In either mode, held keys move the camera with time-based acceleration and
-  braking, and Shift plus the arrow keys rotates it around the active pivot with no translation
-  from earlier movement. The reading line, options and lens share the commands that choose a mode
-  and restore the opening camera.
-- Next: resolve the pointer against the rendered depth of animated and streamed geometry,
-  add fit to selection, the six axis views and an isometric view, and perspective and
+- Progress: left drag orbits, right drag looks in place, middle drag pans and the wheel zooms
+  at the pointer. The camera reads depth from the picking buffer of the displayed Prism frame.
+  Held keys move with time-based acceleration and braking. Shift plus the arrow keys rotates
+  around the active pivot. The reading line and Lens share the recenter command.
+- Next: add fit to selection, the six axis views and an isometric view, and perspective and
   orthographic projection.
 - Done when: every movement is reachable from the keyboard and the lens, navigation never loses
   the model, and opening a file starts with its authored or fitted camera.
@@ -62,16 +60,16 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   shows (`viewers/model/debugviews.swg`). The first page of the options sheet links to each group
   and shows its settings.
   The groups are Light (environment background, exposure, environment rotation), Grid (grid,
-  cell, major cell), Overlays (bounds, normals, wireframe, mode label, log), Performance (render
+  cell, major cell), Overlays (bounds, normals, wireframe, mode panel, log), Performance (render
   quality, frame rate) and Animation
   when the scene has clips. Every on-off option is a `ViewSwitch` with a toggle and
   a Show/Hide lens command (G, B, N and W for the grid, bounds, normals and wireframe), the
   exposure and the environment rotation are lens commands each way. Debug Display gates all
   inspection drawings and text while remembering
   the individual switches. The frame rate is on by default. The timing line shows
-  the display cadence and Prism's measured CPU work and GPU pass time. Text uses six viewport
-  anchors. Each log holds five lines, positions the newest line nearest its anchor, and expires
-  each line independently. Model preparation and first-frame readiness use the log. The Vulkan
+  the display cadence and Prism's measured CPU work and GPU pass time. Active modes share the top-left
+  panel. The bottom-right log shows up to five recent lines for actual preparation work and the
+  first frame, and expires each line independently. The Vulkan
   tests of the viewer run on Linux under lavapipe.
 - Next: draw the views with the palette roles of the active theme instead of fixed colors, make
   the normals and wireframe follow a playing animation, build the batches on the import worker
@@ -145,6 +143,6 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Progress: the upscaler rejects reprojected depth disagreements and drops the moving
   silhouette's history when it reveals the background. The native Vulkan integration
   compares the first uncovered frame with the same view after settling.
-- Review: open the scene through the Swag Scope MCP server and use `scope.model.setCamera` with saved
-  coordinates to repeat a view. Select a probe or screen-space diagnostic with
-  `scope.model.setDiagnostic` and wait for the requested frame before capturing it.
+- Review: open the scene through the Swag Scope MCP server and call `prism.view.camera.set` through
+  `run_command` with the view's target and saved coordinates. Select a probe or screen-space
+  diagnostic with `scope.model.setDiagnostic` and wait for the requested frame before capturing it.

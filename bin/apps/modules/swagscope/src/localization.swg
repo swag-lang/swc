@@ -29,6 +29,8 @@ struct AppStrings
     scene_ExplorerSetups:          string = "Explorer Layouts"
     scene_ExplorerFile:            string = "Folder / File"
     scene_ExplorerExplorerFile:    string = "Folder / Folder / File"
+    scene_ExplorerPane:            string = "Linked Pane"
+    scene_FollowsExplorer:         string = "follows %"
     scene_Stacked:                 string = "Stacked"
     scene_Grid2:                   string = "Grid 2 × 2"
     scene_Grid3:                   string = "Grid 3 × 3"
@@ -125,11 +127,13 @@ struct AppStrings
     explore_DateMonths:            string = "Jan;Feb;Mar;Apr;May;Jun;Jul;Aug;Sep;Oct;Nov;Dec"     // Short month names used in explorer dates.
     explore_DateSameYear:          string = "% · %"                       // Date and time earlier this year.
     explore_DateOtherYear:         string = "% %"                         // Date from an earlier year; date, then year.
-    explore_FilterByType:          string = "Filter by type"              // Tooltip of the file-kind menu in the explorer.
-    explore_Sort:                  string = "Sort files"
+    explore_DateYesterday:         string = "Yesterday · %"               // Time of a file changed the day before.
+    explore_DateWeekdays:          string = "Sun;Mon;Tue;Wed;Thu;Fri;Sat" // Short day names of the past week, Sunday first.
+    explore_FilterByType:          string = "Filter by Type"              // Tooltip of the file-kind menu in the explorer.
+    explore_Sort:                  string = "Sort Files"
     explore_ListingOptions:        string = "Folder options"
-    explore_View:                  string = "Choose view"            // Tooltip of the view choice in the window title bar.
-    explore_Organization:          string = "Arrange thumbnails"     // Tooltip of the thumbnail arrangement choice.
+    explore_View:                  string = "Choose View"            // Tooltip of the view choice in the window title bar.
+    explore_Organization:          string = "Arrange Thumbnails"     // Tooltip of the thumbnail arrangement choice.
     explore_ShowTileCaption:       string = "Show thumbnail captions"
     explore_Columns:               string = "Columns"           // Group of the columns the Details listing can show.
     explore_FitColumns:            string = "Fit to Width"      // Command resizing the Details columns to fill the page.
@@ -204,6 +208,7 @@ struct AppStrings
     explore_Selected:              string = "% selected"                              // Foot of a listing: how many items are chosen.
     explore_SelectedSize:          string = "% selected, %"                           // Foot of a listing: how many files are chosen and what they weigh.
     explore_OneSelected:           string = "1 selected"                              // Foot of a listing: one item is chosen.
+    explore_FreeSpace:             string = "% free"                                  // Foot of a listing: the room left on the folder's volume.
     explore_OneSelectedSize:       string = "1 selected, %"                           // Foot of a listing: one file is chosen, and what it weighs.
     explore_FolderEmpty:           string = "empty"                                   // Inside the picture of a folder that holds nothing.
     size_Byte:                     string = "byte"                                    // Unit of a size of exactly one byte.

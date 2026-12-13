@@ -156,16 +156,18 @@ using Core, Gui, Pixel
     scene.split = 0.18
     workspace.layoutScene()
 
-    // At this extreme width the navigation gives up Forward and keeps Back and the parent folder;
-    // the tools keep their place and the field is closed until asked.
+    // At this extreme width the line keeps the parent folder, the name of the folder and the View
+    // button: the history and the search glyph leave, Ctrl F and the lens still reach the field,
+    // which is closed until asked.
     let header = explorer.header.surfaceRect()
     Swag.require(explorer.upButton.isVisible() and
-                 explorer.backButton.isVisible() and
+                 not explorer.backButton.isVisible() and
                  not explorer.forwardButton.isVisible())
     Swag.require(explorer.modeMenu.isVisible() and
-                 explorer.searchButton.isVisible() and
+                 not explorer.searchButton.isVisible() and
                  not document.searchGroup.isVisible())
-    Swag.require(header.contains(explorer.upButton.surfaceRect()) and header.contains(explorer.searchButton.surfaceRect()))
+    Swag.require(explorer.address.isVisible() and explorer.address.position.width > 0)
+    Swag.require(header.contains(explorer.upButton.surfaceRect()) and header.contains(explorer.modeMenu.surfaceRect()))
     Swag.require(explorer.upButton.surfaceRect().right() <= explorer.address.surfaceRect().x)
     Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
     Swag.require(document.documentHost.position.width == document.clientRect().width)
@@ -182,7 +184,7 @@ using Core, Gui, Pixel
     Swag.require(explorer.list.header.itemWidthForColumn(0) == explorer.list.listView.paddedClientRect().width)
     explorer.setMode(.Details)
     Swag.require(explorer.list.header.itemWidthForColumn(0) == 284 and not explorer.list.scrollWnd.flags.has(.DisableHorizontal))
-    host.clickWnd(explorer.searchButton)
+    host.keyPress(.F, .Control)
     Swag.require(document.searchBox.hasFocus() and explorer.filterOpen)
     host.keyPress(.F6)
     Swag.require(not scene.maximized and document.searchBox.hasFocus())

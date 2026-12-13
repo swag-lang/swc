@@ -114,11 +114,28 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     let corner = corridorPixel(camera, {CorridorHalfWidth - 0.04, 0, 0}, CorridorSize)
 
     // Renders twelve frames of the corridor, with the screen-space occlusion when `occlusion` and
-    // the screen-space diffuse light when `diffuse`, and returns the light of the middle of the
-    // floor and of its corner with a wall.
-    func renderCorridor(gpu: IDevice, target: TargetHandle, camera: OrbitCamera, middle, corner: {x: s32, y: s32}, occlusion, diffuse: bool)->{middle: f32, corner: f32} fail
+    // the screen-space diffuse light when `diffuse`. A black material occlusion map simulates
+    // a glTF surface whose baked visibility says it receives no ambient light. A negative
+    // `materialOcclusion` omits the map, otherwise it sets the map's strength.
+    func renderCorridor(gpu: IDevice, target: TargetHandle, camera: OrbitCamera, middle, corner: {x: s32, y: s32}, occlusion, diffuse: bool, materialOcclusion = -1_f32)->{middle: f32, corner: f32} fail
     {
-        let scene    = glowingCorridor()
+        var scene = glowingCorridor()
+        if materialOcclusion >= 0
+        {
+            let texel: [4] u8 = [0, 255, 0, 255]
+            scene.images.add(Pixel.Image.create(1, 1, .RGBA8, texel))
+            scene.textures.add(Texture{image: 0})
+            scene.materials[0].setTexture(.MetallicRoughness, {texture: 0})
+            scene.materials[0].setTexture(.Occlusion, {texture: 0})
+            scene.materials[0].occlusionStrength = materialOcclusion
+            for ref primitive in scene.meshes[0].primitives
+            {
+                var uv: Array!{Vector2}
+                uv.resize(primitive.positions.count)
+                primitive.texCoordSets.add(#move uv)
+            }
+        }
+
         var renderer = try Renderer.create(gpu)
         renderer.settings.toneMapper = .Clamp
         renderer.settings.environmentIntensity = 0
@@ -156,11 +173,18 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     let probes   = expect renderCorridor(gpu, target, camera, middle, corner, false, false)
     let occluded = expect renderCorridor(gpu, target, camera, middle, corner, true, false)
     let screen   = expect renderCorridor(gpu, target, camera, middle, corner, true, true)
+    let unbaked  = expect renderCorridor(gpu, target, camera, middle, corner, false, false, 0)
+    let baked    = expect renderCorridor(gpu, target, camera, middle, corner, false, false, 1)
     Console.printf("probe occlusion: middle %, % with occlusion, % with diffuse light; corner %, %, %\n", probes.middle, occluded.middle, screen.middle, probes.corner, occluded.corner, screen.corner)
     Swag.require(probes.middle > 0.05, "the probes do not light the corridor")
     Swag.require(Math.abs(occluded.middle - probes.middle) <= probes.middle * 0.05, "the screen-space occlusion darkens light the probes already occlude")
     Swag.require(Math.abs(screen.middle - probes.middle) <= probes.middle * 0.05, "the screen-space diffuse light darkens light the probes already occlude")
     Swag.require(occluded.corner / occluded.middle < probes.corner / probes.middle * 0.9, "the screen-space occlusion leaves the inner corner unoccluded")
+    Console.printf("probe light with material occlusion disabled % and enabled %\n", unbaked.middle, baked.middle)
+    Swag.require(Math.abs(unbaked.middle - probes.middle) <= probes.middle * 0.2,
+                 "the packed map changes probe lighting with material occlusion disabled")
+    Swag.require(Math.abs(baked.middle - unbaked.middle) <= unbaked.middle * 0.05,
+                 "material occlusion darkens traced light")
     Swag.require(device.stats().stateMismatches == 0)
 }
 
@@ -179,7 +203,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
 
     let target = expect gpu.createTarget({width: CorridorSize, height: CorridorSize})
     defer gpu.destroyTarget(target)
-    func wall(gpu: IDevice, target: TargetHandle, tint: Vector3, blocked: bool)->Pixel.Color fail
+    func wall(gpu: IDevice, target: TargetHandle, tint: Vector3, blocked: bool, blendOpacity = -1_f32, rayQueries = false)->Pixel.Color fail
     {
         var scene = glowingCorridor()
         scene.materials[1] = Material{metallic: 0, roughness: 1, baseColor: {0, 0, 0, 1},
@@ -189,7 +213,14 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
         scene.roots.add(1)
         if blocked
         {
-            scene.meshes[0].primitives.add(corridorQuad({0, 2.1, 0}, {0, 0, 3.2}, {0.6, 0, 0}, 0))
+            var material = 0_u32
+            if blendOpacity >= 0
+            {
+                material = cast(u32, scene.materials.count)
+                scene.materials.add(Material{baseColor: {0, 0, 0, blendOpacity}, alphaMode: .Blend, doubleSided: true})
+            }
+
+            scene.meshes[0].primitives.add(corridorQuad({0, 2.1, 0}, {0, 0, 3.2}, {0.6, 0, 0}, material))
         }
 
         var renderer = try Renderer.create(gpu)
@@ -209,9 +240,11 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
         camera.target = {0, 1, -3}
         camera.distance = 1.5
         camera.sceneRadius = 4
+        renderer.settings.tracedReflections.enabled = rayQueries
         var world: RenderWorld
         world.extract(ref scene)
         try renderer.upload(ref scene)
+        renderer.settings.tracedReflections.enabled = false
         for 20
         {
             try renderer.render(ref world, camera, target, {0, 0, 0, 1})
@@ -228,4 +261,20 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
                    red.r, red.g, red.b, blue.r, blue.g, blue.b, dark.r, dark.g, dark.b)
     Swag.require(red.r > red.b + 15 and blue.b > blue.r + 15)
     Swag.require(dark.r + 15 < red.r)
+
+    let clear = expect wall(gpu, target, {1, 0, 0}, true, 0)
+    let half  = expect wall(gpu, target, {1, 0, 0}, true, 0.5)
+    let solid = expect wall(gpu, target, {1, 0, 0}, true, 1)
+    Console.printf("corridor wall red, clear % half % solid %\n", clear.r, half.r, solid.r)
+    Swag.require(Math.abs(cast(s32, clear.r) - red.r) <= 2, "zero blend opacity passes sunlight to the probes")
+    Swag.require(half.r > solid.r + 5 and half.r + 5 < clear.r, "partial coverage passes some sunlight")
+    Swag.require(solid.r <= dark.r + 2, "full blend opacity occludes sunlight from the probes")
+    if gpu.features().rayQuery
+    {
+        let rayRed  = expect wall(gpu, target, {1, 0, 0}, false, rayQueries: true)
+        let rayHalf = expect wall(gpu, target, {1, 0, 0}, true, 0.5, true)
+        Console.printf("corridor wall red with ray queries, clear % half %\n", rayRed.r, rayHalf.r)
+        Swag.require(Math.abs(cast(s32, rayRed.r) - red.r) <= 2, "ray queries preserve the thin sheet's sun visibility")
+        Swag.require(Math.abs(cast(s32, rayHalf.r) - half.r) <= 4, "ray queries preserve blend coverage for probe lighting")
+    }
 }

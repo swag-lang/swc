@@ -5,14 +5,14 @@ struct ActionLibView {}
 
 impl ActionLibView
 {
-    newCmdId("Menu")
-    newCmdId("Ratings")
-    newCmdId("LinkMarkers")
+    const Menu = "capture.library.view.menu"
+    const Ratings = "capture.library.view.ratings"
+    const LinkMarkers = "capture.library.view.linkMarkers"
 }
 
 impl IActionUI for ActionLibView
 {
-    mtd impl accept(cxt: ActionContext)->bool => Utf8.startsWith(cxt.id, "ActionLibView.") and libraryWndOf(cxt) != null
+    mtd impl accept(cxt: ActionContext)->bool => acceptsCommandFamily(cxt.id, "capture.library.view.") and libraryWndOf(cxt) != null
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {

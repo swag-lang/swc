@@ -12,10 +12,10 @@ private struct GpuPrimitive
     extraStride: u32
     indices:     BufferHandle
     indexCount:  u32
-    material:    u32               // Index in `Renderer.materials`, never `NoMaterial`.
-    key:         u64               // Shader key bits of the material and the vertex streams.
-    center:      Vector3           // Center of the local box, for sorting transparent draws.
-    pipelines:   [24] u32          // Pipeline cache index by pass, mirroring and deformation, once resolved.
+    material:    u32          // Index in `Renderer.materials`, never `NoMaterial`.
+    key:         u64          // Shader key bits of the material and the vertex streams.
+    center:      Vector3      // Center of the local box, for sorting transparent draws.
+    pipelines:   [28] u32     // Pipeline cache index by pass, mirroring and deformation, once resolved.
 
     // A cooked primitive draws levels of detail instead of the buffers above: entries
     // `levelFirst` to `levelFirst + levelCount` of `Renderer.meshLevels`, finest first, of which
@@ -37,7 +37,7 @@ private struct GpuMaterial
     key:          u64                                  // Shader key bits of the material.
     viewTextures: u64                                  // Texture slot bits overridden by the current view.
     transparent:  bool                                 // Whether it is drawn by the transparent pass.
-    filtersLight: bool                                 // A nonmetallic diffuse component can transmit direct light.
+    filtersLight: bool                                 // Whether the shadow filter draws this material.
 }
 
 // Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.
@@ -49,6 +49,7 @@ private struct DrawPipelines
     level:        u32     // Entry of `Renderer.meshLevels` it draws, `NoLevel` for the buffers of its primitive.
     fade:         f32     // Its share of a crossfade between two levels, as `ForwardConstants.levelFade` takes it.
     casterOffset: f32     // How far a caster moves away from the light, as `ForwardConstants.casterOffset` takes it.
+    picking:      u32 = PipelineCache.Missing     // In the optional editor pass.
 }
 
 // The second draw of a draw in a crossfade, added once the camera's draws are compacted.
@@ -226,7 +227,7 @@ struct Renderer
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
     retainShadowAtlas:  bool                     // A View owns the world and invalidates the atlas whenever it poses it.
     punctualOnly:       bool                    // The frame has only punctual lights and a black environment.
-    thinShadows:        bool                    // The uploaded scene includes diffuse transmission.
+    thinShadows:        bool                    // The uploaded scene includes casters that filter direct light.
     rayStructures:      RayTracingScene          // Acceleration structures of `rayScene`, on devices with ray queries.
     postProcessing:     bool                     // Whether the current frame runs `post`.
     rayScene:           RayScene                 // The uploaded scene for the traced passes, on devices with compute.
@@ -251,11 +252,13 @@ struct Renderer
     lodPixels:          f32                      // Pixels a unit of length covers at a distance of one in the current frame.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
-    drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
-    drawPipelines:   Array!{DrawPipelines}       // Pipelines of each kept draw, indexed like `drawItems`.
-    drawKeys:        Array!{u64}                 // Opaque draws: pipeline, material, then index in `drawItems`.
-    transparentKeys: Array!{u64}                 // Transparent draws: distance, farthest first, then index.
-    cullBatches:     Array!{Array!{DrawItem}}    // Draws kept by each culling job.
+    drawItems:       Array!{DrawItem}          // Draws the camera sees, then the casters of each shadow view.
+    drawPipelines:   Array!{DrawPipelines}     // Pipelines of each kept draw, indexed like `drawItems`.
+    pickingTarget:   TargetHandle
+    pickingSize:     {width: u32, height: u32}
+    drawKeys:        Array!{u64}     // Opaque draws: pipeline, material, then index in `drawItems`.
+    transparentKeys: Array!{u64}     // Transparent draws: distance, farthest first, then index.
+    cullBatches:     Array!{Array!{DrawItem}}     // Draws kept by each culling job.
 }
 
 impl Renderer
@@ -289,7 +292,8 @@ impl Renderer
     private const ParallelSortDraws = 8192_u64
 
     // Pipelines of a primitive before any is resolved.
-    private const Unresolved: [24] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+    private const Unresolved: [28] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
@@ -436,6 +440,7 @@ impl Renderer
         .release()
         .releaseViewState(ref .viewState)
         .graph.release(.device)
+        .device.destroyTarget(.pickingTarget)
         for ref slot in .views where slot.state
         {
             .releaseViewState(slot.state)
@@ -1000,7 +1005,39 @@ impl Renderer
         try .renderView(world, camera, target, background, overlays)
     }
 
-    private mtd renderView(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay) fail
+    // Renders the display and returns the depth and instance snapshot of the same view.
+    //
+    // The picking pass uses output pixels and the unjittered camera. It draws the resident
+    // surfaces, including deformation and alpha masks. Fully transparent fragments and overlays
+    // do not pick. The readback waits for the GPU. Fails as [[Prism.Renderer.render]] does, or
+    // when the picking attachment or its readback fails. The device must implement
+    // [[Prism.ITargetTexelReadback]].
+    mtd renderPicking(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = [])->PickingBuffer fail
+    {
+        if .device is ITargetTexelReadback as readback
+        {
+            let desc = try .device.targetDesc(target)
+            try .beginStreamingFrame()
+            if desc.width != .pickingSize.width or desc.height != .pickingSize.height
+            {
+                let next = try .device.createTarget({width: desc.width, height: desc.height, format: .Rgba32Float})
+                .device.destroyTarget(.pickingTarget)
+                .pickingTarget = next
+                .pickingSize   = {desc.width, desc.height}
+            }
+
+            try .renderView(world, camera, target, background, overlays, .pickingTarget)
+            let reading = .frameProfiler.beginWait("picking readback")
+            defer .frameProfiler.endJob(reading)
+            let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, desc.width) / desc.height))
+            return PickingBuffer{width: desc.width, height: desc.height, texels: try readback.readTargetTexels(.pickingTarget),
+                                 generations: world.generations, inverseViewProjection: projection.inverted()}
+        }
+
+        fail Errors.BadParameterError{"picking needs a device with target texel readback"}
+    }
+
+    private mtd renderView(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay, picking: TargetHandle = {}) fail
     {
         defer #fail
         {
@@ -1086,7 +1123,7 @@ impl Renderer
         .measureViewDemand(world, camera, outputWidth, outputHeight)
 
         let draws = profiler.beginJob("prepare draws")
-        try .prepareDraws(world, eye, forward)
+        try .prepareDraws(world, eye, forward, picking.isValid())
         profiler.endJob(draws)
 
         let deforming = profiler.beginJob("deformation upload")
@@ -1097,7 +1134,7 @@ impl Renderer
         try .uploadTables(world)
         profiler.endJob(drawing)
 
-        // A mask samples its base color and opacity at the frame's texture bias. Streaming
+        // Casters with opacity sample their textures at the frame's texture bias. Streaming
         // can also replace caster geometry or texture levels independently of the world's pose.
         let mipBias = temporalUpscaling ? Math.log2(cast(f32, width) / outputWidth) : 0
         let streamingImages = .imageStreaming and .imageStreaming.images.count != 0
@@ -1203,6 +1240,7 @@ impl Renderer
         profiler.beginFrame(.device, slot)
         let declaring = profiler.beginJob("declare passes")
 
+        var pickingPass: PickingPass
         var depthPass       = DepthPrepass{renderer: me, world: world, frame: frame}
         var gbufferPass     = GBufferPass{renderer: me, world: world, frame: frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
         var forwardPass     = ForwardPass{renderer: me, world: world, frame: frame}
@@ -1287,6 +1325,17 @@ impl Renderer
                 }
             }
 
+            if picking.isValid()
+            {
+                pickingPass = {renderer: me, world: world, frame: frame, target: .importTarget("picking", picking)}
+                pickingPass.frame.viewProjection = outputViewProjection
+                pickingPass.frame.viewport = {outputWidth, outputHeight, 0, 0}
+                let pass = .addPass("picking")
+                readViewTextures(graph, pass, inputs.toSlice())
+                .write(pass, pickingPass.target)
+                recorders.add(ref pickingPass)
+            }
+
             // Refresh the tiles that need drawing before the shading passes sample the atlas.
             var atlas: GraphResource
             if shadowViews
@@ -1325,7 +1374,7 @@ impl Renderer
 
             // Import the traced scene and schedule any pending acceleration structure builds.
             var top: GraphResource
-            if emissive or reflects
+            if emissive or reflects or traces
             {
                 top = me.rayStructures.declare(graph, ref recorders)
             }
@@ -1337,7 +1386,7 @@ impl Renderer
             {
                 if traces
                 {
-                    probes = me.globalIllumination.declare(graph, ref recorders, me.rayScene.constants())
+                    probes = me.globalIllumination.declare(graph, ref recorders, me.rayScene.constants(), top)
                 }
                 else
                 {
@@ -1648,7 +1697,7 @@ impl Renderer
         profiler.endJob(declaring)
 
         try .executeViewGraph(recorders.toSlice(), profiler)
-        if emissive or reflects
+        if emissive or reflects or traces
         {
             .rayStructures.submitted()
         }
@@ -1838,7 +1887,7 @@ impl Renderer
     mtd bakeFallbacks() fail
     {
         var passes: Array!{ShadingPass}
-        passes.add([ShadingPass.Depth, ShadingPass.Opaque, ShadingPass.Transparent, ShadingPass.Shadow, ShadingPass.ShadowFilter])
+        passes.add([ShadingPass.Depth, ShadingPass.Opaque, ShadingPass.Transparent, ShadingPass.Shadow, ShadingPass.ShadowFilter, ShadingPass.Picking])
         if ScreenSpaceLighting.supports(.device.features())
         {
             passes.add(ShadingPass.GBuffer)
@@ -2297,9 +2346,10 @@ private impl Renderer
 
         result.key         = ShaderKey.ofMaterial(material, mask)
         result.transparent = material.alphaMode == .Blend or (not material.unlit and material.transmission > 0)
-        result.filtersLight = not result.transparent and not material.unlit and material.diffuseTransmission.factor > 0 and
-                              material.diffuseTransmission.color != Vector3{} and
-                              (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent())
+        let thinTransmission = not result.transparent and not material.unlit and material.diffuseTransmission.factor > 0 and
+                               material.diffuseTransmission.color != Vector3{} and
+                               (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent())
+        result.filtersLight = (material.alphaMode == .Blend and material.baseColor.w > 0) or thinTransmission
         return result
     }
 
@@ -2347,7 +2397,7 @@ private impl Renderer
             key.bits |= ShaderKey.FilteredLightBit
         }
 
-        if let device = .deferredPipelines
+        if let device = .deferredPipelines where pass != .Picking
         {
             let samples = pass == .Shadow or pass == .ShadowFilter or pass == .GBuffer ? 1 : device.supportedSamples(.settings.samples)
             key.bits |= cast(u64, samples) << ShaderKey.SamplesShift
@@ -2482,17 +2532,21 @@ private impl Renderer
         let shadow  = pass == .Shadow
         let gbuffer = pass == .GBuffer
         var desc    = PipelineDesc{shaders: {shaders.vertex, shaders.fragment},
-                                  fallback: {neutral.vertex, neutral.fragment},
-                                  attributes: attributes[0 until attributeCount],
-                                  uniformBlocks: ForwardPass.UniformBlocks,
-                                  samplers: ForwardPass.Samplers,
-                                  cullMode: shadow or key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
-                                  frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
-                                  depthCompare: pass == .Opaque ? .Equal : .Less,
-                                  depthWrite: pass == .Depth or shadow or gbuffer or (pass == .Transparent and key.alphaMode() != .Blend),
-                                  colorWrite: pass != .Depth and not shadow,
-                                  alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
-                                  blend: pass == .Transparent ? .Alpha : .Opaque}
+                                   fallback: {neutral.vertex, neutral.fragment},
+                                   attributes: attributes[0 until attributeCount],
+                                   uniformBlocks: ForwardPass.UniformBlocks,
+                                   samplers: ForwardPass.Samplers,
+                                   cullMode: shadow or key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
+                                   frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
+                                   depthCompare: pass == .Opaque ? .Equal : .Less,
+                                   depthWrite: pass == .Depth or
+                                               pass == .Picking or
+                                               shadow or
+                                               gbuffer or
+                                               (pass == .Transparent and key.alphaMode() != .Blend),
+                                   colorWrite: pass != .Depth and not shadow,
+                                   alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
+                                   blend: pass == .Transparent ? .Alpha : .Opaque}
         desc.pushConstantBytes = #sizeof(ForwardConstants)
 
         if shadow
@@ -2505,8 +2559,13 @@ private impl Renderer
         if pass == .ShadowFilter
         {
             desc.attachments = {color: .Rgba16Float, samples: 1}
-            desc.cullMode = .None
-            desc.depthWrite = true
+            desc.cullMode    = .None
+            desc.depthWrite  = true
+        }
+
+        if pass == .Picking
+        {
+            desc.attachments = {color: .Rgba32Float, samples: 1}
         }
 
         // The G-buffer stores normals and motion in two single-sampled color images.
@@ -2626,7 +2685,7 @@ private impl Renderer
         return views
     }
 
-    // Adds the opaque and masked casters culled against `view` to the draw lists of the frame,
+    // Adds the depth and filter casters culled against `view` to the draw lists of the frame,
     // with their shadow pipelines, and lists them in the view's keys, by pipeline and material.
     // Deformed instances cast the shape the camera sees.
     mtd addShadowDraws(world: *const RenderWorld, view: *ShadowView) fail
@@ -2642,13 +2701,14 @@ private impl Renderer
         for item in view.items where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
         {
             let gpu = ref .primitives[item.primitive]
-            if .materials[gpu.material].transparent
+            let material = ref .materials[gpu.material]
+            if material.transparent and not material.filtersLight
             {
                 continue
             }
 
             let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
-            let filters = .materials[gpu.material].filtersLight
+            let filters = material.filtersLight
             let pipeline = try .pipelineFor(gpu, filters ? .ShadowFilter : .Shadow, false, deformed)
             let cache = not filters and .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
             if not try .materialPipelineReady(pipeline, cache)
@@ -2884,7 +2944,7 @@ private impl Renderer
     }
 
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
-    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3) fail
+    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, picking: bool) fail
     {
         // Coverage and the set of light integrals select the forward pipelines.
         let multisample = .settings.samples > 1
@@ -2945,7 +3005,8 @@ private impl Renderer
                 .drawKeys.add(key | kept)
             }
 
-            .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level, fading ? -choice.fade : 0, 0})
+            let pick = picking ? try .pipelineFor(gpu, .Picking, mirrored, deformed) : PipelineCache.Missing
+            .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level, fading ? -choice.fade : 0, 0, pick})
 
             // A crossfade draws the incoming level too, over the pixels the outgoing one leaves.
             if fading
@@ -3057,11 +3118,11 @@ private func shaderDefines(key: ShaderKey)->String
                                                   "ANISOTROPY", "DIFFUSE_TRANSMISSION", "DIFFUSE_TRANSMISSION_COLOR", "OPACITY"]
     const FeatureNames: [12] string = ["UNLIT", "IOR", "SPECULAR", "CLEARCOAT", "SHEEN", "TRANSMISSION", "VOLUME",
                                        "IRIDESCENCE", "ANISOTROPY", "DISPERSION", "DIFFUSE_TRANSMISSION", "TEXTURE_TRANSFORM"]
-    const PassNames: [6] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW", "PASS_GBUFFER", "PASS_SHADOW_FILTER"]
+    const PassNames:  [7] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW", "PASS_GBUFFER", "PASS_SHADOW_FILTER", "PASS_PICKING"]
     const AlphaNames: [3] string = ["ALPHA_OPAQUE", "ALPHA_MASK", "ALPHA_BLEND"]
 
     var result: String
-    if key.bits == key.fallback().bits
+    if key.bits == key.fallback().bits or key.pass() == .ShadowFilter
     {
         result += "#define FALLBACK_MATERIAL\n"
     }

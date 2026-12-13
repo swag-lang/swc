@@ -64,7 +64,7 @@ impl IWnd for FileTileFactsProbe
     Swag.require(not probe.called)
 }
 
-// At fractional scaling the detail ends at the tile edge and the name scrolls only in its own slot.
+// At fractional scaling the detail ends at the tile edge and the name scrolls only past the tile.
 #test
 {
     var host: Testing.HeadlessHost
@@ -77,5 +77,39 @@ impl IWnd for FileTileFactsProbe
     let name = "Contact sheet.png"
     let room = Painter.measureStringSnapped(name, nnFont(probe.font().regular), deviceScale: probe.deviceScale()) + 1
     Swag.require(not FileTile.nameScrollTicks(probe, name, room))
-    Swag.require(FileTile.nameScrollTicks(probe, name, room, host.theme.fileGlyph(name, false, 14)) > 0)
+    Swag.require(FileTile.nameScrollTicks(probe, name, room - 2) > 0)
+}
+
+struct FileTileStackProbe
+{
+    using wnd: Wnd
+    kind:      FileTile.SpecimenKind
+    painted:   bool
+}
+
+impl IWnd for FileTileStackProbe
+{
+    mtd impl onPaint(evt: *PaintEvent)
+    {
+        var content = FileTile.Content{name: "report.pdf", facts: "PDF", detail: "1 KB"}
+        content.specimen.kind = .kind
+        FileTile.paint(me, evt.paintContext.painter, {10, 10, 180, 180}, ref content, {})
+        .painted = true
+    }
+}
+
+// A specimen whose count is not read yet draws its front sheet alone.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(200, 200)
+    let probe = Wnd.create!{FileTileStackProbe}(ref host.root, {0, 0, 200, 200})
+    for kind in [FileTile.SpecimenKind.Pages, .Comic, .Slides]
+    {
+        probe.kind    = kind
+        probe.painted = false
+        probe.invalidate()
+        discard host.renderSettled()
+        Swag.require(probe.painted)
+    }
 }

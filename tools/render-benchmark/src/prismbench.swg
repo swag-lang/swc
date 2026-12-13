@@ -55,6 +55,7 @@ struct Options
     gi:                   bool                               // Whether Prism's GPU probe volume computes diffuse indirect light.
     giHysteresis:         f32 = -1                           // Hysteresis of the probe volume; negative for Prism's default.
     giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
+    giCascades:           u32                                // Probe cascades from one through four; zero for the Prism default.
     giProxyError:         f32 = -1                           // Error of the level a streamed primitive is traced through, as a fraction of the finest probe spacing; negative for Prism's default.
     probeRayQueries:      bool                               // Build ray-query structures for GI probes without rendering traced reflections.
     beforeSun:            Array!{f32}                        // Direction toward the sun x y z of the frames before the change, with `-before-frames`.
@@ -64,6 +65,7 @@ struct Options
     deferMeshes:          bool                               // Whether a loading measure also streams the geometry left in its files (`ImportOptions.deferMeshBuffers`).
     memoryBudget:         u32                                // MiB of GPU memory streamed images hold in a loading measure; zero for the renderer's default.
     orbitFrames:          u32                                // Frames of a turn around the scene after full detail in a loading measure, the budget checked on each.
+    settleFrames:         u32                                // Frames at full detail before saving a loading measure's image.
     meshLevelError:       f32 = -1                           // Screen pixels the error of a drawn level of detail may cover in a loading measure; negative for the renderer's default.
     farFactor:            f32 = 1                            // Factor on the distance of the camera from the scene in a loading measure, to measure it from afar.
     meshMemoryBudget:     u32                                // MiB of GPU memory streamed geometry holds in a loading measure; zero for the renderer's default.
@@ -183,6 +185,11 @@ func probeSettings(options: Options)->Prism.GlobalIlluminationSettings
     if options.giBudget
     {
         result.rayBudget = options.giBudget
+    }
+
+    if options.giCascades
+    {
+        result.cascades = options.giCascades
     }
 
     if options.giProxyError >= 0
@@ -417,6 +424,10 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     let deviceOpened = watch.elapsedMicroseconds()
     var renderer     = try Prism.Renderer.create(device, {cook: cookOptionsOf(options)})
     renderer.settings = renderSettings(options)
+    renderer.settings.tracedReflections.enabled = options.tracedReflections or options.probeRayQueries
+    deref stage = "environment"
+    try applyLightingEnvironment(ref renderer, options)
+
     if options.uploadBudget
     {
         renderer.setImageUploadBudget(cast(u64, options.uploadBudget) * 1024 * 1024)
@@ -467,13 +478,18 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     camera.sceneRadius *= Math.max(options.farFactor, 1)
     var world: Prism.RenderWorld
     world.extract(scene)
-    if not options.sun.isEmpty()
+    if not options.sun.isEmpty() or not options.points.isEmpty()
     {
         discard try addRigLights(ref world, options)
     }
 
     deref stage = "upload"
     try renderer.upload(scene)
+    if options.probeRayQueries and not options.tracedReflections
+    {
+        renderer.settings.tracedReflections.enabled = false
+    }
+
     let uploaded = watch.elapsedMicroseconds()
 
     deref stage = "first frame"
@@ -559,6 +575,12 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     }
 
     let cooked = cookWatch.elapsedMicroseconds()
+    deref stage = "settle"
+    for options.settleFrames
+    {
+        try renderer.render(world, camera, target, background)
+    }
+
     image = try device.readTarget(target)
 
     deref stage = "level change"
@@ -590,6 +612,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     Console.println("profile ", profileJson(renderer.frameStats()))
     Console.println("ok load=", options.load, " device_us=", opened, " vulkan_device_us=", deviceOpened, " import_us=", imported, " upload_us=", uploaded,
                     " first_frame_us=", first, " data_ready_us=", frames > 1 ? ready : first, " full_detail_us=", full, " frames_to_full=", frames,
+                    " settle_frames=", options.settleFrames,
                     " visible_detail_us=", visible, " streamed=", stats.images, " failed=", stats.failed, " changes=", stats.changes,
                     " evicted=", stats.evicted, " resident=", stats.resident, " peak_resident=", peak, " orbit_us=", orbited,
                     " bytes_read=", stats.loader.bytesRead, " peak_staging=", stats.loader.peakStagingBytes,
@@ -780,6 +803,26 @@ func addRigLights(world: *Prism.RenderWorld, options: Options)->Prism.LightHandl
     }
 
     return result
+}
+
+// Sets the environment of a loading measurement, which can retain textures in their files.
+func applyLightingEnvironment(renderer: *Prism.Renderer, options: Options) fail
+{
+    if not options.sky.isEmpty()
+    {
+        if options.sky.count != 3 or not options.environment.isEmpty()
+        {
+            fail Errors.BadParameterError{"-sky takes three radiance values and cannot be combined with -environment"}
+        }
+
+        try renderer.setEnvironment(constantSky({options.sky[0], options.sky[1], options.sky[2]}))
+        renderer.settings.background = .Environment
+    }
+    else if not options.environment.isEmpty()
+    {
+        let panorama = try Pixel.Image.load(options.environment.toString())
+        try renderer.setEnvironment(panorama)
+    }
 }
 
 // Renders one frame of `world` into `target` and reads it back.

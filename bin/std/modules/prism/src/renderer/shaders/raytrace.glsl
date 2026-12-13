@@ -77,6 +77,8 @@ const uint TraceMaterialDoubleSided = 2u;
 const uint TraceMaterialMasked      = 4u;
 const uint TraceDiffuseTransmission = 8u;
 const uint TraceShadowFilter        = 16u;
+const uint TraceMaterialBlended     = 32u;
+const uint TraceMaterialAlpha       = TraceMaterialMasked | TraceMaterialBlended;
 
 struct TraceHit
 {
@@ -167,15 +169,14 @@ vec3 traceTransformDirection(vec4 r0, vec4 r1, vec4 r2, vec3 d)
 
 // Material record `material`: base color, emission and flags, surface (metallic, roughness, normal
 // scale, specular factor), texture entries and sampler entries of the base color,
-// metallic-roughness, normal and emissive maps, the alpha cutoff, then the diffuse transmission
-// color/factor and the texture and sampler pairs of its factor and its color.
+// metallic-roughness, normal and emissive maps, the alpha cutoff and opacity map entries, then
+// the diffuse transmission color/factor and the texture and sampler pairs of its factor and color.
 vec4  traceMaterialBase(uint material)     { return traceMaterial(material * 8u); }
 vec4  traceMaterialEmission(uint material) { return traceMaterial(material * 8u + 1u); }
 vec4  traceMaterialSurface(uint material)  { return traceMaterial(material * 8u + 2u); }
 uvec4 traceMaterialTextures(uint material) { return floatBitsToUint(traceMaterial(material * 8u + 3u)); }
 uvec4 traceMaterialSamplers(uint material) { return floatBitsToUint(traceMaterial(material * 8u + 4u)); }
 uint  traceMaterialFlags(uint material)    { return floatBitsToUint(traceMaterialEmission(material).w); }
-float traceMaterialCutoff(uint material)   { return traceMaterial(material * 8u + 5u).x; }
 
 vec4 traceSampleTexture(uint textureEntry, uint samplerEntry, vec2 uv)
 {
@@ -195,14 +196,33 @@ vec4 traceDiffuseTransmission(uint material, vec2 uv)
 }
 #endif
 
-// Reports whether a masked material lets the ray through at `uv`.
-bool traceAlphaRejects(uint material, vec2 uv)
+// BLEND describes surface coverage. Sample it independently at each triangle so that the
+// expected visibility is the product of the uncovered fractions along the ray.
+bool traceAlphaRejects(uint material, uint flags, vec2 uv, vec3 origin, vec3 direction, uint instance, uint triangle)
 {
     float alpha = traceMaterialBase(material).a;
-    uint textureEntry = traceMaterialTextures(material).x;
-    if (textureEntry != 0u)
-        alpha *= traceSampleTexture(textureEntry, traceMaterialSamplers(material).x, uv).a;
-    return alpha < traceMaterialCutoff(material);
+    uint baseColorEntry = traceMaterialTextures(material).x;
+    if (baseColorEntry != 0u)
+        alpha *= traceSampleTexture(baseColorEntry, traceMaterialSamplers(material).x, uv).a;
+    vec4 opacity = traceMaterial(material * 8u + 5u);
+    uvec2 map = floatBitsToUint(opacity.yz);
+    if (map.x != 0u)
+        alpha *= traceSampleTexture(map.x, map.y, uv).r;
+
+    if ((flags & TraceMaterialMasked) != 0u)
+        return alpha < opacity.x;
+    if (alpha >= 1.0)
+        return false;
+    if (alpha <= 0.0)
+        return true;
+
+    // Key the sample by ray and triangle so the two traversal paths do not depend on hit order.
+    uvec3 o = floatBitsToUint(origin);
+    uvec3 d = floatBitsToUint(direction);
+    uint seed = tracePcg(o.x + tracePcg(o.y + tracePcg(o.z)));
+    seed = tracePcg(seed + d.x + tracePcg(d.y + tracePcg(d.z)));
+    TraceRandom random = TraceRandom(seed + tracePcg(instance + tracePcg(triangle)));
+    return traceNext(random) >= alpha;
 }
 
 vec2 traceVertexUv(uint index)
@@ -254,7 +274,7 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
     bvec3 parallel  = equal(direction, vec3(0.0));
     vec3 inverse    = 1.0 / mix(direction, vec3(1.0), parallel);
     uint flags      = traceMaterialFlags(primitive.z);
-    bool masked     = (flags & TraceMaterialMasked) != 0u;
+    bool hasAlpha   = (flags & TraceMaterialAlpha) != 0u;
 #ifdef PROBE_TRACES
     bool sheet = anyHit && (flags & TraceShadowFilter) != 0u;
     if (sheet && instance == probeSourceSheet)
@@ -315,10 +335,10 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
             if (guarded > 0.0 && traceGuardSkips(w0, w1, w2, cross(e1, e2), t * dot(worldDirection, traceGuard.xyz), guarded))
                 continue;
 
-            if (masked)
+            if (hasAlpha)
             {
                 vec2 uv = traceVertexUv(tri.x) * (1.0 - u - v) + traceVertexUv(tri.y) * u + traceVertexUv(tri.z) * v;
-                if (traceAlphaRejects(primitive.z, uv))
+                if (traceAlphaRejects(primitive.z, flags, uv, worldOrigin, worldDirection, instance, i))
                     continue;
             }
 
@@ -390,20 +410,44 @@ TraceHit traceScene(vec3 origin, vec3 direction, float tMax, bool anyHit)
 #ifdef PRISM_RAY_QUERY
 PRISM_ACCELERATION_STRUCTURES(traceStructures);
 
-// Reports whether the candidate triangle of `query` is masked out at its texture coordinates.
-bool traceCandidateRejected(rayQueryEXT query)
+// Reports whether the ray passes through a candidate and retains a probe's thin shadow filter.
+bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool anyHit)
 {
     uint  instance  = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
     uvec4 info      = floatBitsToUint(traceInstance(instance * 7u + 6u));
     uvec4 primitive = tracePrimitive(info.x);
-    // Guarded rays also report opaque triangles. Only masked candidates need UVs.
-    if ((traceMaterialFlags(primitive.z) & TraceMaterialMasked) == 0u)
+    uint flags = traceMaterialFlags(primitive.z);
+    bool hasAlpha = (flags & TraceMaterialAlpha) != 0u;
+#ifdef PROBE_TRACES
+    bool sheet = anyHit && (flags & TraceShadowFilter) != 0u;
+    if (sheet && instance == probeSourceSheet)
+        return true;
+#else
+    const bool sheet = false;
+#endif
+    if (!hasAlpha && !sheet)
         return false;
 
-    uvec4 tri       = traceTriangleRecord(primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)));
+    uint triangle   = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
     vec2  w         = rayQueryGetIntersectionBarycentricsEXT(query, false);
-    vec2  uv        = traceVertexUv(tri.x) * (1.0 - w.x - w.y) + traceVertexUv(tri.y) * w.x + traceVertexUv(tri.z) * w.y;
-    return traceAlphaRejects(primitive.z, uv);
+    if (hasAlpha)
+    {
+        uvec4 tri = traceTriangleRecord(triangle);
+        vec2 uv   = traceVertexUv(tri.x) * (1.0 - w.x - w.y) + traceVertexUv(tri.y) * w.x + traceVertexUv(tri.z) * w.y;
+        if (traceAlphaRejects(primitive.z, flags, uv, origin, direction, instance, triangle))
+            return true;
+    }
+
+#ifdef PROBE_TRACES
+    if (sheet)
+    {
+        float t = rayQueryGetIntersectionTEXT(query, false);
+        if (t < probeShadowSheet.t || (t == probeShadowSheet.t && traceEarlier(instance, triangle, probeShadowSheet)))
+            probeShadowSheet = TraceHit(t, instance, triangle, w);
+        return true;
+    }
+#endif
+    return false;
 }
 
 // Reports whether the guard skips the candidate triangle of `query`, traced along `direction`.
@@ -425,8 +469,8 @@ bool traceCandidateGuarded(rayQueryEXT query, vec3 direction)
                            cross(e1, e2), t * dot(direction, traceGuard.xyz), offset);
 }
 
-// Traces the top level of the frame: masked primitives are not opaque, so their candidates are
-// tested here; the others are committed by the traversal.
+// Traces the top level of the frame. Candidates with coverage or a thin filter are tested here;
+// opaque candidates are committed by the traversal.
 TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
 {
     TraceHit hit;
@@ -441,10 +485,16 @@ TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
     uint flags = anyHit ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
     if (traceGuard.w > 0.0)
         flags |= gl_RayFlagsNoOpaqueEXT;
-    rayQueryInitializeEXT(query, traceStructures[traceFrame.structures.x], flags, 0xFFu, origin, 0.0, direction, tMax);
+#ifdef PROBE_TRACES
+    const uint mask = 1u; // Persistent probe lighting excludes deforming instances (bit 1).
+#else
+    const uint mask = 3u;
+#endif
+    // Keep a hit at the ray's origin out of the committed set, as the software walk does.
+    rayQueryInitializeEXT(query, traceStructures[traceFrame.structures.x], flags, mask, origin, min(tMax, 1e-6), direction, tMax);
     while (rayQueryProceedEXT(query))
     {
-        if (!traceCandidateRejected(query) && !traceCandidateGuarded(query, direction))
+        if (!traceCandidateGuarded(query, direction) && !traceCandidateRejected(query, origin, direction, anyHit))
             rayQueryConfirmIntersectionEXT(query);
     }
 

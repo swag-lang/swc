@@ -1,0 +1,83 @@
+#global public
+
+using Core, Core.Math
+
+// A rendered surface selected at one pixel of a [[Prism.PickingBuffer]].
+struct PickingHit
+{
+    public
+    {
+        instance: InstanceHandle     // Instance in the render world of the captured frame.
+        position: Vector3            // World-space position at the center of the pixel.
+        depth:    f32                // Device depth from zero at the near plane to one at the far plane.
+    }
+}
+
+impl PickingHit
+{
+    // Reports whether this sample contains a surface.
+    mtd const isValid()->bool => .instance.isValid()
+}
+
+// Owns the depth and instance readback of an editor frame at its output resolution.
+//
+// The snapshot stays usable after the next render. Resolve an instance only in the world that
+// produced the frame. Pixel coordinates start at the top left of the output. See
+// [[Prism.Renderer.renderPicking]] and [[Prism.View.takePickingFrame]].
+#[Swag.Opaque]
+struct PickingBuffer
+{
+    width, height:         u32
+    texels:                Array!{u8}
+    generations:           Array!{u32}
+    inverseViewProjection: Matrix4x4
+}
+
+impl PickingBuffer
+{
+    // Returns the output dimensions in pixels, or zeroes for an empty buffer.
+    mtd const size()->{width: u32, height: u32} => {.width, .height}
+
+    // Finds the frontmost rendered surface at `(x, y)`, or an empty hit for the background or outside the view.
+    mtd const hit(x, y: u32)->PickingHit
+    {
+        if x >= .width or y >= .height
+        {
+            return {}
+        }
+
+        let index  = (cast(u64, .height - y - 1) * .width + x) * 4
+        let pixels = cast([*] const f32, .texels.storage())
+        if pixels[index + 3] == 0
+        {
+            return {}
+        }
+
+        let slot  = cast(u32, pixels[index + 1]) | (cast(u32, pixels[index + 2]) << 16)
+        let depth = pixels[index]
+        let clip  = Vector3{(cast(f32, x) + 0.5) * 2 / .width - 1,
+                            1 - (cast(f32, y) + 0.5) * 2 / .height,
+                            depth * 2 - 1}
+        return PickingHit{{slot, .generations[slot]}, .inverseViewProjection.transformPoint(clip), depth}
+    }
+}
+
+internal struct PickingPass
+{
+    renderer: *const Renderer
+    world:    *const RenderWorld
+    frame:    FrameUniforms
+    target:   GraphResource
+}
+
+internal impl IRenderPass for PickingPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        commands.beginPass(graph.target(.target), {})
+        commands.setUniforms(ForwardPass.FrameBinding, .frame)
+        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice(), .Picking, commands)
+        recordDraws(.renderer, .world, .renderer.transparentKeys.toSlice(), .Picking, commands)
+        commands.endPass()
+    }
+}

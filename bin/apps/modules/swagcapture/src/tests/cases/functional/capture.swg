@@ -222,16 +222,14 @@ func testAddMonitor(main: *MainWnd, idx: u32)
         let id       = ActionCapture.screenId(idx)
         let recordId = ActionCapture.recordScreenId(idx)
 
-        // A minted id must still carry the owning scope: `acceptOwnCmdIds` routes a
-        // command to its action by that prefix alone.
-        Swag.require(Utf8.startsWith(id, "ActionCapture."))
+        Swag.require(Utf8.startsWith(id, "capture.screen.screen"))
         Swag.require(ActionCapture.screenIndex(id) == idx)
         evt = Gui.Testing.commandState(id)
         Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, id, ref evt))
         Swag.require(not evt.name.isEmpty())
         Swag.require(not evt.disabled)
 
-        Swag.require(Utf8.startsWith(recordId, "ActionCapture."))
+        Swag.require(Utf8.startsWith(recordId, "capture.screen.recordScreen"))
         Swag.require(ActionCapture.recordScreenIndex(recordId) == idx)
         evt = Gui.Testing.commandState(recordId)
         Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, recordId, ref evt))
@@ -280,7 +278,7 @@ func testAddMonitor(main: *MainWnd, idx: u32)
     Swag.require(f.main.lastCaptureCommand() == ActionCapture.screenId(0))
     f.main.lastCapture = ActionCapture.recordScreenId(0)
     Swag.require(f.main.lastCaptureCommand() == ActionCapture.recordScreenId(0))
-    f.main.lastCapture = "ActionCapture.Screen7"
+    f.main.lastCapture = ActionCapture.screenId(7)
     Swag.require(f.main.lastCaptureCommand() == ActionCapture.Area)
 }
 

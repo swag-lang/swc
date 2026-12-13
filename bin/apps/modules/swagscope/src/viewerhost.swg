@@ -31,6 +31,7 @@ struct ViewerSession
     waitingForReading:   bool
     retire:              maybe Viewer.Retire
     lensSource:          maybe Viewer.LensSource
+    commandSource:       maybe Viewer.CommandSource
     describeInformation: maybe Viewer.DescribeInformation
     localInformation:    maybe Viewer.DescribeInformation
     details:             String
@@ -494,6 +495,11 @@ impl Viewer.Host for ViewerPluginHost
     mtd impl setLensSource(source: Viewer.LensSource)
     {
         .session.lensSource = source
+    }
+
+    mtd impl setCommandSource(source: Viewer.CommandSource)
+    {
+        .session.commandSource = source
     }
 
     mtd impl setLifecycle(api: Viewer.LifecycleApi)

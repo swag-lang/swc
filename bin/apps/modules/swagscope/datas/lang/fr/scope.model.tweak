@@ -20,16 +20,14 @@ ui_DaylightDetail Ciel physique et soleil à l’heure choisie.
 ui_SceneLighting  Éclairage de la scène
 ui_SceneLightingDetail Lumières de la scène, ou éclairage studio si elle n’en contient pas.
 ui_NeutralLightingDetail Éclairage uniforme pour inspecter la géométrie.
-ui_Camera         Navigation à la souris
-ui_CursorOrbit    Orbite au pointeur
-ui_FlyCamera      Première personne
-ui_OrbitCameraDetail Glisser pour orbiter, molette pour zoomer au pointeur.
-ui_FlyCameraDetail Glisser pour regarder, molette pour avancer ou reculer.
+ui_CameraControls % · Bouton gauche pour orbiter · Bouton droit pour regarder · Bouton central pour déplacer · Molette pour zoomer au pointeur
 ui_KeyboardNavigation ZQSD ou flèches · Maj + flèches pour orbiter
-cmd_MouseNavigation Navigation à la souris…
-ui_MouseNavigationHint Navigation à la souris · %
 ui_EnableDebugForGrid Activer l’affichage de débogage pour voir la grille
 cmd_ResetCamera    Recentrer la caméra
+cmd_FrameTimings   Temps de rendu
+ui_FrameTimingCpu  CPU %{f1} ms
+ui_FrameTimingGpu  CPU %{f1} ms · GPU %{f1} ms
+ui_FrameTimingWaiting En attente d’une mesure.
 cmd_ResetModelOptions Réinitialiser la vue
 ui_Degrees        %°
 ui_Animation      Animation

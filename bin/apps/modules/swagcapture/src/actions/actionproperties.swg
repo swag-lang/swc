@@ -5,11 +5,13 @@ struct ActionProperties {}
 
 impl ActionProperties
 {
-    newCmdId("Color")
-    newCmdId("Choice")
-    newCmdId("ImageKind")
-    newCmdId("StepNumber")
-    newCmdId("TextAlignment")
+    const CommandPrefix = "capture.properties."
+
+    const Color = "capture.properties.color"
+    const Choice = "capture.properties.choice"
+    const ImageKind = "capture.properties.imageKind"
+    const StepNumber = "capture.properties.stepNumber"
+    const TextAlignment = "capture.properties.textAlignment"
 
     const Ids = [Color, Choice, ImageKind, StepNumber, TextAlignment]
 }

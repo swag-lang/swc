@@ -798,3 +798,13 @@ interface IDevice
     // colors are clamped to the range from 0 to 1.
     mtd readTarget(target: TargetHandle)->Pixel.Image fail
 }
+
+// Optional device capability used by [[Prism.Renderer.renderPicking]] to preserve raw texels.
+interface ITargetTexelReadback
+{
+    // Copies color image zero of `target`, resolved to one sample, in its native texel format.
+    //
+    // Waits for the GPU. The result owns tightly packed rows starting with the bottom row.
+    // Fails when `target` does not belong to this device or when the transfer fails.
+    mtd readTargetTexels(target: TargetHandle)->Array!{u8} fail
+}

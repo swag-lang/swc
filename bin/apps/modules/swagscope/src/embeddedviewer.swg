@@ -296,15 +296,12 @@ private impl EmbeddedViewer
         for choice, index in .choices
         {
             let plugin = ref .owner.index.plugins[choice.pluginIndex]
-            let item   = menu.addRadioItem(plugin.displayName(), Format.toString("scope.embedded.viewer.%", index), checked: index == .activeIndex)
+            let item   = menu.addRadioItem(plugin.displayName(), ChooseEmbeddedViewer, checked: index == .activeIndex)
             item.icon = .owner.pluginIcon(plugin, themeRowIconSize(.themeMetrics()))
+            item.setArguments(["--viewer", choice.key.toString()])
         }
 
-        let chosen = menu.doModal(.viewerMenu, autoDestroy: true) orelse ""
-        for index in .choices.count where chosen == Format.toString("scope.embedded.viewer.%", index).toString()
-        {
-            discard .activate(cast(u32, index))
-        }
+        discard menu.doModal(.viewerMenu, autoDestroy: true)
     }
 
     // Stands the viewer's commands on their mini-bar at the foot of the document, as wide as they
@@ -551,8 +548,33 @@ private impl EmbeddedViewer
     }
 }
 
+private const ChooseEmbeddedViewer = "scope.embedded.chooseViewer"
+
+private struct EmbeddedViewerOptions
+{
+    viewer: String
+}
+
 private impl IWnd for EmbeddedViewer
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = evt.id == ChooseEmbeddedViewer
+        if not evt.accepted
+        {
+            return
+        }
+
+        let arguments = CommandLine.argumentViews(evt.arguments.toSlice())
+        var options: EmbeddedViewerOptions
+        discard catch CommandLine.parse(ref options, arguments.toSlice()) { return; }
+        for ref choice, index in .choices where choice.key == options.viewer
+        {
+            discard .activate(cast(u32, index))
+            return
+        }
+    }
+
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
         if .sideSplitter != null

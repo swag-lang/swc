@@ -54,24 +54,12 @@ enum LightingMode: u8
     Neutral
 }
 
-enum CameraMode: u8
-{
-    Orbit
-    Fly
-}
-
 enum MouseGesture: u8
 {
     None
     Orbit
     Look
     Pan
-}
-
-struct LoadedModel
-{
-    scene: Prism.Scene
-    cursorGeometry: CursorGeometry
 }
 
 // A setting of the model viewer that is on or off: a toggle in the options and a command of the
@@ -95,7 +83,6 @@ enum OptionsPage: u8
 {
     RenderView
     Light
-    Camera
     Display
     Grid
     Performance
@@ -104,7 +91,7 @@ enum OptionsPage: u8
 }
 
 // Pages of the options sheet, in the order the first page links to them.
-const OptionsPages: [?] OptionsPage = [.RenderView, .Light, .Display, .Performance, .Debug, .Camera, .Animation]
+const OptionsPages: [?] OptionsPage = [.RenderView, .Light, .Display, .Performance, .Debug, .Animation]
 
 // Returns the page of the options sheet that holds the toggle of `option`.
 func pageOf(option: ViewSwitch)->OptionsPage
@@ -196,7 +183,6 @@ func pageWording(option: OptionsPage)->PageWording
     {
     case .RenderView:  return {strings.ui_RenderView, .Options}
     case .Light:       return {strings.ui_Light, .Appearance}
-    case .Camera:      return {strings.ui_Camera, .Eye}
     case .Display:     return {strings.ui_Display, .Eye}
     case .Grid:        return {strings.ui_Grid, .Grid}
     case .Debug:       return {strings.ui_Debug, .Eye}
@@ -241,11 +227,6 @@ private func lightingLabel(mode: LightingMode)->string
     case .Scene:    return strings.ui_SceneLighting
     case .Neutral:  return strings.ui_NeutralLighting
     }
-}
-
-func cameraModeLabel(mode: CameraMode)->string
-{
-    return mode == .Orbit ? texts().ui_CursorOrbit : texts().ui_FlyCamera
 }
 
 func cameraAxes(camera: *const Prism.OrbitCamera)->{right, up, back: Math.Vector3}
@@ -417,47 +398,53 @@ struct ModelView
     {
         info: *Wnd
         optionsButton: *IconButton
-        cameraButton: *IconButton
     }
 
-    view:          maybe *Prism.View
-    settings:      ViewerSettings    // A fresh set of controls for each opened model.
-    debug:         maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
-    grid:          maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
-    views:         DebugViews     // Bounds, normals, wireframe and frame rate over the scene.
-    load:          Viewer.BackgroundLoad!{LoadedModel}
-    closing:       Viewer.BackgroundOperation
-    services:      Viewer.HostServices
-    failure:       Viewer.FailureDiagnostic
-    camera:        Prism.OrbitCamera
-    initialCamera: Prism.OrbitCamera
-    cameraMode:    CameraMode
-    cursorGeometry: CursorGeometry
-    orbitPivot:    Math.Vector3
-    flyVelocity:   Math.Vector3
-    navigationClock: Time.Stopwatch
-    texture:       Texture
-    sharedTextures: [2] Texture
-    sharedSlot:    u32             // Texture held by OpenGL until its replacement arrives.
-    frameWidth:    u32
-    frameHeight:   u32
-    hudDensity:    f32 = 1        // Physical pixels per logical pixel of the last HUD settings.
-    cameraRevision:    u64
-    requestedCamera:   u64
-    collectedCamera:   u64
-    displayedCamera:   u64
-    paintedFrames:     u64
-    preparing:    bool          // The imported model has yet to produce a frame.
-    framesShown:   u64             // Frames that came back and were shown.
-    inFlight:      bool            // Whether a frame was asked for and has not come back yet.
-    stale:         bool = true     // Whether the camera or the size changed since the last request.
-    gesture:       MouseGesture
-    dragOrigin:    Math.Point
-    nodeCount:     u64
-    meshCount:     u64
-    triangleCount: u64
-    sceneRadius:   f32  = 1
-    hasSceneLights: bool
+    commandProvider:  Prism.ViewCommands
+    view:             maybe *Prism.View
+    settings:         ViewerSettings                     // A fresh set of controls for each opened model.
+    debug:            maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
+    grid:             maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
+    views:            DebugViews                         // Bounds, normals, wireframe and frame rate over the scene.
+    load:             Viewer.BackgroundLoad!{Prism.Scene}
+    closing:          Viewer.BackgroundOperation
+    services:         Viewer.HostServices
+    failure:          Viewer.FailureDiagnostic
+    camera:           Prism.OrbitCamera
+    initialCamera:    Prism.OrbitCamera
+    picking:          Prism.PickingBuffer     // Geometry of the image last painted.
+    collectedPicking: Prism.PickingBuffer
+    requestedFrame:   u64
+    collectedFrame:   u64
+    displayedFrame:   u64
+    commandTarget:    String
+    timingNotice:     maybe *Toast
+    panDepth:         f32
+    orbitPivot:       Math.Vector3
+    flyVelocity:      Math.Vector3
+    navigationClock:  Time.Stopwatch
+    texture:          Texture
+    sharedTextures:   [2] Texture
+    sharedSlot:       u32     // Texture held by OpenGL until its replacement arrives.
+    frameWidth:       u32
+    frameHeight:      u32
+    hudDensity:       f32  = 1     // Physical pixels per logical pixel of the last HUD settings.
+    cameraRevision:   u64
+    requestedCamera:  u64
+    collectedCamera:  u64
+    displayedCamera:  u64
+    paintedFrames:    u64
+    preparing:        bool            // The imported model has yet to produce a frame.
+    framesShown:      u64             // Frames that came back and were shown.
+    inFlight:         bool            // Whether a frame was asked for and has not come back yet.
+    stale:            bool = true     // Whether the camera or the size changed since the last request.
+    gesture:          MouseGesture
+    dragOrigin:       Math.Point
+    nodeCount:        u64
+    meshCount:        u64
+    triangleCount:    u64
+    sceneRadius:      f32  = 1
+    hasSceneLights:   bool
 
     // Playback of the scene's clips: the player the render thread poses the scene with, and the
     // clock that advances it.
@@ -499,6 +486,11 @@ impl ModelView
             .services        = host.services()
             .camera          = defaultCamera()
             .initialCamera   = .camera
+            .commandTarget   = Guid128.random().toString()
+            .commandProvider = {view: view, camera: ref .camera, cameraChanged: func|owner = result|()->Prism.CameraChange
+            {
+                return owner.submitCommandCamera()
+            }}
             .registerAction!{ModelCommands}()
             for option in ModelCommands.Switches
             {
@@ -511,10 +503,9 @@ impl ModelView
 
             let size = themeActionButtonSize(.themeMetrics())
             let menu = themeDropDownButtonWidth(.themeMetrics())
-            .info = host.createInfoGroup(2 * size + 2 * menu)
+            .info = host.createInfoGroup(2 * size + menu)
             .info.owner = result
             .createReadingCommand(ModelCommands.Recenter, size)
-            .cameraButton = .createReadingCommand(ModelCommands.Navigation, menu, opensSheet: true)
             .createReadingCommand(ModelCommands.Grid, size)
             .optionsButton = .createReadingCommand(ModelCommands.Options, menu, opensSheet: true)
         }
@@ -555,15 +546,16 @@ impl ModelView
     }
 
     // Hands the imported scene to the render thread and frames it.
-    mtd showScene(model: #move LoadedModel)
+    mtd showScene(model: #move Prism.Scene)
     {
-        let scene = ref model.scene
-        .cursorGeometry = #move model.cursorGeometry
-        .preparing = true
-        .nodeCount     = scene.nodes.count
-        .meshCount     = scene.meshes.count
-        .triangleCount = scene.triangleCount()
-        .hasSceneLights = not scene.lights.isEmpty()
+        let scene = ref model
+        .picking          = {}
+        .collectedPicking = {}
+        .preparing        = true
+        .nodeCount        = scene.nodes.count
+        .meshCount        = scene.meshes.count
+        .triangleCount    = scene.triangleCount()
+        .hasSceneLights   = not scene.lights.isEmpty()
         .camera.fitScene(scene)
         .initialCamera = .camera
         .orbitPivot = .camera.target
@@ -571,7 +563,7 @@ impl ModelView
         .views.build(scene, .sceneRadius, .settings)
         .prepareAnimation(scene)
         .view!.setRenderSettings(.frameSettings())
-        .view.setScene(#move model.scene)
+        .view.setScene(#move model)
         .stale = true
         .invalidate()
     }
@@ -623,7 +615,7 @@ impl ModelView
         .views.show(.settings)
         .view.setRenderSettings(.frameSettings())
         let camera = .frameCamera()
-        .view.request(camera, width, height, background)
+        .requestedFrame  = .view.request(camera, width, height, background, picking: true)
         .requestedCamera = .cameraRevision
         .stale    = false
         .inFlight = true
@@ -635,11 +627,13 @@ impl ModelView
     {
         if .collectFrame()
         {
+            .collectedPicking = .view!.takePickingFrame(.requestedFrame)
             let first = .preparing
             .preparing = false
             .inFlight    = false
             .framesShown += 1
             .collectedCamera = .requestedCamera
+            .collectedFrame = .requestedFrame
             .invalidate()
 
             if first
@@ -933,9 +927,8 @@ impl ModelView
             .invalidateCamera()
 
         case .Pan:
-            let axes = cameraAxes(ref .camera)
-            let depth = Math.max((.camera.position() - .orbitPivot).dot(axes.back), .sceneRadius * 0.05)
-            let units = .unitsPerPixel(depth)
+            let axes  = cameraAxes(ref .camera)
+            let units = .unitsPerPixel(.panDepth)
             .translateCamera((axes.up * delta.y - axes.right * delta.x) * units)
 
         case .None:
@@ -950,31 +943,35 @@ impl ModelView
 
     mtd cursorPivot(position: Math.Point)->Math.Vector3
     {
-        let rect = .clientRect()
-        let axes = cameraAxes(ref .camera)
-        let units = .unitsPerPixel(1)
+        let rect      = .clientRect()
+        let axes      = cameraAxes(ref .camera)
+        let eye       = .camera.position()
+        let units     = .unitsPerPixel(1)
         let direction = -axes.back + axes.right * ((position.x - rect.horzCenter()) * units) +
-                                    axes.up * ((rect.vertCenter() - position.y) * units)
-        let ray = Geometry.Ray3{.camera.position(), direction}
-        let clip = .frameCamera().depthRange()
-        let hit = .cursorGeometry.hitDistance(ray, clip.nearPlane, clip.farPlane)
-        if hit < clip.farPlane
+                        axes.up * ((rect.vertCenter() - position.y) * units)
+        let size = .picking.size()
+        if size.width and rect.contains(position)
         {
-            return ray.pointAt(hit)
+            let x   = cast(u32, (position.x - rect.x) * size.width / rect.width)
+            let y   = cast(u32, (position.y - rect.y) * size.height / rect.height)
+            let hit = .picking.hit(x, y)
+            if hit.isValid()
+            {
+                // The displayed frame may be one camera step behind the pointer event.
+                let depth = (eye - hit.position).dot(axes.back)
+                if depth > 0
+                {
+                    return eye + direction * depth
+                }
+            }
         }
 
-        let depth = Math.max((ray.origin - .orbitPivot).dot(axes.back), .sceneRadius * 0.05)
-        return ray.pointAt(depth)
+        let depth = Math.max((eye - .orbitPivot).dot(axes.back), .sceneRadius * 0.05)
+        return eye + direction * depth
     }
 
     mtd zoomCamera(position: Math.Point, delta: f32)
     {
-        if .cameraMode == .Fly
-        {
-            .translateCamera(-cameraAxes(ref .camera).back * (.sceneRadius * 0.06 * delta))
-            return
-        }
-
         .orbitPivot = .cursorPivot(position)
         let eye = .camera.position()
         let distance = .camera.distance
@@ -1015,14 +1012,6 @@ impl ModelView
         return button
     }
 
-    mtd showMouseNavigation()
-    {
-        let sheet = OptionSheet.View.create(.cameraButton, func|view = me|(page) { view.describeCameraOptions(page) }, owner: me)
-        sheet.afterChoice = .Close
-        sheet.doModal(.cameraButton, autoDestroy: true)
-        .setFocus()
-    }
-
     mtd resetCamera()
     {
         .stopNavigation()
@@ -1035,34 +1024,9 @@ impl ModelView
     mtd resetOptions()
     {
         .settings = {}
-        .setCameraMode(.Orbit)
         .resetCamera()
         .resetAnimation()
         .views.show(.settings)
-    }
-
-    mtd setCameraMode(mode: CameraMode)
-    {
-        if .cameraMode != mode
-        {
-            .stopNavigation()
-            .cameraMode = mode
-            .gridChanged()
-        }
-    }
-
-    mtd describeCameraOptions(page: *OptionSheet.Page)
-    {
-        let strings = texts()
-        for id in ModelCommands.CameraModes
-        {
-            let state = .sendComputeCommandStateEvent(id)
-            let detail = id == ModelCommands.CursorOrbit ? strings.ui_OrbitCameraDetail : strings.ui_FlyCameraDetail
-            page.addChoice(state.name, state.checked, func|view = me, id|() { view.sendCommandEvent(id) },
-                           detail: detail, icon: state.icon)
-        }
-
-        page.addHeading(strings.ui_KeyboardNavigation)
     }
 
     // Opens the rendering, inspection and playback options.
@@ -1115,7 +1079,6 @@ impl ModelView
         {
         case .RenderView:   .describeRenderViews(page)
         case .Light:        .describeLightOptions(page)
-        case .Camera:       .describeCameraOptions(page)
         case .Display:      .describeDisplayOptions(page)
         case .Grid:         .describeGridOptions(page)
         case .Performance: .describePerformanceOptions(page)
@@ -1136,9 +1099,6 @@ impl ModelView
 
         case .Light:
             return String.from(lightingLabel(.lightingMode()))
-
-        case .Camera:
-            return String.from(cameraModeLabel(.cameraMode))
 
         case .Display:
             return .pageSummary(.Grid)
@@ -1508,15 +1468,11 @@ impl ModelView
         .describeTuningCommands(entries)
         let strings = texts()
         let stops   = .settings.exposureStops
-        for id in [ModelCommands.Options, ModelCommands.Reset, ModelCommands.Recenter, ModelCommands.Navigation]
+        for id in [ModelCommands.Options, ModelCommands.Reset, ModelCommands.Recenter, ModelCommands.FrameTimings]
         {
             entries.addCommand(id, me)
         }
 
-        for id in ModelCommands.CameraModes
-        {
-            entries.addCommand(id, me)
-        }
         if entries.collectingCommands
         {
             for id in ModelCommands.Parameterized
@@ -1623,7 +1579,7 @@ impl IWnd for ModelView
             return
         }
 
-        var model: LoadedModel
+        var model: Prism.Scene
         .failure = .load.finishDiagnostic(ref model)
         if .failure.kind != .None
         {
@@ -1668,7 +1624,13 @@ impl IWnd for ModelView
         {
             // Until the frame of a new size arrives, the previous one is stretched over the window.
             evt.paintContext.painter.drawTexture(.clientRect(), texture)
+            if .paintedFrames != .framesShown
+            {
+                .picking = #move .collectedPicking
+            }
+
             .displayedCamera = .collectedCamera
+            .displayedFrame = .collectedFrame
             .paintedFrames = .framesShown
         }
     }
@@ -1714,34 +1676,33 @@ impl IWnd for ModelView
         let position = .surfaceToLocal(evt.surfacePos)
         switch evt.kind
         {
-        case .Pressed where .gesture == .None and (evt.button == .Left or evt.button == .Middle):
+        case .Pressed where .gesture == .None and (evt.button == .Left or evt.button == .Middle or evt.button == .Right):
             .setFocus()
             .captureMouse()
-            .dragOrigin = position
+            .dragOrigin  = position
+            .flyVelocity = {}
             if evt.button == .Middle
             {
-                .gesture = .Pan
+                let pivot = .cursorPivot(position)
+                let depth = (.camera.position() - pivot).dot(cameraAxes(ref .camera).back)
+                .panDepth = Math.max(depth, .frameCamera().depthRange().nearPlane)
+                .gesture  = .Pan
             }
-            else if evt.modifiers.has(.Shift)
-            {
-                .gesture = .Orbit
-            }
-            else if .cameraMode == .Orbit
-            {
-                .orbitPivot = .cursorPivot(position)
-                .gesture = .Orbit
-            }
-            else
+            else if evt.button == .Right
             {
                 .gesture = .Look
             }
-
-            if .gesture == .Orbit
+            else
             {
-                .flyVelocity = {}
+                if not evt.modifiers.has(.Shift)
+                {
+                    .orbitPivot = .cursorPivot(position)
+                }
+
+                .gesture = .Orbit
             }
 
-        case .Released where .gesture != .None and evt.button == (.gesture == .Pan ? .Middle : .Left):
+        case .Released where .gesture != .None and evt.button == (.gesture == .Pan ? .Middle : (.gesture == .Look ? .Right : .Left)):
             .releaseMouse()
             .gesture = .None
 
@@ -1881,14 +1842,12 @@ impl ModelView
 func defaultCamera()->Prism.OrbitCamera => {yaw: Angle.fromDegrees(30), pitch: Angle.fromDegrees(20)}
 
 // Imports a scene file; runs on a background worker.
-func loadScene(fileName: string)->LoadedModel fail
+func loadScene(fileName: string)->Prism.Scene fail
 {
     // Keep the vertex inspection overlays immediately available on small models.
     const InlineSceneBytes = 32 * 1024 * 1024_u64
     let large = (try File.info(fileName)).size > InlineSceneBytes
-    var scene = try Prism.Scene.load(fileName, {deferMeshBuffers: large, deferImageFiles: large})
-    var geometry = CursorGeometry.build(ref scene)
-    return {#move scene, #move geometry}
+    return try Prism.Scene.load(fileName, {deferMeshBuffers: large, deferImageFiles: large})
 }
 
 func createViewer(host: Viewer.Host)
@@ -1898,6 +1857,7 @@ func createViewer(host: Viewer.Host)
         let view = try ModelView.create(host)
         host.attachView(view)
         host.setLensSource(func|view|(entries) { view.describeLens(entries) })
+        host.setCommandSource(func|view|(catalog, label) fail { try view.registerViewCommands(catalog, label) })
         let loading: Viewer.IsLoading = func|view|()->bool => view.isLoading()
         host.setLifecycle({isLoading: loading, needsLoadingOverlay: loading, retire: func|view|()->bool => view.retire()})
     } as e

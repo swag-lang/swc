@@ -100,19 +100,18 @@ using Core, Core.Math
     Swag.require(frame.recordCount() == 2)
 }
 
-// The HUD lays out its six anchors in output pixels, with room for labels and a fixed inset.
+// One panel per occupied anchor keeps its shared style and inset in output pixels.
 #test
 {
     const sizes: [?] {width, height: u32, density: f32, fits: bool} = [
-        {640, 360, 1, true}, {108, 200, 1, true}, {760, 168, 1.5, true},
-        {180, 265, 1.25, true}, {20, 128, 1, false}, {200, 32, 2, false}]
+        {640, 360, 1, true}, {344, 200, 1, true}, {760, 168, 1.5, true},
+        {550, 265, 1.25, true}, {20, 128, 1, false}, {200, 32, 2, false}]
 
-    var hud: DebugDraw.Hud
+    var hud:     DebugDraw.Hud
     let emitter: DebugDraw.IEmitter = ref hud
-    let labels: [2] DebugDraw.HudLabel = [
-        {String.from("Indirect diffuse lighting"), true}, {String.from("Animation"), false}]
-    hud.setLabels(labels)
-    for anchor in DebugDraw.HudAnchor
+    hud.set(.TopLeft, "debug-view", "Indirect diffuse lighting", DebugDraw.Hud.Forever)
+    hud.set(.TopLeft, "animation", "Animation paused", DebugDraw.Hud.Forever)
+    for anchor in DebugDraw.HudAnchor where anchor != .TopLeft
     {
         hud.post(anchor, "Cooking resources", DebugDraw.Hud.Forever)
         hud.post(anchor, "Ready", DebugDraw.Hud.Forever)
@@ -124,7 +123,7 @@ using Core, Core.Math
         hud.setStyle(style)
         var frame: DebugDraw.Frame
         frame.reset({})
-        var writer = frame.writer()
+        var writer  = frame.writer()
         let context = OverlayContext{width: dimensions.width / 2, height: dimensions.height / 2,
                                      outputWidth: dimensions.width, outputHeight: dimensions.height}
         emitter.emit(ref context, ref writer)
@@ -139,7 +138,7 @@ using Core, Core.Math
         let width  = cast(f32, dimensions.width)
         let height = cast(f32, dimensions.height)
         var anchors: [DebugDraw.HudAnchorCount] bool
-        var bands: Array!{Rectangle}
+        var bands:   Array!{Rectangle}
         for i in frame.blockCount()
         {
             let block = frame.block(i)
@@ -153,11 +152,8 @@ using Core, Core.Math
                 let band = Rectangle{record.b.x, record.b.y, record.b.z, record.width}
                 Swag.require(band.x >= style.margin - Epsilon and band.y >= style.margin - Epsilon)
                 Swag.require(band.right() <= width - style.margin + Epsilon and band.bottom() <= height - style.margin + Epsilon)
-                if record.color != DebugDraw.packColor(style.veil)
-                {
-                    continue
-                }
-
+                Swag.require(record.color == DebugDraw.packColor(style.veil))
+                Swag.require(record.a.z == style.radius)
                 for other in bands
                 {
                     let overlapX = Math.min(band.right(), other.right()) - Math.max(band.x, other.x)
@@ -179,11 +175,54 @@ using Core, Core.Math
             }
         }
 
+        Swag.require(bands.count == DebugDraw.HudAnchorCount)
         for reachedMargin, index in anchors
         {
             Swag.require(reachedMargin, Format.toString("anchor % at % x % (scale %)", index, dimensions.width, dimensions.height, dimensions.density))
         }
     }
+}
+
+// The view publishes active modes in the top-left panel and removes them when they end.
+#test
+{
+    var hud:      DebugDraw.Hud
+    var state:    ViewHudState
+    var settings: RenderSettings
+    state.updateModes(ref hud, settings, [])
+    Swag.require(hud.lineCount(.TopLeft) == 0)
+
+    settings.screenSpace.debugView = .Normals
+    settings.neutralLighting       = true
+    let players: [1] AnimationPlayer = [{clip: 0, paused: true}]
+    state.updateModes(ref hud, settings, players)
+    Swag.require(hud.lineCount(.TopLeft) == 3)
+    state.updateModes(ref hud, settings, players)
+    Swag.require(hud.lineCount(.TopLeft) == 3)
+    Swag.require(hud.lineCount(.BottomRight) == 0)
+
+    settings.neutralLighting = false
+    state.updateModes(ref hud, settings, [])
+    Swag.require(hud.lineCount(.TopLeft) == 1)
+    state.settings.modes = false
+    state.updateModes(ref hud, settings, [])
+    Swag.require(hud.lineCount(.TopLeft) == 0)
+}
+
+// Cache hits are silent, while work updates one line per category.
+#test
+{
+    var hud: DebugDraw.Hud
+    var activity = ViewActivityLog{hud: ref hud}
+    reportViewShaders(ref activity, {found: 3}, {})
+    Swag.require(hud.lineCount(.BottomRight) == 0)
+
+    reportViewCook(ref activity, .Environment, .Started)
+    Swag.require(hud.lineCount(.BottomRight) == 1)
+    reportViewCook(ref activity, .Environment, .Finished)
+    Swag.require(hud.lineCount(.BottomRight) == 1)
+    reportViewShaders(ref activity, {found: 4, compiled: 1}, {})
+    Swag.require(hud.lineCount(.BottomRight) == 2)
 }
 
 // The panel prioritizes recent entries and animates the rows through a change in capacity.
@@ -197,24 +236,35 @@ using Core, Core.Math
 
     var frame: DebugDraw.Frame
     frame.reset({})
-    var writer = frame.writer()
-    var panel: DebugDraw.HudPanel
-    let style = DebugDraw.HudStyle{}
-    panel.draw(ref writer, lines.toSlice(), 400, 280, 340, 220, style, 1000)
+    var writer    = frame.writer()
+    var panel: DebugDraw.HudLogPanel
+    let style     = DebugDraw.HudStyle{}
+    let placement = DebugDraw.HudPanelPlacement{{400, 280}, 340, 220, .BottomRight}
+    panel.draw(ref writer, lines.toSlice(), placement, style, 1000)
     Swag.require(panel.hidden == 2 and panel.rows.count == 5)
     Swag.require(panel.rows[0].line.id == 7 and panel.rows[0].slot == 0)
 
-    lines.add({id: 8, serial: 8})
-    panel.draw(ref writer, lines.toSlice(), 400, 280, 340, 220, style, 1030)
+    // Two visible entries update in alternating order and keep their positions.
+    lines[5].serial = 8
+    panel.draw(ref writer, lines.toSlice(), placement, style, 1010)
+    Swag.require(panel.rows[0].slot == 0 and panel.rows[1].slot == 1)
+    Swag.require(panel.rows[1].line.serial == 8)
+    lines[6].serial = 9
+    panel.draw(ref writer, lines.toSlice(), placement, style, 1020)
+    Swag.require(panel.rows[0].slot == 0 and panel.rows[1].slot == 1)
+    Swag.require(panel.rows[0].line.serial == 9)
+
+    lines.add({id: 8, serial: 10})
+    panel.draw(ref writer, lines.toSlice(), placement, style, 1030)
     Swag.require(panel.hidden == 3 and panel.rows.count == 6)
     Swag.require(panel.rows[0].line.id == 7 and panel.rows[0].slot > 0 and panel.rows[0].slot < 1)
     Swag.require(not panel.rows[4].visible and panel.rows[4].opacity > 0 and panel.rows[4].opacity < 1)
     Swag.require(panel.rows[5].line.id == 8 and panel.rows[5].visible)
 
-    panel.draw(ref writer, lines.toSlice(), 400, 280, 340, 220, style, 1300)
+    panel.draw(ref writer, lines.toSlice(), placement, style, 1300)
     Swag.require(panel.rows.count == 5)
     lines.removeAtOrdered(6)
-    panel.draw(ref writer, lines.toSlice(), 400, 280, 340, 220, style, 1330)
+    panel.draw(ref writer, lines.toSlice(), placement, style, 1330)
     Swag.require(panel.hidden == 2 and panel.rows.count == 6)
     Swag.require(not panel.rows[0].visible and panel.rows[0].opacity > 0 and panel.rows[0].opacity < 1)
 }

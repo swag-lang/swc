@@ -24,6 +24,7 @@ namespace SceneCommands
     const ExplorerFile         = "scope.scene.explorerFile"
     const ExplorerExplorerFile = "scope.scene.explorerExplorerFile"
     const ExplorerSetups       = [ExplorerFile, ExplorerExplorerFile]
+    const ExplorerPane         = "scope.scene.explorerPane"
     const Compare              = "scope.scene.compare"
     const Maximize             = "scope.scene.maximize"
     const Equalize             = "scope.scene.equalize"
@@ -74,6 +75,7 @@ impl ViewerWindow
         .lens.addCommands(layoutLabel, SceneCommands.Layouts[0 until 7], menuFamily: tabsLabel, menuGroup: layoutLabel, inLens: false)
         .lens.addCommand(tabsLabel, SceneCommands.AutoLayout, menuGroup: layoutLabel)
         .lens.addCommands(setupsLabel, SceneCommands.ExplorerSetups, menuFamily: tabsLabel, menuGroup: layoutLabel, menuSection: 1)
+        .lens.addCommand(setupsLabel, SceneCommands.ExplorerPane, menuFamily: tabsLabel, menuGroup: layoutLabel, menuSection: 1)
         .lens.addCommand(tabsLabel, SceneCommands.OpenGrid, menuSection: 2)
         .lens.addCommands(func()->string => appStrings().lens_File,
                           [SceneCommands.Beside, SceneCommands.CompareWith, SceneCommands.CompareSelection],
@@ -97,6 +99,7 @@ impl ViewerWindow
         .registerKeyShortcut(.CtrlAlt, .D4, SceneCommands.Layouts[6])
         .registerKeyShortcut(.CtrlAlt, .D0, SceneCommands.AutoLayout)
         .registerKeyShortcut(.Control, .D, SceneCommands.Compare)
+        .registerKeyShortcut(.Alt, .P, SceneCommands.ExplorerPane)
         .addComparisonCommands()
         .addMediaCommands()
     }
@@ -276,6 +279,13 @@ impl ViewerWindow
             hidden   = not workspace.canSetLayout()
             disabled = workspace.explorerSetupsHidden()
 
+        case SceneCommands.ExplorerPane:
+            icon      = .theme().icon(.Columns, size)
+            name      = text.scene_ExplorerPane
+            hidden    = not workspace.canToggleExplorerPane(me)
+            checkable = true
+            checked   = workspace.explorerPaneOpen(me)
+
         case SceneCommands.Compare:
             icon      = .scopeIcon(.Compare)
             name      = text.scene_Compare
@@ -444,6 +454,9 @@ impl ViewerWindow
 
         case SceneCommands.ExplorerExplorerFile:
             return workspace.openExplorerSetup(explorers: 2)
+
+        case SceneCommands.ExplorerPane:
+            return workspace.toggleExplorerPane(me)
 
         case SceneCommands.Compare:
             workspace.toggleComparison()

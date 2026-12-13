@@ -5,17 +5,19 @@ struct ActionTimeline {}
 
 impl ActionTimeline
 {
-    newCmdId("Play")
-    newCmdId("PrevFrame")
-    newCmdId("NextFrame")
-    newCmdId("SeekBackward")
-    newCmdId("SeekForward")
-    newCmdId("ShowFrom")
-    newCmdId("ShowUntil")
-    newCmdId("ShowAlways")
-    newCmdId("TrimStart")
-    newCmdId("TrimEnd")
-    newCmdId("KeepAll")
+    const CommandPrefix = "capture.timeline."
+
+    const Play = "capture.timeline.play"
+    const PrevFrame = "capture.timeline.prevFrame"
+    const NextFrame = "capture.timeline.nextFrame"
+    const SeekBackward = "capture.timeline.seekBackward"
+    const SeekForward = "capture.timeline.seekForward"
+    const ShowFrom = "capture.timeline.showFrom"
+    const ShowUntil = "capture.timeline.showUntil"
+    const ShowAlways = "capture.timeline.showAlways"
+    const TrimStart = "capture.timeline.trimStart"
+    const TrimEnd = "capture.timeline.trimEnd"
+    const KeepAll = "capture.timeline.keepAll"
 }
 
 impl IActionUI for ActionTimeline

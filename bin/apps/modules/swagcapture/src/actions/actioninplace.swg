@@ -5,17 +5,19 @@ struct ActionInPlace {}
 
 impl ActionInPlace
 {
-    newCmdId("Lens")
-    newCmdId("Tool")
-    newCmdId("Color")
-    newCmdId("Kind")
-    newCmdId("Pin")
-    newCmdId("Editor")
-    newCmdId("Save")
-    newCmdId("Copy")
-    newCmdId("Record")
-    newCmdId("Cancel")
-    newCmdId("FollowTarget")
+    const CommandPrefix = "capture.inPlace."
+
+    const Lens = "capture.inPlace.lens"
+    const Tool = "capture.inPlace.tool"
+    const Color = "capture.inPlace.color"
+    const Kind = "capture.inPlace.kind"
+    const Pin = "capture.inPlace.pin"
+    const Editor = "capture.inPlace.editor"
+    const Save = "capture.inPlace.save"
+    const Copy = "capture.inPlace.copy"
+    const Record = "capture.inPlace.record"
+    const Cancel = "capture.inPlace.cancel"
+    const FollowTarget = "capture.inPlace.followTarget"
 
     const OutputIds = [Color, Pin, Editor, Save, Copy, Record, FollowTarget, Cancel]
 }

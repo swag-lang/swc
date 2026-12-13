@@ -1487,6 +1487,8 @@ impl Renderer
                 glassReflections = GlassReflectionPass{pipeline: me.glassReflectionPipeline, constants: me.rayScene.constants()}
                 transparentPass.reflections = glassReflections.declare(graph, top, probes, volume, width, height,
                                                                        me.settings.tracedReflections, glassBounds, frame.viewProjection)
+                transparentPass.frame.glassTextures[2] = glassReflections.grid[0]
+                transparentPass.frame.glassTextures[3] = glassReflections.grid[1]
                 recorders.add(ref glassReflections)
             }
 

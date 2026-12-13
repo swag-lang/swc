@@ -45,13 +45,14 @@ vec4 traceGlassReflection(uvec2 cell)
 
 void main()
 {
-    uvec2 cell = gl_GlobalInvocationID.xy;
+    uvec2 localCell = gl_GlobalInvocationID.xy;
+    uvec2 low = uvec2(passParams.w & 0xffffu, passParams.w >> 16u);
+    uvec2 cell = (low / gl_WorkGroupSize.xy) * gl_WorkGroupSize.xy + localCell;
     if (any(greaterThanEqual(cell, passParams.xy)))
         return;
 
-    uvec2 low = uvec2(passParams.w & 0xffffu, passParams.w >> 16u);
     uvec2 high = uvec2(passTables.w & 0xffffu, passTables.w >> 16u);
     bool covered = all(greaterThanEqual(cell, low)) && all(lessThan(cell, high));
     vec4 result = covered ? traceGlassReflection(cell) : vec4(0.0);
-    imageStore(prismImage(glassReflectionOutput, passTables.x), ivec2(cell), result);
+    imageStore(prismImage(glassReflectionOutput, passTables.x), ivec2(localCell), result);
 }

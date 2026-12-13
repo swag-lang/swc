@@ -355,6 +355,20 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     let lit  = withReflection.pixelColor(64, 64)
     Swag.require(dark.r < 3 and lit.r > 20 and lit.g < 3 and lit.b < 3,
                  "the glass misses the red panel in its reflection")
+
+    // At the right edge, the small pane uses a cropped grid whose last workgroup is partial.
+    const Width  = 127
+    const Height = 129
+    scene.nodes[0].translation = {1.15, 0.22, 0}
+    scene.nodes[0].scale = {0.18, 0.18, 0.18}
+    scene.nodes[1].translation = {2.8, 0.33, -0.03}
+    let camera = frontCamera()
+    let extent = camera.distance * Math.tan(camera.verticalFov.radians * 0.5)
+    let x = cast(s32, (1 + scene.nodes[0].translation.x / (extent * Width / Height)) * 0.5 * Width)
+    let y = cast(s32, (1 - scene.nodes[0].translation.y / extent) * 0.5 * Height)
+    let cropped = (expect drawnFromFront(gpu, ref renderer, ref scene, Width, Height)).pixelColor(x, y)
+    Swag.require(cropped.r > 20 and cropped.g < 3 and cropped.b < 3,
+                 "the cropped reflection grid loses the panel at the edge of the view")
 }
 
 // Builds a wall one unit behind the origin, unlit and white, or black with a white square in

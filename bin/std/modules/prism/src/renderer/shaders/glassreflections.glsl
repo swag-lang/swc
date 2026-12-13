@@ -6,7 +6,9 @@ vec4 glassReflection()
         return vec4(0.0);
 
     ivec2 size = textureSize(prismTexture2D(none, glassTextures.x, glassTextures.y), 0);
-    vec2 cell = gl_FragCoord.xy / viewport.xy * vec2(size) - 0.5;
+    ivec2 origin = ivec2(glassTextures.z & 0xffffu, glassTextures.z >> 16u);
+    ivec2 gridSize = ivec2(glassTextures.w & 0xffffu, glassTextures.w >> 16u);
+    vec2 cell = gl_FragCoord.xy / viewport.xy * vec2(gridSize) - 0.5;
     ivec2 base = ivec2(floor(cell));
     vec2 fraction = fract(cell);
     float depth = 1.0 / gl_FragCoord.w;
@@ -15,7 +17,10 @@ vec4 glassReflection()
     for (uint corner = 0u; corner < 4u; corner++)
     {
         ivec2 offset = ivec2(corner & 1u, corner >> 1u);
-        ivec2 texel = clamp(base + offset, ivec2(0), size - 1);
+        ivec2 texel = clamp(base + offset, ivec2(0), gridSize - 1) - origin;
+        if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, size)))
+            continue;
+
         vec4 tap = texelFetch(prismTexture2D(none, glassTextures.x, glassTextures.y), texel, 0);
         if (tap.w <= 0.0)
             continue;

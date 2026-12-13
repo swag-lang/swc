@@ -124,7 +124,8 @@ impl IRenderPass for TransparentPass
 
         if .reflections.isValid()
         {
-            frame.glassTextures = [graph.textureDescriptor(.reflections).index, renderer.defaultEntry.index, 0, 0]
+            frame.glassTextures[0] = graph.textureDescriptor(.reflections).index
+            frame.glassTextures[1] = renderer.defaultEntry.index
         }
 
         commands.resumePass(graph.target(.color))

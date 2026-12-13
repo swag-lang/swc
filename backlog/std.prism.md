@@ -744,6 +744,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   of the outline still missing. The raster path uses the prefiltered environment for projected
   exits outside the opaque scene copy. Separate the exit Fresnel and subsequent internal paths
   in the bulb reference before adding rays to the real-time path.
+- Progress: the glass reflection pass stores and dispatches only the workgroups covered by
+  the projected glass bounds. It keeps the same camera rays and forward filter, including at the
+  viewport edge. The mirror panel, the panel moved to the edge of the view and AnisotropyBarnLamp
+  give identical pixels at 640x400. Software Vulkan pass medians in those views fall from
+  0.83, 0.70 and 0.77 ms to 0.57, 0.45 and 0.54 ms; hardware timings are still needed.
 - Evidence: generated tangents are not the cause of CompareAnisotropy's cap. The importer now
   generates missing tangents with MikkTSpace (`Primitive.generateTangents`, `src/scene/mikktspace.swg`)
   instead of the renderer's per-vertex average. In devmode its corners match the Sample Viewer's

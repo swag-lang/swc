@@ -8,6 +8,8 @@ struct GlassReflectionPass
     pipeline:  PipelineHandle
     constants: TraceConstants
     output:    GraphResource
+    extent:    [2] u32
+    grid:      [2] u32
 }
 
 impl GlassReflectionPass
@@ -58,7 +60,15 @@ impl GlassReflectionPass
         let columns   = (width + scale - 1) / scale
         let rows      = (height + scale - 1) / scale
         let region    = coveredCells(bounds, projection, columns, rows)
-        .output = graph.createTexture("glass reflections", {width: columns, height: rows, format: .Rgba16Float, storage: true})
+
+        // Align the storage to workgroups so the pool can reuse it as the glass moves.
+        let left   = (region[0] & 0xffff) / 8 * 8
+        let bottom = (region[0] >> 16) / 8 * 8
+        let right  = Math.min(((region[1] & 0xffff) + 7) / 8 * 8, columns)
+        let topRow = Math.min(((region[1] >> 16) + 7) / 8 * 8, rows)
+        .extent = [right - left, topRow - bottom]
+        .grid = [left | (bottom << 16), columns | (rows << 16)]
+        .output = graph.createTexture("glass reflections", {width: .extent[0], height: .extent[1], format: .Rgba16Float, storage: true})
         .constants.passParams    = [columns, rows, volume, region[0]]
         .constants.passTables[1] = cast #bit (u32, settings.distance)
         .constants.passTables[2] = cast #bit (u32, Math.min(settings.maxRoughness, MirrorRoughness))
@@ -85,6 +95,6 @@ impl IRenderPass for GlassReflectionPass
         constants.passTables[0] = graph.storageDescriptor(.output).index
         commands.setPipeline(.pipeline)
         commands.setPushConstants(constants)
-        commands.dispatch((constants.passParams[0] + 7) / 8, (constants.passParams[1] + 7) / 8)
+        commands.dispatch((.extent[0] + 7) / 8, (.extent[1] + 7) / 8)
     }
 }

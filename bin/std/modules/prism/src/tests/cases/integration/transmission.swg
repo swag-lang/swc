@@ -249,6 +249,54 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
                  "a nonuniform node scale changes the direction of the refracted ray")
 }
 
+// An oblique, nonuniformly scaled volume gives its dispersed rays different path lengths.
+// With spectrally neutral absorption, the longer paths through the slab transmit less light.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true})
+    var slab = Prism.Material{metallic: 0, roughness: 0, transmission: 1, dispersion: 16}
+    slab.volume = {thickness: 0.9, attenuationDistance: 0.4, attenuationColor: {0.25, 0.25, 0.25}}
+    scene.materials.add(slab)
+    addSquare(ref scene, 4, -1.5, 0)
+    addSquare(ref scene, 1, 0, 1, Angle.fromDegrees(35).radians)
+    scene.nodes[1].scale = {0.25, 1, 2}
+
+    let image = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    let color = image.pixelColor(64, 64)
+    Swag.require(cast(s32, color.r) - color.g > 4 and cast(s32, color.g) - color.b > 4,
+                 "the dispersed channels share the attenuation of the same ray")
+}
+
+// The wall fills the view but the tilted slab refracts past its left edge. Such a ray uses
+// the environment rather than stretching the last visible column of the wall into the glass.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true})
+    var slab = Prism.Material{metallic: 0, roughness: 0, transmission: 1}
+    slab.volume.thickness = 2.5
+    scene.materials.add(slab)
+    addSquare(ref scene, 4, -1.5, 0)
+    addSquare(ref scene, 1.5, 0, 1, Angle.fromDegrees(65).radians)
+
+    let image = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    let outside = image.pixelColor(20, 64)
+    let inside  = image.pixelColor(69, 64)
+    Swag.require(outside.r < 5 and inside.r > 100,
+                 "the refraction stretches a screen edge where the ray leaves the view")
+}
+
 // Baked ambient occlusion on a glass sheet describes light arriving at its surface. A white
 // object behind the sheet retains its radiance even where the sheet's occlusion map is black.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -271,6 +319,56 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     let occluded = expect middleRow(gpu, ref renderer, ref scene, Size)
     Swag.require(clear[Sample] > 0.5 and Math.abs(occluded[Sample] - clear[Sample]) <= 1 / 255_f32,
                  "ambient occlusion on the glass darkens the scene behind it")
+}
+
+// A tilted glass sheet reflects an off-screen red panel. The panel cannot enter the opaque scene
+// copy and the setting for traced reflections controls whether the glass sees it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    with ref renderer.settings.screenSpace
+    {
+        .enabled             = true
+        .occlusion.enabled   = false
+        .reflections.enabled = false
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{metallic: 0, roughness: 0, transmission: 1})
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {1, 0, 0, 1}})
+    addSquare(ref scene, 1, 0, 0, Angle.fromDegrees(35).radians)
+    addSquare(ref scene, 0.5, 0, 1, Angle.fromDegrees(-90).radians, translation: {2.1, 0, 0.76})
+
+    let without = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
+    renderer.settings.tracedReflections.enabled = true
+    let withReflection = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
+    let dark = without.pixelColor(64, 64)
+    let lit  = withReflection.pixelColor(64, 64)
+    Swag.require(dark.r < 3 and lit.r > 20 and lit.g < 3 and lit.b < 3,
+                 "the glass misses the red panel in its reflection")
+
+    // At the right edge, the small pane uses a cropped grid whose last workgroup is partial.
+    const Width  = 127
+    const Height = 129
+    scene.nodes[0].translation = {1.15, 0.22, 0}
+    scene.nodes[0].scale = {0.18, 0.18, 0.18}
+    scene.nodes[1].translation = {2.8, 0.33, -0.03}
+    let camera = frontCamera()
+    let extent = camera.distance * Math.tan(camera.verticalFov.radians * 0.5)
+    let x = cast(s32, (1 + scene.nodes[0].translation.x / (extent * Width / Height)) * 0.5 * Width)
+    let y = cast(s32, (1 - scene.nodes[0].translation.y / extent) * 0.5 * Height)
+    let cropped = (expect drawnFromFront(gpu, ref renderer, ref scene, Width, Height)).pixelColor(x, y)
+    Swag.require(cropped.r > 20 and cropped.g < 3 and cropped.b < 3,
+                 "the cropped reflection grid loses the panel at the edge of the view")
 }
 
 // Builds a wall one unit behind the origin, unlit and white, or black with a white square in

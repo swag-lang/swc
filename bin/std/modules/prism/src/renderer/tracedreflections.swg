@@ -113,6 +113,8 @@ impl TracedReflections
 {
     private const CommonSource  = #include("shaders/tracedreflections.glsl")
     private const TraceSource   = #include("shaders/tracedreflections.trace.comp")
+    private const GlassSource   = #include("shaders/tracedreflections.glass.comp")
+    private const LightingSource = #include("shaders/tracedreflectionlighting.glsl")
     private const ResolveSource = #include("shaders/tracedreflections.resolve.comp")
     private const ComposeSource = #include("shaders/tracedreflections.compose.comp")
     private const ScreenSource  = #include("shaders/screenspace.glsl")
@@ -122,6 +124,27 @@ impl TracedReflections
     // Reports whether a device with `features` traces the reflections: ray queries, and the
     // screen-space passes whose G-buffer they read.
     func supports(features: DeviceFeatures)->bool => features.rayQuery and ScreenSpaceLighting.supports(features)
+
+    private func rayShaderSource()->String
+    {
+        var source = String.from("#version 450\n#define TRACED_REFLECTION_TRACE\n")
+        source += cast(string, RayScene.ShaderSource)
+        source += cast(string, ScreenSource)
+        source += cast(string, CommonSource)
+        source += cast(string, ProbesSource)
+        source += "#define PRISM_IBL_REFLECTANCE_ONLY\n"
+        source += Environment.glslSource()
+        source += cast(string, LightingSource)
+        return source
+    }
+
+    func createGlassPipeline(device: IDevice)->PipelineHandle fail
+    {
+        var source = rayShaderSource()
+        source += cast(string, GlassSource)
+        return try device.createComputePipeline({shaders: {glslCompute: source},
+                                                 pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+    }
 
     // Compiles the pipelines and creates the parameter buffer, once, then writes the parameters
     // of a frame of `width` by `height` pixels.
@@ -133,14 +156,8 @@ impl TracedReflections
 
             // The trace starts with the traced scene, whose push constants it shares, and reads
             // the probe volume; the other passes are screen-space passes.
-            var trace = String.from("#version 450\n#define TRACED_REFLECTION_TRACE\n")
-            trace += cast(string, RayScene.ShaderSource)
-            trace += cast(string, ScreenSource)
-            trace += cast(string, CommonSource)
-            trace += cast(string, ProbesSource)
+            var trace = rayShaderSource()
             trace += cast(string, CacheSource)
-            trace += "#define PRISM_IBL_REFLECTANCE_ONLY\n"
-            trace += Environment.glslSource()
             trace += cast(string, TraceSource)
             .tracePipeline = try device.createComputePipeline({shaders: {glslCompute: trace}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
 

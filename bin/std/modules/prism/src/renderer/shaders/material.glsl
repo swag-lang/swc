@@ -580,12 +580,17 @@ vec3 volumeTransmissionRay(vec3 n, vec3 v, float thickness, float ior)
     return meshLength > 0.0 ? refracted * (thickness / meshLength) : vec3(0.0);
 }
 
-// Light that travels `distance` through the volume, after Beer's law.
-vec3 applyVolumeAttenuation(vec3 radiance, float distance, vec3 attenuationColor, float attenuationDistance)
+// Light that travels through the volume. Dispersed wavelengths can travel different distances.
+vec3 applyVolumeAttenuation(vec3 radiance, vec3 distance, vec3 attenuationColor, float attenuationDistance)
 {
     if (attenuationDistance == 0.0)
         return radiance;
-    return pow(attenuationColor, vec3(distance / attenuationDistance)) * radiance;
+    return pow(attenuationColor, distance / attenuationDistance) * radiance;
+}
+
+vec3 applyVolumeAttenuation(vec3 radiance, float distance, vec3 attenuationColor, float attenuationDistance)
+{
+    return applyVolumeAttenuation(radiance, vec3(distance), attenuationColor, attenuationDistance);
 }
 
 #ifdef MATERIAL_TRANSMISSION
@@ -605,18 +610,31 @@ float transmissionFootprint(float roughness)
     return 1.0 + viewport.z * (exp2(TransmissionLobeLevels * roughness) - 1.0) / exp2(TransmissionLobeLevels);
 }
 
-// The opaque scene seen through the surface at screen coordinates `uv`, blurred by roughness.
-vec3 transmissionSample(vec2 uv, float roughness, float ior)
+// Reads the opaque scene at the projected exit point. At its edge, weight the environment by
+// the uncovered part of the bilinear footprint instead of repeating the last row or column.
+vec3 transmissionSample(vec3 position, vec3 ray, vec3 v, float roughness, float ior)
 {
-    float lod = log2(transmissionFootprint(applyIorToRoughness(roughness, ior)));
-    return textureLod(transmissionSource, uv, lod).rgb;
-}
-
-// Screen coordinates where the ray leaving `position` along `ray` meets the opaque scene.
-vec2 refractedCoordinates(vec3 position, vec3 ray)
-{
+    float refractedRoughness = applyIorToRoughness(roughness, ior);
     vec4 clip = viewProjection * vec4(position + ray, 1.0);
-    return clip.xy / clip.w * 0.5 + 0.5;
+    vec2 uv = vec2(0.0);
+    float coverage = 0.0;
+    if (clip.w > 0.0)
+    {
+        uv = clip.xy / clip.w * 0.5 + 0.5;
+        vec2 edge = min(uv, 1.0 - uv) * viewport.xy;
+        vec2 inside = clamp(edge + 0.5, 0.0, 1.0);
+        coverage = inside.x * inside.y;
+        if (coverage >= 1.0)
+            return textureLod(transmissionSource, uv, log2(transmissionFootprint(refractedRoughness))).rgb;
+    }
+
+    vec3 direction = dot(ray, ray) > 0.0 ? ray : -v;
+    vec3 sky = iblSpecularDirection(direction, refractedRoughness);
+    if (coverage <= 0.0)
+        return sky;
+
+    vec3 scene = textureLod(transmissionSource, uv, log2(transmissionFootprint(refractedRoughness))).rgb;
+    return mix(sky, scene, coverage);
 }
 
 // Light refracted through the surface and its volume, the Sample Viewer's
@@ -628,17 +646,17 @@ vec3 iblVolumeRefraction(MaterialInfo m, vec3 position, vec3 v)
     float halfSpread = (m.ior - 1.0) * 0.025 * m.dispersion;
     vec3  iors       = vec3(m.ior - halfSpread, m.ior, m.ior + halfSpread);
     vec3  transmitted;
-    float rayLength = 0.0;
+    vec3 rayLength;
     for (int i = 0; i < 3; ++i)
     {
         vec3 ray = volumeTransmissionRay(m.n, v, m.thickness, iors[i]);
-        rayLength      = length(ray);
-        transmitted[i] = transmissionSample(refractedCoordinates(position, ray), m.perceptualRoughness, iors[i])[i];
+        rayLength[i]   = length(ray);
+        transmitted[i] = transmissionSample(position, ray, v, m.perceptualRoughness, iors[i])[i];
     }
 #else
     vec3  ray         = volumeTransmissionRay(m.n, v, m.thickness, m.ior);
     float rayLength   = length(ray);
-    vec3  transmitted = transmissionSample(refractedCoordinates(position, ray), m.perceptualRoughness, m.ior);
+    vec3  transmitted = transmissionSample(position, ray, v, m.perceptualRoughness, m.ior);
 #endif
     return applyVolumeAttenuation(transmitted, rayLength, m.attenuationColor, m.attenuationDistance) * m.baseColor.rgb;
 }
@@ -710,6 +728,8 @@ ScreenLighting screenLighting()
             result.diffuse  = true;
         }
     }
+#elif defined(PASS_TRANSPARENT) && defined(MATERIAL_TRANSMISSION)
+    result.reflection = glassReflection();
 #endif
     return result;
 }

@@ -101,6 +101,7 @@ struct TransparentPass
     color:        GraphResource     // Scene color it draws into.
     transmission: GraphResource     // Copy of the opaque scene, when a draw refracts.
     visibility:   GraphResource     // Near-field visibility of the foremost alpha-blended surfaces.
+    reflections:  GraphResource     // Mirror reflections of the foremost clear surfaces.
 }
 
 impl TransparentPass
@@ -119,6 +120,12 @@ impl IRenderPass for TransparentPass
         {
             frame.indirectOcclusion[0] = graph.textureDescriptor(.visibility).index
             frame.indirectOcclusion[1] = renderer.defaultEntry.index
+        }
+
+        if .reflections.isValid()
+        {
+            frame.glassTextures[0] = graph.textureDescriptor(.reflections).index
+            frame.glassTextures[1] = renderer.defaultEntry.index
         }
 
         commands.resumePass(graph.target(.color))

@@ -151,8 +151,13 @@ impl IRenderPass for NotedPass
             graph.write(pass, resources[index])
         }
 
-        let recorders: [4] IRenderPass = [ref passes[0], ref passes[1], ref passes[2], ref passes[3]]
+        // A later read in a culled pass does not extend the first target's lifetime.
+        let unused = graph.addPass("unused read")
+        graph.read(unused, a)
+        var skipped: NotedPass
+        let recorders: [5] IRenderPass = [ref passes[0], ref passes[1], ref passes[2], ref passes[3], ref skipped]
         expect graph.execute(gpu, recorders)
+        Swag.require(not graph.isLive(unused))
 
         // The first target is free once the second pass has read it, so the third reuses it.
         Swag.require(graph.target(a).id == graph.target(c).id)

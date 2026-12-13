@@ -468,6 +468,7 @@ impl RayScene
     const DiffuseTransmissionFlag  = 8_u32
     const ShadowFilterFlag         = 16_u32
     const BlendedFlag              = 32_u32
+    const SpecularTransmissionFlag = 64_u32
     const AlphaFlags               = MaskedFlag | BlendedFlag
     const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag
     private const SkinDeformation  = 1_u8
@@ -648,12 +649,17 @@ impl RayScene
             }
 
             let transform = world.transforms[slot]
-            let inverse   = transform.inverted()
+            let toWorld   = affineRows(transform)
+            // The rows of the normal matrix are the inverse's columns for the shader.
+            let inverse   = world.normalMatrices[slot].m
+            let toObject: [3] Vector4 = [{inverse[0, 0], inverse[0, 1], inverse[0, 2], inverse[0, 3]},
+                                         {inverse[1, 0], inverse[1, 1], inverse[1, 2], inverse[1, 3]},
+                                         {inverse[2, 0], inverse[2, 1], inverse[2, 2], inverse[2, 3]}]
             let skin      = world.jointCounts[slot] != 0 ? SkinDeformation : 0_u8
             let morph     = world.weightCounts[slot] != 0 ? MorphDeformation : 0_u8
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
             {
-                var instance = TracedInstance{toWorld: affineRows(transform), toObject: affineRows(inverse), primitive: cast(u32, primitive)}
+                var instance = TracedInstance{toWorld: toWorld, toObject: toObject, primitive: cast(u32, primitive)}
                 if .offsets and .errors[primitive] > 0
                 {
                     instance.offset = .errors[primitive] * largestScale(transform)
@@ -1139,6 +1145,11 @@ private impl RayScene
             let (texture, sampler) = renderer.materialTexture(index, .Opacity)
             result.opacityTexture = try .describe(device, texture.id, false)
             result.opacitySampler = try .describe(device, sampler.id, true)
+        }
+
+        if not material.unlit and material.transmission > 0
+        {
+            result.flags |= SpecularTransmissionFlag
         }
 
         if not material.unlit and

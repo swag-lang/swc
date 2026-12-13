@@ -61,6 +61,12 @@ private struct FadeDraw
     key:    u64     // Sort key of the source, without its index.
 }
 
+// First changed draw record and one past the last, zero when nothing changed.
+private struct DrawTableRange
+{
+    first, end: u64
+}
+
 // An environment the renderer baked, kept for when it is asked for again.
 internal struct CachedEnvironment
 {
@@ -194,6 +200,7 @@ struct Renderer
     toneMapPipeline:    PipelineHandle
     backgroundPipeline: PipelineHandle
     transparentVisibilityPipeline: PipelineHandle
+    glassReflectionPipeline: PipelineHandle
     copyPipeline:       PipelineHandle
     downsamplePipeline: PipelineHandle     // Builds the levels of the transmission copy; none without storage textures.
     defaultSampler:     SamplerHandle      // Trilinear and repeating, for textures without a glTF sampler.
@@ -218,6 +225,7 @@ struct Renderer
     materialsDirty:     DirtyRecords                // Records of `materialTable` that `materialBuffer` does not hold yet.
     drawTable:          ElementArray                // Each instance's `DrawRecord` for the frame.
     drawRecords:        Array!{DrawRecord}          // Staging of `drawTable`, as last uploaded, kept between frames.
+    drawTableRanges:    Array!{DrawTableRange}       // Changed records reported by each update job.
     multisample:        bool                        // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:        DeformationResources        // Skinning and morphing data of the primitives and of the frame.
     frames:             FrameRing                   // Frames the GPU may still run, whose slot the overlays index.
@@ -259,6 +267,7 @@ struct Renderer
     pickingSize:     {width: u32, height: u32}
     drawKeys:        Array!{u64}     // Opaque draws: pipeline, material, then index in `drawItems`.
     transparentKeys: Array!{u64}     // Transparent draws: distance, farthest first, then index.
+    drawSortScratch, transparentSortScratch: Array!{u64}
     cullBatches:     Array!{Array!{DrawItem}}     // Draws kept by each culling job.
 }
 
@@ -278,6 +287,7 @@ impl Renderer
     private const ProbesSource     = #include("../lighting/shaders/probes.glsl")
     private const ProbesForward    = #include("../lighting/shaders/probesforward.glsl")
     private const ForwardOcclusion = #include("shaders/forwardocclusion.glsl")
+    private const ForwardGlass     = #include("shaders/glassreflections.glsl")
 
     // Layout of an opaque draw sort key, from the most significant bit: the pipeline, the
     // material, then the index of the draw, which keeps the cull order within a material.
@@ -451,6 +461,7 @@ impl Renderer
         .device.destroyPipeline(.copyPipeline)
         .device.destroyPipeline(.compositionPipeline)
         .device.destroyPipeline(.transparentVisibilityPipeline)
+        .device.destroyPipeline(.glassReflectionPipeline)
         if .downsamplePipeline.id
         {
             .device.destroyPipeline(.downsamplePipeline)
@@ -1262,7 +1273,8 @@ impl Renderer
             .post.prepare(outputWidth, outputHeight, .settings.bloom)
         }
 
-        let transmits  = not neutral and .needsTransmission()
+        var glassBounds: Bounds
+        let transmits = not neutral and .needsTransmission(world, reflects ? ref glassBounds : null)
         let opaqueCopy = (antiAliasing or temporalUpscaling) and
                          .transparentKeys.count and
                          .settings.screenSpace.antiAliasing.transparencyResponse > 0
@@ -1297,6 +1309,7 @@ impl Renderer
         var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline}
         var transparentPass = TransparentPass{renderer: me, world: world, frame: frame}
         var blendOcclusion: TransparentVisibilityPass
+        var glassReflections: GlassReflectionPass
         var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
         outputPass.uniforms.background = background
         outputPass.uniforms.toneMapper = cast(s32, .settings.toneMapper)
@@ -1462,6 +1475,22 @@ impl Renderer
                 {
                     probes = me.globalIllumination.declareRead(graph)
                 }
+            }
+
+            if reflects and transmits and top.isValid() and me.settings.tracedReflections.distance > 0
+            {
+                if not me.glassReflectionPipeline.isValid()
+                {
+                    me.glassReflectionPipeline = try TracedReflections.createGlassPipeline(me.device)
+                }
+
+                let volume = probes.irradiance.isValid() ? me.globalIllumination.probeVolumeIndex() : 0
+                glassReflections = GlassReflectionPass{pipeline: me.glassReflectionPipeline, constants: me.rayScene.constants()}
+                transparentPass.reflections = glassReflections.declare(graph, top, probes, volume, width, height,
+                                                                       me.settings.tracedReflections, glassBounds, frame.viewProjection)
+                transparentPass.frame.glassTextures[2] = glassReflections.grid[0]
+                transparentPass.frame.glassTextures[3] = glassReflections.grid[1]
+                recorders.add(ref glassReflections)
             }
 
             // Emissive lighting: the light of the emissive triangles at the surface of each pixel.
@@ -1690,6 +1719,11 @@ impl Renderer
                 if transparentPass.visibility.isValid()
                 {
                     .read(blended, transparentPass.visibility)
+                }
+
+                if transparentPass.reflections.isValid()
+                {
+                    .read(blended, transparentPass.reflections)
                 }
 
                 .write(blended, sceneColor)
@@ -2371,23 +2405,41 @@ private impl Renderer
         // Records past the previous count are new; the others change when their transform does.
         let uploaded = .drawRecords.count
         .drawRecords.resize(count)
-        var first = count
-        var last  = 0_u64
-        for index in count
+        // A failed GPU write invalidates the snapshot used to detect changes on the next frame.
+        defer #fail .drawRecords.clear()
+        let draws   = .drawRecords.toSlice()
+        var changed = DrawTableRange{count, 0}
+
+        const BatchSize = 32768_u64
+        let workers = cast(u64, Swag.workerCount())
+        if count >= 2 * BatchSize and workers > 1
         {
-            let record = DrawRecord{world.transforms[index], world.normalMatrices[index]}
-            let target = ref .drawRecords[index]
-            if index < uploaded and Memory.compare(target, ref record, #sizeof(DrawRecord)) == 0
+            let jobs   = Math.min((count + BatchSize - 1) / BatchSize, workers * 2)
+            let stride = (count + jobs - 1) / jobs
+            if .drawTableRanges.count < jobs
             {
-                continue
+                .drawTableRanges.resize(jobs)
             }
 
-            deref target = record
-            first        = Math.min(first, index)
-            last         = index
+            let ranges = .drawTableRanges.toSlice()[0 until jobs]
+            parallel for |world, draws, uploaded, ranges, stride, count| job in jobs
+            {
+                let first = job * stride
+                ranges[job] = refreshDrawRecords(world, draws, uploaded, first, Math.min(first + stride, count))
+            }
+
+            for range in ranges
+            {
+                changed.first = Math.min(changed.first, range.first)
+                changed.end   = Math.max(changed.end, range.end)
+            }
+        }
+        else
+        {
+            changed = refreshDrawRecords(world, draws, uploaded, 0, count)
         }
 
-        if first == count
+        if not changed.end
         {
             return
         }
@@ -2401,7 +2453,30 @@ private impl Renderer
             return
         }
 
-        try .drawTable.writeAt(.device, first * PerRecord, records[first * PerRecord until (last + 1) * PerRecord])
+        let first = changed.first * PerRecord
+        try .drawTable.writeAt(.device, first, records[first until changed.end * PerRecord])
+    }
+
+    // Updates one range of slots. The normal matrix changes with the model, so unchanged
+    // records compare only the model and leave the other matrix untouched.
+    func refreshDrawRecords(world: *const RenderWorld, draws: [..] DrawRecord, uploaded, first, end: u64)->DrawTableRange
+    {
+        var changed = DrawTableRange{draws.count, 0}
+        for index in first until end
+        {
+            let model  = ref world.transforms[index]
+            let target = ref draws[index]
+            if index < uploaded and Memory.bytesEqual(ref target.model, model)
+            {
+                continue
+            }
+
+            deref target = {deref model, world.normalMatrices[index]}
+            changed.first = Math.min(changed.first, index)
+            changed.end   = index + 1
+        }
+
+        return changed
     }
 
     // Returns what the passes read for `material`.
@@ -2588,6 +2663,11 @@ private impl Renderer
                 result.fragment += "#define PRISM_TRANSPARENT_OCCLUSION\n"
                 result.fragment += cast(string, ForwardOcclusion)
             }
+        }
+
+        if pass == .Transparent and (key.features() & .Transmission)
+        {
+            result.fragment += cast(string, ForwardGlass)
         }
 
         result.fragment += cast(string, MaterialSource)
@@ -2847,8 +2927,8 @@ private impl Renderer
     {
         if .drawItems.count < ParallelSortDraws or (not shadowViews and .transparentKeys.isEmpty())
         {
-            .drawKeys.sort()
-            .transparentKeys.sort()
+            sortDrawKeys(ref .drawKeys, ref .drawSortScratch)
+            sortDrawKeys(ref .transparentKeys, ref .transparentSortScratch)
             for index in shadowViews
             {
                 .shadows.views[index].sortDraws()
@@ -2862,8 +2942,8 @@ private impl Renderer
         {
             switch index
             {
-            case 0:  renderer.drawKeys.sort()
-            case 1:  renderer.transparentKeys.sort()
+            case 0:  sortDrawKeys(ref renderer.drawKeys, ref renderer.drawSortScratch)
+            case 1:  sortDrawKeys(ref renderer.transparentKeys, ref renderer.transparentSortScratch)
             default: renderer.shadows.views[index - 2].sortDraws()
             }
         }
@@ -2992,20 +3072,27 @@ private impl Renderer
         return true
     }
 
-    // Reports whether a transparent draw of the frame refracts the opaque scene.
-    mtd const needsTransmission()->bool
+    // Reports whether a draw refracts the opaque scene and, when needed, bounds those draws.
+    mtd const needsTransmission(world: *const RenderWorld, bounds: maybe *Bounds)->bool
     {
+        var found = false
         for key in .transparentKeys
         {
             let index = key & DrawIndexMask
             let state = .drawPipelines[index]
             if .pipelines.key(state.shading).features() & .Transmission
             {
-                return true
+                if not bounds
+                {
+                    return true
+                }
+
+                bounds.add(world.boxes[.drawItems[index].instance].toBounds())
+                found = true
             }
         }
 
-        return false
+        return found
     }
 
     // Returns the texture of `slot` of material `material` and its sampler, invalid for none.
@@ -3152,6 +3239,82 @@ private impl Renderer
                 .drawKeys.add(fade.key | index)
             }
         }
+    }
+}
+
+// Draw indices fill the low 32 bits and are assigned in order. A stable radix sort of the high
+// bytes keeps the full key order, including ties in material or distance.
+internal func sortDrawKeys(keys, scratch: *Array!{u64})
+{
+    if keys.count < 4096
+    {
+        keys.sort()
+        return
+    }
+
+    var counts: [4, 256] u64
+    var varying  = 0_u32
+    let firstKey = cast(u32, keys[0] >> 32)
+    var previous = 0_u32
+    for key in keys.toSlice()
+    {
+        let index = cast(u32, key)
+        if index < previous
+        {
+            keys.sort()
+            return
+        }
+
+        previous = index
+        let group = cast(u32, key >> 32)
+        varying |= group ^ firstKey
+        counts[0, group & 255] += 1
+        counts[1, (group >> 8) & 255] += 1
+        counts[2, (group >> 16) & 255] += 1
+        counts[3, group >> 24] += 1
+    }
+
+    if not varying
+    {
+        return
+    }
+
+    scratch.resize(keys.count)
+    var source  = keys.toSlice()
+    var target  = scratch.toSlice()
+    var swapped = false
+    for byte in 4
+    {
+        let shift = cast(u32, byte * 8)
+        if not ((varying >> shift) & 255)
+        {
+            continue
+        }
+
+        // Convert the selected byte's counts into offsets and scatter in input order.
+        var sum = 0_u64
+        for digit in 256
+        {
+            let count = counts[byte, digit]
+            counts[byte, digit] = sum
+            sum += count
+        }
+
+        for key in source
+        {
+            let digit  = (key >> (32 + shift)) & 255
+            let offset = ref counts[byte, digit]
+            target[deref offset] = key
+            deref offset += 1
+        }
+
+        swap(ref source, ref target)
+        swapped = not swapped
+    }
+
+    if swapped
+    {
+        swap(keys, scratch)
     }
 }
 

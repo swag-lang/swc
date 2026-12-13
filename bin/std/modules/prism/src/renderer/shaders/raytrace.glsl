@@ -715,9 +715,9 @@ vec3 traceThinGlassTransmission(float distance, vec3 direction)
         return vec3(1.0);
 
     TraceSurface glass = traceSurface(traceGlassSheet, direction);
-    float ior = max(traceMaterialIor(glass.material), 1.0);
+    float ior = max(traceMaterialIor(glass.material), 0.0);
     float f0 = (ior - 1.0) / (ior + 1.0);
-    float fresnel = traceFresnel(vec3(f0 * f0), abs(dot(glass.normal, direction))).r * clamp(glass.specular, 0.0, 1.0);
+    float fresnel = ior != 1.0 ? traceFresnel(vec3(f0 * f0), abs(dot(glass.normal, direction))).r * clamp(glass.specular, 0.0, 1.0) : 0.0;
     return clamp(glass.baseColor, 0.0, 1.0) * (1.0 - fresnel);
 }
 #endif

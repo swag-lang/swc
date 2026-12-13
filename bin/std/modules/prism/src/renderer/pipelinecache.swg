@@ -139,8 +139,10 @@ impl ShaderKey
 
         if pass == .ShadowFilter
         {
-            // The filter reads opacity and transmission directly from the material table.
-            bits &= (3_u64 << AlphaShift) | PrimitiveMask
+            // The filter reads opacity and tint from the table. The transmission feature
+            // selects the dielectric filter for a clear pane.
+            let transmission = cast(u64, MaterialFeatures.Transmission) << FeatureShift
+            bits &= (3_u64 << AlphaShift) | PrimitiveMask | transmission
         }
 
         bits |= cast(u64, pass) << PassShift

@@ -328,8 +328,9 @@ internal impl ShadowMaps
         }
     }
 
-    // Culls `world` against the views whose tiles need drawing.
-    mtd cull(world: *const RenderWorld)
+    // Culls the views whose tiles need drawing. Its parent job completes after their casters
+    // have been joined in slot order.
+    mtd cull(world: *const RenderWorld, job: Threading.TaskJob, profiler: *FrameProfiler, parent: ProfileJob = {})
     {
         let views      = .views.toSlice()[0 until .viewCount]
         var dirtyViews = 0_u64
@@ -343,6 +344,7 @@ internal impl ShadowMaps
             return
         }
 
+        let mark          = profiler.beginJob("shadow culling", parent)
         let slots         = world.slotCount()
         let parallelSlots = 2 * RenderWorld.CullBatch
         if slots >= parallelSlots
@@ -352,7 +354,7 @@ internal impl ShadowMaps
             {
                 // Give idle workers another range when a frustum crosses more casters in one part.
                 let parts = Math.min(slots / RenderWorld.CullBatch, (2 * workers + dirtyViews - 1) / dirtyViews)
-                .cullByRange(world, slots, parts)
+                .cullByRange(world, slots, parts, job, profiler, mark)
                 return
             }
         }
@@ -365,21 +367,24 @@ internal impl ShadowMaps
                 world.cull(view.planes, 0, slots, ref view.items)
             }
 
+            profiler.endJob(mark)
             return
         }
 
-        parallel for |views, world, slots| index in views.count
+        let join = job.spawn(func|profiler, mark|(_) { profiler.endJob(mark) })
+        for index in views.count where not views[index].retained
         {
             let view = ref views[index]
-            if not view.retained
+            let cull = job.spawn(func|view, world, slots|(_)
             {
                 view.items.clear()
                 world.cull(view.planes, 0, slots, ref view.items)
-            }
+            })
+            job.graph().precede(cull, join)
         }
     }
 
-    private mtd cullByRange(world: *const RenderWorld, slots, parts: u64)
+    private mtd cullByRange(world: *const RenderWorld, slots, parts: u64, job: Threading.TaskJob, profiler: *FrameProfiler, mark: ProfileJob)
     {
         let views = .views.toSlice()[0 until .viewCount]
         .cullViews.clear()
@@ -388,40 +393,47 @@ internal impl ShadowMaps
             .cullViews.add(index)
         }
 
-        let active       = .cullViews.toSlice()
-        let jobs         = active.count * parts
-        let scratchCount = jobs - active.count
+        let ranges       = .cullViews.count * parts
+        let scratchCount = ranges - .cullViews.count
         if .cullBatches.count < scratchCount
         {
             .cullBatches.resize(scratchCount)
         }
 
-        let batches = .cullBatches.toSlice()
-        var work    = {views, active, world, slots, parts, batches}
-        parallel for |ref work| job in jobs
+        let shadows = me
+        let join    = job.spawn(func|shadows, parts, profiler, mark|(_)
         {
-            let activeIndex = job / work.parts
-            let view        = ref work.views[work.active[activeIndex]]
-            let part        = job % work.parts
-
-            // The first job writes directly to the destination and the others keep disjoint lists.
-            let items = part == 0 ? ref view.items : ref work.batches[job - activeIndex - 1]
-            items.clear()
-            work.world.cull(view.planes, part * work.slots / work.parts, (part + 1) * work.slots / work.parts, items)
-        }
-
-        // The sort key keeps the cull order within a material, so join by slot rather
-        // than by the order in which the jobs finished.
-        for viewIndex, activeIndex in active
-        {
-            let items = ref views[viewIndex].items
-            let first = activeIndex * (parts - 1)
-            for batch in first until first + parts - 1
+            // The sort key keeps the cull order within a material, so join by slot.
+            for viewIndex, activeIndex in shadows.cullViews
             {
-                items.add(batches[batch].toSlice())
+                let items = ref shadows.views[viewIndex].items
+                let first = activeIndex * (parts - 1)
+                for batch in first until first + parts - 1
+                {
+                    items.add(shadows.cullBatches[batch].toSlice())
+                }
             }
+
+            profiler.endJob(mark)
+        })
+
+        for range in ranges
+        {
+            let cull = job.spawn(func|shadows, world, slots, parts, range|(_)
+            {
+                let activeIndex = range / parts
+                let view        = ref shadows.views[shadows.cullViews[activeIndex]]
+                let part        = range % parts
+
+                // The first job writes directly to the destination and the others keep disjoint lists.
+                let items = part == 0 ? ref view.items : ref shadows.cullBatches[range - activeIndex - 1]
+                items.clear()
+                world.cull(view.planes, part * slots / parts, (part + 1) * slots / parts, items)
+            })
+            job.graph().precede(cull, join)
         }
     }
+
 }
 
 internal impl ShadowMaps

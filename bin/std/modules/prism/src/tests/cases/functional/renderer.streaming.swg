@@ -30,6 +30,22 @@ const LevelBytes = 262_144_u64
     Swag.require(image.pixels.toSlice() == pixels)
 }
 
+// A one-row color texture averages RGB in linear light and alpha in byte space.
+#test
+{
+    var image = Pixel.Image.create(5, 1, .RGBA8)
+    let pixels: [20] u8 = [0, 0, 0, 0, 255, 255, 255, 1,
+                           32, 96, 192, 254, 32, 96, 192, 255, 255, 255, 255, 0]
+    Memory.copy(image.pixels.storage(), pixels.buffer, pixels.count)
+
+    let cook   = TextureCook.create(true, .Rgba8, linearLight: true)
+    let cooked = expect cook.cook(image)
+    let middle: [8] u8 = [188, 188, 188, 1, 32, 96, 192, 255]
+    Swag.require(cooked.levels.count == 3)
+    Swag.require(cooked.levels[0].toSlice() == pixels)
+    Swag.require(cooked.levels[1].toSlice() == middle)
+}
+
 // A red-only use gets BC4, even when the same source file is also used for a different image.
 #test
 {

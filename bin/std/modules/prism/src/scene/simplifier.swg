@@ -340,6 +340,18 @@ private impl MeshSimplifier
     mtd buildSeams()
     {
         let count = .positions.count
+        var hasSeam = false
+        for vertex in count where .movableSeamVertex(cast(u32, vertex))
+        {
+            hasSeam = true
+            break
+        }
+
+        if not hasSeam
+        {
+            return
+        }
+
         .edges.clear()
         for triangle in .indices.count / 3
         {
@@ -532,45 +544,61 @@ private impl MeshSimplifier
         return false
     }
 
+    // Emits each possible directed collapse once, in source then target order. Every edge
+    // incident to a source appears in its adjacency, including both sides of a seam.
+    mtd buildCandidates()
+    {
+        .buildAdjacency()
+        let count = .positions.count
+        .candidates.clear()
+        .collapse.resize(count)
+        for vertex in count
+        {
+            .collapse[vertex] = NoWedge
+        }
+
+        for from in count where not .locked[from]
+        {
+            let triangles = .around(cast(u32, from))
+            if not triangles.count
+            {
+                continue
+            }
+
+            let start = .candidates.count
+            for triangle in triangles
+            {
+                for corner in 3
+                {
+                    let onto = .indices[cast(u64, triangle) * 3 + corner]
+                    if .canonical[onto] == from or .collapse[onto] == from
+                    {
+                        continue
+                    }
+
+                    .collapse[onto] = cast(u32, from)
+                    if .canMove(cast(u32, from), onto)
+                    {
+                        .candidates.add((from << 32) | onto)
+                    }
+                }
+            }
+
+            // Sort just this vertex's neighbours to keep the tie order of equal-cost collapses.
+            Slice.sort(.candidates.toSlice()[start until .candidates.count])
+        }
+    }
+
     // Makes one pass of collapses that touch no common triangle, cheapest first, until the mesh
     // would reach `target` indices or the next collapse costs more than `limit`, a squared error.
     // Returns whether it collapsed anything.
     mtd pass(target: u64, limit: f64)->bool
     {
         .buildSeams()
-
-        // Each edge from a vertex that may move, toward the vertex of that triangle it would move
-        // onto, by the canonical vertex of the one that moves.
-        .candidates.clear()
-        for triangle in .indices.count / 3
-        {
-            for corner in 3
-            {
-                let a  = .indices[triangle * 3 + corner]
-                let b  = .indices[triangle * 3 + (corner + 1) % 3]
-                let ca = .canonical[a]
-                let cb = .canonical[b]
-                if .canMove(ca, b)
-                {
-                    .candidates.add((cast(u64, ca) << 32) | b)
-                }
-
-                if .canMove(cb, a)
-                {
-                    .candidates.add((cast(u64, cb) << 32) | a)
-                }
-            }
-        }
-
-        Slice.sort(.candidates.toSlice())
+        .buildCandidates()
         .keys.clear()
         for candidate, index in .candidates
         {
-            if index and .candidates[index - 1] == candidate
-            {
-                continue
-            }
-
             let from  = cast(u32, candidate >> 32)
             let onto  = cast(u32, candidate & 0xFFFF_FFFF)
             let error = .quadrics[from].error(.positions[onto])
@@ -586,7 +614,6 @@ private impl MeshSimplifier
             return false
         }
 
-        .buildAdjacency()
         Slice.sort(.keys.toSlice())
         let count = .positions.count
         .touched.clear()

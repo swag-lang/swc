@@ -189,6 +189,7 @@ struct Renderer
 
     using viewState:     RenderViewState
     frameJobs:           Threading.TaskGraph
+    preparationJobs:     Threading.TaskGraph
     cameraFrames:        Array!{CameraFrame}
     graph:               RenderGraph     // Shared transient resources and pass recording.
     views:               Array!{RenderViewSlot}
@@ -1187,20 +1188,6 @@ impl Renderer
             .temporal.reset()
         }
 
-        .measureViewDemand(world, camera, outputWidth, outputHeight)
-
-        let draws = profiler.beginJob("prepare draws")
-        try .prepareDraws(world, eye, forward, picking.isValid())
-        profiler.endJob(draws)
-
-        let deforming = profiler.beginJob("deformation upload")
-        try .deformation.uploadFrame(.device, world)
-        profiler.endJob(deforming)
-
-        let drawing = profiler.beginJob("material table upload")
-        try .uploadMaterialTable()
-        profiler.endJob(drawing)
-
         // Casters with opacity sample their textures at the frame's texture bias. Streaming
         // can also replace caster geometry or texture levels independently of the world's pose.
         let mipBias         = temporalUpscaling ? Math.log2(cast(f32, width) / outputWidth) : 0
@@ -1217,18 +1204,12 @@ impl Renderer
 
         .shadows.mipBias = mipBias
 
+        let shadowViews = try .prepareFrameDraws(world, request, cameraFrame, lightingBounds, picking.isValid())
         // A world with punctual lights is lit by them alone; the headlight stands in for them in
         // a world without any.
-        var shadowViews = 0_u64
-        if .lighting and not neutral
+        if .lighting and not neutral and .lightGrid.lightCount()
         {
-            let lights = profiler.beginJob("lights")
-            shadowViews = try .prepareLights(world, lightingBounds, camera.depthRange(), cameraFrame, lights)
-            profiler.endJob(lights)
-            if .lightGrid.lightCount()
-            {
-                frame.lightColor = {}
-            }
+            frame.lightColor = {}
         }
 
         var contactDirection       = Vector3{}
@@ -1258,10 +1239,6 @@ impl Renderer
                 try .contactShadows.prepare(.device)
             }
         }
-
-        let sorting = profiler.beginJob("sort")
-        .sortPassDraws(shadowViews)
-        profiler.endJob(sorting)
 
         // The traced scene of the frame, for the emissive lighting and the probes.
         let tracing  = profiler.beginJob("traced scene")
@@ -2833,57 +2810,140 @@ private impl Renderer
         .shadowBiasValid = true
     }
 
-    // Builds the light grid of the frame, then plans and culls its shadow views within the budget
-    // of the settings, adds their casters to the draw lists, and uploads the light data. Returns
-    // the number of shadow views to draw.
-    mtd prepareLights(world: *const RenderWorld, bounds: Bounds, range: {nearPlane: f32, farPlane: f32}, frame: *const CameraFrame, job: ProfileJob)->u64 fail
+    // Camera draw preparation and light-grid construction can run together. Shadow casters
+    // are culled after their frusta are known and appended once the camera draw indices are set.
+    mtd prepareFrameDraws(world: *const RenderWorld, request: *const RenderView, frame: *const CameraFrame, bounds: Bounds, picking: bool)->u64 fail
     {
-        var view: LightView
-        view.view       = frame.view
-        view.projection = frame.projection
-        view.nearPlane  = range.nearPlane
-        view.farPlane   = range.farPlane
-        view.width      = frame.width
-        view.height     = frame.height
-        view.exposure   = .settings.exposure.scale
-        let gridding = .frameProfiler.beginJob("light grid", job)
-        .lightGrid.buildWithSun(world, view, .frameSun())
-        .frameProfiler.endJob(gridding)
+        let renderer = me
+        let profiler = ref .frameProfiler
+        let jobs     = ref .preparationJobs
+        defer jobs.reset()
 
-        var views = 0_u64
-        if .settings.shadows.enabled and .lightGrid.lightCount()
+        let cameraDraws = jobs.addCaller(func|renderer, profiler, world, request, frame, picking|(_) fail
         {
-            let shadowing = .frameProfiler.beginJob("shadow culling", job)
-            try .refreshShadowBias()
-            try .shadows.prepare(.device, .settings.shadows)
-            .shadows.plan(ref .lightGrid, .settings.shadows, bounds)
-            .shadows.cull(world)
-            .frameProfiler.endJob(shadowing)
-            views = .shadows.viewCount
-            for index in views
-            {
-                let shadow = ref .shadows.views[index]
-                try .addShadowDraws(world, shadow)
-                if shadow.filtered
-                {
-                    if not shadow.retained
-                    {
-                        if not .filterSamplerEntry.isValid()
-                        {
-                            .filterSamplerEntry = try .device.createSamplerDescriptor(.clampSampler)
-                        }
+            let camera = request.camera
+            renderer.measureViewDemand(world, camera, frame.outputWidth, frame.outputHeight)
+            let eye     = renderer.lodEye
+            let forward = (camera.target - eye).normalized()
+            let mark    = profiler.beginJob("prepare draws")
+            defer profiler.endJob(mark)
+            try renderer.prepareDraws(world, eye, forward, picking)
+        })
+        let upload = jobs.addCaller(func|renderer, profiler, world|(_) fail
+        {
+            let deforming = profiler.beginJob("deformation upload")
+            try renderer.deformation.uploadFrame(renderer.device, world)
+            profiler.endJob(deforming)
 
-                        try shadow.prepareFilter(.device)
+            let drawing = profiler.beginJob("material table upload")
+            try renderer.uploadMaterialTable()
+            profiler.endJob(drawing)
+        })
+        var shadowViews = 0_u64
+        var lightView: LightView
+        var lightsJob: ProfileJob
+        var drawLists   = upload
+        if .lighting and not .settings.neutralLighting
+        {
+            let range = request.camera.depthRange()
+            lightView = {view: frame.view, projection: frame.projection, nearPlane: range.nearPlane,
+                         farPlane: range.farPlane, width: frame.width, height: frame.height,
+                         exposure: .settings.exposure.scale}
+            let view = ref lightView
+            let grid = jobs.add(func|renderer, profiler, world, view, ref lightsJob|(_)
+            {
+                lightsJob = profiler.beginJob("lights")
+                let mark  = profiler.beginJob("light grid", lightsJob)
+                renderer.lightGrid.buildWithSun(world, deref view, renderer.frameSun())
+                profiler.endJob(mark)
+            })
+
+            if .settings.shadows.enabled
+            {
+                let region = ref bounds
+                let plan   = jobs.addCaller(func|renderer, profiler, region, ref shadowViews, ref lightsJob|(_) fail
+                {
+                    if renderer.lightGrid.lightCount()
+                    {
+                        let mark = profiler.beginJob("plan shadows", lightsJob)
+                        defer profiler.endJob(mark)
+                        try renderer.refreshShadowBias()
+                        try renderer.shadows.prepare(renderer.device, renderer.settings.shadows)
+                        renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, deref region)
+                        shadowViews = renderer.shadows.viewCount
+                    }
+                })
+                let cull = jobs.add(func|renderer, profiler, world, ref shadowViews, ref lightsJob|(job)
+                {
+                    if shadowViews
+                    {
+                        renderer.shadows.cull(world, job, profiler, lightsJob)
+                    }
+                })
+                jobs.precede(grid, plan)
+                jobs.precede(cameraDraws, plan)
+                jobs.precede(plan, cull)
+                drawLists = cull
+            }
+            else
+            {
+                drawLists = grid
+            }
+
+            let lights = jobs.addCaller(func|renderer, profiler, world, ref shadowViews, ref lightsJob|(_) fail
+            {
+                let mark = profiler.beginJob("light upload", lightsJob)
+                defer
+                {
+                    profiler.endJob(mark)
+                    profiler.endJob(lightsJob)
+                }
+
+                try renderer.uploadLights(world, shadowViews)
+            })
+            jobs.precede(drawLists, lights)
+            jobs.precede(upload, lights)
+            drawLists = lights
+        }
+
+        // If the frusta are ready, schedule their culling before the uploads so those jobs
+        // can run while the caller writes the camera tables.
+        jobs.precede(cameraDraws, upload)
+        let sort = jobs.addCaller(func|renderer, profiler, ref shadowViews|(_)
+        {
+            let mark = profiler.beginJob("sort")
+            renderer.sortPassDraws(shadowViews)
+            profiler.endJob(mark)
+        })
+        jobs.precede(drawLists, sort)
+        try jobs.run()
+        return shadowViews
+    }
+
+    mtd uploadLights(world: *const RenderWorld, views: u64) fail
+    {
+        for index in views
+        {
+            let shadow = ref .shadows.views[index]
+            try .addShadowDraws(world, shadow)
+            if shadow.filtered
+            {
+                if not shadow.retained
+                {
+                    if not .filterSamplerEntry.isValid()
+                    {
+                        .filterSamplerEntry = try .device.createSamplerDescriptor(.clampSampler)
                     }
 
-                    .lightGrid.shadowViews[index].words[26] = shadow.filterEntry.index
-                    .lightGrid.shadowViews[index].words[27] = .filterSamplerEntry.index
+                    try shadow.prepareFilter(.device)
                 }
+
+                .lightGrid.shadowViews[index].words[26] = shadow.filterEntry.index
+                .lightGrid.shadowViews[index].words[27] = .filterSamplerEntry.index
             }
         }
 
         try .lightGrid.upload(.device)
-        return views
     }
 
     // Adds the depth and filter casters culled against `view` to the draw lists of the frame,

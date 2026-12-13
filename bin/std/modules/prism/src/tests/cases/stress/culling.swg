@@ -90,7 +90,13 @@ func gridScene()->Scene
     const RetainedItem = DrawItem{123, 456}
     shadows.views[1].items.add(RetainedItem)
     shadows.views[2].planes = planes
-    shadows.cull(ref world)
+    let cullShadows = func|ref shadows, ref world, ref profiler|(job: Threading.TaskJob)
+    {
+        shadows.cull(ref world, job, ref profiler)
+    }
+    jobs.reset()
+    discard jobs.add(cullShadows)
+    expect jobs.run()
     let retained = ref shadows.views[1].items
     Swag.require(retained.count == 1 and
                  retained[0].instance == RetainedItem.instance and
@@ -108,7 +114,9 @@ func gridScene()->Scene
     // Reusing the batches for a single dirty tile replaces its casters in order.
     shadows.views[0].retained = true
     shadows.views[2].planes   = {}
-    shadows.cull(ref world)
+    jobs.reset()
+    discard jobs.add(cullShadows)
+    expect jobs.run()
     Swag.require(shadows.views[0].items.count == sequential.count)
     let visible = ref shadows.views[2].items
     Swag.require(visible.count == world.instanceCount())

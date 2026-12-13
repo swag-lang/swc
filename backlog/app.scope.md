@@ -187,3 +187,82 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   failure reason from `ThumbnailService` to the entry.
 - Done when: each of those specimens shows its measure or reason, and a listing of a large
   folder reads no more than a few kilobytes per probed file.
+
+### app.scope.030 — Group Explorer tiles under sticky headers
+
+- Evidence: the Explorer now names its order in a quiet sort anchor (`Explorer.sortButton`) in
+  thumbnail and Names modes, but a long folder sorted by date, kind or size still reads as one
+  undivided run of tiles.
+- Next: when the order is by date, kind or size, cut the listing into groups (Today, Yesterday,
+  This week, earlier months; one group per kind; size bands) whose header stays pinned at the top
+  of the scroll while its group is in view. The groups follow the sort anchor; they add no option.
+- Done when: every sorted mode except Name shows its groups in tiles, Names and Details, the
+  pinned header always names the group under it, and keyboard navigation crosses groups.
+
+### app.scope.031 — Measure folder sizes on demand
+
+- Evidence: the Explorer weighs only the files of the folder it shows; folders have no size, so
+  sorting by size or reading a folder tile says nothing of what a subfolder holds.
+- Next: measure subfolders on a background worker, bounded in entries and time, starting with the
+  visible rows; show a folder's size once known and mark a folder that exceeded the bound as huge
+  instead of blocking. Cache measures per folder stamp.
+- Done when: sizes appear without stalling the listing, a huge folder never pins a worker, and a
+  changed folder is measured again.
+- Related: app.scope.024
+
+### app.scope.032 — Reach places from the crumb root and Home
+
+- Evidence: the breadcrumb starts at the first part of the path; Home lists recent folders but no
+  volumes. A viewer meant to stand in for the system's file explorer needs one place that lists
+  where files live.
+- Next: a Places menu opened from a mark before the first crumb, and a Places section on Home:
+  volumes with their free room (the foot already reads it with `Directory.freeSpace`), pinned
+  folders (app.scope.026) and the user's known folders. Unavailable volumes stay listed, faded.
+- Done when: every volume and pinned folder is one click from any Explorer and from Home, and an
+  unavailable place reports its failure only when opened.
+- Related: app.scope.026
+
+### app.scope.033 — Let the linked Explorer fill several content cells
+
+- Evidence: the Linked Pane (Alt P), the linked mark, the pane's "follows" link and next/previous
+  in the Explorer's order now tie one Explorer to one content cell. Several chosen files still open
+  in a new tab (foot Open/Compare), and a chained Explorer in the three-column setup does not say
+  which Explorer it follows.
+- Next: when the scene has several content cells, a multi-selection fills them in order, the
+  first file in the first cell; Compare stays the way to a dedicated scene. The chained Explorer's
+  header shows a quiet "follows <folder>" link, as the content cell's foot does.
+- Done when: choosing two to four files in an Explorer of a grid scene shows them side by side,
+  and every linked cell names the Explorer that feeds it.
+
+### app.scope.034 — Fit the Explorer's density to its cell
+
+- Evidence: the header now gives up its parts in order so the folder name survives the narrowest
+  cell, but the mode stays what the reader chose: a 300 pixel cell still shows Large tiles and a
+  Details listing with every column.
+- Next: an Auto mode, the default, that picks tiles, Names or Details from the cell's width, and
+  Details columns that leave by rank (Type, then Created, then Size) before the name is cut.
+  Typing in the listing jumps to the first matching name instead of opening the filter; the filter
+  keeps Ctrl F and the search glyph.
+- Done when: resizing a cell of a grid changes the density without changing the reader's explicit
+  choice, and type-to-jump works in every mode.
+
+### app.scope.035 — Show photo folders as photos
+
+- Evidence: a folder of camera pictures shows each picture with its file name and facts line,
+  which for photos is noise (`IMG_2041.JPG`).
+- Next: detect a folder made mostly of photos, hide the captions by default, sort by the EXIF date
+  when present, and lay the pictures in justified rows that keep each picture's proportions.
+- Done when: a photo folder reads as a contact sheet, the captions come back on hover and with the
+  existing captions option, and other folders are unchanged.
+
+### app.scope.036 — Finish the Explorer view menu and hidden items
+
+- Evidence: the view menu labels now use title case and Ctrl 1 to 5 choose the modes, but hidden
+  files are always listed like the others, and an empty filtered folder only says it is empty.
+- Next: a Hidden Items option, off by default, that lists hidden and dot files faded when on; under
+  an empty filter result, two quiet actions: Search below (app.scope.024) and Clear filter. Check
+  that Refresh and Pin read in the text color, the Arc kept for the chosen row only.
+- Done when: hidden items follow the option in every mode and archive listings, and an empty
+  filter result offers both ways out.
+- Related: app.scope.024, app.scope.028
+

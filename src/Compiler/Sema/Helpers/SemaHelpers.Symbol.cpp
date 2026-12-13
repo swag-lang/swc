@@ -1230,6 +1230,9 @@ namespace
     Result reportUnknownMemberSymbol(Sema& sema, const AstMemberAccessExpr& node, IdentifierRef idRef, TokenRef tokNameRef, const SymbolMap* owner = nullptr, TypeRef ownerTypeRef = TypeRef::invalid())
     {
         const SourceCodeRef codeRef{node.srcViewRef(), tokNameRef};
+        if (owner && owner->isNamespace() && SemaError::reportForeignPrivate(sema, sema.ctx(), codeRef, idRef, owner))
+            return Result::Error;
+
         auto                diag = SemaError::report(sema, SemaError::unknownMemberDiagnosticId(sema, owner), codeRef);
         diag.addArgument(Diagnostic::ARG_SYM, idRef);
         if (owner)

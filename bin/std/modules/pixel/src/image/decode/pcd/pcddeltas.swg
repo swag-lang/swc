@@ -31,7 +31,7 @@ private struct HuffmanLookup
     bits:   u32
 }
 
-private struct BitReader
+internal struct BitReader
 {
     source: [..] const u8
     offset: u64

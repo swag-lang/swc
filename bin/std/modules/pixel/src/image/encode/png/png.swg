@@ -14,10 +14,10 @@ using Core, Core.Errors
 
 private
 {
-    const Adam7StartX: [7] u32 = [0, 4, 0, 2, 0, 1, 0]
-    const Adam7StartY: [7] u32 = [0, 0, 4, 0, 2, 0, 1]
-    const Adam7DeltaX: [7] u32 = [8, 8, 4, 4, 2, 2, 1]
-    const Adam7DeltaY: [7] u32 = [8, 8, 8, 4, 4, 2, 2]
+    internal const Adam7StartX: [7] u32 = [0, 4, 0, 2, 0, 1, 0]
+    internal const Adam7StartY: [7] u32 = [0, 0, 4, 0, 2, 0, 1]
+    internal const Adam7DeltaX: [7] u32 = [8, 8, 4, 4, 2, 2, 1]
+    internal const Adam7DeltaY: [7] u32 = [8, 8, 8, 4, 4, 2, 2]
 
     struct RowInfo
     {
@@ -46,7 +46,7 @@ private
         finalize:     bool
     }
 
-    enum Filter
+    internal enum Filter
     {
         None
         Sub
@@ -67,12 +67,12 @@ private
         All      = (8 | 16 | 32 | 64 | 128)
     }
 
-    const PngSignature: [8] u8 = [137, 80, 78, 71, 13, 10, 26, 10]
-    const TypeIHdr:     [4] u8 = ['I', 'H', 'D', 'R']
-    const TypeIDat:     [4] u8 = ['I', 'D', 'A', 'T']
-    const TypeIEnd:     [4] u8 = ['I', 'E', 'N', 'D']
+    internal const PngSignature: [8] u8 = [137, 80, 78, 71, 13, 10, 26, 10]
+    internal const TypeIHdr:     [4] u8 = ['I', 'H', 'D', 'R']
+    internal const TypeIDat:     [4] u8 = ['I', 'D', 'A', 'T']
+    internal const TypeIEnd:     [4] u8 = ['I', 'E', 'N', 'D']
     const TypeTEXt:     [4] u8 = ['t', 'E', 'X', 't']
-    const MaxPngChunkLength    = 0x7FFF_FFFF_u64
+    internal const MaxPngChunkLength    = 0x7FFF_FFFF_u64
 
     struct SubImage
     {

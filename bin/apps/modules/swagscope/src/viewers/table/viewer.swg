@@ -761,7 +761,7 @@ func isDateCell(text: string)->bool
 }
 
 // Returns a sortable YYYYMMDD key for a valid year-first date or timestamp.
-private func dateKey(text: string)->u32
+internal func dateKey(text: string)->u32
 {
     if not isDateCell(text)
     {

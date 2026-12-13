@@ -7,7 +7,7 @@
 
 using Core, Core.Errors
 
-private const MaxChannels = 2_u32
+internal const MaxChannels = 2_u32
 
 // Bytes every Microsoft ADPCM block spends on one channel: the predictor choice, the initial
 // step, and the two seed samples.

@@ -329,7 +329,7 @@ func parseNotebook(source: string)->Document fail
     return result
 }
 
-private func joinLines(lines: Array!{String})->String
+internal func joinLines(lines: Array!{String})->String
 {
     var result: #returntype
     for line in lines
@@ -408,7 +408,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 }
 
 // Keeps Markdown shaping and the document model bounded even when a single cell/output is huge.
-private func boundedText(source: string)->String
+internal func boundedText(source: string)->String
 {
     if source.count <= CellTextLimit
     {

@@ -7,7 +7,7 @@
 
 using Core, Core.Errors, Core.Math
 
-private const MaxChannels        = 6
+internal const MaxChannels        = 6
 private const MaxPrimaryChannels = 5
 private const MaxSubbands        = 32
 private const MaxSubbandSamples  = 128
@@ -18,7 +18,7 @@ private const SubbandMinimum: f64 = -8_388_608.0
 private const SubbandMaximum: f64 = 8_388_607.0
 
 private const ModeChannels:     [10] u32  = [1, 2, 2, 2, 2, 3, 3, 4, 4, 5]
-private const SampleRates:      [16] u32  = [0, 8_000, 16_000, 32_000, 0, 0, 11_025, 22_050, 44_100, 0, 0, 12_000, 24_000, 48_000, 0, 0]
+internal const SampleRates:      [16] u32  = [0, 8_000, 16_000, 32_000, 0, 0, 11_025, 22_050, 44_100, 0, 0, 12_000, 24_000, 48_000, 0, 0]
 private const QuantLevels:      [8] u32   = [0, 3, 5, 7, 9, 13, 17, 25]
 private const BlockCodeBits:    [8] u32   = [0, 7, 10, 12, 13, 15, 17, 19]
 private const QuantSelectBits:  [10] u32  = [1, 2, 2, 2, 2, 3, 3, 3, 3, 3]
@@ -71,7 +71,7 @@ private func buildTernaryTable()->[1 << TernaryPrefixBits] u64
     return result
 }
 
-private struct BitReader
+internal struct BitReader
 {
     data:              [*] const u8
     byteSize:          u64

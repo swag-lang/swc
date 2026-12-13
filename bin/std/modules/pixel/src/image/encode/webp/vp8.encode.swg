@@ -53,7 +53,7 @@ private struct Vp8TokenCounts
 }
 
 // Accumulates the lower endpoint of the interval defined by RFC 6386 section 7.2.
-private struct Vp8BoolWriter!{TrackShortcuts: bool, TrackTokenCounts: bool, UseTokenProbabilities: bool}
+internal struct Vp8BoolWriter!{TrackShortcuts: bool, TrackTokenCounts: bool, UseTokenProbabilities: bool}
 {
     bytes:         Array!{u8}
     width      = 255_u32

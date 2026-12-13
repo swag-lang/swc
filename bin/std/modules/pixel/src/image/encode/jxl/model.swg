@@ -14,7 +14,7 @@ const WideTokens      = 19
 const WideRunBase     = 32
 const MaximumAlphabet = WideRunBase + RunCodes
 
-struct EncodeModel
+internal struct EncodeModel
 {
     lengths:  [MaximumAlphabet] u8
     prefixes: [MaximumAlphabet] u32
@@ -23,7 +23,7 @@ struct EncodeModel
     runs:     bool
 }
 
-struct EncodeModels
+internal struct EncodeModels
 {
     tables: [4] EncodeModel
     count:  u32
@@ -31,7 +31,7 @@ struct EncodeModels
 }
 
 #[Swag.Inline]
-func residual(current, left, top, diagonal: s32)->s32
+internal func residual(current, left, top, diagonal: s32)->s32
 {
     return current - Math.clamp(left + top - diagonal, Math.min(left, top), Math.max(left, top))
 }
@@ -51,7 +51,7 @@ func sampleResidual!{T}(row, preceding: [*] const T, position, stride: u32, hasL
 }
 
 #[Swag.Inline]
-func colorComponents!{T}(pixel: [*] const T, red, blue: u32)->[3] s32
+internal func colorComponents!{T}(pixel: [*] const T, red, blue: u32)->[3] s32
 {
     let r        = cast(s32, pixel[red])
     let g        = cast(s32, pixel[1])
@@ -66,7 +66,7 @@ func colorComponents!{T}(pixel: [*] const T, red, blue: u32)->[3] s32
 func zigzag(delta: s32)->u32 => cast(u32, delta < 0 ? -2 * delta - 1 : 2 * delta)
 
 #[Swag.Inline]
-func residualToken(value: u32)->u32 => 32 - Math.leadingZeros(value)
+internal func residualToken(value: u32)->u32 => 32 - Math.leadingZeros(value)
 
 struct SampleRuns
 {
@@ -290,7 +290,7 @@ func prefixWord(model: *const EncodeModel, value: u32)->u64
 }
 
 #[Swag.Inline]
-func writeWord!{T}(model: *const EncodeModel, delta: s32)->u64
+internal func writeWord!{T}(model: *const EncodeModel, delta: s32)->u64
 {
     return T == u8 ? cast(u64, model.words[delta + ResidualBias]) : prefixWord(model, zigzag(delta))
 }
@@ -349,7 +349,7 @@ func selectModels(statistics: *const ([4] SampleRuns), count: u32, allowRuns, wi
     return result
 }
 
-func makeModels!{T}(image: *const Image, channels: u32)->EncodeModels
+internal func makeModels!{T}(image: *const Image, channels: u32)->EncodeModels
 {
     var statistics: [4] SampleRuns
     sampleRuns!{T}(image, channels, ref statistics)

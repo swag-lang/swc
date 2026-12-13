@@ -74,7 +74,7 @@ func hasBom(bytes: [..] const u8, encoding: Encoding)->bool
 // This is what separates UTF-16 from a single-byte page when no mark says so: text written in
 // UTF-16 is mostly Latin, so every other byte is zero, and which half carries them is the byte
 // order. Nothing else produces that pattern at that density.
-private func countZeroPositions(bytes: [..] const u8)->{ even: u64, odd: u64 }
+internal func countZeroPositions(bytes: [..] const u8)->{ even: u64, odd: u64 }
 {
     var result: #returntype
     const VectorSize = #sizeof(Math.Simd.U8x16)

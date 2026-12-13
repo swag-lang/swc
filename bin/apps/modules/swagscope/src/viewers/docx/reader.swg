@@ -58,7 +58,7 @@ private struct TablePaintState
 }
 
 // A paragraph and its formatted runs are assembled before their HTML tags are chosen.
-private struct Reader
+internal struct Reader
 {
     document:                  Document
     images:                    Package.ImageCatalog

@@ -6,13 +6,13 @@
 
 using Swag, Core, Core.Errors
 
-struct Weights
+internal struct Weights
 {
     coefficients: [7] s64 = [16, 10, 7, 7, 7, 0, 0]
     balance:      [4] u32 = [13, 12, 12, 12]
 }
 
-func readWeights(input: *BitInput)->Weights fail
+internal func readWeights(input: *BitInput)->Weights fail
 {
     var result: Weights
     if not try input.read(1)
@@ -48,7 +48,7 @@ struct PredictionErrors
     combined:   s64
 }
 
-struct WeightedRows
+internal struct WeightedRows
 {
     line:       Array!{PredictionErrors}
     candidates: [4] s64

@@ -2526,7 +2526,7 @@ private func meanCoverage(coverage: *const Image)->f32
 // second texture, and keeps the item a single draw. The item's transform maps the unit square
 // onto the page, which is what turns a sample position into the page point the coverage is
 // stated at.
-private func maskImagePixels(item: *Item, coverage: *const Image, region: Math.Rectangle, cached: maybe *MaskedImageCache = null)
+internal func maskImagePixels(item: *Item, coverage: *const Image, region: Math.Rectangle, cached: maybe *MaskedImageCache = null)
 {
     let stored = item.image.value()
     if not stored or not stored.isValid() or not coverage.isValid()

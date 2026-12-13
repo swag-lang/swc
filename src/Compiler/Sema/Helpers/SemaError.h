@@ -46,6 +46,10 @@ namespace SemaError
     void         addUnknownMemberArguments(Sema& sema, Diagnostic& diag, IdentifierRef idRef, const SymbolMap& owner);
     DiagnosticId unknownMemberDiagnosticId(const Sema& sema, const SymbolMap* owner);
 
+    // Reports 'idRef' as private to another file when a lookup skipped such a declaration, and
+    // returns whether it did. Otherwise the caller reports the name as unknown.
+    bool reportForeignPrivate(Sema& sema, TaskContext& ctx, const SourceCodeRef& codeRef, IdentifierRef idRef, const SymbolMap* memberScope);
+
     SymbolDiagnosticOrigin symbolDiagnosticOrigin(const Sema& sema, const Symbol& symbol);
     bool                   isCurrentModuleSymbol(const Sema& sema, const Symbol& symbol);
     DiagnosticElement*     addCurrentModuleHelp(Sema& sema, Diagnostic& diag, const Symbol& symbol, DiagnosticId id);

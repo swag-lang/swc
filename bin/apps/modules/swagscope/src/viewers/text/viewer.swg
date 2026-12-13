@@ -18,7 +18,7 @@ private struct RenameBookmarkOptions
 }
 
 // Whether basic text numbers its lines. The choice follows the reader from file to file.
-private var g_LineNumbers: bool
+internal var g_LineNumbers: bool
 
 // Whether basic text marks its spaces and tabulations. The choice follows the reader from file to file.
 private var g_Blanks: bool

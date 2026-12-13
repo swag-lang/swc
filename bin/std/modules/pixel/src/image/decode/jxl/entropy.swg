@@ -7,11 +7,11 @@
 using Swag, Core, Core.Errors
 
 const MaximumTreeNodes          = 4096
-const PropertyCount             = 32
+internal const PropertyCount             = 32
 const MinimumLzSymbol: [4] Tier = [{0, 224}, {0, 512}, {0, 4096}, {15, 8}]
 const MinimumLzLength: [4] Tier = [{0, 3}, {0, 4}, {2, 5}, {8, 9}]
 
-struct EntropyCode
+internal struct EntropyCode
 {
     prefixes: Array!{PrefixTable}
     states:   Array!{AnsTable}
@@ -27,7 +27,7 @@ struct EntropyState
     value: u32
 }
 
-func beginEntropy(input: *BitInput, coding: *const EntropyCode)->EntropyState fail
+internal func beginEntropy(input: *BitInput, coding: *const EntropyCode)->EntropyState fail
 {
     if coding.prefix
     {
@@ -43,7 +43,7 @@ func beginEntropy(input: *BitInput, coding: *const EntropyCode)->EntropyState fa
     return {state}
 }
 
-func finishEntropy(state: EntropyState, coding: *const EntropyCode) fail
+internal func finishEntropy(state: EntropyState, coding: *const EntropyCode) fail
 {
     if not coding.prefix and state.value != AnsMarker
     {
@@ -70,13 +70,13 @@ func readToken(input: *BitInput, coding: *const EntropyCode, state: *EntropyStat
 }
 
 #[Swag.Inline]
-func readValue(input: *BitInput, coding: *const EntropyCode, state: *EntropyState, context: u32)->u32 fail
+internal func readValue(input: *BitInput, coding: *const EntropyCode, state: *EntropyState, context: u32)->u32 fail
 {
     let cluster = coding.contexts[context]
     return try readInteger(input, try readToken(input, coding, state, cluster), coding.configs[cluster])
 }
 
-func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompressedMap = true)->EntropyCode fail
+internal func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompressedMap = true)->EntropyCode fail
 {
     var result: EntropyCode
     let lz = try input.read(1) != 0
@@ -215,7 +215,7 @@ struct PredictionNode
     multiplier:    u32
 }
 
-const FusedLiteralBits = 11_u32
+internal const FusedLiteralBits = 11_u32
 
 func makeFusedLiterals(coding: *const EntropyCode)->Array!{Array!{u32}}
 {
@@ -273,7 +273,7 @@ func makeFusedLiterals(coding: *const EntropyCode)->Array!{Array!{u32}}
     return #move result
 }
 
-struct ResidualPlan
+internal struct ResidualPlan
 {
     nodes:             Array!{PredictionNode}
     coding:            EntropyCode
@@ -285,7 +285,7 @@ struct ResidualPlan
     references:        u32
 }
 
-func readGlobalTree(input: *BitInput, large: bool)->ResidualPlan fail
+internal func readGlobalTree(input: *BitInput, large: bool)->ResidualPlan fail
 {
     try input.ensure(1, 1)     // Default DC quantization.
     if not try input.read(1)
@@ -296,7 +296,7 @@ func readGlobalTree(input: *BitInput, large: bool)->ResidualPlan fail
     return try readPredictionPlan(input, large)
 }
 
-func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
+internal func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
 {
     let treeCodes = try readEntropy(input, 6, false)
     var treeState = try beginEntropy(input, ref treeCodes)
@@ -371,7 +371,7 @@ func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
 }
 
 #[Swag.Inline]
-func predictionFor(plan: *const ResidualPlan, properties: *const ([PropertyCount] s32))->*const PredictionNode
+internal func predictionFor(plan: *const ResidualPlan, properties: *const ([PropertyCount] s32))->*const PredictionNode
 {
     var node = ref plan.nodes[0]
     while node.property
@@ -383,10 +383,10 @@ func predictionFor(plan: *const ResidualPlan, properties: *const ([PropertyCount
     return node
 }
 
-const LzWindow        = 1_u32 << 20
+internal const LzWindow        = 1_u32 << 20
 const NearbyDistances = 120_u32
 
-struct ResidualRun
+internal struct ResidualRun
 {
     last, left, produced:  u32
     copyIndex, windowMask, distanceWidth: u32

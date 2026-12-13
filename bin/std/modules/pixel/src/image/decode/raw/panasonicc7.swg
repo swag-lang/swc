@@ -5,7 +5,7 @@
 
 using Swag, Core, Core.Errors
 
-private struct PanasonicDecodeCancelledError
+internal struct PanasonicDecodeCancelledError
 {
     using base: Swag.BaseError
 }

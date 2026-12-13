@@ -6,10 +6,10 @@
 
 using Swag, Core, Core.Errors
 
-const MaximumPrefixBits    = 15
-const LengthOrder: [18] u8 = [1, 2, 3, 4, 0, 5, 17, 6, 16, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+internal const MaximumPrefixBits    = 15
+internal const LengthOrder: [18] u8 = [1, 2, 3, 4, 0, 5, 17, 6, 16, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 
-struct PrefixTable
+internal struct PrefixTable
 {
     lookup: Array!{u32}
     width:  u32
@@ -248,7 +248,7 @@ func readComplexPrefix(input: *BitInput, alphabet, skip: u32)->PrefixTable fail
     return try makePrefix(lengths.toSlice())
 }
 
-func readPrefix(input: *BitInput, alphabet: u32)->PrefixTable fail
+internal func readPrefix(input: *BitInput, alphabet: u32)->PrefixTable fail
 {
     if alphabet == 1
     {
@@ -259,12 +259,12 @@ func readPrefix(input: *BitInput, alphabet: u32)->PrefixTable fail
     return skip == 1 ? try readSimplePrefix(input, alphabet) : try readComplexPrefix(input, alphabet, skip)
 }
 
-struct Hybrid
+internal struct Hybrid
 {
     split, most, least: u32
 }
 
-func readHybrid(input: *BitInput, range: u32)->Hybrid fail
+internal func readHybrid(input: *BitInput, range: u32)->Hybrid fail
 {
     let split = try input.read(32 - Math.leadingZeros(range))
     if split > range
@@ -293,7 +293,7 @@ func readHybrid(input: *BitInput, range: u32)->Hybrid fail
 }
 
 #[Swag.Inline]
-func readInteger(input: *BitInput, token: u32, config: Hybrid)->u32 fail
+internal func readInteger(input: *BitInput, token: u32, config: Hybrid)->u32 fail
 {
     let boundary = 1_u32 << config.split
     if token < boundary
@@ -315,7 +315,7 @@ func readInteger(input: *BitInput, token: u32, config: Hybrid)->u32 fail
 }
 
 #[Swag.Inline]
-func unzigzag(value: u32)->s32
+internal func unzigzag(value: u32)->s32
 {
     let magnitude = cast(s32, value >> 1)
     return value & 1 ? -magnitude - 1 : magnitude

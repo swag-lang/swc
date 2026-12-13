@@ -8,7 +8,7 @@
 using Core, Core.Errors, Pixel, Audio
 
 private const VideoTrackType    = 1_u64
-private const AudioTrackType    = 2_u64
+internal const AudioTrackType    = 2_u64
 private const SubtitleTrackType = 17_u64
 
 private const AvcCodecId          = "V_MPEG4/ISO/AVC"
@@ -20,7 +20,7 @@ private const DtsCodecId          = "A_DTS"
 private const FlacCodecId         = "A_FLAC"
 private const Mp3CodecId          = "A_MPEG/L3"
 private const VorbisCodecId       = "A_VORBIS"
-private const OpusCodecId         = "A_OPUS"
+internal const OpusCodecId         = "A_OPUS"
 private const Mpeg4CodecId        = "V_MPEG4/ISO/ASP"
 private const RealVideoCodecId    = "V_REAL/RV40"
 private const Vp8CodecId          = "V_VP8"
@@ -66,7 +66,7 @@ private func packetBits(bytes: [..] const u8, offset: u64, bitPosition, count: u
     return result
 }
 
-private func dolbySpeakerMask(acmod: u32, lfeon: bool)->u32
+internal func dolbySpeakerMask(acmod: u32, lfeon: bool)->u32
 {
     const Masks: [8] u32 = [0x0003, 0x0004, 0x0003, 0x0007, 0x0103, 0x0107, 0x0033, 0x0037]
     return Masks[acmod] | (lfeon ? 0x0008 : 0)
@@ -152,7 +152,7 @@ private struct CueEntry
 }
 
 // One Matroska track and the compact packet index collected for it.
-private struct Track
+internal struct Track
 {
     number:          u64
     kind:            u64
@@ -528,7 +528,7 @@ private impl Track
 }
 
 // Matroska metadata retained while the mapped stream is indexed.
-private struct Layout
+internal struct Layout
 {
     timestampScale:       u64  = DefaultTimestampScale
     durationTicks:        f64

@@ -100,4 +100,10 @@ module can use the declaration. 'public' permits access from importing modules;
 'private' restricts access to the source file. '#global' can set a file-wide
 default. This example file uses '#global private', and the 'internal' block
 above deliberately overrides it for 'OtherSymbol'.
+
+A namespace does not widen 'private'. Several files can declare into the same
+namespace, but a 'private' declaration among them still belongs to its own file:
+another file cannot name it, with or without the qualifier or a 'using', and it
+never hides a declaration of that file. Declare it 'internal' to share it with
+the other files of the module.
 */

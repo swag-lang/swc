@@ -89,7 +89,7 @@ private
 
     // The page of a recording, after `scope.sound`: the cover, the name and who made it, then the
     // wave as a row of bars, with a band under it that keeps the bars clear of the transport.
-    const CoverSize   = 180.0      // Side of the cover.
+    internal const CoverSize   = 180.0      // Side of the cover.
     const CoverTop    = 88.0       // Distance from the strip to the cover.
     const MinCoverTop = 24.0       // Distance a short window keeps between the strip and the cover.
     const CoverCorner = 12.0       // Corner of the cover, the one of a floating surface.

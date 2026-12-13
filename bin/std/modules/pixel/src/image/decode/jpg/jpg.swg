@@ -15,26 +15,26 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 private
 {
     // Marker lookahead may return four bytes before the current input window.
-    const PushbackBytes   = 4
-    const InBufSize       = 4096
-    const MaxComponents   = 4
-    const MaxQuantTables  = 4
-    const MaxHuffTables   = 8
-    const MaxBlocksPerMcu = 10
-    const MaxCompsInScan  = 4
-    const GrayScale       = 0
-    const YH1V1           = 1
-    const YH2V1           = 2
-    const YH1V2           = 3
-    const YH2V2           = 4
-    const RGBH1V1         = 5
-    const CmykH1V1        = 6
-    const YGeneric        = 7
-    const CmykGeneric     = 8
-    const RgbGeneric      = 9
+    internal const PushbackBytes   = 4
+    internal const InBufSize       = 4096
+    internal const MaxComponents   = 4
+    internal const MaxQuantTables  = 4
+    internal const MaxHuffTables   = 8
+    internal const MaxBlocksPerMcu = 10
+    internal const MaxCompsInScan  = 4
+    internal const GrayScale       = 0
+    internal const YH1V1           = 1
+    internal const YH2V1           = 2
+    internal const YH1V2           = 3
+    internal const YH2V2           = 4
+    internal const RGBH1V1         = 5
+    internal const CmykH1V1        = 6
+    internal const YGeneric        = 7
+    internal const CmykGeneric     = 8
+    internal const RgbGeneric      = 9
     const Failed          = -1
-    const ConstBits       = 13_u32
-    const Pass1Bits       = 2_u32
+    internal const ConstBits       = 13_u32
+    internal const Pass1Bits       = 2_u32
     const Fix_0_298631336 = 2446
     const Fix_0_390180644 = 3196
     const Fix_0_541196100 = 4433
@@ -48,17 +48,17 @@ private
     const Fix_2_562915447 = 20995
     const Fix_3_072711026 = 25172
 
-    const HuffLookupBits        = 8
+    internal const HuffLookupBits        = 8
     const HuffLookupCount       = 1 << HuffLookupBits
-    const BaselineAcLookupBits  = 10
-    const BaselineAcLookupCount = 1 << BaselineAcLookupBits
+    internal const BaselineAcLookupBits  = 10
+    internal const BaselineAcLookupCount = 1 << BaselineAcLookupBits
 
     // Fixed-point chroma-to-colour coefficients, in 16.16. The rounding of each one is part of
     // the decoded value, so the scalar and vector paths must read them from here.
-    const FixCrToR = cast(s32, ((1.40200 / 2) * (1 << 16) + 0.5))
-    const FixCbToB = cast(s32, ((1.77200 / 2) * (1 << 16) + 0.5))
-    const FixCrToG = cast(s32, -((0.71414 / 2) * (1 << 16) + 0.5))
-    const FixCbToG = cast(s32, -((0.34414 / 2) * (1 << 16) + 0.5))
+    internal const FixCrToR = cast(s32, ((1.40200 / 2) * (1 << 16) + 0.5))
+    internal const FixCbToB = cast(s32, ((1.77200 / 2) * (1 << 16) + 0.5))
+    internal const FixCrToG = cast(s32, -((0.71414 / 2) * (1 << 16) + 0.5))
+    internal const FixCbToG = cast(s32, -((0.34414 / 2) * (1 << 16) + 0.5))
 
     // One decoding table of a scan.
     //
@@ -66,7 +66,7 @@ private
     // entries may also hold the signed coefficient and total bits of a short code plus its
     // amplitude. Both formats place the raw symbol and code length in the low bytes, and a
     // negative entry selects a subtree for a long code.
-    struct HuffTables
+    internal struct HuffTables
     {
         lookUp:     [HuffLookupCount] s32
         baselineAc: Array!{s32}
@@ -74,7 +74,7 @@ private
         ready:      bool
     }
 
-    struct CoeffBuf
+    internal struct CoeffBuf
     {
         values:    Array!{s16}
         nonzeroAc: Array!{u64}     // Occupied AC positions in zigzag order for each block.
@@ -83,7 +83,7 @@ private
     }
 
     #[Swag.Incomplete]
-    enum Marker
+    internal enum Marker
     {
         M_SOF0  = 0xC0
         M_SOF1  = 0xC1
@@ -133,13 +133,13 @@ private
         (-1 << 9) + 1, (-1 << 10) + 1, (-1 << 11) + 1, (-1 << 12) + 1,
         (-1 << 13) + 1, (-1 << 14) + 1, (-1 << 15) + 1]
 
-    const ExtendTest: [16] s32 = [
+    internal const ExtendTest: [16] s32 = [
         0, 0x0001, 0x0002, 0x0004, 0x0008, 0x0010, 0x0020,
         0x0040, 0x0080, 0x0100, 0x0200, 0x0400, 0x0800,
         0x1000, 0x2000, 0x4000]
 
     // Maps the wire zigzag order into the layout used by the first IDCT pass.
-    const ZigzagToTransposed: [64] u32 = [
+    internal const ZigzagToTransposed: [64] u32 = [
         0, 8, 1, 2, 9, 16, 24, 17, 10, 3, 4, 11, 18, 25, 32, 40,
         33, 26, 19, 12, 5, 6, 13, 20, 27, 34, 41, 48, 56, 49, 42, 35,
         28, 21, 14, 7, 15, 22, 29, 36, 43, 50, 57, 58, 51, 44, 37, 30,
@@ -147,17 +147,17 @@ private
 
     #[Inline]
     {
-        func descale(x: s32, n: u32)->s32 => cast(s32, ((x + (1_s32 << (n - 1))) >> n))
-        func clamp(i: s32)->u8 => cast(u8, ((i & cast #bit (s32, 0xFFFFFF00)) ? ((~i >> 31) & 0xFF) : i))
+        internal func descale(x: s32, n: u32)->s32 => cast(s32, ((x + (1_s32 << (n - 1))) >> n))
+        internal func clamp(i: s32)->u8 => cast(u8, ((i & cast #bit (s32, 0xFFFFFF00)) ? ((~i >> 31) & 0xFF) : i))
 
-        func extendSign(r: u32, s: s32)->s32
+        internal func extendSign(r: u32, s: s32)->s32
         {
             let value    = cast(s32, r)
             let negative = (value - ExtendTest[s]) >> 31
             return value + (negative & ExtendOff[s])
         }
 
-        func rol(i, j: u32)->u32 => Math.rol(i, cast(u8, j & 31))
+        internal func rol(i, j: u32)->u32 => Math.rol(i, cast(u8, j & 31))
     }
 }
 

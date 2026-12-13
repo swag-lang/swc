@@ -9,10 +9,10 @@ private var g_ZoomPercent: u32 = 100
 private var g_Blanks: bool
 
 // Whether source code wraps long lines. The choice follows the reader from file to file.
-private var g_Wrapping: bool
+internal var g_Wrapping: bool
 
 // Whether source code shows logical line numbers. The choice follows the reader from file to file.
-private var g_LineNumbers: bool = true
+internal var g_LineNumbers: bool = true
 
 // Width of a tab stop in source code, in spaces. The choice follows the reader from file to file.
 private var g_TabWidth: s32 = 4

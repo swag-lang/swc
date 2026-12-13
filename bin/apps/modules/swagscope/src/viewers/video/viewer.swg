@@ -38,13 +38,13 @@ func viewerPlugin()->Viewer.Plugin
 private
 {
     const SeekSeconds = 10.0
-    const NoSubtitle  = Swag.U32.Max
+    internal const NoSubtitle  = Swag.U32.Max
 
     // How far the picture may fall behind the sound before playback jumps to a sync frame.
     //
     // Restarting at a sync frame needs only one decoded picture. A local silent clock can
     // wait for the next picture instead.
-    const ResyncSeconds = 2.0
+    internal const ResyncSeconds = 2.0
 
     // How far the picture may drift from the sound before the timeline is pulled back onto it.
     //
@@ -54,7 +54,7 @@ private
     const AudioDriftSeconds = 0.1
 
     // A short presentation stall can drain in order while the sound device keeps playing.
-    const AudioCatchUpSeconds = 0.75
+    internal const AudioCatchUpSeconds = 0.75
     const BackdropColors      = "view_Bk 0xFF000000"
 
     // How many times the stillness of a resting scroll bar the veils wait before they leave: a
@@ -65,7 +65,7 @@ private
     //
     // A stream whose sync frames are seconds apart would turn a resync into a scene change; past
     // this bound the player keeps walking below speed instead of teleporting.
-    const ResyncMaxJumpSeconds = 15.0
+    internal const ResyncMaxJumpSeconds = 15.0
 
     // How many pictures the queue holds again before the clock restarts after a jump.
     //
@@ -76,8 +76,8 @@ private
     const RebufferPictures = 4_u64
 
     // Let intermittent compositor stalls settle before starting the audio clock.
-    const StartupSteadyPaintUs  = 250_000_u64
-    const StartupPaintTimeoutUs = 1_500_000_u64
+    internal const StartupSteadyPaintUs  = 250_000_u64
+    internal const StartupPaintTimeoutUs = 1_500_000_u64
 
     // How much memory the decoded run-ahead may hold, and how many pictures it may hold at all.
     //
@@ -86,11 +86,11 @@ private
     // so it is sized in bytes: a 4K stream gets the few pictures that cover it, and a small stream
     // gets a deeper one for the same memory.
     const PrefetchBytes = 64 * 1024 * 1024_u64
-    const PrefetchMax   = 12_u64
-    const PrefetchMin   = 2_u64
+    internal const PrefetchMax   = 12_u64
+    internal const PrefetchMin   = 2_u64
 
     // Names the absence of a queue slot.
-    const NoSlot = Swag.U32.Max
+    internal const NoSlot = Swag.U32.Max
 
     // What the opening worker publishes in `openState`: still running, opened, or failed.
     const OpenRunning   = 0_u32

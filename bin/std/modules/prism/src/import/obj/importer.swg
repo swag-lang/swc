@@ -579,7 +579,7 @@ private func addFace(builder: *Builder, face: [..] const Corner, positions: [..]
     builder.outputIndices  = newIndices
 }
 
-private func isLocalFile(path: string, allowParent = false)->bool
+internal func isLocalFile(path: string, allowParent = false)->bool
 {
     if path.count == 0 or path[0] == '/' or path[0] == '\\'
     {

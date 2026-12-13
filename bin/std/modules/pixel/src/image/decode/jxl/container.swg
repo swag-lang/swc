@@ -18,9 +18,9 @@ struct CodestreamView
 }
 
 #[Swag.Inline]
-func boxWord(data: [*] const u8)->u32 => Math.bigEndianToNative(cast([*] const u32, data)[0])
+internal func boxWord(data: [*] const u8)->u32 => Math.bigEndianToNative(cast([*] const u32, data)[0])
 
-func openContainer(data: [..] const u8, joined: *Array!{u8})->CodestreamView fail
+internal func openContainer(data: [..] const u8, joined: *Array!{u8})->CodestreamView fail
 {
     if data.count >= 2 and data[0] == 255 and data[1] == 10
     {
@@ -147,7 +147,7 @@ func appendBoxHeader(output: *ConcatBuffer, kind: u32, count: u64)
     }
 }
 
-func writeContainer(output: *ConcatBuffer, exif: [..] const u8, codestream: *ConcatBuffer)
+internal func writeContainer(output: *ConcatBuffer, exif: [..] const u8, codestream: *ConcatBuffer)
 {
     output.addBytes(SignatureBox)
     output.addBytes(JxlFileType)

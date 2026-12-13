@@ -401,6 +401,9 @@ void SemaCycle::check(TaskContext& ctx, JobClientId clientId)
                 continue;
             }
 
+            if (SemaError::reportForeignPrivate(*sema, ctx, state.codeRef, state.idRef, state.memberScope))
+                continue;
+
             auto diag = SemaError::report(*sema, SemaError::unknownMemberDiagnosticId(*sema, state.memberScope), state.codeRef);
             diag.addArgument(Diagnostic::ARG_SYM, state.idRef);
             if (state.memberScope)

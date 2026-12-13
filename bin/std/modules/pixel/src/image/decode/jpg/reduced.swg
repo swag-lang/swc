@@ -37,7 +37,7 @@ private func reducedPair(source: [*] s16, destination: [*] u8)
 
 // A block at one-eighth scale is just its average. At one-quarter scale DC-only
 // blocks still need only that average; the other blocks have four samples.
-private func reducedBlock!{Factor: u32}(source: [*] s16, destination: [*] u8, hasAc: bool)
+internal func reducedBlock!{Factor: u32}(source: [*] s16, destination: [*] u8, hasAc: bool)
 {
     #static if Factor == 8
     {

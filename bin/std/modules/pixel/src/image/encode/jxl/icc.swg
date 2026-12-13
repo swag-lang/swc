@@ -179,7 +179,7 @@ func writeProfileLength(output: *BitOutput, value: u32)
     }
 }
 
-func writeIcc(output: *BitOutput, profile: [..] const u8) fail
+internal func writeIcc(output: *BitOutput, profile: [..] const u8) fail
 {
     if profile.count < 132 or
        profile.count > MaxProfileBytes - 16 or

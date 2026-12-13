@@ -449,7 +449,7 @@ func itemPath(root: string, id: Guid128)->String fail
 
 private func catalogPath(root: string)->String => Path.combine(root, DatabaseFileName)
 
-private func validateInfo(info: *const UserInfo) fail
+internal func validateInfo(info: *const UserInfo) fail
 {
     if info.id.isNull()
     {

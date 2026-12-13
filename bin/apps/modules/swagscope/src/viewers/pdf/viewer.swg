@@ -237,7 +237,7 @@ func savePageRange(fileName, folder, stem: string, first, last: u64, dpi: u32)->
     return Format.toString("%–% · % DPI", first + 1, last + 1, dpi)
 }
 
-private func loadThumbnailBatch(fileName: string, first, end: u64)->ThumbnailBatch
+internal func loadThumbnailBatch(fileName: string, first, end: u64)->ThumbnailBatch
 {
     var result: #returntype
     result.first = first

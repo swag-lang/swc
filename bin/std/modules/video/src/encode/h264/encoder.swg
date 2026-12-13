@@ -15,7 +15,7 @@ private struct EncoderMotion
     inter: bool
 }
 
-private struct EncoderSlicePacket
+internal struct EncoderSlicePacket
 {
     bytes: Array!{u8}
 }

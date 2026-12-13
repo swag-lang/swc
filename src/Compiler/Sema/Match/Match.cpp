@@ -270,6 +270,14 @@ namespace
     Result collect(Sema& sema, MatchContext& lookUpCxt, IdentifierRef idRef)
     {
         lookUpCxt.symMaps.clear();
+
+        // Expanded code keeps the source view it was written in, which owns its private names.
+        lookUpCxt.compiler        = &sema.compiler();
+        lookUpCxt.privateSiteFile = nullptr;
+        if (lookUpCxt.codeRef.isValid() && lookUpCxt.codeRef.srcViewRef.isValid())
+            lookUpCxt.privateSiteFile = sema.compiler().owningSourceFile(sema.compiler().srcView(lookUpCxt.codeRef.srcViewRef));
+        if (!lookUpCxt.privateSiteFile && sema.ast().hasSourceView())
+            lookUpCxt.privateSiteFile = sema.compiler().owningSourceFile(sema.ast().srcView());
         SymMapLookup lookup{.context = &lookUpCxt};
 
         // A hinted map defines a precise lookup at the highest priority.
@@ -462,6 +470,30 @@ namespace
 
         return Result::Continue;
     }
+}
+
+const Symbol* Match::findForeignPrivate(Sema& sema, const SourceCodeRef& codeRef, IdentifierRef idRef, const SymbolMap* memberScope)
+{
+    MatchContext lookUpCxt;
+    lookUpCxt.codeRef       = codeRef;
+    lookUpCxt.symMapHint    = memberScope;
+    lookUpCxt.noWaitOnEmpty = true;
+    if (collect(sema, lookUpCxt, idRef) != Result::Continue)
+        return nullptr;
+
+    // Look again with every declaration visible, then keep only what the filter rejected.
+    const SourceFile* siteFile = lookUpCxt.privateSiteFile;
+    lookUpCxt.privateSiteFile  = nullptr;
+    lookup(lookUpCxt, idRef);
+    lookUpCxt.privateSiteFile = siteFile;
+
+    for (const Symbol* symbol : lookUpCxt.symbols())
+    {
+        if (lookUpCxt.isForeignPrivate(symbol))
+            return symbol;
+    }
+
+    return nullptr;
 }
 
 // Collect visible names for suggestions after an unqualified lookup finds no match.

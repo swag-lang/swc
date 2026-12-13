@@ -118,6 +118,9 @@ namespace
     {
         for (const Symbol* cur = head; cur; cur = cur->nextHomonym())
         {
+            if (lookUpCxt.isForeignPrivate(cur))
+                continue;
+
             if (cur->isIgnored())
             {
                 if (!cur->isExcludedByCondition())

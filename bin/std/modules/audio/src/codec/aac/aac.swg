@@ -9,7 +9,7 @@ using Core, Core.Errors, Core.Math
 
 private const FrameSamples = 1024
 private const MaxBands     = 8 * 52
-private const MaxChannels  = 6
+internal const MaxChannels  = 6
 
 internal const MaxPacketBatchSize  = 512_u64
 internal const MaxPacketBatchLanes = 4_u64
@@ -28,7 +28,7 @@ private const EscapeSuffixBits   = EscapePrefixBits - SpectralPrefixBits
 private const EscapeSuffixMask   = (1_u32 << EscapeSuffixBits) - 1
 private const SecondaryEscape    = 1_u32 << 31
 
-private struct BitReader
+internal struct BitReader
 {
     data:    [*] const u8
     length:  u64

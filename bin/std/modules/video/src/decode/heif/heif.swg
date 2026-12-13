@@ -634,7 +634,7 @@ private struct AlphaAssociation
     mode: AlphaMode
 }
 
-private struct Layout
+internal struct Layout
 {
     width:             s32
     height:            s32
@@ -1342,7 +1342,7 @@ struct DecodeCancelledError
     using base: Swag.BaseError
 }
 
-private func checkDecodeCancellation() fail
+internal func checkDecodeCancellation() fail
 {
     if Swag.isCancelled()
     {
@@ -1415,7 +1415,7 @@ private func apertureOrigin(stream: *ByteStream, extent, cleanExtent: s32)->s32 
     return cast(s32, origin / divisor)
 }
 
-private func checkGeometry(width, height: s32, options: DecodeOptions, format = PixelFormat.RGB8) fail
+internal func checkGeometry(width, height: s32, options: DecodeOptions, format = PixelFormat.RGB8) fail
 {
     if width > S32.Max / cast(s32, format.bitsPerPixel() / 8)
     {

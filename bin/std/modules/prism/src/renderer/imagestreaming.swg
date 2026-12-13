@@ -88,7 +88,9 @@ internal impl LevelIndex
 internal struct StreamedImage
 {
     path:      String
+    offset:    u64                            // Offset of the encoded image within the file.
     size:      u64                            // Bytes of the file.
+    ktx2:      bool
     priority:  f32 = 1                        // Priority the caller gave, one by default; zero pauses.
     stage:     StreamedStage
     colorUse:  bool
@@ -124,6 +126,7 @@ internal struct StreamedImage
 // renderer raises their resident levels (std.prism.024).
 internal struct ImageStreaming
 {
+    activity: maybe *ViewActivityLog
     loader:      Streaming.Loader
     source:      Streaming.FileSource
     images:      Array!{StreamedImage}       // Indexed like the scene images; `Idle` for the others.
@@ -230,11 +233,13 @@ internal impl ImageStreaming
 
         let image = ref .images[index]
         image.path     = file.path
+        image.offset   = file.offset
         image.size     = file.size
+        image.ktx2     = (file.ktx2 or Utf8.endsWith(file.path, ".ktx2", .Latin1NoCase)) and file.size > Pixel.Ktx2Levels.HeaderSize
         image.colorUse = colorUse
         image.dataUse  = dataUse
         image.greenUse = greenUse
-        if not isKtx2(image)
+        if not image.ktx2
         {
             let bc7    = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7))) != 0
             let srgb   = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7Srgb))) != 0
@@ -247,7 +252,7 @@ internal impl ImageStreaming
     // Requests what an image reads first: the start of a KTX2 file, or the whole of another.
     mtd begin(image: *StreamedImage)
     {
-        if isKtx2(image)
+        if image.ktx2
         {
             image.stage = .Header
             .requestHead(image, Math.min(image.size, HeadBytes))
@@ -257,12 +262,10 @@ internal impl ImageStreaming
         .beginCooked(image)
     }
 
-    func isKtx2(image: *const StreamedImage)->bool => Utf8.endsWith(image.path, ".ktx2", .Latin1NoCase) and image.size > Pixel.Ktx2Levels.HeaderSize
-
     mtd requestHead(image: *StreamedImage, size: u64)
     {
         .loader.release(image.head)
-        image.head = .loader.request({source: ref .source, resource: image.path.toString(), size: size, priority: .headPriority(image)})
+        image.head = .loader.request({source: ref .source, resource: image.path.toString(), offset: image.offset, size: size, priority: .headPriority(image)})
     }
 
     mtd requestWhole(image: *StreamedImage)
@@ -278,13 +281,15 @@ internal impl ImageStreaming
             // The cache belongs to the renderer, which waits for every decode.
             let cook  = image.cook
             let cache = unwrap .cache
-            decode = func|cook, cache|(context: *Streaming.DecodeContext) fail
+            let activity = .activity
+            decode = func|cook, cache, activity|(context: *Streaming.DecodeContext) fail
             {
+                reportViewActivity(activity, .Textures)
                 try decodeCooked(context, cook, cache)
             }
         }
 
-        image.whole = .loader.request({source: ref .source, resource: image.path.toString(), size: image.size, priority: .headPriority(image), decode: decode})
+        image.whole = .loader.request({source: ref .source, resource: image.path.toString(), offset: image.offset, size: image.size, priority: .headPriority(image), decode: decode})
     }
 
     // Parses the header an image read, then requests its levels; reads more of the header when
@@ -429,7 +434,7 @@ internal impl ImageStreaming
 
         return .loader.request({source: ref .source,
                                 resource: image.path.toString(),
-                                offset: low,
+                                offset: image.offset + low,
                                 size: high - low,
                                 priority: .levelPriority(image, first, count),
                                 after: after,
@@ -706,6 +711,7 @@ internal impl Renderer
             if not .imageStreaming
             {
                 .imageStreaming = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand)
+                .imageStreaming.activity = .activity
             }
 
             for pass in 2

@@ -230,14 +230,16 @@ impl LightGrid
     // Builds the cluster lists of the lights of `world` seen from `view`.
     //
     // Replaces the shadow views of the previous build.
-    mtd build(world: *const RenderWorld, view: LightView)
+    mtd build(world: *const RenderWorld, view: LightView) => .buildWithSun(world, view, {})
+
+    internal mtd buildWithSun(world: *const RenderWorld, view: LightView, sun: RenderLight)
     {
         .view        = view
         .tanX        = 1 / Math.max(Math.abs(view.projection.m[0, 0]), 1e-6)
         .tanY        = 1 / Math.max(Math.abs(view.projection.m[1, 1]), 1e-6)
         .cutoff      = ExposedCutoff / Math.max(view.exposure, 1e-30)
         .shadowAtlas = {}
-        .gatherLights(world)
+        .gatherLights(world, sun)
 
         let clusterCount = TilesX * TilesY * Slices
         .clusters.resize(cast(u64, clusterCount) * 2)
@@ -437,16 +439,20 @@ internal impl LightGrid
     func bits(value: f32)->u32 => cast #bit (u32, value)
 
     // Lists the live lights of `world` in slot order, as GPU records, and the local ones to bound.
-    mtd gatherLights(world: *const RenderWorld)
+    mtd gatherLights(world: *const RenderWorld, sun: RenderLight)
     {
         .gpuLights.clear()
         .localLights.clear()
         .locals.clear()
         .directional.clear()
         .shadowViews.clear()
-        .slotIndices.resize(world.lights.records.count)
-        for light, slot in world.lights.records
+        let lights = world.lights.records.toSlice()
+        let sunSlot = solarLightSlot(lights, sun)
+        .slotIndices.resize(lights.count)
+        let count = lights.count + cast(u64, sunSlot == lights.count)
+        for slot in count
         {
+            let light = slot == sunSlot ? sun : lights[slot]
             if not light.live
             {
                 .slotIndices[slot] = Swag.U32.Max
@@ -454,7 +460,10 @@ internal impl LightGrid
             }
 
             let index = cast(u32, .gpuLights.count)
-            .slotIndices[slot] = index
+            if slot < lights.count
+            {
+                .slotIndices[slot] = index
+            }
             var gpu: GpuLight
             let kind = cast(u32, light.kind) | (light.twoSided ? 0x100 : 0)
             gpu.words = [bits(light.position.x), bits(light.position.y), bits(light.position.z), bits(light.range),

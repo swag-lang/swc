@@ -167,31 +167,30 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     Swag.require(Midi.g_ViewerSettings.pitchLabelMode == .MidiNumber and Midi.g_ViewerSettings.keyboardWidthMode == 2)
 }
 
-// The light and the inspection drawings of the model viewer round-trip with the main window,
-// and values out of what the options offer come back within them.
+// Older profiles can still be read, and the next save omits all model rendering settings.
 #test
 {
-    let previous = Model.g_ViewerSettings
-    defer Model.g_ViewerSettings = previous
     var host: Testing.HeadlessHost
     host.setup(880, 560)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
 
-    Model.g_ViewerSettings = {exposureStops: 1.5, gridVisible: false, frameRateVisible: false,
-                              wireframeVisible: true, quality: .Medium}
-    let saved = saveViewerState(window)
-    Model.g_ViewerSettings = {}
-    loadViewerState(window, saved.toSlice())
-    Swag.require(Model.g_ViewerSettings.exposureStops == 1.5 and Model.g_ViewerSettings.quality == .Medium)
-    Swag.require(Model.g_ViewerSettings.wireframeVisible and not Model.g_ViewerSettings.gridVisible and not Model.g_ViewerSettings.frameRateVisible)
-    Swag.require(not Model.g_ViewerSettings.boundsVisible and not Model.g_ViewerSettings.normalsVisible)
-
-    Model.g_ViewerSettings.exposureStops  = 40
-    Model.g_ViewerSettings.gridMajorEvery = 0
-    let damaged = saveViewerState(window)
-    Model.g_ViewerSettings = {}
-    loadViewerState(window, damaged.toSlice())
-    Swag.require(Model.g_ViewerSettings.exposureStops == 6 and Model.g_ViewerSettings.gridMajorEvery == 2)
+    var legacy = Model.ViewerSettings{solarSky: false, solarMinute: 0, exposureStops: -6, gridVisible: false,
+                                      frameRateVisible: false, wireframeVisible: true}
+    var fields: Serialization.Value
+    var writer: Serialization.Serializer
+    var tabWidth = 8_s32
+    expect writer.startNamed(ref fields, true)
+    expect writer.beginSection(.Unordered)
+    expect writer.serialize("ViewerWindow.model", ref legacy)
+    expect writer.serialize("ViewerWindow.model.gridVisible", ref legacy.gridVisible)
+    expect writer.serialize("ViewerWindow.model.frameRateVisible", ref legacy.frameRateVisible)
+    expect writer.serialize("ViewerWindow.textTabWidth", ref tabWidth)
+    expect writer.endSection()
+    expect writer.end()
+    let wire = encodeTestState(fields)
+    loadViewerState(window, cast(string, wire.toSlice()))
+    Swag.require(window.textTabWidth == 8)
+    Swag.require(not Utf8.contains(saveViewerState(window), "ViewerWindow.model"))
 }
 
 // The window canonicalizes what it opens, so the fixture is spelled the way it will be read

@@ -154,8 +154,8 @@ func requireSameFrame(a, b: Pixel.Image)
     Swag.require(renderer.imageStreamingStats().images == 0)
 }
 
-// A block-compressed KTX2 texture streamed through the loader is drawn as the one the importer
-// transcodes: same blocks, same levels, same frame.
+// A block-compressed KTX2 texture streamed from inside a container is drawn as the one the
+// importer transcodes: same blocks, same levels, same frame.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -174,9 +174,17 @@ func requireSameFrame(a, b: Pixel.Image)
 
     let path  = testFixturePath("flighthelmet-lenses-basecolor.ktx2")
     let bytes = expect File.readAllBytes(path.toString())
+    let container = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-image-%.bin", Guid64.random().value))
+    defer catch File.delete(container.toString())
+    var embedded: Array!{u8}
+    const PrefixBytes = 37
+    embedded.resize(PrefixBytes)
+    embedded.add(bytes.toSlice())
+    discard expect File.writeAllBytes(container.toString(), embedded.toSlice())
+
     var scene = texturedSquare({})
     scene.images.add(Pixel.Image{})
-    scene.imageFiles.add(Prism.ImageFile{path, 0, bytes.count})
+    scene.imageFiles.add(Prism.ImageFile{path: container, offset: PrefixBytes, size: bytes.count, ktx2: true})
     expect renderer.upload(ref scene)
     let streamed = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
 
@@ -333,37 +341,41 @@ func streamedSquare(path: string)->Prism.Scene
     Swag.require(cooked.format == (blocks ? Prism.TextureFormat.Bc7 : .Rgba8) and cooked.levels.count == 9)
 
     // The second renderer streams the pack: the tail (levels 2 to 8), then levels 1 and 0.
-    var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
-    renderer.setImageUploadBudget(1)
-    var scene = streamedSquare(path)
-    expect renderer.upload(ref scene)
-    discard drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.drawable == 1)
-    Swag.require(renderer.imageStreamingStats().changes == 1)
-    let warm  = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
-    let stats = renderer.imageStreamingStats()
-    Swag.require(stats.changes == 3 and stats.failed == 0)
-    requireSameFrame(cold, warm)
-
-    // The same blocks, uploaded with the scene.
-    if blocks
+    scope
     {
-        var uploaded = texturedSquare({})
-        uploaded.images.add(source)
-        var copy = Prism.CompressedImage{format: .Bc7, width: 300, height: 200, levels: 9}
-        for level in cooked.levels
-        {
-            copy.blocks.add(level.toSlice())
-        }
+        var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+        renderer.setImageUploadBudget(1)
+        var scene = streamedSquare(path)
+        expect renderer.upload(ref scene)
+        discard drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.drawable == 1)
+        Swag.require(renderer.imageStreamingStats().changes == 1)
+        let warm  = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
+        let stats = renderer.imageStreamingStats()
+        Swag.require(stats.changes == 3 and stats.failed == 0)
+        requireSameFrame(cold, warm)
 
-        uploaded.compressedImages.add(#move copy)
-        expect renderer.upload(ref uploaded)
-        requireSameFrame(warm, drawFrame(gpu, ref renderer, ref uploaded, target))
+        // The same blocks, uploaded with the scene.
+        if blocks
+        {
+            var uploaded = texturedSquare({})
+            uploaded.images.add(source)
+            var copy = Prism.CompressedImage{format: .Bc7, width: 300, height: 200, levels: 9}
+            for level in cooked.levels
+            {
+                copy.blocks.add(level.toSlice())
+            }
+
+            uploaded.compressedImages.add(#move copy)
+            expect renderer.upload(ref uploaded)
+            requireSameFrame(warm, drawFrame(gpu, ref renderer, ref uploaded, target))
+        }
     }
 
-    // A damaged pack reads as a miss: the image is cooked again, whole, to the same frame.
+    // Close the reader before damaging the pack. The next renderer cooks it to the same frame.
     var bytes = expect File.readAllBytes(packPath.toString())
     bytes[index.chunk(0).fileOffset + 10] ^= 0x20
     discard expect File.writeAllBytes(packPath.toString(), bytes.toSlice())
+    var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
     var damaged = streamedSquare(path)
     expect renderer.upload(ref damaged)
     renderer.setImageUploadBudget(64 * 1024 * 1024)

@@ -38,6 +38,7 @@ impl PathTracer
     const TraceShader    = #include("shaders/pathtrace.comp")
     const ResolveShader  = #include("shaders/pathresolve.frag")
     const RayTraceSource = #include("shaders/raytrace.glsl")
+    const SunDiskSource  = #include("../lighting/shaders/sundisk.glsl")
 
     // Reports whether `create` made the passes.
     mtd const isCreated()->bool => .tracePipeline.isValid()
@@ -54,6 +55,7 @@ impl PathTracer
 
         var result = String.from("#version 450\n")
         result += cast(string, RayTraceSource)
+        result += cast(string, SunDiskSource)
         result += main[start until main.count]
         return result
     }
@@ -216,9 +218,7 @@ impl Renderer
         headlight.kind      = cast(u32, LightKind.Directional)
         headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
 
-        let environment = unwrap .environment
-        environment.intensity = .settings.environmentIntensity
-        environment.rotation  = Quaternion.fromAxisAngle({0, 1, 0}, .settings.environmentRotation.radians)
+        let environment = unwrap .frameEnvironment
 
         // What the average depends on.
         let showsEnvironment = .settings.background == .Environment
@@ -235,10 +235,11 @@ impl Renderer
         signature = hashOf(world.transforms.toSlice(), signature)
         signature = hashOf(world.meshes.toSlice(), signature)
         signature = hashOf(world.lights.records.toSlice(), signature)
-        let inputs: [6] u64 = [cast(u64, cast(*const void, environment)), cast(u64, cast #bit (u32, environment.intensity)),
-                               cast(u64, cast #bit (u32, .settings.environmentRotation.radians)), cast(u64, .settings.pathTracing.bounces),
-                               cast(u64, showsEnvironment), cast(u64, cast #bit (u32, .settings.headlight))]
-        signature = hashOf(Swag.makeSlice(ref inputs[0], 6), signature)
+        signature = hashOf(Swag.makeSlice(ref environment.rotation, 1), signature)
+        let inputs: [6] u64 = [cast(u64, environment.radiance.texture.id), cast(u64, cast #bit (u32, environment.intensity)),
+                               cast(u64, .settings.pathTracing.bounces),
+                               cast(u64, showsEnvironment), cast(u64, cast #bit (u32, .settings.headlight)), .environmentRevision]
+        signature = hashOf(Swag.makeSlice(ref inputs[0], inputs.count), signature)
         signature = hashOf(Swag.makeSlice(ref .rayScene.revision, 1), signature)
 
         try .pathTracer.prepare(.device, width, height, signature)
@@ -253,7 +254,7 @@ impl Renderer
         if passes and tracer.samples == 0
         {
             let preparing = profiler.beginJob("trace scene")
-            try .rayScene.prepareFrame(.device, world, frame, environment, .environmentSampling(), .clampSampler, headlight)
+            try .rayScene.prepareFrame(.device, world, frame, environment, .environmentSampling(), .clampSampler, headlight, .frameSun())
             if .rayStructures.isBuilt()
             {
                 try .rayStructures.prepareFrame(.device, ref .rayScene)

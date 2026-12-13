@@ -73,6 +73,8 @@ struct EnvironmentUniforms
 struct Environment
 {
     device: maybe IDevice     // Null for an environment that holds nothing.
+    internal sun:     Vector4
+    internal sunDisk: Vector4
 
     public
     {
@@ -231,6 +233,7 @@ private struct FilterUniforms
 struct EnvironmentBaker
 {
     device:             IDevice
+    internal activity:  maybe *ViewActivityLog
     cache:              EnvironmentCache
     environmentSeed:    u64     // Hash of the device and the filter shaders, which every environment depends on.
     equirectPipeline:   PipelineHandle
@@ -325,7 +328,13 @@ impl EnvironmentBaker
     // textures are ready for the commands submitted after this call. With one, an environment
     // found there is read and uploaded instead of baked, and one that is not is baked, then read
     // back from the device, which waits for it, and written there.
-    mtd bake(image: Pixel.Image, options: EnvironmentOptions = {})->Environment fail
+    mtd bake(image: Pixel.Image, options: EnvironmentOptions = {})->Environment fail => try .bakeImage(image, options, .cache.enabled())
+}
+
+internal impl EnvironmentBaker
+{
+    // Transient skies use the same filters as panoramas, without a synchronous cache readback.
+    mtd bakeImage(image: Pixel.Image, options: EnvironmentOptions, cache: bool)->Environment fail
     {
         if image.width < 2 or image.height < 1
         {
@@ -348,7 +357,7 @@ impl EnvironmentBaker
         }
 
         var key: Cook.Key
-        if .cache.enabled()
+        if cache
         {
             key = .environmentKey(image, options)
             var cached = Environment{device: .device}
@@ -358,6 +367,7 @@ impl EnvironmentBaker
             }
         }
 
+        reportViewActivity(.activity, .Environment)
         // Rows go to the device first row first, as they go to the screen.
         var pixels = image.convertedTo(.RGBAF32)
         pixels.flip()
@@ -381,14 +391,17 @@ impl EnvironmentBaker
         .recordSheen(ref .commands, result.radiance, result.sheen, options.sheenSamples)
         .recordIrradiance(ref .commands, result.radiance, result.irradiance, options.irradianceSize)
         try .device.submit(ref .commands)
-        if .cache.enabled()
+        if cache
         {
             .writeEnvironment(key, result, options.format)
         }
 
         return result
     }
+}
 
+impl EnvironmentBaker
+{
     // Binds `environment` to following draws: its specular cube, its irradiance, the BRDF table and
     // its sheen cube to texture units `firstUnit` to `firstUnit + 3`, and its uniforms to block
     // `binding`.

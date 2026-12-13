@@ -3123,17 +3123,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.032 — Light outdoor scenes with a physical sky, aerial perspective and fog
 
-- Evidence: the sky is a constant radiance or an environment image, with no sun disk, no
-  atmosphere between the eye and distant surfaces, and no participating media, so sunlit scenes
-  such as Sponza's court show no light shafts and no depth haze.
-- Next: add a physical atmosphere after Hillaire 2020: transmittance, multiple scattering and
-  sky-view lookup tables in compute passes, recomputed when the sun moves. Draw the sky and sun
-  disk from them, and light the scene's environment, the probes and the traced hits with the same
-  sky. Then add a froxel volume of fog lit by the sun through its shadow map and by the probes,
-  integrated front to back and applied to opaque and transparent surfaces alike.
-- Done when: Sponza under the noon and afternoon rigs shows the sky, the sun disk, haze over
-  distance and light shafts through the arcades, and the path-traced mode renders the same
-  atmosphere as the reference the raster frame is judged against.
+- Evidence: `RenderSettings.solarSky` supplies a Preetham clear sky and an attenuated directional
+  sun to raster and traced lighting. At noon it follows the first authored directional light's
+  bearing. It has no view-dependent atmospheric scattering along the ray to geometry, so
+  Sponza's court shows no light shafts or depth haze.
+- Next: add atmospheric transmittance, multiple scattering and aerial perspective after Hillaire
+  (2020). Add a froxel volume lit by the sun through its shadow map and by the probes, integrated
+  front to back and applied to opaque and transparent surfaces.
+- Done when: Sponza shows haze over distance and light shafts through the arcades at noon and in
+  the afternoon, and raster and path-traced rendering use the same atmosphere.
 - Related: std.prism.022, std.prism.023, std.prism.031
 
 ### std.prism.033 — Expose and tone map high-contrast frames like a camera

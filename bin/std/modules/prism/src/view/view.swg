@@ -23,6 +23,33 @@ struct SharedViewFrame
     }
 }
 
+// Work that started on a render or streaming thread since the last [[Prism.View.takeActivity]].
+#[Swag.EnumFlags]
+enum ViewActivity
+{
+    None = 0       // No new work to report.
+    Upload      = 1     // Preparing scene resources for rendering.
+    Shaders     = 2     // Compiling shader source absent from the cook cache.
+    Environment = 4     // Baking an environment absent from the cook cache.
+    Meshes      = 8     // Cooking levels of a mesh.
+    Textures    = 16    // Cooking levels of a texture.
+}
+
+internal struct ViewActivityLog
+{
+    mutex: Swag.Mutex
+    pending: ViewActivity
+}
+
+internal func reportViewActivity(log: maybe *ViewActivityLog, activity: ViewActivity)
+{
+    if log
+    {
+        Sync.scopedLock(ref log.mutex)
+        log.pending |= activity
+    }
+}
+
 // Renders one scene on a dedicated thread with its own device, for a user interface.
 //
 // The owner hands over a scene with [[Prism.View.setScene]], asks for frames with
@@ -36,6 +63,7 @@ struct View
     thread: Threading.Thread
     wake:   Sync.Event     // Signaled when the owner leaves work for the worker.
     ready:  Sync.Event     // Signaled when the worker started, or published a frame.
+    activity: ViewActivityLog
     pathTracingSupported: bool     // Fixed when the worker opens its device.
     screenSpaceLightingSupported: bool
     mutex:  Swag.Mutex     // Guards every field below.
@@ -66,6 +94,18 @@ struct View
 
 impl View
 {
+    // Returns and clears the kinds of work that started since the last call.
+    //
+    // Several jobs of the same kind are reported together. Poll independently of frame
+    // availability to observe work that is holding up the first image.
+    mtd takeActivity()->ViewActivity
+    {
+        Sync.scopedLock(ref .activity.mutex)
+        let result = .activity.pending
+        .activity.pending = .None
+        return result
+    }
+
     // Starts the view's thread and opens its device there.
     //
     // With `sharedFrames`, requests prefer GPU images for [[Prism.View.takeSharedFrame]] and
@@ -340,6 +380,8 @@ private impl View
 
         defer closeDevice(device)
         let vulkan = assume cast(*VulkanDevice, device)
+        let activity = ref view.activity
+        vulkan.shaders().setCompileObserver(func|activity|() { reportViewActivity(activity, .Shaders) })
 
         var renderer = catch Renderer.create(device) as error
         {
@@ -349,6 +391,8 @@ private impl View
         }
 
         renderer.retainShadowAtlas = true
+        renderer.activity = activity
+        renderer.baker.activity = activity
         var swappedPipelines = 0_u32
         view.pathTracingSupported = RayScene.isSupported(device)
         view.screenSpaceLightingSupported = ScreenSpaceLighting.supports(device.features())
@@ -474,6 +518,7 @@ private impl View
             var failure: String
             if newScene
             {
+                reportViewActivity(activity, .Upload)
                 scene = #move deref newScene
                 Memory.delete(newScene)
                 let extracting = profiler.beginJob("extract")

@@ -68,36 +68,74 @@ impl ISceneImporter for Importer
         }
 
         var json = bytes
-        var binaryChunk: maybe [..] const u8
-        var binaryOffset = 0_u64
+        var binary: GlbRange
+        var binaryChunk: [..] const u8 = ""
         if isGlb(bytes)
         {
-            let chunks = try readGlb(bytes)
-            json        = chunks.json
-            binaryChunk = chunks.binary
-            if let binary = chunks.binary
+            let layout = try readGlbLayout(bytes.count, func|bytes|(offset, destination)
             {
-                binaryOffset = cast(u64, binary.buffer) - cast(u64, bytes.buffer)
-            }
-        }
-
-        var decoder: Serialization.Decoder!{Serialization.Read.Json}
-        let decoded = catch decoder.readAll!{Document}(json) as e
-        {
-            fail invalidError("glTF JSON is malformed: %", Errors.message(e))
+                Memory.copy(destination.buffer, bytes.buffer + offset, destination.count)
+            })
+            json = bytes[layout.json.offset until layout.json.offset + layout.json.size]
+            binary = layout.binary
+            binaryChunk = bytes[binary.offset until binary.offset + binary.size]
         }
 
         with var parser: Parser
         {
-            .document      = #move deref decoded
             .options       = options
             .baseDirectory = baseDirectory
             .binaryChunk   = binaryChunk
-            .binaryOffset  = binaryOffset
+            .binary        = binary
             .loadedBytes   = bytes.count
         }
 
-        Memory.delete(decoded)
-        return try parser.run()
+        return try importDocument(ref parser, json)
     }
+}
+
+internal func loadGlbFile(stream: *File.FileStream, size: u64, directory: string, options: ImportOptions)->Scene fail
+{
+    let layout = try readGlbLayout(size, func|stream|(offset, destination) fail
+    {
+        if not try stream.readExactAt(offset, destination)
+        {
+            fail invalidError("GLB header at byte % is truncated", offset)
+        }
+    })
+    if layout.json.size > options.maxInputBytes
+    {
+        fail limitError("GLB JSON exceeds the limit of % bytes", options.maxInputBytes)
+    }
+
+    var json: Array!{u8}
+    json.resize(layout.json.size)
+    if not try stream.readExactAt(layout.json.offset, json.toSlice())
+    {
+        fail invalidError("GLB JSON chunk is truncated")
+    }
+
+    with var parser: Parser
+    {
+        .options       = options
+        .baseDirectory = directory
+        .binary        = layout.binary
+        .glbStream     = stream
+        .loadedBytes   = json.count
+    }
+
+    return try importDocument(ref parser, json.toSlice())
+}
+
+private func importDocument(parser: *Parser, json: [..] const u8)->Scene fail
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    let decoded = catch decoder.readAll!{Document}(json) as e
+    {
+        fail invalidError("glTF JSON is malformed: %", Errors.message(e))
+    }
+
+    parser.document = #move deref decoded
+    Memory.delete(decoded)
+    return try parser.run()
 }

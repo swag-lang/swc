@@ -60,11 +60,11 @@ impl TextureCook
     // Returns the cooker of the texture packs.
     func cooker()->Cook.Cooker => cookerOf("prism-texture")
 
-    // Returns the recipe of the cook of the first `size` bytes of the image file `path`.
-    mtd const recipe(path: string, size: u64)->Cook.Recipe
+    // Returns the recipe for the encoded image's range in `path`.
+    mtd const recipe(path: string, size: u64, offset: u64 = 0)->Cook.Recipe
     {
         var result = Cook.Recipe.create(cooker())
-        result.addInput(path, 0, size)
+        result.addInput(path, offset, size)
         result.addNumber("blocks", .blocks ? 1 : 0)
         result.addNumber("linearLight", .linearLight ? 1 : 0)
         let build = buildIdentity()
@@ -318,7 +318,7 @@ internal impl ImageStreaming
         image.stage   = .Header
         image.looking = true
         .loader.release(image.head)
-        image.head = (unwrap .cache).requestLookup(ref .loader, ref .source, image.cook.recipe(image.path, image.size), .headPriority(image))
+        image.head = (unwrap .cache).requestLookup(ref .loader, ref .source, image.cook.recipe(image.path, image.size, image.offset), .headPriority(image))
     }
 
     // Takes the lookup of the pack of an image: reads the index of the pack found, or cooks the

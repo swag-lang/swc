@@ -19,6 +19,8 @@ struct Texts
     ui_ExposureStops:              string = "% EV"      // Exposure compensation in stops, zero or below.
     ui_ExposureRaised:             string = "+% EV"     // Exposure compensation in stops, above zero.
     ui_EnvironmentRotation:        string = "Rotation"
+    ui_SolarTime:                  string = "Solar Time"
+    ui_SceneLighting:              string = "Scene Lighting"
     ui_Degrees:                    string = "%°"     // An angle in degrees.
     ui_Animation:                  string = "Animation"
     ui_Play:                       string = "Play"
@@ -69,6 +71,10 @@ struct Texts
     cmd_DecreaseExposure:          string = "Decrease Exposure"
     cmd_TurnEnvironmentLeft:       string = "Turn Environment Left"
     cmd_TurnEnvironmentRight:      string = "Turn Environment Right"
+    cmd_EnableSolarSky:            string = "Enable Physical Sky"
+    cmd_RestoreSceneLighting:      string = "Restore Scene Lighting"
+    cmd_EarlierSolarTime:          string = "Set Earlier Solar Time"
+    cmd_LaterSolarTime:            string = "Set Later Solar Time"
     ui_Bounds:                     string = "Bounds"
     ui_Normals:                    string = "Normals"
     ui_Wireframe:                  string = "Wireframe"
@@ -96,7 +102,12 @@ struct Texts
     mode_Bounds:                   string = "Bounds"
     mode_Paused:                   string = "Paused"
     log_PreparingModel:            string = "Preparing model"
+    log_CompilingShaders:          string = "Compiling shaders"
+    log_BakingEnvironment:         string = "Baking lighting"
+    log_CookingMeshes:             string = "Preparing mesh detail levels"
+    log_CookingTextures:           string = "Preparing texture detail levels"
     log_ModelReady:                string = "Model ready"
+    log_PreparationTime:           string = "First frame in % ms after import"
 }
 
 private const FrenchStringsName = "lang/fr/scope.model.tweak"

@@ -25,10 +25,6 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let saved = Viewers.Model.g_ViewerSettings
-    defer Viewers.Model.g_ViewerSettings = saved
-    Viewers.Model.g_ViewerSettings = {}
-
     var host: Testing.HeadlessHost
     let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), true, width: ViewerWindow.MinWidth)
     expect host.app.setLanguage("fr")
@@ -36,7 +32,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     let view   = assume cast(*Viewers.Model.ModelView, window.currentView)
     Swag.require(view.views.bounds.id != 0 and view.views.counts.boxes >= 2)
     Swag.require(view.views.counts.wires != 0)
-    Swag.require(view.gridSettings().visible and Viewers.Model.g_ViewerSettings.shows(.FrameRate))
+    Swag.require(view.gridSettings().visible and view.settings.shows(.FrameRate))
 
     let strings = Viewers.Model.texts()
     Swag.require(strings.ui_DebugDisplay == "Affichage de débogage")
@@ -44,29 +40,30 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     discard host.render(window)
     Swag.require(not view.stale)
     Swag.require(not runModelLensRow(ref host, view, strings.cmd_ShowBounds))
-    Swag.require(Viewers.Model.g_ViewerSettings.boundsVisible and view.stale)
+    Swag.require(view.settings.boundsVisible and view.stale)
     Swag.require(runModelLensRow(ref host, view, strings.cmd_HideBounds))
-    Swag.require(not Viewers.Model.g_ViewerSettings.boundsVisible)
+    Swag.require(not view.settings.boundsVisible)
 
     discard runModelLensRow(ref host, view, strings.cmd_ShowNormals)
     discard runModelLensRow(ref host, view, strings.cmd_ShowWireframe)
-    Swag.require(Viewers.Model.g_ViewerSettings.normalsVisible and Viewers.Model.g_ViewerSettings.wireframeVisible)
+    Swag.require(view.settings.normalsVisible and view.settings.wireframeVisible)
 
     discard runModelLensRow(ref host, view, strings.cmd_ShowModeLabel)
     discard runModelLensRow(ref host, view, strings.cmd_ShowDebugLog)
     Swag.require(view.views.display.modes and view.views.display.logs)
     Swag.require(view.modeLabel() == strings.mode_Wireframe)
     Swag.require(runModelLensRow(ref host, view, strings.cmd_HideDebugDisplay))
-    Swag.require(view.gridSettings().visible and Viewers.Model.g_ViewerSettings.shows(.FrameRate) and not view.views.display.modes and not view.views.display.logs)
+    Swag.require(view.gridSettings().visible and view.settings.shows(.FrameRate) and not view.views.display.modes and not view.views.display.logs)
     Swag.require(not runModelLensRow(ref host, view, strings.cmd_ShowDebugDisplay))
-    Swag.require(view.gridSettings().visible and Viewers.Model.g_ViewerSettings.shows(.FrameRate) and view.views.display.modes and view.views.display.logs)
+    Swag.require(view.gridSettings().visible and view.settings.shows(.FrameRate) and view.views.display.modes and view.views.display.logs)
     discard runModelLensRow(ref host, view, strings.cmd_HideModeLabel)
     discard runModelLensRow(ref host, view, strings.cmd_HideDebugLog)
 
+    discard runModelLensRow(ref host, view, strings.cmd_RestoreSceneLighting)
     discard runModelLensRow(ref host, view, strings.cmd_ShowEnvironmentBackground)
-    Swag.require(Viewers.Model.g_ViewerSettings.environmentBackground)
+    Swag.require(view.settings.environmentBackground)
     discard runModelLensRow(ref host, view, strings.cmd_IncreaseExposure)
-    Swag.require(Viewers.Model.g_ViewerSettings.exposureStops == 0.5)
+    Swag.require(view.settings.exposureStops == 0.5)
 
     var page: OptionSheet.Page
     view.describeOptions(ref page)
@@ -79,7 +76,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
     Swag.require(rows[0].label.text == strings.ui_RenderMode and rows[0].value.text == strings.ui_NaturalLighting)
     Swag.require(rows[1].label.text == strings.ui_Light and
-                 rows[1].value.text == Viewers.Model.exposureText(Viewers.Model.g_ViewerSettings.exposureStops))
+                 rows[1].value.text == Viewers.Model.exposureText(view.settings.exposureStops))
     Swag.require(rows[2].label.text == strings.ui_Display and rows[2].value.text == strings.ui_FrameRate)
     Swag.require(rows[3].label.text == strings.ui_Performance and
                  rows[3].value.text == strings.ui_QualityHigh)
@@ -101,11 +98,11 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     var light: OptionSheet.Page
     rows[1].buildLink(ref light)
     let lightRows = light.rows.toSlice()
-    Swag.require(lightRows.count == 3 and
-                 lightRows[0].kind == .Toggle and
-                 lightRows[0].checked and
-                 lightRows[1].kind == .Stepper and
-                 lightRows[2].kind == .Stepper)
+    Swag.require(lightRows.count == 4 and
+                 lightRows[0].kind == .Stepper and lightRows[0].label.text == "Heure solaire" and
+                 lightRows[0].value.text == strings.ui_SceneLighting and
+                 lightRows[1].kind == .Toggle and lightRows[1].checked and
+                 lightRows[2].kind == .Stepper and lightRows[3].kind == .Stepper)
 
     var display: OptionSheet.Page
     rows[2].buildLink(ref display)
@@ -144,7 +141,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     Swag.require(engines.rows[1].disabled == not view.canPathTrace())
 
     discard runModelLensRow(ref host, view, strings.cmd_HideFrameRate)
-    Swag.require(not Viewers.Model.g_ViewerSettings.frameRateVisible)
+    Swag.require(not view.settings.frameRateVisible)
 
     let stateFile = Testing.tempFilePath("scope-model-options-", ".scc")
     host.app.setStatePath(stateFile)
@@ -165,16 +162,26 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
         deref driven = true
         let labels = Viewers.Model.texts()
+        Swag.require(sheet.activateRow(labels.ui_Light))
+        Swag.require(sheet.activateRow(labels.ui_SolarTime, 1) and sheet.page.rows[0].value.text == "12:00")
+        Swag.require(sheet.activateRow(labels.ui_SolarTime, 1) and sheet.page.rows[0].value.text == "12:30")
+        let daylight = Viewers.Model.renderSettings(ref view.settings, false, .Raster, .None)
+        Swag.require(daylight.solarSky.enabled and daylight.solarSky.hour == 12.5 and daylight.background == .Environment)
+        Swag.require(sheet.activateRow(labels.ui_SolarTime, -10) and sheet.page.rows[0].value.text == "7:30")
+        Swag.require(sheet.activateRow(labels.ui_SolarTime, -10) and sheet.page.rows[0].value.text == "6:00")
+        Swag.require(not sheet.page.rows[0].canDecrease)
+        Swag.require(sheet.activateRow(labels.cmd_RestoreSceneLighting) and sheet.page.rows[0].value.text == labels.ui_SceneLighting)
+        sheet.back()
         Swag.require(sheet.activateRow(labels.ui_Display))
         discard host.render(window)
         for index in 6
         {
             Swag.require(sheet.activateRow(labels.ui_FrameRate))
-            Swag.require(Viewers.Model.g_ViewerSettings.frameRateVisible == (index % 2 == 0))
+            Swag.require(view.settings.frameRateVisible == (index % 2 == 0))
             discard host.render(window)
         }
 
-        Swag.require(sheet.activateRow(labels.ui_FrameRate) and Viewers.Model.g_ViewerSettings.frameRateVisible)
+        Swag.require(sheet.activateRow(labels.ui_FrameRate) and view.settings.frameRateVisible)
         sheet.back()
         Swag.require(sheet.activateRow(labels.ui_RenderMode))
         sheet.afterChoice = .Stay
@@ -206,7 +213,13 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
     sheet.doModal(view.optionsButton, autoDestroy: true)
     host.app.sigFrame.clear()
-    Swag.require(driven and File.exists(stateFile))
+    Swag.require(driven and not File.exists(stateFile))
+
+    discard runModelLensRow(ref host, view, strings.cmd_EnableSolarSky)
+    discard runModelLensRow(ref host, view, strings.cmd_LaterSolarTime)
+    Swag.require(view.settings.solarSky and view.settings.solarMinute == 390)
+    discard runModelLensRow(ref host, view, strings.cmd_RestoreSceneLighting)
+    Swag.require(not view.settings.solarSky and view.settings.solarMinute == 390 and view.settings.environmentBackground)
 
     if view.canPathTrace()
     {
@@ -234,13 +247,10 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let saved = Viewers.Model.g_ViewerSettings
-    defer Viewers.Model.g_ViewerSettings = saved
-    Viewers.Model.g_ViewerSettings = {quality: .Low}
-
     var host: Testing.HeadlessHost
     let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), false)
     let view = assume cast(*Viewers.Model.ModelView, window.currentView)
+    view.setQuality(.Low)
     view.optionsButton.setFocus()
     host.keyPress(.D0, .Shift)
     Swag.require(view.showsNeutralLighting())
@@ -258,15 +268,15 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     host.keyPress(.B)
     host.keyPress(.N)
     host.keyPress(.W)
-    Swag.require(Viewers.Model.g_ViewerSettings.boundsVisible and Viewers.Model.g_ViewerSettings.normalsVisible and Viewers.Model.g_ViewerSettings.wireframeVisible)
+    Swag.require(view.settings.boundsVisible and view.settings.normalsVisible and view.settings.wireframeVisible)
     host.keyPress(.F)
-    Swag.require(not Viewers.Model.g_ViewerSettings.frameRateVisible)
+    Swag.require(not view.settings.frameRateVisible)
     host.keyPress(.F)
-    Swag.require(Viewers.Model.g_ViewerSettings.frameRateVisible)
+    Swag.require(view.settings.frameRateVisible)
 
     host.keyPress(.D0)
     Swag.require(view.showsNeutralLighting())
-    Swag.require(Viewers.Model.renderSettings(false, .Raster, view.renderView()).neutralLighting)
+    Swag.require(Viewers.Model.renderSettings(ref view.settings, false, .Raster, view.renderView()).neutralLighting)
     host.keyPress(.D1)
     Swag.require(not view.showsNeutralLighting())
 
@@ -284,7 +294,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     let strings = Viewers.Model.texts()
     discard runModelLensRow(ref host, view, strings.ui_AmbientOcclusion)
     Swag.require(view.renderView() == .AmbientOcclusion)
-    let ao = Viewers.Model.renderSettings(false, .Raster, view.renderView())
+    let ao = Viewers.Model.renderSettings(ref view.settings, false, .Raster, view.renderView())
     Swag.require(ao.screenSpace.debugView == .AmbientOcclusion and ao.screenSpace.occlusion.enabled)
 
     discard host.render(window)
@@ -306,10 +316,10 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
     discard runModelLensRow(ref host, view, strings.ui_Reflections)
     Swag.require(view.renderView() == .Reflections)
-    let reflections = Viewers.Model.renderSettings(false, .Raster, view.renderView())
+    let reflections = Viewers.Model.renderSettings(ref view.settings, false, .Raster, view.renderView())
     Swag.require(reflections.screenSpace.reflections.enabled)
     host.keyPress(.D1)
     Swag.require(view.renderView() == .None)
-    let natural = Viewers.Model.renderSettings(false, .Raster, view.renderView())
+    let natural = Viewers.Model.renderSettings(ref view.settings, false, .Raster, view.renderView())
     Swag.require(not natural.screenSpace.occlusion.enabled and not natural.screenSpace.reflections.enabled)
 }

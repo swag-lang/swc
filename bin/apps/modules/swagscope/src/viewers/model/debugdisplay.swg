@@ -66,7 +66,20 @@ impl DebugLog
         }
     }
 
-    private mtd expire(now: u64)
+    // Keeps a burst of repeated work on one line until the last notification expires.
+    mtd refresh(text: string, now: u64)
+    {
+        .expire(now)
+        for ref line in .lines where line.text == text
+        {
+            line.expires = now + LifetimeMs
+            return
+        }
+
+        .post(text, now)
+    }
+
+    mtd expire(now: u64)
     {
         for index in reversed(.lines.count) where .lines[index].expires <= now
         {

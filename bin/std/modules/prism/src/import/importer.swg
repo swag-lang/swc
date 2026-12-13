@@ -76,10 +76,11 @@ public struct ImportOptions
         // scene; `None` keeps only the decoded images.
         textureCompression: TextureCompression = .None
 
-        // Whether images stored in files of their own are left undecoded, their place recorded in
+        // Whether file-backed images are left undecoded, their place recorded in
         // [[Prism.Scene.imageFiles]] and their entry of [[Prism.Scene.images]] left empty, so that
-        // [[Prism.Renderer.upload]] streams them. Images inside the document or decoded by a
-        // registered decoder are still decoded, as are MTL maps that need channel extraction
+        // [[Prism.Renderer.upload]] streams them. This includes plain image buffer views in GLB
+        // files opened by path. Data URIs and images needing a registered decoder are still
+        // decoded at import, as are MTL maps that need channel extraction
         // or conversion from height to normals.
         deferImageFiles: bool
 
@@ -290,12 +291,30 @@ public impl Scene
     // the scene refers to are read from the directory of `fileName`. Fails with
     // `UnsupportedFormatError` when no importer accepts the file, and with the importer's error
     // when the file is malformed or exceeds `options`.
+    //
+    // With either deferral option enabled, a GLB file is read by range. The input budget then
+    // covers the JSON and ranges needed during import. Keep the source files available and
+    // unchanged while the renderer streams the scene.
     func load(fileName: string, options: ImportOptions = {})->Scene fail
     {
-        let bytes   = try File.readAllBytes(fileName, options.maxInputBytes)
         var located = options
         located.documentPath = fileName
-        return try decode(bytes.toSlice(), fileName, Path.directoryName(fileName) orelse ".", located)
+        let directory = Path.directoryName(fileName) orelse "."
+        if options.deferMeshBuffers or options.deferImageFiles
+        {
+            var stream = try File.open(fileName, .Open, .Read, .ReadWrite | .Delete)
+            let size   = try stream.size()
+            var head: [SignatureHeadBytes] u8
+            let signature = head[until Math.min(size, head.count)]
+            if try stream.readExact(signature) and Gltf.isGlb(signature) and
+               (try selectImporter(fileName, signature)).type == #typeof(Gltf.Importer)
+            {
+                return try Gltf.loadGlbFile(ref stream, size, directory, located)
+            }
+        }
+
+        let bytes = try File.readAllBytes(fileName, options.maxInputBytes)
+        return try decode(bytes.toSlice(), fileName, directory, located)
     }
 
     // Imports a 3D scene file held in memory.

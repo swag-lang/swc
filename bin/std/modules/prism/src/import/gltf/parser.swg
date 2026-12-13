@@ -117,8 +117,9 @@ struct Parser
     document:          Document
     options:           ImportOptions
     baseDirectory:     maybe string
-    binaryChunk:       maybe [..] const u8
-    binaryOffset:      u64                       // Offset of `binaryChunk` in the file of `options.documentPath`.
+    binaryChunk:       [..] const u8 = ""        // Binary payload when the document was given in memory.
+    binary:            GlbRange
+    glbStream:         maybe *File.FileStream     // Open only during import. Deferred resources retain file ranges.
     loadedBytes:       u64                       // Input bytes read so far, checked against `options.maxInputBytes`.
     decodedBytes:      u64                       // Bytes of decompressed views and materialized accessors.
     storage:           Array!{Array!{u8}}        // Owned bytes of decoded data URIs, external files and decoders.
@@ -326,7 +327,13 @@ impl Parser
         }
 
         .bufferLoaded.resize(.document.buffers.count)
-        if .options.deferMeshBuffers
+        if .binary.offset and .document.buffers.count and .document.buffers[0].uri.isEmpty() and
+           .document.buffers[0].byteLength > .binary.size
+        {
+            fail invalidError("glTF buffer % declares % bytes but holds %", 0, .document.buffers[0].byteLength, .binary.size)
+        }
+
+        if .options.deferMeshBuffers or .glbStream
         {
             return
         }
@@ -357,7 +364,7 @@ impl Parser
                 return ""
             }
 
-            if index != 0 or not .binaryChunk
+            if index != 0 or not .binary.offset
             {
                 fail invalidError("glTF buffer % has no URI and no GLB binary chunk", index)
             }
@@ -387,6 +394,33 @@ impl Parser
             fail invalidError("glTF buffer view % refers to missing buffer %", view, buffer)
         }
 
+        if let stream = .glbStream
+        {
+            if buffer == 0 and .document.buffers[0].uri.isEmpty() and .binary.offset
+            {
+                let size = .document.buffers[0].byteLength
+                if byteOffset > size or byteLength > size - byteOffset
+                {
+                    fail invalidError("glTF buffer view % extends past the end of buffer %", view, buffer)
+                }
+
+                if byteLength > .options.maxInputBytes - .loadedBytes
+                {
+                    fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+                }
+
+                var bytes: Array!{u8}
+                bytes.resize(byteLength)
+                if not try stream.readExactAt(.binary.offset + byteOffset, bytes.toSlice())
+                {
+                    fail invalidError("GLB buffer view % is truncated", view)
+                }
+
+                .loadedBytes += byteLength
+                return .keep(#move bytes)
+            }
+        }
+
         let bytes = try .buffer(buffer)
         if byteOffset > bytes.count or byteLength > bytes.count - byteOffset
         {
@@ -414,7 +448,7 @@ impl Parser
         }
 
         .viewLoaded.resize(.document.bufferViews.count)
-        if .options.deferMeshBuffers
+        if .options.deferMeshBuffers or .glbStream
         {
             return
         }
@@ -756,6 +790,12 @@ impl Parser
 
         .imageDecodes.setup(.document.images.count, imageOptions, me.options.textureCompression)
         .imageFiles.resize(.document.images.count)
+        var glbModified: Time.DateTime
+        if .options.deferImageFiles and .glbStream
+        {
+            glbModified = (try File.info(.options.documentPath)).lastWriteTime
+        }
+
         for image, index in .document.images
         {
             if .imageDecodings[index] == .Skipped
@@ -790,6 +830,20 @@ impl Parser
                 if image.bufferView >= .document.bufferViews.count
                 {
                     fail invalidError("glTF image % refers to missing buffer view %", index, image.bufferView)
+                }
+
+                if .options.deferImageFiles and .glbStream and .imageDecodings[index] != .Decoder
+                {
+                    let view = ref .document.bufferViews[image.bufferView]
+                    if view.buffer == 0 and compressedView(view) == null
+                    {
+                        let range = .fileRange(view.buffer, view.byteOffset, view.byteLength)
+                        if not range.path.isEmpty() and range.size
+                        {
+                            .imageFiles[index] = ImageFile{range.path, range.offset, range.size, glbModified, image.mimeType == "image/ktx2"}
+                            continue
+                        }
+                    }
                 }
 
                 bytes = try .view(image.bufferView)

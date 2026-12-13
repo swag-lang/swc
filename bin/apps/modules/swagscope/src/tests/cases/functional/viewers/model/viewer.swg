@@ -40,17 +40,17 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let settings = Viewers.Model.g_ViewerSettings
-    defer Viewers.Model.g_ViewerSettings = settings
-    Viewers.Model.g_ViewerSettings = {}
     var host: Testing.HeadlessHost
-    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), false)
+    let path   = scopeTestFixturePath("glb/scene.glb")
+    let window = openFramedViewerWindow(ref host, path, false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "model")
 
     let view = assume cast(*Viewers.Model.ModelView, window.currentView)
     Swag.require(window.readingLine.isLocallyVisible())
     Swag.require(view.optionsButton.isLocallyVisible() and view.optionsButton.parent == view.info)
     Swag.require(view.nodeCount == 2 and view.meshCount == 2 and view.triangleCount == 20)
+    let daylight = Viewers.Model.renderSettings(ref view.settings, view.hasSceneLights, .Raster, .None)
+    Swag.require(daylight.solarSky.enabled and daylight.solarSky.hour == 12 and daylight.environmentIntensity == 1)
 
     let image   = showFirstFrame(ref host, window, view)
     let rect    = view.surfaceRect()
@@ -90,6 +90,18 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     {
         Swag.require(not timing.contains("GPU --"))
     }
+
+    view.setSolarTime(18 * 60)
+    view.restoreSceneLighting()
+    view.stepExposure(-8)
+    view.setQuality(.Low)
+    view.setSwitch(.Grid, false)
+
+    let fresh = openTestViewer(Viewers.Model.viewerPlugin(), ref host.root, path)
+    let other = assume cast(*Viewers.Model.ModelView, fresh.view)
+    Swag.require(other.settings.solarSky and other.settings.solarMinute == 12 * 60)
+    Swag.require(other.settings.exposureStops == 0 and other.settings.quality == .High and other.settings.gridVisible)
+    Swag.require(not view.settings.solarSky and view.settings.solarMinute == 18 * 60 and not view.settings.gridVisible)
 }
 
 // A file that is not a scene fails in the background, and the viewer keeps the reason.

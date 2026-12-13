@@ -11,65 +11,71 @@ const GlbChunkHeaderSize = 8_u64
 
 func isGlb(bytes: [..] const u8)->bool => bytes.count >= 4 and readU32(bytes, 0) == GlbMagic
 
-// The chunks of a GLB container, borrowed from its bytes.
-struct GlbChunks
+// The payload of a chunk, relative to the beginning of its container.
+struct GlbRange
 {
-    json:   [..] const u8           // The glTF JSON document.
-    binary: maybe [..] const u8     // The binary chunk that backs buffer 0, if any.
+    offset: u64
+    size:   u64
 }
 
-// Splits a GLB container into its JSON chunk and its optional binary chunk.
-func readGlb(bytes: [..] const u8)->GlbChunks fail
+struct GlbLayout
 {
-    if bytes.count < GlbHeaderSize + GlbChunkHeaderSize
+    json:   GlbRange
+    binary: GlbRange
+}
+
+// Reads only header words, including when a chunk is skipped.
+func readGlbLayout(size: u64, read: func||(u64, [..] u8) fail)->GlbLayout fail
+{
+    if size < GlbHeaderSize + GlbChunkHeaderSize
     {
         fail invalidError("GLB file is shorter than its header")
     }
 
-    let version = readU32(bytes, 4)
+    var head: [GlbHeaderSize] u8
+    try read(0, head)
+    let version = readU32(head, 4)
     if version != 2
     {
         fail unsupportedError("GLB version % is not supported", version)
     }
 
-    let length = cast(u64, readU32(bytes, 8))
-    if length > bytes.count or length < GlbHeaderSize + GlbChunkHeaderSize
+    let length = cast(u64, readU32(head, 8))
+    if length > size or length < GlbHeaderSize + GlbChunkHeaderSize
     {
-        fail invalidError("GLB header declares % bytes but the file holds %", length, bytes.count)
+        fail invalidError("GLB header declares % bytes but the file holds %", length, size)
     }
 
-    // A chunk is a length, a type and its data. The first one is the JSON document; the first
-    // binary chunk after it backs buffer 0. Chunks of other types are skipped.
-    func readChunk(container: [..] const u8, offset: u64)->{kind: u32, data: [..] const u8} fail
+    var result: #returntype
+    var offset = GlbHeaderSize
+    while offset + GlbChunkHeaderSize <= length
     {
+        var chunk: [GlbChunkHeaderSize] u8
+        try read(offset, chunk)
         let dataOffset = offset + GlbChunkHeaderSize
-        let dataLength = cast(u64, readU32(container, offset))
-        if dataLength > container.count - dataOffset
+        let dataLength = cast(u64, readU32(chunk, 0))
+        let kind       = readU32(chunk, 4)
+        if dataLength > length - dataOffset
         {
             fail invalidError("GLB chunk at byte % extends past the end of the file", offset)
         }
 
-        return {readU32(container, offset + 4), container[dataOffset until dataOffset + dataLength]}
-    }
-
-    let container = bytes[until length]
-    let first     = try readChunk(container, GlbHeaderSize)
-    if first.kind != GlbJsonChunk
-    {
-        fail invalidError("GLB file does not start with a JSON chunk")
-    }
-
-    var result = GlbChunks{json: first.data, binary: null}
-    var offset = GlbHeaderSize + GlbChunkHeaderSize + first.data.count
-    while offset + GlbChunkHeaderSize <= length and not result.binary
-    {
-        let chunk = try readChunk(container, offset)
-        if chunk.kind == GlbBinChunk
+        if offset == GlbHeaderSize
         {
-            result.binary = chunk.data
+            if kind != GlbJsonChunk
+            {
+                fail invalidError("GLB file does not start with a JSON chunk")
+            }
+
+            result.json = {dataOffset, dataLength}
+        }
+        else if kind == GlbBinChunk
+        {
+            result.binary = {dataOffset, dataLength}
+            break
         }
 
-        offset += GlbChunkHeaderSize + chunk.data.count
+        offset = dataOffset + dataLength
     }
 
     return result

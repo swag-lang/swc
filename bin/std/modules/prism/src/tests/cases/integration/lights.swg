@@ -648,6 +648,40 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     Swag.require(Math.abs(linearRed(shaded, outX, outY) - linearRed(flat, outX, outY)) < 0.03)
 }
 
+// The raster shadow map should carry the tint of a thin pane onto the lit ground. Sample the
+// ground away from the screen projection of the pane itself.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    const Size = 65_u32
+
+    let sun: [1] Light = [Light{kind: .Directional, intensity: 1}]
+    let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({}, {1, -1, 0}, {0, 1, 0}).inverted()]
+    var scene = litGround(sun, place, occluder: true)
+    scene.materials.add(Material{baseColor: {0.1, 0.9, 0.1, 1}, metallic: 0, roughness: 0, transmission: 1})
+    scene.meshes[0].primitives[1].material = 1
+    let camera = overhead({1, 0, 0})
+    let open = expect renderLinear(gpu, ref scene, camera, shadows: false, size: Size)
+    let filtered = expect renderLinear(gpu, ref scene, camera, size: Size)
+    let linear = open.pixelColor(Size / 2, Size / 2).toLinear()
+    let tinted = filtered.pixelColor(Size / 2, Size / 2).toLinear()
+    Swag.require(tinted.x < 0.2 * linear.x and tinted.y > 0.75 * linear.y and tinted.y < 0.94 * linear.y,
+                 "a thin glass pane should tint the direct shadow")
+
+    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let (x, y) = pixelOf(viewProjection, {2.1, 0, 0}, Size)
+    Swag.require(Math.abs(linearRed(filtered, x, y) - linearRed(open, x, y)) < 0.01,
+                 "the pane should leave the direct light outside its shadow unchanged")
+
+    scene.materials[1].ior = 0
+    let reflective = expect renderLinear(gpu, ref scene, camera, size: Size)
+    Swag.require(reflective.pixelColor(Size / 2, Size / 2).toLinear().y < 0.01 * linear.y,
+                 "an infinite index of refraction should reflect the light instead of transmitting it")
+}
+
 // The ground is the only geometry and cannot shadow itself. Its shading normals tilt away
 // from its true plane, which still determines the receiver depths across the shadow filter.
 #[Swag.TestTag("integration.renderer.vulkan")]

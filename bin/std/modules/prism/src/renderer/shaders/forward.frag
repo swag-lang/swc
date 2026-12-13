@@ -155,6 +155,10 @@ void main()
     vec2 velocity = wasVisible ? (currentClip.xy / currentClip.w - previousClip.xy / previousClip.w) * 0.5 : vec2(0.0);
     motion = vec4(velocity, wasVisible ? log2(previousClip.w) : -65504.0, 0.0);
 #elif defined(PASS_SHADOW_FILTER)
+#ifdef ALPHA_MASK
+    if (evaluateBaseColor(s).a < materialAlphaCutoff())
+        discard;
+#endif
 #ifdef ALPHA_BLEND
     // Opacity is the share of the light's footprint covered by the surface. Discard completely
     // clear fragments so that they leave the filter depth free for casters behind them.
@@ -162,11 +166,20 @@ void main()
     if (opacity <= 0.0)
         discard;
     vec3 absorption = vec3(opacity);
-#else
-#ifdef ALPHA_MASK
-    if (evaluateBaseColor(s).a < materialAlphaCutoff())
+#elif defined(MATERIAL_TRANSMISSION)
+    // Reconstruct the direction to the light for both a directional map and a perspective map.
+    vec4 clip = viewProjection * vec4(s.position, 1.0);
+    vec4 nearPoint = inverseViewProjection * vec4(clip.xy / clip.w, -1.0, 1.0);
+    vec3 toLight = nearPoint.xyz - s.position * nearPoint.w;
+    float lightLength2 = dot(toLight, toLight);
+    float cosine = lightLength2 > 0.0 ? clamp(abs(dot(normalize(s.normal), toLight) * inversesqrt(lightLength2)), 0.0, 1.0) : 1.0;
+    float ior = max(matDielectric.x, 0.0);
+    float f0 = (ior - 1.0) / (ior + 1.0);
+    float fresnel = ior != 1.0 ? fresnelSchlick(f0 * f0, 1.0, cosine) * clamp(matDielectric.y, 0.0, 1.0) : 0.0;
+    vec3 absorption = 1.0 - clamp(evaluateBaseColor(s).rgb, 0.0, 1.0) * (1.0 - fresnel);
+    if (all(equal(absorption, vec3(0.0))))
         discard;
-#endif
+#else
     // Also used by the neutral shadow permutation while the material shader cooks.
     vec4 transmission = matDiffuseTransmission;
     float metallic = matSurface.x;

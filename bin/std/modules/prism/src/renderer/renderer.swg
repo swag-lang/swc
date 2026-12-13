@@ -1432,6 +1432,7 @@ impl Renderer
                     {
                         var lightFrame = frame
                         lightFrame.viewProjection = view.viewProjection
+                        lightFrame.inverseViewProjection = view.viewProjection.inverted()
                         let pass = .addPass("shadow transmission")
                         readViewTextures(graph, pass, inputs.toSlice())
                         .write(pass, filter)
@@ -2519,7 +2520,7 @@ private impl Renderer
                                material.diffuseTransmission.factor > 0 and
                                material.diffuseTransmission.color != Vector3{} and
                                (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent())
-        result.filtersLight = (material.alphaMode == .Blend and material.baseColor.w > 0) or thinTransmission
+        result.filtersLight = (material.alphaMode == .Blend and material.baseColor.w > 0) or thinTransmission or RayScene.isThinGlass(material)
         return result
     }
 

@@ -982,6 +982,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the opaque ceiling. A second test sends sunlight through a green pane and a diffuse roof into
   a corridor, yielding wall RGB 13, 53, 13. Both software traversal and ray queries preserve the
   filtered sunlight within four codes. The traversal uses the existing ray budget.
+- The raster shadow filter evaluates the same thin pane from the light's view. The existing
+  per-view filter stores its absorption and depth, with no change to the opaque atlas. A Vulkan
+  fixture checks the colored ground inside the directional shadow and the unchanged light beside
+  it. On a matched thin-sheet fixture, a display pixel in the shadow changes from RGB 196, 196, 196
+  to 39, 183, 39; a Cycles render using the two-sided dielectric Fresnel gives 40, 185, 40.
 
 - Probe rays evaluate diffuse transmission on thin materials. A backlit cloth sends tinted
   radiance into the room, and a shadow ray can transmit light through the nearest sheet

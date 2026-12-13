@@ -2244,13 +2244,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   doubled the median per-image mean normal error to about two degrees and loses the shorter
   vector length that the raster shader uses to widen specular lobes at coarse mips.
   Keep BC7 for packed data, color and normals unless a role-specific encoder passes the
-  material tests. BC4 is selected for textures every material reads through the red channel. Pre-encoded KTX2 can already stream BC, ASTC or ETC2, or transcode
+  material tests. A high-quality stb_dxt BC1 trial on Sponza level zero reached 40 dB on 5 of
+  21 opaque color textures and 8 of 20 packed data textures. Median RGB PSNR was 36.3 dB and
+  38.8 dB respectively. Qualify per-texture overrides in material renders across mips, including
+  the roughness response and mask coverage. BC4 is selected for textures every material reads
+  through the red channel. Pre-encoded KTX2 can already stream BC, ASTC or ETC2, or transcode
   Basis Universal. Direct PNG and JPEG cooking on ASTC and ETC2 devices still falls back to RGBA8.
 - Stage 4 GPU option: the opt-in Vulkan mode 6 base-level cooker reads its blocks back on a
-  loader worker and falls back to CPU encoding. Compare it on physical hardware with separate
-  cold cook caches, including first usable mip, full detail and frame times. Measure quality on
-  noisy maps and cutout alpha before expanding mode selection, batching mip levels or writing
-  the blocks directly to a render texture. The uncooked RGBA8 upload builds mips on the GPU.
+  loader worker and falls back to CPU encoding. An isolated Sponza prototype encoded all 704
+  mips with one queue submission per texture and matched separate dispatches byte for byte.
+  Lavapipe measured 5.27 s for that batch and 5.35 s for separate submissions. Color PSNR
+  at mips 4 to 10 fell from 40.76 dB with CPU BC7 to 34.44 dB with mode 6. Compare on physical
+  hardware with separate cold cook caches, including first usable mip, full detail and frame
+  times. Improve or qualify the fit on noisy maps and cutout alpha before enabling mode 6
+  on coarse mips. The uncooked RGBA8 upload builds mips on the GPU.
 - Stage 4b (done): the three cookers run on the assets cook cache (std.assets.001). Textures
   (`prism-texture`), mesh levels (`prism-mesh`) and environments and the BRDF table
   (`prism-environment`, `prism-brdf`) are results of `Assets.Cook.Cache`, keyed by the MD5 of the

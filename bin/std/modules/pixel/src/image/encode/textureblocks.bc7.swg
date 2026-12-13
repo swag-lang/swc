@@ -168,6 +168,7 @@ func quantizeBc7Channels!{FIRST: s32, COUNT: s32}(value: [4] f32, bits, bit: s32
 struct Bc7Block
 {
     texels: [64] s32     // RGBA channels of the sixteen texels, red first.
+    colors: [16] Simd.F32x4
 }
 
 impl Bc7Block
@@ -233,51 +234,46 @@ impl Bc7Block
     // `FIRST + COUNT`, and returns their squared error.
     mtd const index!{FIRST: s32, COUNT: s32, INDEXBITS: s32}(mask: u16, endpoints: Bc7Endpoints, bits: s32, indices: *[16] s32)->s32
     {
-        var low, high: [4] s32
+        var low, high: [8] s16
         for channel in FIRST until FIRST + COUNT
         {
-            low[channel]  = expandBc7Code(endpoints.low[channel], bits, endpoints.lowBit)
-            high[channel] = expandBc7Code(endpoints.high[channel], bits, endpoints.highBit)
+            low[channel]  = cast(s16, expandBc7Code(endpoints.low[channel], bits, endpoints.lowBit))
+            high[channel] = cast(s16, expandBc7Code(endpoints.high[channel], bits, endpoints.highBit))
         }
 
+        // RGBA fits in four 16-bit lanes. Interpolation also fits before the shift.
+        let start = cast(Simd.S16x8, low)
+        let direction = cast(Simd.S16x8, high) - start
         let weights = bc7EncodeWeights(INDEXBITS)
         let steps   = (1 << INDEXBITS)
-        var palette: [64] s32
+        var palette: [16] Simd.S16x8
         for index in steps
         {
-            let weight = weights[index]
-            for channel in FIRST until FIRST + COUNT
-            {
-                palette[index * 4 + channel] = ((64 - weight) * low[channel] + weight * high[channel] + 32) >> 6
-            }
+            palette[index] = (start * 64 + direction * cast(s16, weights[index]) + 32) >> 6
         }
 
-        var direction: [4] s32
-        var length = 0
-        for channel in FIRST until FIRST + COUNT
+        const Lanes = cast(Simd.S16x8, [0_s16, 1, 2, 3, 4, 5, 6, 7])
+        let active = (Lanes >= Simd.splat(cast(s16, FIRST))) & (Lanes < Simd.splat(cast(s16, FIRST + COUNT)))
+        let channels = cast #bit(Simd.S16x8, active)
+        let length   = Simd.sum(Simd.mulAddPairs(direction, direction))
+        var error    = 0
+        var remaining = cast(u32, mask)
+        while remaining
         {
-            direction[channel] = high[channel] - low[channel]
-            length += direction[channel] * direction[channel]
-        }
+            let texel = Math.trailingZeros(remaining)
+            remaining &= remaining - 1
+            let sample = Simd.packSigned(Simd.load(.texels.buffer + texel * 4), Simd.splat(0_s32)) & channels
 
-        var error = 0
-        for texel in 16 where (mask >> texel) & 1
-        {
-            // Sixteen steps: the projection on the line gives the nearest index within one, and
-            // its neighbours decide. Fewer steps are all tried.
+            // Sixteen steps: the projection gives the nearest index within one, and its
+            // neighbours decide. Fewer steps are all tried.
             var lowestIndex  = 0
             var highestIndex = steps - 1
-            if INDEXBITS == 4
+            #static if INDEXBITS == 4
             {
                 var guess = 0
                 if length
                 {
-                    var dot = 0
-                    for channel in FIRST until FIRST + COUNT
-                    {
-                        dot += (.texels[texel * 4 + channel] - low[channel]) * direction[channel]
-                    }
-
+                    let dot = Simd.sum(Simd.mulAddPairs(sample - start, direction))
                     guess = Math.clamp(cast(s32, Math.round(cast(f32, dot) * 15 / cast(f32, length))), 0, 15)
                 }
 
@@ -289,13 +285,8 @@ impl Bc7Block
             var bestError = Swag.S32.Max
             for index in lowestIndex to highestIndex
             {
-                var distance = 0
-                for channel in FIRST until FIRST + COUNT
-                {
-                    let delta = palette[index * 4 + channel] - .texels[texel * 4 + channel]
-                    distance += delta * delta
-                }
-
+                let delta    = palette[index] - sample
+                let distance = Simd.sum(Simd.mulAddPairs(delta, delta))
                 if distance < bestError
                 {
                     bestError = distance
@@ -406,9 +397,8 @@ impl Bc7Block
     // Splits the texels in two clusters over the first `COUNT` channels and returns the second
     // as a mask: first by the side of their mean along the principal axis, then moved twice to
     // the nearer of the two cluster means.
-    mtd const clusterMask!{COUNT: s32}()->u16
+    mtd const clusterMask!{COUNT: s32}(line: Bc7Line)->u16
     {
-        let line   = .line!{0, COUNT}(0xFFFF)
         var result = 0_u16
         for texel in 16
         {
@@ -483,43 +473,30 @@ impl Bc7Block
     {
         var result: #returntype
         let texelCount = cast(f32, Math.countOnes(mask))
-        for texel in 16 where (mask >> texel) & 1
+        var sum: Simd.F32x4
+        var remaining = cast(u32, mask)
+        while remaining
         {
-            for channel in FIRST until FIRST + COUNT
-            {
-                result.mean[channel] += cast(f32, .texels[texel * 4 + channel])
-            }
+            sum += .colors[Math.trailingZeros(remaining)]
+            remaining &= remaining - 1
         }
 
+        let mean = sum / texelCount
         for channel in FIRST until FIRST + COUNT
         {
-            result.mean[channel] /= texelCount
+            result.mean[channel] = mean[channel]
         }
 
-        // Covariance is symmetric, so accumulate each channel pair once.
-        var covariance: [16] f32
-        for texel in 16 where (mask >> texel) & 1
+        // Each column holds the covariance of one channel with all four RGBA channels.
+        var covariance: [4] Simd.F32x4
+        remaining = cast(u32, mask)
+        while remaining
         {
-            var centered: [4] f32
-            for channel in FIRST until FIRST + COUNT
+            let centered = .colors[Math.trailingZeros(remaining)] - mean
+            remaining &= remaining - 1
+            for column in FIRST until FIRST + COUNT
             {
-                centered[channel] = cast(f32, .texels[texel * 4 + channel]) - result.mean[channel]
-            }
-
-            for row in FIRST until FIRST + COUNT
-            {
-                for column in row until FIRST + COUNT
-                {
-                    covariance[row * 4 + column] += centered[row] * centered[column]
-                }
-            }
-        }
-
-        for row in FIRST + 1 until FIRST + COUNT
-        {
-            for column in FIRST until row
-            {
-                covariance[row * 4 + column] = covariance[column * 4 + row]
+                covariance[column] += centered * centered[column]
             }
         }
 
@@ -527,35 +504,30 @@ impl Bc7Block
         var widest = FIRST
         for channel in FIRST until FIRST + COUNT
         {
-            trace += covariance[channel * 5]
-            if covariance[channel * 5] > covariance[widest * 5]
+            trace += covariance[channel][channel]
+            if covariance[channel][channel] > covariance[widest][widest]
             {
                 widest = channel
             }
         }
 
-        for channel in FIRST until FIRST + COUNT
-        {
-            result.axis[channel] = covariance[widest * 4 + channel]
-        }
-
-        // The Rayleigh quotient of the axis approaches the largest eigenvalue; each next axis is
-        // scaled to keep the sums small.
+        // Apply the covariance by columns so all four rows advance in parallel.
+        var axis    = covariance[widest]
         var largest = 0_f32
         for 4
         {
-            var next: [4] f32
-            var lengthSquared, dot, size: f32
-            for row in FIRST until FIRST + COUNT
+            var next: Simd.F32x4
+            for column in FIRST until FIRST + COUNT
             {
-                for column in FIRST until FIRST + COUNT
-                {
-                    next[row] += covariance[row * 4 + column] * result.axis[column]
-                }
+                next += covariance[column] * axis[column]
+            }
 
-                lengthSquared += result.axis[row] * result.axis[row]
-                dot  += result.axis[row] * next[row]
-                size = Math.max(size, Math.abs(next[row]))
+            var lengthSquared, dot, size: f32
+            for channel in FIRST until FIRST + COUNT
+            {
+                lengthSquared += axis[channel] * axis[channel]
+                dot  += axis[channel] * next[channel]
+                size = Math.max(size, Math.abs(next[channel]))
             }
 
             if size <= 0
@@ -564,10 +536,12 @@ impl Bc7Block
             }
 
             largest = dot / lengthSquared
-            for channel in FIRST until FIRST + COUNT
-            {
-                result.axis[channel] = next[channel] / size
-            }
+            axis    = next / size
+        }
+
+        for channel in FIRST until FIRST + COUNT
+        {
+            result.axis[channel] = axis[channel]
         }
 
         result.variance = Math.max(trace - largest, 0)
@@ -576,10 +550,10 @@ impl Bc7Block
 
     // Shortlists partitions by their distance from the clustering, then chooses the partition
     // whose two lines have the least residual variance.
-    mtd const bestPartition!{COUNT: s32}()->Bc7Partition
+    mtd const bestPartition!{COUNT: s32}(line: Bc7Line)->Bc7Partition
     {
         const Shortlist = 8
-        let clusters = .clusterMask!{COUNT}()
+        let clusters = .clusterMask!{COUNT}(line)
         var shortlist: [Shortlist] s32
         var misses:    [Shortlist] u32
         for slot in Shortlist
@@ -683,19 +657,58 @@ impl Bc7Block
     }
 }
 
+// Packs a uniform block as mode 6 with identical endpoints and zero indices.
+func writeUniformBc7(color: u32, target: [*] u8)
+{
+    let alpha = color >> 24
+    var parity = 0_u64
+    if alpha == 255 or (alpha != 0 and Math.countOnes(color & 0x0101_0101) > 2)
+    {
+        parity = 1
+    }
+
+    var bits: [2] u64 = [64 | (parity << 63), parity]
+    for channel in 4
+    {
+        let value = cast(s32, (color >> (channel * 8)) & 255)
+        let code  = cast(u64, Math.max(value - cast(s32, parity), 0) >> 1)
+        bits[0] |= (code | (code << 7)) << (7 + channel * 14)
+    }
+
+    Memory.copy(target, bits.buffer, #sizeof(bits))
+}
+
 // Fits one BC7 block to sixteen RGBA8 texels, given as packed words with red lowest, in the mode
 // of least error among those its content suits, and writes it to `target`.
 func encodeBc7Block(pixels: [16] u32, target: [*] u8)
 {
+    let first = pixels[0]
+    var uniform = true
+    for pixel in pixels[1 to] where pixel != first
+    {
+        uniform = false
+        break
+    }
+
+    if uniform
+    {
+        writeUniformBc7(first, target)
+        return
+    }
+
     var block:  Bc7Block
     var alphas: u32
     for texel in 16
     {
+        var color: [4] f32
         for channel in 4
         {
-            block.texels[texel * 4 + channel] = cast(s32, (pixels[texel] >> (channel * 8)) & 0xFF)
+            let code = cast(s32, (pixels[texel] >> (channel * 8)) & 0xFF)
+            block.texels[texel * 4 + channel] = code
+            color[channel] = cast(f32, code)
         }
 
+        block.colors[texel] = cast(Simd.F32x4, color)
         switch block.texels[texel * 4 + 3]
         {
         case 255: alphas |= 2
@@ -708,16 +721,17 @@ func encodeBc7Block(pixels: [16] u32, target: [*] u8)
     // parity bit of both endpoints is the low bit of that alpha.
     let opaque    = alphas == 2
     let forcedBit = opaque ? 1 : (alphas == 1 ? 0 : -1)
+    let line = block.line!{0, 4}(0xFFFF)
     var best: Bc7Candidate
     best.mode  = 6
-    best.error = block.fit!{0, 4, 4}(0xFFFF, block.line!{0, 4}(0xFFFF), 7, .Unique, forcedBit, ref best.subsets[0], ref best.indices)
+    best.error = block.fit!{0, 4, 4}(0xFFFF, line, 7, .Unique, forcedBit, ref best.subsets[0], ref best.indices)
     Bc7Block.fixAnchor(ref best.subsets[0], ref best.indices, 0xFFFF, 0, 4)
 
     if best.error > Bc7GoodError and alphas != 1
     {
         if opaque
         {
-            let partition  = block.bestPartition!{3}()
+            let partition  = block.bestPartition!{3}(line)
             let threeSteps = block.fitPartition!{3, 2}(3, partition, 7, .Unique)
             if threeSteps.error < best.error
             {
@@ -738,7 +752,7 @@ func encodeBc7Block(pixels: [16] u32, target: [*] u8)
                 best = separate
             }
 
-            let partition = block.bestPartition!{4}()
+            let partition = block.bestPartition!{4}(line)
             let twoLines  = block.fitPartition!{4, 2}(7, partition, 5, .Unique)
             if twoLines.error < best.error
             {
@@ -760,13 +774,16 @@ func writeBc7Block(block: Bc7Candidate, target: [*] u8)
     #[Swag.Inline]
     func put(bits: *[2] u64, position: *u32, value: s32, count: s32)
     {
-        for bit in count
+        let word  = (deref position) >> 6
+        let shift = (deref position) & 63
+        let width = cast(u32, count)
+        (deref bits)[word] |= cast(u64, value) << shift
+        if shift + width > 64
         {
-            let at = deref position + cast(u32, bit)
-            (deref bits)[at >> 6] |= ((cast(u64, value) >> bit) & 1) << (at & 63)
+            (deref bits)[word + 1] |= cast(u64, value) >> (64 - shift)
         }
 
-        deref position += cast(u32, count)
+        deref position += width
     }
 
     var subsets   = 1
@@ -850,9 +867,5 @@ func writeBc7Block(block: Bc7Candidate, target: [*] u8)
         }
     }
 
-    for byte in 8
-    {
-        target[byte]     = cast(u8, (bits[0] >> (byte * 8)) & 0xFF)
-        target[byte + 8] = cast(u8, (bits[1] >> (byte * 8)) & 0xFF)
-    }
+    Memory.copy(target, bits.buffer, #sizeof(bits))
 }

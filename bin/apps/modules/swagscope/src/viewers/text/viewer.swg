@@ -5,6 +5,18 @@ using Core, Pixel, Gui
 
 private var g_ZoomPercent: u32 = 100
 
+private const HistoryBackCommand     = "scope.text.history.back"
+private const HistoryForwardCommand  = "scope.text.history.forward"
+private const BookmarkAddCommand     = "scope.text.bookmark.add"
+private const BookmarkBackCommand    = "scope.text.bookmark.previous"
+private const BookmarkForwardCommand = "scope.text.bookmark.next"
+private const BookmarkRenameCommand  = "scope.text.bookmark.rename"
+
+private struct RenameBookmarkOptions
+{
+    bookmark: u64
+}
+
 // Whether basic text numbers its lines. The choice follows the reader from file to file.
 private var g_LineNumbers: bool
 
@@ -324,73 +336,68 @@ impl Panel
     // Returns to a recorded Lens destination, without adding another history visit.
     private mtd navigateLensHistory(direction: s32)->bool
     {
+        if not .canNavigateLensHistory(direction)
+        {
+            return false
+        }
+
+        let next = cast(u64, cast(s64, .lensHistoryIndex) + direction)
+        .replayingLensHistory = true
+        defer .replayingLensHistory = false
+        let offset = .lensHistory[next]
+        if not .revealOffset(offset, "", caret: true)
+        {
+            return false
+        }
+
+        .lensHistoryIndex = next
+        return true
+    }
+
+    private mtd canNavigateLensHistory(direction: s32)->bool
+    {
         if .lensHistoryIndex == Swag.U64.Max
         {
             return false
         }
 
         let next = cast(s64, .lensHistoryIndex) + direction
-        if next < 0 or next >= cast(s64, .lensHistory.count)
-        {
-            return false
-        }
-
-        .replayingLensHistory = true
-        defer .replayingLensHistory = false
-        let offset = .lensHistory[cast(u64, next)]
-        if not .revealOffset(offset, "", caret: true)
-        {
-            return false
-        }
-
-        .lensHistoryIndex = cast(u64, next)
-        return true
+        return next >= 0 and next < cast(s64, .lensHistory.count)
     }
 
     mtd handleLensHistoryKey(evt: *const KeyEvent)->bool
     {
         let direction = Viewer.historyKeyDirection(evt)
-        if direction < 0
+        if not direction or not .canNavigateLensHistory(direction)
         {
-            return .navigateLensHistory(-1)
+            return false
         }
 
-        if direction > 0
-        {
-            return .navigateLensHistory(1)
-        }
-
-        return false
+        .sendCommandEvent(direction < 0 ? HistoryBackCommand : HistoryForwardCommand)
+        return true
     }
 
     mtd handleBookmarkKey(evt: *const KeyEvent)->bool
     {
-        if evt.kind != .Pressed
+        if evt.kind != .Pressed or evt.modifiers != .CtrlShift
         {
             return false
         }
 
-        let modifiers = Input.KeyModifiers.Control | .Shift
-        if evt.modifiers != modifiers
+        if evt.key == .B
         {
-            return false
-        }
-
-        switch evt.key
-        {
-        case .B:
-            .promptBookmarkCurrentPosition()
+            .sendCommandEvent(BookmarkAddCommand)
             return true
+        }
 
-        case .PageUp:
-            return .navigateBookmark(-1)
-
-        case .PageDown:
-            return .navigateBookmark(1)
-
-        default:
+        let direction = evt.key == .PageUp ? -1 : evt.key == .PageDown ? 1 : 0
+        if not direction or .refreshBookmarkStaleness() or .bookmarkIndexInDirection(direction) == Swag.U64.Max
+        {
             return false
         }
+
+        .sendCommandEvent(direction < 0 ? BookmarkBackCommand : BookmarkForwardCommand)
+        return true
     }
 
     mtd refreshBookmarkStaleness()->bool
@@ -1860,8 +1867,8 @@ impl Panel
         .describeLogLens(entries)
         let strings = texts()
         discard .refreshBookmarkStaleness()
-        let canGoBack          = .lensHistoryIndex != Swag.U64.Max and .lensHistoryIndex > 0
-        let canGoForward       = .lensHistoryIndex != Swag.U64.Max and .lensHistoryIndex + 1 < .lensHistory.count
+        let canGoBack          = .canNavigateLensHistory(-1)
+        let canGoForward       = .canNavigateLensHistory(1)
         let bookmarkIsStale    = .bookmarksStale
         let canBookmark        = .canBookmarkCurrentPosition()
         let canBookmarkBack    = not bookmarkIsStale and .bookmarkIndexInDirection(-1) != Swag.U64.Max
@@ -1871,36 +1878,45 @@ impl Panel
                     func|view = me|() { discard view.navigateLensHistory(-1) },
                     disabled: not canGoBack,
                     defaultKey: {modifiers: .Alt, key: .Left},
-                    bindId: "scope.text.history.back")
+                    bindId: HistoryBackCommand)
         entries.add(strings.ui_Forward,
                     .ChevronRight,
                     func|view = me|() { discard view.navigateLensHistory(1) },
                     disabled: not canGoForward,
                     defaultKey: {modifiers: .Alt, key: .Right},
-                    bindId: "scope.text.history.forward")
+                    bindId: HistoryForwardCommand)
         entries.add(strings.ui_BookmarkCurrentPosition,
                     .GoTo,
                     func|view = me|() { view.promptBookmarkCurrentPosition() },
                     disabled: not canBookmark,
                     defaultKey: {modifiers: Input.KeyModifiers.Control | .Shift, key: .B},
-                    bindId: "scope.text.bookmark.add")
+                    bindId: BookmarkAddCommand)
         entries.add(strings.ui_PreviousBookmark,
                     .ChevronLeft,
                     func|view = me|() { discard view.navigateBookmark(-1) },
                     disabled: not canBookmarkBack,
                     defaultKey: {modifiers: Input.KeyModifiers.Control | .Shift, key: .PageUp},
-                    bindId: "scope.text.bookmark.previous")
+                    bindId: BookmarkBackCommand)
         entries.add(strings.ui_NextBookmark,
                     .ChevronRight,
                     func|view = me|() { discard view.navigateBookmark(1) },
                     disabled: not canBookmarkForward,
                     defaultKey: {modifiers: Input.KeyModifiers.Control | .Shift, key: .PageDown},
-                    bindId: "scope.text.bookmark.next")
+                    bindId: BookmarkForwardCommand)
         entries.add(strings.ui_ClearBookmarks,
                     .Edit,
                     func|view = me|() { view.confirmClearBookmarks() },
                     disabled: .bookmarks.isEmpty(),
                     bindId: "scope.text.bookmark.clear")
+        entries.addArgumentCommand(BookmarkRenameCommand, strings.ui_RenameBookmark, .Edit, func|view = me|(arguments)
+        {
+            var options: RenameBookmarkOptions
+            discard catch CommandLine.parse(ref options, arguments) { return; }
+            if options.bookmark and options.bookmark <= view.bookmarks.count
+            {
+                view.promptRenameBookmark(options.bookmark - 1)
+            }
+        }, disabled: .bookmarks.isEmpty(), list: false)
         for bookmark, index in .bookmarks
         {
             let name        = bookmark.label
@@ -1915,10 +1931,8 @@ impl Panel
                                      Format.toString(strings.ui_BookmarkOffset, bookmark.offset)
             }
 
-            entries.add(Format.toString(strings.ui_RenameBookmark, name),
-                        .Edit,
-                        func|view = me, index|() { view.promptRenameBookmark(index) },
-                        bindId: Format.toString("scope.text.bookmark.rename.%", index))
+            entries.addOptionInvocation(BookmarkRenameCommand, "bookmark", Format.toString("%", index + 1),
+                                        Format.toString(strings.ui_RenameBookmark, name), .Edit)
         }
 
         entries.add(strings.ui_Wrap, .Wrap, func|view = me|() { view.toggleWrap() }, checked: .wrapping, defaultKey: {modifiers: .CtrlShift, key: .W}, bindId: "scope.text.wrap")

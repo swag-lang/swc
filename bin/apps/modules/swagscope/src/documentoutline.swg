@@ -19,6 +19,12 @@ private var g_DocumentOutlineStrings: DocumentOutlineStrings
 
 // Distinguishes a document outline from the other viewer-owned side panels.
 const OutlineToggleId = "scope.outline.toggle"
+const OutlineHeadingCommand = "scope.outline.goToHeading"
+
+private struct OutlineHeadingOptions
+{
+    target: u64
+}
 
 func outlineTitle()->string => g_DocumentOutlineStrings.title
 
@@ -149,7 +155,8 @@ impl DocumentOutline
 
                 if let line = list.selectedLine()
                 {
-                    panel.sigSelected.call(panel, targetOf(line))
+                    let option = Format.toString("--target=%", targetOf(line))
+                    panel.sendCommandEvent(OutlineHeadingCommand, [option.toString()])
                 }
             }
         }
@@ -173,6 +180,53 @@ impl DocumentOutline
 
         result.refresh()
         return result
+    }
+
+    mtd goToHeading(arguments: [..] const string)
+    {
+        var options: OutlineHeadingOptions
+        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        if parsed.isSet.target
+        {
+            for heading in .headings where heading.sourceOffset == options.target
+            {
+                .sigSelected.call(me, options.target)
+                return
+            }
+        }
+    }
+
+    mtd describeHeadingCommands(results: *Lens.Results, target: *Wnd)
+    {
+        if results.prefix == .Line or (results.prefix == .None and results.query.isEmpty())
+        {
+            return
+        }
+
+        var section: maybe *Lens.Section
+        for heading in .headings
+        {
+            let title = heading.title.toString()
+            var match = Lens.match(results.folded, title)
+            if not match.matched
+            {
+                continue
+            }
+
+            if not section
+            {
+                section = results.addSection(outlineTitle())
+            }
+
+            with let row = section.addEntry(title, #move match)
+            {
+                .id      = OutlineHeadingCommand
+                .target  = target
+                .glyph   = me.theme().icon(.GoTo, me.themeMetrics().menuPopup_IconSize)
+                .checked = me.reading == heading.sourceOffset
+                .arguments.add(Format.toString("--target=%", heading.sourceOffset))
+            }
+        }
     }
 
     mtd clear()
@@ -592,6 +646,16 @@ impl DocumentOutline
 
 impl IWnd for DocumentOutline
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = evt.id == OutlineHeadingCommand
+        if evt.accepted
+        {
+            let arguments = CommandLine.argumentViews(evt.arguments.toSlice())
+            .goToHeading(arguments.toSlice())
+        }
+    }
+
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
         if not .load.claim(evt)

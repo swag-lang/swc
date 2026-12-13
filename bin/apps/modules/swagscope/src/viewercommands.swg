@@ -482,6 +482,19 @@ impl ViewerWindow
         return instance.view and instance.lensSource ? instance : null
     }
 
+    private mtd activeDocumentOutline()->maybe *DocumentOutline
+    {
+        if .acceptsViewCommands() and .currentSidePanelHost
+        {
+            if .currentSidePanelHost.childById("scope.outline") is DocumentOutline as outline
+            {
+                return outline
+            }
+        }
+
+        return null
+    }
+
     // Answers the lens with the rows of the viewer on screen, under its name.
     private mtd describeViewerCommands(results: *Lens.Results)
     {
@@ -492,6 +505,8 @@ impl ViewerWindow
             entries.commandTarget = me
             instance.lensSource!(ref entries)
         }
+
+        .activeDocumentOutline()?.describeHeadingCommands(results, me)
     }
 
     // Resolves the active viewer's named actions through normal GUI command routing.
@@ -1210,6 +1225,12 @@ impl ViewerWindow
                 hidden  = false
                 checked = .currentSidePanelButton.isChecked
             }
+
+        case OutlineHeadingCommand:
+            let outline = .activeDocumentOutline()
+            name   = outlineTitle()
+            icon   = .commandGlyph(.GoTo)
+            hidden = not outline or outline.headings.isEmpty()
 
         case ViewerCommands.SidePanel:
             hidden = .currentSidePanelButton == null
@@ -2183,6 +2204,9 @@ impl ViewerWindow
             {
                 .searchResults.revealMatch(options.match - 1)
             }
+
+        case OutlineHeadingCommand:
+            .activeDocumentOutline()?.goToHeading(arguments)
 
         case ViewerSearchResults.ContextCommand:
             var options: SearchContextOptions

@@ -37,7 +37,24 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
         if window.currentView is Viewers.PdfDocument.Panel as book
         {
             Swag.require(not book.gallery.isVisible())
-            book.outline!.list.selectLine(1)
+            let heading = book.outline!.headings[1]
+            window.lens.open(Format.toString(">%", heading.title))
+            var found: bool
+            for section in window.lens.results.sections where section
+            {
+                for ref entry in section.entries where entry.commandId() == OutlineHeadingCommand
+                {
+                    if entry.title == heading.title
+                    {
+                        Swag.require(not entry.run and entry.arguments.count == 1)
+                        found = true
+                    }
+                }
+            }
+
+            Swag.require(found)
+            window.lens.close()
+            window.sendCommandEvent(OutlineHeadingCommand, ["--target", Format.toString("%", heading.sourceOffset).toString()])
             window.sendCommandEvent(ViewerCommands.Outline)
             Swag.require(not book.gallery.isVisible() and book.pdfView.pageIndex == 1)
         }

@@ -1382,7 +1382,12 @@ private impl Panel
             // The name of a column is the text ink in bold over its kind in faint mono.
             .header.style.setFont(result.theme().createDefaultFont(result.themeMetrics().defaultFontSize, .Bold), .Regular)
             .header.style.addStyleSheetColors("headerItem_Text $label_Text")
-            .header.sigColumnClicked += func|result|(_, column) { result.sortBy(column) }
+            .header.sigColumnClicked += func|result|(_, column)
+            {
+                let option = Format.toString("--column=%", cast(u64, column) + 1)
+                result.sendCommandEvent("scope.table.sortColumn", [option.toString()])
+            }
+
             .sigSelectionChanged     += func|result|(_) { result.refreshDetails() }
         }
 
@@ -1503,8 +1508,26 @@ impl Panel
             }
         }, disabled: .document.rows.isEmpty())
 
+        entries.addArgumentCommand("scope.table.sortColumn", appStrings().cmd_SortAscending, .Sort, func|view = me|(args)
+        {
+            let count = view.document.columns.count
+            let sort  = Viewer.sortColumnArguments(args, count, view.sortColumn, view.descending)
+            if sort.column < count
+            {
+                view.applySort(sort.column, sort.descending)
+            }
+        }, list: false)
+
         if entries.prefix != .Line
         {
+            if entries.query.count or entries.prefix == .Action
+            {
+                for column, index in .document.columns
+                {
+                    Viewer.describeColumnSort(entries, "scope.table.sortColumn", column.toString(), index, .sortColumn == index, .descending)
+                }
+            }
+
             let empty   = not .document.rows.count
             let heading = not .document.firstRecordIsHeader
             let command = heading ? texts().ui_FirstRecordAsHeader : texts().ui_FirstRecordAsData

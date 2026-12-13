@@ -61,13 +61,10 @@ struct JobTiming
 // frames after its submission; [[Prism.Renderer.frameStats]] and [[Prism.View.frameStats]]
 // return the last one complete.
 //
-// A frame starts when the previous one ends, at the submission of its work. The jobs with no
-// parent run one after another on the thread that drives the frame, and a job whose children run
-// in parallel lasts at least as long as its longest child, so the critical path of the CPU is
-// those frame jobs that work, each through its longest child; the jobs that wait, for the GPU or
-// for a frame slot, are left out. The GPU runs the passes after the submission, one after another
-// on a queue: the critical path of the frame is the CPU one followed by the GPU time, the latency
-// of a frame whose CPU and GPU work do not overlap.
+// A frame starts when the previous one ends, at the submission of its work. Its CPU critical
+// path counts the time covered by working jobs with no parent. Overlapping jobs share that time.
+// A job waiting for the GPU or for a frame slot contributes to the wait time. The frame's critical
+// path adds the GPU time after submission to the CPU critical path.
 struct FrameStats
 {
     public
@@ -79,7 +76,7 @@ struct FrameStats
         waitMs:         f64                    // Sum of the frame jobs that wait.
         gpuMs:          f64                    // From the start of the first pass to the end of the last.
         passesMs:       f64                    // Sum of the passes.
-        criticalPathMs: f64                    // Frame jobs, then the GPU time.
+        criticalPathMs: f64                    // Time covered by working frame jobs, then the GPU time.
         gpuTimed:       bool                   // Whether the passes were timed: the device has timestamps and profiling is on.
         droppedJobs:    u32                    // Jobs not recorded because the frame held [[Prism.FrameProfiler.MaxJobs]].
         startNs:        u64                    // Profiler clock at the start of the frame, in nanoseconds.

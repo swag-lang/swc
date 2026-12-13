@@ -75,8 +75,8 @@ using Core, Gui, Viewers
     Swag.require(doc.attributeSource(1) == Attribute and doc.attributeValue(1) == "left&right")
     Swag.require(doc.spelling(doc.attributes[1].valueStart, doc.attributes[1].valueEnd) == "left&amp;right")
 
-    tree.list.expand(tree.rows[1])
-    tree.list.selectLine(3)
+    window.sendCommandEvent("scope.xml.goToElement", ["--index=2", "--attribute"])
+    Swag.require(tree.list.selectedLine() == tree.attributeRows[1])
     Swag.require(tree.selectedAttribute == 1 and code.editor.selectedText() == "p:k")
     Swag.require(Utf8.contains(tree.path.text(), "/root/child[1]/@p:k"))
     Swag.require(Utf8.contains(tree.path.text(), "left&right"))

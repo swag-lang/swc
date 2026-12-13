@@ -29,11 +29,11 @@ struct AppearanceButton
     documentTheme:       AppearanceTheme = .System
 }
 
-private const AppearanceDarkCommand           = "Gui.Appearance.Theme.Dark"
-private const AppearanceLightCommand          = "Gui.Appearance.Theme.Light"
-private const AppearanceSystemCommand         = "Gui.Appearance.Theme.System"
-private const AppearanceDocumentCommand       = "Gui.Appearance.Theme.Document"
-private const AppearanceSystemLanguageCommand = "Gui.Appearance.Language.System"
+private const AppearanceDarkCommand           = "gui.appearance.theme.dark"
+private const AppearanceLightCommand          = "gui.appearance.theme.light"
+private const AppearanceSystemCommand         = "gui.appearance.theme.system"
+private const AppearanceDocumentCommand       = "gui.appearance.theme.document"
+private const AppearanceSystemLanguageCommand = "gui.appearance.language.followSystem"
 private const DocumentThemeValues             = [AppearanceTheme.Dark, .Light, .System, .Document]
 
 private struct AppearanceLanguageCommand
@@ -433,8 +433,9 @@ private func appearanceLanguageCommandId(tag: string)->WndId
         return choice.id
     }
 
-    g_AppearanceLanguageCommands.add(AppearanceLanguageCommand{
-        Format.toString("Gui.Appearance.Language.%", tag), String.from(tag)})
+    var id = Format.toString("gui.appearance.language.%", tag).toLower()
+    id.replace('-'_rune, ".")
+    g_AppearanceLanguageCommands.add(AppearanceLanguageCommand{#move id, String.from(tag)})
     return g_AppearanceLanguageCommands[g_AppearanceLanguageCommands.count - 1].id
 }
 

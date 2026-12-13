@@ -398,6 +398,7 @@ struct ModelView
         optionsButton: *IconButton
     }
 
+    commandProvider:  Prism.ViewCommands
     view:             maybe *Prism.View
     settings:         ViewerSettings                     // A fresh set of controls for each opened model.
     debug:            maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
@@ -412,6 +413,10 @@ struct ModelView
     picking:          Prism.PickingBuffer     // Geometry of the image last painted.
     collectedPicking: Prism.PickingBuffer
     requestedFrame:   u64
+    collectedFrame:   u64
+    displayedFrame:   u64
+    commandTarget:    String
+    timingNotice:     maybe *Toast
     panDepth:         f32
     orbitPivot:       Math.Vector3
     flyVelocity:      Math.Vector3
@@ -479,6 +484,11 @@ impl ModelView
             .services        = host.services()
             .camera          = defaultCamera()
             .initialCamera   = .camera
+            .commandTarget   = Guid128.random().toString()
+            .commandProvider = {view: view, camera: ref .camera, cameraChanged: func|owner = result|()->Prism.CameraChange
+            {
+                return owner.submitCommandCamera()
+            }}
             .registerAction!{ModelCommands}()
             for option in ModelCommands.Switches
             {
@@ -621,6 +631,7 @@ impl ModelView
             .inFlight    = false
             .framesShown += 1
             .collectedCamera = .requestedCamera
+            .collectedFrame = .requestedFrame
             .invalidate()
 
             if first
@@ -1455,7 +1466,7 @@ impl ModelView
         .describeTuningCommands(entries)
         let strings = texts()
         let stops   = .settings.exposureStops
-        for id in [ModelCommands.Options, ModelCommands.Reset, ModelCommands.Recenter]
+        for id in [ModelCommands.Options, ModelCommands.Reset, ModelCommands.Recenter, ModelCommands.FrameTimings]
         {
             entries.addCommand(id, me)
         }
@@ -1617,6 +1628,7 @@ impl IWnd for ModelView
             }
 
             .displayedCamera = .collectedCamera
+            .displayedFrame = .collectedFrame
             .paintedFrames = .framesShown
         }
     }
@@ -1843,6 +1855,7 @@ func createViewer(host: Viewer.Host)
         let view = try ModelView.create(host)
         host.attachView(view)
         host.setLensSource(func|view|(entries) { view.describeLens(entries) })
+        host.setCommandSource(func|view|(catalog, label) fail { try view.registerViewCommands(catalog, label) })
         let loading: Viewer.IsLoading = func|view|()->bool => view.isLoading()
         host.setLifecycle({isLoading: loading, needsLoadingOverlay: loading, retire: func|view|()->bool => view.retire()})
     } as e

@@ -162,7 +162,7 @@ using Swag, Core, Pixel
 
     let popup = MenuCtrl.createPopup(button)
     let sub   = MenuCtrl.createPopup(popup)
-    sub.addItem("Swag", "Gui.Appearance.Test")
+    sub.addItem("Swag", "test.appearance.about")
     popup.addPopup("Theme", sub)
     Swag.require(popup.parent == ref host.surfaceWnd)
     Swag.require(sub.parent == ref host.surfaceWnd)

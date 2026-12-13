@@ -988,7 +988,8 @@ impl View
                     {
                         if entry.run
                         {
-                            entry.run()
+                            let callback = entry.run
+                            runCommandCallback(entry.bindId, ref callback)
                         }
                         else if let receiver = entry.target orelse .ownerOrParent()
                         {
@@ -1095,7 +1096,8 @@ impl View
             .close()
             if picture.run
             {
-                picture.run()
+                let callback = picture.run
+                runCommandCallback(picture.id orelse "", ref callback)
             }
             else if picture.id and owner
             {
@@ -1137,7 +1139,7 @@ impl View
 
         let run      = entry.run
         let id       = entry.commandId()
-        let command  = String.from(id orelse "")
+        let command  = String.from(id orelse entry.bindId.toString())
         let values = entry.arguments
         let arguments = CommandLine.argumentViews(values.toSlice())
         let receiver = entry.target
@@ -1152,7 +1154,7 @@ impl View
             .close()
             if run
             {
-                run()
+                runCommandCallback(command, ref run)
             }
             else if id and receiver
             {
@@ -1168,7 +1170,7 @@ impl View
 
         if run
         {
-            run()
+            runCommandCallback(command, ref run)
         }
         else if id and target
         {
@@ -2433,4 +2435,22 @@ private impl Command
 
         return best
     }
+}
+
+// Lens rows can bind contextual operations directly, such as selecting a search result.
+private func runCommandCallback(name: WndId, callback: *const maybe func||())
+{
+    if not name.count
+    {
+        let run = unwrap deref callback
+        run()
+        return
+    }
+
+    let operation = Commands.Binding{spec: {name: name}, invoke: func|callback|(_, _, _) fail
+    {
+        let run = unwrap deref callback
+        run()
+    }}
+    expect operation.run()
 }

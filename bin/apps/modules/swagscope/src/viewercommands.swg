@@ -61,7 +61,7 @@ namespace ViewerCommands
     const ClearCaches       = "scope.explore.clearCaches"
     const PinFolder         = "scope.explore.pinFolder"
     const EditLocation      = "scope.explore.location"
-    const ChooseFolder      = "scope.explore.choose-folder"
+    const ChooseFolder      = "scope.explore.chooseFolder"
     const CopyLocation      = "scope.explore.location.copy"
     const OpenSystemFolder  = "scope.explore.location.openSystem"
     const RevealArchive     = "scope.explore.location.revealArchive"

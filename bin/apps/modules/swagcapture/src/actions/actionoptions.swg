@@ -19,8 +19,10 @@ private func fillOptions(opt: *PropertiesCtrl, main: *MainWnd)
 
 impl ActionOptions
 {
-    newCmdId("Options")
-    newCmdId("Shortcuts")
+    const CommandPrefix = "capture.options."
+
+    const Options = "capture.options.options"
+    const Shortcuts = "capture.options.shortcuts"
 }
 
 impl MainWnd

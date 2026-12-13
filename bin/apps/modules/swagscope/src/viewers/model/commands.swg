@@ -13,7 +13,8 @@ impl ModelCommands
     const Grid        = "scope.model.grid"
 
     const MoveCamera  = "scope.model.moveCamera"
-    const SetCamera   = "scope.model.setCamera"
+    const SetCamera = Prism.ViewCommands.Camera.name
+    const FrameTimings = Prism.ViewCommands.Timings.name
     const Animation   = "scope.model.setAnimation"
     const Diagnostic  = "scope.model.setDiagnostic"
 
@@ -38,7 +39,7 @@ impl IActionUI for ModelCommands
     {
         switch cxt.id
         {
-        case .Options, .Reset, .Recenter: return true
+        case .Options, .Reset, .Recenter, .FrameTimings: return true
         default: return Slice.contains(ModelCommands.Parameterized, cxt.id) or ModelCommands.switchFor(cxt.id) != null
         }
     }
@@ -47,6 +48,20 @@ impl IActionUI for ModelCommands
     {
         let view = assume cast(*ModelView, unwrap cxt.wnd)
         let strings = texts()
+        if cxt.id == ModelCommands.SetCamera or cxt.id == ModelCommands.FrameTimings
+        {
+            let spec = cxt.id == ModelCommands.FrameTimings ? Prism.ViewCommands.Timings : Prism.ViewCommands.Camera
+            Gui.describeCommand(evt, spec)
+            if cxt.id == ModelCommands.FrameTimings
+            {
+                evt.name = strings.cmd_FrameTimings
+            }
+
+            evt.disabled = view.paintedFrames == 0
+            evt.updatedFields |= .Disabled
+            return true
+        }
+
         if Slice.contains(ModelCommands.Parameterized, cxt.id)
         {
             evt.disabled = view.paintedFrames == 0
@@ -58,11 +73,6 @@ impl IActionUI for ModelCommands
                 evt.name = "Move Camera"
                 evt.help = "Orbit, translate, or dolly the current 3D camera."
                 evt.argumentHelp = "Pass one or more of --yaw-degrees, --pitch-degrees, --right, --up, --forward, and --dolly-factor. Translation uses scene units. For example, use --yaw-degrees=20."
-
-            case .SetCamera:
-                evt.name = "Set Camera"
-                evt.help = "Restore an absolute 3D camera pose."
-                evt.argumentHelp = "Required numeric tokens --yaw-degrees, --pitch-degrees, --distance, --x, --y and --z. The pitch is between -89 and 89. The distance is positive and x, y and z are the world-space target."
 
             case .Animation:
                 evt.name = "Set Model Animation"
@@ -152,7 +162,10 @@ impl IActionUI for ModelCommands
         switch cxt.id
         {
         case .MoveCamera:  catch view.moveCameraCommand(cxt.arguments) { return false }
-        case .SetCamera:   catch view.setCameraCommand(cxt.arguments) { return false }
+        case .SetCamera:
+            catch view.runViewCommand(ModelCommands.SetCamera, cxt.arguments) { return false }
+        case .FrameTimings:
+            catch view.showFrameTimings() { return false }
         case .Animation:   catch view.setAnimationCommand(cxt.arguments) { return false }
         case .Diagnostic:  catch view.setDiagnosticCommand(cxt.arguments) { return false }
         case .Options:     view.showOptions()

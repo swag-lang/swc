@@ -36,15 +36,17 @@ private func acceptsNewSize(width, height, currentWidth, currentHeight: s32)->bo
 
 impl ActionImage
 {
-    newCmdId("TrimCapture")
-    newCmdId("ResizeImage")
-    newCmdId("ExpandImage")
-    newCmdId("ExpandCapture")
-    newCmdId("RestoreOrg")
-    newCmdId("FlipImage")
-    newCmdId("MirrorImage")
-    newCmdId("RotateImageRight")
-    newCmdId("RotateImageLeft")
+    const CommandPrefix = "capture.image."
+
+    const TrimCapture = "capture.image.trimCapture"
+    const ResizeImage = "capture.image.resizeImage"
+    const ExpandImage = "capture.image.expandImage"
+    const ExpandCapture = "capture.image.expandCapture"
+    const RestoreOrg = "capture.image.restoreOrg"
+    const FlipImage = "capture.image.flipImage"
+    const MirrorImage = "capture.image.mirrorImage"
+    const RotateImageRight = "capture.image.rotateImageRight"
+    const RotateImageLeft = "capture.image.rotateImageLeft"
 }
 
 impl IActionUI for ActionImage

@@ -196,7 +196,7 @@ impl OffsetOwnedEvent
     evt.name          = "Ok"
 
     Swag.require(evt.kind == .Apply)
-    Swag.require(evt.id == "Dialog.BtnOk")
+    Swag.require(evt.id == "gui.dialog.btnOk")
     Swag.require(evt.updatedFields.has(.Disabled))
     Swag.require(evt.updatedFields.has(.Name))
     Swag.require(not evt.updatedFields.has(.Shortcut))
@@ -227,7 +227,7 @@ impl OffsetOwnedEvent
     defer Memory.delete(cmd)
     cmd.id = Dialog.BtnCancel
     Swag.require(Swag.kindOf(cast(IEvent, cmd)) == #typeof(CommandEvent))
-    Swag.require(cmd.id == "Dialog.BtnCancel")
+    Swag.require(cmd.id == "gui.dialog.btnCancel")
     Swag.require(cmd.source == null)
 
     let resize = Event.create!{ResizeEvent}()

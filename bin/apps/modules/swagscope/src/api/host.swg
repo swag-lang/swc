@@ -324,4 +324,13 @@ interface Host
     // The callback captures its concrete viewer pointer by value; the host keeps the attached
     // view alive for as long as it may call it.
     mtd setLensSource(source: LensSource)
+
+    // Provides module commands for the attached view while it can accept calls.
+    //
+    // The host passes the current document label. The source supplies stable target identifiers
+    // and may borrow the attached view until the synchronous tool call ends.
+    mtd setCommandSource(source: CommandSource)
 }
+
+// Registers a viewer's available module command targets using the host's document label.
+alias CommandSource = func||(catalog: *Core.Commands.Catalog, label: string) fail

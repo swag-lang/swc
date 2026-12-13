@@ -1,9 +1,14 @@
-// Every command id minted by newCmdId embeds the owning scope name
-// ("ActionSelection.SelectAll"), so an action accepts a command exactly when the
-// id starts with its own scope. This mixin generates the accept() implementation
-// from that rule; invoke it inside the 'impl IActionUI for X' block.
+// Accepts the commands declared under this action's prefix.
 #[Swag.Mixin]
-func acceptOwnCmdIds() { #ast("mtd impl accept(cxt: ActionContext)->bool { return Utf8.startsWith(cxt.id, \"", #scopename, ".\") }") }
+func acceptOwnCmdIds()
+{
+    #ast("mtd impl accept(cxt: ActionContext)->bool { return acceptsCommandFamily(cxt.id, ", #scopename, ".CommandPrefix) }")
+}
+
+func acceptsCommandFamily(id, prefix: string)->bool
+{
+    return Utf8.startsWith(id, prefix) and Utf8.indexOf(id, '.'_rune, prefix.count) == Swag.U64.Max
+}
 
 // Returns the main window every command of this application runs against.
 func mainWndOf(cxt: ActionContext)->*MainWnd => assume cast(*MainWnd, cxt.wnd)

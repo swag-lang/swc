@@ -26,6 +26,7 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     let cooked    = MeshCook.cook(ref primitive)
     Swag.require(cooked.levels.count >= 5 and cooked.levels.count <= MeshCook.MaxLevels)
     let level0 = expect geometryOf(cooked.levels[0].toSlice())
+    Swag.require(level0.head.padding == 0 and level0.head.tailPadding == 0)
     Swag.require(level0.view.indices == primitive.indices.toSlice() and level0.view.vertices.count == primitive.positions.count)
 
     let bound = primitive.bounds().radius() * MeshCook.MaxRelativeError

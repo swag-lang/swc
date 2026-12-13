@@ -79,6 +79,7 @@ struct Options
     cacheDirectory:       String                             // Local tier of the renderer's cook cache; empty for its default.
     sharedCache:          String                             // Shared tier of the cook cache, such as a directory on a network share; empty for none.
     cookOnDemand:         bool = true                        // Whether what no tier holds is cooked; otherwise the sources are used as they are.
+    vulkanBc7:            bool                               // Whether streamed texture cooks try the experimental Vulkan BC7 encoder.
     shaderCache:          String                             // Cache directory of the device in a loading measure, whose `shaders` directory is the local tier of cooked shaders; empty for its default.
     bakedShaders:         String                             // Baked shader set of the device in a loading measure; empty for its default.
     compileShaders:       bool = true                        // Whether the device of a loading measure compiles the shaders no tier holds.
@@ -100,7 +101,7 @@ func applyQuality(settings: *Prism.RenderSettings, quality: BenchmarkQuality)
 // Returns the cook cache settings of the renderer: they borrow the strings of `options`.
 func cookOptionsOf(options: *const Options)->Prism.CookOptions
 {
-    return {directory: options.cacheDirectory, shared: options.sharedCache, onDemand: options.cookOnDemand}
+    return {directory: options.cacheDirectory, shared: options.sharedCache, onDemand: options.cookOnDemand, vulkanBc7: options.vulkanBc7}
 }
 
 // What `-load` measures: the time from the start of the import to the first frame and to the

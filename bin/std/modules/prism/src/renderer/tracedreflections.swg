@@ -125,9 +125,14 @@ impl TracedReflections
     // screen-space passes whose G-buffer they read.
     func supports(features: DeviceFeatures)->bool => features.rayQuery and ScreenSpaceLighting.supports(features)
 
-    private func rayShaderSource()->String
+    private func rayShaderSource(thinGlass: bool = false)->String
     {
         var source = String.from("#version 450\n#define TRACED_REFLECTION_TRACE\n")
+        if thinGlass
+        {
+            source += "#define TRACE_THIN_GLASS\n"
+        }
+
         source += cast(string, RayScene.ShaderSource)
         source += cast(string, ScreenSource)
         source += cast(string, CommonSource)
@@ -156,7 +161,7 @@ impl TracedReflections
 
             // The trace starts with the traced scene, whose push constants it shares, and reads
             // the probe volume; the other passes are screen-space passes.
-            var trace = rayShaderSource()
+            var trace = rayShaderSource(true)
             trace += cast(string, CacheSource)
             trace += cast(string, TraceSource)
             .tracePipeline = try device.createComputePipeline({shaders: {glslCompute: trace}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))})

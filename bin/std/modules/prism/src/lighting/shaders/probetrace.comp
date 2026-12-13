@@ -9,17 +9,23 @@
 // The probe rays and the shadow rays they launch share the scene's traced geometry.
 layout(local_size_x = 32, local_size_y = 1) in;
 
-// Each shadow ray walks the BVH once. An opaque hit blocks all channels. Otherwise
-// the closest thin sheet filters the light, matching the layer used by the raster shadows.
+// Each shadow ray walks the BVH once. An opaque hit blocks all channels. Otherwise the
+// closest diffuse sheet and the closest clear pane filter the light along the ray.
 vec3 probeLightVisibility(vec3 origin, vec3 direction, float distance, uint sourceSheet)
 {
     probeSourceSheet = sourceSheet;
     probeShadowSheet.t = distance;
     probeShadowSheet.instance = TraceNone;
-    if (traceAny(origin, direction, distance * (1.0 - 1e-3)))
+    float reach = distance * (1.0 - 1e-3);
+    traceGlassSheet = TraceHit(reach, TraceNone, 0u, vec2(0.0));
+    traceThroughGlass = true;
+    bool blocked = traceAny(origin, direction, reach);
+    traceThroughGlass = false;
+    if (blocked)
         return vec3(0.0);
+    vec3 pane = traceThinGlassTransmission(reach, direction);
     if (probeShadowSheet.instance == TraceNone)
-        return vec3(1.0);
+        return pane;
 
     uvec4 instance = floatBitsToUint(traceInstance(probeShadowSheet.instance * 7u + 6u));
     uint material = tracePrimitive(instance.x).z;
@@ -31,7 +37,7 @@ vec3 probeLightVisibility(vec3 origin, vec3 direction, float distance, uint sour
     uint mr = traceMaterialTextures(material).y;
     if (mr != 0u)
         metallic *= traceSampleTexture(mr, traceMaterialSamplers(material).y, uv).b;
-    return transmission.rgb * transmission.a * (1.0 - clamp(metallic, 0.0, 1.0));
+    return pane * transmission.rgb * transmission.a * (1.0 - clamp(metallic, 0.0, 1.0));
 }
 
 // Irradiance arriving on the two sides of a probe hit. The back lobe is diffuse, so
@@ -92,7 +98,11 @@ void main()
     // A trace starting exactly on a wall skips the wall at t=0. Extend the placement ray
     // behind its origin so it also finds an intersection at the probe itself.
     float contactRange = placing ? 0.002 * probeCascadeSpacing(probe / probesPerCascade()).x : 0.0;
+    traceGlassSheet = TraceHit(ProbeMissDistance, TraceNone, 0u, vec2(0.0));
+    traceThroughGlass = !placing;
     TraceHit hit       = traceClosest(origin - direction * contactRange, direction, ProbeMissDistance);
+    traceThroughGlass = false;
+    vec3 pane          = traceThinGlassTransmission(hit.t, direction);
     vec4     result;
     vec3     emission = vec3(0.0);
     if (hit.instance == TraceNone)
@@ -167,6 +177,8 @@ void main()
     // maps alone: relocation and classification see the proxy where it is.
     float offset = hit.instance == TraceNone ? 0.0 : traceInstanceOffset(hit.instance);
     uint  base   = (probeRayBase(slot) + ray) * 2u;
+    result.rgb *= pane;
+    emission *= pane;
     prismBuffer(probeBuffers, probePushRays).texels[base]      = floatBitsToUint(result);
     prismBuffer(probeBuffers, probePushRays).texels[base + 1u] = floatBitsToUint(vec4(offset, emission));
 }

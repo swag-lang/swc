@@ -300,7 +300,7 @@ impl GlobalIllumination
         }
 
         .pipelines[cast(u32, ProbeStage.Schedule)] = try compile(device, "", cast(string, ScheduleSource), false)
-        .pipelines[cast(u32, ProbeStage.Trace)]    = try compile(device, "#define PROBE_TRACES\n", cast(string, TraceSource), true)
+        .pipelines[cast(u32, ProbeStage.Trace)]    = try compile(device, "#define PROBE_TRACES\n#define TRACE_THIN_GLASS\n", cast(string, TraceSource), true)
         if settings.useRadianceCache
         {
             .pipelines[cast(u32, ProbeStage.Cache)] = try compile(device, "", cast(string, CacheSource), false)

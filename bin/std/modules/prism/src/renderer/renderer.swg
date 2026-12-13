@@ -99,6 +99,10 @@ struct CookOptions
         textures:      bool   = true                       // Whether images without levels are cooked into textures of levels.
         meshes:        bool   = true                       // Whether streamed primitives are cooked into levels of detail.
         environments:  bool   = true                       // Whether baked environments and the BRDF table are kept.
+
+        // Opts into the experimental Vulkan BC7 mode 6 encoder for new texture base levels.
+        // Existing CPU packs take priority. Unavailable or failed Vulkan work uses the CPU encoder.
+        vulkanBc7: bool
     }
 }
 
@@ -118,9 +122,10 @@ struct RendererOptions
 // What the renderer keeps of [[Prism.CookOptions]] once its cache is open.
 private struct CookChoices
 {
-    textures: bool
-    meshes:   bool
-    onDemand: bool
+    textures:  bool
+    meshes:    bool
+    onDemand:  bool
+    vulkanBc7: bool
 }
 
 // The two stages of a forward permutation.
@@ -332,7 +337,7 @@ impl Renderer
             }
         }
 
-        let cooking = CookChoices{options.cook.textures, options.cook.meshes, options.cook.onDemand}
+        let cooking = CookChoices{options.cook.textures, options.cook.meshes, options.cook.onDemand, options.cook.vulkanBc7}
         var result  = Renderer{device: device,
                                baker: try EnvironmentBaker.create(device, {cache: options.cook.environments ? cookCache : null}),
                                cookCache: cookCache,

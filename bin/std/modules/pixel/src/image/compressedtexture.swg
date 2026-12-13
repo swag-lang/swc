@@ -251,7 +251,8 @@ impl CompressedTextureSource
     // Encodes `image` as GPU blocks of `format`, the first row of blocks at the top of the image,
     // as GPU APIs read them.
     //
-    // Only BC7 is written. Each block is fitted in mode 6, one line of RGBA colors along the
+    // BC4 encodes the red channel as unsigned linear samples. BC7 encodes all four channels.
+    // Each BC7 block is fitted in mode 6, one line of RGBA colors along the
     // principal axis of its texels refined by least squares, which keeps smooth color and alpha
     // within a few codes; a block that line does not fit tries two lines of colors over a
     // partition of its texels (modes 1 and 3) when it is opaque, a separate line of alpha
@@ -264,9 +265,9 @@ impl CompressedTextureSource
     // [[Core.Errors.InvalidFormatError]].
     func encode(image: Image, format: CompressedTextureFormat)->CompressedTextureSource fail
     {
-        if format != .BC7
+        if format != .BC4 and format != .BC7
         {
-            fail UnsupportedFormatError{"only BC7 blocks are encoded"}
+            fail UnsupportedFormatError{"the texture encoder only supports BC4 and BC7"}
         }
 
         let byteCount = try compressedBlockByteCount(format, image.width, image.height)
@@ -274,21 +275,33 @@ impl CompressedTextureSource
         result.format        = format
         result.width         = image.width
         result.height        = image.height
-        result.hasAlpha      = image.pixelFormat.hasAlpha()
-        result.alphaMode     = image.alphaMode
+        result.hasAlpha      = format == .BC7 and image.pixelFormat.hasAlpha()
+        result.alphaMode     = format == .BC7 ? image.alphaMode : .Straight
         result.sourceTopDown = true
         result.blocks.resize(byteCount)
         if image.pixelFormat == .RGBA8
         {
-            TextureBlocks.encodeBc7(ref image, result.blocks.toSlice())
+            encodeBlocks(ref image, format, result.blocks.toSlice())
         }
         else
         {
             let converted = image.convertedTo(.RGBA8)
-            TextureBlocks.encodeBc7(ref converted, result.blocks.toSlice())
+            encodeBlocks(ref converted, format, result.blocks.toSlice())
         }
 
         return result
+    }
+
+    private func encodeBlocks(image: *const Image, format: CompressedTextureFormat, output: [..] u8)
+    {
+        if format == .BC4
+        {
+            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC4}(image, output)
+        }
+        else
+        {
+            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC7}(image, output)
+        }
     }
 
     // Decodes the owned blocks into an RGBA8 image, or an RGBF16 image for BC6H.

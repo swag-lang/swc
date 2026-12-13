@@ -334,7 +334,7 @@ func streamedSquare(path: string)->Prism.Scene
     let index   = expect Streaming.Pack.Index.load(packPath)
     let texture = index.find("texture")
     Swag.require(index.producer == TextureCook.cooker().producer() and index.partCount(texture) == 9)
-    let cook = TextureCook.create(true, blocks, true, false)
+    let cook = TextureCook.create(true, blocks ? .Bc7 : .Rgba8, linearLight: true)
     Swag.require(index.key == packKey.value64())
     let source = expect Pixel.Image.decode((expect File.readAllBytes(path.toString())).toSlice())
     let cooked = expect cook.cook(source)
@@ -382,4 +382,41 @@ func streamedSquare(path: string)->Prism.Scene
     let again = drawUntil(gpu, ref renderer, ref damaged, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1 or stats.failed == 1)
     Swag.require(renderer.imageStreamingStats().failed == 0)
     requireSameFrame(cold, again)
+}
+
+// A successful Vulkan cook publishes its own pack and streams the same result on the next run.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let directory    = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path   = writeCookFile(directory, 37, 19)
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var scene = streamedSquare(path)
+    var cold: Pixel.Image
+
+    scope
+    {
+        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0, vulkanBc7: true}})
+        expect renderer.upload(ref scene)
+        renderer.imageStreaming!.vulkanBc7!.validation = true
+        cold = drawUntil(gpu, ref renderer, ref scene, target, func(stats: ImageStreamingStats)->bool => stats.complete == 1)
+        let image = streamed(ref renderer, 0)
+        let cache = unwrap renderer.cookCache
+        Swag.require(not image.cook.cpuKey.isEmpty() and image.cook.key != image.cook.cpuKey)
+        Swag.require(File.exists(cache.localPath(TextureCook.cooker(), image.cook.key)))
+        Swag.require(not File.exists(cache.localPath(TextureCook.cooker(), image.cook.cpuKey)))
+        Swag.require(renderer.imageStreaming!.vulkanBc7!.device!.stats().validationMessages == 0)
+    }
+
+    var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0, vulkanBc7: true}})
+    expect renderer.upload(ref scene)
+    let warm = drawUntil(gpu, ref renderer, ref scene, target, func(stats: ImageStreamingStats)->bool => stats.complete == 1)
+    Swag.require(streamed(ref renderer, 0).pack != null)
+    Swag.require(not renderer.imageStreaming!.vulkanBc7!.opened)
+    requireSameFrame(cold, warm)
 }

@@ -8,6 +8,119 @@ using Core, Core.Math
 const TailBytes  = 87_380_u64
 const LevelBytes = 262_144_u64
 
+// Every uncompressed mip is stored top first, even though the next one is filtered from
+// the image's bottom-first rows.
+#test
+{
+    var image = Pixel.Image.create(1, 4, .RGBA8)
+    let pixels: [16] u8 = [20, 40, 60, 80, 40, 60, 80, 100,
+                           140, 160, 180, 200, 200, 220, 240, 240]
+    Memory.copy(image.pixels.storage(), pixels.buffer, pixels.count)
+
+    let cook   = TextureCook.create(true, .Rgba8, linearLight: false)
+    let cooked = expect cook.cook(image)
+    let finest: [16] u8 = [200, 220, 240, 240, 140, 160, 180, 200,
+                           40, 60, 80, 100, 20, 40, 60, 80]
+    let middle: [8] u8 = [170, 190, 210, 220, 30, 50, 70, 90]
+    let tail:   [4] u8 = [100, 120, 140, 155]
+    Swag.require(cooked.format == .Rgba8 and cooked.levels.count == 3)
+    Swag.require(cooked.levels[0].toSlice() == finest)
+    Swag.require(cooked.levels[1].toSlice() == middle)
+    Swag.require(cooked.levels[2].toSlice() == tail)
+    Swag.require(image.pixels.toSlice() == pixels)
+}
+
+// A red-only use gets BC4, even when the same source file is also used for a different image.
+#test
+{
+    var image = Pixel.Image.create(17, 9, .RGBA8)
+    for texel in 17 * 9
+    {
+        image.pixels[texel * 4]     = cast(u8, texel)
+        image.pixels[texel * 4 + 3] = 255
+    }
+
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = Path.combine(directory, "scalar.png")
+    discard expect File.writeAllBytes(path, expect image.encode("scalar.png"))
+    var scene = texturedSquares(2, {})
+    addImageFile(ref scene, path)
+    addImageFile(ref scene, path)
+    scene.materials[0].setTexture(.BaseColor, {})
+    scene.materials[0].setTexture(.Occlusion, {texture: 0})
+    scene.materials[1].setTexture(.Occlusion, {texture: 1})
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    // The cold path writes two independent packs. The warm path reads both formats from them.
+    for pass in 2
+    {
+        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+        expect renderer.upload(ref scene)
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().drawable == 2)
+        Swag.require(streamed(ref renderer, 0).format == .Bc4)
+        Swag.require(streamed(ref renderer, 1).format == .Bc7)
+        let scalar   = streamed(ref renderer, 0)
+        let key      = scalar.cook.key
+        let pack     = expect Assets.Streaming.Pack.Index.load(renderer.cookCache!.localPath(TextureCook.cooker(), key))
+        let resource = pack.find(TextureCook.Resource)
+        Swag.require(pack.part(resource, pack.partCount(resource) - 1).size == TextureFormat.Bc4.byteCount(17, 9))
+        if pass
+        {
+            Swag.require(scalar.pack != null and streamed(ref renderer, 1).pack != null)
+        }
+    }
+}
+
+// A failed Vulkan initialization leaves a normal CPU pack that a CPU renderer can read.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = Path.combine(directory, "color.png")
+    let image = Pixel.Image.create(17, 9, .RGBA8)
+    discard expect File.writeAllBytes(path, expect image.encode("color.png"))
+    var scene = texturedSquare({})
+    addImageFile(ref scene, path)
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    scope
+    {
+        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0, vulkanBc7: true}})
+        expect renderer.upload(ref scene)
+        renderer.imageStreaming!.vulkanBc7!.opened = true
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 1)
+        let texture = streamed(ref renderer, 0)
+        let cache   = unwrap renderer.cookCache
+        Swag.require(texture.format == .Bc7 and not texture.cook.cpuKey.isEmpty())
+        Swag.require(texture.cook.cpuKey != texture.cook.key)
+        Swag.require(File.exists(cache.localPath(TextureCook.cooker(), texture.cook.cpuKey)))
+        Swag.require(not File.exists(cache.localPath(TextureCook.cooker(), texture.cook.key)))
+    }
+
+    var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    expect renderer.upload(ref scene)
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().drawable == 1)
+    let texture = streamed(ref renderer, 0)
+    Swag.require(texture.pack != null and texture.format == .Bc7)
+}
+
 // Dirty records are written as runs of consecutive records, once each, and the whole array when
 // it grows.
 #test

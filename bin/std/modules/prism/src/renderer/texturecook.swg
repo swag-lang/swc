@@ -4,7 +4,7 @@ using Core, Core.Math, Assets
 // stream it by level as they stream KTX2 (std.prism.024).
 //
 // The pack holds one resource of the texture section: its parts are the levels, smallest first,
-// as BC7 blocks where the device samples them and RGBA8 texels otherwise, rows top first; its
+// as BC4 or BC7 blocks when supported and RGBA8 texels otherwise, rows top first. Its
 // descriptor gives the format and the size of level zero ([[CookedTextureDescriptor]]).
 //
 // The pack is a result of the cooker `prism-texture` in the cook cache of the renderer
@@ -15,14 +15,15 @@ struct TextureCook
 {
     enabled:     bool         // Whether the image is cooked into a pack.
     key:         Cook.Key     // Key of the pack, once the lookup computed it.
-    blocks:      bool         // Whether the levels are BC7 blocks rather than RGBA8 texels.
-    linearLight: bool         // Whether finer levels average color in linear light: images only read as color.
+    cpuKey:      Cook.Key     // CPU pack key when the lookup also tried the Vulkan encoder.
+    format:      TextureFormat
+    linearLight: bool     // Whether finer levels average color in linear light: images only read as color.
 }
 
 // The descriptor of a cooked texture in its pack.
 struct CookedTextureDescriptor
 {
-    format: u32     // `TextureFormat.Bc7` or `TextureFormat.Rgba8`, linear: the sRGB variant is chosen at upload.
+    format: u32     // Linear TextureFormat; the sRGB variant is chosen at upload.
     width:  u32     // Width of level zero.
     height: u32     // Height of level zero.
     levels: u32     // Levels, down to one texel.
@@ -31,10 +32,11 @@ struct CookedTextureDescriptor
 // The levels of an image cooked in memory, largest first.
 struct CookedLevels
 {
-    format: TextureFormat
-    width:  u32
-    height: u32
-    levels: Array!{Array!{u8}}
+    format:    TextureFormat
+    vulkanBc7: bool
+    width:     u32
+    height:    u32
+    levels:    Array!{Array!{u8}}
 }
 
 impl TextureCook
@@ -42,45 +44,51 @@ impl TextureCook
     // Name of the resource of a cooked texture in its pack.
     const Resource = "texture"
 
-    // Vulkan formats of the cooked levels, as a level index states its stored format.
+    // Vulkan format numbers used by the streamed level index.
     const VkFormatRgba8 = 37_u32
+    const VkFormatBc4   = 139_u32
     const VkFormatBc7   = 145_u32
 
-    // Returns how an image is cooked for a device that samples BC7 or not, into a pack when
-    // `enabled`.
-    func create(enabled: bool, blocks, colorUse, dataUse: bool)->TextureCook
+    func create(enabled: bool, format: TextureFormat, linearLight: bool)->TextureCook
     {
-        var result: #returntype
-        result.enabled     = enabled
-        result.blocks      = blocks
-        result.linearLight = colorUse and not dataUse
-        return result
+        return {enabled: enabled, format: format, linearLight: linearLight}
     }
 
     // Returns the cooker of the texture packs.
     func cooker()->Cook.Cooker => cookerOf("prism-texture")
 
     // Returns the recipe for the encoded image's range in `path`.
-    mtd const recipe(path: string, size: u64, offset: u64 = 0)->Cook.Recipe
+    mtd const recipe(path: string, size, offset: u64, vulkanBc7 = false)->Cook.Recipe
     {
         var result = Cook.Recipe.create(cooker())
         result.addInput(path, offset, size)
-        result.addNumber("blocks", .blocks ? 1 : 0)
+
+        // Preserve the established CPU keys for BC7 and RGBA8.
+        result.addNumber("blocks", .format == .Bc7 ? 1 : 0)
         result.addNumber("linearLight", .linearLight ? 1 : 0)
+        if .format == .Bc4
+        {
+            result.addNumber("bc4", 1)
+        }
+
+        if vulkanBc7
+        {
+            result.addNumber("vulkanBc7", VulkanBc7Encoder.identity())
+        }
+
         let build = buildIdentity()
         result.addParameter("build", build.toSlice())
         return result
     }
 
-    // Returns the device format of the `format` field of a descriptor [[TextureCook.accepts]].
-    func formatOf(value: u32)->TextureFormat
+    mtd const vkFormat()->u32
     {
-        if value == cast(u32, TextureFormat.Bc7)
+        switch .format
         {
-            return .Bc7
+        case .Bc4: return VkFormatBc4
+        case .Bc7: return VkFormatBc7
+        default:   return VkFormatRgba8
         }
-
-        return .Rgba8
     }
 
     // Returns whether `descriptor` describes a cooked texture this cook could have written.
@@ -93,8 +101,7 @@ impl TextureCook
 
         var head: CookedTextureDescriptor
         Memory.copy(ref head, descriptor.buffer, #sizeof(CookedTextureDescriptor))
-        let format = .blocks ? cast(u32, TextureFormat.Bc7) : cast(u32, TextureFormat.Rgba8)
-        return head.format == format and
+        return head.format == cast(u32, .format) and
                head.width and
                head.height and
                head.levels == levelCountOf(head.width, head.height)
@@ -115,28 +122,38 @@ impl TextureCook
     }
 
     // Cooks the levels of `image`: halved down to one texel, then encoded.
-    mtd const cook(image: Pixel.Image)->CookedLevels fail
+    mtd const cook(image: Pixel.Image, encoder: maybe *VulkanBc7Encoder = null)->CookedLevels fail
     {
         var result: #returntype
-        result.format = .blocks ? .Bc7 : .Rgba8
+        result.format = .format
         result.width  = cast(u32, image.width)
         result.height = cast(u32, image.height)
         var level = image.convertedTo(.RGBA8)
         let count = levelCountOf(result.width, result.height)
+        result.levels.reserve(count)
         let curve = SrgbCurve.create()
         for index in count
         {
-            if .blocks
+            if .format.isCompressed()
             {
-                let blocks = try Pixel.CompressedTextureSource.encode(level, .BC7)
                 var bytes: Array!{u8}
-                bytes.add(blocks.data())
+                if encoder and .format == .Bc7 and index == 0
+                {
+                    bytes = encoder.tryEncode(level)
+                    result.vulkanBc7 = not bytes.isEmpty()
+                }
+
+                if bytes.isEmpty()
+                {
+                    let blocks = try Pixel.CompressedTextureSource.encode(level, .format == .Bc4 ? .BC4 : .BC7)
+                    bytes.add(blocks.data())
+                }
+
                 result.levels.add(#move bytes)
             }
             else
             {
-                var texels = level
-                texels.flip()
+                var texels = level.flipped()
                 result.levels.add(#move texels.pixels)
             }
 
@@ -160,10 +177,11 @@ impl TextureCook
         }
 
         let descriptor = CookedTextureDescriptor{cast(u32, cooked.format), cooked.width, cooked.height, cast(u32, cooked.levels.count)}
-        var writer     = Streaming.Pack.Writer.create(cooker().producer(), .key.value64())
+        let key        = not cooked.vulkanBc7 and not .cpuKey.isEmpty() ? .cpuKey : .key
+        var writer     = Streaming.Pack.Writer.create(cooker().producer(), key.value64())
         writer.add(cast(u32, CookedSection.Texture), Resource, parts.toSlice(), Swag.makeSlice(cast([*] const u8, ref descriptor), #sizeof(CookedTextureDescriptor)))
         let bytes = writer.finish()
-        cache.publish(cooker(), .key, bytes.toSlice())
+        cache.publish(cooker(), key, bytes.toSlice())
     }
 }
 
@@ -250,10 +268,10 @@ func halve(image: Pixel.Image, curve: maybe *const SrgbCurve)->Pixel.Image
 
 // Decodes a whole image file and cooks its levels, which it delivers largest first, as a
 // streamed range of levels; publishes them as the pack of `cook` in `cache` when it has a key.
-func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache) fail
+func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder) fail
 {
     let image  = try Pixel.Image.decode(context.input)
-    let cooked = try cook.cook(image)
+    let cooked = try cook.cook(image, encoder)
     if cook.enabled and not cook.key.isEmpty() and not context.isCancelled()
     {
         cook.write(cooked, cache)
@@ -317,15 +335,21 @@ internal impl ImageStreaming
             return
         }
 
-        // Hashes the file unless the source index knows it, then finds the key in the tiers.
+        .requestCookLookup(image, false)
+    }
+
+    // Hashes the file unless the source index knows it, then looks for the selected pack.
+    mtd requestCookLookup(image: *StreamedImage, vulkanBc7: bool)
+    {
         image.stage   = .Header
         image.looking = true
         .loader.release(image.head)
-        image.head = (unwrap .cache).requestLookup(ref .loader, ref .source, image.cook.recipe(image.path, image.size, image.offset), .headPriority(image))
+        let recipe = image.cook.recipe(image.path, image.size, image.offset, vulkanBc7)
+        image.head = (unwrap .cache).requestLookup(ref .loader, ref .source, recipe, .headPriority(image))
     }
 
-    // Takes the lookup of the pack of an image: reads the index of the pack found, or cooks the
-    // image, or reads it whole without cooking when nothing is cooked on demand.
+    // A CPU pack can serve either mode. A Vulkan cook uses a separate key because its base
+    // level uses a different fit. Keep the CPU key available for fallback.
     mtd readLookup(image: *StreamedImage)
     {
         image.looking = false
@@ -338,12 +362,29 @@ internal impl ImageStreaming
             return
         }
 
-        if not .onDemand or lookup.key.isEmpty()
+        if lookup.key.isEmpty()
+        {
+            .useCpuCookKey(image)
+        }
+        else if .vulkanBc7 and image.cook.format == .Bc7 and image.cook.cpuKey.isEmpty()
+        {
+            image.cook.cpuKey = lookup.key
+            .requestCookLookup(image, true)
+            return
+        }
+
+        if not .onDemand or image.cook.key.isEmpty()
         {
             image.cook.enabled = false
         }
 
         .recook(image)
+    }
+
+    mtd useCpuCookKey(image: *StreamedImage)
+    {
+        image.cook.key    = image.cook.cpuKey
+        image.cook.cpuKey = {}
     }
 
     // Requests the first `size` bytes of the cooked pack of an image; the index of a texture pack
@@ -372,8 +413,9 @@ internal impl ImageStreaming
             // A lookup that failed has no key to publish under.
             if image.looking
             {
-                image.looking      = false
-                image.cook.enabled = false
+                image.looking = false
+                .useCpuCookKey(image)
+                image.cook.enabled = .onDemand and not image.cook.key.isEmpty()
             }
 
             .recook(image)
@@ -439,8 +481,8 @@ internal impl ImageStreaming
         // The parts are the levels, smallest first, each of the size of its level.
         var descriptor: CookedTextureDescriptor
         Memory.copy(ref descriptor, index.descriptor(resource).buffer, #sizeof(CookedTextureDescriptor))
-        let format = TextureCook.formatOf(descriptor.format)
-        var levels = LevelIndex{descriptor.width, descriptor.height, descriptor.levels, format == .Bc7 ? TextureCook.VkFormatBc7 : TextureCook.VkFormatRgba8}
+        let format = image.cook.format
+        var levels = LevelIndex{descriptor.width, descriptor.height, descriptor.levels, image.cook.vkFormat()}
         if index.partCount(resource) != descriptor.levels
         {
             .recook(image)
@@ -469,7 +511,7 @@ internal impl ImageStreaming
     {
         let low    = image.levels.range(first + count - 1).offset
         let high   = image.levels.range(first).offset + image.levels.range(first).size
-        let job    = CookedLevelDecode{first, count, image.cook.blocks ? .Bc7 : .Rgba8, image.levels.width, image.levels.height}
+        let job    = CookedLevelDecode{first, count, image.cook.format, image.levels.width, image.levels.height}
         let decode = func|job|(context: *Streaming.DecodeContext) fail
         {
             try decodeCookedLevels(context, job)

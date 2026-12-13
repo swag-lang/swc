@@ -754,6 +754,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The Vulkan regression moves a red card from in front of a clear pane to behind its exit point.
   The card's screen-space duplicate disappears in the first position and its refracted image is
   visible in the second. The existing G-buffer supplies depth without another pass or ray.
+- Traced reflections carry light through a smooth, fully transmitting thin pane along the original
+  ray. The traversal retains the nearest eligible pane before the shaded hit and applies its base
+  color and dielectric Fresnel without another ray. A Vulkan regression compares a green pane with
+  an opaque pane in the same position. On ChronographWatch, the mean displayed luma of the dial
+  rises from 17.9 to 34.5 codes out of 255 (42.2 in the Sample Viewer); the original GLB's hands and
+  gold numerals are visible under the glass in the hybrid path. At 640x400, whole-frame FLIP falls
+  from 0.0495 to 0.0449 on the plain GLB and from 0.0495 to 0.0456 on the KTX-BasisU variant. The
+  vase, hurricane candle holder and commercial refrigerator have the same scores.
+  [ChronographWatch GLB and reference image](../tools/render-benchmark/README.md#modern-material-references)
 - Evidence: generated tangents are not the cause of CompareAnisotropy's cap. The importer now
   generates missing tangents with MikkTSpace (`Primitive.generateTangents`, `src/scene/mikktspace.swg`)
   instead of the renderer's per-vertex average. In devmode its corners match the Sample Viewer's
@@ -966,6 +975,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   214 to 25 while the same unlit panel remains visible in reflection. The ChronographWatch count
   after 32 frames falls further to 5,048 with screen reflections alone. The hybrid frame recovers
   much of the gold on the upper strap; the clasp still clips under the benchmark HDR environment.
+
+- Probe rays and their shadow rays transmit through the nearest smooth thin pane with dielectric
+  Fresnel and material tint. Placement still measures the geometry. A white emitter outside a
+  sealed room gives a green floor value of 165 out of 255 through a green ceiling and zero through
+  the opaque ceiling. A second test sends sunlight through a green pane and a diffuse roof into
+  a corridor, yielding wall RGB 13, 53, 13. Both software traversal and ray queries preserve the
+  filtered sunlight within four codes. The traversal uses the existing ray budget.
 
 - Probe rays evaluate diffuse transmission on thin materials. A backlit cloth sends tinted
   radiance into the room, and a shadow ray can transmit light through the nearest sheet
@@ -2227,11 +2243,21 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   read submitted to a `Pack.Source` holds its chunks unwritten until `unpackChunks`, which matches
   the levels and fails a damaged chunk); `pixel` `image.blocks.bc7encode.swg` (two-gradient opaque
   blocks choose mode 1 or 3, crossed colour and alpha ramps choose 5 or 7, each above 40 dB).
-- Stage 4 remaining: devices without BC7 (ASTC, ETC2) cook RGBA8, four times larger, until Pixel has
-  those encoders. BC5 for normal maps (and BC4 for one-channel data) would halve or quarter them at
-  better precision, but needs the material role at cook time and Z reconstruction in the shaders,
-  and glTF packs occlusion, roughness and metal into one image, so BC4 has no FlightHelmet image to
-  take.
+- Stage 4 remaining: select cheaper encodings by the channels every material uses. On Sponza
+  level zero, a Pillow prototype took 1.2 s to encode 64 images as BC1, BC3 or BC5 against
+  4.6 s for Pixel BC7 with four workers. BC1's median RGB PSNR for opaque color fell from
+  47 to 34 dB, and for packed occlusion, roughness and metal from 47 to 34 dB. BC3 kept the
+  BC7 block size and lost color detail. BC5 also has the same block size. Reconstructing Z
+  doubled the median per-image mean normal error to about two degrees and loses the shorter
+  vector length that the raster shader uses to widen specular lobes at coarse mips.
+  Keep BC7 for packed data, color and normals unless a role-specific encoder passes the
+  material tests. BC4 is selected for textures every material reads through the red channel. Pre-encoded KTX2 can already stream BC, ASTC or ETC2, or transcode
+  Basis Universal. Direct PNG and JPEG cooking on ASTC and ETC2 devices still falls back to RGBA8.
+- Stage 4 GPU option: the opt-in Vulkan mode 6 base-level cooker reads its blocks back on a
+  loader worker and falls back to CPU encoding. Compare it on physical hardware with separate
+  cold cook caches, including first usable mip, full detail and frame times. Measure quality on
+  noisy maps and cutout alpha before expanding mode selection, batching mip levels or writing
+  the blocks directly to a render texture. The uncooked RGBA8 upload builds mips on the GPU.
 - Stage 4b (done): the three cookers run on the assets cook cache (std.assets.001). Textures
   (`prism-texture`), mesh levels (`prism-mesh`) and environments and the BRDF table
   (`prism-environment`, `prism-brdf`) are results of `Assets.Cook.Cache`, keyed by the MD5 of the
@@ -2594,9 +2620,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   every frame, evict, and draw at the end the frame of an unlimited renderer; a sunlit wave
   field cast by its coarsest level darkens 5,466 of 16,384 pixels of the fine frame without the
   caster offset, and none with it.
-- Stage 8 remaining: the cook runs at first sight on the loader workers,
-  one primitive at a time; the cook keeps every attribute of a vertex, so seams of normals on
-  hard edges keep their vertices doubled at every level; frame costs of the fade on a GPU.
+- Stage 8 remaining: the loader cooks independent primitives in parallel. Profile a large
+  single primitive before parallelizing candidate construction and scoring within a pass.
+  The ordered collapses share topology and each level starts from its predecessor. The cook
+  keeps every attribute of a vertex, so seams of normals on hard edges keep their vertices
+  doubled at every level. Measure the frame costs of the fade on a GPU.
 - Next, in stages that can proceed in parallel:
   2b. GPU feedback: the demand measured from boxes assumes the texture spans its primitive's
      coordinates evenly and that every visible draw shows its nearest point; a feedback buffer

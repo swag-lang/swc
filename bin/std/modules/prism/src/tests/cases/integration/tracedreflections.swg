@@ -186,6 +186,52 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
                  "traced reflections pass through a blended surface with zero texture alpha")
 }
 
+// A mirror sees a white emitter through the back of a thin green pane. The pane should filter
+// its light, while an opaque pane in the same position should block it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene = glossyFloorScene()
+    scene.materials[1].emissive = {1, 1, 1}
+    scene.materials.add(Material{baseColor: {0.1, 0.9, 0.1, 1}, metallic: 0, roughness: 0, transmission: 1})
+    var pane: Primitive
+    let corners: [4] Vector3 = [{-2, 1.2, -0.5}, {2, 1.2, -0.5}, {2, 1.2, -2.2}, {-2, 1.2, -2.2}]
+    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
+    pane.positions.add(corners)
+    pane.indices.add(indices)
+    for 4
+    {
+        pane.normals.add({0, 1, 0})
+    }
+
+    pane.material = 2
+    var mesh: Mesh
+    mesh.primitives.add(#move pane)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 2})
+    scene.roots.add(2)
+
+    let camera  = glossyFloorCamera()
+    let eye     = camera.position()
+    let mirror  = Vector3{0, -3, -3.25}
+    let crossed = eye + (mirror - eye) * (eye.y / (eye.y - mirror.y))
+    let seen    = tracedPixelOf(camera, crossed, 96, 64)
+    let through = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
+    scene.materials[2].transmission = 0
+    let blocked = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
+    Console.printf("reflection through a thin pane: RGB % % %, opaque green %\n", through.x, through.y, through.z, blocked.y)
+    Swag.require(through.y > through.x + 35 and through.y > blocked.y + 60,
+                 "the pane should tint the reflection without blocking the emitter")
+}
+
 // A sheet above a mirror is outside the camera ray but inside its reflection. The ray's
 // origin must stay below the sheet as the camera moves farther from the same surface.
 #[Swag.TestTag("integration.renderer.vulkan")]

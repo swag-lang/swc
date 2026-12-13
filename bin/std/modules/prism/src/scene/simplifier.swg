@@ -221,66 +221,46 @@ private impl MeshSimplifier
     // Marks a vertex whose position no other vertex holds.
     const NoWedge = Swag.U32.Max
 
-    // Gives each vertex the first vertex of its position, and locks the positions that several
-    // vertices share.
+    // Groups positions by their exact coordinate bits. Visiting vertices in index order
+    // keeps the lowest index as the representative, including when a group has many wedges.
     mtd groupPositions()
     {
-        let count     = .positions.count
-        let positions = .positions
-        var order: Array!{u32}
-        order.resize(count)
-        for vertex in count
-        {
-            order[vertex] = cast(u32, vertex)
-        }
-
-        let compare = func|positions|(a, b: u32)->s32
-        {
-            let order = positionOrder(positions[a], positions[b])
-            if order
-            {
-                return order
-            }
-
-            return a < b ? -1 : (a > b ? 1 : 0)
-        }
-
-        order.sort(compare)
+        let count = .positions.count
         .canonical.resize(count)
         .wedges.resize(count)
         .locked.resize(count)
-        var start = 0_u64
-        while start < count
+        var groups: HashTable!{[3] u32, u64}
+        groups.reserve(count * 2)
+        for position, vertex in .positions
         {
-            var end   = start + 1
-            let first = order[start]
-            while end < count and positionOrder(positions[first], positions[order[end]]) == 0
+            let bits: [3] u32 = [cast #bit (u32, position.x), cast #bit (u32, position.y), cast #bit (u32, position.z)]
+            let group         = groups.findOrAdd(bits)
+            .wedges[vertex] = NoWedge
+            if not group.value
             {
-                end += 1
+                group.value        = vertex + 1
+                .canonical[vertex] = cast(u32, vertex)
+                continue
             }
 
-            // The run is sorted by index: its first vertex is the smallest.
-            for position in start until end
+            let first = cast(u32, group.value - 1)
+            .canonical[vertex] = first
+            if .locked[first]
             {
-                .canonical[order[position]] = first
+                continue
             }
 
-            for position in start until end
+            if .wedges[first] == NoWedge
             {
-                .wedges[order[position]] = NoWedge
+                .wedges[first]  = cast(u32, vertex)
+                .wedges[vertex] = first
             }
-
-            if end - start == 2
+            else
             {
-                .wedges[order[start]]     = order[start + 1]
-                .wedges[order[start + 1]] = order[start]
-            }
-            else if end - start > 2
-            {
+                .wedges[.wedges[first]] = NoWedge
+                .wedges[first] = NoWedge
                 .locked[first] = true
             }
-
-            start = end
         }
     }
 
@@ -288,6 +268,7 @@ private impl MeshSimplifier
     mtd lockBorders()
     {
         var edges: Array!{u64}
+        edges.reserve(.indices.count)
         for triangle in .indices.count / 3
         {
             for corner in 3
@@ -354,9 +335,8 @@ private impl MeshSimplifier
         }
     }
 
-    // Lists, for each vertex, the vertices it shares an edge of one triangle with, as vertices
-    // rather than positions: along an attribute seam, each side's vertices are linked to those of
-    // their own side.
+    // Finds single-triangle edges incident to a movable seam vertex. The edges use the actual
+    // attribute vertices so each side of the seam stays linked to its own neighbours.
     mtd buildSeams()
     {
         let count = .positions.count
@@ -367,6 +347,11 @@ private impl MeshSimplifier
             {
                 let a = .indices[triangle * 3 + corner]
                 let b = .indices[triangle * 3 + (corner + 1) % 3]
+                if not .movableSeamVertex(a) and not .movableSeamVertex(b)
+                {
+                    continue
+                }
+
                 .edges.add((cast(u64, Math.min(a, b)) << 32) | Math.max(a, b))
             }
         }
@@ -423,6 +408,10 @@ private impl MeshSimplifier
             .cursors[high]            += 1
         }
     }
+
+    // Only the two vertices of an unlocked shared position query the seam edges.
+    #[Swag.Inline]
+    mtd const movableSeamVertex(vertex: u32)->bool => .wedges[vertex] != NoWedge and not .locked[.canonical[vertex]]
 
     // Returns the vertex that vertex `vertex` of a seam moves onto when its position collapses onto
     // canonical vertex `onto`: its neighbour along the seam at that position. `NoWedge` when the
@@ -548,7 +537,6 @@ private impl MeshSimplifier
     // Returns whether it collapsed anything.
     mtd pass(target: u64, limit: f64)->bool
     {
-        .buildAdjacency()
         .buildSeams()
 
         // Each edge from a vertex that may move, toward the vertex of that triangle it would move
@@ -593,6 +581,12 @@ private impl MeshSimplifier
             }
         }
 
+        if .keys.isEmpty()
+        {
+            return false
+        }
+
+        .buildAdjacency()
         Slice.sort(.keys.toSlice())
         let count = .positions.count
         .touched.clear()
@@ -676,20 +670,4 @@ private impl MeshSimplifier
         .indices.resize(kept)
         return true
     }
-}
-
-// Orders two positions by the bits of their coordinates: zero when they are the same position.
-private func positionOrder(a, b: Vector3)->s32
-{
-    let left:  [3] u32 = [cast #bit (u32, a.x), cast #bit (u32, a.y), cast #bit (u32, a.z)]
-    let right: [3] u32 = [cast #bit (u32, b.x), cast #bit (u32, b.y), cast #bit (u32, b.z)]
-    for axis in 3
-    {
-        if left[axis] != right[axis]
-        {
-            return left[axis] < right[axis] ? -1 : 1
-        }
-    }
-
-    return 0
 }

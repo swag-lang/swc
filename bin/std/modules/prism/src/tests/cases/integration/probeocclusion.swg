@@ -224,7 +224,8 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     let target = expect gpu.createTarget({width: CorridorSize, height: CorridorSize})
     defer gpu.destroyTarget(target)
 
-    func wall(gpu: IDevice, target: TargetHandle, tint: Vector3, blocked: bool, blendOpacity = -1_f32, rayQueries = false)->Pixel.Color fail
+    func wall(gpu: IDevice, target: TargetHandle, tint: Vector3, blocked: bool, blendOpacity = -1_f32,
+              rayQueries = false, glass = false)->Pixel.Color fail
     {
         var scene = glowingCorridor()
         scene.materials[1] = Material{metallic: 0, roughness: 1, baseColor: {0, 0, 0, 1},
@@ -235,7 +236,12 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
         if blocked
         {
             var material = 0_u32
-            if blendOpacity >= 0
+            if glass
+            {
+                material = cast(u32, scene.materials.count)
+                scene.materials.add(Material{baseColor: {0.1, 0.9, 0.1, 1}, metallic: 0, roughness: 0, transmission: 1})
+            }
+            else if blendOpacity >= 0
             {
                 material = cast(u32, scene.materials.count)
                 scene.materials.add(Material{baseColor: {0, 0, 0, blendOpacity}, alphaMode: .Blend, doubleSided: true})
@@ -298,6 +304,12 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     Swag.require(Math.abs(cast(s32, clear.r) - red.r) <= 2, "zero blend opacity passes sunlight to the probes")
     Swag.require(half.r > solid.r + 5 and half.r + 5 < clear.r, "partial coverage passes some sunlight")
     Swag.require(solid.r <= dark.r + 2, "full blend opacity occludes sunlight from the probes")
+
+    let white = Vector3{1, 1, 1}
+    let throughGlass = expect wall(gpu, target, white, true, glass: true)
+    Console.printf("corridor wall RGB through thin glass: % % %\n", throughGlass.r, throughGlass.g, throughGlass.b)
+    Swag.require(throughGlass.g > throughGlass.r + 10 and throughGlass.g > dark.g + 20,
+                 "a thin glass pane should tint the sunlight that reaches the probes")
     if gpu.features().rayQuery
     {
         let rayRed  = expect wall(gpu, target, {1, 0, 0}, false, rayQueries: true)
@@ -305,5 +317,8 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
         Console.printf("corridor wall red with ray queries, clear % half %\n", rayRed.r, rayHalf.r)
         Swag.require(Math.abs(cast(s32, rayRed.r) - red.r) <= 2, "ray queries preserve the thin sheet's sun visibility")
         Swag.require(Math.abs(cast(s32, rayHalf.r) - half.r) <= 4, "ray queries preserve blend coverage for probe lighting")
+        let rayGlass = expect wall(gpu, target, white, true, rayQueries: true, glass: true)
+        Swag.require(Math.abs(cast(s32, rayGlass.g) - throughGlass.g) <= 4,
+                     "ray queries preserve thin glass transmission for probe lighting")
     }
 }

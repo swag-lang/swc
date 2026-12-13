@@ -79,7 +79,7 @@ struct CookOptions
     public
     {
         enabled:       bool = true                    // Whether anything is cooked, or read cooked, at all.
-        directory:     string = ""                    // Local tier; empty for `swag-prism/cache` under the temporary directory, which a test run does not use.
+        directory:     string = ""                    // Local tier; empty for `cache` under Prism's default cache root. Tests use no implicit local tier.
         shared:        string = ""                    // Shared tier, searched after the local one; empty for none.
         sharedAccess:  Cook.TierAccess = .ReadWrite   // Whether the shared tier is read, written, or both.
         copyShared:    bool = true                    // Whether a result found in the shared tier is copied to the local one, or read where it lies.
@@ -404,7 +404,7 @@ impl Renderer
             return ""
         }
 
-        return Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism", "cache")
+        return Path.combine(defaultCacheDirectory(), "cache")
     }
 
     // Opens the cook cache `options` describe; null when it has no tier.

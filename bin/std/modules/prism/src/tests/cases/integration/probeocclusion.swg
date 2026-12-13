@@ -83,6 +83,120 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     return total / 9
 }
 
+// A raised tabletop blocks most of the sky seen by the floor underneath it. Preserve that
+// world-space shadow through a pane as well as in the direct view of the floor.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    const Size = 97_u32
+    let target = expect gpu.createTarget({width: Size, height: Size})
+    defer gpu.destroyTarget(target)
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {0.5, 0.5, 0.5, 1}, metallic: 0, roughness: 1})
+    scene.materials.add(Material{baseColor: {0.05, 0.05, 0.05, 1}, metallic: 0, roughness: 1,
+                                 doubleSided: true})
+    scene.materials.add(Material{baseColor: {0.8, 0.9, 1, 1}, metallic: 0, roughness: 0,
+                                 transmission: 1, ior: 1})
+
+    var room: Mesh
+    room.primitives.add(corridorQuad({0, 0, 0}, {2.1, 0, 0}, {0, 0, 2.2}, 0))
+    room.primitives.add(corridorQuad({-0.65, 0.58, -0.15}, {0.95, 0, 0}, {0, 0, 1.0}, 1))
+    scene.meshes.add(#move room)
+
+    var pane: Mesh
+    pane.primitives.add(corridorQuad({0, 0.75, 1.6}, {0, 0.75, 0}, {1.5, 0, 0}, 2))
+    scene.meshes.add(#move pane)
+    scene.nodes.add(Node{mesh: 0})
+    scene.nodes.add(Node{mesh: 1})
+    scene.roots.add(0)
+
+    var camera: OrbitCamera
+    camera.target      = {0, 0.42, 0}
+    camera.distance    = 3.8
+    camera.pitch       = Angle.fromDegrees(4)
+    camera.sceneRadius = 3
+    let covered = corridorPixel(camera, {-0.65, 0, -0.15}, Size)
+    let open    = corridorPixel(camera, {1.05, 0, -0.15}, Size)
+
+    var sky = Pixel.Image.create(16, 8, .RGBF32)
+    let skyTexels = cast([*] f32, sky.pixels.storage())
+    for channel in 16 * 8 * 3
+    {
+        skyTexels[channel] = 0.5
+    }
+
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.samples           = 1
+    renderer.settings.toneMapper        = .Clamp
+    renderer.settings.solarSky.enabled  = false
+    renderer.settings.headlight        = 0
+    expect renderer.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4,
+                                         specularSamples: 16, irradianceSize: 8,
+                                         sheenSize: 8, sheenSamples: 8})
+    with ref renderer.settings.globalIllumination
+    {
+        .probeCounts  = [12, 6, 12]
+        .probeSpacing = 0.35
+        .cascades     = 1
+        .raysPerProbe = 64
+        .rayBudget    = 12 * 6 * 12 * 64
+    }
+    with ref renderer.settings.screenSpace
+    {
+        .enabled             = true
+        .reflections.enabled = false
+        .diffuse.enabled     = false
+    }
+
+    var world: RenderWorld
+    var contrast, openLight: [2, 2] f32
+    for glazing in 2
+    {
+        if glazing == 1
+        {
+            scene.roots.add(1)
+        }
+
+        world.extract(ref scene)
+        for probes in 2
+        {
+            renderer.settings.globalIllumination.enabled = probes == 1
+            expect renderer.upload(ref scene)
+            for probes == 1 ? 20 : 6
+            {
+                expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+            }
+
+            let image = expect gpu.readTarget(target)
+            openLight[glazing, probes] = corridorLinear(image, open)
+            contrast[glazing, probes] =
+                corridorLinear(image, covered) / Math.max(openLight[glazing, probes], 1e-4)
+        }
+    }
+
+    Console.printf("tabletop shadow, open room % to %, through glass % to %\n",
+                   contrast[0, 0], contrast[0, 1], contrast[1, 0], contrast[1, 1])
+    Swag.require(openLight[0, 1] > 0.06, "the sky lights the exposed floor")
+    Swag.require(openLight[1, 1] < openLight[0, 1] * 0.94, "the forward pass tints the floor")
+    for glazing in 2
+    {
+        Swag.require(contrast[glazing, 1] < contrast[glazing, 0] * 0.75,
+                     "probe visibility darkens the floor under an occluder beyond screen-space reach")
+    }
+    Swag.require(Math.abs(contrast[0, 1] - contrast[1, 1]) < 0.08,
+                 "the glass preserves the shadow relative to the open floor")
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
 // The screen-space occlusion of probe light (std.prism.023). Probes half a meter apart light a
 // closed corridor narrower than the default occlusion radius; they already hold how its walls and
 // ceiling hide one another beyond their spacing. With the screen-space occlusion, alone or with

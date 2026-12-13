@@ -40,7 +40,7 @@ struct Content
         detail:      string  = ""     // Secondary information aligned to the end of that line.
         badge:       string  = ""     // Optional short label over the image's lower trailing corner.
         placeholder: string  = ""     // Optional extension or status below the fallback icon.
-        captionIcon: Icon    = {}     // Optional type icon beside the name, outside the preview.
+        captionIcon: Icon    = {}     // Optional type glyph opening the metadata line, outside the preview.
 
         // What the image area draws while it has no `texture`: the shape of the file's kind,
         // filled with what is known of it. See [[Gui.FileTile.paintSpecimen]]. A kind of `.None`
@@ -112,17 +112,16 @@ func cellRect(host: *Wnd, imageRect: Math.Rectangle, showCaption = true)->Math.R
 
 // Returns the number of steps in one name-scroll cycle, or zero if the name fits.
 //
-// Supply the image width in logical pixels and the same caption icon used by the tile. Pass successive
+// Supply the image width in logical pixels: the name has the whole width of the tile. Pass successive
 // steps to [[Gui.FileTile.Options.nameTick]] and stop at the returned count to leave the name at rest.
-func nameScrollTicks(host: *Wnd, name: string, width: f32, captionIcon: Icon = {})->u64
+func nameScrollTicks(host: *Wnd, name: string, width: f32)->u64
 {
     if width <= 0
     {
         return 0
     }
 
-    let overflow = Painter.measureStringSnapped(name, nnFont(host.font().regular), deviceScale: host.deviceScale()) -
-                   (width - captionLead(host, captionIcon, width))
+    let overflow = Painter.measureStringSnapped(name, nnFont(host.font().regular), deviceScale: host.deviceScale()) - width
     return overflow > 0 ? nameScrollCycle(cast(u64, Math.ceil(overflow))) : 0
 }
 
@@ -425,17 +424,7 @@ private func paintCaption(host: *Wnd, painter: *Painter, tile: Math.Rectangle, c
 {
     let metrics = host.themeMetrics()
     let colors  = host.themeColors()
-    var rect    = Math.Rectangle{tile.x, tile.bottom() + metrics.fileTile_NameGap, tile.width, metrics.fileTile_NameHeight}
-    let lead    = captionLead(host, content.captionIcon, rect.width)
-    if lead > 0
-    {
-        // The picture already says what kind of file the cell holds: its glyph stays quiet and
-        // takes the selection's ink only.
-        var glyph = content.captionIcon
-        glyph.color = colors.transparent
-        glyph.paint(painter, rect.x, Math.round(rect.vertCenter() - glyph.sizeY * 0.5), options.selected ? colors.arc : colors.softText)
-        rect.moveLeft(lead)
-    }
+    let rect    = Math.Rectangle{tile.x, tile.bottom() + metrics.fileTile_NameGap, tile.width, metrics.fileTile_NameHeight}
 
     let font   = nnFont(host.font().regular)
     let width  = Painter.measureStringSnapped(content.name, font, deviceScale: host.deviceScale())
@@ -483,7 +472,19 @@ private func paintCaption(host: *Wnd, painter: *Painter, tile: Math.Rectangle, c
         right -= metrics.fileTile_Inset
     }
 
-    let leading = Math.Rectangle{facts.x, facts.y, Math.max(right - facts.x, 0), facts.height}
+    // Every name starts at the edge of its tile; the glyph of a cell's kind opens the line of
+    // facts instead, quiet, and takes the selection's ink only.
+    var left = facts.x
+    let lead = captionLead(host, content.captionIcon, right - left)
+    if lead > 0
+    {
+        var glyph = content.captionIcon
+        glyph.color = colors.transparent
+        glyph.paint(painter, left, Math.round(facts.vertCenter() - glyph.sizeY * 0.5), options.selected ? colors.arc : colors.faintText)
+        left += lead
+    }
+
+    let leading = Math.Rectangle{left, facts.y, Math.max(right - left, 0), facts.height}
     if options.factsPainter and leading.width > 0
     {
         painter.pushClippingRect(leading)
@@ -493,7 +494,7 @@ private func paintCaption(host: *Wnd, painter: *Painter, tile: Math.Rectangle, c
     else if not options.factsPainter
     {
         let label = Painter.elideString(content.facts, mono, leading.width, host.deviceScale())
-        painter.drawString(facts.x, y, label, mono, colors.softText)
+        painter.drawString(leading.x, y, label, mono, colors.softText)
     }
 
     painter.popClippingRect()

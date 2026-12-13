@@ -122,10 +122,11 @@ private impl Sketch
         .painter.drawRoundRect(edge, radius, radius, .ink(.colors.line), 1)
     }
 
-    // Sheets stacked behind `front`, offset by `dx`, `dy` each, then the front sheet.
+    // Sheets stacked behind `front`, offset by `dx`, `dy` each, then the front sheet. A count
+    // that is not known yet, zero, draws the front sheet alone.
     mtd stack(front: Math.Rectangle, count: u64, dx, dy: f32)
     {
-        let behind = Math.min(count, 3) - 1
+        let behind = Math.clamp(count, 1, 3) - 1
         for i in behind
         {
             let step = cast(f32, behind - i)

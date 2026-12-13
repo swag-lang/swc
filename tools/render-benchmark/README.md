@@ -29,6 +29,57 @@ The scenes are not part of this repository. `run.py prepare` downloads them into
 corpus directory and checks every file against its pinned digest. Their licences, recorded per
 scene, include CC0, CC BY and CC BY-NC; keep the corpus for local measurement.
 
+### External scenes
+
+- **Amazon Lumberyard Bistro exterior (CC BY 4.0).** Trillion3D publishes a self-contained
+  Blender conversion with 405 embedded textures at their source resolution (1,100,856,892 bytes).
+  [Download the GLB](https://github.com/pasquelin/Trillion3D-site/releases/download/scenes-orca-1/bistro-exterior.glb) ·
+  [Release and licence](https://github.com/pasquelin/Trillion3D-site/releases/tag/scenes-orca-1)
+- **Original Amazon Lumberyard scene.** NVIDIA's `Bistro_v5_2.zip` contains
+  `Bistro_v5_2/BistroExterior.fbx` and its source textures for a new GLB export.
+  [NVIDIA ORCA catalog](https://developer.nvidia.com/orca/amazon-lumberyard-bistro) ·
+  [Download the source ZIP](https://developer.nvidia.com/bistro)
+
+The public Bistro renders below use different cameras, lighting, and asset conversions.
+
+- Bevy Solari, daylight at the Le Petit Coin corner.
+  [Render](https://raw.githubusercontent.com/bevyengine/bevy-website/55d698a34d6f325885f5998667b3402d93acd55f/content/news/2026-06-19-bevy-0.19/solari.jpg) ·
+  [Bevy 0.19 release notes](https://bevy.org/news/bevy-0-19/#solari-improvements)
+- Harfang 3D, looking out from the shaded arcade.
+  [Render](https://raw.githubusercontent.com/harfang3d/image-storage/main/portfolio/3.1.1/cafe_exterior_aaa_2.png) ·
+  [Harfang 3D showcase](https://github.com/harfang3d/harfang3d/blob/abc8fc5de961bb2e33cb26d96ad571d177fef0d6/readme.md)
+- MSU Graphics Group, street-level view of Le Petit Coin with illuminated lamps.
+  [Render](https://raw.githubusercontent.com/msu-graphics-group/scenes/1cf3157bbc6c19cff8bd9cec1bebe320e21559f3/04_orca/screenshots/bistro_exterior.jpeg) ·
+  [Scene catalog](https://github.com/msu-graphics-group/scenes/tree/1cf3157bbc6c19cff8bd9cec1bebe320e21559f3)
+- Trillion3D, street-level camera and daylight setup for the published conversion.
+  [Example source with camera and lighting](https://github.com/pasquelin/Trillion3D-site/blob/13c027fc5bf041c5d0cd91fe75b1a8af865eb627/site/examples/a-walk-down-the-bistro-street.html)
+
+The pinned Trillion3D GLB assigns full-strength occlusion textures to 131 materials, all with
+a zero red channel. This makes the original file a useful test of whether traced indirect light
+can reach a material whose occlusion map blocks the environment fallback.
+[glTF occlusion semantics](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#additional-textures-occlusion)
+
+The 986 MB measurement in the [Prism backlog](../../backlog/std.prism.md) used the
+workstation's `amazon-lumberyard-bistro-exterior.glb`. To reuse that input, transfer it to a
+directory outside the Cloud checkout and set `scene` to its absolute path. For a new run with
+the Trillion3D export, download it into the external benchmark directory and verify its digest.
+
+```sh
+scene="$bench/bistro-exterior.glb"
+curl --fail --location --remove-on-error \
+  --output "$scene" \
+  https://github.com/pasquelin/Trillion3D-site/releases/download/scenes-orca-1/bistro-exterior.glb &&
+printf '%s  %s\n' cd520e4a2f963d7b4c1fe6313e106d012080c166ee5817c924159c5e829218d2 "$scene" |
+  sha256sum --check
+```
+
+With `prismbench` built as shown in [Build and run](#build-and-run), pass the selected file
+directly to Prism. Record the input's SHA-256 with any results you plan to compare.
+
+```sh
+"$bench/out/prismbench" "$scene" "$bench/bistro-exterior.png" 960 540 48
+```
+
 ## Build and run
 
 Run these commands from the repository root with a Release Linux compiler built from the

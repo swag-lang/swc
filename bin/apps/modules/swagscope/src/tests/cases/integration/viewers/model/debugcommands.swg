@@ -49,6 +49,12 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
         Swag.require(button.surfaceRect().width > 0 and Math.abs(button.surfaceRect().vertCenter() - middle) <= 0.5)
     }
 
+    for 500 where view.stale
+    {
+        Threading.Thread.sleep(10_ms)
+        host.runFrames(1)
+    }
+
     Swag.require(not view.stale)
     Swag.require(not runModelLensRow(ref host, view, strings.cmd_ShowBounds))
     Swag.require(view.settings.boundsVisible and view.stale)
@@ -76,8 +82,8 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     var page: OptionSheet.Page
     view.describeOptions(ref page)
     let rows = page.rows.toSlice()
-    Swag.require(rows.count == 7)
-    for row in rows[0 until 6]
+    Swag.require(rows.count == 6)
+    for row in rows[0 until 5]
     {
         Swag.require(row.kind == .Link)
     }
@@ -88,8 +94,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     Swag.require(rows[3].label.text == strings.ui_Performance and
                  rows[3].value.text == strings.ui_QualityHigh)
     Swag.require(rows[4].label.text == strings.ui_Debug and rows[4].value.text == Format.toString(strings.ui_SwitchesOn, 2))
-    Swag.require(rows[5].label.text == strings.ui_Camera and rows[5].value.text == strings.ui_CursorOrbit)
-    Swag.require(rows[6].kind == .Action and rows[6].label.text == strings.cmd_ResetModelOptions)
+    Swag.require(rows[5].kind == .Action and rows[5].label.text == strings.cmd_ResetModelOptions)
 
     var mode: OptionSheet.Page
     rows[0].buildLink(ref mode)
@@ -186,9 +191,6 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
         chooseModelLighting(sheet, labels.ui_NeutralLighting)
         Swag.require(view.showsNeutralLighting())
         sheet.back()
-        Swag.require(sheet.activateRow(labels.ui_Camera) and sheet.activateRow(labels.ui_FlyCamera))
-        Swag.require(view.cameraMode == .Fly)
-        sheet.back()
         Swag.require(sheet.activateRow(labels.ui_RenderView))
         Swag.require(sheet.page.rows[0].checked)
         if view.canShowRenderView(.AmbientOcclusion)
@@ -218,8 +220,10 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
 
     view.rotateAroundPivot(Math.Angle.fromDegrees(25), Math.Angle.fromDegrees(8))
     discard runModelLensRow(ref host, view, strings.cmd_ResetModelOptions)
-    Swag.require(view.cameraMode == .Orbit and view.settings.solarSky and view.settings.solarMinute == 720)
-    Swag.require(view.settings.exposureStops == 0 and not view.settings.environmentBackground and view.settings.quality == .High)
+    Swag.require(view.settings.solarSky and view.settings.solarMinute == 720)
+    Swag.require(view.settings.exposureStops == 0 and
+                 not view.settings.environmentBackground and
+                 view.settings.quality == .High)
     Swag.require(not view.settings.gridVisible and not view.settings.normalsVisible)
     Swag.require((view.camera.position() - view.initialCamera.position()).length() < 1e-5)
 }

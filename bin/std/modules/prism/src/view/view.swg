@@ -11,6 +11,7 @@ private struct FrameRequest
     background: Vector4
     settings:   RenderSettings
     serial:     u64
+    picking:    bool
 }
 
 // A rendered GPU image handed from a [[Prism.View]] to its presenter.
@@ -128,30 +129,31 @@ struct View
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
     mutex:  Swag.Mutex     // Guards every field below.
 
-    startupFailed: bool     // Terminal failure before the view could process requests.
-    scene:        maybe *Scene     // Scene waiting to be uploaded, owned.
-    wanted:       FrameRequest
-    settings:     RenderSettings     // Settings of following requests.
-    overlays:     Array!{IRenderOverlay}
-    overlaysSet:  bool     // Whether `overlays` changed since the worker last took them.
-    players:      Array!{AnimationPlayer}     // Clips that pose the scene in following frames.
-    playersSet:   bool     // Whether `players` changed since the worker last took them.
-    environment:  Pixel.Image     // Radiance panorama waiting to be baked; empty for the studio.
-    relight:      bool     // Whether `environment` changed since the worker last took it.
-    requested:    bool
-    serial:       u64
-    sharedFrames: bool
-    fallbacks:    bool     // Whether the device draws with fallback shaders while others cook.
-    sharedFrame:  SharedViewFrame
-    sharedBusy:   [2] bool
-    frame:        Pixel.Image
-    frameSerial:  u64
-    framePending: bool
-    failure:      String     // Why the device or the last frame failed.
-    stats:        FrameStats     // Last frame the renderer measured.
-    profiling:    bool = true     // Whether following frames are measured.
-    hudSettings:  ViewHud         // What the view tells over following frames.
-    sceneAt:      u64             // Monotonic milliseconds when the last scene was handed over.
+    startupFailed: bool             // Terminal failure before the view could process requests.
+    scene:         maybe *Scene     // Scene waiting to be uploaded, owned.
+    wanted:        FrameRequest
+    settings:      RenderSettings     // Settings of following requests.
+    overlays:      Array!{IRenderOverlay}
+    overlaysSet:   bool            // Whether `overlays` changed since the worker last took them.
+    players:       Array!{AnimationPlayer}     // Clips that pose the scene in following frames.
+    playersSet:    bool            // Whether `players` changed since the worker last took them.
+    environment:   Pixel.Image     // Radiance panorama waiting to be baked; empty for the studio.
+    relight:       bool            // Whether `environment` changed since the worker last took it.
+    requested:     bool
+    serial:        u64
+    sharedFrames:  bool
+    fallbacks:     bool     // Whether the device draws with fallback shaders while others cook.
+    sharedFrame:   SharedViewFrame
+    sharedBusy:    [2] bool
+    frame:         Pixel.Image
+    picking:       PickingBuffer
+    frameSerial:   u64
+    framePending:  bool
+    failure:       String          // Why the device or the last frame failed.
+    stats:         FrameStats      // Last frame the renderer measured.
+    profiling:     bool = true     // Whether following frames are measured.
+    hudSettings:   ViewHud         // What the view tells over following frames.
+    sceneAt:       u64             // Monotonic milliseconds when the last scene was handed over.
 
     hud:          DebugDraw.Hud         // The text the view tells over its frames; any thread writes it.
     hudOverlay:   DebugDraw.Overlay     // Draws `hud`, after the owner's overlays.
@@ -255,10 +257,17 @@ impl View
     // Returns at once with the serial number the frame will carry. `background` is a display color.
     #[Swag.Discardable]
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4)->u64
+        => .request(camera, width, height, background, false)
+
+    // Also captures a [[Prism.PickingBuffer]] when `picking` is true.
+    //
+    // Take it using the returned serial once the display frame has arrived.
+    #[Swag.Discardable]
+    mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool)->u64
     {
         Sync.scopedLock(ref .mutex)
         .serial    += 1
-        .wanted    = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial}
+        .wanted    = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking}
         .requested = true
         .wake.signal()
         return .serial
@@ -330,6 +339,20 @@ impl View
 
         .framePending = false
         return #move .frame
+    }
+
+    // Takes the completed picking snapshot for `serial`, or an empty buffer if it is unavailable.
+    //
+    // Does not wait. A later completed request replaces an untaken snapshot.
+    mtd takePickingFrame(serial: u64)->PickingBuffer
+    {
+        Sync.scopedLock(ref .mutex)
+        if .frameSerial != serial or not .failure.isEmpty()
+        {
+            return {}
+        }
+
+        return #move .picking
     }
 
     // Takes the next shared frame without waiting for the GPU.
@@ -716,7 +739,8 @@ private impl View
                 swappedPipelines = shaders.swappedPipelines
             }
 
-            var frame: Pixel.Image
+            var frame:       Pixel.Image
+            var picking:     PickingBuffer
             var sharedFrame: SharedViewFrame
             if failure.isEmpty() and sharedSlot
             {
@@ -749,8 +773,7 @@ private impl View
                 {
                     catch
                     {
-                        renderer.settings = request.settings
-                        try renderer.render(ref world, request.camera, slot.target, request.background, drawn.toSlice())
+                        try renderViewRequest(ref renderer, ref world, slot.target, request, drawn.toSlice(), ref picking)
                         try vulkan.transferSharedTarget(slot, true)
                         sharedFrame = {sharedSlot, export}
                     } as error
@@ -777,8 +800,7 @@ private impl View
                         height = request.height
                     }
 
-                    renderer.settings = request.settings
-                    try renderer.render(ref world, request.camera, target, request.background, drawn.toSlice())
+                    try renderViewRequest(ref renderer, ref world, target, request, drawn.toSlice(), ref picking)
                     let reading = profiler.beginWait("readback")
                     frame = try device.readTarget(target)
                     profiler.endJob(reading)
@@ -803,6 +825,7 @@ private impl View
             }
 
             view.frame        = #move frame
+            view.picking      = #move picking
             view.frameSerial  = request.serial
             view.framePending = true
             view.failure      = #move failure
@@ -816,5 +839,19 @@ private impl View
 
             view.ready.signal()
         }
+    }
+}
+
+// Renders the same view to a shared or local target, publishing its optional editor snapshot.
+private func renderViewRequest(renderer: *Renderer, world: *const RenderWorld, target: TargetHandle, request: FrameRequest, overlays: [..] const IRenderOverlay, picking: *PickingBuffer) fail
+{
+    renderer.settings = request.settings
+    if request.picking
+    {
+        deref picking = try renderer.renderPicking(world, request.camera, target, request.background, overlays)
+    }
+    else
+    {
+        try renderer.render(world, request.camera, target, request.background, overlays)
     }
 }

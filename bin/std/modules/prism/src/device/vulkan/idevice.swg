@@ -1018,6 +1018,19 @@ impl IDevice for VulkanDevice
     }
 }
 
+impl ITargetTexelReadback for VulkanDevice
+{
+    mtd impl readTargetTexels(target: TargetHandle)->Array!{u8} fail
+    {
+        let owned  = try .target(target)
+        let bytes  = cast(u64, owned.desc.width) * owned.desc.height * owned.desc.format.bytesPerTexel()
+        let mapped = try .readImage(ref owned.colors[0], 0, 0, owned.desc.width, owned.desc.height, bytes, owned.colors[0].states[0])
+        var result: #returntype
+        result.add(Swag.makeSlice(mapped, bytes))
+        return result
+    }
+}
+
 internal impl VulkanDevice
 {
     // Copies one level and face of `image` into the readback buffer and waits for it; the image

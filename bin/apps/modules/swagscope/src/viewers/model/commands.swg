@@ -10,9 +10,6 @@ impl ModelCommands
     const Options     = "scope.model.options"
     const Reset       = "scope.model.resetOptions"
     const Recenter    = "scope.model.resetCamera"
-    const Navigation  = "scope.model.cameraMode"
-    const CursorOrbit = "scope.model.cursorOrbit"
-    const Look        = "scope.model.firstPerson"
     const Grid        = "scope.model.grid"
 
     const MoveCamera  = "scope.model.moveCamera"
@@ -21,7 +18,6 @@ impl ModelCommands
     const Diagnostic  = "scope.model.setDiagnostic"
 
     const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic]
-    const CameraModes = [CursorOrbit, Look]
     const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Bounds, .Normals,
                                      .Wireframe, .DebugDisplay]
 
@@ -42,7 +38,7 @@ impl IActionUI for ModelCommands
     {
         switch cxt.id
         {
-        case .Options, .Reset, .Recenter, .Navigation, .CursorOrbit, .Look: return true
+        case .Options, .Reset, .Recenter: return true
         default: return Slice.contains(ModelCommands.Parameterized, cxt.id) or ModelCommands.switchFor(cxt.id) != null
         }
     }
@@ -122,21 +118,10 @@ impl IActionUI for ModelCommands
                 glyph = .Undo
 
             case .Recenter:
-                evt.name = strings.cmd_ResetCamera
-                glyph = .FitView
-
-            case .Navigation:
-                evt.name = strings.cmd_MouseNavigation
-                evt.toolTip = Format.toString(strings.ui_MouseNavigationHint, cameraModeLabel(view.cameraMode))
-                glyph = .Eye
-
-            case .CursorOrbit, .Look:
-                let mode: CameraMode = cxt.id == ModelCommands.CursorOrbit ? .Orbit : .Fly
-                evt.name = cameraModeLabel(mode)
-                evt.checked = view.cameraMode == mode
-                evt.renderingHint = .ExclusiveGroup
-                evt.updatedFields |= .Checked | .RenderingHint
-                glyph = .Eye
+                evt.name    = strings.cmd_ResetCamera
+                evt.toolTip = Format.toString("%\n%", Format.toString(strings.ui_CameraControls, evt.name), strings.ui_KeyboardNavigation)
+                evt.help    = evt.toolTip
+                glyph       = .FitView
             }
 
             if evt.toolTip.isEmpty()
@@ -173,9 +158,6 @@ impl IActionUI for ModelCommands
         case .Options:     view.showOptions()
         case .Reset:       view.resetOptions()
         case .Recenter:    view.resetCamera()
-        case .Navigation:  view.showMouseNavigation()
-        case .CursorOrbit: view.setCameraMode(.Orbit)
-        case .Look:        view.setCameraMode(.Fly)
         }
 
         return true

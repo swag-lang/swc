@@ -247,7 +247,7 @@ func showsTexture(frame: Pixel.Image)->bool
 }
 
 // Draws `scene` from the front on blue into a new target and returns the frame.
-func drawScene(gpu: IDevice, renderer: *Renderer, scene: *const Prism.Scene)->Pixel.Image fail
+func drawScene(gpu: IDevice, renderer: *Renderer, scene: *const Prism.Scene, picking = false)->Pixel.Image fail
 {
     var world: RenderWorld
     world.extract(scene)
@@ -255,7 +255,16 @@ func drawScene(gpu: IDevice, renderer: *Renderer, scene: *const Prism.Scene)->Pi
     camera.fit(scene.bounds())
     let target = try gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
-    try renderer.render(ref world, camera, target, {0, 0, 1, 1})
+    if picking
+    {
+        let frame = try renderer.renderPicking(ref world, camera, target, {0, 0, 1, 1})
+        Swag.require(frame.hit(32, 32).isValid())
+    }
+    else
+    {
+        try renderer.render(ref world, camera, target, {0, 0, 1, 1})
+    }
+
     return try gpu.readTarget(target)
 }
 
@@ -278,7 +287,7 @@ func drawWithoutCompiler(cacheDirectory, baked: String, scene: *Prism.Scene)
     defer closeTestDevice(gpu)
     var renderer = expect Renderer.create(gpu)
     expect renderer.upload(scene)
-    let frame = expect drawScene(gpu, ref renderer, scene)
+    let frame = expect drawScene(gpu, ref renderer, scene, picking: true)
     Swag.require(frame.pixelColor(32, 32).argb != frame.pixelColor(0, 0).argb)
     Swag.require(showsTexture(frame))
     Swag.require(gpu.stats().fallbackPipelines != 0)

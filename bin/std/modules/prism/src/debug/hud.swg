@@ -87,10 +87,9 @@ may then change what it shows, the render thread draws it.
 
 Each panel shares the metrics and colors in [[Prism.DebugDraw.HudStyle]]. Panels fit inside the
 view and truncate text that exceeds their width. Each entry expires on its own. The bottom-right
-log shows the most recent entries up to [[Prism.DebugDraw.Hud.MaxLines]], with the newest nearest
-the bottom.
-The footer counts retained entries outside the panel. Existing rows move as the visible
-set changes, and outgoing rows fade.
+log favors recently updated entries, up to [[Prism.DebugDraw.Hud.MaxLines]]. Visible entries
+keep their order of arrival, with newer entries nearer the bottom. The footer counts retained
+entries outside the panel. Rows move as the visible set changes, and outgoing rows fade.
 
 - [[Prism.DebugDraw.Hud.post]] adds a line; posting the same text again counts on that line
   (`Compiling shaders x3`) instead of adding one.

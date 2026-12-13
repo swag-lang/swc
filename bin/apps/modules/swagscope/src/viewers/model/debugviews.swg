@@ -65,18 +65,16 @@ struct DebugCounts
 
 /*
 The inspection drawings of the 3D model viewer: the bounds, the normals and the wireframe of the
-scene, plus the optional debug display.
+scene.
 
 The first three do not move with the camera, so they are written once when the scene shows, each
 into a retained batch of the overlay, and only shown or hidden after that. The wireframe draws
-one shape a primitive of a placed mesh, registered with the overlay once. The debug display emits
-the labels of the states the view is in, and its logs.
+one shape a primitive of a placed mesh, registered with the overlay once.
 */
 struct DebugViews
 {
     late overlay: *Prism.DebugDraw.Overlay     // Borrowed; it outlives the views or stops drawing first.
 
-    display:    DebugDisplay
     bounds:     Prism.DebugDraw.Batch
     normals:    Prism.DebugDraw.Batch
     wireframe:  Prism.DebugDraw.Batch
@@ -98,11 +96,10 @@ impl DebugViews
     const NormalColor:    Vector4 = {0.35, 0.7, 1, 0.9}
     const WireframeColor: Vector4 = {0.85, 0.85, 0.85, 0.7}
 
-    // Draws through `overlay` and adds the debug display emitter.
+    // Draws through `overlay`.
     mtd attach(overlay: *Prism.DebugDraw.Overlay)
     {
         .overlay = overlay
-        overlay.addEmitter(ref .display)
     }
 
     // Writes the batches of `scene`, whose radius is `radius`, in place of those of the scene
@@ -150,7 +147,6 @@ impl DebugViews
         .overlay.showBatch(.bounds, settings.shows(.Bounds))
         .overlay.showBatch(.normals, settings.shows(.Normals))
         .overlay.showBatch(.wireframe, settings.shows(.Wireframe))
-        .display.setVisible(settings)
     }
 }
 

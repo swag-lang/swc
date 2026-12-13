@@ -87,24 +87,6 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     Swag.require(covered > 20, Format.toString("model viewer covers % sampled pixels", covered))
 
-    for 500
-    {
-        if view.framesShown > 4 and not view.timing.startsWith("--")
-        {
-            break
-        }
-
-        Threading.Thread.sleep(10_ms)
-        host.runFrames(1)
-    }
-
-    let timing = view.timing
-    Swag.require(timing.contains("FPS | CPU ") and not timing.startsWith("--") and not timing.contains("CPU --"))
-    if view.view!.frameStats().gpuTimed
-    {
-        Swag.require(not timing.contains("GPU --"))
-    }
-
     view.setSolarTime(18 * 60)
     view.restoreSceneLighting()
     view.stepExposure(-8)

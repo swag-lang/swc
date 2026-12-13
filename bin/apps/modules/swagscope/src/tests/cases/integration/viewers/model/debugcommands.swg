@@ -27,7 +27,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     sheet.back()
 }
 
-// The grid starts hidden and follows Debug Display. The frame rate is independent of inspection.
+// The grid starts hidden and follows Debug Display.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -38,11 +38,10 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     let view   = assume cast(*Viewers.Model.ModelView, window.currentView)
     Swag.require(view.views.bounds.id != 0 and view.views.counts.boxes >= 2)
     Swag.require(view.views.counts.wires != 0)
-    Swag.require(not view.gridSettings().visible and view.settings.shows(.FrameRate))
+    Swag.require(not view.gridSettings().visible)
 
     let strings = Viewers.Model.texts()
     Swag.require(strings.ui_DebugDisplay == "Affichage de débogage")
-    Swag.require(Viewers.Model.frameRateText({frameMs: 16}) == "62.5 i/s | CPU -- ms | GPU -- ms")
     discard host.render(window)
     let middle = window.readingLine.surfaceRect().vertCenter()
     for button in view.info.children
@@ -60,21 +59,13 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     discard runModelLensRow(ref host, view, strings.cmd_ShowWireframe)
     Swag.require(view.settings.normalsVisible and view.settings.wireframeVisible)
 
-    discard runModelLensRow(ref host, view, strings.cmd_ShowModeLabel)
-    discard runModelLensRow(ref host, view, strings.cmd_ShowDebugLog)
     discard runModelLensRow(ref host, view, strings.cmd_ShowGrid)
-    Swag.require(view.views.display.modes and view.views.display.logs)
-    let labels = view.debugLabels()
-    Swag.require(labels.count == 3 and not labels[0].on and labels[1].text == strings.mode_Wireframe and labels[2].text == strings.ui_Normals)
     Swag.require(runModelLensRow(ref host, view, strings.cmd_HideDebugDisplay))
-    Swag.require(not view.gridSettings().visible and view.settings.gridVisible and view.settings.shows(.FrameRate))
-    Swag.require(not view.views.display.modes and not view.views.display.logs)
+    Swag.require(not view.gridSettings().visible and view.settings.gridVisible)
     host.keyPress(.G)
     Swag.require(not view.gridSettings().visible and view.settings.gridVisible)
     Swag.require(not runModelLensRow(ref host, view, strings.cmd_ShowDebugDisplay))
-    Swag.require(view.gridSettings().visible and view.settings.shows(.FrameRate) and view.views.display.modes and view.views.display.logs)
-    discard runModelLensRow(ref host, view, strings.cmd_HideModeLabel)
-    discard runModelLensRow(ref host, view, strings.cmd_HideDebugLog)
+    Swag.require(view.gridSettings().visible)
 
     discard runModelLensRow(ref host, view, strings.cmd_RestoreSceneLighting)
     discard runModelLensRow(ref host, view, strings.cmd_ShowEnvironmentBackground)
@@ -93,7 +84,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
 
     Swag.require(rows[0].label.text == strings.ui_RenderMode and rows[0].value.text == strings.ui_Shaded)
     Swag.require(rows[1].label.text == strings.ui_Light and rows[1].value.text == strings.ui_SceneLighting)
-    Swag.require(rows[2].label.text == strings.ui_Display and rows[2].value.text == strings.ui_FrameRate)
+    Swag.require(rows[2].label.text == strings.ui_Display and rows[2].value.text == strings.ui_Off)
     Swag.require(rows[3].label.text == strings.ui_Performance and
                  rows[3].value.text == strings.ui_QualityHigh)
     Swag.require(rows[4].label.text == strings.ui_Debug and rows[4].value.text == Format.toString(strings.ui_SwitchesOn, 2))
@@ -122,12 +113,9 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
 
     var display: OptionSheet.Page
     rows[2].buildLink(ref display)
-    Swag.require(display.rows.count == 2 and display.rows[0].kind == .Toggle)
-    Swag.require(display.rows[0].label.text == strings.ui_FrameRate and display.rows[0].checked)
-    Swag.require(display.rows[0].shortcut.text == Input.formatKeyShortcut(.None, .F))
-    Swag.require(display.rows[1].label.text == strings.ui_Grid)
+    Swag.require(display.rows.count == 1 and display.rows[0].label.text == strings.ui_Grid)
     var grid: OptionSheet.Page
-    display.rows[1].buildLink(ref grid)
+    display.rows[0].buildLink(ref grid)
     let gridRows = grid.rows.toSlice()
     Swag.require(gridRows.count == 3 and
                  gridRows[0].label.text == strings.ui_Grid and
@@ -137,13 +125,12 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     var debug: OptionSheet.Page
     rows[4].buildLink(ref debug)
     let debugRows = debug.rows.toSlice()
-    Swag.require(debugRows.count == 7 and
+    Swag.require(debugRows.count == 5 and
                  debugRows[0].label.text == strings.ui_DebugDisplay and debugRows[0].checked and
                  debugRows[1].kind == .Link and debugRows[1].label.text == strings.ui_RenderDiagnostics and
                  debugRows[2].label.text == strings.ui_Bounds and not debugRows[2].checked and
                  debugRows[3].label.text == strings.ui_Normals and debugRows[3].checked and
-                 debugRows[4].label.text == strings.ui_Wireframe and debugRows[4].checked and
-                 debugRows[5].label.text == strings.ui_ModeLabel and debugRows[6].label.text == strings.ui_DebugLog)
+                 debugRows[4].label.text == strings.ui_Wireframe and debugRows[4].checked)
 
     var performance: OptionSheet.Page
     rows[3].buildLink(ref performance)
@@ -156,8 +143,6 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     Swag.require(engines.rows.count == 2 and engines.rows[0].checked and engines.rows[1].label.text == strings.ui_PathTraced)
     Swag.require(engines.rows[1].disabled == not view.canPathTrace())
 
-    discard runModelLensRow(ref host, view, strings.cmd_HideFrameRate)
-    Swag.require(not view.settings.frameRateVisible)
 
     let stateFile = Testing.tempFilePath("scope-model-options-", ".scc")
     host.app.setStatePath(stateFile)
@@ -169,7 +154,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
 
     let sheet = view.createOptionsSheet()
     var driven: bool
-    host.app.sigFrame += func|sheet, view, host = ref host, window, driven = ref driven|(_)
+    host.app.sigFrame += func|sheet, view, host = ref host, driven = ref driven|(_)
     {
         if deref driven
         {
@@ -196,17 +181,6 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
         Swag.require(not view.showsNeutralLighting() and sheet.page.rows[0].value.text == labels.ui_SceneLighting)
         chooseModelLighting(sheet, labels.ui_NeutralLighting)
         Swag.require(view.showsNeutralLighting())
-        sheet.back()
-        Swag.require(sheet.activateRow(labels.ui_Display))
-        discard host.render(window)
-        for index in 6
-        {
-            Swag.require(sheet.activateRow(labels.ui_FrameRate))
-            Swag.require(view.settings.frameRateVisible == (index % 2 == 0))
-            discard host.render(window)
-        }
-
-        Swag.require(sheet.activateRow(labels.ui_FrameRate) and view.settings.frameRateVisible)
         sheet.back()
         Swag.require(sheet.activateRow(labels.ui_Camera) and sheet.activateRow(labels.ui_FlyCamera))
         Swag.require(view.cameraMode == .Fly)
@@ -270,7 +244,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     discard runModelLensRow(ref host, view, strings.cmd_ResetModelOptions)
     Swag.require(view.cameraMode == .Orbit and view.settings.solarSky and view.settings.solarMinute == 720)
     Swag.require(view.settings.exposureStops == 0 and not view.settings.environmentBackground and view.settings.quality == .High)
-    Swag.require(not view.settings.gridVisible and not view.settings.normalsVisible and view.settings.frameRateVisible)
+    Swag.require(not view.settings.gridVisible and not view.settings.normalsVisible)
     Swag.require((view.camera.position() - view.initialCamera.position()).length() < 1e-5)
 }
 
@@ -305,10 +279,6 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     host.keyPress(.N)
     discard runModelLensRow(ref host, view, Viewers.Model.texts().cmd_ShowWireframe)
     Swag.require(view.settings.boundsVisible and view.settings.normalsVisible and view.settings.wireframeVisible)
-    host.keyPress(.F)
-    Swag.require(not view.settings.frameRateVisible)
-    host.keyPress(.F)
-    Swag.require(view.settings.frameRateVisible)
 
     host.keyPress(.D0)
     Swag.require(view.showsNeutralLighting())

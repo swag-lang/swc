@@ -37,8 +37,10 @@ enum ViewActivity
 
 internal struct ViewActivityLog
 {
-    mutex: Swag.Mutex
+    mutex:   Swag.Mutex
     pending: ViewActivity
+    hud:     maybe *DebugDraw.Hud     // Where the work is logged, while `logs` is set.
+    logs:    bool
 }
 
 internal func reportViewActivity(log: maybe *ViewActivityLog, activity: ViewActivity)
@@ -47,6 +49,10 @@ internal func reportViewActivity(log: maybe *ViewActivityLog, activity: ViewActi
     {
         Sync.scopedLock(ref log.mutex)
         log.pending |= activity
+        if log.logs and log.hud
+        {
+            log.hud.refresh(.BottomRight, activityText(activity))
+        }
     }
 }
 
@@ -90,6 +96,11 @@ struct View
     failure:      String     // Why the device or the last frame failed.
     stats:        FrameStats     // Last frame the renderer measured.
     profiling:    bool = true     // Whether following frames are measured.
+    hudSettings:  ViewHud         // What the view tells over following frames.
+    sceneAt:      u64             // Monotonic milliseconds when the last scene was handed over.
+
+    hud:          DebugDraw.Hud         // The text the view tells over its frames; any thread writes it.
+    hudOverlay:   DebugDraw.Overlay     // Draws `hud`, after the owner's overlays.
 }
 
 impl View
@@ -170,7 +181,8 @@ impl View
             Memory.delete(.scene)
         }
 
-        .scene = owned
+        .scene   = owned
+        .sceneAt = Time.monotonicMilliseconds()
         .wake.signal()
     }
 
@@ -390,6 +402,13 @@ private impl View
             return
         }
 
+        // The view's own text draws after the owner's overlays, and is released with them.
+        view.activity.hud = ref view.hud
+        view.hudOverlay.addEmitter(ref view.hud)
+        view.hudOverlay.clear()
+        let hudOverlay: IRenderOverlay = ref view.hudOverlay
+        var hudState: ViewHudState
+
         renderer.retainShadowAtlas = true
         renderer.activity = activity
         renderer.baker.activity = activity
@@ -421,6 +440,8 @@ private impl View
         // one is released on this thread once.
         var overlays: Array!{IRenderOverlay}
         var known:    Array!{IRenderOverlay}
+        var drawn:    Array!{IRenderOverlay}     // `overlays`, then the view's text when it shows.
+        known.add(hudOverlay)
         defer
         {
             for overlay in known
@@ -455,7 +476,12 @@ private impl View
                 uploadSettings = view.settings
                 request        = view.wanted
                 requested      = view.requested
-                profiling      = view.profiling
+                hudState.settings = view.hudSettings
+                profiling      = view.profiling or (view.hudSettings.visible and view.hudSettings.frameRate)
+                if newScene
+                {
+                    hudState.sceneAt = view.sceneAt
+                }
                 if requested and view.sharedFrames
                 {
                     if not view.sharedFrame.slot
@@ -500,7 +526,7 @@ private impl View
             // Release the overlays no longer drawn, and remember the new ones.
             for index in reversed(known.count)
             {
-                if not overlays.contains(known[index])
+                if known[index] != hudOverlay and not overlays.contains(known[index])
                 {
                     known[index].release(device)
                     known.removeAt(index)
@@ -510,6 +536,13 @@ private impl View
             for overlay in overlays where not known.contains(overlay)
             {
                 known.add(overlay)
+            }
+
+            drawn.clear()
+            drawn.add(overlays.toSlice())
+            if hudState.settings.visible
+            {
+                drawn.add(hudOverlay)
             }
 
             let profiler = renderer.profiler()
@@ -573,6 +606,8 @@ private impl View
                 continue
             }
 
+            hudState.updateLabels(ref view.hud, request.settings, players.toSlice())
+
             if failure.isEmpty() and view.pathTracingSupported and request.settings.mode == .PathTraced and renderer.settings.mode != .PathTraced
             {
                 catch renderer.preparePathTracing(ref scene) as error
@@ -628,7 +663,7 @@ private impl View
                     catch
                     {
                         renderer.settings = request.settings
-                        try renderer.render(ref world, request.camera, slot.target, request.background, overlays.toSlice())
+                        try renderer.render(ref world, request.camera, slot.target, request.background, drawn.toSlice())
                         try vulkan.transferSharedTarget(slot, true)
                         sharedFrame = {sharedSlot, export}
                     } as error
@@ -656,7 +691,7 @@ private impl View
                     }
 
                     renderer.settings = request.settings
-                    try renderer.render(ref world, request.camera, target, request.background, overlays.toSlice())
+                    try renderer.render(ref world, request.camera, target, request.background, drawn.toSlice())
                     let reading = profiler.beginWait("readback")
                     frame = try device.readTarget(target)
                     profiler.endJob(reading)
@@ -688,6 +723,8 @@ private impl View
             {
                 view.stats.copyFrom(renderer.frameStats())
             }
+
+            hudState.updateReadings(ref view.hud, ref view.stats, view.failure.isEmpty())
 
             view.ready.signal()
         }

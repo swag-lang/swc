@@ -16,8 +16,8 @@ impl ModelCommands
     const Grid        = "scope.model.grid"
 
     const CameraModes = [CursorOrbit, Look]
-    const Switches: [?] ViewSwitch = [.EnvironmentBackground, .FrameRate, .Grid, .Bounds, .Normals,
-                                     .Wireframe, .Mode, .Log, .DebugDisplay]
+    const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Bounds, .Normals,
+                                     .Wireframe, .DebugDisplay]
 
     func switchFor(id: WndId)->maybe *const ViewSwitch
     {

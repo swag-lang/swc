@@ -44,9 +44,6 @@ struct ViewerSettings
     boundsVisible: bool
     normalsVisible: bool
     wireframeVisible: bool
-    frameRateVisible: bool = true
-    modeVisible: bool
-    logVisible: bool
     quality: Prism.RenderQuality = .High
     renderDebugView: Prism.ProbeDebugView
 }
@@ -87,14 +84,11 @@ enum ViewSwitch: u8
     Bounds
     Normals
     Wireframe
-    FrameRate
-    Mode
-    Log
     DebugDisplay
 }
 
 // Switches listed together in the lens, in the same order as in the options.
-const DisplaySwitches: [?] ViewSwitch = [.FrameRate, .Grid, .Bounds, .Normals, .Wireframe, .Mode, .Log]
+const DisplaySwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe]
 
 // A page of the options sheet. The first page links to each one with a summary of its state, so
 // a new option joins the page it belongs to and the first page keeps its length.
@@ -120,8 +114,7 @@ func pageOf(option: ViewSwitch)->OptionsPage
     {
     case .EnvironmentBackground:        return .Light
     case .Grid: return .Grid
-    case .DebugDisplay, .Bounds, .Normals, .Wireframe, .Mode, .Log: return .Debug
-    case .FrameRate: return .Display
+    case .DebugDisplay, .Bounds, .Normals, .Wireframe: return .Debug
     }
 }
 
@@ -137,9 +130,6 @@ impl ViewerSettings
         case .Bounds:     return .boundsVisible
         case .Normals:    return .normalsVisible
         case .Wireframe:  return .wireframeVisible
-        case .FrameRate:  return .frameRateVisible
-        case .Mode:       return .modeVisible
-        case .Log:        return .logVisible
         case .DebugDisplay: return .debugDisplayVisible
         }
     }
@@ -161,9 +151,6 @@ impl ViewerSettings
         case .Bounds:     .boundsVisible = on
         case .Normals:    .normalsVisible = on
         case .Wireframe:  .wireframeVisible = on
-        case .FrameRate:  .frameRateVisible = on
-        case .Mode:       .modeVisible = on
-        case .Log:        .logVisible = on
         case .DebugDisplay: .debugDisplayVisible = on
         }
     }
@@ -191,9 +178,6 @@ func switchWording(option: ViewSwitch)->SwitchWording
     case .Bounds:     return {strings.ui_Bounds, strings.cmd_ShowBounds, strings.cmd_HideBounds, .FitView, .B, "scope.model.bounds"}
     case .Normals:    return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "scope.model.normals"}
     case .Wireframe:  return {strings.ui_Wireframe, strings.cmd_ShowWireframe, strings.cmd_HideWireframe, .Outline, .None, "scope.model.wireframe"}
-    case .FrameRate:  return {strings.ui_FrameRate, strings.cmd_ShowFrameRate, strings.cmd_HideFrameRate, .PlaybackSpeed, .F, "scope.model.frameRate"}
-    case .Mode:       return {strings.ui_ModeLabel, strings.cmd_ShowModeLabel, strings.cmd_HideModeLabel, .Eye, .None, "scope.model.modeLabel"}
-    case .Log:        return {strings.ui_DebugLog, strings.cmd_ShowDebugLog, strings.cmd_HideDebugLog, .Histogram, .None, "scope.model.debugLog"}
     case .DebugDisplay: return {strings.ui_DebugDisplay, strings.cmd_ShowDebugDisplay, strings.cmd_HideDebugDisplay, .Eye, .None, "scope.model.debugDisplay"}
     }
 }
@@ -271,14 +255,6 @@ private func cameraAxes(camera: *const Prism.OrbitCamera)->{right, up, back: Mat
     let right = Math.Vector3{camera.yaw.cos(), 0, -camera.yaw.sin()}
     let back = Math.Vector3{camera.pitch.cos() * camera.yaw.sin(), camera.pitch.sin(), camera.pitch.cos() * camera.yaw.cos()}
     return {right, back.cross(right), back}
-}
-
-// Paints `text` in `style.ink` on a band `width` wide whose top left corner is at `x` and `y`,
-// as the debug display draws a line over the scene.
-private func paintDebugBand(painter: *Painter, x, y, width: f32, text: string, font: *Font, style: DebugDisplayStyle)
-{
-    painter.fillRect({x, y, width, font.height + style.padding.y * 2}, Color.fromVector4(style.veil))
-    painter.drawString(x + style.padding.x, y + style.padding.y, text, font, Color.fromVector4(style.ink))
 }
 
 private struct RenderViewChoice
@@ -476,9 +452,6 @@ struct ModelView
     frameHeight:   u32
     framesShown:   u64             // Frames that came back and were shown.
     nextTimingAt:  u64             // Monotonic milliseconds before reading Prism's next timing sample.
-    timing:       String           // Frame timings painted locally over the scene.
-    activityLog:  DebugLog         // Preparation and cooking lines visible before a frame arrives.
-    preparedAt:   u64              // Monotonic time at which the imported scene was handed to the renderer.
     preparing:    bool            // The imported model has yet to produce a frame.
     inFlight:      bool            // Whether a frame was asked for and has not come back yet.
     stale:         bool = true     // Whether the camera or the size changed since the last request.
@@ -641,8 +614,6 @@ impl ModelView
         let scene = ref model.scene
         .cursorGeometry = #move model.cursorGeometry
         .preparing = true
-        .preparedAt = Time.monotonicMilliseconds()
-        .activityLog.post(texts().log_PreparingModel, .preparedAt)
         .nodeCount     = scene.nodes.count
         .meshCount     = scene.meshes.count
         .triangleCount = scene.triangleCount()
@@ -706,8 +677,7 @@ impl ModelView
         let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
         .grid!.set(.gridSettings())
         .views.show(.settings)
-        .updateFrameTiming(width, height)
-        .updateDebugDisplay(density)
+        .updateProfiling(width, height)
         .view!.setRenderSettings(.frameSettings())
         let camera = .frameCamera()
         .view.request(camera, width, height, background)
@@ -724,7 +694,6 @@ impl ModelView
     // with the clip moved by the time elapsed.
     mtd tickFrame()
     {
-        .collectActivity()
         if .collectFrame()
         {
             if .preparing
@@ -735,10 +704,6 @@ impl ModelView
                     .orbitClock.start()
                     Console.println("Swag Scope preview ready")
                 }
-
-                let now = Time.monotonicMilliseconds()
-                .activityLog.post(texts().log_ModelReady, now)
-                .views.display.post(.TopRight, Format.toString(texts().log_PreparationTime, now - .preparedAt))
             }
 
             .inFlight    = false
@@ -775,146 +740,36 @@ impl ModelView
         .requestFrame()
     }
 
-    private mtd collectActivity()
+    // Prints the timings of the preview frames, when the preview was asked to profile itself.
+    mtd updateProfiling(width, height: u32)
     {
-        let activity = .view!.takeActivity()
-        let now      = Time.monotonicMilliseconds()
-        let previous = .activityLog.lines.count
-        .activityLog.expire(now)
-        if activity != .None
-        {
-            let strings = texts()
-            if activity.has(.Upload)      { .activityLog.refresh(strings.log_PreparingModel, now) }
-            if activity.has(.Shaders)     { .activityLog.refresh(strings.log_CompilingShaders, now) }
-            if activity.has(.Environment) { .activityLog.refresh(strings.log_BakingEnvironment, now) }
-            if activity.has(.Meshes)      { .activityLog.refresh(strings.log_CookingMeshes, now) }
-            if activity.has(.Textures)    { .activityLog.refresh(strings.log_CookingTextures, now) }
-        }
-
-        if activity != .None or previous != .activityLog.lines.count
-        {
-            .invalidate()
-        }
-    }
-
-    // The renderer may still be busy with its first frame, so the interface paints the log, as
-    // the debug display would: the newest line at the bottom right, on bands that touch.
-    private mtd paintActivity(painter: *Painter)
-    {
-        var lines: Array!{DebugDisplayLine}
-        .activityLog.collect(ref lines, Time.monotonicMilliseconds())
-        if lines.isEmpty()
+        if not .profilePreview
         {
             return
         }
 
-        let style = DebugDisplayStyle{}
-        let font   = .theme().createDefaultFontFs(cast(u32, style.size))
-        let height = font.height + style.padding.y * 2
-        let rect   = .clientRect()
-        var y      = rect.bottom() - style.margin - height
-        for index in reversed(lines.count)
-        {
-            let line = lines[index]
-            let band = Painter.measureString(line.text, font).width + style.padding.x * 2
-            var ink  = style
-            if not line.fresh
-            {
-                ink.ink = style.softInk
-            }
-
-            paintDebugBand(painter, rect.right() - style.margin - band, y, band, line.text, font, ink)
-            y -= height
-        }
-    }
-
-    mtd updateFrameTiming(width, height: u32)
-    {
-        let showTiming = .settings.shows(.FrameRate)
         let view = unwrap .view
-        view.setProfiling(showTiming or .profilePreview)
-        if showTiming or .profilePreview
-        {
-            let now = Time.monotonicMilliseconds()
-            if now >= .nextTimingAt
-            {
-                let stats = view.frameStats()
-                if showTiming
-                {
-                    .timing = frameRateText(stats)
-                }
-
-                if .profilePreview and stats.gpuTimed
-                {
-                    var line = Format.toString("preview-profile\t%\t%\t%\t%\t%{f3}\t%{f3}", .orbitClock.elapsedMilliseconds(),
-                                               stats.frameIndex, width, height, stats.frameMs, stats.gpuMs)
-                    for pass in stats.passes
-                    {
-                        line += Format.toString("\t%=%{f3}", pass.name, pass.gpuMs)
-                    }
-
-                    Console.println(line)
-                }
-
-                .nextTimingAt = now + 250
-            }
-        }
-        else
-        {
-            .nextTimingAt = 0
-        }
-    }
-
-    mtd updateDebugDisplay(density: f32)
-    {
-        if not .settings.debugDisplayVisible
+        view.setProfiling(true)
+        let now = Time.monotonicMilliseconds()
+        if now < .nextTimingAt
         {
             return
         }
 
-        let labels = .debugLabels()
-        .views.display.setLayout(DebugDisplayStyle{}.scaled(density), labels.toSlice())
-    }
-
-    // Returns the states the view is in, the camera mode first, then each inspection drawing
-    // and the animation, in the order the debug page lists them.
-    mtd debugLabels()->Array!{DebugLabel}
-    {
-        let strings = texts()
-        var result: #returntype
-        result.add({String.from(cameraModeLabel(.cameraMode)), false})
-        if .settings.wireframeVisible
+        let stats = view.frameStats()
+        if stats.gpuTimed
         {
-            result.add({String.from(strings.mode_Wireframe), true})
+            var line = Format.toString("preview-profile\t%\t%\t%\t%\t%{f3}\t%{f3}", .orbitClock.elapsedMilliseconds(),
+                                       stats.frameIndex, width, height, stats.frameMs, stats.gpuMs)
+            for pass in stats.passes
+            {
+                line += Format.toString("\t%=%{f3}", pass.name, pass.gpuMs)
+            }
+
+            Console.println(line)
         }
 
-        if .settings.normalsVisible
-        {
-            result.add({String.from(strings.ui_Normals), true})
-        }
-
-        if .settings.boundsVisible
-        {
-            result.add({String.from(strings.mode_Bounds), true})
-        }
-
-        if .player.clip != Prism.NoAnimation
-        {
-            result.add({String.from(.isAnimationPlaying() ? strings.ui_Animation : strings.mode_Paused), true})
-        }
-
-        return result
-    }
-
-    // Draws the frame statistics over the presented image in either render mode, as the debug
-    // display draws its lines.
-    mtd paintTiming(painter: *Painter)
-    {
-        let style = DebugDisplayStyle{}
-        let font  = .theme().createDefaultFontFs(cast(u32, style.size))
-        let band  = Painter.measureString(.timing, font).width + style.padding.x * 2
-        let y     = .clientRect().bottom() - style.margin - font.height - style.padding.y * 2
-        paintDebugBand(painter, style.margin, y, band, .timing, font, style)
+        .nextTimingAt = now + 250
     }
 
     // Presents the newest frame through a shared texture, or uploads a CPU frame when needed.
@@ -1287,7 +1142,6 @@ impl ModelView
         .resetAnimation()
         .views.show(.settings)
         .nextTimingAt = 0
-        .timing.clear()
     }
 
     mtd setCameraMode(mode: CameraMode)
@@ -1398,7 +1252,7 @@ impl ModelView
             return String.from(cameraModeLabel(.cameraMode))
 
         case .Display:
-            return String.from(.settings.shows(.FrameRate) ? strings.ui_FrameRate : "")
+            return .pageSummary(.Grid)
 
         case .Grid:
             return .settings.shows(.Grid) ? .gridCellText() : String.from(strings.ui_Off)
@@ -1497,7 +1351,6 @@ impl ModelView
         .settings.neutralLighting = neutral
         .settings.renderMode = .Raster
         .nextTimingAt = 0
-        .timing.clear()
         .gridChanged()
     }
 
@@ -1557,7 +1410,6 @@ impl ModelView
         }
 
         .nextTimingAt = 0
-        .timing.clear()
         .gridChanged()
     }
 
@@ -1580,7 +1432,6 @@ impl ModelView
 
     mtd describeDisplayOptions(page: *OptionSheet.Page)
     {
-        .addSwitchRow(page, .FrameRate)
         page.addLink(texts().ui_Grid, .pageSummary(.Grid),
                      func|view = me|(opened) { view.describeGridOptions(opened) },
                      disabled: .renderMode() == .PathTraced)
@@ -1949,13 +1800,7 @@ impl IWnd for ModelView
         {
             // Until the frame of a new size arrives, the previous one is stretched over the window.
             evt.paintContext.painter.drawTexture(.clientRect(), texture)
-            if .settings.frameRateVisible and not .timing.isEmpty()
-            {
-                .paintTiming(evt.paintContext.painter)
-            }
         }
-
-        .paintActivity(evt.paintContext.painter)
     }
 
     mtd impl onKeyEvent(evt: *KeyEvent)

@@ -251,13 +251,21 @@ using Core, Core.Math
 struct SlotOverlay
 {
     slot: u32
+    threadId: u64
+    failDraw: bool
 }
 
 impl IRenderOverlay for SlotOverlay
 {
     mtd impl declare(_: IDevice, context: *const OverlayContext, _: *OverlayGraph) fail
     {
-        .slot = context.frameSlot
+        if .failDraw
+        {
+            fail Errors.BadParameterError{"overlay failed"}
+        }
+
+        .slot     = context.frameSlot
+        .threadId = Env.Process.currentThreadId()
     }
 
     mtd impl release(_: IDevice) {}
@@ -287,8 +295,23 @@ impl IRenderOverlay for SlotOverlay
         {view: renderer.createView(), target: second, overlays: rightOverlays}]
     expect renderer.renderViews(ref world, views)
     Swag.require(renderer.frames.frameCount() == 1 and left.slot == right.slot)
+    let callerId = Env.Process.currentThreadId()
+    Swag.require(left.threadId == callerId and right.threadId == callerId)
 
     views[1].overlays = leftOverlays
     expect renderer.renderViews(ref world, views)
     Swag.require(renderer.frames.frameCount() == 3)
+
+    // A caller job can fail while other cameras are prepared. The next batch starts fresh.
+    views[1].overlays = rightOverlays
+    let submissions = device.submissions.count
+    right.threadId  = 0
+    left.failDraw   = true
+    var error: Swag.Error
+    catch renderer.renderViews(ref world, views) into error
+    Swag.require(error.value() is Errors.BadParameterError and right.threadId == 0)
+    Swag.require(device.submissions.count == submissions)
+    left.failDraw = false
+    expect renderer.renderViews(ref world, views)
+    Swag.require(right.threadId == callerId)
 }

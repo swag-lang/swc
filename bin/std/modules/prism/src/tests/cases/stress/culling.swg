@@ -57,14 +57,28 @@ func gridScene()->Scene
     world.cull(planes, 0, world.slotCount(), ref sequential)
     Swag.require(sequential.count > 0 and sequential.count < world.instanceCount())
 
-    var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
-    renderer.cull(ref world, planes)
-    Swag.require(renderer.drawItems.count == sequential.count)
+    var jobs: Threading.TaskGraph
+    var cameraCull, fullCull: ViewCulling
+    var cameraDraws, full: Array!{DrawItem}
+    var profiler: FrameProfiler
+    let all: CullPlanes
+    let cameraJob = cameraCull.schedule(ref jobs, ref world, ref planes, ref cameraDraws, ref profiler, true)
+    let fullJob   = fullCull.schedule(ref jobs, ref world, ref all, ref full, ref profiler, true)
+    let consume   = jobs.addCaller(func|ref cameraDraws, ref full, ref sequential, ref world|(_)
+    {
+        Swag.require(cameraDraws.count == sequential.count and full.count == world.instanceCount())
+    })
+    jobs.precede(cameraJob, consume)
+    jobs.precede(fullJob, consume)
+    expect jobs.run()
     for item, index in sequential
     {
-        Swag.require(renderer.drawItems[index].instance == item.instance)
+        Swag.require(cameraDraws[index].instance == item.instance and cameraDraws[index].primitive == item.primitive)
+    }
+
+    for item, slot in full
+    {
+        Swag.require(item.instance == slot and item.primitive == 0)
     }
 
     // Retained tiles keep their previous casters while the other views share the worker pool.

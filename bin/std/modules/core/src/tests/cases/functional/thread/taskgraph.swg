@@ -166,3 +166,62 @@ struct JobFailure
     expect graph.run()
     Swag.require(ran.load() == 11)
 }
+
+// Dependencies cross between an executor, the thread that started the graph, and pool jobs.
+#test
+{
+    let callerId = Env.Process.currentThreadId()
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+
+    var graph: Threading.TaskGraph
+    var value: u32
+    let prepare = graph.add(func|callerId, ref value|(_)
+    {
+        Swag.require(Env.Process.currentThreadId() != callerId)
+        value = 2
+    })
+    graph.pin(prepare, ref executor)
+    let record = graph.addCaller(func|callerId, ref value|(job)
+    {
+        Swag.require(Env.Process.currentThreadId() == callerId and value == 2)
+        discard job.spawn(func|ref value|(_) { value *= 3 })
+    })
+    let submit = graph.addCaller(func|callerId, ref value|(_)
+    {
+        Swag.require(Env.Process.currentThreadId() == callerId and value == 6)
+        value += 1
+    })
+    graph.precede(prepare, record)
+    graph.precede(record, submit)
+    graph.start()
+    Swag.require(not graph.isDone())
+    expect graph.join()
+    Swag.require(value == 7)
+}
+
+// Cancelling skips pending caller work, and reset opens a new build.
+#test
+{
+    var graph: Threading.TaskGraph
+    var called = false
+    let failing = graph.add(func(_) fail { fail JobFailure{9} })
+    let skipped = graph.addCaller(func|ref called|(_) { called = true })
+    graph.precede(failing, skipped)
+
+    var code = 0_u32
+    catch graph.run() as e
+    {
+        if e is JobFailure as failure
+        {
+            code = failure.code
+        }
+    }
+
+    Swag.require(code == 9 and not called)
+    graph.reset()
+    discard graph.addCaller(func|ref called|(_) { called = true })
+    expect graph.run()
+    Swag.require(called)
+}

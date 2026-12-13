@@ -19,6 +19,8 @@ struct RenderViewState
     upscaler:           Upscaler              // Upscale and sharpening of the frame to the output size (std.prism.034).
     dynamicResolution:  DynamicResolution     // Render scale of the frames to come.
     measuredFrame:      u64                   // Profiler frame whose time the render scale last took.
+    culling:            ViewCulling            // Slot-ordered camera visibility for the current frame.
+    drawItems:          Array!{DrawItem}       // Camera draws followed by the casters of each shadow view.
     shadowPipelines:    PipelineCache         // Shadow variants of a view with its own bias.
     shadowBias:         Vector2               // Constant and slope bias baked into shadow pipelines.
     shadowBiasValid:    bool

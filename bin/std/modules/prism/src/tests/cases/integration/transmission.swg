@@ -249,6 +249,37 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
                  "a nonuniform node scale changes the direction of the refracted ray")
 }
 
+// A glass pane transmits the blend behind it, while the blend in front still composites over it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {1, 0, 0, 0.5}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {0, 1, 0, 0.5}})
+    scene.materials.add(Prism.Material{baseColor: {0.5, 0.5, 1, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1})
+    addSquare(ref scene, 4, -1, 0)
+    addSquare(ref scene, 0.32, -0.4, 1, translation: {-0.42, 0, 0})
+    addSquare(ref scene, 0.32, 0.4, 2, translation: {0.42, 0, 0})
+    let noPane = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+
+    addSquare(ref scene, 1, 0, 3)
+    let throughPane = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    let behind = throughPane.pixelColor(43, 64)
+    let front  = throughPane.pixelColor(84, 64)
+    let red    = noPane.pixelColor(43, 64).r
+    let green  = noPane.pixelColor(84, 64).g
+    Console.printf("alpha through glass: rear red % of %, front green % of %\n", behind.r, red, front.g, green)
+    // The rear card has 0.5 opacity, the pane transmits 0.5 red, and exposure is 0.5.
+    // sRGB maps the resulting linear value of 0.125 to about 99.
+    Swag.require(red >= 135 and Math.abs(cast(s32, behind.r) - 99) <= 2 and behind.g < 3 and behind.b < 3)
+    Swag.require(Math.abs(cast(s32, front.g) - cast(s32, green)) <= 2 and front.r < 3 and front.b < 3)
+}
+
 // An oblique, nonuniformly scaled volume gives its dispersed rays different path lengths.
 // With spectrally neutral absorption, the longer paths through the slab transmit less light.
 #[Swag.TestTag("integration.renderer.vulkan")]

@@ -2971,9 +2971,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   resolution and HDR range, where the Sample Viewer's is a 1024-texel square of clipped 8-bit
   values; its levels are exact box means of the level above, built by compute, so that views of
   any size keep their mean; and a lobe covers a share of the view that does not depend on the
-  resolution, round, with the area of the Sample Viewer's (std.prism.020). The copy holds the
-  opaque scene alone: blended surfaces behind glass do not show through it, where the Sample
-  Viewer draws them into its source; a layered transparency technique would lift that.
+  resolution, round, with the area of the Sample Viewer's (std.prism.020).
+- The copy includes the prefix of sorted alpha draws whose depth bounds are entirely behind
+  all the transmissive surfaces. Prism draws that prefix before its existing copy and resolves
+  the remaining draws in their existing order. The extra pass is present only in views with
+  such a prefix. It shades each draw once and uses the existing copy, mip chain and ray budget.
+  This covers separated layers. Intersecting surfaces and blends between two glass surfaces
+  still need a layered technique.
+- Transmission reads the captured HDR color at the view's exposure and converts it back to
+  scene radiance before shading the glass. With exposure set to 0.5, a half-opacity red card
+  behind a pane transmitting half its red gives the expected display value 99; the green card
+  in front stays at 137. On the untinted bench, Prism and Cycles both give RGB 186, 56, 75 on
+  the red card behind the glass. Babylon.js gives 184, 59, 76 at the same point.
 - Evidence: benchmark of 2026-12-11 (std.prism.018). Prism's coverage now comes, like the
   reference's, from a frame over black and one over white, so the background seen through
   transmissive surfaces counts as uncovered in both: GlassHurricaneCandleHolder went from FLIP

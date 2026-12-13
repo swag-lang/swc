@@ -610,11 +610,12 @@ float transmissionFootprint(float roughness)
     return 1.0 + viewport.z * (exp2(TransmissionLobeLevels * roughness) - 1.0) / exp2(TransmissionLobeLevels);
 }
 
-// Reads the opaque scene at the projected exit point. At its edge, weight the environment by
-// the uncovered part of the bilinear footprint instead of repeating the last row or column.
+// Reads the scene at the projected exit point, undoing its exposure before material shading.
+// At the viewport edge the environment supplies the uncovered part of the bilinear footprint.
 vec3 transmissionSample(vec3 position, vec3 ray, vec3 v, float roughness, float ior)
 {
     float refractedRoughness = applyIorToRoughness(roughness, ior);
+    float lod = log2(transmissionFootprint(refractedRoughness));
     vec4 clip = viewProjection * vec4(position + ray, 1.0);
     vec2 uv = vec2(0.0);
     float coverage = 0.0;
@@ -639,7 +640,7 @@ vec3 transmissionSample(vec3 position, vec3 ray, vec3 v, float roughness, float 
         }
 
         if (coverage >= 1.0)
-            return textureLod(transmissionSource, uv, log2(transmissionFootprint(refractedRoughness))).rgb;
+            return textureLod(transmissionSource, uv, lod).rgb * exposure.z;
     }
 
     vec3 direction = dot(ray, ray) > 0.0 ? ray : -v;
@@ -647,7 +648,7 @@ vec3 transmissionSample(vec3 position, vec3 ray, vec3 v, float roughness, float 
     if (coverage <= 0.0)
         return sky;
 
-    vec3 scene = textureLod(transmissionSource, uv, log2(transmissionFootprint(refractedRoughness))).rgb;
+    vec3 scene = textureLod(transmissionSource, uv, lod).rgb * exposure.z;
     return mix(sky, scene, coverage);
 }
 

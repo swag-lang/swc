@@ -63,7 +63,7 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     }
 
     Swag.require(view.nodeCount == 2 and view.meshCount == 2 and view.triangleCount == 20)
-    let daylight = Viewers.Model.renderSettings(ref view.settings, view.hasSceneLights, .Raster, .None)
+    let daylight = Viewers.Model.renderSettings(ref view.settings, view.hasSceneLights, .None)
     Swag.require(daylight.solarSky.enabled and daylight.solarSky.hour == 12 and daylight.environmentIntensity == 1)
 
     let image   = showFirstFrame(ref host, window, view)

@@ -35,25 +35,6 @@ using Core, Core.Math
     let evening = expect gpu.readTarget(target)
     Swag.require(evening.pixelColor(32, 32).r < disk.r - 60)
     Swag.require(evening.pixelColor(12, 32).argb != sky.argb)
-
-    if RayScene.isSupported(gpu)
-    {
-        renderer.settings.mode = .PathTraced
-        renderer.settings.pathTracing.samplesPerFrame = 8
-        renderer.settings.solarSky.hour = 12
-        let empty = Scene{}
-        expect renderer.upload(ref empty)
-        expect renderer.render(ref world, camera, target, background)
-        let tracedNoon = expect gpu.readTarget(target)
-        Swag.require(tracedNoon.pixelColor(32, 32).r > 240)
-        expect renderer.render(ref world, camera, target, background)
-        Swag.require(renderer.pathTracer.samples == 16)
-
-        renderer.settings.solarSky.hour = 17.5
-        expect renderer.render(ref world, camera, target, background)
-        let tracedEvening = expect gpu.readTarget(target)
-        Swag.require(renderer.pathTracer.samples == 8 and tracedEvening.pixelColor(32, 32).r < 180)
-    }
 }
 
 // Changes the daylight of an authored scene in place while preserving its two lamps. Both

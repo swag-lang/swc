@@ -1,5 +1,3 @@
-#version 450
-
 // Direct light of the emissive triangles at the surface each pixel sees, by spatiotemporal
 // reservoir resampling (ReSTIR DI, Bitterli et al. 2020).
 //
@@ -50,7 +48,6 @@ bool loadSurface(uint table, uint pixel, out TraceSurface s)
     s.front     = true;
     s.unlit     = false;
     s.emission  = vec3(0.0);
-    s.light     = TraceNone;
     s.material  = 0u;
     return true;
 }

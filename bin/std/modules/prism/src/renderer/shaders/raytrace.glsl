@@ -1,6 +1,5 @@
-// Ray tracing of the scene of a Prism.RayScene in software, and the material and light sampling
-// that the path tracer and the emissive lighting pass share. Inserted after the prelude of a
-// compute stage that declares the push constants below.
+// Ray traversal, material evaluation and light sampling for the traced lighting passes. The
+// compute shaders include this library after their prelude and share the push constants below.
 //
 // The scene is two levels of bounding volume hierarchies in storage buffers: one per primitive
 // over its triangles in object space, built at upload, and one over the instances of the world,
@@ -22,7 +21,7 @@ PRISM_PUSH_CONSTANTS
 {
     uvec4 sceneTables;     // Primitive nodes, vertices, triangles, primitives.
     uvec4 worldTables;     // Instance nodes, instances, materials, frame constants.
-    uvec4 lightTables;     // Emissive triangles, their alias table, punctual lights, environment alias table.
+    uvec4 lightTables;     // Emissive triangles, their alias table and punctual lights.
     uvec4 passTables;      // Entries and values of the pass.
     uvec4 passParams;      // Width and height of the frame, frame or sample index, flags.
 };
@@ -35,10 +34,8 @@ struct TraceFrameData
     mat4  environmentRotation;     // Turns world directions into environment directions.
     vec4  cameraPosition;          // Exposure scale in W.
     vec4  environment;             // Intensity, then the bits of the cube entry and its sampler entry.
-    uvec4 counts;                  // Emissive triangles, punctual lights, environment grid width and height.
+    uvec4 counts;                  // Emissive triangles and punctual lights.
     uvec4 structures;              // Top level acceleration structure of the instances, zero for none.
-    vec4  sun;
-    vec4  sunDisk;
 };
 
 PRISM_BUFFER(TraceNodes) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceNodeBuffers);
@@ -62,7 +59,6 @@ PRISM_BUFFER(TraceAlias) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceAliasBuffer
 #define traceEmissive(i) prismBuffer(traceLightBuffers, lightTables.x).data[i]
 #define traceEmissiveAlias(i) prismBuffer(traceAliasBuffers, lightTables.y).data[i]
 #define tracePunctualTexel(i) prismBuffer(traceLightBuffers, lightTables.z).data[i]
-#define traceEnvironmentAlias(i) prismBuffer(traceAliasBuffers, lightTables.w).data[i]
 
 const float TracePi      = 3.14159265358979;
 const uint  TraceNone    = 0xFFFFFFFFu;
@@ -494,7 +490,6 @@ struct TraceSurface
     vec3  geometric;       // Geometric normal, on the side the ray came from.
     bool  front;           // Whether the ray reached the side the authored normals face.
     uint  material;
-    uint  light;           // Emissive triangle record of the triangle, TraceNone for none.
     vec3  baseColor;
     float metallic;
     float roughness;
@@ -519,7 +514,6 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement)
     uvec4 info = floatBitsToUint(traceInstance(hit.instance * 7u + 6u));
     uvec4 tri  = traceTriangleRecord(hit.triangle);
     s.material = tracePrimitive(info.x).z;
-    s.light    = info.y == TraceNone ? TraceNone : info.y + tri.w;
 
     vec3 weights = vec3(1.0 - hit.barycentrics.x - hit.barycentrics.y, hit.barycentrics);
     vec4 a0 = traceVertex(tri.x * 3u), a1 = traceVertex(tri.x * 3u + 1u);
@@ -626,12 +620,6 @@ float traceGgx(float alpha, float nh)
     return a2 / (TracePi * d * d);
 }
 
-float traceSmithG1(float alpha, float nv)
-{
-    float a2 = alpha * alpha;
-    return 2.0 * nv / (nv + sqrt(a2 + (1.0 - a2) * nv * nv));
-}
-
 float traceVisibility(float alpha, float nl, float nv)
 {
     float a2 = alpha * alpha;
@@ -658,81 +646,7 @@ vec3 traceEvaluate(TraceSurface s, vec3 wo, vec3 wi)
     return (diffuse + specular) * nl;
 }
 
-// Probability of sampling the specular lobe rather than the diffuse one.
-float traceSpecularChoice(TraceSurface s, vec3 wo)
-{
-    vec3 F       = traceFresnel(traceF0(s), dot(s.normal, wo));
-    float spec   = traceLuminance(F);
-    float diff   = traceLuminance((1.0 - F) * s.baseColor * (1.0 - s.metallic));
-    if (diff <= 0.0)
-        return 1.0;
-    return clamp(spec / (spec + diff), 0.1, 0.9);
-}
-
-// Returns the solid angle density with which `traceSample` chooses `wi`.
-float tracePdf(TraceSurface s, vec3 wo, vec3 wi)
-{
-    float nl = dot(s.normal, wi);
-    float nv = dot(s.normal, wo);
-    if (nl <= 0.0 || nv <= 0.0)
-        return 0.0;
-    vec3 h      = normalize(wo + wi);
-    float alpha = traceAlpha(s.roughness);
-    float choice = traceSpecularChoice(s, wo);
-    float specular = traceSmithG1(alpha, nv) * traceGgx(alpha, max(dot(s.normal, h), 0.0)) / (4.0 * nv);
-    return choice * specular + (1.0 - choice) * nl / TracePi;
-}
-
-// Builds an orthonormal basis around `n` (Duff et al. 2017).
-void traceBasis(vec3 n, out vec3 t, out vec3 b)
-{
-    float sign = n.z >= 0.0 ? 1.0 : -1.0;
-    float a    = -1.0 / (sign + n.z);
-    float c    = n.x * n.y * a;
-    t = vec3(1.0 + sign * n.x * n.x * a, sign * c, -sign * n.x);
-    b = vec3(c, sign + n.y * n.y * a, -n.y);
-}
-
-// Samples a direction toward the light: the visible normals of GGX (Heitz 2018) or the cosine.
-vec3 traceSample(TraceSurface s, vec3 wo, inout TraceRandom random)
-{
-    vec3 t, b;
-    traceBasis(s.normal, t, b);
-    float u1 = traceNext(random);
-    float u2 = traceNext(random);
-    if (traceNext(random) < traceSpecularChoice(s, wo))
-    {
-        float alpha = traceAlpha(s.roughness);
-        vec3 v  = normalize(vec3(dot(wo, t), dot(wo, b), dot(wo, s.normal)));
-        vec3 vh = normalize(vec3(alpha * v.x, alpha * v.y, v.z));
-        float lensq = vh.x * vh.x + vh.y * vh.y;
-        vec3 t1 = lensq > 0.0 ? vec3(-vh.y, vh.x, 0.0) / sqrt(lensq) : vec3(1.0, 0.0, 0.0);
-        vec3 t2 = cross(vh, t1);
-        float r   = sqrt(u1);
-        float phi = 2.0 * TracePi * u2;
-        float p1  = r * cos(phi);
-        float p2  = r * sin(phi);
-        float sh  = 0.5 * (1.0 + vh.z);
-        p2 = (1.0 - sh) * sqrt(max(1.0 - p1 * p1, 0.0)) + sh * p2;
-        vec3 nh = p1 * t1 + p2 * t2 + sqrt(max(0.0, 1.0 - p1 * p1 - p2 * p2)) * vh;
-        vec3 m  = normalize(vec3(alpha * nh.x, alpha * nh.y, max(nh.z, 0.0)));
-        vec3 h  = m.x * t + m.y * b + m.z * s.normal;
-        return reflect(-wo, h);
-    }
-
-    float r   = sqrt(u1);
-    float phi = 2.0 * TracePi * u2;
-    vec3 local = vec3(r * cos(phi), r * sin(phi), sqrt(max(0.0, 1.0 - u1)));
-    return local.x * t + local.y * b + local.z * s.normal;
-}
-
 // ---- Lights -------------------------------------------------------------------------------
-
-float tracePowerHeuristic(float a, float b)
-{
-    float a2 = a * a;
-    return a2 > 0.0 ? a2 / (a2 + b * b) : 0.0;
-}
 
 // Chooses an entry of an alias table of `count` entries, stored as (threshold, alias, probability, weight).
 uint traceAliasChoose(uint table, uint count, float u, float v)
@@ -746,15 +660,6 @@ float traceAliasProbability(uint table, uint index)
 {
     return prismBuffer(traceAliasBuffers, table).data[index].z;
 }
-
-// A point chosen on a light, with what reaches the shaded point from it.
-struct TraceLightSample
-{
-    vec3  direction;     // Unit direction toward the light.
-    float distance;      // Distance to the light, a large value for the environment.
-    vec3  radiance;      // Radiance arriving along the direction.
-    float pdf;           // Solid angle density of the choice, zero when nothing was chosen.
-};
 
 // Emissive triangle `index`: three vertices with the area, then the material and flags, then
 // the texture coordinates of its vertices.
@@ -776,14 +681,6 @@ vec3 traceEmissiveRadiance(uint index, vec3 w)
     return radiance;
 }
 
-// Solid angle density of reaching emissive triangle `index` at distance `distance`, seen under
-// the cosine `cosine` of its normal, by light sampling.
-float traceEmissivePdf(uint index, float distance, float cosine)
-{
-    float area = traceEmissive(index * 5u).w;
-    return cosine > 0.0 && area > 0.0 ? traceAliasProbability(lightTables.y, index) / area * distance * distance / cosine : 0.0;
-}
-
 // Samples a point on an emissive triangle by power, then uniformly in area.
 uint traceChooseEmissive(inout TraceRandom random, out vec3 weights)
 {
@@ -798,34 +695,6 @@ uint traceChooseEmissive(inout TraceRandom random, out vec3 weights)
     return traceAliasChoose(lightTables.y, count, u0, u1);
 }
 
-// The path tracer needs a solid angle density. ReSTIR stays in area measure.
-TraceLightSample traceSampleEmissive(vec3 position, inout TraceRandom random)
-{
-    TraceLightSample result;
-    result.pdf = 0.0;
-    vec3 weights;
-    uint chosen = traceChooseEmissive(random, weights);
-    if (chosen == TraceNone)
-        return result;
-
-    vec3 a  = traceEmissiveVertex(chosen, 0u);
-    vec3 b  = traceEmissiveVertex(chosen, 1u);
-    vec3 c  = traceEmissiveVertex(chosen, 2u);
-    vec3 p  = a * weights.x + b * weights.y + c * weights.z;
-    vec3 n  = normalize(cross(b - a, c - a));
-    vec3 toLight = p - position;
-    float distance = length(toLight);
-    result.direction = toLight / max(distance, 1e-8);
-    result.distance  = distance;
-    float cosine = dot(n, -result.direction);
-    uint flags   = floatBitsToUint(traceEmissive(chosen * 5u + 2u).w);
-    if ((flags & TraceMaterialDoubleSided) != 0u)
-        cosine = abs(cosine);
-    result.pdf      = traceEmissivePdf(chosen, distance, cosine);
-    result.radiance = result.pdf > 0.0 ? traceEmissiveRadiance(chosen, weights) : vec3(0.0);
-    return result;
-}
-
 // Environment ---------------------------------------------------------------------------------
 
 vec3 traceEnvironmentRadiance(vec3 direction)
@@ -838,52 +707,18 @@ vec3 traceEnvironmentRadiance(vec3 direction)
     return textureLod(prismTextureCube(none, cube, floatBitsToUint(environment.z)), d, 0.0).rgb * environment.x;
 }
 
-// Density of choosing `direction` by environment sampling: the cell's probability over its solid angle.
-float traceEnvironmentPdf(vec3 direction)
-{
-    uint width  = traceFrame.counts.z;
-    uint height = traceFrame.counts.w;
-    if (width == 0u || floatBitsToUint(traceFrame.environment.y) == 0u)
-        return 0.0;
-    vec3 d      = normalize((traceFrame.environmentRotation * vec4(direction, 0.0)).xyz);
-    float u     = 0.5 + atan(d.z, d.x) / (2.0 * TracePi);
-    float theta = acos(clamp(d.y, -1.0, 1.0));
-    uint column = min(uint(u * float(width)), width - 1u);
-    uint row    = min(uint(theta / TracePi * float(height)), height - 1u);
-    float sine  = max(sin(theta), 1e-6);
-    float cell  = (2.0 * TracePi / float(width)) * (TracePi / float(height));
-    return traceAliasProbability(lightTables.w, row * width + column) / (cell * sine);
-}
-
-TraceLightSample traceSampleEnvironment(inout TraceRandom random)
-{
-    TraceLightSample result;
-    result.pdf = 0.0;
-    uint width  = traceFrame.counts.z;
-    uint height = traceFrame.counts.w;
-    float u0 = traceNext(random), u1 = traceNext(random), u2 = traceNext(random), u3 = traceNext(random);
-    if (width == 0u || floatBitsToUint(traceFrame.environment.y) == 0u)
-        return result;
-
-    uint cell   = traceAliasChoose(lightTables.w, width * height, u0, u1);
-    float u     = (float(cell % width) + u2) / float(width);
-    float theta = (float(cell / width) + u3) / float(height) * TracePi;
-    float phi   = (u - 0.5) * 2.0 * TracePi;
-    vec3 local  = vec3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
-
-    // The rotation is orthonormal: its transpose turns environment directions back to the world.
-    result.direction = normalize((transpose(traceFrame.environmentRotation) * vec4(local, 0.0)).xyz);
-    result.distance  = 1e30;
-    result.radiance  = traceEnvironmentRadiance(result.direction);
-    result.pdf       = traceEnvironmentPdf(result.direction);
-    return result;
-}
-
 // Punctual lights --------------------------------------------------------------------------------
 
 const uint TraceLightDirectional = 0u;
 const uint TraceLightPoint       = 1u;
 const uint TraceLightSpot        = 2u;
+
+struct TraceLightSample
+{
+    vec3  direction;     // Unit direction toward the light.
+    float distance;      // Distance to the light, a large value for directional lights.
+    vec3  radiance;
+};
 
 // Returns the irradiance-scaled radiance from punctual light `index` toward `position`, with its
 // direction and distance, after KHR_lights_punctual.
@@ -895,7 +730,6 @@ TraceLightSample tracePunctual(uint index, vec3 position)
     vec4 p3 = tracePunctualTexel(index * 4u + 3u);
     uint kind = floatBitsToUint(p1.w);
     TraceLightSample result;
-    result.pdf = 1.0;
     if (kind == TraceLightDirectional)
     {
         result.direction = -p1.xyz;
@@ -927,7 +761,7 @@ vec3 traceOffset(vec3 position, vec3 geometric, vec3 direction)
     return position + geometric * (dot(geometric, direction) >= 0.0 ? TraceEpsilon : -TraceEpsilon) * max(1.0, length(position));
 }
 
-// Returns the primary ray through the center of `pixel` plus `jitter`, from the camera.
+// Returns the primary ray through the given pixel coordinates.
 void traceCameraRay(vec2 pixel, out vec3 origin, out vec3 direction)
 {
     vec2 ndc  = pixel / vec2(passParams.xy) * 2.0 - 1.0;

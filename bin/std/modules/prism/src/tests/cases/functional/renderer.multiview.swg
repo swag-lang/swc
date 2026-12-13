@@ -200,49 +200,6 @@ using Core, Core.Math
     Swag.require(hidden.resident == hidden.tailFirst and hidden.target == hidden.tailFirst)
 }
 
-// An interleaved path-traced view keeps its accumulation and prepares the shared trace
-// tables for its own camera before adding any samples.
-#test
-{
-    var device:       RecordingDevice
-    let gpu:          IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
-    let scene    = screenCube()
-    let traced   = RenderSettings{mode: .PathTraced, samples: 1}
-    let viewSettings: [1] RenderSettings = [traced]
-    expect renderer.upload(ref scene, viewSettings)
-    var world: RenderWorld
-    world.extract(ref scene)
-
-    let first  = expect gpu.createTarget({width: 32, height: 32})
-    let second = expect gpu.createTarget({width: 32, height: 32})
-    defer
-    {
-        gpu.destroyTarget(second)
-        gpu.destroyTarget(first)
-    }
-
-    var camera: OrbitCamera
-    camera.fit(scene.bounds())
-    var rotated = camera
-    rotated.orbit(Angle.fromDegrees(90), {})
-    var views: [2] RenderView = [
-        {view: renderer.createView(), camera: camera,  target: first,  settings: traced},
-        {view: renderer.createView(), camera: rotated, target: second, settings: traced}]
-    let a = unwrap renderer.views[views[0].view.slot - 1].state
-    let b = unwrap renderer.views[views[1].view.slot - 1].state
-    expect renderer.renderViews(ref world, views)
-    expect renderer.renderViews(ref world, views)
-    Swag.require(a.pathTracer.samples == 2 and b.pathTracer.samples == 2)
-    Swag.require(a.pathTracer.accumulation.id != b.pathTracer.accumulation.id)
-    Swag.require(Math.abs(renderer.rayScene.frame.cameraPosition.x - rotated.position().x) < 1e-5)
-
-    views[1].settings.mode = .Raster
-    expect renderer.renderViews(ref world, views)
-    Swag.require(a.pathTracer.samples == 3 and b.pathTracer.samples == 2)
-    Swag.require(Math.abs(renderer.rayScene.frame.cameraPosition.x - camera.position().x) < 1e-5)
-}
-
 // Same-size views reuse one scene target while retaining separate sampled outputs.
 // Composition declares its target dependencies even when a source is placed twice.
 #test

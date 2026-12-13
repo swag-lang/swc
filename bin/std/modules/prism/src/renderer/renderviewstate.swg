@@ -12,10 +12,9 @@ struct RenderViewSlot
 #[Swag.NoCopy]
 struct RenderViewState
 {
-    solarEnvironment:    CachedEnvironment
+    solarEnvironment:    maybe *Environment
     solarHour:           f32
     solarSun:            RenderLight
-    environmentRevision: u64     // Changes when the solar panorama is replaced.
     histories:           RenderGraphHistories
     upscaler:            Upscaler              // Upscale and sharpening of the frame to the output size (std.prism.034).
     dynamicResolution:   DynamicResolution     // Render scale of the frames to come.
@@ -26,7 +25,6 @@ struct RenderViewState
     shadows:             ShadowMaps               // Shadow views of the current frame and their atlas.
     globalIllumination:  GlobalIllumination       // Probe volume of the diffuse indirect light (std.prism.023).
     post:                PostProcess              // Bloom and metered exposure, created by the first frame that asks for them.
-    pathTracer:          PathTracer               // The path traced mode, created by its first frame.
     emissiveLighting:    EmissiveLighting         // Light of the emissive triangles in the raster frame, created by its first frame.
     frameProfiler:       FrameProfiler            // Measures the jobs and passes of each frame.
     temporal:            TemporalState            // The previous frame, for the screen-space passes.
@@ -47,7 +45,6 @@ impl RenderViewState
     {
         .histories.reset()
         .temporal.reset()
-        .pathTracer.restart()
         .emissiveLighting.restart()
         .post.resetExposure()
         .levelFades.clear()
@@ -84,7 +81,6 @@ impl RenderViewState
         .shadowPipelines.release(device)
         .globalIllumination.release(device)
         .post.release(device)
-        .pathTracer.release(device)
         .emissiveLighting.release(device)
     }
 }

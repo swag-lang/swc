@@ -3,12 +3,15 @@
 
 using Core, Core.Math
 
+const PanelRadiance = 4_f32
+const FloorAlbedo = 0.75_f32
+
 // Builds a white floor under an emissive panel facing down, in a world without other light.
-func panelScene(radiance: f32)->Scene
+func panelScene()->Scene
 {
     var result: #returntype
-    result.materials.add(lambertian({0.75, 0.75, 0.75}))
-    result.materials.add(lambertian({0, 0, 0}, {1, 1, 1}, radiance))
+    result.materials.add(lambertian({FloorAlbedo, FloorAlbedo, FloorAlbedo}))
+    result.materials.add(lambertian({0, 0, 0}, {1, 1, 1}, PanelRadiance))
 
     var floor = primitiveOf(0)
     addQuad(ref floor, {-3, 0, -3}, {0, 0, 6}, {6, 0, 0})
@@ -46,9 +49,50 @@ func blockMeans(image: Pixel.Image, block: s32)->Array!{f64}
     return result
 }
 
-// The floor lit by the panel through the reservoirs of the raster frame matches the path traced
-// direct light of the same scene: block by block within 8 percent of the panel's brightest
-// reflection, once the reservoirs have reused a few frames.
+// Integrates the panel's irradiance over its unit square and applies the floor's Lambertian
+// response. With parallel surfaces a meter apart, each cosine is the inverse distance.
+func panelReference(camera: OrbitCamera, size, block: s32)->Array!{f64}
+{
+    const Samples = 12
+    let inverse = camera.viewMatrix().multiplied(camera.projectionMatrix(1)).inverted()
+    let eye = camera.position()
+    let pixelScale = 2.0_f32 / cast(f32, size)
+    var result: #returntype
+    for by in size / block
+    {
+        for bx in size / block
+        {
+            var sum: f64
+            for y in by * block until (by + 1) * block
+            {
+                for x in bx * block until (bx + 1) * block
+                {
+                    let ndcX = (cast(f32, x) + 0.5) * pixelScale - 1
+                    let ndcY = 1 - (cast(f32, y) + 0.5) * pixelScale
+                    let ray  = inverse.transformPoint({ndcX, ndcY, -1}) - eye
+                    let hit  = eye - ray * (eye.y / ray.y)
+                    for row in Samples
+                    {
+                        let dz = (cast(f32, row) + 0.5) / Samples - 0.5 - hit.z
+                        for column in Samples
+                        {
+                            let dx = (cast(f32, column) + 0.5) / Samples - 0.5 - hit.x
+                            let distanceSquared = 1 + dx * dx + dz * dz
+                            sum += 1.0 / cast(f64, distanceSquared * distanceSquared)
+                        }
+                    }
+                }
+            }
+
+            result.add(sum * (FloorAlbedo * PanelRadiance / Math.ConstF64.Pi) / cast(f64, Samples * Samples * block * block))
+        }
+    }
+
+    return result
+}
+
+// The lit floor agrees with the direct light integral, block by block, once the reservoirs
+// have reused a few frames.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -56,41 +100,21 @@ func blockMeans(image: Pixel.Image, block: s32)->Array!{f64}
     defer closeTestDevice(device)
     let gpu: IDevice = device
 
-    let display = expect gpu.createTarget({width: 32, height: 32})
+    const Size = 32
+    const Block = 4
+    let display = expect gpu.createTarget({width: Size, height: Size})
     defer gpu.destroyTarget(display)
     var camera: OrbitCamera
-    camera.target   = {0, 0, 0}
-    camera.distance = 4
-    camera.pitch    = Angle.fromDegrees(60)
+    camera.target      = {0.5, 0, 0}
+    camera.distance    = 1
+    camera.pitch       = Angle.fromDegrees(60)
+    camera.verticalFov = Angle.fromDegrees(60)
 
-    var scene = panelScene(4)
+    var scene = panelScene()
     var world: RenderWorld
     world.extract(ref scene)
 
-    // Reference: one bounce of path tracing, which is the direct light alone.
-    var reference: Array!{f64}
-    scope
-    {
-        var renderer = expect Renderer.create(gpu)
-        renderer.settings.screenSpace.enabled = false
-        with ref renderer.settings
-        {
-            .mode                 = .PathTraced
-            .toneMapper           = .Clamp
-            .environmentIntensity = 0
-            .pathTracing          = {bounces: 1, samplesPerFrame: 64}
-        }
-
-        expect renderer.upload(ref scene)
-        for 4
-        {
-            expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
-        }
-
-        reference = blockMeans(expect gpu.readTarget(display), 4)
-    }
-
-    // Raster frames lit by the reservoirs, averaged over frames once the history has filled.
+    let reference = panelReference(camera, Size, Block)
     var renderer = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
     with ref renderer.settings
@@ -110,7 +134,7 @@ func blockMeans(image: Pixel.Image, block: s32)->Array!{f64}
         expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
         if frame >= 4
         {
-            let means = blockMeans(expect gpu.readTarget(display), 4)
+            let means = blockMeans(expect gpu.readTarget(display), Block)
             for i in sum.count
             {
                 sum[i] += means[i] / frames
@@ -125,21 +149,21 @@ func blockMeans(image: Pixel.Image, block: s32)->Array!{f64}
     }
 
     var worst: f64 = 0
-    var meanReference, meanRaster: f64
+    var meanReference, meanRendered: f64
     for i in sum.count
     {
         worst = Math.max(worst, Math.abs(sum[i] - reference[i]))
         meanReference += reference[i]
-        meanRaster += sum[i]
+        meanRendered += sum[i]
     }
 
-    Console.printf("emissive: brightest %, worst block difference %, means % and %\n", brightest, worst, meanReference / sum.count, meanRaster / sum.count)
+    Console.printf("emissive: brightest %, worst block difference %, means % and %\n", brightest, worst, meanReference / sum.count, meanRendered / sum.count)
     Swag.require(brightest > 0.2)
     Swag.require(worst < 0.08 * brightest)
-    Swag.require(Math.abs(meanRaster - meanReference) < 0.03 * meanReference)
+    Swag.require(Math.abs(meanRendered - meanReference) < 0.03 * meanReference)
 }
 
-// Without emissive triangles, or with the setting off, the frame runs no emissive pass.
+// The emissive pass starts when the scene is uploaded with emissive lighting enabled.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -152,7 +176,7 @@ func blockMeans(image: Pixel.Image, block: s32)->Array!{f64}
     var camera: OrbitCamera
     camera.distance = 4
 
-    var scene = panelScene(4)
+    var scene = panelScene()
     var world: RenderWorld
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu)

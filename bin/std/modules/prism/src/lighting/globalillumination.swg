@@ -278,7 +278,7 @@ impl GlobalIllumination
             source += define
             if traces
             {
-                source += cast(string, PathTracer.RayTraceSource)
+                source += cast(string, RayScene.ShaderSource)
             }
 
             source += cast(string, ProbeCommonSource)

@@ -59,7 +59,7 @@ impl IActionUI for ModelCommands
             evt.updatedFields |= .LongName | .Checked | .Disabled
             if disabled
             {
-                evt.reason = view.renderMode() == .Raster ? strings.ui_EnableDebugForGrid : strings.ui_RasterOnly
+                evt.reason = strings.ui_EnableDebugForGrid
                 evt.toolTip = evt.reason
                 evt.updatedFields |= .Reason
             }

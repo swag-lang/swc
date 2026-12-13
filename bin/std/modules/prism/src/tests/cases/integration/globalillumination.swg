@@ -366,7 +366,6 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     {
         let scene    = cornellRoom(glow)
         var renderer = try giRenderer(gpu, [5, 6, 5], 0.5)
-        renderer.settings.mode                         = .Raster
         renderer.settings.emissiveLights               = false
         renderer.settings.screenSpace.enabled         = screen
         renderer.settings.screenSpace.diffuse.enabled = screen

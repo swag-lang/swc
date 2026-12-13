@@ -361,9 +361,7 @@ frames: give it `--frames 120`, as the probes of Sponza's three default cascades
 The prismbench options `-before-sun x y z` and `-before-frames n` first render `n` frames with the
 sun toward `x y z`, so that the measured frames show how the bounced light follows a move of the
 sun; `-gi-hysteresis` and `-gi-budget` override the volume's hysteresis (per frame) and ray
-budget. `-path-traced n` traces the full frames with Prism's own path tracer, `n` paths per pixel
-for each bracket, and keeps the direct frames rasterized, which scores Prism's traced scene and
-lights against the reference. `compare` reads GI results too, with `--relative` (0.02) bounding
+budget. `compare` reads GI results too, with `--relative` (0.02) bounding
 the rise of the relative errors and of the response error. `-probe-ray-queries true` builds
 acceleration structures at upload for the GI probe rays, then disables traced reflections before
 rendering; compare it with the same run without the option to isolate software BVH traversal

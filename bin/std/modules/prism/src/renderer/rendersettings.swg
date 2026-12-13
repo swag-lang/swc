@@ -164,14 +164,7 @@ impl ResolutionSettings
     }
 }
 
-// How a [[Prism.Renderer]] computes the light of a frame.
-enum RenderMode
-{
-    Raster          // Rasterized passes at interactive rates: the default.
-    PathTraced      // A progressive path tracer, the reference the raster lighting is judged against.
-}
-
-// A preset that trades frame time for image quality in raster rendering.
+// A preset that trades frame time for image quality.
 //
 // [[Prism.RenderSettings.setQuality]] applies the preset to the largest render size, in pixels,
 // which the upscaler brings to the target's size ([[Prism.ResolutionSettings]]), to multisampling,
@@ -181,27 +174,8 @@ enum RenderQuality
 {
     Low         // At most 960 by 540 pixels, single-sampled, without contact shadows, screen-space AO or reflections.
     Medium      // At most 1280 by 720 pixels, reduced screen-space and shadow work at half resolution.
-    High        // At most 1920 by 1080 pixels, full standard raster quality.
+    High        // At most 1920 by 1080 pixels, full standard quality.
     UltraHigh   // At most 2560 by 1440 pixels, more samples, full-resolution screen-space effects and larger shadow budgets.
-}
-
-// The path tracer of [[Prism.RenderMode.PathTraced]].
-//
-// Each frame adds `samplesPerFrame` paths per pixel to an average kept while the camera, the
-// world, its lights and environment and these settings stay the same, and restarts it when one
-// changes, so a still view converges to the light transport of the scene: indirect light of any
-// number of bounces, soft shadows of emissive surfaces and of the environment, glossy
-// reflections. It traces the metallic-roughness core of the materials (base color, metallic and
-// roughness, normal and emissive maps, alpha cutoff, unlit, the specular factor); other
-// extensions render as that core. Devices without compute render the raster frame instead.
-struct PathTracing
-{
-    public
-    {
-        bounces:         u32 = 8     // Surfaces a path may bounce off after the first; paths also end by Russian roulette.
-        samplesPerFrame: u32 = 1     // Paths per pixel added each frame.
-        maxSamples:      u32         // Paths per pixel after which the image stops changing; zero for no limit.
-    }
 }
 
 // What a frame shows where no surface is drawn.
@@ -249,8 +223,6 @@ struct RenderSettings
         resolution:           ResolutionSettings          // Render size below the target's, and how the frame is upscaled to it.
         bloom:                BloomSettings               // Glow around light brighter than the display.
         autoExposure:         AutoExposure                // Exposure metered from the frame, instead of `exposure`.
-        mode:                 RenderMode = .Raster        // Rasterized frames, or the path traced reference; set before uploading the scene.
-        pathTracing:          PathTracing                 // Paths of the path traced mode.
         emissiveLights:       bool                        // Whether emissive surfaces light the opaque surfaces of the raster frame, through shadow rays; set before uploading the scene.
         drawsPerList:         u32 = 2048                  // Fewest draws a part of a pass records when a pass of many draws is recorded and translated in parallel parts; zero records every pass whole.
         solarSky:             SolarSkySettings            // Clear-sky daylight with a directional sun, used in natural lighting.

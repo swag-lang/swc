@@ -65,7 +65,6 @@ internal struct CachedEnvironment
 {
     key:         u64
     environment: maybe *Environment
-    sampling:    Array!{AliasEntry}     // Alias table that the traced passes choose its directions with.
 }
 
 // What a [[Prism.Renderer]] cooks, and where it keeps what it cooked (std.prism.024).
@@ -177,8 +176,6 @@ struct Renderer
     views:               Array!{RenderViewSlot}
     activeView:          RenderViewHandle
     sharedViewFrame:     bool     // A batch without overlays takes one slot in the frame ring.
-    pathFramePrepared:   bool     // The shared traced frame belongs to the path tracer.
-    tracedView:          RenderViewHandle     // View whose frame constants the traced scene holds.
     compositionPipeline: PipelineHandle
     targetTextures:      [..] const ViewTexture = []     // Material overrides of the current view.
     viewOutputs:         HashTable!{u32, u64}
@@ -519,7 +516,7 @@ impl Renderer
             .environments.removeAt(0)
         }
 
-        .environments.add(CachedEnvironment{key, baked, environmentTable(image, RayScene.EnvironmentWidth, RayScene.EnvironmentHeight)})
+        .environments.add(CachedEnvironment{key, baked})
         .environment = baked
     }
 
@@ -532,7 +529,7 @@ impl Renderer
         {
             let requested = .settings.solarSky.hour
             let hour = Math.isFinite(requested) ? Math.clamp(requested, 6, 18) : 12_f32
-            if not .solarEnvironment.environment or hour != .solarHour
+            if not .solarEnvironment or hour != .solarHour
             {
                 let sky   = SolarSky.create(hour)
                 let image = sky.image()
@@ -541,15 +538,13 @@ impl Renderer
                 deref baked = try .baker.bakeImage(image, SolarOptions, false)
                 baked.sunDisk = sky.disk
 
-                .discardEnvironment(.solarEnvironment.environment)
-                .solarEnvironment.environment = baked
-                .solarEnvironment.sampling = environmentTable(image, RayScene.EnvironmentWidth, RayScene.EnvironmentHeight)
+                .discardEnvironment(.solarEnvironment)
+                .solarEnvironment = baked
                 .solarHour = hour
                 .solarSun  = sky.sun
-                .environmentRevision += 1
             }
 
-            .frameEnvironment = .solarEnvironment.environment
+            .frameEnvironment = .solarEnvironment
             azimuth = 0
             let lights = world.lights.records.toSlice()
             let slot   = solarLightSlot(lights, .solarSun)
@@ -718,7 +713,7 @@ impl Renderer
 
     // Uploads the scene once for the supplied view settings, including their traced passes.
     //
-    // Supply the settings of views that use path tracing, emissive lighting, traced reflections or
+    // Supply the settings of views that use emissive lighting, traced reflections or
     // probe lighting. Settings may otherwise vary between subsequent draws. The renderer copies
     // the scene data and borrows the settings for this call.
     mtd upload(scene: *const Scene, viewSettings: [..] const RenderSettings) fail
@@ -851,8 +846,8 @@ impl Renderer
 
         .meshFirst.add(cast(u32, .primitives.count))
 
-        // Probe tracing walks the scene's GPU BVH. Path tracing and the other traced passes
-        // can also use hardware acceleration structures.
+        // Build hardware acceleration structures for emissive lighting or traced reflections.
+        // Probe tracing can use the scene's GPU BVH when those structures are absent.
         let probesSupported      = GlobalIllumination.isSupported(.device)
         let reflectionsSupported = TracedReflections.supports(features)
         var hardware             = false
@@ -862,8 +857,7 @@ impl Renderer
             for index in viewSettings.count + 1
             {
                 let settings     = index == viewSettings.count ? .settings : viewSettings[index]
-                let usesHardware = settings.mode == .PathTraced or
-                                   settings.emissiveLights or
+                let usesHardware = settings.emissiveLights or
                                    (settings.tracedReflections.enabled and reflectionsSupported)
                 hardware = hardware or usesHardware
                 if usesHardware or (settings.globalIllumination.enabled and probesSupported)
@@ -889,7 +883,6 @@ impl Renderer
             }
         }
 
-        .pathTracer.restart()
         .emissiveLighting.restart()
 
         // Compile what the scene draws ahead of the first frame, for unmirrored nodes; a streamed
@@ -984,10 +977,8 @@ impl Renderer
     // not hold are skipped. `background` is a display color, shown as is where nothing is drawn
     // unless the settings show the environment there. The image fills the whole target, whose
     // aspect ratio the projection follows. Scene overlays draw after the opaque scene and screen
-    // overlays draw into the final display. See [[Prism.IRenderOverlay]]. In
-    // [[Prism.RenderMode.PathTraced]], the frame adds paths to the average of the path tracer
-    // instead, and overlays are not drawn. The first frame without an environment bakes the
-    // studio ([[Prism.Environment.studioImage]]).
+    // overlays draw into the final display. See [[Prism.IRenderOverlay]]. The first frame without
+    // an environment bakes the studio ([[Prism.Environment.studioImage]]).
     // Fails when an overlay fails, when a pipeline the frame needs does not compile, or when the
     // device fails.
     //
@@ -1011,11 +1002,6 @@ impl Renderer
         try .prepareFrameEnvironment(world)
 
         let neutral = .settings.neutralLighting
-        if not neutral and .settings.mode == .PathTraced and .rayScene.uploaded
-        {
-            try .renderPathTraced(world, camera, target, background)
-            return
-        }
         let profiler = ref .frameProfiler
         defer #fail profiler.abandonFrame()
 
@@ -1719,7 +1705,7 @@ impl Renderer
     // Renders several cameras of the same world in submission order, using one streaming budget.
     //
     // Each draw uses a distinct live view and a distinct target. Give a producer before its
-    // consumers when a raster view samples another view from this batch. For feedback, use a
+    // consumers when a view samples another view from this batch. For feedback, use a
     // separate source containing a previous frame. Input slices are borrowed only during this
     // call. An empty batch does nothing. If rendering fails after validation, earlier draws may
     // already have been submitted.
@@ -1908,10 +1894,10 @@ impl Renderer
     // Returns the size the scene passes of a frame into a target of `width` by `height` pixels
     // render at, with the current render scale within the bounds of the settings for that target
     // ([[Prism.ResolutionSettings.forTarget]]): at least one pixel each way, and the target's size
-    // where the device does not upscale or the frame is path traced.
+    // where the device does not upscale.
     mtd const renderSize(width, height: u32)->{width: u32, height: u32}
     {
-        if not .supportsUpscaling() or .settings.mode == .PathTraced
+        if not .supportsUpscaling()
         {
             return {width, height}
         }
@@ -2049,7 +2035,7 @@ private impl Renderer
 
     mtd releaseViewState(state: *RenderViewState)
     {
-        if let environment = state.solarEnvironment.environment
+        if let environment = state.solarEnvironment
         {
             .discardEnvironment(environment)
         }
@@ -2101,13 +2087,6 @@ private impl Renderer
 
         for request, index in views where request.textures.count
         {
-            if not request.settings.neutralLighting and
-               request.settings.mode == .PathTraced and
-               .rayScene.uploaded
-            {
-                fail Errors.BadParameterError{"view textures are available in raster views"}
-            }
-
             .viewSlots.clear()
             for input in request.textures
             {
@@ -2710,8 +2689,7 @@ private impl Renderer
         headlight.direction = -toLight
         headlight.kind      = cast(u32, LightKind.Directional)
         headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
-        try .rayScene.prepareFrame(.device, world, traced, unwrap .frameEnvironment, .environmentSampling(), .clampSampler, headlight, .frameSun())
-        .pathFramePrepared = false
+        try .rayScene.prepareFrame(.device, world, traced, unwrap .frameEnvironment, .clampSampler, headlight, .frameSun())
         if .rayStructures.isBuilt()
         {
             try .rayStructures.prepareFrame(.device, ref .rayScene)
@@ -2825,22 +2803,6 @@ private impl Renderer
     {
         let gpu = .materials[material]
         return (gpu.textures[cast(u32, slot)], gpu.samplers[cast(u32, slot)])
-    }
-
-    // Returns the alias table of the directions of the current environment.
-    internal mtd const environmentSampling()->[..] const AliasEntry
-    {
-        if .frameEnvironment == .solarEnvironment.environment
-        {
-            return .solarEnvironment.sampling.toSlice()
-        }
-
-        for cached in .environments where cached.environment == .frameEnvironment
-        {
-            return cached.sampling.toSlice()
-        }
-
-        return []
     }
 
     // Fills `drawItems` with the draws of `world` that `planes` may see, in slot order.

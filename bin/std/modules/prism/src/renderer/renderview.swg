@@ -35,7 +35,7 @@ struct RenderView
     }
 }
 
-// Binds the display color of a sampled target to a scene material for one raster view.
+// Binds the display color of a sampled target to a scene material for one view.
 //
 // The target uses the renderer's display encoding in an `Rgba8` attachment. Prism decodes its
 // sRGB color when shading. The material keeps its texture coordinates, transform and color

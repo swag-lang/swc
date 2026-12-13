@@ -1,5 +1,5 @@
 /*
-Prism renders 3D scenes. It is to 3D what [[Pixel]] is to 2D: a scene model, importers, a
+Prism renders 3D scenes in real time. It is to 3D what [[Pixel]] is to 2D: a scene model, importers, a
 renderer, and the GPU abstraction under them.
 
 The module is split in two by one rule. The device layer, under `src/device/<api>/`, is the
@@ -14,7 +14,7 @@ world: it culls it against the view, sorts the draws by state, and runs a small 
 that renders linear HDR light, then tone maps it for display ([[Prism.RenderSettings]]).
 
 Use [[Prism.Renderer.renderViews]] to draw the same world from several cameras in one batch.
-Each view has its own render settings and histories. Sampled outputs can feed another raster
+Each view has its own render settings and histories. Sampled outputs can feed another
 view or share one display through [[Prism.Renderer.composeViews]].
 
 ## Show a glTF scene

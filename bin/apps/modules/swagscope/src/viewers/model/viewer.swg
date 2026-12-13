@@ -31,7 +31,6 @@ struct ViewerSettings
 {
     displayView: Prism.ScreenSpaceDebugView = .None
     neutralLighting: bool
-    renderMode: Prism.RenderMode = .Raster
     environmentBackground: bool
     exposureStops: f32
     environmentRotation: f32
@@ -94,7 +93,7 @@ const DisplaySwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe]
 // a new option joins the page it belongs to and the first page keeps its length.
 enum OptionsPage: u8
 {
-    RenderMode
+    RenderView
     Light
     Camera
     Display
@@ -105,7 +104,7 @@ enum OptionsPage: u8
 }
 
 // Pages of the options sheet, in the order the first page links to them.
-const OptionsPages: [?] OptionsPage = [.RenderMode, .Light, .Display, .Performance, .Debug, .Camera, .Animation]
+const OptionsPages: [?] OptionsPage = [.RenderView, .Light, .Display, .Performance, .Debug, .Camera, .Animation]
 
 // Returns the page of the options sheet that holds the toggle of `option`.
 func pageOf(option: ViewSwitch)->OptionsPage
@@ -195,7 +194,7 @@ func pageWording(option: OptionsPage)->PageWording
     let strings = texts()
     switch option
     {
-    case .RenderMode:  return {strings.ui_RenderMode, .Options}
+    case .RenderView:  return {strings.ui_RenderView, .Options}
     case .Light:       return {strings.ui_Light, .Appearance}
     case .Camera:      return {strings.ui_Camera, .Eye}
     case .Display:     return {strings.ui_Display, .Eye}
@@ -229,7 +228,6 @@ private func solarTimeText(minute: s32)->String => Format.toString("%:%{02}", mi
 
 // Minor cells along the side of a major cell the stepper offers.
 private const MajorSteps: [?] u32 = [2, 4, 5, 8, 10, 16, 20, 25, 50, 100]
-private const RenderEngines: [?] Prism.RenderMode = [.Raster, .PathTraced]
 private const RenderQualities: [?] Prism.RenderQuality = [.Low, .Medium, .High, .UltraHigh]
 private const RenderDebugViews: [?] Prism.ProbeDebugView = [.None, .ProbeState, .Probes, .IrradianceAtlas, .VisibilityAtlas, .InstanceBvh]
 private const LightingModes: [?] LightingMode = [.Daylight, .Scene, .Neutral]
@@ -309,12 +307,6 @@ private func renderViewLabel(view: Prism.ScreenSpaceDebugView, neutral = false)-
     }
 }
 
-private func renderEngineLabel(mode: Prism.RenderMode)->string
-{
-    let strings = texts()
-    return mode == .PathTraced ? strings.ui_PathTraced : strings.ui_Raster
-}
-
 private func renderDebugLabel(view: Prism.ProbeDebugView)->string
 {
     let strings = texts()
@@ -343,12 +335,11 @@ private func qualityLabel(quality: Prism.RenderQuality)->string
 }
 
 // Returns how the render thread lights and exposes the frames.
-func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, mode: Prism.RenderMode, displayView: Prism.ScreenSpaceDebugView)->Prism.RenderSettings
+func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, displayView: Prism.ScreenSpaceDebugView)->Prism.RenderSettings
 {
     var result: #returntype
     result.setQuality(settings.quality)
-    result.mode = mode
-    result.neutralLighting = mode == .Raster and displayView == .None and settings.neutralLighting
+    result.neutralLighting = displayView == .None and settings.neutralLighting
     result.screenSpace.debugView = displayView
     switch displayView
     {
@@ -383,7 +374,7 @@ func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, mode:
     }
 
     // Keep detail and hue in the highlights of a naturally lit scene.
-    if (hasSceneLights or solar) and mode == .Raster and not result.neutralLighting and displayView == .None and result.globalIllumination.debugView == .None
+    if (hasSceneLights or solar) and not result.neutralLighting and displayView == .None and result.globalIllumination.debugView == .None
     {
         result.toneMapper = .Agx
         // Deep unlit recesses can fill much of the opening view. Meter the visible lit
@@ -638,10 +629,10 @@ impl ModelView
     {
         if not .orbitPreview
         {
-            return renderSettings(ref .settings, .hasSceneLights, .renderMode(), .renderView())
+            return renderSettings(ref .settings, .hasSceneLights, .renderView())
         }
 
-        var result = renderSettings(ref .settings, .hasSceneLights, .Raster, .previewScreen)
+        var result = renderSettings(ref .settings, .hasSceneLights, .previewScreen)
         result.neutralLighting = false
         result.globalIllumination.debugView = .previewProbes
         if .previewDirect
@@ -894,7 +885,7 @@ impl ModelView
         .invalidate()
     }
 
-    mtd canShowGrid()->bool => .renderMode() == .Raster and .settings.debugDisplayVisible
+    mtd canShowGrid()->bool => .settings.debugDisplayVisible
 
     mtd applySwitchShortcut(evt: *const KeyEvent)->bool
     {
@@ -1194,7 +1185,6 @@ impl ModelView
     mtd describeOptions(page: *OptionSheet.Page)
     {
         let size = themeRowIconSize(.themeMetrics())
-        let pathTraced = .renderMode() == .PathTraced
         for option in OptionsPages
         {
             if option == .Animation and .clipNames.isEmpty()
@@ -1203,12 +1193,10 @@ impl ModelView
             }
 
             let wording = pageWording(option)
-            let disabled = pathTraced and option == .Debug
             page.addLink(wording.label,
                          .pageSummary(option),
                          func|view = me, option|(opened) { view.describePage(opened, option) },
-                         icon: .theme().icon(wording.icon, size),
-                         disabled: disabled)
+                         icon: .theme().icon(wording.icon, size))
         }
 
         page.addCommand(ModelCommands.Reset, me)
@@ -1219,7 +1207,7 @@ impl ModelView
     {
         switch option
         {
-        case .RenderMode:   .describeRenderViews(page)
+        case .RenderView:   .describeRenderViews(page)
         case .Light:        .describeLightOptions(page)
         case .Camera:       .describeCameraOptions(page)
         case .Display:      .describeDisplayOptions(page)
@@ -1234,14 +1222,9 @@ impl ModelView
     mtd pageSummary(option: OptionsPage)->String
     {
         let strings = texts()
-        if .renderMode() == .PathTraced and (option == .Grid or option == .Debug)
-        {
-            return String.from(strings.ui_RasterOnly)
-        }
-
         switch option
         {
-        case .RenderMode:
+        case .RenderView:
             let view = .renderView()
             return String.from(view == .None ? strings.ui_Shaded : renderViewLabel(view))
 
@@ -1258,8 +1241,7 @@ impl ModelView
             return .settings.shows(.Grid) ? .gridCellText() : String.from(strings.ui_Off)
 
         case .Performance:
-            let mode = .renderMode()
-            return String.from(mode == .Raster ? .qualityLabel(.settings.quality) : renderEngineLabel(mode))
+            return String.from(.qualityLabel(.settings.quality))
 
         case .Animation:
             return .clipLabel(.player.clip)
@@ -1301,14 +1283,6 @@ impl ModelView
         }
     }
 
-    // Reports the mode this view will use with its current device.
-    mtd renderMode()->Prism.RenderMode
-    {
-        return .settings.renderMode == .PathTraced and .canPathTrace() ? .PathTraced : .Raster
-    }
-
-    mtd canPathTrace()->bool => .view and .view.supportsPathTracing()
-
     mtd canShowRenderView(view: Prism.ScreenSpaceDebugView)->bool
     {
         return view == .None or (.view and .view.supportsScreenSpaceLighting())
@@ -1317,12 +1291,12 @@ impl ModelView
     mtd renderView()->Prism.ScreenSpaceDebugView
     {
         let view = .settings.displayView
-        return .renderMode() == .Raster and not .showsNeutralLighting() and .canShowRenderView(view) ? view : .None
+        return not .showsNeutralLighting() and .canShowRenderView(view) ? view : .None
     }
 
     mtd showsNeutralLighting()->bool
     {
-        return .renderMode() == .Raster and .settings.neutralLighting and .settings.displayView == .None
+        return .settings.neutralLighting and .settings.displayView == .None
     }
 
     mtd describeRenderViews(page: *OptionSheet.Page)
@@ -1352,7 +1326,6 @@ impl ModelView
 
         .settings.displayView = view
         .settings.neutralLighting = neutral
-        .settings.renderMode = .Raster
         .nextTimingAt = 0
         .gridChanged()
     }
@@ -1383,61 +1356,22 @@ impl ModelView
         return false
     }
 
-    mtd describeRenderEngines(page: *OptionSheet.Page)
-    {
-        let strings = texts()
-        let available = .canPathTrace()
-        for mode in RenderEngines
-        {
-            let detail = mode == .Raster ? strings.ui_RasterDetail : (available ? strings.ui_PathTracedDetail : strings.ui_GraphicsUnavailable)
-            page.addChoice(renderEngineLabel(mode),
-                           .renderMode() == mode,
-                           func|view = me, mode|() { view.sendCommandEvent(mode == .Raster ? "scope.model.useRaster" : "scope.model.usePathTracing") },
-                           detail: detail,
-                           disabled: mode == .PathTraced and not available)
-        }
-    }
-
-    mtd setRenderMode(mode: Prism.RenderMode)
-    {
-        if mode == .settings.renderMode or (mode == .PathTraced and not .canPathTrace())
-        {
-            return
-        }
-
-        .settings.renderMode = mode
-        if mode == .PathTraced
-        {
-            .settings.displayView = .None
-            .settings.neutralLighting = false
-        }
-
-        .nextTimingAt = 0
-        .gridChanged()
-    }
-
-    // Adds the rendering engine and its interactive quality presets.
+    // Adds the quality presets of the model viewport.
     mtd describePerformanceOptions(page: *OptionSheet.Page)
     {
-        page.addLink(texts().ui_RenderEngine, renderEngineLabel(.renderMode()),
-                     func|view = me|(opened) { view.describeRenderEngines(opened) })
-        if .renderMode() == .Raster
+        page.addHeading(texts().ui_RenderQuality)
+        for quality in RenderQualities
         {
-            page.addHeading(texts().ui_RenderQuality)
-            for quality in RenderQualities
-            {
-                page.addChoice(.qualityLabel(quality),
-                               quality == .settings.quality,
-                               func|view = me, quality|() { view.sendCommandEvent(ModelTuning, [Viewer.enumOption("quality", quality).toString()]) })
-            }
+            page.addChoice(.qualityLabel(quality),
+                           quality == .settings.quality,
+                           func|view = me, quality|() { view.sendCommandEvent(ModelTuning, [Viewer.enumOption("quality", quality).toString()]) })
         }
     }
 
     mtd describeDisplayOptions(page: *OptionSheet.Page)
     {
         page.addLink(texts().ui_Grid, .pageSummary(.Grid),
-                     func|view = me|(opened) { view.describeGridOptions(opened) },
-                     disabled: .renderMode() == .PathTraced)
+                     func|view = me|(opened) { view.describeGridOptions(opened) })
     }
 
     mtd describeDebugOptions(page: *OptionSheet.Page)
@@ -1691,10 +1625,6 @@ impl ModelView
             }
         }
 
-        entries.add(strings.cmd_UseRaster, .Options, func|view = me|() { view.setRenderMode(.Raster) },
-                    checked: .renderMode() == .Raster, bindId: "scope.model.useRaster")
-        entries.add(strings.cmd_UsePathTracing, .Options, func|view = me|() { view.setRenderMode(.PathTraced) },
-                    checked: .renderMode() == .PathTraced, disabled: not .canPathTrace(), bindId: "scope.model.usePathTracing")
         let minute = .settings.solarMinute
         let lighting = .lightingMode()
         if lighting != .Daylight
@@ -2080,27 +2010,24 @@ private impl ModelView
             return
         }
 
-        if .renderMode() == .Raster
+        if parsed.isSet.quality
         {
-            if parsed.isSet.quality
-            {
-                .setQuality(options.quality)
-            }
+            .setQuality(options.quality)
+        }
 
-            if parsed.isSet.debugView
-            {
-                .setRenderDebugView(options.debugView)
-            }
+        if parsed.isSet.debugView
+        {
+            .setRenderDebugView(options.debugView)
+        }
 
-            if options.gridCellStep
-            {
-                .stepGridCellSize(options.gridCellStep)
-            }
+        if options.gridCellStep
+        {
+            .stepGridCellSize(options.gridCellStep)
+        }
 
-            if options.gridMajorStep
-            {
-                .stepGridMajor(options.gridMajorStep)
-            }
+        if options.gridMajorStep
+        {
+            .stepGridMajor(options.gridMajorStep)
         }
 
         if parsed.isSet.clip
@@ -2123,27 +2050,24 @@ private impl ModelView
             return
         }
 
-        if .renderMode() == .Raster
+        for quality in RenderQualities
         {
-            for quality in RenderQualities
-            {
-                let title = Format.toString("% · %", local.ui_RenderQuality, .qualityLabel(quality))
-                let option = Viewer.enumOption("quality", quality)
-                entries.addInvocation(ModelTuning, [option.toString()], title, .Options, checked: .settings.quality == quality)
-            }
-
-            for mode in RenderDebugViews
-            {
-                let title = Format.toString("% · %", local.ui_RenderDiagnostics, renderDebugLabel(mode))
-                let option = Viewer.enumOption("debugView", mode)
-                entries.addInvocation(ModelTuning, [option.toString()], title, .Information, checked: .settings.renderDebugView == mode)
-            }
-
-            entries.addInvocation(ModelTuning, ["--gridCellStep=-1"], Format.toString("% −", local.ui_GridCellSize), .Minus)
-            entries.addInvocation(ModelTuning, ["--gridCellStep=1"], Format.toString("% +", local.ui_GridCellSize), .Plus)
-            entries.addInvocation(ModelTuning, ["--gridMajorStep=-1"], Format.toString("% −", local.ui_GridMajorEvery), .Minus)
-            entries.addInvocation(ModelTuning, ["--gridMajorStep=1"], Format.toString("% +", local.ui_GridMajorEvery), .Plus)
+            let title = Format.toString("% · %", local.ui_RenderQuality, .qualityLabel(quality))
+            let option = Viewer.enumOption("quality", quality)
+            entries.addInvocation(ModelTuning, [option.toString()], title, .Options, checked: .settings.quality == quality)
         }
+
+        for mode in RenderDebugViews
+        {
+            let title = Format.toString("% · %", local.ui_RenderDiagnostics, renderDebugLabel(mode))
+            let option = Viewer.enumOption("debugView", mode)
+            entries.addInvocation(ModelTuning, [option.toString()], title, .Information, checked: .settings.renderDebugView == mode)
+        }
+
+        entries.addInvocation(ModelTuning, ["--gridCellStep=-1"], Format.toString("% −", local.ui_GridCellSize), .Minus)
+        entries.addInvocation(ModelTuning, ["--gridCellStep=1"], Format.toString("% +", local.ui_GridCellSize), .Plus)
+        entries.addInvocation(ModelTuning, ["--gridMajorStep=-1"], Format.toString("% −", local.ui_GridMajorEvery), .Minus)
+        entries.addInvocation(ModelTuning, ["--gridMajorStep=1"], Format.toString("% +", local.ui_GridMajorEvery), .Plus)
 
         if not .clipNames.isEmpty()
         {

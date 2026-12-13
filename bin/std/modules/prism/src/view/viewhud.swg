@@ -61,7 +61,6 @@ internal impl ViewHudState
         }
 
         var labels: Array!{DebugDraw.HudLabel}
-        labels.add({String.from(settings.mode == .PathTraced ? "Path traced" : "Raster"), false})
         if settings.screenSpace.debugView != .None
         {
             labels.add({String.from(debugViewLabel(settings.screenSpace.debugView)), true})

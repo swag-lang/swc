@@ -134,7 +134,7 @@ impl TracedReflections
             // The trace starts with the traced scene, whose push constants it shares, and reads
             // the probe volume; the other passes are screen-space passes.
             var trace = String.from("#version 450\n#define TRACED_REFLECTION_TRACE\n")
-            trace += cast(string, PathTracer.RayTraceSource)
+            trace += cast(string, RayScene.ShaderSource)
             trace += cast(string, ScreenSource)
             trace += cast(string, CommonSource)
             trace += cast(string, ProbesSource)

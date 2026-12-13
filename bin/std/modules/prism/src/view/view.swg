@@ -126,7 +126,6 @@ struct View
     wake:   Sync.Event     // Signaled when the owner leaves work for the worker.
     ready:  Sync.Event     // Signaled when the worker started, or published a frame.
     activity: ViewActivityLog
-    pathTracingSupported: bool     // Fixed when the worker opens its device.
     screenSpaceLightingSupported: bool
     mutex:  Swag.Mutex     // Guards every field below.
 
@@ -256,15 +255,11 @@ impl View
         return .serial
     }
 
-    // Reports whether this view's device supports [[Prism.RenderMode.PathTraced]].
-    mtd const supportsPathTracing()->bool => .pathTracingSupported
-
     // Reports whether this view's device can compute [[Prism.ScreenSpaceSettings]].
     mtd const supportsScreenSpaceLighting()->bool => .screenSpaceLightingSupported
 
     // Sets the rendering options for following scenes and frame requests.
     // Set tracing options before handing over the scene so its upload builds the traced geometry.
-    // Switching to [[Prism.RenderMode.PathTraced]] after upload prepares it on the next request.
     mtd setRenderSettings(settings: RenderSettings)
     {
         Sync.scopedLock(ref .mutex)
@@ -470,7 +465,6 @@ private impl View
         renderer.activity = activity
         renderer.baker.activity = activity
         var swappedPipelines = 0_u32
-        view.pathTracingSupported = RayScene.isSupported(device)
         view.screenSpaceLightingSupported = ScreenSpaceLighting.supports(device.features())
         view.ready.signal()
 
@@ -666,14 +660,6 @@ private impl View
             }
 
             hudState.updateLabels(ref view.hud, request.settings, players.toSlice())
-
-            if failure.isEmpty() and view.pathTracingSupported and request.settings.mode == .PathTraced and renderer.settings.mode != .PathTraced
-            {
-                catch renderer.preparePathTracing(ref scene) as error
-                {
-                    failure = Format.toString("cannot prepare path tracing: %", Errors.message(error))
-                }
-            }
 
             // A completed shader cook can replace a mask fallback between submissions.
             // Redraw its depth before trusting tiles produced by the previous pipeline.

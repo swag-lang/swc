@@ -10,9 +10,8 @@ struct RayPlacement
     primitive: u32          // Primitive of the scene, whose bottom level the instance places.
 }
 
-// The acceleration structures of a [[RayScene]], on a device with ray queries: with them the
-// renderer's path tracer and traced emissive lighting and reflections can use them through
-// `shaders/raytrace.glsl`.
+// The acceleration structures of a [[RayScene]], shared by traced lighting passes on devices
+// with ray queries through `shaders/raytrace.glsl`.
 //
 // The bottom levels are built once per upload, one per primitive of the scene, from a copy of its
 // vertex positions and of its triangle records in record order: the primitive index of a hit,

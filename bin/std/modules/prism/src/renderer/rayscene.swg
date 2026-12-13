@@ -60,7 +60,7 @@ struct TracedInstance
     toWorld:    [3] Vector4     // Rows of the affine transform to the world, for column vectors.
     toObject:   [3] Vector4     // Rows of its inverse.
     primitive:  u32
-    firstLight: u32             // First emissive triangle record of the instance, `NoLight` for none.
+    padding:    u32
     offset:     f32             // How far the traced surface may lie from the drawn one, in world units: the error of a proxy level times the instance's largest scale.
     deforming:  u32             // The raster surface uses a skin or morph pose: probe traces skip it.
 }
@@ -137,10 +137,8 @@ struct TraceFrameData
     environmentRotation:    Matrix4x4     // Turns world directions into environment directions.
     cameraPosition:         Vector4       // Exposure scale in W.
     environment:            Vector4       // Intensity, then the bits of the cube entry and its sampler entry.
-    counts:                 [4] u32       // Emissive triangles, punctual lights, environment grid width and height.
+    counts:                 [4] u32       // Emissive triangles and punctual lights.
     structures:             [4] u32       // Top level of Prism.RayTracingScene in the acceleration structure table, zero for none.
-    sun:                    Vector4       // Direction toward the visible sun and cosine of its angular radius.
-    sunDisk:                Vector4       // Radiance of the visible solar disk.
 }
 
 // Push constants of the traced compute passes: the tables of `shaders/raytrace.glsl`.
@@ -148,7 +146,7 @@ struct TraceConstants
 {
     sceneTables: [4] u32     // Primitive nodes, vertices, triangles, primitives.
     worldTables: [4] u32     // Instance nodes, instances, materials, frame constants.
-    lightTables: [4] u32     // Emissive triangles, their alias table, punctual lights, environment alias table.
+    lightTables: [4] u32     // Emissive triangles, their alias table and punctual lights.
     passTables:  [4] u32
     passParams:  [4] u32     // Width and height of the frame, frame or sample index, flags.
 }
@@ -363,62 +361,6 @@ func elementsOf!{T}(values: [..] const T)->[..] const Vector4
     return Swag.makeSlice(cast([*] const Vector4, cast([*] const void, values.buffer)), values.count * #sizeof(T) / #sizeof(Vector4))
 }
 
-// Returns the alias table entries of an equirectangular radiance image, as `shaders/raytrace.glsl`
-// samples the environment: a `width` by `height` grid of cells from the zenith down, each chosen
-// with a probability proportional to its mean luminance times its solid angle.
-//
-// A floor of a thousandth of the mean weight keeps every direction reachable, which keeps the
-// estimate unbiased where the grid underestimates a small bright source.
-func environmentTable(image: Pixel.Image, width, height: u32)->Array!{AliasEntry}
-{
-    const Taps = 4
-
-    let pixels = image.convertedTo(.RGBAF32)
-    let texels = cast([*] const f32, pixels.pixels.toSlice().buffer)
-    let columns = cast(u32, pixels.width)
-    let rows    = cast(u32, pixels.height)
-
-    var weights: Array!{f32}
-    weights.resize(cast(u64, width) * height)
-    var total = 0.0_f64
-    for row in height
-    {
-        let sine = Math.sin((cast(f32, row) + 0.5) / cast(f32, height) * Math.ConstF32.Pi)
-        for column in width
-        {
-            var sum = 0.0_f32
-            for ty in Taps
-            {
-                for tx in Taps
-                {
-                    let u = (cast(f32, column) + (cast(f32, tx) + 0.5) / Taps) / cast(f32, width)
-                    let v = (cast(f32, row) + (cast(f32, ty) + 0.5) / Taps) / cast(f32, height)
-                    let x = Math.min(cast(u32, u * cast(f32, columns)), columns - 1)
-                    let y = Math.min(cast(u32, v * cast(f32, rows)), rows - 1)
-
-                    // Pixel.Image stores the bottom row first; the first grid row is the zenith.
-                    let index = (cast(u64, rows - 1 - y) * columns + x) * 4
-                    sum += 0.2126 * texels[index] + 0.7152 * texels[index + 1] + 0.0722 * texels[index + 2]
-                }
-            }
-
-            let weight = Math.max(sum / (Taps * Taps), 0) * sine
-            weights[cast(u64, row) * width + column] = weight
-            total += weight
-        }
-    }
-
-    let floor = cast(f32, total / cast(f64, weights.count) * 0.001) + 1e-12
-    for index in weights.count
-    {
-        weights[index] += floor
-    }
-
-    var table: AliasTable
-    table.build(weights.toSlice())
-    return table.entries
-}
-
 // The scene of the traced passes: what they need to cast rays against the world, shade what
 // the rays hit, and sample its lights.
 //
@@ -432,8 +374,7 @@ func environmentTable(image: Pixel.Image, width, height: u32)->Array!{AliasEntry
 // The light list gathers the emissive triangles of the world, each with its world vertices,
 // area and the power its material emits (emissive color times strength times the average of its
 // emissive map at its corners and center), and an alias table chooses them in proportion to it.
-// Punctual lights are listed as they are. The environment is chosen through an alias table over
-// a grid of its radiance.
+// Punctual lights are listed as they are, and the environment is read from its radiance cube.
 //
 // The hierarchies hold the bind geometry of skinned and morphed primitives. Persistent probe
 // lighting uses rigid surfaces, and screen-space lighting sees the current deformed pose.
@@ -506,15 +447,16 @@ struct RayScene
     lightTableArray: ElementArray
     punctualArray:   ElementArray
     frameArray:      ElementArray
-    environmentArray: ElementArray
     environmentCube:  Descriptor
     environmentSampler: Descriptor
-    environmentShown: maybe *const Environment     // Environment whose table `environmentArray` holds.
+    environmentShown: maybe *const Environment     // Environment whose radiance cube is bound.
     uploaded:         bool                         // Whether `upload` ran since the last release.
 }
 
 impl RayScene
 {
+    const ShaderSource = #include("shaders/raytrace.glsl")
+
     // Flags of `TracedMaterial.flags`.
     const UnlitFlag       = 1_u32
     const DoubleSidedFlag = 2_u32
@@ -523,13 +465,6 @@ impl RayScene
     const ShadowFilterFlag = 16_u32
     private const SkinDeformation  = 1_u8
     private const MorphDeformation = 2_u8
-
-    // Emissive triangle record of an instance without emission.
-    const NoLight = 0xFFFFFFFF_u32
-
-    // Grid of the environment's alias table.
-    const EnvironmentWidth  = 128_u32
-    const EnvironmentHeight = 64_u32
 
     // An update takes the staged proxies once they hold this many triangles, or once the oldest
     // waited this many frames (std.prism.024, stage 9).
@@ -569,7 +504,6 @@ impl RayScene
         .lightTableArray.release(device)
         .punctualArray.release(device)
         .frameArray.release(device)
-        .environmentArray.release(device)
         device.destroyDescriptor(.environmentCube)
         device.destroyDescriptor(.environmentSampler)
         .environmentCube    = {}
@@ -687,7 +621,7 @@ impl RayScene
     // Builds the instance hierarchy, the light list and the frame constants of `world` seen
     // through `frame`, and copies them to the GPU. `headlight` is a directional light standing
     // in for the lights of a world without any, black for none.
-    mtd prepareFrame(device: IDevice, world: *const RenderWorld, frame: TraceFrameData, environment: *const Environment, environmentTable: [..] const AliasEntry, cubeSampler: SamplerHandle, headlight: TracedLight, sun: RenderLight) fail
+    mtd prepareFrame(device: IDevice, world: *const RenderWorld, frame: TraceFrameData, environment: *const Environment, cubeSampler: SamplerHandle, headlight: TracedLight, sun: RenderLight) fail
     {
         Swag.assert(.uploaded, "upload a scene before tracing it")
         .frame = frame
@@ -711,7 +645,7 @@ impl RayScene
             let morph     = world.weightCounts[slot] != 0 ? MorphDeformation : 0_u8
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
             {
-                var instance = TracedInstance{toWorld: affineRows(transform), toObject: affineRows(inverse), primitive: cast(u32, primitive), firstLight: NoLight}
+                var instance = TracedInstance{toWorld: affineRows(transform), toObject: affineRows(inverse), primitive: cast(u32, primitive)}
                 if .offsets and .errors[primitive] > 0
                 {
                     instance.offset = .errors[primitive] * largestScale(transform)
@@ -720,7 +654,6 @@ impl RayScene
                 instance.deforming = cast(u32, (.deformation[primitive] & (skin | morph)) != 0)
                 if not .emission[primitive].isEmpty()
                 {
-                    instance.firstLight = cast(u32, .lights.count)
                     .addLights(cast(u32, primitive), transform)
                 }
 
@@ -800,13 +733,9 @@ impl RayScene
             .punctual.add(TracedLight{})
         }
 
-        try .prepareEnvironment(device, environment, environmentTable, cubeSampler)
+        try .prepareEnvironment(device, environment, cubeSampler)
         .frame.environmentRotation = environment.uniforms().rotation
         .frame.environment = {environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), 0}
-        .frame.sun         = environment.sun
-        .frame.sunDisk     = environment.sunDisk
-        .frame.counts[2]   = EnvironmentWidth
-        .frame.counts[3]   = EnvironmentHeight
         try .lightArray.write(device, elementsOf(.lights.toSlice()))
         try .lightTableArray.write(device, elementsOf(.lightTable.entries.toSlice()))
         try .punctualArray.write(device, elementsOf(.punctual.toSlice()))
@@ -846,7 +775,7 @@ impl RayScene
         var result: #returntype
         result.sceneTables = [.blasNodeArray.descriptor.index, .vertexArray.descriptor.index, .triangleArray.descriptor.index, .primitiveArray.descriptor.index]
         result.worldTables = [.tlasNodeArray.descriptor.index, .instanceArray.descriptor.index, .materialArray.descriptor.index, .frameArray.descriptor.index]
-        result.lightTables = [.lightArray.descriptor.index, .lightTableArray.descriptor.index, .punctualArray.descriptor.index, .environmentArray.descriptor.index]
+        result.lightTables = [.lightArray.descriptor.index, .lightTableArray.descriptor.index, .punctualArray.descriptor.index, 0]
         return result
     }
 }
@@ -1319,8 +1248,8 @@ private impl RayScene
         }
     }
 
-    // Changes the cube and its alias table together. The renderer keeps the same clamp sampler.
-    mtd prepareEnvironment(device: IDevice, environment: *const Environment, table: [..] const AliasEntry, cubeSampler: SamplerHandle) fail
+    // Binds the radiance cube. The renderer keeps the same clamp sampler.
+    mtd prepareEnvironment(device: IDevice, environment: *const Environment, cubeSampler: SamplerHandle) fail
     {
         if .environmentShown == environment
         {
@@ -1334,7 +1263,6 @@ private impl RayScene
             .environmentSampler = try device.createSamplerDescriptor(cubeSampler)
         }
 
-        try .environmentArray.write(device, elementsOf(table))
         device.destroyDescriptor(.environmentCube)
         .environmentCube  = cube
         .environmentShown = environment

@@ -47,7 +47,10 @@ impl EmissiveLighting
     func create(device: IDevice)->EmissiveLighting fail
     {
         var result: #returntype
-        result.pipeline = try device.createComputePipeline({shaders: {glslCompute: PathTracer.traceSource(cast(string, Shader))},
+        var source = String.from("#version 450\n")
+        source += cast(string, RayScene.ShaderSource)
+        source += cast(string, Shader)
+        result.pipeline = try device.createComputePipeline({shaders: {glslCompute: source},
                                                            pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
         return result
     }

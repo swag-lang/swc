@@ -994,7 +994,6 @@ internal impl Renderer
         if .rayScene.uploaded
         {
             try .rayScene.retexture(.device, old, texture)
-            .pathTracer.restart()
         }
 
         .device.destroyDescriptor(oldEntry)

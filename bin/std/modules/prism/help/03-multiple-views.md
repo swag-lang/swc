@@ -52,7 +52,7 @@ so that Prism can prepare one shared traced scene.
 ## Use a view as a material texture
 
 Create a sampled RGBA8 target for the camera feed. Bind that target through
-[[Prism.ViewTexture]] on the receiving raster view. A monitor material can use the emissive
+[[Prism.ViewTexture]] on the receiving view. A monitor material can use the emissive
 slot with a white emissive factor. The material uses the existing UVs and Prism decodes
 the feed's sRGB color when shading it.
 

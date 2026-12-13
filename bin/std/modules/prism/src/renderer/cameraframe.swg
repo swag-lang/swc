@@ -109,7 +109,7 @@ struct ViewCulling
 impl ViewCulling
 {
     // A view's dependents start after every slot range has been culled and joined in slot order.
-    mtd schedule(graph: *TaskGraph, world: *const RenderWorld, planes: *const CullPlanes, items: *Array!{DrawItem}, profiler: *FrameProfiler, parallelViews: bool)->TaskNode
+    mtd schedule(graph: *TaskGraph, world: *const RenderWorld, planes: *const CullPlanes, items: *Array!{DrawItem}, profiler: *FrameProfiler, useWorkers: bool)->TaskNode
     {
         let cull  = me
         let slots = world.slotCount()
@@ -122,7 +122,7 @@ impl ViewCulling
                 world.cull(deref planes, 0, slots, items)
                 profiler.endJob(mark)
             }
-            return parallelViews ? graph.add(body) : graph.addCaller(body)
+            return useWorkers ? graph.add(body) : graph.addCaller(body)
         }
 
         return graph.add(func|cull, world, planes, items, profiler, slots|(job)

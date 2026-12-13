@@ -1076,26 +1076,41 @@ impl Renderer
         let renderer = me
         let input    = ref request
         let features = .device.features()
-        let cull     = scheduleCamera(ref .frameJobs, world, input, ref .viewState, ref frame, ref features, .lighting, false)
+        let upload   = .scheduleDrawTable(world, ref .frameProfiler)
+        let parallelCull = world.slotCount() >= RenderWorld.CullBatch * 2
+        let cull = scheduleCamera(ref .frameJobs, world, input, ref .viewState, ref frame, ref features, .lighting, parallelCull)
         let draw     = .frameJobs.addCaller(func|renderer, world, input, ref frame, picking|(_) fail
         {
             try renderer.renderView(world, input, ref frame, picking)
         })
         .frameJobs.precede(cull, draw)
+        .frameJobs.precede(upload, draw)
         defer .frameJobs.reset()
         try .frameJobs.run()
     }
 
-    private func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, features: *const DeviceFeatures, lighting, parallelViews: bool)->Threading.TaskNode
+    private func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, features: *const DeviceFeatures, lighting, useWorkers: bool)->Threading.TaskNode
     {
         let body = func|request, state, frame, features, lighting|(_: Threading.TaskJob) fail
         {
             frame.prepare(request.camera, ref request.settings, state, deref features, lighting)
         }
-        let prepare = parallelViews ? graph.add(body) : graph.addCaller(body)
-        let cull    = state.culling.schedule(graph, world, ref frame.planes, ref state.drawItems, ref state.frameProfiler, parallelViews)
+        let prepare = useWorkers ? graph.add(body) : graph.addCaller(body)
+        let cull    = state.culling.schedule(graph, world, ref frame.planes, ref state.drawItems, ref state.frameProfiler, useWorkers)
         graph.precede(prepare, cull)
         return cull
+    }
+
+    // The draw table contains world transforms, so one upload serves every view of the frame.
+    private mtd scheduleDrawTable(world: *const RenderWorld, profiler: *FrameProfiler)->Threading.TaskNode
+    {
+        let renderer = me
+        return .frameJobs.addCaller(func|renderer, world, profiler|(_) fail
+        {
+            let mark = profiler.beginJob("draw table upload")
+            defer profiler.endJob(mark)
+            try renderer.uploadDrawTable(world)
+        })
     }
 
     private mtd renderView(world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, picking: TargetHandle = {}) fail
@@ -1182,8 +1197,8 @@ impl Renderer
         try .deformation.uploadFrame(.device, world)
         profiler.endJob(deforming)
 
-        let drawing = profiler.beginJob("draw table upload")
-        try .uploadTables(world)
+        let drawing = profiler.beginJob("material table upload")
+        try .uploadMaterialTable()
         profiler.endJob(drawing)
 
         // Casters with opacity sample their textures at the frame's texture bias. Streaming
@@ -1943,24 +1958,22 @@ impl Renderer
 
         let renderer = me
         let features = .device.features()
-        var previous: Threading.TaskNode
+        let profiler = ref (unwrap .stateOf(views[0].view)).frameProfiler
+        let parallelCull = views.count > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
+        var previous = .scheduleDrawTable(world, profiler)
         for request, index in views
         {
             let state  = unwrap .stateOf(request.view)
             let frame  = ref .cameraFrames[index]
             let input  = ref views[index]
-            let cull   = scheduleCamera(ref .frameJobs, world, input, state, frame, ref features, .lighting, views.count > 1)
+            let cull   = scheduleCamera(ref .frameJobs, world, input, state, frame, ref features, .lighting, parallelCull)
             let draw   = .frameJobs.addCaller(func|renderer, world, input, state, frame|(_) fail
             {
                 try renderer.renderViewRequest(world, input, state, frame)
             })
             .frameJobs.precede(cull, draw)
-            if previous.isValid()
-            {
-                // Views share GPU tables and may sample the targets of earlier draws.
-                .frameJobs.precede(previous, draw)
-            }
-
+            // Views share GPU tables and may sample the targets of earlier draws.
+            .frameJobs.precede(previous, draw)
             previous = draw
         }
 
@@ -2391,13 +2404,15 @@ private impl Renderer
         .materialsDirty.markAll()
     }
 
-    // Writes the records of the material table that changed, and the draw records of the instances of `world`
-    // that changed into the frame's draw table: one range, from the first changed record to the
-    // last, so a frame that moves a few instances uploads a few records.
-    mtd uploadTables(world: *const RenderWorld) fail
+    // Writes material edits and the texture bindings of the active view.
+    mtd uploadMaterialTable() fail
     {
         try .materialsDirty.write(.device, ref .materialBuffer, elementsOf(.materialTable.toSlice()), #sizeof(MaterialRecord) / #sizeof(Vector4))
+    }
 
+    // Writes the changed instance transforms in one range, from the first edited slot to the last.
+    mtd uploadDrawTable(world: *const RenderWorld) fail
+    {
         let count = world.transforms.count
         if not count
         {

@@ -211,12 +211,24 @@ enum BackgroundMode
     Environment     // The environment that lights the scene, as seen from the camera.
 }
 
+// Clear-sky daylight at the equinox at 20 degrees north. Noon follows the horizontal bearing
+// of the first directional light, or +Z in a scene without a directional bearing. +Y is up.
+struct SolarSkySettings
+{
+    public
+    {
+        enabled: bool             // Lights the scene with the sky. Replaces its first directional light, or adds one if needed.
+        hour:    f32 = 12         // Local solar time in decimal hours, clamped to 6 through 18. Non-finite values use noon.
+    }
+}
+
 // How a [[Prism.Renderer]] lights a scene and turns its light into display colors.
 //
 // Surfaces are lit by the renderer's environment ([[Prism.Renderer.setEnvironment]], a neutral
 // studio by default), scaled by `environmentIntensity` and turned about the vertical axis by
 // `environmentRotation`, plus an optional headlight, a white directional light that comes from
-// above and to the left of the viewer wherever the camera stands.
+// above and to the left of the viewer wherever the camera stands. The solar sky supplies its own
+// orientation and takes precedence over an environment image while it is enabled.
 struct RenderSettings
 {
     public
@@ -241,6 +253,7 @@ struct RenderSettings
         pathTracing:          PathTracing                 // Paths of the path traced mode.
         emissiveLights:       bool                        // Whether emissive surfaces light the opaque surfaces of the raster frame, through shadow rays; set before uploading the scene.
         drawsPerList:         u32 = 2048                  // Fewest draws a part of a pass records when a pass of many draws is recorded and translated in parallel parts; zero records every pass whole.
+        solarSky:             SolarSkySettings            // Clear-sky daylight with a directional sun, used in natural lighting.
     }
 }
 

@@ -139,6 +139,8 @@ struct TraceFrameData
     environment:            Vector4       // Intensity, then the bits of the cube entry and its sampler entry.
     counts:                 [4] u32       // Emissive triangles, punctual lights, environment grid width and height.
     structures:             [4] u32       // Top level of Prism.RayTracingScene in the acceleration structure table, zero for none.
+    sun:                    Vector4       // Direction toward the visible sun and cosine of its angular radius.
+    sunDisk:                Vector4       // Radiance of the visible solar disk.
 }
 
 // Push constants of the traced compute passes: the tables of `shaders/raytrace.glsl`.
@@ -685,7 +687,7 @@ impl RayScene
     // Builds the instance hierarchy, the light list and the frame constants of `world` seen
     // through `frame`, and copies them to the GPU. `headlight` is a directional light standing
     // in for the lights of a world without any, black for none.
-    mtd prepareFrame(device: IDevice, world: *const RenderWorld, frame: TraceFrameData, environment: *const Environment, environmentTable: [..] const AliasEntry, cubeSampler: SamplerHandle, headlight: TracedLight) fail
+    mtd prepareFrame(device: IDevice, world: *const RenderWorld, frame: TraceFrameData, environment: *const Environment, environmentTable: [..] const AliasEntry, cubeSampler: SamplerHandle, headlight: TracedLight, sun: RenderLight) fail
     {
         Swag.assert(.uploaded, "upload a scene before tracing it")
         .frame = frame
@@ -768,9 +770,16 @@ impl RayScene
 
         // Punctual lights as the world places them.
         .punctual.clear()
-        for light in world.lights.records where light.live
+        let lights = world.lights.records.toSlice()
+        let sunSlot = solarLightSlot(lights, sun)
+        let countLights = lights.count + cast(u64, sunSlot == lights.count)
+        for slot in countLights
         {
-            .punctual.add(TracedLight{light.position, light.range, light.direction, cast(u32, light.kind), light.radiance, 0, light.spotScale, light.spotOffset})
+            let light = slot == sunSlot ? sun : lights[slot]
+            if light.live
+            {
+                .punctual.add(TracedLight{light.position, light.range, light.direction, cast(u32, light.kind), light.radiance, 0, light.spotScale, light.spotOffset})
+            }
         }
 
         if .punctual.isEmpty() and not headlight.radiance.isZero()
@@ -794,6 +803,8 @@ impl RayScene
         try .prepareEnvironment(device, environment, environmentTable, cubeSampler)
         .frame.environmentRotation = environment.uniforms().rotation
         .frame.environment = {environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), 0}
+        .frame.sun         = environment.sun
+        .frame.sunDisk     = environment.sunDisk
         .frame.counts[2]   = EnvironmentWidth
         .frame.counts[3]   = EnvironmentHeight
         try .lightArray.write(device, elementsOf(.lights.toSlice()))
@@ -1308,7 +1319,7 @@ private impl RayScene
         }
     }
 
-    // Uploads the alias table of the environment when it changed, and its cube's table entries.
+    // Changes the cube and its alias table together. The renderer keeps the same clamp sampler.
     mtd prepareEnvironment(device: IDevice, environment: *const Environment, table: [..] const AliasEntry, cubeSampler: SamplerHandle) fail
     {
         if .environmentShown == environment
@@ -1316,11 +1327,16 @@ private impl RayScene
             return
         }
 
-        device.destroyDescriptor(.environmentCube)
-        device.destroyDescriptor(.environmentSampler)
-        .environmentCube    = try device.createTextureDescriptor(environment.radiance.texture)
-        .environmentSampler = try device.createSamplerDescriptor(cubeSampler)
+        let cube = try device.createTextureDescriptor(environment.radiance.texture)
+        defer #fail device.destroyDescriptor(cube)
+        if not .environmentSampler.isValid()
+        {
+            .environmentSampler = try device.createSamplerDescriptor(cubeSampler)
+        }
+
         try .environmentArray.write(device, elementsOf(table))
+        device.destroyDescriptor(.environmentCube)
+        .environmentCube  = cube
         .environmentShown = environment
     }
 }

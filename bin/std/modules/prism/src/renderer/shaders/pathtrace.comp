@@ -75,6 +75,8 @@ void main()
             }
 
             vec3 environment = traceEnvironmentRadiance(direction);
+            if (bounce == 0u)
+                environment += solarDiskRadiance(direction, traceFrame.sun, traceFrame.sunDisk.rgb, 1e-7) * traceFrame.environment.x;
             float weight = bounce == 0u ? 1.0 : tracePowerHeuristic(lastPdf, traceEnvironmentPdf(direction));
             radiance += throughput * environment * weight;
             break;

@@ -272,6 +272,7 @@ impl ForwardPass
     // Uniform block bindings of the forward pipelines: what a pass binds once.
     const FrameBinding       = 0_u32
     const EnvironmentBinding = 1_u32
+    const SolarDiskBinding   = 2_u32
 
     // Texture units of what a pass binds once: the environment, then the copy of the opaque
     // scene that transmission refracts, then the textures of the light grid: the shadow atlas,
@@ -283,6 +284,7 @@ impl ForwardPass
 
     // Names of the uniform blocks, by binding.
     const UniformBlocks: [2] string = ["Frame", Environment.UniformBlockName]
+    const BackgroundUniformBlocks: [3] string = [UniformBlocks[0], UniformBlocks[1], "SolarDisk"]
 
     // Names of the samplers, by texture unit.
     const Samplers: [8] string = ["environmentSpecularMap", "environmentIrradianceMap", "environmentBrdfTable", "environmentSheenMap",
@@ -295,7 +297,7 @@ impl ForwardPass
     func bindFrame(renderer: *const Renderer, frame: FrameUniforms, commands: *CommandList)
     {
         commands.setUniforms(FrameBinding, frame)
-        renderer.baker.bind(commands, unwrap renderer.environment, EnvironmentUnit, EnvironmentBinding)
+        renderer.baker.bind(commands, unwrap renderer.frameEnvironment, EnvironmentUnit, EnvironmentBinding)
         if renderer.lighting
         {
             renderer.lightGrid.bindTextures(commands, ShadowAtlasUnit)
@@ -333,6 +335,9 @@ impl IRenderPass for ForwardPass
         // the draws.
         if end > draws
         {
+            let environment = unwrap renderer.frameEnvironment
+            let disk: [2] Vector4 = [environment.sun, environment.sunDisk]
+            commands.setUniforms(SolarDiskBinding, disk)
             commands.setPipeline(renderer.backgroundPipeline)
             commands.draw(3)
         }

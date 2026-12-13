@@ -42,6 +42,8 @@ struct ViewerSettings
     exposureStops: f32
     #[Properties.Category("Light"), Properties.Name("Environment Rotation"), Properties.Description("Degrees, counter-clockwise seen from above."), Properties.MinMax(-180, 180)]
     environmentRotation: f32
+    #[Properties.Hidden]
+    solarMinute: s32                         // Zero follows the scene's lighting.
     #[Properties.Category("Inspection"), Properties.Name("Debug Display"), Properties.Description("Shows the selected inspection drawings and readings.")]
     debugDisplayVisible: bool = true
     #[Properties.Category("Grid"), Properties.Name("Grid")]
@@ -161,6 +163,10 @@ impl ViewerSettings
     {
         .exposureStops       = Math.clamp(.exposureStops, -ExposureMax, ExposureMax)
         .environmentRotation = Math.clamp(.environmentRotation, -180, 180)
+        if .solarMinute != 0
+        {
+            .solarMinute = Math.clamp(.solarMinute, SolarTimeStart, SolarTimeEnd)
+        }
         .gridCellSize        = Math.max(.gridCellSize, 0)
         .gridMajorEvery      = Math.clamp(.gridMajorEvery, 2, 100)
     }
@@ -236,6 +242,15 @@ private const CellSizes: [?] f32 = [0, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.
 private const ExposureStep = 0.5_f32
 private const ExposureMax  = 6_f32
 private const RotationStep = 15_f32
+private const SolarTimeStart = 6 * 60
+private const SolarTimeNoon  = 12 * 60
+private const SolarTimeEnd   = 18 * 60
+private const SolarTimeStep  = 30
+
+private func solarTimeText(minute: s32)->String
+{
+    return minute == 0 ? String.from(texts().ui_SceneLighting) : Format.toString("%:%{02}", minute / 60, minute % 60)
+}
 
 // Minor cells along the side of a major cell the stepper offers.
 private const MajorSteps: [?] u32 = [2, 4, 5, 8, 10, 16, 20, 25, 50, 100]
@@ -353,13 +368,20 @@ func renderSettings(hasSceneLights: bool, mode: Prism.RenderMode, displayView: P
     // Meter the initial framing and keep the result while judging the model from other angles.
     result.autoExposure.lockAfterFrames = 16
     result.environmentRotation = Angle.fromDegrees(g_ViewerSettings.environmentRotation)
+    let solar = g_ViewerSettings.solarMinute != 0 and not result.neutralLighting
+    if solar
+    {
+        result.solarSky = {true, cast(f32, g_ViewerSettings.solarMinute) / 60}
+        result.background = .Environment
+        result.environmentIntensity = 1
+    }
     if g_ViewerSettings.debugDisplayVisible and not result.neutralLighting and displayView == .None
     {
         result.globalIllumination.debugView = g_ViewerSettings.renderDebugView
     }
 
     // Keep detail and hue in the highlights of a naturally lit scene.
-    if hasSceneLights and mode == .Raster and not result.neutralLighting and displayView == .None and result.globalIllumination.debugView == .None
+    if (hasSceneLights or solar) and mode == .Raster and not result.neutralLighting and displayView == .None and result.globalIllumination.debugView == .None
     {
         result.toneMapper = .Agx
         // Deep unlit recesses can fill much of the opening view. Meter the visible lit
@@ -977,7 +999,7 @@ impl ModelView
             return String.from(renderViewLabel(.renderView(), .showsNeutralLighting()))
 
         case .Light:
-            return exposureText(g_ViewerSettings.exposureStops)
+            return g_ViewerSettings.solarMinute != 0 ? solarTimeText(g_ViewerSettings.solarMinute) : exposureText(g_ViewerSettings.exposureStops)
 
         case .Display:
             return String.from(g_ViewerSettings.shows(.FrameRate) ? strings.ui_FrameRate : "")
@@ -1235,19 +1257,32 @@ impl ModelView
         return String.from(texts().ui_GridCellAuto)
     }
 
-    // Adds the background, exposure and environment rotation to the options.
+    // Adds solar time, exposure and the scene environment controls to the options.
     mtd describeLightOptions(page: *OptionSheet.Page)
     {
         let strings  = texts()
         let stops    = g_ViewerSettings.exposureStops
         let rotation = g_ViewerSettings.environmentRotation
-        .addSwitchRow(page, .EnvironmentBackground)
+        let minute   = g_ViewerSettings.solarMinute
+        page.addStepper(strings.ui_SolarTime, solarTimeText(minute),
+                        func|view = me|(step) { view.stepSolarTime(step) }, minute > SolarTimeStart, minute < SolarTimeEnd)
+        if minute == 0
+        {
+            .addSwitchRow(page, .EnvironmentBackground)
+        }
+        else
+        {
+            page.addAction(strings.cmd_RestoreSceneLighting, func|view = me|() { view.setSolarTime(0) })
+        }
         page.addStepper(strings.ui_Exposure,
                         exposureText(stops),
                         func|view = me|(step) { view.stepExposure(step) },
                         stops > -ExposureMax,
                         stops < ExposureMax)
-        page.addStepper(strings.ui_EnvironmentRotation, Format.toString(strings.ui_Degrees, rotation), func|view = me|(step) { view.stepEnvironmentRotation(step) })
+        if minute == 0
+        {
+            page.addStepper(strings.ui_EnvironmentRotation, Format.toString(strings.ui_Degrees, rotation), func|view = me|(step) { view.stepEnvironmentRotation(step) })
+        }
     }
 
     // Adds the grid with its cell and major cell to the options.
@@ -1310,6 +1345,30 @@ impl ModelView
         .gridChanged()
     }
 
+    mtd setSolarTime(minute: s32)
+    {
+        if g_ViewerSettings.solarMinute == minute and (minute == 0 or not g_ViewerSettings.neutralLighting)
+        {
+            return
+        }
+
+        g_ViewerSettings.solarMinute = minute
+        if minute != 0
+        {
+            g_ViewerSettings.neutralLighting = false
+        }
+
+        .gridChanged()
+        catch .app().saveState()
+    }
+
+    mtd stepSolarTime(step: s32)
+    {
+        let minute = g_ViewerSettings.solarMinute
+        let next = minute == 0 ? SolarTimeNoon : Math.clamp(minute + step * SolarTimeStep, SolarTimeStart, SolarTimeEnd)
+        .setSolarTime(next)
+    }
+
     // Gives the lens every option, in the order of the options sheet: a switch reads as the
     // command that flips it, a stepper as one command each way.
     mtd describeLens(entries: *Viewer.LensEntries)
@@ -1334,11 +1393,22 @@ impl ModelView
                     checked: .renderMode() == .Raster, bindId: "scope.model.useRaster")
         entries.add(strings.cmd_UsePathTracing, .Options, func|view = me|() { view.setRenderMode(.PathTraced) },
                     checked: .renderMode() == .PathTraced, disabled: not .canPathTrace(), bindId: "scope.model.usePathTracing")
-        .addSwitchEntry(entries, .EnvironmentBackground)
+        let minute = g_ViewerSettings.solarMinute
+        if minute == 0
+        {
+            entries.add(strings.cmd_EnableSolarSky, .Appearance, func|view = me|() { view.setSolarTime(SolarTimeNoon) }, bindId: "scope.model.enableSolarSky")
+            .addSwitchEntry(entries, .EnvironmentBackground)
+            entries.add(strings.cmd_TurnEnvironmentLeft, .Undo, func|view = me|() { view.stepEnvironmentRotation(1) }, bindId: "scope.model.environmentLeft")
+            entries.add(strings.cmd_TurnEnvironmentRight, .Redo, func|view = me|() { view.stepEnvironmentRotation(-1) }, bindId: "scope.model.environmentRight")
+        }
+        else
+        {
+            entries.add(strings.cmd_RestoreSceneLighting, .Appearance, func|view = me|() { view.setSolarTime(0) }, bindId: "scope.model.restoreSceneLighting")
+            entries.add(strings.cmd_EarlierSolarTime, .Minus, func|view = me|() { view.stepSolarTime(-1) }, disabled: minute <= SolarTimeStart, bindId: "scope.model.earlierSolarTime")
+            entries.add(strings.cmd_LaterSolarTime, .Plus, func|view = me|() { view.stepSolarTime(1) }, disabled: minute >= SolarTimeEnd, bindId: "scope.model.laterSolarTime")
+        }
         entries.add(strings.cmd_IncreaseExposure, .Plus, func|view = me|() { view.stepExposure(1) }, disabled: stops >= ExposureMax, bindId: "scope.model.exposureUp")
         entries.add(strings.cmd_DecreaseExposure, .Minus, func|view = me|() { view.stepExposure(-1) }, disabled: stops <= -ExposureMax, bindId: "scope.model.exposureDown")
-        entries.add(strings.cmd_TurnEnvironmentLeft, .Undo, func|view = me|() { view.stepEnvironmentRotation(1) }, bindId: "scope.model.environmentLeft")
-        entries.add(strings.cmd_TurnEnvironmentRight, .Redo, func|view = me|() { view.stepEnvironmentRotation(-1) }, bindId: "scope.model.environmentRight")
         .addSwitchEntry(entries, .DebugDisplay)
         for option in DisplaySwitches
         {

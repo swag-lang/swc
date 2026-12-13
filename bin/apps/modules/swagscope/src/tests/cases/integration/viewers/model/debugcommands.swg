@@ -101,11 +101,11 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     var light: OptionSheet.Page
     rows[1].buildLink(ref light)
     let lightRows = light.rows.toSlice()
-    Swag.require(lightRows.count == 3 and
-                 lightRows[0].kind == .Toggle and
-                 lightRows[0].checked and
-                 lightRows[1].kind == .Stepper and
-                 lightRows[2].kind == .Stepper)
+    Swag.require(lightRows.count == 4 and
+                 lightRows[0].kind == .Stepper and lightRows[0].label.text == "Heure solaire" and
+                 lightRows[0].value.text == strings.ui_SceneLighting and
+                 lightRows[1].kind == .Toggle and lightRows[1].checked and
+                 lightRows[2].kind == .Stepper and lightRows[3].kind == .Stepper)
 
     var display: OptionSheet.Page
     rows[2].buildLink(ref display)
@@ -165,6 +165,16 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
         deref driven = true
         let labels = Viewers.Model.texts()
+        Swag.require(sheet.activateRow(labels.ui_Light))
+        Swag.require(sheet.activateRow(labels.ui_SolarTime, 1) and sheet.page.rows[0].value.text == "12:00")
+        Swag.require(sheet.activateRow(labels.ui_SolarTime, 1) and sheet.page.rows[0].value.text == "12:30")
+        let daylight = Viewers.Model.renderSettings(false, .Raster, .None)
+        Swag.require(daylight.solarSky.enabled and daylight.solarSky.hour == 12.5 and daylight.background == .Environment)
+        Swag.require(sheet.activateRow(labels.ui_SolarTime, -10) and sheet.page.rows[0].value.text == "7:30")
+        Swag.require(sheet.activateRow(labels.ui_SolarTime, -10) and sheet.page.rows[0].value.text == "6:00")
+        Swag.require(not sheet.page.rows[0].canDecrease)
+        Swag.require(sheet.activateRow(labels.cmd_RestoreSceneLighting) and sheet.page.rows[0].value.text == labels.ui_SceneLighting)
+        sheet.back()
         Swag.require(sheet.activateRow(labels.ui_Display))
         discard host.render(window)
         for index in 6
@@ -207,6 +217,12 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     sheet.doModal(view.optionsButton, autoDestroy: true)
     host.app.sigFrame.clear()
     Swag.require(driven and File.exists(stateFile))
+
+    discard runModelLensRow(ref host, view, strings.cmd_EnableSolarSky)
+    discard runModelLensRow(ref host, view, strings.cmd_LaterSolarTime)
+    Swag.require(Viewers.Model.g_ViewerSettings.solarMinute == 750)
+    discard runModelLensRow(ref host, view, strings.cmd_RestoreSceneLighting)
+    Swag.require(Viewers.Model.g_ViewerSettings.solarMinute == 0 and Viewers.Model.g_ViewerSettings.environmentBackground)
 
     if view.canPathTrace()
     {

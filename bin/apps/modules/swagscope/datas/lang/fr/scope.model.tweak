@@ -13,6 +13,8 @@ ui_Exposure       Exposition
 ui_ExposureStops  % IL
 ui_ExposureRaised +% IL
 ui_EnvironmentRotation Rotation
+ui_SolarTime      Heure solaire
+ui_SceneLighting  Éclairage de la scène
 ui_Degrees        %°
 ui_Animation      Animation
 ui_Clip           Séquence
@@ -72,6 +74,10 @@ cmd_IncreaseExposure Augmenter l'exposition
 cmd_DecreaseExposure Diminuer l'exposition
 cmd_TurnEnvironmentLeft Tourner l'environnement vers la gauche
 cmd_TurnEnvironmentRight Tourner l'environnement vers la droite
+cmd_EnableSolarSky Activer le ciel physique
+cmd_RestoreSceneLighting Rétablir l'éclairage de la scène
+cmd_EarlierSolarTime Reculer l'heure solaire
+cmd_LaterSolarTime Avancer l'heure solaire
 ui_FrameRate      Images par seconde
 cmd_ShowFrameRate Afficher les images par seconde
 cmd_HideFrameRate Masquer les images par seconde

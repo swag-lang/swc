@@ -182,6 +182,11 @@ struct Renderer
     baker:              EnvironmentBaker
     environment:        maybe *Environment       // Environment of following frames, one of `environments`; the studio when the first frame finds none.
     environments:       Array!{CachedEnvironment}
+    frameEnvironment:   maybe *Environment       // Panorama or solar sky selected for the current frame.
+    solarEnvironment:   CachedEnvironment
+    solarHour:          f32
+    solarSun:           RenderLight
+    environmentRevision: u64                     // Changes when the solar panorama is replaced.
     transmissionCopy:   TextureHandle            // Copy of the opaque scene that transmission refracts.
     transmissionSize:   Vector2
     transmissionLevels: Array!{Descriptor}       // Storage entry of each level of the transmission copy, with `downsamplePipeline`.
@@ -300,6 +305,8 @@ impl Renderer
     // Settings of the default studio environment: its light is smooth, so a small cube and few
     // samples prefilter it without visible error, at a fraction of the Sample Viewer's cost.
     internal const StudioOptions = EnvironmentOptions{cubeSize: 128, specularSize: 128, specularLowestSize: 4, specularSamples: 128, sheenSize: 64, sheenSamples: 64}
+    private const SolarOptions = EnvironmentOptions{cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 32,
+                                                    irradianceSize: 16, sheenSize: 16, sheenSamples: 16}
 
     // Creates a renderer on `device`: compiles its fixed passes and prepares the BRDF table of its
     // environments.
@@ -355,9 +362,10 @@ impl Renderer
         var backgroundSource = String.from("#version 450\n")
         backgroundSource += cast(string, PreludeSource)
         backgroundSource += Environment.glslSource()
+        backgroundSource += cast(string, #include("../lighting/shaders/sundisk.glsl"))
         backgroundSource += cast(string, BackgroundShader)
         result.backgroundPipeline = try device.createPipeline({shaders: {cast(string, BackgroundVertex), backgroundSource},
-                                                               uniformBlocks: ForwardPass.UniformBlocks,
+                                                               uniformBlocks: ForwardPass.BackgroundUniformBlocks,
                                                                samplers: ForwardPass.Samplers,
                                                                cullMode: .None,
                                                                depthCompare: .LessEqual,
@@ -463,6 +471,7 @@ impl Renderer
         {
             Memory.delete(cached.environment)
         }
+        Memory.delete(.solarEnvironment.environment)
 
         if .imageStreaming
         {
@@ -518,12 +527,94 @@ impl Renderer
         deref baked = try .baker.bake(image, options)
         if .environments.count > Kept
         {
-            Memory.delete(.environments[0].environment)
+            .discardEnvironment(.environments[0].environment)
             .environments.removeAt(0)
         }
 
         .environments.add(CachedEnvironment{key, baked, environmentTable(image, RayScene.EnvironmentWidth, RayScene.EnvironmentHeight)})
         .environment = baked
+    }
+
+    // Selects the filtered panorama and the directional light used throughout this frame.
+    internal mtd prepareFrameEnvironment(world: *const RenderWorld) fail
+    {
+        let solar = .settings.solarSky.enabled and not .settings.neutralLighting
+        var azimuth = .settings.environmentRotation.radians
+        if solar
+        {
+            let requested = .settings.solarSky.hour
+            let hour = Math.isFinite(requested) ? Math.clamp(requested, 6, 18) : 12_f32
+            if not .solarEnvironment.environment or hour != .solarHour
+            {
+                let sky   = SolarSky.create(hour)
+                let image = sky.image()
+                let baked = Memory.new!{Environment}()
+                defer #fail Memory.delete(baked)
+                deref baked = try .baker.bakeImage(image, SolarOptions, false)
+                baked.sunDisk = sky.disk
+
+                .discardEnvironment(.solarEnvironment.environment)
+                .solarEnvironment.environment = baked
+                .solarEnvironment.sampling = environmentTable(image, RayScene.EnvironmentWidth, RayScene.EnvironmentHeight)
+                .solarHour = hour
+                .solarSun  = sky.sun
+                .environmentRevision += 1
+            }
+
+            .frameEnvironment = .solarEnvironment.environment
+            azimuth = 0
+            let lights = world.lights.records.toSlice()
+            let slot   = solarLightSlot(lights, .solarSun)
+            if slot < lights.count
+            {
+                let toward = -lights[slot].direction
+                if toward.x * toward.x + toward.z * toward.z > 1e-6
+                {
+                    azimuth = Math.atan2(toward.x, toward.z)
+                }
+            }
+        }
+        else
+        {
+            if not .environment
+            {
+                try .setEnvironment(Environment.studioImage(), StudioOptions)
+            }
+
+            .frameEnvironment = .environment
+        }
+
+        let environment = unwrap .frameEnvironment
+        environment.intensity = .settings.environmentIntensity
+        environment.rotation  = Quaternion.fromAxisAngle({0, 1, 0}, azimuth)
+        if solar
+        {
+            let toward = environment.rotation.rotate(-.solarSun.direction)
+            environment.sun = {toward.x, toward.y, toward.z, .solarSun.extentY}
+        }
+    }
+
+    internal mtd const frameSun()->RenderLight
+    {
+        if not .settings.solarSky.enabled or .settings.neutralLighting
+        {
+            return {}
+        }
+
+        let toward = (unwrap .frameEnvironment).sun
+        var result = .solarSun
+        result.direction = {-toward.x, -toward.y, -toward.z}
+        return result
+    }
+
+    private mtd discardEnvironment(environment: maybe *Environment)
+    {
+        if .rayScene.environmentShown == environment
+        {
+            .rayScene.environmentShown = null
+        }
+
+        Memory.delete(environment)
     }
 
     // Releases the GPU copy of the uploaded scene.
@@ -901,11 +992,7 @@ impl Renderer
         try .pumpImages()
         try .pumpMeshes()
 
-        // Only a frame lit by the studio pays for it, the first time.
-        if not .environment
-        {
-            try .setEnvironment(Environment.studioImage(), StudioOptions)
-        }
+        try .prepareFrameEnvironment(world)
 
         let neutral = .settings.neutralLighting
         if not neutral and .settings.mode == .PathTraced and .rayScene.uploaded
@@ -945,12 +1032,6 @@ impl Renderer
         frame.lightColor            = {.settings.headlight, .settings.headlight, .settings.headlight, 1}
         let exposure = neutral ? 1_f32 : .settings.exposure.scale
         frame.exposure              = {exposure, neutral ? 1_f32 : 0_f32, 0, 0}
-        with unwrap .environment
-        {
-            .intensity = me.settings.environmentIntensity
-            .rotation  = Quaternion.fromAxisAngle({0, 1, 0}, me.settings.environmentRotation.radians)
-        }
-
         // The probe diagnostics show measured data in the current view. A temporal image history
         // would reproject the atlas and spheres with motion vectors that belong to scene geometry.
         // Screen-space lighting (std.prism.023) needs the previous frame, and a jitter when asked.
@@ -960,7 +1041,7 @@ impl Renderer
         if not neutral
         {
             // Probes and shadows enclose the live instances, including moved and deformed meshes.
-            if .lighting and (.settings.globalIllumination.enabled or (.settings.shadows.enabled and world.lightCount() != 0))
+            if .lighting and (.settings.globalIllumination.enabled or (.settings.shadows.enabled and (world.lightCount() != 0 or .frameSun().live)))
             {
                 lightingBounds = world.bounds()
             }
@@ -1037,7 +1118,7 @@ impl Renderer
             let lights = profiler.beginJob("lights")
             shadowViews = try .prepareLights(world, lightingBounds, camera, aspect, width, height, lights)
             profiler.endJob(lights)
-            if world.lightCount()
+            if .lightGrid.lightCount()
             {
                 frame.lightColor = {}
             }
@@ -2082,11 +2163,11 @@ private impl Renderer
         view.height     = height
         view.exposure   = .settings.exposure.scale
         let gridding = .frameProfiler.beginJob("light grid", job)
-        .lightGrid.build(world, view)
+        .lightGrid.buildWithSun(world, view, .frameSun())
         .frameProfiler.endJob(gridding)
 
         var views = 0_u64
-        if .settings.shadows.enabled and world.lightCount()
+        if .settings.shadows.enabled and .lightGrid.lightCount()
         {
             let shadowing = .frameProfiler.beginJob("shadow culling", job)
             try .refreshShadowBias()
@@ -2225,7 +2306,7 @@ private impl Renderer
         headlight.direction = -toLight
         headlight.kind      = cast(u32, LightKind.Directional)
         headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
-        try .rayScene.prepareFrame(.device, world, traced, unwrap .environment, .environmentSampling(), .clampSampler, headlight)
+        try .rayScene.prepareFrame(.device, world, traced, unwrap .frameEnvironment, .environmentSampling(), .clampSampler, headlight, .frameSun())
         if .rayStructures.isBuilt()
         {
             try .rayStructures.prepareFrame(.device, ref .rayScene)
@@ -2386,7 +2467,12 @@ private impl Renderer
     // Returns the alias table of the directions of the current environment.
     internal mtd const environmentSampling()->[..] const AliasEntry
     {
-        for cached in .environments where cached.environment == .environment
+        if .frameEnvironment == .solarEnvironment.environment
+        {
+            return .solarEnvironment.sampling.toSlice()
+        }
+
+        for cached in .environments where cached.environment == .frameEnvironment
         {
             return cached.sampling.toSlice()
         }
@@ -2439,7 +2525,7 @@ private impl Renderer
     {
         // Coverage and the set of light integrals select the forward pipelines.
         let multisample = .settings.samples > 1
-        var punctualOnly = .settings.environmentIntensity == 0
+        var punctualOnly = .settings.environmentIntensity == 0 and not .frameSun().live
         for light in world.lights.records where light.live
         {
             if light.extentX > 0 or light.kind == .Tube or light.kind == .Rect or light.kind == .Disk

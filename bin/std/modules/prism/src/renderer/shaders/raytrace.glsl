@@ -37,6 +37,8 @@ struct TraceFrameData
     vec4  environment;             // Intensity, then the bits of the cube entry and its sampler entry.
     uvec4 counts;                  // Emissive triangles, punctual lights, environment grid width and height.
     uvec4 structures;              // Top level acceleration structure of the instances, zero for none.
+    vec4  sun;
+    vec4  sunDisk;
 };
 
 PRISM_BUFFER(TraceNodes) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceNodeBuffers);

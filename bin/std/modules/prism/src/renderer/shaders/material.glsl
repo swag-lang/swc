@@ -580,12 +580,17 @@ vec3 volumeTransmissionRay(vec3 n, vec3 v, float thickness, float ior)
     return meshLength > 0.0 ? refracted * (thickness / meshLength) : vec3(0.0);
 }
 
-// Light that travels `distance` through the volume, after Beer's law.
-vec3 applyVolumeAttenuation(vec3 radiance, float distance, vec3 attenuationColor, float attenuationDistance)
+// Light that travels through the volume. Dispersed wavelengths can travel different distances.
+vec3 applyVolumeAttenuation(vec3 radiance, vec3 distance, vec3 attenuationColor, float attenuationDistance)
 {
     if (attenuationDistance == 0.0)
         return radiance;
-    return pow(attenuationColor, vec3(distance / attenuationDistance)) * radiance;
+    return pow(attenuationColor, distance / attenuationDistance) * radiance;
+}
+
+vec3 applyVolumeAttenuation(vec3 radiance, float distance, vec3 attenuationColor, float attenuationDistance)
+{
+    return applyVolumeAttenuation(radiance, vec3(distance), attenuationColor, attenuationDistance);
 }
 
 #ifdef MATERIAL_TRANSMISSION
@@ -628,11 +633,11 @@ vec3 iblVolumeRefraction(MaterialInfo m, vec3 position, vec3 v)
     float halfSpread = (m.ior - 1.0) * 0.025 * m.dispersion;
     vec3  iors       = vec3(m.ior - halfSpread, m.ior, m.ior + halfSpread);
     vec3  transmitted;
-    float rayLength = 0.0;
+    vec3 rayLength;
     for (int i = 0; i < 3; ++i)
     {
         vec3 ray = volumeTransmissionRay(m.n, v, m.thickness, iors[i]);
-        rayLength      = length(ray);
+        rayLength[i]   = length(ray);
         transmitted[i] = transmissionSample(refractedCoordinates(position, ray), m.perceptualRoughness, iors[i])[i];
     }
 #else

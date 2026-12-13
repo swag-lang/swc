@@ -25,6 +25,7 @@ namespace ViewerCommands
     const Print             = "scope.print"
     const PreviousFile      = "scope.previousFile"
     const NextFile          = "scope.nextFile"
+    const OpenLink          = "scope.file.openLink"
     const OpenDefault       = "scope.file.openDefault"
     const OpenWith          = "scope.file.openWith"
     const Locate            = "scope.file.locate"
@@ -194,6 +195,7 @@ impl ViewerWindow
                          [ViewerCommands.OpenDefault, ViewerCommands.OpenWith, ViewerCommands.Locate,
                           ViewerCommands.CopyPath, ViewerCommands.CopyName, ViewerCommands.Forget],
                          menuGroup: func()->string => appStrings().menu_ThisFile)
+            .addCommand(func()->string => appStrings().lens_File, ViewerCommands.OpenLink, inMenu: false)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.SameKind, inMenu: false)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.CopyFileFacts, inMenu: false)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.ClearHistory, menuSection: 2)
@@ -1096,6 +1098,13 @@ impl ViewerWindow
             icon   = .commandGlyph(.ChevronRight)
             hidden = not hasFile or exploring
 
+        case ViewerCommands.OpenLink:
+            name   = texts.cmd_OpenLink
+            icon   = .commandGlyph(.OpenExternal)
+            hidden = not hasFile or exploring
+            evt.argumentHelp = "Use --url with the web address from the document."
+            evt.argumentRequired = true
+
         case ViewerCommands.OpenDefault:
             name   = texts.ui_MenuOpenDefault
             icon   = .commandGlyph(pathActionGlyph(evt.id))
@@ -1176,6 +1185,7 @@ impl ViewerWindow
             disabled = not .canOpenSearchResults()
 
         case ViewerSearchResults.ContextCommand:
+            evt.argumentHelp = "Use --radius with 12, 24 or 48 characters per side."
             name   = .searchResults.isContextExpanded() ? texts.ui_HideSearchResultContext : texts.ui_ShowSearchResultContext
             icon   = .commandGlyph(.Information)
             hidden = not .searchResults.canShowContext()
@@ -1241,6 +1251,8 @@ impl ViewerWindow
             }
 
         case OutlineHeadingCommand:
+            evt.argumentHelp = "Use a heading's --target value from the active document outline."
+            evt.argumentRequired = true
             let outline = .activeDocumentOutline()
             name   = outlineTitle()
             icon   = .commandGlyph(.GoTo)
@@ -2158,6 +2170,7 @@ func sortCommandName(column: u32)->string
 }
 
 private struct PathOptions { path: String }
+private struct LinkOptions { url: String }
 private struct ViewerOptions { viewer: String }
 private struct OffsetOptions { offset, length: u64 }
 private struct TabOptions { tab: u64 }
@@ -2188,6 +2201,14 @@ impl ViewerWindow
 
         switch id
         {
+        case ViewerCommands.OpenLink:
+            var options: LinkOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            if Env.isWebUrl(options.url)
+            {
+                discard Env.openUrl(options.url)
+            }
+
         case ViewerCommands.Open, ViewerCommands.OpenSibling, ViewerCommands.Explore:
             var options: PathOptions
             discard catch CommandLine.parse(ref options, arguments) { return true; }

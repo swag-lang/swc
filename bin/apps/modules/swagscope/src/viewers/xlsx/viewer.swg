@@ -301,13 +301,11 @@ private impl Panel
             {
                 if external
                 {
-                    Env.openUrl(link)
+                    view.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", link).toString()])
                     return
                 }
 
-                let target = catch view.cellDestination(link) { return; }
-                view.showSheet(target.sheet)
-                view.revealCell(target.address)
+                view.sendCommandEvent(WorkbookCommands.Cell, [Format.toString("--address=%", link).toString()])
             }
 
             .grid.sigFilterChanged += func|view = me|(_)

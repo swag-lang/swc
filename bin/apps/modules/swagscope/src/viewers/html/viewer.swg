@@ -313,8 +313,8 @@ func createViewer(host: Viewer.Host)
     host.setLensSource(func|result|(entries) { result.describeLens(entries) })
 
     host.setLifecycle({isLoading: func|result|()->bool => result.view.isLoading()})
-    result.view.sigLinkActivated += func(_, url)
+    result.view.sigLinkActivated += func|result|(_, url)
     {
-        Env.openUrl(url)
+        result.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", url).toString()])
     }
 }

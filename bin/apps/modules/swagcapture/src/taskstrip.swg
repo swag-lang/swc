@@ -248,7 +248,7 @@ impl TaskStrip
             .setIconColor(.themeColors().critical)
             .setArrowPosition(.RightDownward)
             .setQuietText(appStrings().ui_ShortcutsUnavailable)
-            .sigPressed += func|main|(button) { main.showUnavailableShortcuts(button) }
+            .sigPressed += func|main|(_) { main.sendCommandEvent(ActionMenus.UnavailableShortcuts) }
         }
 
         with result.frozenPanel = FloatingPanel.create(main)

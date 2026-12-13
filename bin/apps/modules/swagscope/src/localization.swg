@@ -415,6 +415,7 @@ struct AppStrings
     lens_InFolder:            string = "In This Folder"     // Lens section listing the files beside the open one.
     lens_InFile:              string = "In This File"       // Lens section listing the lines of the open file that hold the query.
     menu_ThisFile:            string = "This File"          // Command menu submenu of the actions on the open file's path and history entry.
+    cmd_OpenLink:            string = "Open Document Link"
     cmd_GoToStructure:        string = "Go to Structure Entry"
     cmd_GoToLine:             string = "Go to Line…"
     lens_GoToLine:            string = "Go to Line %"                   // Lens row going to the line typed after a colon.

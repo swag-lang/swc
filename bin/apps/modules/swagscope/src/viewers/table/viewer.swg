@@ -1516,7 +1516,7 @@ impl Panel
             {
                 view.applySort(sort.column, sort.descending)
             }
-        }, list: false)
+        }, list: false, argumentHelp: "Use --column with a one-based column number. Use --descending=true or --descending=false to specify the direction.")
 
         if entries.prefix != .Line
         {

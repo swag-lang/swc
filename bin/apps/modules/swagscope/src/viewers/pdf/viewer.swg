@@ -957,9 +957,12 @@ private impl Panel
         entries.add(strings.ui_ShowPages, .Grid, func|view = me|() { view.openPages() }, disabled: not .pdfView.pageCount(), bindId: "scope.pdf.thumbnails")
         entries.add(strings.ui_ExportPageShort, .Export, func|view = me|() { view.showExportMenu() }, disabled: not .pdfView.pageCount() or .pageExporting, bindId: "scope.pdf.exportMenu")
         let pageExportUnavailable = not .pdfView.pageCount() or .pageExporting
-        entries.addArgumentCommand(ExportPageCommand, strings.ui_ExportPage, .SaveAs, func|view = me|(args) { view.runExport(false, args) }, disabled: pageExportUnavailable)
-        entries.addArgumentCommand(ExportRangeCommand, strings.ui_ExportRange, .Export, func|view = me|(args) { view.runExport(true, args) }, disabled: pageExportUnavailable)
-        entries.addArgumentCommand(ExportMetadataCommand, strings.ui_ExportXmpPacket, .Export, func|view = me|(args) { view.runExportMetadata(args) }, disabled: .xmpPacket.isEmpty())
+        entries.addArgumentCommand(ExportPageCommand, strings.ui_ExportPage, .SaveAs, func|view = me|(args) { view.runExport(false, args) }, disabled: pageExportUnavailable,
+                                   argumentHelp: "Use --path with the PNG destination, optional one-based --page, and optional --dpi (36 to 1200).")
+        entries.addArgumentCommand(ExportRangeCommand, strings.ui_ExportRange, .Export, func|view = me|(args) { view.runExport(true, args) }, disabled: pageExportUnavailable,
+                                   argumentHelp: "Use --path with the destination folder, --range such as 1-3, and optional --dpi (36 to 1200).")
+        entries.addArgumentCommand(ExportMetadataCommand, strings.ui_ExportXmpPacket, .Export, func|view = me|(args) { view.runExportMetadata(args) }, disabled: .xmpPacket.isEmpty(),
+                                   argumentHelp: "Use --path with the destination XMP file.")
         entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.pdf.back")
         entries.add(strings.ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.pdf.forward")
 

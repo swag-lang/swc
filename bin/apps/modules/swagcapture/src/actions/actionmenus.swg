@@ -8,6 +8,7 @@ impl ActionMenus
     newCmdId("Capture")
     newCmdId("Size")
     newCmdId("Zoom")
+    newCmdId("UnavailableShortcuts")
 }
 
 impl IActionUI for ActionMenus
@@ -30,6 +31,11 @@ impl IActionUI for ActionMenus
             evt.icon = main.theme().icon(.ActualSize)
             evt.hidden = main.sizeReading == null or not editorCaptureOf(main)
 
+        case .UnavailableShortcuts:
+            evt.name   = texts.ui_ShortcutsUnavailable
+            evt.icon   = main.theme().icon(.Warning)
+            evt.hidden = main.taskStrip == null or main.takenHotKeys.isEmpty()
+
         case .Zoom:
             evt.name = texts.act_ZoomMenu
             evt.icon = main.theme().icon(.ZoomLevels)
@@ -49,6 +55,7 @@ impl IActionUI for ActionMenus
         case .Capture: main.showCaptureMenu(main.taskStrip.captureChoice)
         case .Size:    main.showSizeMenu(main.sizeReading)
         case .Zoom:    main.showZoomMenu(main.zoomReading)
+        case .UnavailableShortcuts: main.showUnavailableShortcuts(main.taskStrip.shortcutWarning)
         }
 
         return true

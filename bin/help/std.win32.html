@@ -326,7 +326,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Constants</span><span class="toc-count">1519</span></summary>
+<summary><span class="toc-label">Constants</span><span class="toc-count">1520</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-constants">All Constants</a></li>
 <li><a href="#Win32_Gdi32_ANSI_CHARSET">Gdi32.ANSI_CHARSET</a></li>
@@ -719,6 +719,7 @@
 <li><a href="#Win32_EROLE_CONSOLE">Win32.EROLE_CONSOLE</a></li>
 <li><a href="#Win32_EROLE_MULTIMEDIA">Win32.EROLE_MULTIMEDIA</a></li>
 <li><a href="#Win32_ERROR_ALREADY_EXISTS">Win32.ERROR_ALREADY_EXISTS</a></li>
+<li><a href="#Win32_ERROR_BROKEN_PIPE">Win32.ERROR_BROKEN_PIPE</a></li>
 <li><a href="#Win32_ERROR_DEVICE_NOT_CONNECTED">Win32.ERROR_DEVICE_NOT_CONNECTED</a></li>
 <li><a href="#Win32_ERROR_FILE_NOT_FOUND">Win32.ERROR_FILE_NOT_FOUND</a></li>
 <li><a href="#Win32_ERROR_INSUFFICIENT_BUFFER">Win32.ERROR_INSUFFICIENT_BUFFER</a></li>
@@ -3137,6 +3138,7 @@
 <tr><td class="code-type"><a href="#Win32_EROLE_CONSOLE">Win32.EROLE_CONSOLE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_EROLE_MULTIMEDIA">Win32.EROLE_MULTIMEDIA</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_ALREADY_EXISTS">Win32.ERROR_ALREADY_EXISTS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_ERROR_BROKEN_PIPE">Win32.ERROR_BROKEN_PIPE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_DEVICE_NOT_CONNECTED">Win32.ERROR_DEVICE_NOT_CONNECTED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_FILE_NOT_FOUND">Win32.ERROR_FILE_NOT_FOUND</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_INSUFFICIENT_BUFFER">Win32.ERROR_INSUFFICIENT_BUFFER</a></td><td></td></tr>
@@ -5397,6 +5399,7 @@
 <tr><td class="code-type"><a href="#Win32_EROLE_CONSOLE">Win32.EROLE_CONSOLE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_EROLE_MULTIMEDIA">Win32.EROLE_MULTIMEDIA</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_ALREADY_EXISTS">Win32.ERROR_ALREADY_EXISTS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_ERROR_BROKEN_PIPE">Win32.ERROR_BROKEN_PIPE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_DEVICE_NOT_CONNECTED">Win32.ERROR_DEVICE_NOT_CONNECTED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_FILE_NOT_FOUND">Win32.ERROR_FILE_NOT_FOUND</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_INSUFFICIENT_BUFFER">Win32.ERROR_INSUFFICIENT_BUFFER</a></td><td></td></tr>
@@ -12295,11 +12298,15 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">EROLE_MULTIMEDIA</span>     = <span class="SNum">1_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_ALREADY_EXISTS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_ALREADY_EXISTS</span> <a class="api-item-permalink" href="#Win32_ERROR_ALREADY_EXISTS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L7">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_ALREADY_EXISTS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_ALREADY_EXISTS</span> <a class="api-item-permalink" href="#Win32_ERROR_ALREADY_EXISTS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L8">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_ALREADY_EXISTS</span>       = <span class="SNum">183</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_DEVICE_NOT_CONNECTED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_DEVICE_NOT_CONNECTED</span> <a class="api-item-permalink" href="#Win32_ERROR_DEVICE_NOT_CONNECTED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L13">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_BROKEN_PIPE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_BROKEN_PIPE</span> <a class="api-item-permalink" href="#Win32_ERROR_BROKEN_PIPE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L6">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_BROKEN_PIPE</span>          = <span class="SNum">109</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Win32_ERROR_DEVICE_NOT_CONNECTED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_DEVICE_NOT_CONNECTED</span> <a class="api-item-permalink" href="#Win32_ERROR_DEVICE_NOT_CONNECTED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L14">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_DEVICE_NOT_CONNECTED</span> = <span class="SNum">1167</span></span></div>
 </section>
 <section class="api-symbol">
@@ -12307,23 +12314,23 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_FILE_NOT_FOUND</span>       = <span class="SNum">2</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_INSUFFICIENT_BUFFER" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_INSUFFICIENT_BUFFER</span> <a class="api-item-permalink" href="#Win32_ERROR_INSUFFICIENT_BUFFER" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L6">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_INSUFFICIENT_BUFFER" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_INSUFFICIENT_BUFFER</span> <a class="api-item-permalink" href="#Win32_ERROR_INSUFFICIENT_BUFFER" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L7">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_INSUFFICIENT_BUFFER</span>  = <span class="SNum">122</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_INVALID_NAME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_INVALID_NAME</span> <a class="api-item-permalink" href="#Win32_ERROR_INVALID_NAME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L8">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_INVALID_NAME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_INVALID_NAME</span> <a class="api-item-permalink" href="#Win32_ERROR_INVALID_NAME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L9">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_INVALID_NAME</span>         = <span class="SNum">123</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_IO_PENDING" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_IO_PENDING</span> <a class="api-item-permalink" href="#Win32_ERROR_IO_PENDING" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L12">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_IO_PENDING" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_IO_PENDING</span> <a class="api-item-permalink" href="#Win32_ERROR_IO_PENDING" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L13">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_IO_PENDING</span>           = <span class="SNum">997</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_MORE_DATA" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_MORE_DATA</span> <a class="api-item-permalink" href="#Win32_ERROR_MORE_DATA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L10">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_MORE_DATA" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_MORE_DATA</span> <a class="api-item-permalink" href="#Win32_ERROR_MORE_DATA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L11">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_MORE_DATA</span>            = <span class="SNum">234</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_NO_DATA" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_NO_DATA</span> <a class="api-item-permalink" href="#Win32_ERROR_NO_DATA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L9">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_NO_DATA" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_NO_DATA</span> <a class="api-item-permalink" href="#Win32_ERROR_NO_DATA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L10">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_NO_DATA</span>              = <span class="SNum">232</span></span></div>
 </section>
 <section class="api-symbol">
@@ -12331,11 +12338,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_NO_MORE_FILES</span>        = <span class="SNum">18</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_NOT_FOUND" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_NOT_FOUND</span> <a class="api-item-permalink" href="#Win32_ERROR_NOT_FOUND" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L14">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_NOT_FOUND" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_NOT_FOUND</span> <a class="api-item-permalink" href="#Win32_ERROR_NOT_FOUND" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L15">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_NOT_FOUND</span>            = <span class="SNum">1168</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_OPERATION_ABORTED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_OPERATION_ABORTED</span> <a class="api-item-permalink" href="#Win32_ERROR_OPERATION_ABORTED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L11">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_OPERATION_ABORTED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_OPERATION_ABORTED</span> <a class="api-item-permalink" href="#Win32_ERROR_OPERATION_ABORTED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L12">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_OPERATION_ABORTED</span>    = <span class="SNum">995</span></span></div>
 </section>
 <section class="api-symbol">
@@ -12344,7 +12351,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_PATH_NOT_FOUND</span>       = <span class="SNum">3</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_SUCCESS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_SUCCESS</span> <a class="api-item-permalink" href="#Win32_ERROR_SUCCESS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L16">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_SUCCESS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_SUCCESS</span> <a class="api-item-permalink" href="#Win32_ERROR_SUCCESS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L17">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_SUCCESS</span> = <span class="SNum">0</span></span></div>
 </section>
 <section class="api-symbol">
@@ -18892,7 +18899,7 @@
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1192</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1193</div>
 </footer>
 </section>
 </main>
@@ -20568,6 +20575,7 @@
 "c|Win32.EROLE_CONSOLE|Win32_EROLE_CONSOLE|",
 "c|Win32.EROLE_MULTIMEDIA|Win32_EROLE_MULTIMEDIA|",
 "c|Win32.ERROR_ALREADY_EXISTS|Win32_ERROR_ALREADY_EXISTS|",
+"c|Win32.ERROR_BROKEN_PIPE|Win32_ERROR_BROKEN_PIPE|",
 "c|Win32.ERROR_DEVICE_NOT_CONNECTED|Win32_ERROR_DEVICE_NOT_CONNECTED|",
 "c|Win32.ERROR_FILE_NOT_FOUND|Win32_ERROR_FILE_NOT_FOUND|",
 "c|Win32.ERROR_INSUFFICIENT_BUFFER|Win32_ERROR_INSUFFICIENT_BUFFER|",

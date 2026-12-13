@@ -45,7 +45,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">338</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">343</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Linux_Cups_cups_dest_t">Cups.cups_dest_t</a></li>
@@ -124,6 +124,11 @@
 <li><a href="#Linux_inotify_event">Linux.inotify_event</a></li>
 <li><a href="#Linux_input_absinfo">Linux.input_absinfo</a></li>
 <li><a href="#Linux_input_event">Linux.input_event</a></li>
+<li><a href="#Linux_io_cqring_offsets">Linux.io_cqring_offsets</a></li>
+<li><a href="#Linux_io_sqring_offsets">Linux.io_sqring_offsets</a></li>
+<li><a href="#Linux_io_uring_cqe">Linux.io_uring_cqe</a></li>
+<li><a href="#Linux_io_uring_params">Linux.io_uring_params</a></li>
+<li><a href="#Linux_io_uring_sqe">Linux.io_uring_sqe</a></li>
 <li><a href="#Linux_iovec">Linux.iovec</a></li>
 <li><a href="#Linux_ip_mreq">Linux.ip_mreq</a></li>
 <li><a href="#Linux_ipv6_mreq">Linux.ipv6_mreq</a></li>
@@ -389,7 +394,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Constants</span><span class="toc-count">295</span></summary>
+<summary><span class="toc-label">Constants</span><span class="toc-count">348</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-constants">All Constants</a></li>
 <li><a href="#Linux_Cups_CUPS_MEDIA_FLAGS_DEFAULT">Cups.CUPS_MEDIA_FLAGS_DEFAULT</a></li>
@@ -445,6 +450,9 @@
 <li><a href="#Linux_ECHILD">Linux.ECHILD</a></li>
 <li><a href="#Linux_ECONNREFUSED">Linux.ECONNREFUSED</a></li>
 <li><a href="#Linux_EEXIST">Linux.EEXIST</a></li>
+<li><a href="#Linux_EFD_CLOEXEC">Linux.EFD_CLOEXEC</a></li>
+<li><a href="#Linux_EFD_NONBLOCK">Linux.EFD_NONBLOCK</a></li>
+<li><a href="#Linux_EFD_SEMAPHORE">Linux.EFD_SEMAPHORE</a></li>
 <li><a href="#Linux_EGL_ALPHA_SIZE">Linux.EGL_ALPHA_SIZE</a></li>
 <li><a href="#Linux_EGL_BLUE_SIZE">Linux.EGL_BLUE_SIZE</a></li>
 <li><a href="#Linux_EGL_CONTEXT_MAJOR_VERSION_KHR">Linux.EGL_CONTEXT_MAJOR_VERSION_KHR</a></li>
@@ -528,6 +536,50 @@
 <li><a href="#Linux_IN_ONLYDIR">Linux.IN_ONLYDIR</a></li>
 <li><a href="#Linux_IN_Q_OVERFLOW">Linux.IN_Q_OVERFLOW</a></li>
 <li><a href="#Linux_IN_UNMOUNT">Linux.IN_UNMOUNT</a></li>
+<li><a href="#Linux_IORING_ENTER_GETEVENTS">Linux.IORING_ENTER_GETEVENTS</a></li>
+<li><a href="#Linux_IORING_ENTER_SQ_WAIT">Linux.IORING_ENTER_SQ_WAIT</a></li>
+<li><a href="#Linux_IORING_ENTER_SQ_WAKEUP">Linux.IORING_ENTER_SQ_WAKEUP</a></li>
+<li><a href="#Linux_IORING_FEAT_CUR_PERSONALITY">Linux.IORING_FEAT_CUR_PERSONALITY</a></li>
+<li><a href="#Linux_IORING_FEAT_FAST_POLL">Linux.IORING_FEAT_FAST_POLL</a></li>
+<li><a href="#Linux_IORING_FEAT_NODROP">Linux.IORING_FEAT_NODROP</a></li>
+<li><a href="#Linux_IORING_FEAT_RW_CUR_POS">Linux.IORING_FEAT_RW_CUR_POS</a></li>
+<li><a href="#Linux_IORING_FEAT_SINGLE_MMAP">Linux.IORING_FEAT_SINGLE_MMAP</a></li>
+<li><a href="#Linux_IORING_FEAT_SUBMIT_STABLE">Linux.IORING_FEAT_SUBMIT_STABLE</a></li>
+<li><a href="#Linux_IORING_OFF_CQ_RING">Linux.IORING_OFF_CQ_RING</a></li>
+<li><a href="#Linux_IORING_OFF_SQ_RING">Linux.IORING_OFF_SQ_RING</a></li>
+<li><a href="#Linux_IORING_OFF_SQES">Linux.IORING_OFF_SQES</a></li>
+<li><a href="#Linux_IORING_OP_ASYNC_CANCEL">Linux.IORING_OP_ASYNC_CANCEL</a></li>
+<li><a href="#Linux_IORING_OP_CLOSE">Linux.IORING_OP_CLOSE</a></li>
+<li><a href="#Linux_IORING_OP_FSYNC">Linux.IORING_OP_FSYNC</a></li>
+<li><a href="#Linux_IORING_OP_NOP">Linux.IORING_OP_NOP</a></li>
+<li><a href="#Linux_IORING_OP_OPENAT">Linux.IORING_OP_OPENAT</a></li>
+<li><a href="#Linux_IORING_OP_POLL_ADD">Linux.IORING_OP_POLL_ADD</a></li>
+<li><a href="#Linux_IORING_OP_POLL_REMOVE">Linux.IORING_OP_POLL_REMOVE</a></li>
+<li><a href="#Linux_IORING_OP_READ">Linux.IORING_OP_READ</a></li>
+<li><a href="#Linux_IORING_OP_READ_FIXED">Linux.IORING_OP_READ_FIXED</a></li>
+<li><a href="#Linux_IORING_OP_READV">Linux.IORING_OP_READV</a></li>
+<li><a href="#Linux_IORING_OP_STATX">Linux.IORING_OP_STATX</a></li>
+<li><a href="#Linux_IORING_OP_WRITE">Linux.IORING_OP_WRITE</a></li>
+<li><a href="#Linux_IORING_OP_WRITE_FIXED">Linux.IORING_OP_WRITE_FIXED</a></li>
+<li><a href="#Linux_IORING_OP_WRITEV">Linux.IORING_OP_WRITEV</a></li>
+<li><a href="#Linux_IORING_SETUP_ATTACH_WQ">Linux.IORING_SETUP_ATTACH_WQ</a></li>
+<li><a href="#Linux_IORING_SETUP_CLAMP">Linux.IORING_SETUP_CLAMP</a></li>
+<li><a href="#Linux_IORING_SETUP_COOP_TASKRUN">Linux.IORING_SETUP_COOP_TASKRUN</a></li>
+<li><a href="#Linux_IORING_SETUP_CQSIZE">Linux.IORING_SETUP_CQSIZE</a></li>
+<li><a href="#Linux_IORING_SETUP_IOPOLL">Linux.IORING_SETUP_IOPOLL</a></li>
+<li><a href="#Linux_IORING_SETUP_R_DISABLED">Linux.IORING_SETUP_R_DISABLED</a></li>
+<li><a href="#Linux_IORING_SETUP_SINGLE_ISSUER">Linux.IORING_SETUP_SINGLE_ISSUER</a></li>
+<li><a href="#Linux_IORING_SETUP_SQ_AFF">Linux.IORING_SETUP_SQ_AFF</a></li>
+<li><a href="#Linux_IORING_SETUP_SQPOLL">Linux.IORING_SETUP_SQPOLL</a></li>
+<li><a href="#Linux_IORING_SETUP_SUBMIT_ALL">Linux.IORING_SETUP_SUBMIT_ALL</a></li>
+<li><a href="#Linux_IORING_SQ_CQ_OVERFLOW">Linux.IORING_SQ_CQ_OVERFLOW</a></li>
+<li><a href="#Linux_IORING_SQ_NEED_WAKEUP">Linux.IORING_SQ_NEED_WAKEUP</a></li>
+<li><a href="#Linux_IOSQE_ASYNC">Linux.IOSQE_ASYNC</a></li>
+<li><a href="#Linux_IOSQE_BUFFER_SELECT">Linux.IOSQE_BUFFER_SELECT</a></li>
+<li><a href="#Linux_IOSQE_FIXED_FILE">Linux.IOSQE_FIXED_FILE</a></li>
+<li><a href="#Linux_IOSQE_IO_DRAIN">Linux.IOSQE_IO_DRAIN</a></li>
+<li><a href="#Linux_IOSQE_IO_HARDLINK">Linux.IOSQE_IO_HARDLINK</a></li>
+<li><a href="#Linux_IOSQE_IO_LINK">Linux.IOSQE_IO_LINK</a></li>
 <li><a href="#Linux_IP_ADD_MEMBERSHIP">Linux.IP_ADD_MEMBERSHIP</a></li>
 <li><a href="#Linux_IP_DROP_MEMBERSHIP">Linux.IP_DROP_MEMBERSHIP</a></li>
 <li><a href="#Linux_IPPROTO_IP">Linux.IPPROTO_IP</a></li>
@@ -542,6 +594,7 @@
 <li><a href="#Linux_LOCK_UN">Linux.LOCK_UN</a></li>
 <li><a href="#Linux_MADV_PAGEOUT">Linux.MADV_PAGEOUT</a></li>
 <li><a href="#Linux_MAP_ANONYMOUS">Linux.MAP_ANONYMOUS</a></li>
+<li><a href="#Linux_MAP_POPULATE">Linux.MAP_POPULATE</a></li>
 <li><a href="#Linux_MAP_PRIVATE">Linux.MAP_PRIVATE</a></li>
 <li><a href="#Linux_MAP_SHARED">Linux.MAP_SHARED</a></li>
 <li><a href="#Linux_MFD_CLOEXEC">Linux.MFD_CLOEXEC</a></li>
@@ -551,6 +604,7 @@
 <li><a href="#Linux_O_ACCMODE">Linux.O_ACCMODE</a></li>
 <li><a href="#Linux_O_CLOEXEC">Linux.O_CLOEXEC</a></li>
 <li><a href="#Linux_O_CREAT">Linux.O_CREAT</a></li>
+<li><a href="#Linux_O_DIRECT">Linux.O_DIRECT</a></li>
 <li><a href="#Linux_O_DIRECTORY">Linux.O_DIRECTORY</a></li>
 <li><a href="#Linux_O_EXCL">Linux.O_EXCL</a></li>
 <li><a href="#Linux_O_NOCTTY">Linux.O_NOCTTY</a></li>
@@ -580,6 +634,7 @@
 <li><a href="#Linux_PROT_NONE">Linux.PROT_NONE</a></li>
 <li><a href="#Linux_PROT_READ">Linux.PROT_READ</a></li>
 <li><a href="#Linux_PROT_WRITE">Linux.PROT_WRITE</a></li>
+<li><a href="#Linux_RENAME_NOREPLACE">Linux.RENAME_NOREPLACE</a></li>
 <li><a href="#Linux_RLIMIT_AS">Linux.RLIMIT_AS</a></li>
 <li><a href="#Linux_RLIMIT_CORE">Linux.RLIMIT_CORE</a></li>
 <li><a href="#Linux_RLIMIT_CPU">Linux.RLIMIT_CPU</a></li>
@@ -646,6 +701,9 @@
 <li><a href="#Linux_SYS_fork">Linux.SYS_fork</a></li>
 <li><a href="#Linux_SYS_futex">Linux.SYS_futex</a></li>
 <li><a href="#Linux_SYS_getpid">Linux.SYS_getpid</a></li>
+<li><a href="#Linux_SYS_io_uring_enter">Linux.SYS_io_uring_enter</a></li>
+<li><a href="#Linux_SYS_io_uring_register">Linux.SYS_io_uring_register</a></li>
+<li><a href="#Linux_SYS_io_uring_setup">Linux.SYS_io_uring_setup</a></li>
 <li><a href="#Linux_SYS_madvise">Linux.SYS_madvise</a></li>
 <li><a href="#Linux_SYS_mmap">Linux.SYS_mmap</a></li>
 <li><a href="#Linux_SYS_mprotect">Linux.SYS_mprotect</a></li>
@@ -690,7 +748,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">177</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">182</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Linux_accept4">Linux.accept4</a></li>
@@ -730,6 +788,7 @@
 <li><a href="#Linux_eglTerminate">Linux.eglTerminate</a></li>
 <li><a href="#Linux_errno">Linux.errno</a></li>
 <li><a href="#Linux_errnoLocation">Linux.errnoLocation</a></li>
+<li><a href="#Linux_eventfd">Linux.eventfd</a></li>
 <li><a href="#Linux_EVIOCGABS">Linux.EVIOCGABS</a></li>
 <li><a href="#Linux_EVIOCGBIT">Linux.EVIOCGBIT</a></li>
 <li><a href="#Linux_EVIOCGKEY">Linux.EVIOCGKEY</a></li>
@@ -768,6 +827,9 @@
 <li><a href="#Linux_inotify_add_watch">Linux.inotify_add_watch</a></li>
 <li><a href="#Linux_inotify_init1">Linux.inotify_init1</a></li>
 <li><a href="#Linux_inotify_rm_watch">Linux.inotify_rm_watch</a></li>
+<li><a href="#Linux_io_uring_enter">Linux.io_uring_enter</a></li>
+<li><a href="#Linux_io_uring_register">Linux.io_uring_register</a></li>
+<li><a href="#Linux_io_uring_setup">Linux.io_uring_setup</a></li>
 <li><a href="#Linux_ioctl">Linux.ioctl</a></li>
 <li><a href="#Linux_isatty">Linux.isatty</a></li>
 <li><a href="#Linux_kill">Linux.kill</a></li>
@@ -831,6 +893,7 @@
 <li><a href="#Linux_recv">Linux.recv</a></li>
 <li><a href="#Linux_recvfrom">Linux.recvfrom</a></li>
 <li><a href="#Linux_renameat">Linux.renameat</a></li>
+<li><a href="#Linux_renameat2">Linux.renameat2</a></li>
 <li><a href="#Linux_rewinddir">Linux.rewinddir</a></li>
 <li><a href="#Linux_sched_getaffinity">Linux.sched_getaffinity</a></li>
 <li><a href="#Linux_sched_yield">Linux.sched_yield</a></li>
@@ -975,6 +1038,12 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Linux_input_absinfo">Linux.input_absinfo</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_input_event">Linux.input_event</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Native x86-64 input_event uses a timeval (seconds and microseconds), not a timespec.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_io_cqring_offsets">Linux.io_cqring_offsets</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_io_sqring_offsets">Linux.io_sqring_offsets</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_io_uring_cqe">Linux.io_uring_cqe</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_io_uring_params">Linux.io_uring_params</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_io_uring_sqe">Linux.io_uring_sqe</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The unions of the kernel header are flattened to their first member: <span class="code-inline">off</span> is also <span class="code-inline">addr2</span>,</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Linux_iovec">Linux.iovec</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_ip_mreq">Linux.ip_mreq</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
@@ -1332,6 +1401,9 @@
 <tr><td class="code-type"><a href="#Linux_ECHILD">Linux.ECHILD</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_ECONNREFUSED">Linux.ECONNREFUSED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_EEXIST">Linux.EEXIST</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_EFD_CLOEXEC">Linux.EFD_CLOEXEC</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_EFD_NONBLOCK">Linux.EFD_NONBLOCK</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_EFD_SEMAPHORE">Linux.EFD_SEMAPHORE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_EGL_ALPHA_SIZE">Linux.EGL_ALPHA_SIZE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_EGL_BLUE_SIZE">Linux.EGL_BLUE_SIZE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_EGL_CONTEXT_MAJOR_VERSION_KHR">Linux.EGL_CONTEXT_MAJOR_VERSION_KHR</a></td><td></td></tr>
@@ -1415,6 +1487,57 @@
 <tr><td class="code-type"><a href="#Linux_IN_ONLYDIR">Linux.IN_ONLYDIR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IN_Q_OVERFLOW">Linux.IN_Q_OVERFLOW</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IN_UNMOUNT">Linux.IN_UNMOUNT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_ENTER_GETEVENTS">Linux.IORING_ENTER_GETEVENTS</a></td><td><p>io_uring_enter(2) flags.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_ENTER_SQ_WAIT">Linux.IORING_ENTER_SQ_WAIT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_ENTER_SQ_WAKEUP">Linux.IORING_ENTER_SQ_WAKEUP</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_FEAT_CUR_PERSONALITY">Linux.IORING_FEAT_CUR_PERSONALITY</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_FEAT_FAST_POLL">Linux.IORING_FEAT_FAST_POLL</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_FEAT_NODROP">Linux.IORING_FEAT_NODROP</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_FEAT_RW_CUR_POS">Linux.IORING_FEAT_RW_CUR_POS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_FEAT_SINGLE_MMAP">Linux.IORING_FEAT_SINGLE_MMAP</a></td><td><p>Features reported in io_uring_params.features.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_FEAT_SUBMIT_STABLE">Linux.IORING_FEAT_SUBMIT_STABLE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OFF_CQ_RING">Linux.IORING_OFF_CQ_RING</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OFF_SQ_RING">Linux.IORING_OFF_SQ_RING</a></td><td><p>Offsets of the mappings of a ring descriptor.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OFF_SQES">Linux.IORING_OFF_SQES</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_ASYNC_CANCEL">Linux.IORING_OP_ASYNC_CANCEL</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_CLOSE">Linux.IORING_OP_CLOSE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_FSYNC">Linux.IORING_OP_FSYNC</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_NOP">Linux.IORING_OP_NOP</a></td><td><p>Operation codes.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_OPENAT">Linux.IORING_OP_OPENAT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_POLL_ADD">Linux.IORING_OP_POLL_ADD</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_POLL_REMOVE">Linux.IORING_OP_POLL_REMOVE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_READ">Linux.IORING_OP_READ</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_READ_FIXED">Linux.IORING_OP_READ_FIXED</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_READV">Linux.IORING_OP_READV</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_STATX">Linux.IORING_OP_STATX</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_WRITE">Linux.IORING_OP_WRITE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_WRITE_FIXED">Linux.IORING_OP_WRITE_FIXED</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_WRITEV">Linux.IORING_OP_WRITEV</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_ATTACH_WQ">Linux.IORING_SETUP_ATTACH_WQ</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_CLAMP">Linux.IORING_SETUP_CLAMP</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_COOP_TASKRUN">Linux.IORING_SETUP_COOP_TASKRUN</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_CQSIZE">Linux.IORING_SETUP_CQSIZE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_IOPOLL">Linux.IORING_SETUP_IOPOLL</a></td><td><p>io_uring_setup(2) flags.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_R_DISABLED">Linux.IORING_SETUP_R_DISABLED</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_SINGLE_ISSUER">Linux.IORING_SETUP_SINGLE_ISSUER</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_SQ_AFF">Linux.IORING_SETUP_SQ_AFF</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_SQPOLL">Linux.IORING_SETUP_SQPOLL</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_SUBMIT_ALL">Linux.IORING_SETUP_SUBMIT_ALL</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SQ_CQ_OVERFLOW">Linux.IORING_SQ_CQ_OVERFLOW</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SQ_NEED_WAKEUP">Linux.IORING_SQ_NEED_WAKEUP</a></td><td><p>Submission queue ring flags.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_IOSQE_ASYNC">Linux.IOSQE_ASYNC</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IOSQE_BUFFER_SELECT">Linux.IOSQE_BUFFER_SELECT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IOSQE_FIXED_FILE">Linux.IOSQE_FIXED_FILE</a></td><td><p>Submission entry flags.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_IOSQE_IO_DRAIN">Linux.IOSQE_IO_DRAIN</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IOSQE_IO_HARDLINK">Linux.IOSQE_IO_HARDLINK</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IOSQE_IO_LINK">Linux.IOSQE_IO_LINK</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IP_ADD_MEMBERSHIP">Linux.IP_ADD_MEMBERSHIP</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IP_DROP_MEMBERSHIP">Linux.IP_DROP_MEMBERSHIP</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IPPROTO_IP">Linux.IPPROTO_IP</a></td><td></td></tr>
@@ -1429,6 +1552,7 @@
 <tr><td class="code-type"><a href="#Linux_LOCK_UN">Linux.LOCK_UN</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_MADV_PAGEOUT">Linux.MADV_PAGEOUT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_MAP_ANONYMOUS">Linux.MAP_ANONYMOUS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_MAP_POPULATE">Linux.MAP_POPULATE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_MAP_PRIVATE">Linux.MAP_PRIVATE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_MAP_SHARED">Linux.MAP_SHARED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_MFD_CLOEXEC">Linux.MFD_CLOEXEC</a></td><td></td></tr>
@@ -1438,6 +1562,7 @@
 <tr><td class="code-type"><a href="#Linux_O_ACCMODE">Linux.O_ACCMODE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_CLOEXEC">Linux.O_CLOEXEC</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_CREAT">Linux.O_CREAT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_O_DIRECT">Linux.O_DIRECT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_DIRECTORY">Linux.O_DIRECTORY</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_EXCL">Linux.O_EXCL</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_NOCTTY">Linux.O_NOCTTY</a></td><td></td></tr>
@@ -1467,6 +1592,7 @@
 <tr><td class="code-type"><a href="#Linux_PROT_NONE">Linux.PROT_NONE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_PROT_READ">Linux.PROT_READ</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_PROT_WRITE">Linux.PROT_WRITE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_RENAME_NOREPLACE">Linux.RENAME_NOREPLACE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_RLIMIT_AS">Linux.RLIMIT_AS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_RLIMIT_CORE">Linux.RLIMIT_CORE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_RLIMIT_CPU">Linux.RLIMIT_CPU</a></td><td></td></tr>
@@ -1533,6 +1659,9 @@
 <tr><td class="code-type"><a href="#Linux_SYS_fork">Linux.SYS_fork</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SYS_futex">Linux.SYS_futex</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SYS_getpid">Linux.SYS_getpid</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_io_uring_enter">Linux.SYS_io_uring_enter</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_io_uring_register">Linux.SYS_io_uring_register</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_io_uring_setup">Linux.SYS_io_uring_setup</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SYS_madvise">Linux.SYS_madvise</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SYS_mmap">Linux.SYS_mmap</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SYS_mprotect">Linux.SYS_mprotect</a></td><td></td></tr>
@@ -1637,6 +1766,7 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Linux_errnoLocation">Linux.errnoLocation</a></td><td><p>Returns the address of the calling thread's native errno value.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Linux_eventfd">Linux.eventfd</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_EVIOCGABS">Linux.EVIOCGABS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_EVIOCGBIT">Linux.EVIOCGBIT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_EVIOCGKEY">Linux.EVIOCGKEY</a></td><td></td></tr>
@@ -1675,6 +1805,12 @@
 <tr><td class="code-type"><a href="#Linux_inotify_add_watch">Linux.inotify_add_watch</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_inotify_init1">Linux.inotify_init1</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_inotify_rm_watch">Linux.inotify_rm_watch</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_io_uring_enter">Linux.io_uring_enter</a></td><td><p>Submits <span class="code-inline">to_submit</span> entries and waits for <span class="code-inline">min_complete</span> completions with IORING_ENTER_GETEVENTS.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_io_uring_register">Linux.io_uring_register</a></td><td><p>Registers or unregisters resources of a ring.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_io_uring_setup">Linux.io_uring_setup</a></td><td><p>Creates a ring of at least <span class="code-inline">entries</span> submission entries and returns its descriptor.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Linux_ioctl">Linux.ioctl</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_isatty">Linux.isatty</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_kill">Linux.kill</a></td><td></td></tr>
@@ -1739,6 +1875,7 @@
 <tr><td class="code-type"><a href="#Linux_recv">Linux.recv</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_recvfrom">Linux.recvfrom</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_renameat">Linux.renameat</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_renameat2">Linux.renameat2</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_rewinddir">Linux.rewinddir</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sched_getaffinity">Linux.sched_getaffinity</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sched_yield">Linux.sched_yield</a></td><td></td></tr>
@@ -1871,6 +2008,12 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Linux_input_absinfo">Linux.input_absinfo</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_input_event">Linux.input_event</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Native x86-64 input_event uses a timeval (seconds and microseconds), not a timespec.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_io_cqring_offsets">Linux.io_cqring_offsets</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_io_sqring_offsets">Linux.io_sqring_offsets</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_io_uring_cqe">Linux.io_uring_cqe</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_io_uring_params">Linux.io_uring_params</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_io_uring_sqe">Linux.io_uring_sqe</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The unions of the kernel header are flattened to their first member: <span class="code-inline">off</span> is also <span class="code-inline">addr2</span>,</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Linux_iovec">Linux.iovec</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_ip_mreq">Linux.ip_mreq</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
@@ -2226,6 +2369,9 @@
 <tr><td class="code-type"><a href="#Linux_ECHILD">Linux.ECHILD</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_ECONNREFUSED">Linux.ECONNREFUSED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_EEXIST">Linux.EEXIST</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_EFD_CLOEXEC">Linux.EFD_CLOEXEC</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_EFD_NONBLOCK">Linux.EFD_NONBLOCK</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_EFD_SEMAPHORE">Linux.EFD_SEMAPHORE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_EGL_ALPHA_SIZE">Linux.EGL_ALPHA_SIZE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_EGL_BLUE_SIZE">Linux.EGL_BLUE_SIZE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_EGL_CONTEXT_MAJOR_VERSION_KHR">Linux.EGL_CONTEXT_MAJOR_VERSION_KHR</a></td><td></td></tr>
@@ -2309,6 +2455,57 @@
 <tr><td class="code-type"><a href="#Linux_IN_ONLYDIR">Linux.IN_ONLYDIR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IN_Q_OVERFLOW">Linux.IN_Q_OVERFLOW</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IN_UNMOUNT">Linux.IN_UNMOUNT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_ENTER_GETEVENTS">Linux.IORING_ENTER_GETEVENTS</a></td><td><p>io_uring_enter(2) flags.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_ENTER_SQ_WAIT">Linux.IORING_ENTER_SQ_WAIT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_ENTER_SQ_WAKEUP">Linux.IORING_ENTER_SQ_WAKEUP</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_FEAT_CUR_PERSONALITY">Linux.IORING_FEAT_CUR_PERSONALITY</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_FEAT_FAST_POLL">Linux.IORING_FEAT_FAST_POLL</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_FEAT_NODROP">Linux.IORING_FEAT_NODROP</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_FEAT_RW_CUR_POS">Linux.IORING_FEAT_RW_CUR_POS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_FEAT_SINGLE_MMAP">Linux.IORING_FEAT_SINGLE_MMAP</a></td><td><p>Features reported in io_uring_params.features.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_FEAT_SUBMIT_STABLE">Linux.IORING_FEAT_SUBMIT_STABLE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OFF_CQ_RING">Linux.IORING_OFF_CQ_RING</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OFF_SQ_RING">Linux.IORING_OFF_SQ_RING</a></td><td><p>Offsets of the mappings of a ring descriptor.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OFF_SQES">Linux.IORING_OFF_SQES</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_ASYNC_CANCEL">Linux.IORING_OP_ASYNC_CANCEL</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_CLOSE">Linux.IORING_OP_CLOSE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_FSYNC">Linux.IORING_OP_FSYNC</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_NOP">Linux.IORING_OP_NOP</a></td><td><p>Operation codes.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_OPENAT">Linux.IORING_OP_OPENAT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_POLL_ADD">Linux.IORING_OP_POLL_ADD</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_POLL_REMOVE">Linux.IORING_OP_POLL_REMOVE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_READ">Linux.IORING_OP_READ</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_READ_FIXED">Linux.IORING_OP_READ_FIXED</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_READV">Linux.IORING_OP_READV</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_STATX">Linux.IORING_OP_STATX</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_WRITE">Linux.IORING_OP_WRITE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_WRITE_FIXED">Linux.IORING_OP_WRITE_FIXED</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_OP_WRITEV">Linux.IORING_OP_WRITEV</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_ATTACH_WQ">Linux.IORING_SETUP_ATTACH_WQ</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_CLAMP">Linux.IORING_SETUP_CLAMP</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_COOP_TASKRUN">Linux.IORING_SETUP_COOP_TASKRUN</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_CQSIZE">Linux.IORING_SETUP_CQSIZE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_IOPOLL">Linux.IORING_SETUP_IOPOLL</a></td><td><p>io_uring_setup(2) flags.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_R_DISABLED">Linux.IORING_SETUP_R_DISABLED</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_SINGLE_ISSUER">Linux.IORING_SETUP_SINGLE_ISSUER</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_SQ_AFF">Linux.IORING_SETUP_SQ_AFF</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_SQPOLL">Linux.IORING_SETUP_SQPOLL</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SETUP_SUBMIT_ALL">Linux.IORING_SETUP_SUBMIT_ALL</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SQ_CQ_OVERFLOW">Linux.IORING_SQ_CQ_OVERFLOW</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IORING_SQ_NEED_WAKEUP">Linux.IORING_SQ_NEED_WAKEUP</a></td><td><p>Submission queue ring flags.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_IOSQE_ASYNC">Linux.IOSQE_ASYNC</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IOSQE_BUFFER_SELECT">Linux.IOSQE_BUFFER_SELECT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IOSQE_FIXED_FILE">Linux.IOSQE_FIXED_FILE</a></td><td><p>Submission entry flags.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_IOSQE_IO_DRAIN">Linux.IOSQE_IO_DRAIN</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IOSQE_IO_HARDLINK">Linux.IOSQE_IO_HARDLINK</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IOSQE_IO_LINK">Linux.IOSQE_IO_LINK</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IP_ADD_MEMBERSHIP">Linux.IP_ADD_MEMBERSHIP</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IP_DROP_MEMBERSHIP">Linux.IP_DROP_MEMBERSHIP</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IPPROTO_IP">Linux.IPPROTO_IP</a></td><td></td></tr>
@@ -2323,6 +2520,7 @@
 <tr><td class="code-type"><a href="#Linux_LOCK_UN">Linux.LOCK_UN</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_MADV_PAGEOUT">Linux.MADV_PAGEOUT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_MAP_ANONYMOUS">Linux.MAP_ANONYMOUS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_MAP_POPULATE">Linux.MAP_POPULATE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_MAP_PRIVATE">Linux.MAP_PRIVATE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_MAP_SHARED">Linux.MAP_SHARED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_MFD_CLOEXEC">Linux.MFD_CLOEXEC</a></td><td></td></tr>
@@ -2332,6 +2530,7 @@
 <tr><td class="code-type"><a href="#Linux_O_ACCMODE">Linux.O_ACCMODE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_CLOEXEC">Linux.O_CLOEXEC</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_CREAT">Linux.O_CREAT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_O_DIRECT">Linux.O_DIRECT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_DIRECTORY">Linux.O_DIRECTORY</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_EXCL">Linux.O_EXCL</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_NOCTTY">Linux.O_NOCTTY</a></td><td></td></tr>
@@ -2361,6 +2560,7 @@
 <tr><td class="code-type"><a href="#Linux_PROT_NONE">Linux.PROT_NONE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_PROT_READ">Linux.PROT_READ</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_PROT_WRITE">Linux.PROT_WRITE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_RENAME_NOREPLACE">Linux.RENAME_NOREPLACE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_RLIMIT_AS">Linux.RLIMIT_AS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_RLIMIT_CORE">Linux.RLIMIT_CORE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_RLIMIT_CPU">Linux.RLIMIT_CPU</a></td><td></td></tr>
@@ -2427,6 +2627,9 @@
 <tr><td class="code-type"><a href="#Linux_SYS_fork">Linux.SYS_fork</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SYS_futex">Linux.SYS_futex</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SYS_getpid">Linux.SYS_getpid</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_io_uring_enter">Linux.SYS_io_uring_enter</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_io_uring_register">Linux.SYS_io_uring_register</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_io_uring_setup">Linux.SYS_io_uring_setup</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SYS_madvise">Linux.SYS_madvise</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SYS_mmap">Linux.SYS_mmap</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SYS_mprotect">Linux.SYS_mprotect</a></td><td></td></tr>
@@ -2531,6 +2734,7 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Linux_errnoLocation">Linux.errnoLocation</a></td><td><p>Returns the address of the calling thread's native errno value.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Linux_eventfd">Linux.eventfd</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_EVIOCGABS">Linux.EVIOCGABS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_EVIOCGBIT">Linux.EVIOCGBIT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_EVIOCGKEY">Linux.EVIOCGKEY</a></td><td></td></tr>
@@ -2569,6 +2773,12 @@
 <tr><td class="code-type"><a href="#Linux_inotify_add_watch">Linux.inotify_add_watch</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_inotify_init1">Linux.inotify_init1</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_inotify_rm_watch">Linux.inotify_rm_watch</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_io_uring_enter">Linux.io_uring_enter</a></td><td><p>Submits <span class="code-inline">to_submit</span> entries and waits for <span class="code-inline">min_complete</span> completions with IORING_ENTER_GETEVENTS.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_io_uring_register">Linux.io_uring_register</a></td><td><p>Registers or unregisters resources of a ring.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Linux_io_uring_setup">Linux.io_uring_setup</a></td><td><p>Creates a ring of at least <span class="code-inline">entries</span> submission entries and returns its descriptor.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Linux_ioctl">Linux.ioctl</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_isatty">Linux.isatty</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_kill">Linux.kill</a></td><td></td></tr>
@@ -2633,6 +2843,7 @@
 <tr><td class="code-type"><a href="#Linux_recv">Linux.recv</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_recvfrom">Linux.recvfrom</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_renameat">Linux.renameat</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_renameat2">Linux.renameat2</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_rewinddir">Linux.rewinddir</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sched_getaffinity">Linux.sched_getaffinity</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sched_yield">Linux.sched_yield</a></td><td></td></tr>
@@ -3319,6 +3530,103 @@
 <tr><td id="Linux_input_event_seconds" class="code-type">seconds</td><td class="code-type">s64</td><td></td></tr>
 <tr><td id="Linux_input_event_type" class="code-type">type</td><td class="code-type">u16</td><td></td></tr>
 <tr><td id="Linux_input_event_value" class="code-type">value</td><td class="code-type">s32</td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Linux_io_cqring_offsets" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.io_cqring_offsets</span> <a class="api-item-permalink" href="#Linux_io_cqring_offsets" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L78">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> io_cqring_offsets</span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Linux_io_cqring_offsets_cqes" class="code-type">cqes</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_cqring_offsets_flags" class="code-type">flags</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_cqring_offsets_head" class="code-type">head</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_cqring_offsets_overflow" class="code-type">overflow</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_cqring_offsets_resv1" class="code-type">resv1</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_cqring_offsets_ring_entries" class="code-type">ring_entries</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_cqring_offsets_ring_mask" class="code-type">ring_mask</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_cqring_offsets_tail" class="code-type">tail</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_cqring_offsets_user_addr" class="code-type">user_addr</td><td class="code-type">u64</td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Linux_io_sqring_offsets" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.io_sqring_offsets</span> <a class="api-item-permalink" href="#Linux_io_sqring_offsets" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L62">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> io_sqring_offsets</span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Linux_io_sqring_offsets_array" class="code-type">array</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_sqring_offsets_dropped" class="code-type">dropped</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_sqring_offsets_flags" class="code-type">flags</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_sqring_offsets_head" class="code-type">head</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_sqring_offsets_resv1" class="code-type">resv1</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_sqring_offsets_ring_entries" class="code-type">ring_entries</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_sqring_offsets_ring_mask" class="code-type">ring_mask</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_sqring_offsets_tail" class="code-type">tail</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_sqring_offsets_user_addr" class="code-type">user_addr</td><td class="code-type">u64</td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Linux_io_uring_cqe" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.io_uring_cqe</span> <a class="api-item-permalink" href="#Linux_io_uring_cqe" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L135">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> io_uring_cqe</span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Linux_io_uring_cqe_flags" class="code-type">flags</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_uring_cqe_res" class="code-type">res</td><td class="code-type">s32</td><td></td></tr>
+<tr><td id="Linux_io_uring_cqe_user_data" class="code-type">user_data</td><td class="code-type">u64</td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Linux_io_uring_params" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.io_uring_params</span> <a class="api-item-permalink" href="#Linux_io_uring_params" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L94">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> io_uring_params</span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Linux_io_uring_params_cq_entries" class="code-type">cq_entries</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_uring_params_cq_off" class="code-type">cq_off</td><td class="code-type"><a href="#Linux_io_cqring_offsets">Linux.io_cqring_offsets</a></td><td></td></tr>
+<tr><td id="Linux_io_uring_params_features" class="code-type">features</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_uring_params_flags" class="code-type">flags</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_uring_params_resv" class="code-type">resv</td><td class="code-type">[3] u32</td><td></td></tr>
+<tr><td id="Linux_io_uring_params_sq_entries" class="code-type">sq_entries</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_uring_params_sq_off" class="code-type">sq_off</td><td class="code-type"><a href="#Linux_io_sqring_offsets">Linux.io_sqring_offsets</a></td><td></td></tr>
+<tr><td id="Linux_io_uring_params_sq_thread_cpu" class="code-type">sq_thread_cpu</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_uring_params_sq_thread_idle" class="code-type">sq_thread_idle</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_uring_params_wq_fd" class="code-type">wq_fd</td><td class="code-type">u32</td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Linux_io_uring_sqe" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.io_uring_sqe</span> <a class="api-item-permalink" href="#Linux_io_uring_sqe" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L114">src</a></div>
+<p>The unions of the kernel header are flattened to their first member: <span class="code-inline">off</span> is also <span class="code-inline">addr2</span>, <span class="code-inline">addr</span> also <span class="code-inline">splice_off_in</span>, <span class="code-inline">rw_flags</span> every per-operation flag word, <span class="code-inline">buf_index</span> also <span class="code-inline">buf_group</span>, and <span class="code-inline">splice_fd_in</span> also <span class="code-inline">file_index</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> io_uring_sqe</span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Linux_io_uring_sqe_addr" class="code-type">addr</td><td class="code-type">u64</td><td></td></tr>
+<tr><td id="Linux_io_uring_sqe_addr3" class="code-type">addr3</td><td class="code-type">u64</td><td></td></tr>
+<tr><td id="Linux_io_uring_sqe_buf_index" class="code-type">buf_index</td><td class="code-type">u16</td><td></td></tr>
+<tr><td id="Linux_io_uring_sqe_fd" class="code-type">fd</td><td class="code-type">s32</td><td></td></tr>
+<tr><td id="Linux_io_uring_sqe_flags" class="code-type">flags</td><td class="code-type">u8</td><td></td></tr>
+<tr><td id="Linux_io_uring_sqe_ioprio" class="code-type">ioprio</td><td class="code-type">u16</td><td></td></tr>
+<tr><td id="Linux_io_uring_sqe_len" class="code-type">len</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_uring_sqe_off" class="code-type">off</td><td class="code-type">u64</td><td></td></tr>
+<tr><td id="Linux_io_uring_sqe_opcode" class="code-type">opcode</td><td class="code-type">u8</td><td></td></tr>
+<tr><td id="Linux_io_uring_sqe_pad2" class="code-type">pad2</td><td class="code-type">[1] u64</td><td><p><span class="code-inline">__pad2</span> in the kernel header.</p>
+</td></tr>
+<tr><td id="Linux_io_uring_sqe_personality" class="code-type">personality</td><td class="code-type">u16</td><td></td></tr>
+<tr><td id="Linux_io_uring_sqe_rw_flags" class="code-type">rw_flags</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_io_uring_sqe_splice_fd_in" class="code-type">splice_fd_in</td><td class="code-type">s32</td><td></td></tr>
+<tr><td id="Linux_io_uring_sqe_user_data" class="code-type">user_data</td><td class="code-type">u64</td><td></td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
@@ -5886,6 +6194,18 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">EEXIST</span>       = <span class="SNum">17_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_EFD_CLOEXEC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.EFD_CLOEXEC</span> <a class="api-item-permalink" href="#Linux_EFD_CLOEXEC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.eventfd.swg#L6">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">EFD_CLOEXEC</span>   = <span class="SCst">O_CLOEXEC</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_EFD_NONBLOCK" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.EFD_NONBLOCK</span> <a class="api-item-permalink" href="#Linux_EFD_NONBLOCK" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.eventfd.swg#L5">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">EFD_NONBLOCK</span>  = <span class="SCst">O_NONBLOCK</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_EFD_SEMAPHORE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.EFD_SEMAPHORE</span> <a class="api-item-permalink" href="#Linux_EFD_SEMAPHORE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.eventfd.swg#L4">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">EFD_SEMAPHORE</span> = <span class="SNum">0x1_</span><span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_EGL_ALPHA_SIZE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.EGL_ALPHA_SIZE</span> <a class="api-item-permalink" href="#Linux_EGL_ALPHA_SIZE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/egl.swg#L32">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">EGL_ALPHA_SIZE</span>                      = <span class="SNum">0x3021_</span><span class="STpe">s32</span></span></div>
 </section>
@@ -6218,6 +6538,189 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_UNMOUNT</span>     = <span class="SNum">0x00002000_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_ENTER_GETEVENTS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_ENTER_GETEVENTS</span> <a class="api-item-permalink" href="#Linux_IORING_ENTER_GETEVENTS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L30">src</a></div>
+<p>io_uring_enter(2) flags.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_ENTER_GETEVENTS</span> = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">0</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_ENTER_SQ_WAIT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_ENTER_SQ_WAIT</span> <a class="api-item-permalink" href="#Linux_IORING_ENTER_SQ_WAIT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L32">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_ENTER_SQ_WAIT</span>   = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">2</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_ENTER_SQ_WAKEUP" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_ENTER_SQ_WAKEUP</span> <a class="api-item-permalink" href="#Linux_IORING_ENTER_SQ_WAKEUP" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L31">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_ENTER_SQ_WAKEUP</span> = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">1</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_FEAT_CUR_PERSONALITY" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_FEAT_CUR_PERSONALITY</span> <a class="api-item-permalink" href="#Linux_IORING_FEAT_CUR_PERSONALITY" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L21">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_FEAT_CUR_PERSONALITY</span> = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">4</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_FEAT_FAST_POLL" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_FEAT_FAST_POLL</span> <a class="api-item-permalink" href="#Linux_IORING_FEAT_FAST_POLL" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L22">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_FEAT_FAST_POLL</span>       = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">5</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_FEAT_NODROP" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_FEAT_NODROP</span> <a class="api-item-permalink" href="#Linux_IORING_FEAT_NODROP" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L18">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_FEAT_NODROP</span>          = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">1</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_FEAT_RW_CUR_POS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_FEAT_RW_CUR_POS</span> <a class="api-item-permalink" href="#Linux_IORING_FEAT_RW_CUR_POS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L20">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_FEAT_RW_CUR_POS</span>      = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">3</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_FEAT_SINGLE_MMAP" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_FEAT_SINGLE_MMAP</span> <a class="api-item-permalink" href="#Linux_IORING_FEAT_SINGLE_MMAP" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L17">src</a></div>
+<p>Features reported in io_uring_params.features.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_FEAT_SINGLE_MMAP</span>     = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">0</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_FEAT_SUBMIT_STABLE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_FEAT_SUBMIT_STABLE</span> <a class="api-item-permalink" href="#Linux_IORING_FEAT_SUBMIT_STABLE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L19">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_FEAT_SUBMIT_STABLE</span>   = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">2</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OFF_CQ_RING" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OFF_CQ_RING</span> <a class="api-item-permalink" href="#Linux_IORING_OFF_CQ_RING" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L26">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OFF_CQ_RING</span> = <span class="SNum">0x8000000_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OFF_SQ_RING" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OFF_SQ_RING</span> <a class="api-item-permalink" href="#Linux_IORING_OFF_SQ_RING" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L25">src</a></div>
+<p>Offsets of the mappings of a ring descriptor.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OFF_SQ_RING</span> = <span class="SNum">0_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OFF_SQES" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OFF_SQES</span> <a class="api-item-permalink" href="#Linux_IORING_OFF_SQES" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L27">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OFF_SQES</span>    = <span class="SNum">0x10000000_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OP_ASYNC_CANCEL" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OP_ASYNC_CANCEL</span> <a class="api-item-permalink" href="#Linux_IORING_OP_ASYNC_CANCEL" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L55">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OP_ASYNC_CANCEL</span> = <span class="SNum">14_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OP_CLOSE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OP_CLOSE</span> <a class="api-item-permalink" href="#Linux_IORING_OP_CLOSE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L57">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OP_CLOSE</span>        = <span class="SNum">19_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OP_FSYNC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OP_FSYNC</span> <a class="api-item-permalink" href="#Linux_IORING_OP_FSYNC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L50">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OP_FSYNC</span>        = <span class="SNum">3_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OP_NOP" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OP_NOP</span> <a class="api-item-permalink" href="#Linux_IORING_OP_NOP" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L47">src</a></div>
+<p>Operation codes.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OP_NOP</span>          = <span class="SNum">0_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OP_OPENAT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OP_OPENAT</span> <a class="api-item-permalink" href="#Linux_IORING_OP_OPENAT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L56">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OP_OPENAT</span>       = <span class="SNum">18_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OP_POLL_ADD" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OP_POLL_ADD</span> <a class="api-item-permalink" href="#Linux_IORING_OP_POLL_ADD" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L53">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OP_POLL_ADD</span>     = <span class="SNum">6_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OP_POLL_REMOVE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OP_POLL_REMOVE</span> <a class="api-item-permalink" href="#Linux_IORING_OP_POLL_REMOVE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L54">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OP_POLL_REMOVE</span>  = <span class="SNum">7_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OP_READ" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OP_READ</span> <a class="api-item-permalink" href="#Linux_IORING_OP_READ" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L59">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OP_READ</span>         = <span class="SNum">22_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OP_READ_FIXED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OP_READ_FIXED</span> <a class="api-item-permalink" href="#Linux_IORING_OP_READ_FIXED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L51">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OP_READ_FIXED</span>   = <span class="SNum">4_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OP_READV" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OP_READV</span> <a class="api-item-permalink" href="#Linux_IORING_OP_READV" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L48">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OP_READV</span>        = <span class="SNum">1_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OP_STATX" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OP_STATX</span> <a class="api-item-permalink" href="#Linux_IORING_OP_STATX" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L58">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OP_STATX</span>        = <span class="SNum">21_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OP_WRITE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OP_WRITE</span> <a class="api-item-permalink" href="#Linux_IORING_OP_WRITE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L60">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OP_WRITE</span>        = <span class="SNum">23_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OP_WRITE_FIXED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OP_WRITE_FIXED</span> <a class="api-item-permalink" href="#Linux_IORING_OP_WRITE_FIXED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L52">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OP_WRITE_FIXED</span>  = <span class="SNum">5_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_OP_WRITEV" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_OP_WRITEV</span> <a class="api-item-permalink" href="#Linux_IORING_OP_WRITEV" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L49">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_OP_WRITEV</span>       = <span class="SNum">2_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_SETUP_ATTACH_WQ" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_SETUP_ATTACH_WQ</span> <a class="api-item-permalink" href="#Linux_IORING_SETUP_ATTACH_WQ" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L10">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_SETUP_ATTACH_WQ</span>     = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">5</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_SETUP_CLAMP" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_SETUP_CLAMP</span> <a class="api-item-permalink" href="#Linux_IORING_SETUP_CLAMP" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L9">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_SETUP_CLAMP</span>         = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">4</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_SETUP_COOP_TASKRUN" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_SETUP_COOP_TASKRUN</span> <a class="api-item-permalink" href="#Linux_IORING_SETUP_COOP_TASKRUN" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L13">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_SETUP_COOP_TASKRUN</span>  = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_SETUP_CQSIZE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_SETUP_CQSIZE</span> <a class="api-item-permalink" href="#Linux_IORING_SETUP_CQSIZE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L8">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_SETUP_CQSIZE</span>        = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">3</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_SETUP_IOPOLL" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_SETUP_IOPOLL</span> <a class="api-item-permalink" href="#Linux_IORING_SETUP_IOPOLL" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L5">src</a></div>
+<p>io_uring_setup(2) flags.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_SETUP_IOPOLL</span>        = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">0</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_SETUP_R_DISABLED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_SETUP_R_DISABLED</span> <a class="api-item-permalink" href="#Linux_IORING_SETUP_R_DISABLED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L11">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_SETUP_R_DISABLED</span>    = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">6</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_SETUP_SINGLE_ISSUER" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_SETUP_SINGLE_ISSUER</span> <a class="api-item-permalink" href="#Linux_IORING_SETUP_SINGLE_ISSUER" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L14">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_SETUP_SINGLE_ISSUER</span> = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">12</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_SETUP_SQ_AFF" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_SETUP_SQ_AFF</span> <a class="api-item-permalink" href="#Linux_IORING_SETUP_SQ_AFF" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L7">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_SETUP_SQ_AFF</span>        = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">2</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_SETUP_SQPOLL" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_SETUP_SQPOLL</span> <a class="api-item-permalink" href="#Linux_IORING_SETUP_SQPOLL" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L6">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_SETUP_SQPOLL</span>        = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">1</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_SETUP_SUBMIT_ALL" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_SETUP_SUBMIT_ALL</span> <a class="api-item-permalink" href="#Linux_IORING_SETUP_SUBMIT_ALL" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L12">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_SETUP_SUBMIT_ALL</span>    = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">7</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_SQ_CQ_OVERFLOW" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_SQ_CQ_OVERFLOW</span> <a class="api-item-permalink" href="#Linux_IORING_SQ_CQ_OVERFLOW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L36">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_SQ_CQ_OVERFLOW</span> = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">1</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IORING_SQ_NEED_WAKEUP" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IORING_SQ_NEED_WAKEUP</span> <a class="api-item-permalink" href="#Linux_IORING_SQ_NEED_WAKEUP" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L35">src</a></div>
+<p>Submission queue ring flags.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IORING_SQ_NEED_WAKEUP</span> = <span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; <span class="SNum">0</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IOSQE_ASYNC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IOSQE_ASYNC</span> <a class="api-item-permalink" href="#Linux_IOSQE_ASYNC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L43">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IOSQE_ASYNC</span>         = <span class="SNum">1_</span><span class="STpe">u8</span> &lt;&lt; <span class="SNum">4</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IOSQE_BUFFER_SELECT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IOSQE_BUFFER_SELECT</span> <a class="api-item-permalink" href="#Linux_IOSQE_BUFFER_SELECT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L44">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IOSQE_BUFFER_SELECT</span> = <span class="SNum">1_</span><span class="STpe">u8</span> &lt;&lt; <span class="SNum">5</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IOSQE_FIXED_FILE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IOSQE_FIXED_FILE</span> <a class="api-item-permalink" href="#Linux_IOSQE_FIXED_FILE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L39">src</a></div>
+<p>Submission entry flags.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IOSQE_FIXED_FILE</span>    = <span class="SNum">1_</span><span class="STpe">u8</span> &lt;&lt; <span class="SNum">0</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IOSQE_IO_DRAIN" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IOSQE_IO_DRAIN</span> <a class="api-item-permalink" href="#Linux_IOSQE_IO_DRAIN" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L40">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IOSQE_IO_DRAIN</span>      = <span class="SNum">1_</span><span class="STpe">u8</span> &lt;&lt; <span class="SNum">1</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IOSQE_IO_HARDLINK" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IOSQE_IO_HARDLINK</span> <a class="api-item-permalink" href="#Linux_IOSQE_IO_HARDLINK" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L42">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IOSQE_IO_HARDLINK</span>   = <span class="SNum">1_</span><span class="STpe">u8</span> &lt;&lt; <span class="SNum">3</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IOSQE_IO_LINK" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IOSQE_IO_LINK</span> <a class="api-item-permalink" href="#Linux_IOSQE_IO_LINK" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L41">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IOSQE_IO_LINK</span>       = <span class="SNum">1_</span><span class="STpe">u8</span> &lt;&lt; <span class="SNum">2</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_IP_ADD_MEMBERSHIP" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IP_ADD_MEMBERSHIP</span> <a class="api-item-permalink" href="#Linux_IP_ADD_MEMBERSHIP" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/netinet.in.swg#L9">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IP_ADD_MEMBERSHIP</span>  = <span class="SNum">35_</span><span class="STpe">s32</span></span></div>
 </section>
@@ -6266,12 +6769,16 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">LOCK_UN</span> = <span class="SNum">8_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_MADV_PAGEOUT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.MADV_PAGEOUT</span> <a class="api-item-permalink" href="#Linux_MADV_PAGEOUT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L15">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_MADV_PAGEOUT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.MADV_PAGEOUT</span> <a class="api-item-permalink" href="#Linux_MADV_PAGEOUT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L16">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MADV_PAGEOUT</span> = <span class="SNum">21_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_MAP_ANONYMOUS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.MAP_ANONYMOUS</span> <a class="api-item-permalink" href="#Linux_MAP_ANONYMOUS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L11">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MAP_ANONYMOUS</span> = <span class="SNum">0x20_</span><span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_MAP_POPULATE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.MAP_POPULATE</span> <a class="api-item-permalink" href="#Linux_MAP_POPULATE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L12">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MAP_POPULATE</span>  = <span class="SNum">0x8000_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_MAP_PRIVATE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.MAP_PRIVATE</span> <a class="api-item-permalink" href="#Linux_MAP_PRIVATE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L10">src</a></div>
@@ -6282,11 +6789,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MAP_SHARED</span>    = <span class="SNum">0x01_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_MFD_CLOEXEC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.MFD_CLOEXEC</span> <a class="api-item-permalink" href="#Linux_MFD_CLOEXEC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L13">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_MFD_CLOEXEC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.MFD_CLOEXEC</span> <a class="api-item-permalink" href="#Linux_MFD_CLOEXEC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L14">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MFD_CLOEXEC</span> = <span class="SNum">1_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_MS_SYNC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.MS_SYNC</span> <a class="api-item-permalink" href="#Linux_MS_SYNC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L16">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_MS_SYNC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.MS_SYNC</span> <a class="api-item-permalink" href="#Linux_MS_SYNC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L17">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MS_SYNC</span>      = <span class="SNum">4_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -6302,7 +6809,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_ACCMODE</span>   = <span class="SNum">3_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_O_CLOEXEC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_CLOEXEC</span> <a class="api-item-permalink" href="#Linux_O_CLOEXEC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L26">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_O_CLOEXEC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_CLOEXEC</span> <a class="api-item-permalink" href="#Linux_O_CLOEXEC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L27">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_CLOEXEC</span>   = <span class="SNum">0x80000_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -6310,7 +6817,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_CREAT</span>     = <span class="SNum">0x40_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_O_DIRECTORY" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_DIRECTORY</span> <a class="api-item-permalink" href="#Linux_O_DIRECTORY" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L24">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_O_DIRECT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_DIRECT</span> <a class="api-item-permalink" href="#Linux_O_DIRECT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L24">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_DIRECT</span>    = <span class="SNum">0x4000_</span><span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_O_DIRECTORY" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_DIRECTORY</span> <a class="api-item-permalink" href="#Linux_O_DIRECTORY" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L25">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_DIRECTORY</span> = <span class="SNum">0x10000_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -6322,7 +6833,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_NOCTTY</span>    = <span class="SNum">0x100_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_O_NOFOLLOW" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_NOFOLLOW</span> <a class="api-item-permalink" href="#Linux_O_NOFOLLOW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L25">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_O_NOFOLLOW" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_NOFOLLOW</span> <a class="api-item-permalink" href="#Linux_O_NOFOLLOW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L26">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_NOFOLLOW</span>  = <span class="SNum">0x20000_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -6330,7 +6841,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_NONBLOCK</span>  = <span class="SNum">0x800_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_O_PATH" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_PATH</span> <a class="api-item-permalink" href="#Linux_O_PATH" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L27">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_O_PATH" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_PATH</span> <a class="api-item-permalink" href="#Linux_O_PATH" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L28">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_PATH</span>      = <span class="SNum">0x200000_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -6424,6 +6935,10 @@
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_PROT_WRITE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.PROT_WRITE</span> <a class="api-item-permalink" href="#Linux_PROT_WRITE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L6">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">PROT_WRITE</span> = <span class="SNum">2_</span><span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_RENAME_NOREPLACE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.RENAME_NOREPLACE</span> <a class="api-item-permalink" href="#Linux_RENAME_NOREPLACE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/stdio.swg#L7">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">RENAME_NOREPLACE</span> = <span class="SNum">1_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_RLIMIT_AS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.RLIMIT_AS</span> <a class="api-item-permalink" href="#Linux_RLIMIT_AS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/resource.swg#L12">src</a></div>
@@ -6655,83 +7170,95 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_brk" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_brk</span> <a class="api-item-permalink" href="#Linux_SYS_brk" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L9">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_brk</span>           = <span class="SNum">12_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_brk</span>               = <span class="SNum">12_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_clock_gettime" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_clock_gettime</span> <a class="api-item-permalink" href="#Linux_SYS_clock_gettime" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L19">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_clock_gettime</span> = <span class="SNum">228_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_clock_gettime</span>     = <span class="SNum">228_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_SYS_close_range" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_close_range</span> <a class="api-item-permalink" href="#Linux_SYS_close_range" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L23">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_close_range</span>   = <span class="SNum">436_</span><span class="STpe">s64</span></span></div>
+<div class="api-item api-item-const"><span id="Linux_SYS_close_range" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_close_range</span> <a class="api-item-permalink" href="#Linux_SYS_close_range" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L26">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_close_range</span>       = <span class="SNum">436_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_execve" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_execve</span> <a class="api-item-permalink" href="#Linux_SYS_execve" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L15">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_execve</span>        = <span class="SNum">59_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_execve</span>            = <span class="SNum">59_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_exit" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_exit</span> <a class="api-item-permalink" href="#Linux_SYS_exit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L16">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_exit</span>          = <span class="SNum">60_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_exit</span>              = <span class="SNum">60_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_exit_group" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_exit_group</span> <a class="api-item-permalink" href="#Linux_SYS_exit_group" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L20">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_exit_group</span>    = <span class="SNum">231_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_exit_group</span>        = <span class="SNum">231_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_fork" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_fork</span> <a class="api-item-permalink" href="#Linux_SYS_fork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L14">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_fork</span>          = <span class="SNum">57_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_fork</span>              = <span class="SNum">57_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_futex" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_futex</span> <a class="api-item-permalink" href="#Linux_SYS_futex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L18">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_futex</span>         = <span class="SNum">202_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_futex</span>             = <span class="SNum">202_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_getpid" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_getpid</span> <a class="api-item-permalink" href="#Linux_SYS_getpid" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L13">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_getpid</span>        = <span class="SNum">39_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_getpid</span>            = <span class="SNum">39_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_io_uring_enter" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_io_uring_enter</span> <a class="api-item-permalink" href="#Linux_SYS_io_uring_enter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L24">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_io_uring_enter</span>    = <span class="SNum">426_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_io_uring_register" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_io_uring_register</span> <a class="api-item-permalink" href="#Linux_SYS_io_uring_register" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L25">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_io_uring_register</span> = <span class="SNum">427_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_io_uring_setup" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_io_uring_setup</span> <a class="api-item-permalink" href="#Linux_SYS_io_uring_setup" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L23">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_io_uring_setup</span>    = <span class="SNum">425_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_madvise" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_madvise</span> <a class="api-item-permalink" href="#Linux_SYS_madvise" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L12">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_madvise</span>       = <span class="SNum">28_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_madvise</span>           = <span class="SNum">28_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_mmap" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_mmap</span> <a class="api-item-permalink" href="#Linux_SYS_mmap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L6">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_mmap</span>          = <span class="SNum">9_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_mmap</span>              = <span class="SNum">9_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_mprotect" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_mprotect</span> <a class="api-item-permalink" href="#Linux_SYS_mprotect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L7">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_mprotect</span>      = <span class="SNum">10_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_mprotect</span>          = <span class="SNum">10_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_mremap" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_mremap</span> <a class="api-item-permalink" href="#Linux_SYS_mremap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L11">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_mremap</span>        = <span class="SNum">25_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_mremap</span>            = <span class="SNum">25_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_munmap" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_munmap</span> <a class="api-item-permalink" href="#Linux_SYS_munmap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L8">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_munmap</span>        = <span class="SNum">11_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_munmap</span>            = <span class="SNum">11_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_prctl" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_prctl</span> <a class="api-item-permalink" href="#Linux_SYS_prctl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L17">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_prctl</span>         = <span class="SNum">157_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_prctl</span>             = <span class="SNum">157_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_prlimit64" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_prlimit64</span> <a class="api-item-permalink" href="#Linux_SYS_prlimit64" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L21">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_prlimit64</span>     = <span class="SNum">302_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_prlimit64</span>         = <span class="SNum">302_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_read" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_read</span> <a class="api-item-permalink" href="#Linux_SYS_read" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L4">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_read</span>          = <span class="SNum">0_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_read</span>              = <span class="SNum">0_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_rt_sigreturn" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_rt_sigreturn</span> <a class="api-item-permalink" href="#Linux_SYS_rt_sigreturn" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L10">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_rt_sigreturn</span>  = <span class="SNum">15_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_rt_sigreturn</span>      = <span class="SNum">15_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_seccomp" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_seccomp</span> <a class="api-item-permalink" href="#Linux_SYS_seccomp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L22">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_seccomp</span>       = <span class="SNum">317_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_seccomp</span>           = <span class="SNum">317_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SYS_write" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_write</span> <a class="api-item-permalink" href="#Linux_SYS_write" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L5">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_write</span>         = <span class="SNum">1_</span><span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_write</span>             = <span class="SNum">1_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_TCP_NODELAY" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.TCP_NODELAY</span> <a class="api-item-permalink" href="#Linux_TCP_NODELAY" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/netinet.in.swg#L6">src</a></div>
@@ -7029,6 +7556,11 @@
 <span class="SKwd">func</span> <span class="SFct">errnoLocation</span>()-&gt;*<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Linux_eventfd" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.eventfd</span> <a class="api-item-permalink" href="#Linux_eventfd" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.eventfd.swg#L9">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Foreign">Foreign</a>(module: "libc.so.6", link: "c", callconv: .C)]</span>
+<span class="SKwd">func</span> <span class="SFct">eventfd</span>(initval: <span class="STpe">u32</span>, flags: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Linux_EVIOCGABS" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.EVIOCGABS</span> <a class="api-item-permalink" href="#Linux_EVIOCGABS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.input.swg#L107">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">EVIOCGABS</span>(axis: <span class="STpe">u32</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
@@ -7051,7 +7583,7 @@
 <span class="SKwd">func</span> <span class="SFct">explicit_bzero</span>(s: *<span class="STpe">void</span>, n: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_fcntl" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.fcntl</span> <a class="api-item-permalink" href="#Linux_fcntl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L33">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_fcntl" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.fcntl</span> <a class="api-item-permalink" href="#Linux_fcntl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L34">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Foreign">Foreign</a>(module: "libc.so.6", link: "c", callconv: .C)]</span>
 <span class="SKwd">func</span> <span class="SFct">fcntl</span>(fd: <span class="STpe">s32</span>, cmd: <span class="STpe">s32</span>, args: ...)-&gt;<span class="STpe">s32</span></span></div>
 </section>
@@ -7188,6 +7720,21 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">inotify_rm_watch</span>(fd: <span class="STpe">s32</span>, wd: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Linux_io_uring_enter" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.io_uring_enter</span> <a class="api-item-permalink" href="#Linux_io_uring_enter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L164">src</a></div>
+<p>Submits <span class="code-inline">to_submit</span> entries and waits for <span class="code-inline">min_complete</span> completions with IORING_ENTER_GETEVENTS.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">io_uring_enter</span>(fd: <span class="STpe">s32</span>, to_submit: <span class="STpe">u32</span>, min_complete: <span class="STpe">u32</span>, flags: <span class="STpe">u32</span>, sig: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="STpe">void</span>, sigsz: <span class="STpe">u64</span>)-&gt;<span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Linux_io_uring_register" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.io_uring_register</span> <a class="api-item-permalink" href="#Linux_io_uring_register" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L170">src</a></div>
+<p>Registers or unregisters resources of a ring.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">io_uring_register</span>(fd: <span class="STpe">s32</span>, opcode: <span class="STpe">u32</span>, arg: <span class="SKwd">maybe</span> *<span class="STpe">void</span>, nr_args: <span class="STpe">u32</span>)-&gt;<span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Linux_io_uring_setup" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.io_uring_setup</span> <a class="api-item-permalink" href="#Linux_io_uring_setup" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.io_uring.swg#L158">src</a></div>
+<p>Creates a ring of at least <span class="code-inline">entries</span> submission entries and returns its descriptor.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">io_uring_setup</span>(entries: <span class="STpe">u32</span>, params: *<a href="#Linux_io_uring_params">io_uring_params</a>)-&gt;<span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Linux_ioctl" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.ioctl</span> <a class="api-item-permalink" href="#Linux_ioctl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.ioctl.swg#L7">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Foreign">Foreign</a>(module: "libc.so.6", link: "c", callconv: .C)]</span>
 <span class="SKwd">func</span> <span class="SFct">ioctl</span>(fd: <span class="STpe">s32</span>, request: <span class="STpe">u64</span>, args: ...)-&gt;<span class="STpe">s32</span></span></div>
@@ -7213,11 +7760,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">lseek</span>(fd: <span class="STpe">s32</span>, offset: <span class="STpe">s64</span>, whence: <span class="STpe">s32</span>)-&gt;<span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_madvise" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.madvise</span> <a class="api-item-permalink" href="#Linux_madvise" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L29">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_madvise" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.madvise</span> <a class="api-item-permalink" href="#Linux_madvise" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L30">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">madvise</span>(addr: <span class="SKwd">maybe</span> *<span class="STpe">void</span>, length: <span class="STpe">u64</span>, advice: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_memfd_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.memfd_create</span> <a class="api-item-permalink" href="#Linux_memfd_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L25">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_memfd_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.memfd_create</span> <a class="api-item-permalink" href="#Linux_memfd_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L26">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">memfd_create</span>(name: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, flags: <span class="STpe">u32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -7233,15 +7780,15 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">mktime</span>(timeptr: *<a href="#Linux_tm">tm</a>)-&gt;<span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_mmap" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.mmap</span> <a class="api-item-permalink" href="#Linux_mmap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L26">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_mmap" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.mmap</span> <a class="api-item-permalink" href="#Linux_mmap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L27">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">mmap</span>(addr: <span class="SKwd">maybe</span> *<span class="STpe">void</span>, length: <span class="STpe">u64</span>, prot: <span class="STpe">s32</span>, flags: <span class="STpe">s32</span>, fd: <span class="STpe">s32</span>, offset: <span class="STpe">s64</span>)-&gt;<span class="SKwd">maybe</span> *<span class="STpe">void</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_msync" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.msync</span> <a class="api-item-permalink" href="#Linux_msync" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L28">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_msync" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.msync</span> <a class="api-item-permalink" href="#Linux_msync" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L29">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">msync</span>(addr: *<span class="STpe">void</span>, length: <span class="STpe">u64</span>, flags: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_munmap" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.munmap</span> <a class="api-item-permalink" href="#Linux_munmap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L27">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_munmap" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.munmap</span> <a class="api-item-permalink" href="#Linux_munmap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L28">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">munmap</span>(addr: <span class="SKwd">maybe</span> *<span class="STpe">void</span>, length: <span class="STpe">u64</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -7253,7 +7800,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">ntohs</span>(value: <span class="STpe">u16</span>)-&gt;<span class="STpe">u16</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_openat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.openat</span> <a class="api-item-permalink" href="#Linux_openat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L30">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_openat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.openat</span> <a class="api-item-permalink" href="#Linux_openat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L31">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Foreign">Foreign</a>(module: "libc.so.6", link: "c", callconv: .C)]</span>
 <span class="SKwd">func</span> <span class="SFct">openat</span>(dirfd: <span class="STpe">s32</span>, pathname: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, flags: <span class="STpe">s32</span>, args: ...)-&gt;<span class="STpe">s32</span></span></div>
 </section>
@@ -7445,6 +7992,11 @@
 <span class="SKwd">func</span> <span class="SFct">renameat</span>(olddirfd: <span class="STpe">s32</span>, oldpath: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, newdirfd: <span class="STpe">s32</span>, newpath: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Linux_renameat2" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.renameat2</span> <a class="api-item-permalink" href="#Linux_renameat2" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/stdio.swg#L10">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Foreign">Foreign</a>(module: "libc.so.6", link: "c", callconv: .C)]</span>
+<span class="SKwd">func</span> <span class="SFct">renameat2</span>(olddirfd: <span class="STpe">s32</span>, oldpath: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, newdirfd: <span class="STpe">s32</span>, newpath: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, flags: <span class="STpe">u32</span>)-&gt;<span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Linux_rewinddir" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.rewinddir</span> <a class="api-item-permalink" href="#Linux_rewinddir" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/dirent.swg#L27">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">rewinddir</span>(dirp: *<span class="STpe">void</span>)</span></div>
 </section>
@@ -7483,12 +8035,12 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">setsockopt</span>(fd: <span class="STpe">s32</span>, level: <span class="STpe">s32</span>, option: <span class="STpe">s32</span>, value: *<span class="SKwd">const</span> <span class="STpe">void</span>, length: <span class="STpe">u32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_shm_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.shm_open</span> <a class="api-item-permalink" href="#Linux_shm_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L21">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_shm_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.shm_open</span> <a class="api-item-permalink" href="#Linux_shm_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L22">src</a></div>
 <p>Opens a POSIX shared-memory object, returning a descriptor or -1 with errno set.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">shm_open</span>(name: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, flags: <span class="STpe">s32</span>, mode: <span class="STpe">u32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_shm_unlink" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.shm_unlink</span> <a class="api-item-permalink" href="#Linux_shm_unlink" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L24">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_shm_unlink" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.shm_unlink</span> <a class="api-item-permalink" href="#Linux_shm_unlink" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L25">src</a></div>
 <p>Removes a POSIX shared-memory name; existing mappings remain valid until released.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">shm_unlink</span>(name: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
@@ -7554,7 +8106,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">symlinkat</span>(target: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, newdirfd: <span class="STpe">s32</span>, linkpath: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_syscall" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.syscall</span> <a class="api-item-permalink" href="#Linux_syscall" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L26">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_syscall" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.syscall</span> <a class="api-item-permalink" href="#Linux_syscall" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L29">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Foreign">Foreign</a>(module: "libc.so.6", link: "c", callconv: .C)]</span>
 <span class="SKwd">func</span> <span class="SFct">syscall</span>(number: <span class="STpe">s64</span>, arguments: ...)-&gt;<span class="STpe">s64</span></span></div>
 </section>
@@ -7615,7 +8167,7 @@
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1192</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1193</div>
 </footer>
 </section>
 </main>
@@ -8018,6 +8570,56 @@
 "v|Linux.input_event.seconds|Linux_input_event_seconds|",
 "v|Linux.input_event.type|Linux_input_event_type|",
 "v|Linux.input_event.value|Linux_input_event_value|",
+"s|Linux.io_cqring_offsets|Linux_io_cqring_offsets|",
+"v|Linux.io_cqring_offsets.cqes|Linux_io_cqring_offsets_cqes|",
+"v|Linux.io_cqring_offsets.flags|Linux_io_cqring_offsets_flags|",
+"v|Linux.io_cqring_offsets.head|Linux_io_cqring_offsets_head|",
+"v|Linux.io_cqring_offsets.overflow|Linux_io_cqring_offsets_overflow|",
+"v|Linux.io_cqring_offsets.resv1|Linux_io_cqring_offsets_resv1|",
+"v|Linux.io_cqring_offsets.ring_entries|Linux_io_cqring_offsets_ring_entries|",
+"v|Linux.io_cqring_offsets.ring_mask|Linux_io_cqring_offsets_ring_mask|",
+"v|Linux.io_cqring_offsets.tail|Linux_io_cqring_offsets_tail|",
+"v|Linux.io_cqring_offsets.user_addr|Linux_io_cqring_offsets_user_addr|",
+"s|Linux.io_sqring_offsets|Linux_io_sqring_offsets|",
+"v|Linux.io_sqring_offsets.array|Linux_io_sqring_offsets_array|",
+"v|Linux.io_sqring_offsets.dropped|Linux_io_sqring_offsets_dropped|",
+"v|Linux.io_sqring_offsets.flags|Linux_io_sqring_offsets_flags|",
+"v|Linux.io_sqring_offsets.head|Linux_io_sqring_offsets_head|",
+"v|Linux.io_sqring_offsets.resv1|Linux_io_sqring_offsets_resv1|",
+"v|Linux.io_sqring_offsets.ring_entries|Linux_io_sqring_offsets_ring_entries|",
+"v|Linux.io_sqring_offsets.ring_mask|Linux_io_sqring_offsets_ring_mask|",
+"v|Linux.io_sqring_offsets.tail|Linux_io_sqring_offsets_tail|",
+"v|Linux.io_sqring_offsets.user_addr|Linux_io_sqring_offsets_user_addr|",
+"s|Linux.io_uring_cqe|Linux_io_uring_cqe|",
+"v|Linux.io_uring_cqe.flags|Linux_io_uring_cqe_flags|",
+"v|Linux.io_uring_cqe.res|Linux_io_uring_cqe_res|",
+"v|Linux.io_uring_cqe.user_data|Linux_io_uring_cqe_user_data|",
+"s|Linux.io_uring_params|Linux_io_uring_params|",
+"v|Linux.io_uring_params.cq_entries|Linux_io_uring_params_cq_entries|",
+"v|Linux.io_uring_params.cq_off|Linux_io_uring_params_cq_off|",
+"v|Linux.io_uring_params.features|Linux_io_uring_params_features|",
+"v|Linux.io_uring_params.flags|Linux_io_uring_params_flags|",
+"v|Linux.io_uring_params.resv|Linux_io_uring_params_resv|",
+"v|Linux.io_uring_params.sq_entries|Linux_io_uring_params_sq_entries|",
+"v|Linux.io_uring_params.sq_off|Linux_io_uring_params_sq_off|",
+"v|Linux.io_uring_params.sq_thread_cpu|Linux_io_uring_params_sq_thread_cpu|",
+"v|Linux.io_uring_params.sq_thread_idle|Linux_io_uring_params_sq_thread_idle|",
+"v|Linux.io_uring_params.wq_fd|Linux_io_uring_params_wq_fd|",
+"s|Linux.io_uring_sqe|Linux_io_uring_sqe|The unions of the kernel header are flattened to their first member: off is also addr2,",
+"v|Linux.io_uring_sqe.addr|Linux_io_uring_sqe_addr|",
+"v|Linux.io_uring_sqe.addr3|Linux_io_uring_sqe_addr3|",
+"v|Linux.io_uring_sqe.buf_index|Linux_io_uring_sqe_buf_index|",
+"v|Linux.io_uring_sqe.fd|Linux_io_uring_sqe_fd|",
+"v|Linux.io_uring_sqe.flags|Linux_io_uring_sqe_flags|",
+"v|Linux.io_uring_sqe.ioprio|Linux_io_uring_sqe_ioprio|",
+"v|Linux.io_uring_sqe.len|Linux_io_uring_sqe_len|",
+"v|Linux.io_uring_sqe.off|Linux_io_uring_sqe_off|",
+"v|Linux.io_uring_sqe.opcode|Linux_io_uring_sqe_opcode|",
+"v|Linux.io_uring_sqe.pad2|Linux_io_uring_sqe_pad2|__pad2 in the kernel header.",
+"v|Linux.io_uring_sqe.personality|Linux_io_uring_sqe_personality|",
+"v|Linux.io_uring_sqe.rw_flags|Linux_io_uring_sqe_rw_flags|",
+"v|Linux.io_uring_sqe.splice_fd_in|Linux_io_uring_sqe_splice_fd_in|",
+"v|Linux.io_uring_sqe.user_data|Linux_io_uring_sqe_user_data|",
 "s|Linux.iovec|Linux_iovec|",
 "v|Linux.iovec.iov_base|Linux_iovec_iov_base|",
 "v|Linux.iovec.iov_len|Linux_iovec_iov_len|",
@@ -8731,6 +9333,9 @@
 "c|Linux.ECHILD|Linux_ECHILD|",
 "c|Linux.ECONNREFUSED|Linux_ECONNREFUSED|",
 "c|Linux.EEXIST|Linux_EEXIST|",
+"c|Linux.EFD_CLOEXEC|Linux_EFD_CLOEXEC|",
+"c|Linux.EFD_NONBLOCK|Linux_EFD_NONBLOCK|",
+"c|Linux.EFD_SEMAPHORE|Linux_EFD_SEMAPHORE|",
 "c|Linux.EGL_ALPHA_SIZE|Linux_EGL_ALPHA_SIZE|",
 "c|Linux.EGL_BLUE_SIZE|Linux_EGL_BLUE_SIZE|",
 "c|Linux.EGL_CONTEXT_MAJOR_VERSION_KHR|Linux_EGL_CONTEXT_MAJOR_VERSION_KHR|",
@@ -8814,6 +9419,50 @@
 "c|Linux.IN_ONLYDIR|Linux_IN_ONLYDIR|",
 "c|Linux.IN_Q_OVERFLOW|Linux_IN_Q_OVERFLOW|",
 "c|Linux.IN_UNMOUNT|Linux_IN_UNMOUNT|",
+"c|Linux.IORING_ENTER_GETEVENTS|Linux_IORING_ENTER_GETEVENTS|io_uring_enter(2) flags.",
+"c|Linux.IORING_ENTER_SQ_WAIT|Linux_IORING_ENTER_SQ_WAIT|",
+"c|Linux.IORING_ENTER_SQ_WAKEUP|Linux_IORING_ENTER_SQ_WAKEUP|",
+"c|Linux.IORING_FEAT_CUR_PERSONALITY|Linux_IORING_FEAT_CUR_PERSONALITY|",
+"c|Linux.IORING_FEAT_FAST_POLL|Linux_IORING_FEAT_FAST_POLL|",
+"c|Linux.IORING_FEAT_NODROP|Linux_IORING_FEAT_NODROP|",
+"c|Linux.IORING_FEAT_RW_CUR_POS|Linux_IORING_FEAT_RW_CUR_POS|",
+"c|Linux.IORING_FEAT_SINGLE_MMAP|Linux_IORING_FEAT_SINGLE_MMAP|Features reported in io_uring_params.features.",
+"c|Linux.IORING_FEAT_SUBMIT_STABLE|Linux_IORING_FEAT_SUBMIT_STABLE|",
+"c|Linux.IORING_OFF_CQ_RING|Linux_IORING_OFF_CQ_RING|",
+"c|Linux.IORING_OFF_SQ_RING|Linux_IORING_OFF_SQ_RING|Offsets of the mappings of a ring descriptor.",
+"c|Linux.IORING_OFF_SQES|Linux_IORING_OFF_SQES|",
+"c|Linux.IORING_OP_ASYNC_CANCEL|Linux_IORING_OP_ASYNC_CANCEL|",
+"c|Linux.IORING_OP_CLOSE|Linux_IORING_OP_CLOSE|",
+"c|Linux.IORING_OP_FSYNC|Linux_IORING_OP_FSYNC|",
+"c|Linux.IORING_OP_NOP|Linux_IORING_OP_NOP|Operation codes.",
+"c|Linux.IORING_OP_OPENAT|Linux_IORING_OP_OPENAT|",
+"c|Linux.IORING_OP_POLL_ADD|Linux_IORING_OP_POLL_ADD|",
+"c|Linux.IORING_OP_POLL_REMOVE|Linux_IORING_OP_POLL_REMOVE|",
+"c|Linux.IORING_OP_READ|Linux_IORING_OP_READ|",
+"c|Linux.IORING_OP_READ_FIXED|Linux_IORING_OP_READ_FIXED|",
+"c|Linux.IORING_OP_READV|Linux_IORING_OP_READV|",
+"c|Linux.IORING_OP_STATX|Linux_IORING_OP_STATX|",
+"c|Linux.IORING_OP_WRITE|Linux_IORING_OP_WRITE|",
+"c|Linux.IORING_OP_WRITE_FIXED|Linux_IORING_OP_WRITE_FIXED|",
+"c|Linux.IORING_OP_WRITEV|Linux_IORING_OP_WRITEV|",
+"c|Linux.IORING_SETUP_ATTACH_WQ|Linux_IORING_SETUP_ATTACH_WQ|",
+"c|Linux.IORING_SETUP_CLAMP|Linux_IORING_SETUP_CLAMP|",
+"c|Linux.IORING_SETUP_COOP_TASKRUN|Linux_IORING_SETUP_COOP_TASKRUN|",
+"c|Linux.IORING_SETUP_CQSIZE|Linux_IORING_SETUP_CQSIZE|",
+"c|Linux.IORING_SETUP_IOPOLL|Linux_IORING_SETUP_IOPOLL|io_uring_setup(2) flags.",
+"c|Linux.IORING_SETUP_R_DISABLED|Linux_IORING_SETUP_R_DISABLED|",
+"c|Linux.IORING_SETUP_SINGLE_ISSUER|Linux_IORING_SETUP_SINGLE_ISSUER|",
+"c|Linux.IORING_SETUP_SQ_AFF|Linux_IORING_SETUP_SQ_AFF|",
+"c|Linux.IORING_SETUP_SQPOLL|Linux_IORING_SETUP_SQPOLL|",
+"c|Linux.IORING_SETUP_SUBMIT_ALL|Linux_IORING_SETUP_SUBMIT_ALL|",
+"c|Linux.IORING_SQ_CQ_OVERFLOW|Linux_IORING_SQ_CQ_OVERFLOW|",
+"c|Linux.IORING_SQ_NEED_WAKEUP|Linux_IORING_SQ_NEED_WAKEUP|Submission queue ring flags.",
+"c|Linux.IOSQE_ASYNC|Linux_IOSQE_ASYNC|",
+"c|Linux.IOSQE_BUFFER_SELECT|Linux_IOSQE_BUFFER_SELECT|",
+"c|Linux.IOSQE_FIXED_FILE|Linux_IOSQE_FIXED_FILE|Submission entry flags.",
+"c|Linux.IOSQE_IO_DRAIN|Linux_IOSQE_IO_DRAIN|",
+"c|Linux.IOSQE_IO_HARDLINK|Linux_IOSQE_IO_HARDLINK|",
+"c|Linux.IOSQE_IO_LINK|Linux_IOSQE_IO_LINK|",
 "c|Linux.IP_ADD_MEMBERSHIP|Linux_IP_ADD_MEMBERSHIP|",
 "c|Linux.IP_DROP_MEMBERSHIP|Linux_IP_DROP_MEMBERSHIP|",
 "c|Linux.IPPROTO_IP|Linux_IPPROTO_IP|",
@@ -8828,6 +9477,7 @@
 "c|Linux.LOCK_UN|Linux_LOCK_UN|",
 "c|Linux.MADV_PAGEOUT|Linux_MADV_PAGEOUT|",
 "c|Linux.MAP_ANONYMOUS|Linux_MAP_ANONYMOUS|",
+"c|Linux.MAP_POPULATE|Linux_MAP_POPULATE|",
 "c|Linux.MAP_PRIVATE|Linux_MAP_PRIVATE|",
 "c|Linux.MAP_SHARED|Linux_MAP_SHARED|",
 "c|Linux.MFD_CLOEXEC|Linux_MFD_CLOEXEC|",
@@ -8837,6 +9487,7 @@
 "c|Linux.O_ACCMODE|Linux_O_ACCMODE|",
 "c|Linux.O_CLOEXEC|Linux_O_CLOEXEC|",
 "c|Linux.O_CREAT|Linux_O_CREAT|",
+"c|Linux.O_DIRECT|Linux_O_DIRECT|",
 "c|Linux.O_DIRECTORY|Linux_O_DIRECTORY|",
 "c|Linux.O_EXCL|Linux_O_EXCL|",
 "c|Linux.O_NOCTTY|Linux_O_NOCTTY|",
@@ -8866,6 +9517,7 @@
 "c|Linux.PROT_NONE|Linux_PROT_NONE|",
 "c|Linux.PROT_READ|Linux_PROT_READ|",
 "c|Linux.PROT_WRITE|Linux_PROT_WRITE|",
+"c|Linux.RENAME_NOREPLACE|Linux_RENAME_NOREPLACE|",
 "c|Linux.RLIMIT_AS|Linux_RLIMIT_AS|",
 "c|Linux.RLIMIT_CORE|Linux_RLIMIT_CORE|",
 "c|Linux.RLIMIT_CPU|Linux_RLIMIT_CPU|",
@@ -8932,6 +9584,9 @@
 "c|Linux.SYS_fork|Linux_SYS_fork|",
 "c|Linux.SYS_futex|Linux_SYS_futex|",
 "c|Linux.SYS_getpid|Linux_SYS_getpid|",
+"c|Linux.SYS_io_uring_enter|Linux_SYS_io_uring_enter|",
+"c|Linux.SYS_io_uring_register|Linux_SYS_io_uring_register|",
+"c|Linux.SYS_io_uring_setup|Linux_SYS_io_uring_setup|",
 "c|Linux.SYS_madvise|Linux_SYS_madvise|",
 "c|Linux.SYS_mmap|Linux_SYS_mmap|",
 "c|Linux.SYS_mprotect|Linux_SYS_mprotect|",
@@ -9242,6 +9897,7 @@
 "f|Linux.eglTerminate|Linux_eglTerminate|",
 "f|Linux.errno|Linux_errno|Reads the calling thread's native errno value; Swag exposes the C macro as a function.",
 "f|Linux.errnoLocation|Linux_errnoLocation|Returns the address of the calling thread's native errno value.",
+"f|Linux.eventfd|Linux_eventfd|",
 "f|Linux.EVIOCGABS|Linux_EVIOCGABS|",
 "f|Linux.EVIOCGBIT|Linux_EVIOCGBIT|",
 "f|Linux.EVIOCGKEY|Linux_EVIOCGKEY|",
@@ -9280,6 +9936,9 @@
 "f|Linux.inotify_add_watch|Linux_inotify_add_watch|",
 "f|Linux.inotify_init1|Linux_inotify_init1|",
 "f|Linux.inotify_rm_watch|Linux_inotify_rm_watch|",
+"f|Linux.io_uring_enter|Linux_io_uring_enter|Submits to_submit entries and waits for min_complete completions with IORING_ENTER_GETEVENTS.",
+"f|Linux.io_uring_register|Linux_io_uring_register|Registers or unregisters resources of a ring.",
+"f|Linux.io_uring_setup|Linux_io_uring_setup|Creates a ring of at least entries submission entries and returns its descriptor.",
 "f|Linux.ioctl|Linux_ioctl|",
 "f|Linux.isatty|Linux_isatty|",
 "f|Linux.kill|Linux_kill|",
@@ -9343,6 +10002,7 @@
 "f|Linux.recv|Linux_recv|",
 "f|Linux.recvfrom|Linux_recvfrom|",
 "f|Linux.renameat|Linux_renameat|",
+"f|Linux.renameat2|Linux_renameat2|",
 "f|Linux.rewinddir|Linux_rewinddir|",
 "f|Linux.sched_getaffinity|Linux_sched_getaffinity|",
 "f|Linux.sched_yield|Linux_sched_yield|",

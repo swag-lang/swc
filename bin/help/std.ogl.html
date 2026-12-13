@@ -88,7 +88,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Constants</span><span class="toc-count">3039</span></summary>
+<summary><span class="toc-label">Constants</span><span class="toc-count">3051</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-constants">All Constants</a></li>
 <li><a href="#Ogl_GL_2_BYTES">Ogl.GL_2_BYTES</a></li>
@@ -764,6 +764,7 @@
 <li><a href="#Ogl_GL_DECODE_EXT">Ogl.GL_DECODE_EXT</a></li>
 <li><a href="#Ogl_GL_DECR">Ogl.GL_DECR</a></li>
 <li><a href="#Ogl_GL_DECR_WRAP">Ogl.GL_DECR_WRAP</a></li>
+<li><a href="#Ogl_GL_DEDICATED_MEMORY_OBJECT_EXT">Ogl.GL_DEDICATED_MEMORY_OBJECT_EXT</a></li>
 <li><a href="#Ogl_GL_DELETE_STATUS">Ogl.GL_DELETE_STATUS</a></li>
 <li><a href="#Ogl_GL_DEPTH">Ogl.GL_DEPTH</a></li>
 <li><a href="#Ogl_GL_DEPTH24_STENCIL8">Ogl.GL_DEPTH24_STENCIL8</a></li>
@@ -798,6 +799,7 @@
 <li><a href="#Ogl_GL_DETACHED_BUFFERS_NV">Ogl.GL_DETACHED_BUFFERS_NV</a></li>
 <li><a href="#Ogl_GL_DETACHED_MEMORY_INCARNATION_NV">Ogl.GL_DETACHED_MEMORY_INCARNATION_NV</a></li>
 <li><a href="#Ogl_GL_DETACHED_TEXTURES_NV">Ogl.GL_DETACHED_TEXTURES_NV</a></li>
+<li><a href="#Ogl_GL_DEVICE_UUID_EXT">Ogl.GL_DEVICE_UUID_EXT</a></li>
 <li><a href="#Ogl_GL_DIFFERENCE_KHR">Ogl.GL_DIFFERENCE_KHR</a></li>
 <li><a href="#Ogl_GL_DIFFERENCE_NV">Ogl.GL_DIFFERENCE_NV</a></li>
 <li><a href="#Ogl_GL_DIFFUSE">Ogl.GL_DIFFUSE</a></li>
@@ -856,6 +858,7 @@
 <li><a href="#Ogl_GL_DRAW_INDIRECT_LENGTH_NV">Ogl.GL_DRAW_INDIRECT_LENGTH_NV</a></li>
 <li><a href="#Ogl_GL_DRAW_INDIRECT_UNIFIED_NV">Ogl.GL_DRAW_INDIRECT_UNIFIED_NV</a></li>
 <li><a href="#Ogl_GL_DRAW_PIXEL_TOKEN">Ogl.GL_DRAW_PIXEL_TOKEN</a></li>
+<li><a href="#Ogl_GL_DRIVER_UUID_EXT">Ogl.GL_DRIVER_UUID_EXT</a></li>
 <li><a href="#Ogl_GL_DST_ALPHA">Ogl.GL_DST_ALPHA</a></li>
 <li><a href="#Ogl_GL_DST_ATOP_NV">Ogl.GL_DST_ATOP_NV</a></li>
 <li><a href="#Ogl_GL_DST_COLOR">Ogl.GL_DST_COLOR</a></li>
@@ -906,6 +909,9 @@
 <li><a href="#Ogl_GL_EXT_EGL_image_storage">Ogl.GL_EXT_EGL_image_storage</a></li>
 <li><a href="#Ogl_GL_EXT_EGL_sync">Ogl.GL_EXT_EGL_sync</a></li>
 <li><a href="#Ogl_GL_EXT_fragment_shading_rate">Ogl.GL_EXT_fragment_shading_rate</a></li>
+<li><a href="#Ogl_GL_EXT_memory_object">Ogl.GL_EXT_memory_object</a></li>
+<li><a href="#Ogl_GL_EXT_memory_object_fd">Ogl.GL_EXT_memory_object_fd</a></li>
+<li><a href="#Ogl_GL_EXT_memory_object_win32">Ogl.GL_EXT_memory_object_win32</a></li>
 <li><a href="#Ogl_GL_EXT_mesh_shader">Ogl.GL_EXT_mesh_shader</a></li>
 <li><a href="#Ogl_GL_EXT_multiview_tessellation_geometry_shader">Ogl.GL_EXT_multiview_tessellation_geometry_shader</a></li>
 <li><a href="#Ogl_GL_EXT_multiview_texture_multisample">Ogl.GL_EXT_multiview_texture_multisample</a></li>
@@ -914,6 +920,8 @@
 <li><a href="#Ogl_GL_EXT_polygon_offset_clamp">Ogl.GL_EXT_polygon_offset_clamp</a></li>
 <li><a href="#Ogl_GL_EXT_post_depth_coverage">Ogl.GL_EXT_post_depth_coverage</a></li>
 <li><a href="#Ogl_GL_EXT_raster_multisample">Ogl.GL_EXT_raster_multisample</a></li>
+<li><a href="#Ogl_GL_EXT_semaphore">Ogl.GL_EXT_semaphore</a></li>
+<li><a href="#Ogl_GL_EXT_semaphore_win32">Ogl.GL_EXT_semaphore_win32</a></li>
 <li><a href="#Ogl_GL_EXT_separate_shader_objects">Ogl.GL_EXT_separate_shader_objects</a></li>
 <li><a href="#Ogl_GL_EXT_shader_framebuffer_fetch">Ogl.GL_EXT_shader_framebuffer_fetch</a></li>
 <li><a href="#Ogl_GL_EXT_shader_framebuffer_fetch_non_coherent">Ogl.GL_EXT_shader_framebuffer_fetch_non_coherent</a></li>
@@ -1136,6 +1144,8 @@
 <li><a href="#Ogl_GL_GUILTY_CONTEXT_RESET">Ogl.GL_GUILTY_CONTEXT_RESET</a></li>
 <li><a href="#Ogl_GL_GUILTY_CONTEXT_RESET_ARB">Ogl.GL_GUILTY_CONTEXT_RESET_ARB</a></li>
 <li><a href="#Ogl_GL_HALF_FLOAT">Ogl.GL_HALF_FLOAT</a></li>
+<li><a href="#Ogl_GL_HANDLE_TYPE_OPAQUE_FD_EXT">Ogl.GL_HANDLE_TYPE_OPAQUE_FD_EXT</a></li>
+<li><a href="#Ogl_GL_HANDLE_TYPE_OPAQUE_WIN32_EXT">Ogl.GL_HANDLE_TYPE_OPAQUE_WIN32_EXT</a></li>
 <li><a href="#Ogl_GL_HARDLIGHT_KHR">Ogl.GL_HARDLIGHT_KHR</a></li>
 <li><a href="#Ogl_GL_HARDLIGHT_NV">Ogl.GL_HARDLIGHT_NV</a></li>
 <li><a href="#Ogl_GL_HARDMIX_NV">Ogl.GL_HARDMIX_NV</a></li>
@@ -1323,6 +1333,7 @@
 <li><a href="#Ogl_GL_LARGE_CW_ARC_TO_NV">Ogl.GL_LARGE_CW_ARC_TO_NV</a></li>
 <li><a href="#Ogl_GL_LAST_VERTEX_CONVENTION">Ogl.GL_LAST_VERTEX_CONVENTION</a></li>
 <li><a href="#Ogl_GL_LAYER_PROVOKING_VERTEX">Ogl.GL_LAYER_PROVOKING_VERTEX</a></li>
+<li><a href="#Ogl_GL_LAYOUT_GENERAL_EXT">Ogl.GL_LAYOUT_GENERAL_EXT</a></li>
 <li><a href="#Ogl_GL_LEFT">Ogl.GL_LEFT</a></li>
 <li><a href="#Ogl_GL_LEQUAL">Ogl.GL_LEQUAL</a></li>
 <li><a href="#Ogl_GL_LESS">Ogl.GL_LESS</a></li>
@@ -1818,6 +1829,7 @@
 <li><a href="#Ogl_GL_NUM_ACTIVE_VARIABLES">Ogl.GL_NUM_ACTIVE_VARIABLES</a></li>
 <li><a href="#Ogl_GL_NUM_COMPATIBLE_SUBROUTINES">Ogl.GL_NUM_COMPATIBLE_SUBROUTINES</a></li>
 <li><a href="#Ogl_GL_NUM_COMPRESSED_TEXTURE_FORMATS">Ogl.GL_NUM_COMPRESSED_TEXTURE_FORMATS</a></li>
+<li><a href="#Ogl_GL_NUM_DEVICE_UUIDS_EXT">Ogl.GL_NUM_DEVICE_UUIDS_EXT</a></li>
 <li><a href="#Ogl_GL_NUM_EXTENSIONS">Ogl.GL_NUM_EXTENSIONS</a></li>
 <li><a href="#Ogl_GL_NUM_PROGRAM_BINARY_FORMATS">Ogl.GL_NUM_PROGRAM_BINARY_FORMATS</a></li>
 <li><a href="#Ogl_GL_NUM_SAMPLE_COUNTS">Ogl.GL_NUM_SAMPLE_COUNTS</a></li>
@@ -3133,7 +3145,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">1650</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">1666</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Ogl_Platform_Win32_Context_clearCurrent">Context.clearCurrent</a></li>
@@ -3341,6 +3353,7 @@
 <li><a href="#Ogl_glCreateBuffers">Ogl.glCreateBuffers</a></li>
 <li><a href="#Ogl_glCreateCommandListsNV">Ogl.glCreateCommandListsNV</a></li>
 <li><a href="#Ogl_glCreateFramebuffers">Ogl.glCreateFramebuffers</a></li>
+<li><a href="#Ogl_glCreateMemoryObjectsEXT">Ogl.glCreateMemoryObjectsEXT</a></li>
 <li><a href="#Ogl_glCreatePerfQueryINTEL">Ogl.glCreatePerfQueryINTEL</a></li>
 <li><a href="#Ogl_glCreateProgram">Ogl.glCreateProgram</a></li>
 <li><a href="#Ogl_glCreateProgramPipelines">Ogl.glCreateProgramPipelines</a></li>
@@ -3366,6 +3379,7 @@
 <li><a href="#Ogl_glDeleteCommandListsNV">Ogl.glDeleteCommandListsNV</a></li>
 <li><a href="#Ogl_glDeleteFramebuffers">Ogl.glDeleteFramebuffers</a></li>
 <li><a href="#Ogl_glDeleteLists">Ogl.glDeleteLists</a></li>
+<li><a href="#Ogl_glDeleteMemoryObjectsEXT">Ogl.glDeleteMemoryObjectsEXT</a></li>
 <li><a href="#Ogl_glDeleteNamedStringARB">Ogl.glDeleteNamedStringARB</a></li>
 <li><a href="#Ogl_glDeletePathsNV">Ogl.glDeletePathsNV</a></li>
 <li><a href="#Ogl_glDeletePerfMonitorsAMD">Ogl.glDeletePerfMonitorsAMD</a></li>
@@ -3375,6 +3389,7 @@
 <li><a href="#Ogl_glDeleteQueries">Ogl.glDeleteQueries</a></li>
 <li><a href="#Ogl_glDeleteRenderbuffers">Ogl.glDeleteRenderbuffers</a></li>
 <li><a href="#Ogl_glDeleteSamplers">Ogl.glDeleteSamplers</a></li>
+<li><a href="#Ogl_glDeleteSemaphoresEXT">Ogl.glDeleteSemaphoresEXT</a></li>
 <li><a href="#Ogl_glDeleteShader">Ogl.glDeleteShader</a></li>
 <li><a href="#Ogl_glDeleteStatesNV">Ogl.glDeleteStatesNV</a></li>
 <li><a href="#Ogl_glDeleteSync">Ogl.glDeleteSync</a></li>
@@ -3528,6 +3543,7 @@
 <li><a href="#Ogl_glGenQueries">Ogl.glGenQueries</a></li>
 <li><a href="#Ogl_glGenRenderbuffers">Ogl.glGenRenderbuffers</a></li>
 <li><a href="#Ogl_glGenSamplers">Ogl.glGenSamplers</a></li>
+<li><a href="#Ogl_glGenSemaphoresEXT">Ogl.glGenSemaphoresEXT</a></li>
 <li><a href="#Ogl_glGenTextures">Ogl.glGenTextures</a></li>
 <li><a href="#Ogl_glGenTransformFeedbacks">Ogl.glGenTransformFeedbacks</a></li>
 <li><a href="#Ogl_glGenVertexArrays">Ogl.glGenVertexArrays</a></li>
@@ -3766,6 +3782,8 @@
 <li><a href="#Ogl_glGetUniformui64vARB">Ogl.glGetUniformui64vARB</a></li>
 <li><a href="#Ogl_glGetUniformui64vNV">Ogl.glGetUniformui64vNV</a></li>
 <li><a href="#Ogl_glGetUniformuiv">Ogl.glGetUniformuiv</a></li>
+<li><a href="#Ogl_glGetUnsignedBytei_vEXT">Ogl.glGetUnsignedBytei_vEXT</a></li>
+<li><a href="#Ogl_glGetUnsignedBytevEXT">Ogl.glGetUnsignedBytevEXT</a></li>
 <li><a href="#Ogl_glGetVertexArrayIndexed64iv">Ogl.glGetVertexArrayIndexed64iv</a></li>
 <li><a href="#Ogl_glGetVertexArrayIndexediv">Ogl.glGetVertexArrayIndexediv</a></li>
 <li><a href="#Ogl_glGetVertexArrayIntegeri_vEXT">Ogl.glGetVertexArrayIntegeri_vEXT</a></li>
@@ -3785,6 +3803,12 @@
 <li><a href="#Ogl_glGetVertexAttribPointerv">Ogl.glGetVertexAttribPointerv</a></li>
 <li><a href="#Ogl_glGetVkProcAddrNV">Ogl.glGetVkProcAddrNV</a></li>
 <li><a href="#Ogl_glHint">Ogl.glHint</a></li>
+<li><a href="#Ogl_glImportMemoryFdEXT">Ogl.glImportMemoryFdEXT</a></li>
+<li><a href="#Ogl_glImportMemoryWin32HandleEXT">Ogl.glImportMemoryWin32HandleEXT</a></li>
+<li><a href="#Ogl_glImportMemoryWin32NameEXT">Ogl.glImportMemoryWin32NameEXT</a></li>
+<li><a href="#Ogl_glImportSemaphoreFdEXT">Ogl.glImportSemaphoreFdEXT</a></li>
+<li><a href="#Ogl_glImportSemaphoreWin32HandleEXT">Ogl.glImportSemaphoreWin32HandleEXT</a></li>
+<li><a href="#Ogl_glImportSemaphoreWin32NameEXT">Ogl.glImportSemaphoreWin32NameEXT</a></li>
 <li><a href="#Ogl_glIndexd">Ogl.glIndexd</a></li>
 <li><a href="#Ogl_glIndexdv">Ogl.glIndexdv</a></li>
 <li><a href="#Ogl_glIndexf">Ogl.glIndexf</a></li>
@@ -3916,6 +3940,7 @@
 <li><a href="#Ogl_glMaxShaderCompilerThreadsKHR">Ogl.glMaxShaderCompilerThreadsKHR</a></li>
 <li><a href="#Ogl_glMemoryBarrier">Ogl.glMemoryBarrier</a></li>
 <li><a href="#Ogl_glMemoryBarrierByRegion">Ogl.glMemoryBarrierByRegion</a></li>
+<li><a href="#Ogl_glMemoryObjectParameterivEXT">Ogl.glMemoryObjectParameterivEXT</a></li>
 <li><a href="#Ogl_glMinSampleShading">Ogl.glMinSampleShading</a></li>
 <li><a href="#Ogl_glMinSampleShadingARB">Ogl.glMinSampleShadingARB</a></li>
 <li><a href="#Ogl_glMultiDrawArrays">Ogl.glMultiDrawArrays</a></li>
@@ -4355,6 +4380,7 @@
 <li><a href="#Ogl_glShadingRateImagePaletteNV">Ogl.glShadingRateImagePaletteNV</a></li>
 <li><a href="#Ogl_glShadingRateSampleOrderCustomNV">Ogl.glShadingRateSampleOrderCustomNV</a></li>
 <li><a href="#Ogl_glShadingRateSampleOrderNV">Ogl.glShadingRateSampleOrderNV</a></li>
+<li><a href="#Ogl_glSignalSemaphoreEXT">Ogl.glSignalSemaphoreEXT</a></li>
 <li><a href="#Ogl_glSignalVkFenceNV">Ogl.glSignalVkFenceNV</a></li>
 <li><a href="#Ogl_glSignalVkSemaphoreNV">Ogl.glSignalVkSemaphoreNV</a></li>
 <li><a href="#Ogl_glSpecializeShader">Ogl.glSpecializeShader</a></li>
@@ -4444,6 +4470,7 @@
 <li><a href="#Ogl_glTexStorage3D">Ogl.glTexStorage3D</a></li>
 <li><a href="#Ogl_glTexStorage3DEXT">Ogl.glTexStorage3DEXT</a></li>
 <li><a href="#Ogl_glTexStorage3DMultisample">Ogl.glTexStorage3DMultisample</a></li>
+<li><a href="#Ogl_glTexStorageMem2DEXT">Ogl.glTexStorageMem2DEXT</a></li>
 <li><a href="#Ogl_glTexSubImage1D">Ogl.glTexSubImage1D</a></li>
 <li><a href="#Ogl_glTexSubImage2D">Ogl.glTexSubImage2D</a></li>
 <li><a href="#Ogl_glTexSubImage3D">Ogl.glTexSubImage3D</a></li>
@@ -4755,6 +4782,7 @@
 <li><a href="#Ogl_glViewportIndexedfv">Ogl.glViewportIndexedfv</a></li>
 <li><a href="#Ogl_glViewportPositionWScaleNV">Ogl.glViewportPositionWScaleNV</a></li>
 <li><a href="#Ogl_glViewportSwizzleNV">Ogl.glViewportSwizzleNV</a></li>
+<li><a href="#Ogl_glWaitSemaphoreEXT">Ogl.glWaitSemaphoreEXT</a></li>
 <li><a href="#Ogl_glWaitSync">Ogl.glWaitSync</a></li>
 <li><a href="#Ogl_glWaitVkSemaphoreNV">Ogl.glWaitVkSemaphoreNV</a></li>
 <li><a href="#Ogl_glWeightPathsNV">Ogl.glWeightPathsNV</a></li>
@@ -5547,6 +5575,7 @@
 <tr><td class="code-type"><a href="#Ogl_GL_DECODE_EXT">Ogl.GL_DECODE_EXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DECR">Ogl.GL_DECR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DECR_WRAP">Ogl.GL_DECR_WRAP</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_DEDICATED_MEMORY_OBJECT_EXT">Ogl.GL_DEDICATED_MEMORY_OBJECT_EXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DELETE_STATUS">Ogl.GL_DELETE_STATUS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DEPTH">Ogl.GL_DEPTH</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DEPTH24_STENCIL8">Ogl.GL_DEPTH24_STENCIL8</a></td><td></td></tr>
@@ -5581,6 +5610,7 @@
 <tr><td class="code-type"><a href="#Ogl_GL_DETACHED_BUFFERS_NV">Ogl.GL_DETACHED_BUFFERS_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DETACHED_MEMORY_INCARNATION_NV">Ogl.GL_DETACHED_MEMORY_INCARNATION_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DETACHED_TEXTURES_NV">Ogl.GL_DETACHED_TEXTURES_NV</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_DEVICE_UUID_EXT">Ogl.GL_DEVICE_UUID_EXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DIFFERENCE_KHR">Ogl.GL_DIFFERENCE_KHR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DIFFERENCE_NV">Ogl.GL_DIFFERENCE_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DIFFUSE">Ogl.GL_DIFFUSE</a></td><td></td></tr>
@@ -5640,6 +5670,7 @@
 <tr><td class="code-type"><a href="#Ogl_GL_DRAW_INDIRECT_LENGTH_NV">Ogl.GL_DRAW_INDIRECT_LENGTH_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DRAW_INDIRECT_UNIFIED_NV">Ogl.GL_DRAW_INDIRECT_UNIFIED_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DRAW_PIXEL_TOKEN">Ogl.GL_DRAW_PIXEL_TOKEN</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_DRIVER_UUID_EXT">Ogl.GL_DRIVER_UUID_EXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DST_ALPHA">Ogl.GL_DST_ALPHA</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DST_ATOP_NV">Ogl.GL_DST_ATOP_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DST_COLOR">Ogl.GL_DST_COLOR</a></td><td><p>BlendingFactorSrc</p>
@@ -5693,6 +5724,9 @@
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_EGL_image_storage">Ogl.GL_EXT_EGL_image_storage</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_EGL_sync">Ogl.GL_EXT_EGL_sync</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_fragment_shading_rate">Ogl.GL_EXT_fragment_shading_rate</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_EXT_memory_object">Ogl.GL_EXT_memory_object</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_EXT_memory_object_fd">Ogl.GL_EXT_memory_object_fd</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_EXT_memory_object_win32">Ogl.GL_EXT_memory_object_win32</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_mesh_shader">Ogl.GL_EXT_mesh_shader</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_multiview_tessellation_geometry_shader">Ogl.GL_EXT_multiview_tessellation_geometry_shader</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_multiview_texture_multisample">Ogl.GL_EXT_multiview_texture_multisample</a></td><td></td></tr>
@@ -5701,6 +5735,8 @@
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_polygon_offset_clamp">Ogl.GL_EXT_polygon_offset_clamp</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_post_depth_coverage">Ogl.GL_EXT_post_depth_coverage</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_raster_multisample">Ogl.GL_EXT_raster_multisample</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_EXT_semaphore">Ogl.GL_EXT_semaphore</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_EXT_semaphore_win32">Ogl.GL_EXT_semaphore_win32</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_separate_shader_objects">Ogl.GL_EXT_separate_shader_objects</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_shader_framebuffer_fetch">Ogl.GL_EXT_shader_framebuffer_fetch</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_shader_framebuffer_fetch_non_coherent">Ogl.GL_EXT_shader_framebuffer_fetch_non_coherent</a></td><td></td></tr>
@@ -5927,6 +5963,8 @@
 <tr><td class="code-type"><a href="#Ogl_GL_GUILTY_CONTEXT_RESET">Ogl.GL_GUILTY_CONTEXT_RESET</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_GUILTY_CONTEXT_RESET_ARB">Ogl.GL_GUILTY_CONTEXT_RESET_ARB</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_HALF_FLOAT">Ogl.GL_HALF_FLOAT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_HANDLE_TYPE_OPAQUE_FD_EXT">Ogl.GL_HANDLE_TYPE_OPAQUE_FD_EXT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_HANDLE_TYPE_OPAQUE_WIN32_EXT">Ogl.GL_HANDLE_TYPE_OPAQUE_WIN32_EXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_HARDLIGHT_KHR">Ogl.GL_HARDLIGHT_KHR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_HARDLIGHT_NV">Ogl.GL_HARDLIGHT_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_HARDMIX_NV">Ogl.GL_HARDMIX_NV</a></td><td></td></tr>
@@ -6115,6 +6153,7 @@
 <tr><td class="code-type"><a href="#Ogl_GL_LARGE_CW_ARC_TO_NV">Ogl.GL_LARGE_CW_ARC_TO_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_LAST_VERTEX_CONVENTION">Ogl.GL_LAST_VERTEX_CONVENTION</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_LAYER_PROVOKING_VERTEX">Ogl.GL_LAYER_PROVOKING_VERTEX</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_LAYOUT_GENERAL_EXT">Ogl.GL_LAYOUT_GENERAL_EXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_LEFT">Ogl.GL_LEFT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_LEQUAL">Ogl.GL_LEQUAL</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_LESS">Ogl.GL_LESS</a></td><td></td></tr>
@@ -6620,6 +6659,7 @@
 <tr><td class="code-type"><a href="#Ogl_GL_NUM_ACTIVE_VARIABLES">Ogl.GL_NUM_ACTIVE_VARIABLES</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_NUM_COMPATIBLE_SUBROUTINES">Ogl.GL_NUM_COMPATIBLE_SUBROUTINES</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_NUM_COMPRESSED_TEXTURE_FORMATS">Ogl.GL_NUM_COMPRESSED_TEXTURE_FORMATS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_NUM_DEVICE_UUIDS_EXT">Ogl.GL_NUM_DEVICE_UUIDS_EXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_NUM_EXTENSIONS">Ogl.GL_NUM_EXTENSIONS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_NUM_PROGRAM_BINARY_FORMATS">Ogl.GL_NUM_PROGRAM_BINARY_FORMATS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_NUM_SAMPLE_COUNTS">Ogl.GL_NUM_SAMPLE_COUNTS</a></td><td></td></tr>
@@ -8167,6 +8207,7 @@
 <tr><td class="code-type"><a href="#Ogl_glCreateBuffers">Ogl.glCreateBuffers</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glCreateCommandListsNV">Ogl.glCreateCommandListsNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glCreateFramebuffers">Ogl.glCreateFramebuffers</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glCreateMemoryObjectsEXT">Ogl.glCreateMemoryObjectsEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glCreatePerfQueryINTEL">Ogl.glCreatePerfQueryINTEL</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glCreateProgram">Ogl.glCreateProgram</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glCreateProgramPipelines">Ogl.glCreateProgramPipelines</a></td><td></td></tr>
@@ -8192,6 +8233,7 @@
 <tr><td class="code-type"><a href="#Ogl_glDeleteCommandListsNV">Ogl.glDeleteCommandListsNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteFramebuffers">Ogl.glDeleteFramebuffers</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteLists">Ogl.glDeleteLists</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glDeleteMemoryObjectsEXT">Ogl.glDeleteMemoryObjectsEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteNamedStringARB">Ogl.glDeleteNamedStringARB</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeletePathsNV">Ogl.glDeletePathsNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeletePerfMonitorsAMD">Ogl.glDeletePerfMonitorsAMD</a></td><td></td></tr>
@@ -8201,6 +8243,7 @@
 <tr><td class="code-type"><a href="#Ogl_glDeleteQueries">Ogl.glDeleteQueries</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteRenderbuffers">Ogl.glDeleteRenderbuffers</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteSamplers">Ogl.glDeleteSamplers</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glDeleteSemaphoresEXT">Ogl.glDeleteSemaphoresEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteShader">Ogl.glDeleteShader</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteStatesNV">Ogl.glDeleteStatesNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteSync">Ogl.glDeleteSync</a></td><td></td></tr>
@@ -8354,6 +8397,7 @@
 <tr><td class="code-type"><a href="#Ogl_glGenQueries">Ogl.glGenQueries</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGenRenderbuffers">Ogl.glGenRenderbuffers</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGenSamplers">Ogl.glGenSamplers</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glGenSemaphoresEXT">Ogl.glGenSemaphoresEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGenTextures">Ogl.glGenTextures</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGenTransformFeedbacks">Ogl.glGenTransformFeedbacks</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGenVertexArrays">Ogl.glGenVertexArrays</a></td><td></td></tr>
@@ -8592,6 +8636,8 @@
 <tr><td class="code-type"><a href="#Ogl_glGetUniformui64vARB">Ogl.glGetUniformui64vARB</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGetUniformui64vNV">Ogl.glGetUniformui64vNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGetUniformuiv">Ogl.glGetUniformuiv</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glGetUnsignedBytei_vEXT">Ogl.glGetUnsignedBytei_vEXT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glGetUnsignedBytevEXT">Ogl.glGetUnsignedBytevEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGetVertexArrayIndexed64iv">Ogl.glGetVertexArrayIndexed64iv</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGetVertexArrayIndexediv">Ogl.glGetVertexArrayIndexediv</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGetVertexArrayIntegeri_vEXT">Ogl.glGetVertexArrayIntegeri_vEXT</a></td><td></td></tr>
@@ -8611,6 +8657,12 @@
 <tr><td class="code-type"><a href="#Ogl_glGetVertexAttribPointerv">Ogl.glGetVertexAttribPointerv</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGetVkProcAddrNV">Ogl.glGetVkProcAddrNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glHint">Ogl.glHint</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glImportMemoryFdEXT">Ogl.glImportMemoryFdEXT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glImportMemoryWin32HandleEXT">Ogl.glImportMemoryWin32HandleEXT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glImportMemoryWin32NameEXT">Ogl.glImportMemoryWin32NameEXT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glImportSemaphoreFdEXT">Ogl.glImportSemaphoreFdEXT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glImportSemaphoreWin32HandleEXT">Ogl.glImportSemaphoreWin32HandleEXT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glImportSemaphoreWin32NameEXT">Ogl.glImportSemaphoreWin32NameEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glIndexd">Ogl.glIndexd</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glIndexdv">Ogl.glIndexdv</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glIndexf">Ogl.glIndexf</a></td><td></td></tr>
@@ -8742,6 +8794,7 @@
 <tr><td class="code-type"><a href="#Ogl_glMaxShaderCompilerThreadsKHR">Ogl.glMaxShaderCompilerThreadsKHR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glMemoryBarrier">Ogl.glMemoryBarrier</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glMemoryBarrierByRegion">Ogl.glMemoryBarrierByRegion</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glMemoryObjectParameterivEXT">Ogl.glMemoryObjectParameterivEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glMinSampleShading">Ogl.glMinSampleShading</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glMinSampleShadingARB">Ogl.glMinSampleShadingARB</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glMultiDrawArrays">Ogl.glMultiDrawArrays</a></td><td></td></tr>
@@ -9181,6 +9234,7 @@
 <tr><td class="code-type"><a href="#Ogl_glShadingRateImagePaletteNV">Ogl.glShadingRateImagePaletteNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glShadingRateSampleOrderCustomNV">Ogl.glShadingRateSampleOrderCustomNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glShadingRateSampleOrderNV">Ogl.glShadingRateSampleOrderNV</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glSignalSemaphoreEXT">Ogl.glSignalSemaphoreEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glSignalVkFenceNV">Ogl.glSignalVkFenceNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glSignalVkSemaphoreNV">Ogl.glSignalVkSemaphoreNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glSpecializeShader">Ogl.glSpecializeShader</a></td><td></td></tr>
@@ -9270,6 +9324,7 @@
 <tr><td class="code-type"><a href="#Ogl_glTexStorage3D">Ogl.glTexStorage3D</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glTexStorage3DEXT">Ogl.glTexStorage3DEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glTexStorage3DMultisample">Ogl.glTexStorage3DMultisample</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glTexStorageMem2DEXT">Ogl.glTexStorageMem2DEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glTexSubImage1D">Ogl.glTexSubImage1D</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glTexSubImage2D">Ogl.glTexSubImage2D</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glTexSubImage3D">Ogl.glTexSubImage3D</a></td><td></td></tr>
@@ -9581,6 +9636,7 @@
 <tr><td class="code-type"><a href="#Ogl_glViewportIndexedfv">Ogl.glViewportIndexedfv</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glViewportPositionWScaleNV">Ogl.glViewportPositionWScaleNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glViewportSwizzleNV">Ogl.glViewportSwizzleNV</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glWaitSemaphoreEXT">Ogl.glWaitSemaphoreEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glWaitSync">Ogl.glWaitSync</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glWaitVkSemaphoreNV">Ogl.glWaitVkSemaphoreNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glWeightPathsNV">Ogl.glWeightPathsNV</a></td><td></td></tr>
@@ -10369,6 +10425,7 @@
 <tr><td class="code-type"><a href="#Ogl_GL_DECODE_EXT">Ogl.GL_DECODE_EXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DECR">Ogl.GL_DECR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DECR_WRAP">Ogl.GL_DECR_WRAP</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_DEDICATED_MEMORY_OBJECT_EXT">Ogl.GL_DEDICATED_MEMORY_OBJECT_EXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DELETE_STATUS">Ogl.GL_DELETE_STATUS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DEPTH">Ogl.GL_DEPTH</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DEPTH24_STENCIL8">Ogl.GL_DEPTH24_STENCIL8</a></td><td></td></tr>
@@ -10403,6 +10460,7 @@
 <tr><td class="code-type"><a href="#Ogl_GL_DETACHED_BUFFERS_NV">Ogl.GL_DETACHED_BUFFERS_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DETACHED_MEMORY_INCARNATION_NV">Ogl.GL_DETACHED_MEMORY_INCARNATION_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DETACHED_TEXTURES_NV">Ogl.GL_DETACHED_TEXTURES_NV</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_DEVICE_UUID_EXT">Ogl.GL_DEVICE_UUID_EXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DIFFERENCE_KHR">Ogl.GL_DIFFERENCE_KHR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DIFFERENCE_NV">Ogl.GL_DIFFERENCE_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DIFFUSE">Ogl.GL_DIFFUSE</a></td><td></td></tr>
@@ -10462,6 +10520,7 @@
 <tr><td class="code-type"><a href="#Ogl_GL_DRAW_INDIRECT_LENGTH_NV">Ogl.GL_DRAW_INDIRECT_LENGTH_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DRAW_INDIRECT_UNIFIED_NV">Ogl.GL_DRAW_INDIRECT_UNIFIED_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DRAW_PIXEL_TOKEN">Ogl.GL_DRAW_PIXEL_TOKEN</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_DRIVER_UUID_EXT">Ogl.GL_DRIVER_UUID_EXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DST_ALPHA">Ogl.GL_DST_ALPHA</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DST_ATOP_NV">Ogl.GL_DST_ATOP_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_DST_COLOR">Ogl.GL_DST_COLOR</a></td><td><p>BlendingFactorSrc</p>
@@ -10515,6 +10574,9 @@
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_EGL_image_storage">Ogl.GL_EXT_EGL_image_storage</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_EGL_sync">Ogl.GL_EXT_EGL_sync</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_fragment_shading_rate">Ogl.GL_EXT_fragment_shading_rate</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_EXT_memory_object">Ogl.GL_EXT_memory_object</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_EXT_memory_object_fd">Ogl.GL_EXT_memory_object_fd</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_EXT_memory_object_win32">Ogl.GL_EXT_memory_object_win32</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_mesh_shader">Ogl.GL_EXT_mesh_shader</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_multiview_tessellation_geometry_shader">Ogl.GL_EXT_multiview_tessellation_geometry_shader</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_multiview_texture_multisample">Ogl.GL_EXT_multiview_texture_multisample</a></td><td></td></tr>
@@ -10523,6 +10585,8 @@
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_polygon_offset_clamp">Ogl.GL_EXT_polygon_offset_clamp</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_post_depth_coverage">Ogl.GL_EXT_post_depth_coverage</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_raster_multisample">Ogl.GL_EXT_raster_multisample</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_EXT_semaphore">Ogl.GL_EXT_semaphore</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_EXT_semaphore_win32">Ogl.GL_EXT_semaphore_win32</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_separate_shader_objects">Ogl.GL_EXT_separate_shader_objects</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_shader_framebuffer_fetch">Ogl.GL_EXT_shader_framebuffer_fetch</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_EXT_shader_framebuffer_fetch_non_coherent">Ogl.GL_EXT_shader_framebuffer_fetch_non_coherent</a></td><td></td></tr>
@@ -10749,6 +10813,8 @@
 <tr><td class="code-type"><a href="#Ogl_GL_GUILTY_CONTEXT_RESET">Ogl.GL_GUILTY_CONTEXT_RESET</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_GUILTY_CONTEXT_RESET_ARB">Ogl.GL_GUILTY_CONTEXT_RESET_ARB</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_HALF_FLOAT">Ogl.GL_HALF_FLOAT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_HANDLE_TYPE_OPAQUE_FD_EXT">Ogl.GL_HANDLE_TYPE_OPAQUE_FD_EXT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_HANDLE_TYPE_OPAQUE_WIN32_EXT">Ogl.GL_HANDLE_TYPE_OPAQUE_WIN32_EXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_HARDLIGHT_KHR">Ogl.GL_HARDLIGHT_KHR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_HARDLIGHT_NV">Ogl.GL_HARDLIGHT_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_HARDMIX_NV">Ogl.GL_HARDMIX_NV</a></td><td></td></tr>
@@ -10937,6 +11003,7 @@
 <tr><td class="code-type"><a href="#Ogl_GL_LARGE_CW_ARC_TO_NV">Ogl.GL_LARGE_CW_ARC_TO_NV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_LAST_VERTEX_CONVENTION">Ogl.GL_LAST_VERTEX_CONVENTION</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_LAYER_PROVOKING_VERTEX">Ogl.GL_LAYER_PROVOKING_VERTEX</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_LAYOUT_GENERAL_EXT">Ogl.GL_LAYOUT_GENERAL_EXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_LEFT">Ogl.GL_LEFT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_LEQUAL">Ogl.GL_LEQUAL</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_LESS">Ogl.GL_LESS</a></td><td></td></tr>
@@ -11442,6 +11509,7 @@
 <tr><td class="code-type"><a href="#Ogl_GL_NUM_ACTIVE_VARIABLES">Ogl.GL_NUM_ACTIVE_VARIABLES</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_NUM_COMPATIBLE_SUBROUTINES">Ogl.GL_NUM_COMPATIBLE_SUBROUTINES</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_NUM_COMPRESSED_TEXTURE_FORMATS">Ogl.GL_NUM_COMPRESSED_TEXTURE_FORMATS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_GL_NUM_DEVICE_UUIDS_EXT">Ogl.GL_NUM_DEVICE_UUIDS_EXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_NUM_EXTENSIONS">Ogl.GL_NUM_EXTENSIONS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_NUM_PROGRAM_BINARY_FORMATS">Ogl.GL_NUM_PROGRAM_BINARY_FORMATS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_GL_NUM_SAMPLE_COUNTS">Ogl.GL_NUM_SAMPLE_COUNTS</a></td><td></td></tr>
@@ -12977,6 +13045,7 @@
 <tr><td class="code-type"><a href="#Ogl_glCreateBuffers">Ogl.glCreateBuffers</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glCreateCommandListsNV">Ogl.glCreateCommandListsNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glCreateFramebuffers">Ogl.glCreateFramebuffers</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glCreateMemoryObjectsEXT">Ogl.glCreateMemoryObjectsEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glCreatePerfQueryINTEL">Ogl.glCreatePerfQueryINTEL</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glCreateProgram">Ogl.glCreateProgram</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glCreateProgramPipelines">Ogl.glCreateProgramPipelines</a></td><td></td></tr>
@@ -13002,6 +13071,7 @@
 <tr><td class="code-type"><a href="#Ogl_glDeleteCommandListsNV">Ogl.glDeleteCommandListsNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteFramebuffers">Ogl.glDeleteFramebuffers</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteLists">Ogl.glDeleteLists</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glDeleteMemoryObjectsEXT">Ogl.glDeleteMemoryObjectsEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteNamedStringARB">Ogl.glDeleteNamedStringARB</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeletePathsNV">Ogl.glDeletePathsNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeletePerfMonitorsAMD">Ogl.glDeletePerfMonitorsAMD</a></td><td></td></tr>
@@ -13011,6 +13081,7 @@
 <tr><td class="code-type"><a href="#Ogl_glDeleteQueries">Ogl.glDeleteQueries</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteRenderbuffers">Ogl.glDeleteRenderbuffers</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteSamplers">Ogl.glDeleteSamplers</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glDeleteSemaphoresEXT">Ogl.glDeleteSemaphoresEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteShader">Ogl.glDeleteShader</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteStatesNV">Ogl.glDeleteStatesNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glDeleteSync">Ogl.glDeleteSync</a></td><td></td></tr>
@@ -13164,6 +13235,7 @@
 <tr><td class="code-type"><a href="#Ogl_glGenQueries">Ogl.glGenQueries</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGenRenderbuffers">Ogl.glGenRenderbuffers</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGenSamplers">Ogl.glGenSamplers</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glGenSemaphoresEXT">Ogl.glGenSemaphoresEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGenTextures">Ogl.glGenTextures</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGenTransformFeedbacks">Ogl.glGenTransformFeedbacks</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGenVertexArrays">Ogl.glGenVertexArrays</a></td><td></td></tr>
@@ -13402,6 +13474,8 @@
 <tr><td class="code-type"><a href="#Ogl_glGetUniformui64vARB">Ogl.glGetUniformui64vARB</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGetUniformui64vNV">Ogl.glGetUniformui64vNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGetUniformuiv">Ogl.glGetUniformuiv</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glGetUnsignedBytei_vEXT">Ogl.glGetUnsignedBytei_vEXT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glGetUnsignedBytevEXT">Ogl.glGetUnsignedBytevEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGetVertexArrayIndexed64iv">Ogl.glGetVertexArrayIndexed64iv</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGetVertexArrayIndexediv">Ogl.glGetVertexArrayIndexediv</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGetVertexArrayIntegeri_vEXT">Ogl.glGetVertexArrayIntegeri_vEXT</a></td><td></td></tr>
@@ -13421,6 +13495,12 @@
 <tr><td class="code-type"><a href="#Ogl_glGetVertexAttribPointerv">Ogl.glGetVertexAttribPointerv</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glGetVkProcAddrNV">Ogl.glGetVkProcAddrNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glHint">Ogl.glHint</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glImportMemoryFdEXT">Ogl.glImportMemoryFdEXT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glImportMemoryWin32HandleEXT">Ogl.glImportMemoryWin32HandleEXT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glImportMemoryWin32NameEXT">Ogl.glImportMemoryWin32NameEXT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glImportSemaphoreFdEXT">Ogl.glImportSemaphoreFdEXT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glImportSemaphoreWin32HandleEXT">Ogl.glImportSemaphoreWin32HandleEXT</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glImportSemaphoreWin32NameEXT">Ogl.glImportSemaphoreWin32NameEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glIndexd">Ogl.glIndexd</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glIndexdv">Ogl.glIndexdv</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glIndexf">Ogl.glIndexf</a></td><td></td></tr>
@@ -13552,6 +13632,7 @@
 <tr><td class="code-type"><a href="#Ogl_glMaxShaderCompilerThreadsKHR">Ogl.glMaxShaderCompilerThreadsKHR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glMemoryBarrier">Ogl.glMemoryBarrier</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glMemoryBarrierByRegion">Ogl.glMemoryBarrierByRegion</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glMemoryObjectParameterivEXT">Ogl.glMemoryObjectParameterivEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glMinSampleShading">Ogl.glMinSampleShading</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glMinSampleShadingARB">Ogl.glMinSampleShadingARB</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glMultiDrawArrays">Ogl.glMultiDrawArrays</a></td><td></td></tr>
@@ -13991,6 +14072,7 @@
 <tr><td class="code-type"><a href="#Ogl_glShadingRateImagePaletteNV">Ogl.glShadingRateImagePaletteNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glShadingRateSampleOrderCustomNV">Ogl.glShadingRateSampleOrderCustomNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glShadingRateSampleOrderNV">Ogl.glShadingRateSampleOrderNV</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glSignalSemaphoreEXT">Ogl.glSignalSemaphoreEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glSignalVkFenceNV">Ogl.glSignalVkFenceNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glSignalVkSemaphoreNV">Ogl.glSignalVkSemaphoreNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glSpecializeShader">Ogl.glSpecializeShader</a></td><td></td></tr>
@@ -14080,6 +14162,7 @@
 <tr><td class="code-type"><a href="#Ogl_glTexStorage3D">Ogl.glTexStorage3D</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glTexStorage3DEXT">Ogl.glTexStorage3DEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glTexStorage3DMultisample">Ogl.glTexStorage3DMultisample</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glTexStorageMem2DEXT">Ogl.glTexStorageMem2DEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glTexSubImage1D">Ogl.glTexSubImage1D</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glTexSubImage2D">Ogl.glTexSubImage2D</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glTexSubImage3D">Ogl.glTexSubImage3D</a></td><td></td></tr>
@@ -14391,6 +14474,7 @@
 <tr><td class="code-type"><a href="#Ogl_glViewportIndexedfv">Ogl.glViewportIndexedfv</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glViewportPositionWScaleNV">Ogl.glViewportPositionWScaleNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glViewportSwizzleNV">Ogl.glViewportSwizzleNV</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Ogl_glWaitSemaphoreEXT">Ogl.glWaitSemaphoreEXT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glWaitSync">Ogl.glWaitSync</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glWaitVkSemaphoreNV">Ogl.glWaitVkSemaphoreNV</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Ogl_glWeightPathsNV">Ogl.glWeightPathsNV</a></td><td></td></tr>
@@ -17350,6 +17434,10 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_DECR_WRAP</span>                     = <span class="SNum">0x8508</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-const"><span id="Ogl_GL_DEDICATED_MEMORY_OBJECT_EXT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_DEDICATED_MEMORY_OBJECT_EXT</span> <a class="api-item-permalink" href="#Ogl_GL_DEDICATED_MEMORY_OBJECT_EXT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L610">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_DEDICATED_MEMORY_OBJECT_EXT</span> = <span class="SNum">0x9581</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Ogl_GL_DELETE_STATUS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_DELETE_STATUS</span> <a class="api-item-permalink" href="#Ogl_GL_DELETE_STATUS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.2.0.swg#L164">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_DELETE_STATUS</span>                    = <span class="SNum">0x8B80</span></span></div>
 </section>
@@ -17484,6 +17572,10 @@
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Ogl_GL_DETACHED_TEXTURES_NV" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_DETACHED_TEXTURES_NV</span> <a class="api-item-permalink" href="#Ogl_GL_DETACHED_TEXTURES_NV" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.nv.swg#L419">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_DETACHED_TEXTURES_NV</span>           = <span class="SNum">0x95AA</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Ogl_GL_DEVICE_UUID_EXT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_DEVICE_UUID_EXT</span> <a class="api-item-permalink" href="#Ogl_GL_DEVICE_UUID_EXT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L613">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_DEVICE_UUID_EXT</span>             = <span class="SNum">0x9597</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Ogl_GL_DIFFERENCE_KHR" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_DIFFERENCE_KHR</span> <a class="api-item-permalink" href="#Ogl_GL_DIFFERENCE_KHR" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.khr.swg#L79">src</a></div>
@@ -17719,6 +17811,10 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_DRAW_PIXEL_TOKEN</span>   = <span class="SNum">0x0705</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-const"><span id="Ogl_GL_DRIVER_UUID_EXT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_DRIVER_UUID_EXT</span> <a class="api-item-permalink" href="#Ogl_GL_DRIVER_UUID_EXT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L614">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_DRIVER_UUID_EXT</span>             = <span class="SNum">0x9598</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Ogl_GL_DST_ALPHA" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_DST_ALPHA</span> <a class="api-item-permalink" href="#Ogl_GL_DST_ALPHA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.1.1.swg#L90">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_DST_ALPHA</span>           = <span class="SNum">0x0304</span></span></div>
 </section>
@@ -17922,6 +18018,18 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_EXT_fragment_shading_rate</span>                                               = <span class="SNum">1</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-const"><span id="Ogl_GL_EXT_memory_object" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_EXT_memory_object</span> <a class="api-item-permalink" href="#Ogl_GL_EXT_memory_object" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L608">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_EXT_memory_object</span>           = <span class="SNum">1</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Ogl_GL_EXT_memory_object_fd" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_EXT_memory_object_fd</span> <a class="api-item-permalink" href="#Ogl_GL_EXT_memory_object_fd" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L632">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_EXT_memory_object_fd</span>      = <span class="SNum">1</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Ogl_GL_EXT_memory_object_win32" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_EXT_memory_object_win32</span> <a class="api-item-permalink" href="#Ogl_GL_EXT_memory_object_win32" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L643">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_EXT_memory_object_win32</span>      = <span class="SNum">1</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Ogl_GL_EXT_mesh_shader" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_EXT_mesh_shader</span> <a class="api-item-permalink" href="#Ogl_GL_EXT_mesh_shader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L361">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_EXT_mesh_shader</span>                                     = <span class="SNum">1</span></span></div>
 </section>
@@ -17952,6 +18060,14 @@
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Ogl_GL_EXT_raster_multisample" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_EXT_raster_multisample</span> <a class="api-item-permalink" href="#Ogl_GL_EXT_raster_multisample" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L465">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_EXT_raster_multisample</span>                = <span class="SNum">1</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Ogl_GL_EXT_semaphore" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_EXT_semaphore</span> <a class="api-item-permalink" href="#Ogl_GL_EXT_semaphore" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L609">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_EXT_semaphore</span>               = <span class="SNum">1</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Ogl_GL_EXT_semaphore_win32" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_EXT_semaphore_win32</span> <a class="api-item-permalink" href="#Ogl_GL_EXT_semaphore_win32" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L644">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_EXT_semaphore_win32</span>          = <span class="SNum">1</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Ogl_GL_EXT_separate_shader_objects" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_EXT_separate_shader_objects</span> <a class="api-item-permalink" href="#Ogl_GL_EXT_separate_shader_objects" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L480">src</a></div>
@@ -18846,6 +18962,14 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_HALF_FLOAT</span>                                    = <span class="SNum">0x140B</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-const"><span id="Ogl_GL_HANDLE_TYPE_OPAQUE_FD_EXT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_HANDLE_TYPE_OPAQUE_FD_EXT</span> <a class="api-item-permalink" href="#Ogl_GL_HANDLE_TYPE_OPAQUE_FD_EXT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L633">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_HANDLE_TYPE_OPAQUE_FD_EXT</span> = <span class="SNum">0x9586</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Ogl_GL_HANDLE_TYPE_OPAQUE_WIN32_EXT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_HANDLE_TYPE_OPAQUE_WIN32_EXT</span> <a class="api-item-permalink" href="#Ogl_GL_HANDLE_TYPE_OPAQUE_WIN32_EXT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L645">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_HANDLE_TYPE_OPAQUE_WIN32_EXT</span> = <span class="SNum">0x9587</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Ogl_GL_HARDLIGHT_KHR" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_HARDLIGHT_KHR</span> <a class="api-item-permalink" href="#Ogl_GL_HARDLIGHT_KHR" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.khr.swg#L77">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_HARDLIGHT_KHR</span>      = <span class="SNum">0x929B</span></span></div>
 </section>
@@ -19593,6 +19717,10 @@
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Ogl_GL_LAYER_PROVOKING_VERTEX" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_LAYER_PROVOKING_VERTEX</span> <a class="api-item-permalink" href="#Ogl_GL_LAYER_PROVOKING_VERTEX" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.4.1.swg#L129">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_LAYER_PROVOKING_VERTEX</span>           = <span class="SNum">0x825E</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Ogl_GL_LAYOUT_GENERAL_EXT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_LAYOUT_GENERAL_EXT</span> <a class="api-item-permalink" href="#Ogl_GL_LAYOUT_GENERAL_EXT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L611">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_LAYOUT_GENERAL_EXT</span>          = <span class="SNum">0x958D</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Ogl_GL_LEFT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_LEFT</span> <a class="api-item-permalink" href="#Ogl_GL_LEFT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.1.1.swg#L131">src</a></div>
@@ -21583,6 +21711,10 @@
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Ogl_GL_NUM_COMPRESSED_TEXTURE_FORMATS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_NUM_COMPRESSED_TEXTURE_FORMATS</span> <a class="api-item-permalink" href="#Ogl_GL_NUM_COMPRESSED_TEXTURE_FORMATS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.1.3.swg#L146">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_NUM_COMPRESSED_TEXTURE_FORMATS</span> = <span class="SNum">0x86A2</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Ogl_GL_NUM_DEVICE_UUIDS_EXT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_NUM_DEVICE_UUIDS_EXT</span> <a class="api-item-permalink" href="#Ogl_GL_NUM_DEVICE_UUIDS_EXT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.ext.swg#L612">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GL_NUM_DEVICE_UUIDS_EXT</span>        = <span class="SNum">0x9596</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Ogl_GL_NUM_EXTENSIONS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ogl.GL_NUM_EXTENSIONS</span> <a class="api-item-permalink" href="#Ogl_GL_NUM_EXTENSIONS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.3.0.swg#L87">src</a></div>
@@ -27679,6 +27811,10 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glCreateFramebuffers</span>(n: <span class="STpe">s32</span>, framebuffers: <span class="SKwd">maybe</span> *<span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glCreateMemoryObjectsEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glCreateMemoryObjectsEXT</span> <a class="api-item-permalink" href="#Ogl_glCreateMemoryObjectsEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glCreateMemoryObjectsEXT</span>(count: <span class="STpe">s32</span>, memoryObjects: <span class="SKwd">maybe</span> *<span class="STpe">u32</span>)</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glCreatePerfQueryINTEL" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glCreatePerfQueryINTEL</span> <a class="api-item-permalink" href="#Ogl_glCreatePerfQueryINTEL" aria-label="Permalink">#</a></span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glCreatePerfQueryINTEL</span>(queryId: <span class="STpe">u32</span>, queryHandle: <span class="SKwd">maybe</span> *<span class="STpe">u32</span>)</span></div>
 </section>
@@ -27779,6 +27915,10 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glDeleteLists</span>(list: <span class="SCst"><a href="#Ogl_GLuint">GLuint</a></span>, range: <span class="SCst"><a href="#Ogl_GLsizei">GLsizei</a></span>)</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glDeleteMemoryObjectsEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glDeleteMemoryObjectsEXT</span> <a class="api-item-permalink" href="#Ogl_glDeleteMemoryObjectsEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glDeleteMemoryObjectsEXT</span>(count: <span class="STpe">s32</span>, memoryObjects: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="STpe">u32</span>)</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glDeleteNamedStringARB" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glDeleteNamedStringARB</span> <a class="api-item-permalink" href="#Ogl_glDeleteNamedStringARB" aria-label="Permalink">#</a></span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glDeleteNamedStringARB</span>(namelen: <span class="STpe">s32</span>, name: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="STpe">u8</span>)</span></div>
 </section>
@@ -27813,6 +27953,10 @@
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glDeleteSamplers" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glDeleteSamplers</span> <a class="api-item-permalink" href="#Ogl_glDeleteSamplers" aria-label="Permalink">#</a></span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glDeleteSamplers</span>(count: <span class="STpe">s32</span>, samplers: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="STpe">u32</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glDeleteSemaphoresEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glDeleteSemaphoresEXT</span> <a class="api-item-permalink" href="#Ogl_glDeleteSemaphoresEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glDeleteSemaphoresEXT</span>(count: <span class="STpe">s32</span>, semaphores: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glDeleteShader" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glDeleteShader</span> <a class="api-item-permalink" href="#Ogl_glDeleteShader" aria-label="Permalink">#</a></span></div>
@@ -28425,6 +28569,10 @@
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glGenSamplers" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glGenSamplers</span> <a class="api-item-permalink" href="#Ogl_glGenSamplers" aria-label="Permalink">#</a></span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glGenSamplers</span>(count: <span class="STpe">s32</span>, samplers: <span class="SKwd">maybe</span> *<span class="STpe">u32</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glGenSemaphoresEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glGenSemaphoresEXT</span> <a class="api-item-permalink" href="#Ogl_glGenSemaphoresEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glGenSemaphoresEXT</span>(count: <span class="STpe">s32</span>, semaphores: <span class="SKwd">maybe</span> *<span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glGenTextures" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glGenTextures</span> <a class="api-item-permalink" href="#Ogl_glGenTextures" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.1.1.swg#L830">src</a></div>
@@ -29379,6 +29527,14 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glGetUniformuiv</span>(program: <span class="STpe">u32</span>, location: <span class="STpe">s32</span>, params: <span class="SKwd">maybe</span> *<span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glGetUnsignedBytei_vEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glGetUnsignedBytei_vEXT</span> <a class="api-item-permalink" href="#Ogl_glGetUnsignedBytei_vEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glGetUnsignedBytei_vEXT</span>(target: <span class="STpe">u32</span>, index: <span class="STpe">u32</span>, data: <span class="SKwd">maybe</span> *<span class="STpe">u8</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glGetUnsignedBytevEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glGetUnsignedBytevEXT</span> <a class="api-item-permalink" href="#Ogl_glGetUnsignedBytevEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glGetUnsignedBytevEXT</span>(pname: <span class="STpe">u32</span>, data: <span class="SKwd">maybe</span> *<span class="STpe">u8</span>)</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glGetVertexArrayIndexed64iv" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glGetVertexArrayIndexed64iv</span> <a class="api-item-permalink" href="#Ogl_glGetVertexArrayIndexed64iv" aria-label="Permalink">#</a></span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glGetVertexArrayIndexed64iv</span>(vaobj: <span class="STpe">u32</span>, index: <span class="STpe">u32</span>, pname: <span class="STpe">u32</span>, param: <span class="SKwd">maybe</span> *<span class="STpe">s64</span>)</span></div>
 </section>
@@ -29453,6 +29609,30 @@
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glHint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glHint</span> <a class="api-item-permalink" href="#Ogl_glHint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.1.1.swg#L860">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glHint</span>(target: <span class="SCst"><a href="#Ogl_GLenum">GLenum</a></span>, mode: <span class="SCst"><a href="#Ogl_GLenum">GLenum</a></span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glImportMemoryFdEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glImportMemoryFdEXT</span> <a class="api-item-permalink" href="#Ogl_glImportMemoryFdEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glImportMemoryFdEXT</span>(memory: <span class="STpe">u32</span>, size: <span class="STpe">u64</span>, handleType: <span class="STpe">u32</span>, fd: <span class="STpe">s32</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glImportMemoryWin32HandleEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glImportMemoryWin32HandleEXT</span> <a class="api-item-permalink" href="#Ogl_glImportMemoryWin32HandleEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glImportMemoryWin32HandleEXT</span>(memory: <span class="STpe">u32</span>, size: <span class="STpe">u64</span>, handleType: <span class="STpe">u32</span>, handle: <span class="SKwd">maybe</span> *<span class="STpe">void</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glImportMemoryWin32NameEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glImportMemoryWin32NameEXT</span> <a class="api-item-permalink" href="#Ogl_glImportMemoryWin32NameEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glImportMemoryWin32NameEXT</span>(memory: <span class="STpe">u32</span>, size: <span class="STpe">u64</span>, handleType: <span class="STpe">u32</span>, name: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="STpe">void</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glImportSemaphoreFdEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glImportSemaphoreFdEXT</span> <a class="api-item-permalink" href="#Ogl_glImportSemaphoreFdEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glImportSemaphoreFdEXT</span>(semaphore: <span class="STpe">u32</span>, handleType: <span class="STpe">u32</span>, fd: <span class="STpe">s32</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glImportSemaphoreWin32HandleEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glImportSemaphoreWin32HandleEXT</span> <a class="api-item-permalink" href="#Ogl_glImportSemaphoreWin32HandleEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glImportSemaphoreWin32HandleEXT</span>(semaphore: <span class="STpe">u32</span>, handleType: <span class="STpe">u32</span>, handle: <span class="SKwd">maybe</span> *<span class="STpe">void</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glImportSemaphoreWin32NameEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glImportSemaphoreWin32NameEXT</span> <a class="api-item-permalink" href="#Ogl_glImportSemaphoreWin32NameEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glImportSemaphoreWin32NameEXT</span>(semaphore: <span class="STpe">u32</span>, handleType: <span class="STpe">u32</span>, name: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="STpe">void</span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glIndexd" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glIndexd</span> <a class="api-item-permalink" href="#Ogl_glIndexd" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.1.1.swg#L863">src</a></div>
@@ -29977,6 +30157,10 @@
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glMemoryBarrierByRegion" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glMemoryBarrierByRegion</span> <a class="api-item-permalink" href="#Ogl_glMemoryBarrierByRegion" aria-label="Permalink">#</a></span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glMemoryBarrierByRegion</span>(barriers: <span class="STpe">u32</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glMemoryObjectParameterivEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glMemoryObjectParameterivEXT</span> <a class="api-item-permalink" href="#Ogl_glMemoryObjectParameterivEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glMemoryObjectParameterivEXT</span>(memoryObject: <span class="STpe">u32</span>, pname: <span class="STpe">u32</span>, params: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="STpe">s32</span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glMinSampleShading" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glMinSampleShading</span> <a class="api-item-permalink" href="#Ogl_glMinSampleShading" aria-label="Permalink">#</a></span></div>
@@ -31735,6 +31919,10 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glShadingRateSampleOrderNV</span>(order: <span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glSignalSemaphoreEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glSignalSemaphoreEXT</span> <a class="api-item-permalink" href="#Ogl_glSignalSemaphoreEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glSignalSemaphoreEXT</span>(semaphore: <span class="STpe">u32</span>, bufferCount: <span class="STpe">u32</span>, buffers: <span class="SKwd">maybe</span> [*] <span class="SKwd">const</span> <span class="STpe">u32</span>, textureCount: <span class="STpe">u32</span>, textures: <span class="SKwd">maybe</span> [*] <span class="SKwd">const</span> <span class="STpe">u32</span>, destinationLayouts: <span class="SKwd">maybe</span> [*] <span class="SKwd">const</span> <span class="STpe">u32</span>)</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glSignalVkFenceNV" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glSignalVkFenceNV</span> <a class="api-item-permalink" href="#Ogl_glSignalVkFenceNV" aria-label="Permalink">#</a></span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glSignalVkFenceNV</span>(vkFence: <span class="STpe">u64</span>)</span></div>
 </section>
@@ -32089,6 +32277,10 @@
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glTexStorage3DMultisample" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glTexStorage3DMultisample</span> <a class="api-item-permalink" href="#Ogl_glTexStorage3DMultisample" aria-label="Permalink">#</a></span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glTexStorage3DMultisample</span>(target: <span class="STpe">u32</span>, samples: <span class="STpe">s32</span>, internalformat: <span class="STpe">u32</span>, width: <span class="STpe">s32</span>, height: <span class="STpe">s32</span>, depth: <span class="STpe">s32</span>, fixedsamplelocations: <span class="STpe">u8</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glTexStorageMem2DEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glTexStorageMem2DEXT</span> <a class="api-item-permalink" href="#Ogl_glTexStorageMem2DEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glTexStorageMem2DEXT</span>(target: <span class="STpe">u32</span>, levels: <span class="STpe">s32</span>, internalFormat: <span class="STpe">u32</span>, width: <span class="STpe">s32</span>, height: <span class="STpe">s32</span>, memory: <span class="STpe">u32</span>, offset: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glTexSubImage1D" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glTexSubImage1D</span> <a class="api-item-permalink" href="#Ogl_glTexSubImage1D" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl/src/ogl.1.1.swg#L1038">src</a></div>
@@ -33335,6 +33527,10 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glViewportSwizzleNV</span>(index: <span class="STpe">u32</span>, swizzlex: <span class="STpe">u32</span>, swizzley: <span class="STpe">u32</span>, swizzlez: <span class="STpe">u32</span>, swizzlew: <span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Ogl_glWaitSemaphoreEXT" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glWaitSemaphoreEXT</span> <a class="api-item-permalink" href="#Ogl_glWaitSemaphoreEXT" aria-label="Permalink">#</a></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glWaitSemaphoreEXT</span>(semaphore: <span class="STpe">u32</span>, bufferCount: <span class="STpe">u32</span>, buffers: <span class="SKwd">maybe</span> [*] <span class="SKwd">const</span> <span class="STpe">u32</span>, textureCount: <span class="STpe">u32</span>, textures: <span class="SKwd">maybe</span> [*] <span class="SKwd">const</span> <span class="STpe">u32</span>, sourceLayouts: <span class="SKwd">maybe</span> [*] <span class="SKwd">const</span> <span class="STpe">u32</span>)</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Ogl_glWaitSync" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ogl.glWaitSync</span> <a class="api-item-permalink" href="#Ogl_glWaitSync" aria-label="Permalink">#</a></span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">glWaitSync</span>(sync: <span class="SKwd">maybe</span> *<span class="STpe">void</span>, flags: <span class="STpe">u32</span>, timeout: <span class="STpe">u64</span>)</span></div>
 </section>
@@ -33468,7 +33664,7 @@
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1192</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1193</div>
 </footer>
 </section>
 </main>
@@ -34401,6 +34597,7 @@
 "c|Ogl.GL_DECODE_EXT|Ogl_GL_DECODE_EXT|",
 "c|Ogl.GL_DECR|Ogl_GL_DECR|",
 "c|Ogl.GL_DECR_WRAP|Ogl_GL_DECR_WRAP|",
+"c|Ogl.GL_DEDICATED_MEMORY_OBJECT_EXT|Ogl_GL_DEDICATED_MEMORY_OBJECT_EXT|",
 "c|Ogl.GL_DELETE_STATUS|Ogl_GL_DELETE_STATUS|",
 "c|Ogl.GL_DEPTH|Ogl_GL_DEPTH|",
 "c|Ogl.GL_DEPTH24_STENCIL8|Ogl_GL_DEPTH24_STENCIL8|",
@@ -34435,6 +34632,7 @@
 "c|Ogl.GL_DETACHED_BUFFERS_NV|Ogl_GL_DETACHED_BUFFERS_NV|",
 "c|Ogl.GL_DETACHED_MEMORY_INCARNATION_NV|Ogl_GL_DETACHED_MEMORY_INCARNATION_NV|",
 "c|Ogl.GL_DETACHED_TEXTURES_NV|Ogl_GL_DETACHED_TEXTURES_NV|",
+"c|Ogl.GL_DEVICE_UUID_EXT|Ogl_GL_DEVICE_UUID_EXT|",
 "c|Ogl.GL_DIFFERENCE_KHR|Ogl_GL_DIFFERENCE_KHR|",
 "c|Ogl.GL_DIFFERENCE_NV|Ogl_GL_DIFFERENCE_NV|",
 "c|Ogl.GL_DIFFUSE|Ogl_GL_DIFFUSE|",
@@ -34493,6 +34691,7 @@
 "c|Ogl.GL_DRAW_INDIRECT_LENGTH_NV|Ogl_GL_DRAW_INDIRECT_LENGTH_NV|",
 "c|Ogl.GL_DRAW_INDIRECT_UNIFIED_NV|Ogl_GL_DRAW_INDIRECT_UNIFIED_NV|",
 "c|Ogl.GL_DRAW_PIXEL_TOKEN|Ogl_GL_DRAW_PIXEL_TOKEN|",
+"c|Ogl.GL_DRIVER_UUID_EXT|Ogl_GL_DRIVER_UUID_EXT|",
 "c|Ogl.GL_DST_ALPHA|Ogl_GL_DST_ALPHA|",
 "c|Ogl.GL_DST_ATOP_NV|Ogl_GL_DST_ATOP_NV|",
 "c|Ogl.GL_DST_COLOR|Ogl_GL_DST_COLOR|BlendingFactorSrc",
@@ -34543,6 +34742,9 @@
 "c|Ogl.GL_EXT_EGL_image_storage|Ogl_GL_EXT_EGL_image_storage|",
 "c|Ogl.GL_EXT_EGL_sync|Ogl_GL_EXT_EGL_sync|",
 "c|Ogl.GL_EXT_fragment_shading_rate|Ogl_GL_EXT_fragment_shading_rate|",
+"c|Ogl.GL_EXT_memory_object|Ogl_GL_EXT_memory_object|",
+"c|Ogl.GL_EXT_memory_object_fd|Ogl_GL_EXT_memory_object_fd|",
+"c|Ogl.GL_EXT_memory_object_win32|Ogl_GL_EXT_memory_object_win32|",
 "c|Ogl.GL_EXT_mesh_shader|Ogl_GL_EXT_mesh_shader|",
 "c|Ogl.GL_EXT_multiview_tessellation_geometry_shader|Ogl_GL_EXT_multiview_tessellation_geometry_shader|",
 "c|Ogl.GL_EXT_multiview_texture_multisample|Ogl_GL_EXT_multiview_texture_multisample|",
@@ -34551,6 +34753,8 @@
 "c|Ogl.GL_EXT_polygon_offset_clamp|Ogl_GL_EXT_polygon_offset_clamp|",
 "c|Ogl.GL_EXT_post_depth_coverage|Ogl_GL_EXT_post_depth_coverage|",
 "c|Ogl.GL_EXT_raster_multisample|Ogl_GL_EXT_raster_multisample|",
+"c|Ogl.GL_EXT_semaphore|Ogl_GL_EXT_semaphore|",
+"c|Ogl.GL_EXT_semaphore_win32|Ogl_GL_EXT_semaphore_win32|",
 "c|Ogl.GL_EXT_separate_shader_objects|Ogl_GL_EXT_separate_shader_objects|",
 "c|Ogl.GL_EXT_shader_framebuffer_fetch|Ogl_GL_EXT_shader_framebuffer_fetch|",
 "c|Ogl.GL_EXT_shader_framebuffer_fetch_non_coherent|Ogl_GL_EXT_shader_framebuffer_fetch_non_coherent|",
@@ -34773,6 +34977,8 @@
 "c|Ogl.GL_GUILTY_CONTEXT_RESET|Ogl_GL_GUILTY_CONTEXT_RESET|",
 "c|Ogl.GL_GUILTY_CONTEXT_RESET_ARB|Ogl_GL_GUILTY_CONTEXT_RESET_ARB|",
 "c|Ogl.GL_HALF_FLOAT|Ogl_GL_HALF_FLOAT|",
+"c|Ogl.GL_HANDLE_TYPE_OPAQUE_FD_EXT|Ogl_GL_HANDLE_TYPE_OPAQUE_FD_EXT|",
+"c|Ogl.GL_HANDLE_TYPE_OPAQUE_WIN32_EXT|Ogl_GL_HANDLE_TYPE_OPAQUE_WIN32_EXT|",
 "c|Ogl.GL_HARDLIGHT_KHR|Ogl_GL_HARDLIGHT_KHR|",
 "c|Ogl.GL_HARDLIGHT_NV|Ogl_GL_HARDLIGHT_NV|",
 "c|Ogl.GL_HARDMIX_NV|Ogl_GL_HARDMIX_NV|",
@@ -34960,6 +35166,7 @@
 "c|Ogl.GL_LARGE_CW_ARC_TO_NV|Ogl_GL_LARGE_CW_ARC_TO_NV|",
 "c|Ogl.GL_LAST_VERTEX_CONVENTION|Ogl_GL_LAST_VERTEX_CONVENTION|",
 "c|Ogl.GL_LAYER_PROVOKING_VERTEX|Ogl_GL_LAYER_PROVOKING_VERTEX|",
+"c|Ogl.GL_LAYOUT_GENERAL_EXT|Ogl_GL_LAYOUT_GENERAL_EXT|",
 "c|Ogl.GL_LEFT|Ogl_GL_LEFT|",
 "c|Ogl.GL_LEQUAL|Ogl_GL_LEQUAL|",
 "c|Ogl.GL_LESS|Ogl_GL_LESS|",
@@ -35455,6 +35662,7 @@
 "c|Ogl.GL_NUM_ACTIVE_VARIABLES|Ogl_GL_NUM_ACTIVE_VARIABLES|",
 "c|Ogl.GL_NUM_COMPATIBLE_SUBROUTINES|Ogl_GL_NUM_COMPATIBLE_SUBROUTINES|",
 "c|Ogl.GL_NUM_COMPRESSED_TEXTURE_FORMATS|Ogl_GL_NUM_COMPRESSED_TEXTURE_FORMATS|",
+"c|Ogl.GL_NUM_DEVICE_UUIDS_EXT|Ogl_GL_NUM_DEVICE_UUIDS_EXT|",
 "c|Ogl.GL_NUM_EXTENSIONS|Ogl_GL_NUM_EXTENSIONS|",
 "c|Ogl.GL_NUM_PROGRAM_BINARY_FORMATS|Ogl_GL_NUM_PROGRAM_BINARY_FORMATS|",
 "c|Ogl.GL_NUM_SAMPLE_COUNTS|Ogl_GL_NUM_SAMPLE_COUNTS|",
@@ -37002,6 +37210,7 @@
 "f|Ogl.glCreateBuffers|Ogl_glCreateBuffers|",
 "f|Ogl.glCreateCommandListsNV|Ogl_glCreateCommandListsNV|",
 "f|Ogl.glCreateFramebuffers|Ogl_glCreateFramebuffers|",
+"f|Ogl.glCreateMemoryObjectsEXT|Ogl_glCreateMemoryObjectsEXT|",
 "f|Ogl.glCreatePerfQueryINTEL|Ogl_glCreatePerfQueryINTEL|",
 "f|Ogl.glCreateProgram|Ogl_glCreateProgram|",
 "f|Ogl.glCreateProgramPipelines|Ogl_glCreateProgramPipelines|",
@@ -37027,6 +37236,7 @@
 "f|Ogl.glDeleteCommandListsNV|Ogl_glDeleteCommandListsNV|",
 "f|Ogl.glDeleteFramebuffers|Ogl_glDeleteFramebuffers|",
 "f|Ogl.glDeleteLists|Ogl_glDeleteLists|",
+"f|Ogl.glDeleteMemoryObjectsEXT|Ogl_glDeleteMemoryObjectsEXT|",
 "f|Ogl.glDeleteNamedStringARB|Ogl_glDeleteNamedStringARB|",
 "f|Ogl.glDeletePathsNV|Ogl_glDeletePathsNV|",
 "f|Ogl.glDeletePerfMonitorsAMD|Ogl_glDeletePerfMonitorsAMD|",
@@ -37036,6 +37246,7 @@
 "f|Ogl.glDeleteQueries|Ogl_glDeleteQueries|",
 "f|Ogl.glDeleteRenderbuffers|Ogl_glDeleteRenderbuffers|",
 "f|Ogl.glDeleteSamplers|Ogl_glDeleteSamplers|",
+"f|Ogl.glDeleteSemaphoresEXT|Ogl_glDeleteSemaphoresEXT|",
 "f|Ogl.glDeleteShader|Ogl_glDeleteShader|",
 "f|Ogl.glDeleteStatesNV|Ogl_glDeleteStatesNV|",
 "f|Ogl.glDeleteSync|Ogl_glDeleteSync|",
@@ -37189,6 +37400,7 @@
 "f|Ogl.glGenQueries|Ogl_glGenQueries|",
 "f|Ogl.glGenRenderbuffers|Ogl_glGenRenderbuffers|",
 "f|Ogl.glGenSamplers|Ogl_glGenSamplers|",
+"f|Ogl.glGenSemaphoresEXT|Ogl_glGenSemaphoresEXT|",
 "f|Ogl.glGenTextures|Ogl_glGenTextures|",
 "f|Ogl.glGenTransformFeedbacks|Ogl_glGenTransformFeedbacks|",
 "f|Ogl.glGenVertexArrays|Ogl_glGenVertexArrays|",
@@ -37427,6 +37639,8 @@
 "f|Ogl.glGetUniformui64vARB|Ogl_glGetUniformui64vARB|",
 "f|Ogl.glGetUniformui64vNV|Ogl_glGetUniformui64vNV|",
 "f|Ogl.glGetUniformuiv|Ogl_glGetUniformuiv|",
+"f|Ogl.glGetUnsignedBytei_vEXT|Ogl_glGetUnsignedBytei_vEXT|",
+"f|Ogl.glGetUnsignedBytevEXT|Ogl_glGetUnsignedBytevEXT|",
 "f|Ogl.glGetVertexArrayIndexed64iv|Ogl_glGetVertexArrayIndexed64iv|",
 "f|Ogl.glGetVertexArrayIndexediv|Ogl_glGetVertexArrayIndexediv|",
 "f|Ogl.glGetVertexArrayIntegeri_vEXT|Ogl_glGetVertexArrayIntegeri_vEXT|",
@@ -37446,6 +37660,12 @@
 "f|Ogl.glGetVertexAttribPointerv|Ogl_glGetVertexAttribPointerv|",
 "f|Ogl.glGetVkProcAddrNV|Ogl_glGetVkProcAddrNV|",
 "f|Ogl.glHint|Ogl_glHint|",
+"f|Ogl.glImportMemoryFdEXT|Ogl_glImportMemoryFdEXT|",
+"f|Ogl.glImportMemoryWin32HandleEXT|Ogl_glImportMemoryWin32HandleEXT|",
+"f|Ogl.glImportMemoryWin32NameEXT|Ogl_glImportMemoryWin32NameEXT|",
+"f|Ogl.glImportSemaphoreFdEXT|Ogl_glImportSemaphoreFdEXT|",
+"f|Ogl.glImportSemaphoreWin32HandleEXT|Ogl_glImportSemaphoreWin32HandleEXT|",
+"f|Ogl.glImportSemaphoreWin32NameEXT|Ogl_glImportSemaphoreWin32NameEXT|",
 "f|Ogl.glIndexd|Ogl_glIndexd|",
 "f|Ogl.glIndexdv|Ogl_glIndexdv|",
 "f|Ogl.glIndexf|Ogl_glIndexf|",
@@ -37577,6 +37797,7 @@
 "f|Ogl.glMaxShaderCompilerThreadsKHR|Ogl_glMaxShaderCompilerThreadsKHR|",
 "f|Ogl.glMemoryBarrier|Ogl_glMemoryBarrier|",
 "f|Ogl.glMemoryBarrierByRegion|Ogl_glMemoryBarrierByRegion|",
+"f|Ogl.glMemoryObjectParameterivEXT|Ogl_glMemoryObjectParameterivEXT|",
 "f|Ogl.glMinSampleShading|Ogl_glMinSampleShading|",
 "f|Ogl.glMinSampleShadingARB|Ogl_glMinSampleShadingARB|",
 "f|Ogl.glMultiDrawArrays|Ogl_glMultiDrawArrays|",
@@ -38016,6 +38237,7 @@
 "f|Ogl.glShadingRateImagePaletteNV|Ogl_glShadingRateImagePaletteNV|",
 "f|Ogl.glShadingRateSampleOrderCustomNV|Ogl_glShadingRateSampleOrderCustomNV|",
 "f|Ogl.glShadingRateSampleOrderNV|Ogl_glShadingRateSampleOrderNV|",
+"f|Ogl.glSignalSemaphoreEXT|Ogl_glSignalSemaphoreEXT|",
 "f|Ogl.glSignalVkFenceNV|Ogl_glSignalVkFenceNV|",
 "f|Ogl.glSignalVkSemaphoreNV|Ogl_glSignalVkSemaphoreNV|",
 "f|Ogl.glSpecializeShader|Ogl_glSpecializeShader|",
@@ -38105,6 +38327,7 @@
 "f|Ogl.glTexStorage3D|Ogl_glTexStorage3D|",
 "f|Ogl.glTexStorage3DEXT|Ogl_glTexStorage3DEXT|",
 "f|Ogl.glTexStorage3DMultisample|Ogl_glTexStorage3DMultisample|",
+"f|Ogl.glTexStorageMem2DEXT|Ogl_glTexStorageMem2DEXT|",
 "f|Ogl.glTexSubImage1D|Ogl_glTexSubImage1D|",
 "f|Ogl.glTexSubImage2D|Ogl_glTexSubImage2D|",
 "f|Ogl.glTexSubImage3D|Ogl_glTexSubImage3D|",
@@ -38416,6 +38639,7 @@
 "f|Ogl.glViewportIndexedfv|Ogl_glViewportIndexedfv|",
 "f|Ogl.glViewportPositionWScaleNV|Ogl_glViewportPositionWScaleNV|",
 "f|Ogl.glViewportSwizzleNV|Ogl_glViewportSwizzleNV|",
+"f|Ogl.glWaitSemaphoreEXT|Ogl_glWaitSemaphoreEXT|",
 "f|Ogl.glWaitSync|Ogl_glWaitSync|",
 "f|Ogl.glWaitVkSemaphoreNV|Ogl_glWaitVkSemaphoreNV|",
 "f|Ogl.glWeightPathsNV|Ogl_glWeightPathsNV|",

@@ -17,7 +17,7 @@ private struct GpuPrimitive
     center:      Vector3      // Center of the local box, for sorting transparent draws.
     drawBounds:  WorldBox
     occluder:    OccluderSurface     // A small part of the actual opaque geometry.
-    pipelines:   [28] u32     // Pipeline cache index by pass, mirroring and deformation, once resolved.
+    pipelines:   [32] u32     // Pipeline cache index by pass, mirroring and deformation, once resolved.
 
     // A cooked primitive draws levels of detail instead of the buffers above: entries
     // `levelFirst` to `levelFirst + levelCount` of `Renderer.meshLevels`, finest first, of which
@@ -330,7 +330,8 @@ impl Renderer
     private const ParallelSortDraws = 8192_u64
 
     // Pipelines of a primitive before any is resolved.
-    private const Unresolved: [28] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+    private const Unresolved: [32] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
@@ -1492,6 +1493,10 @@ impl Renderer
         var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline}
         var transparentPass = TransparentPass{renderer: me, world: world, frame: frame}
         var behindGlass: TransparentPass
+        var overlappingBack  = transparentPass
+        var overlappingFront = transparentPass
+        var paneDepthPass: TransmissionDepthPass
+        var paneKeys, blendKeys: Array!{u64}
         var blendOcclusion: TransparentVisibilityPass
         var glassReflections: GlassReflectionPass
         var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
@@ -1884,10 +1889,33 @@ impl Renderer
             behindGlass.keys = transparent[0 until transmission.backgroundDraws]
             behindGlass.reflections = {}
             transparentPass.keys = transparent[transmission.backgroundDraws until transparent.count]
-            let stages = [ref behindGlass, ref transparentPass]
+
+            // The two groups of overlapping alpha fragments shade on either side of the
+            // nearest pane. A pixel with no pane keeps its alpha fragments in the final pass.
+            if transmits and me.settings.samples == 1 and me.device.features().sampledDepth and
+               try me.splitTransmission(transparentPass.keys, ref paneKeys, ref blendKeys)
+            {
+                let paneDepth = .createTexture("pane depth", {width, height, format: .Depth32Float, renderable: true, mipmaps: false})
+                paneDepthPass = {renderer: me, world, frame, keys: paneKeys.toSlice(), depth: paneDepth}
+                let depthPass = .addPass("transmission depth")
+                readViewTextures(graph, depthPass, inputs.toSlice())
+                .use(depthPass, paneDepth, .DepthTarget)
+                recorders.add(ref paneDepthPass)
+
+                overlappingBack = behindGlass
+                overlappingBack.keys = blendKeys.toSlice()
+                overlappingBack.paneDepth = paneDepth
+                overlappingBack.behindPane = true
+                overlappingFront = overlappingBack
+                overlappingFront.behindPane = false
+                transparentPass.keys = paneKeys.toSlice()
+            }
+
+            let stages = [ref behindGlass, ref overlappingBack, ref transparentPass, ref overlappingFront]
+            let stageNames = ["transparent behind glass", "alpha behind pane", "transparent", "alpha in front of pane"]
             for stage, index in stages
             {
-                if index == 1 and transmits
+                if index == 2 and transmits
                 {
                     let copy = .createTexture("transmission source", {width: width, height: height, format: .Rgba16Float,
                                                                       renderable: true, storage: me.downsamplePipeline.isValid()})
@@ -1909,7 +1937,11 @@ impl Renderer
                 }
 
                 stage.color = sceneColor
-                let blended = .addPass(index == 0 ? "transparent behind glass" : "transparent")
+                let blended = .addPass(stageNames[index])
+                if stage.paneDepth.isValid()
+                {
+                    .read(blended, stage.paneDepth)
+                }
                 readViewTextures(graph, blended, inputs.toSlice())
                 .read(blended, sceneColor)
                 if stage.transmission.isValid()
@@ -2285,7 +2317,7 @@ impl Renderer
     mtd bakeFallbacks() fail
     {
         var passes: Array!{ShadingPass}
-        passes.add([ShadingPass.Depth, ShadingPass.Opaque, ShadingPass.Transparent, ShadingPass.Shadow, ShadingPass.ShadowFilter, ShadingPass.Picking])
+        passes.add([ShadingPass.Depth, ShadingPass.Opaque, ShadingPass.Transparent, ShadingPass.Shadow, ShadingPass.ShadowFilter, ShadingPass.Picking, ShadingPass.TransmissionDepth])
         if ScreenSpaceLighting.supports(.device.features())
         {
             passes.add(ShadingPass.GBuffer)
@@ -3071,9 +3103,10 @@ private impl Renderer
 
         // A shadow view draws both faces of its casters, so that open meshes and the back faces
         // of closed ones cast, with the depth bias of the settings.
-        let shadow  = pass == .Shadow
-        let gbuffer = pass == .GBuffer
-        var desc    = PipelineDesc{shaders: {shaders.vertex, shaders.fragment},
+        let shadow    = pass == .Shadow
+        let paneDepth = pass == .TransmissionDepth
+        let gbuffer   = pass == .GBuffer
+        var desc     = PipelineDesc{shaders: {shaders.vertex, shaders.fragment},
                                    fallback: {neutral.vertex, neutral.fragment},
                                    attributes: attributes[0 until attributeCount],
                                    uniformBlocks: ForwardPass.UniformBlocks,
@@ -3084,9 +3117,10 @@ private impl Renderer
                                    depthWrite: pass == .Depth or
                                                pass == .Picking or
                                                shadow or
+                                               paneDepth or
                                                gbuffer or
                                                (pass == .Transparent and key.alphaMode() != .Blend),
-                                   colorWrite: pass != .Depth and not shadow,
+                                   colorWrite: pass != .Depth and not shadow and not paneDepth,
                                    alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
                                    blend: pass == .Transparent ? .Alpha : .Opaque}
         desc.pushConstantBytes = #sizeof(ForwardConstants)
@@ -3096,6 +3130,11 @@ private impl Renderer
             desc.attachments = {noColor: true, samples: 1}
             desc.depthBias   = .settings.shadows.depthBias
             desc.slopeBias   = .settings.shadows.slopeBias
+        }
+
+        if paneDepth
+        {
+            desc.attachments = {noColor: true, samples: 1}
         }
 
         if pass == .ShadowFilter
@@ -3540,6 +3579,51 @@ private impl Renderer
         try .prepareTracedFrame(world, traced, toLight)
         .emissiveLighting.advance(ref .rayScene, frame.viewProjection)
         return true
+    }
+
+    // Keep each group's existing order. A blended transmissive surface cannot define the
+    // depth of a pane because it leaves a share of the layers behind it visible.
+    mtd splitTransmission(keys: [..] const u64, panes, blends: *Array!{u64})->bool fail
+    {
+        for key in keys
+        {
+            let state  = .drawPipelines[key & DrawIndexMask]
+            let shader = .pipelines.key(state.shading)
+            if not (shader.features() & .Transmission)
+            {
+                blends.add(key)
+                continue
+            }
+
+            if shader.alphaMode() == .Blend
+            {
+                return false
+            }
+
+            panes.add(key)
+        }
+
+        if panes.isEmpty() or blends.isEmpty()
+        {
+            return false
+        }
+
+        // A pending depth variant must never hide the pane's lit draw.
+        var ready = true
+        for key in panes.toSlice()
+        {
+            let index  = key & DrawIndexMask
+            let state  = ref .drawPipelines[index]
+            let shader = .pipelines.key(state.shading)
+            let gpu    = ref .primitives[.drawItems[index].primitive]
+            state.depth = try .pipelineFor(gpu, .TransmissionDepth, shader.has(ShaderKey.MirroredBit), shader.has(ShaderKey.DeformedBit))
+            if not try .materialPipelineReady(state.depth, ref .pipelines)
+            {
+                ready = false
+            }
+        }
+
+        return ready
     }
 
     // Finds the transmissive draws and the sorted prefix entirely behind their world bounds.
@@ -3991,7 +4075,7 @@ private func shaderDefines(key: ShaderKey)->String
                                                   "ANISOTROPY", "DIFFUSE_TRANSMISSION", "DIFFUSE_TRANSMISSION_COLOR", "OPACITY"]
     const FeatureNames: [12] string = ["UNLIT", "IOR", "SPECULAR", "CLEARCOAT", "SHEEN", "TRANSMISSION", "VOLUME",
                                        "IRIDESCENCE", "ANISOTROPY", "DISPERSION", "DIFFUSE_TRANSMISSION", "TEXTURE_TRANSFORM"]
-    const PassNames:  [7] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW", "PASS_GBUFFER", "PASS_SHADOW_FILTER", "PASS_PICKING"]
+    const PassNames:  [8] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW", "PASS_GBUFFER", "PASS_SHADOW_FILTER", "PASS_PICKING", "PASS_DEPTH\n#define PASS_TRANSMISSION_DEPTH"]
     const AlphaNames: [3] string = ["ALPHA_OPAQUE", "ALPHA_MASK", "ALPHA_BLEND"]
 
     var result: String

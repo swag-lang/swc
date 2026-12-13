@@ -12,6 +12,7 @@ enum ShadingPass: u64
     GBuffer          // Depth, normals, roughness and motion of opaque and masked draws, for the screen-space passes.
     ShadowFilter     // Nearest thin caster and the light it transmits.
     Picking          // Depth and instance of the nearest visible surface.
+    TransmissionDepth // Depth of the nearest pane that participates in the transmission copy.
 }
 
 // Selects one permutation of the forward shaders and the pipeline state it is drawn with.
@@ -113,7 +114,7 @@ impl ShaderKey
     func forPass(materialAndPrimitive: u64, pass: ShadingPass, mirrored, multisample: bool)->ShaderKey
     {
         var bits = materialAndPrimitive
-        if pass == .Depth or pass == .Shadow or pass == .Picking
+        if pass == .Depth or pass == .Shadow or pass == .Picking or pass == .TransmissionDepth
         {
             let alpha = (bits >> AlphaShift) & 3
             if alpha == cast(u64, AlphaMode.Mask) or (pass == .Picking and alpha == cast(u64, AlphaMode.Blend))
@@ -164,6 +165,7 @@ impl ShaderKey
         case cast(u64, ShadingPass.ShadowFilter): return .ShadowFilter
         case cast(u64, ShadingPass.GBuffer):      return .GBuffer
         case cast(u64, ShadingPass.Picking):      return .Picking
+        case cast(u64, ShadingPass.TransmissionDepth): return .TransmissionDepth
         default: return .Transparent
         }
     }

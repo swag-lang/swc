@@ -140,6 +140,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
 {
     var result = try Prism.Renderer.create(gpu)
     result.settings.screenSpace.enabled = false
+    result.settings.solarSky.enabled    = false
     result.settings.toneMapper = .Clamp
     result.settings.exposure   = {exposure}
 
@@ -278,6 +279,40 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     // sRGB maps the resulting linear value of 0.125 to about 99.
     Swag.require(red >= 135 and Math.abs(cast(s32, behind.r) - 99) <= 2 and behind.g < 3 and behind.b < 3)
     Swag.require(Math.abs(cast(s32, front.g) - cast(s32, green)) <= 2 and front.r < 3 and front.b < 3)
+}
+
+// A pane that crosses an alpha draw changes which part of the draw it transmits.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    renderer.settings.samples = 1
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {1, 0, 0, 0.5}})
+    scene.materials.add(Prism.Material{baseColor: {0.5, 0.5, 1, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1})
+    addSquare(ref scene, 4, -1, 0)
+    addSquare(ref scene, 1, 0, 1)
+    addSquare(ref scene, 0.9, 0, 2, Angle.fromDegrees(35).radians)
+
+    let image = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    let left  = image.pixelColor(45, 64).r
+    let right = image.pixelColor(83, 64).r
+    Swag.require(Math.abs(cast(s32, left) - 99) <= 2 and Math.abs(cast(s32, right) - 137) <= 2,
+                 "the pane must tint only the part of the alpha draw behind it")
+
+    swap(ref scene.roots[1], ref scene.roots[2])
+    let reordered = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    Swag.require(reordered.pixelColor(45, 64).r == left and reordered.pixelColor(83, 64).r == right)
+
+    scene.materials[2].alphaMode = .Mask
+    scene.materials[2].baseColor.w = 0
+    let cutout = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    Swag.require(cutout.pixelColor(45, 64).r == right and cutout.pixelColor(83, 64).r == right)
 }
 
 // An oblique, nonuniformly scaled volume gives its dispersed rays different path lengths.

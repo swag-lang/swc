@@ -104,6 +104,8 @@ struct TransparentPass
     opaqueDepth:  GraphResource     // Depth for rejecting foreground samples when the G-buffer exists.
     visibility:   GraphResource     // Near-field visibility of the foremost alpha-blended surfaces.
     reflections:  GraphResource     // Mirror reflections of the foremost clear surfaces.
+    paneDepth:    GraphResource     // Nearest transmissive depth for splitting overlapping alpha draws.
+    behindPane:   bool
 }
 
 impl TransparentPass
@@ -136,6 +138,13 @@ impl IRenderPass for TransparentPass
             frame.transmissionDepth[1] = renderer.defaultEntry.index
         }
 
+        if .paneDepth.isValid()
+        {
+            frame.transmissionDepth[1] = renderer.defaultEntry.index
+            frame.transmissionDepth[2] = graph.textureDescriptor(.paneDepth).index
+            frame.transmissionDepth[3] = .behindPane ? 1 : 0
+        }
+
         commands.resumePass(graph.target(.color))
         ForwardPass.bindFrame(renderer, frame, commands)
         if .transmission.isValid()
@@ -144,6 +153,27 @@ impl IRenderPass for TransparentPass
         }
 
         recordDraws(renderer, .world, .keys[items.first until items.first + items.count], .Transparent, commands)
+        commands.endPass()
+    }
+}
+
+// Rasterizes pane coverage with the same vertex transforms and alpha mask as the lit pass.
+struct TransmissionDepthPass
+{
+    renderer: *const Renderer
+    world:    *const RenderWorld
+    frame:    FrameUniforms
+    keys:     [..] const u64 = []
+    depth:    GraphResource
+}
+
+impl IRenderPass for TransmissionDepthPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        commands.beginDepthPass({graph.texture(.depth)})
+        commands.setUniforms(ForwardPass.FrameBinding, .frame)
+        recordDraws(.renderer, .world, .keys, .TransmissionDepth, commands)
         commands.endPass()
     }
 }

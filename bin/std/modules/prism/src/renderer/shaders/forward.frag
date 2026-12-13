@@ -26,7 +26,7 @@ VARYING(6) in vec2 texCoord3;
 VARYING(7) in vec4 vertexColor;
 #endif
 
-#ifndef PASS_SHADOW
+#if !defined(PASS_SHADOW) && !defined(PASS_TRANSMISSION_DEPTH)
 layout(location = 0) out vec4 fragment;
 #endif
 #ifdef PASS_GBUFFER
@@ -125,6 +125,15 @@ void main()
 #ifdef LEVEL_FADE
     clipLevelFade();
 #endif
+#if defined(PASS_TRANSPARENT) && defined(ALPHA_BLEND)
+    if (transmissionDepth.z != 0u)
+    {
+        float pane = texelFetch(prismTexture2D(none, transmissionDepth.z, transmissionDepth.y), ivec2(gl_FragCoord.xy), 0).r;
+        bool behind = pane < 1.0 && gl_FragCoord.z >= pane;
+        if (behind != (transmissionDepth.w != 0u))
+            discard;
+    }
+#endif
     Surface s = interpolatedSurface();
 #if defined(PASS_GBUFFER)
     // The shading normal and perceptual roughness of the surface, and how far it moved on screen
@@ -208,7 +217,7 @@ void main()
     uint slot = prismPush.drawIndex;
     fragment = vec4(gl_FragCoord.z, float(slot & 0xFFFFu), float(slot >> 16), 1.0);
 #elif defined(PASS_DEPTH)
-#ifndef PASS_SHADOW
+#if !defined(PASS_SHADOW) && !defined(PASS_TRANSMISSION_DEPTH)
     fragment = vec4(0.0);
 #endif
 #ifdef ALPHA_MASK

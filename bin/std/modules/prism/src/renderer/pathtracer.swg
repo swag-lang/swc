@@ -197,6 +197,15 @@ impl Renderer
         let height     = targetDesc.height
         let aspect     = cast(f32, width) / height
         let eye        = camera.position()
+        if .imageStreaming or .meshStreaming
+        {
+            let culling    = profiler.beginJob("cull")
+            let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(aspect))
+            .cull(world, CullPlanes.from(projection), culling)
+            profiler.endJob(culling)
+            .measureViewDemand(world, camera, width, height)
+        }
+
         if not .pathTracer.isCreated()
         {
             .pathTracer = try PathTracer.create(.device)
@@ -213,10 +222,6 @@ impl Renderer
         let right   = forward.cross({0, 1, 0}).normalized()
         let up      = right.cross(forward)
         let toLight = (up * 0.7 - right * 0.4 - forward * 0.6).normalized()
-        var headlight: TracedLight
-        headlight.direction = -toLight
-        headlight.kind      = cast(u32, LightKind.Directional)
-        headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
 
         let environment = unwrap .frameEnvironment
 
@@ -229,7 +234,6 @@ impl Renderer
         }
 
         // The streamed primitives that entered the traced scene restart the average.
-        try .updateTracedScene()
         let frames: [1] TraceFrameData = [frame]
         var signature = hashOf(Swag.makeSlice(ref frames[0], 1), 0)
         signature = hashOf(world.transforms.toSlice(), signature)
@@ -251,22 +255,22 @@ impl Renderer
             passes = tracer.samples >= limit ? 0 : Math.min(passes, limit - tracer.samples)
         }
 
-        if passes and tracer.samples == 0
+        if passes and
+           (tracer.samples == 0 or
+            not .pathFramePrepared or
+            .tracedView.generation != .activeView.generation)
         {
             let preparing = profiler.beginJob("trace scene")
-            try .rayScene.prepareFrame(.device, world, frame, environment, .environmentSampling(), .clampSampler, headlight, .frameSun())
-            if .rayStructures.isBuilt()
-            {
-                try .rayStructures.prepareFrame(.device, ref .rayScene)
-                try .rayScene.useStructures(.device, .rayStructures.frameTop())
-            }
+            try .prepareTracedFrame(world, frame, toLight)
+            .tracedView        = .activeView
+            .pathFramePrepared = true
 
             profiler.endJob(preparing)
         }
 
         // The frame takes the slot of the oldest frame in flight, once the GPU has finished it.
         let waiting = profiler.beginWait("frame wait")
-        let slot    = try .frames.begin(.device)
+        let slot    = try .beginViewFrame()
         profiler.endJob(waiting)
         profiler.beginFrame(.device, slot)
 
@@ -278,7 +282,6 @@ impl Renderer
         tracer.tracePass.constants.passTables = [tracer.entry.index, .settings.pathTracing.bounces, tracer.samples, showsEnvironment ? 1 : 0]
         tracer.tracePass.constants.passParams = [width, height, tracer.samples, 0]
         tracer.resolvePass = {pipeline: tracer.resolvePipeline, constants: {tracer.entry.index, width, .settings.exposure.scale, 0}}
-        tracer.samples += passes
 
         .postProcessing = (.settings.bloom.intensity > 0 or .settings.autoExposure.enabled) and PostProcess.isSupported(.device)
         if .postProcessing
@@ -347,16 +350,11 @@ impl Renderer
             recorders.add(ref outputPass)
         }
 
-        .graph.profiler = profiler
-        try .graph.execute(.device, recorders.toSlice())
+        try .executeViewGraph(recorders.toSlice(), profiler)
+        tracer.samples += passes
         if passes
         {
             .rayStructures.submitted()
-        }
-
-        for ticket in .graph.submissions()
-        {
-            .frames.track(ticket)
         }
 
         profiler.endFrame(.device, .graph.submissions())

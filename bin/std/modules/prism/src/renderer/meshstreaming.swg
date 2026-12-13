@@ -655,6 +655,18 @@ internal impl MeshStreaming
         }
     }
 
+    mtd resetDemand()
+    {
+        for ref streamed in .meshes
+        {
+            streamed.scale    = 0
+            streamed.shadow   = 0
+            streamed.coverage = 0
+            streamed.seen     = false
+            streamed.drawn    = NoLevel
+        }
+    }
+
     // Returns how much the screen needs a primitive: the log2 of the share of the screen its
     // draws covered, and of its caller's priority.
     mtd const need(streamed: *const StreamedMesh)->f32
@@ -1135,6 +1147,11 @@ impl Renderer
     {
         .levelFades.duration = Math.max(duration, 0)
         .levelFades.unit     = unit
+        for slot in .views where slot.state
+        {
+            slot.state.levelFades.duration = .levelFades.duration
+            slot.state.levelFades.unit     = unit
+        }
     }
 
     // Sets the hysteresis of the choice of a level of detail: a draw moves to a finer level as
@@ -1145,6 +1162,10 @@ impl Renderer
     mtd setMeshLevelHysteresis(share: f32)
     {
         .levelFades.hysteresis = Math.clamp(share, 0, 0.9)
+        for slot in .views where slot.state
+        {
+            slot.state.levelFades.hysteresis = .levelFades.hysteresis
+        }
     }
 
     // Sets the bytes of GPU memory the streamed geometry may hold: the primitives drawn whole
@@ -1167,7 +1188,7 @@ internal impl Renderer
     // every primitive is listed, so that each streamed one has its index. When the scene is
     // traced, each takes the proxy level whose error stays below `proxyError` world units where
     // the scene places it largest.
-    mtd startMeshStreaming(scene: *const Scene, traced: bool)
+    mtd startMeshStreaming(scene: *const Scene, bound: f32)
     {
         // The largest scale each mesh is placed at, one for a mesh no node places.
         func meshScales(scene: *const Scene)->Array!{f32}
@@ -1200,8 +1221,6 @@ internal impl Renderer
             return result
         }
 
-        let settings = .settings.globalIllumination
-        let bound    = traced ? Math.max(settings.proxyError, 0) * settings.probeSpacing : -1
         var scales: Array!{f32}
         var index = 0_u32
         for mesh, meshIndex in scene.meshes
@@ -1216,12 +1235,12 @@ internal impl Renderer
                         .meshStreaming.activity = .activity
                     }
 
-                    if traced and scales.isEmpty()
+                    if bound >= 0 and scales.isEmpty()
                     {
                         scales = meshScales(scene)
                     }
 
-                    let proxyBound = traced ? bound / scales[meshIndex] : -1
+                    let proxyBound = bound >= 0 ? bound / scales[meshIndex] : -1
                     .meshStreaming.meshes.add(StreamedMesh{primitive: index, mesh: cast(u32, meshIndex), file: primitive.deferred, proxyBound: proxyBound})
                 }
 
@@ -1246,15 +1265,6 @@ internal impl Renderer
         if not streaming
         {
             return
-        }
-
-        for ref streamed in streaming.meshes
-        {
-            streamed.scale    = 0
-            streamed.shadow   = 0
-            streamed.coverage = 0
-            streamed.seen     = false
-            streamed.drawn    = NoLevel
         }
 
         for item in .drawItems where item.primitive < streaming.byPrimitive.count

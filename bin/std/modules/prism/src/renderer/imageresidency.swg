@@ -32,6 +32,7 @@ internal const ResidentBonus = 1_f32
 internal struct ImageUse
 {
     image:    u32     // Index of the image.
+    slot:     u32     // Material slot that reads it.
     texCoord: u32     // Coordinate set it reads.
     scale:    f32     // Scale of its texture transform: texture units per coordinate unit.
 }
@@ -55,6 +56,15 @@ internal struct PlannedRaise
 
 internal impl ImageStreaming
 {
+    mtd resetDemand()
+    {
+        for ref image in .images
+        {
+            image.demand   = UnseenDemand
+            image.coverage = 0
+        }
+    }
+
     // Returns how much the screen needs image `image`: its demand, its coverage, and its
     // caller's priority as a factor on the demand. A level of side `s` is needed as much as
     // `need - log2(s)`: positive when the screen shows it magnified.
@@ -216,8 +226,17 @@ internal impl ImageStreaming
                     break
                 }
 
-                let priority = .levelPriority(image, level, 1) + (resident ? ResidentBonus : 0)
-                .steps.add(PlanStep{priority, cast(u32, index), level})
+                let priority = .levelPriority(image, level, 1)
+
+                // Keep spare resident detail when it fits. Read new detail only when a view
+                // needs it, with one finer mip for filtering across a level boundary.
+                if .viewDemandOnly and not resident and (image.demand == UnseenDemand or priority < -1)
+                {
+                    break
+                }
+
+                let ranked = priority + (resident ? ResidentBonus : 0)
+                .steps.add(PlanStep{ranked, cast(u32, index), level})
             }
         }
 
@@ -402,7 +421,7 @@ internal impl ImageStreaming
         for material in scene.materials
         {
             .useFirst.add(cast(u32, .uses.count))
-            for reference in material.textures
+            for reference, slot in material.textures
             {
                 let image = scene.imageOf(reference)
                 if image >= .images.count or .images[image].stage == .Idle
@@ -411,7 +430,7 @@ internal impl ImageStreaming
                 }
 
                 let scale = Math.sqrt(Math.abs(reference.transform.scale.x * reference.transform.scale.y))
-                .uses.add(ImageUse{image, reference.texCoord, scale > 0 ? scale : 1})
+                .uses.add(ImageUse{image, cast(u32, slot), reference.texCoord, scale > 0 ? scale : 1})
             }
         }
 
@@ -510,12 +529,6 @@ internal impl Renderer
             return
         }
 
-        for ref image in streaming.images
-        {
-            image.demand   = UnseenDemand
-            image.coverage = 0
-        }
-
         for item in .drawItems where item.primitive < .primitives.count and item.primitive < streaming.texelScales.count
         {
             let material = .primitives[item.primitive].material
@@ -541,7 +554,12 @@ internal impl Renderer
 
             for i in first until end
             {
-                let use    = streaming.uses[i]
+                let use = streaming.uses[i]
+                if .materials[material].viewTextures & (1_u64 << use.slot)
+                {
+                    continue
+                }
+
                 let texels = streaming.texelScales[item.primitive][Math.min(use.texCoord, 1)] * use.scale
                 let demand = Math.clamp(Math.log2(view.scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
                 let image  = ref streaming.images[use.image]

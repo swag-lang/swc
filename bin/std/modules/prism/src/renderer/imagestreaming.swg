@@ -139,6 +139,7 @@ internal struct ImageStreaming
     evicted:     u64
 
     // Residency (imageresidency.swg), kept between frames to allocate nothing in a steady state.
+    viewDemandOnly: bool                     // A view batch requests finer mips only for its measured demand.
     frame:         u64                       // Frames pumped since creation.
     residentBytes: u64                       // GPU bytes the textures of every image hold.
     evictable:     u64                       // Of them, those of levels finer than their image's target.

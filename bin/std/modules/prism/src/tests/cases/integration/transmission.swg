@@ -321,6 +321,45 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
                  "ambient occlusion on the glass darkens the scene behind it")
 }
 
+// A red foreground card is visible in the camera but is closer than the glass. Its image must
+// not appear where the refracted view of the white wall overlaps its projection.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect refractionRenderer(gpu, 1, 0)
+    with ref renderer.settings.screenSpace
+    {
+        .enabled             = true
+        .occlusion.enabled   = false
+        .reflections.enabled = false
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {1, 1, 1, 1}})
+    scene.materials.add(Prism.Material{metallic: 0, roughness: 0, transmission: 1, volume: {thickness: 1.4}})
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {1, 0, 0, 1}})
+    addSquare(ref scene, 4, -2, 0)
+    addSquare(ref scene, 1.6, 0, 1, Angle.fromDegrees(65).radians)
+
+    const Size = 128
+    let wall = (expect drawnFromFront(gpu, ref renderer, ref scene, Size, Size)).pixelColor(64, 64)
+    addSquare(ref scene, 0.10, 0, 2, translation: {-0.28, 0, 1.2})
+    let withCard = expect drawnFromFront(gpu, ref renderer, ref scene, Size, Size)
+    let throughGlass = withCard.pixelColor(64, 64)
+    let card = withCard.pixelColor(40, 64)
+    Swag.require(card.r > 200 and card.g < 5 and wall.g > 100)
+    Swag.require(Math.abs(cast(s32, throughGlass.g) - cast(s32, wall.g)) <= 2,
+                 "the foreground card is duplicated by screen-space transmission")
+
+    scene.nodes[2].translation = {-0.67, 0, -1.35}
+    let behindGlass = (expect drawnFromFront(gpu, ref renderer, ref scene, Size, Size)).pixelColor(64, 64)
+    Swag.require(behindGlass.r > 200 and behindGlass.g < 5,
+                 "the glass misses the card behind its exit point")
+}
+
 // A tilted glass sheet reflects an off-screen red panel. The panel cannot enter the opaque scene
 // copy and the setting for traced reflections controls whether the glass sees it.
 #[Swag.TestTag("integration.renderer.vulkan")]

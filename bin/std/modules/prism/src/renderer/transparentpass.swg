@@ -100,6 +100,7 @@ struct TransparentPass
     frame:        FrameUniforms
     color:        GraphResource     // Scene color it draws into.
     transmission: GraphResource     // Copy of the opaque scene, when a draw refracts.
+    opaqueDepth:  GraphResource     // Depth for rejecting foreground samples when the G-buffer exists.
     visibility:   GraphResource     // Near-field visibility of the foremost alpha-blended surfaces.
     reflections:  GraphResource     // Mirror reflections of the foremost clear surfaces.
 }
@@ -126,6 +127,12 @@ impl IRenderPass for TransparentPass
         {
             frame.glassTextures[0] = graph.textureDescriptor(.reflections).index
             frame.glassTextures[1] = renderer.defaultEntry.index
+        }
+
+        if .opaqueDepth.isValid()
+        {
+            frame.transmissionDepth[0] = graph.depthDescriptor(.opaqueDepth).index
+            frame.transmissionDepth[1] = renderer.defaultEntry.index
         }
 
         commands.resumePass(graph.target(.color))

@@ -624,6 +624,20 @@ vec3 transmissionSample(vec3 position, vec3 ray, vec3 v, float roughness, float 
         vec2 edge = min(uv, 1.0 - uv) * viewport.xy;
         vec2 inside = clamp(edge + 0.5, 0.0, 1.0);
         coverage = inside.x * inside.y;
+
+        // A projected exit can land on a camera-visible object in front of this pane.
+        // The view straight through the pane is the available sample with valid visibility.
+        if (coverage > 0.0 && transmissionDepth.x != 0u && dot(ray, ray) > 0.0)
+        {
+            ivec2 pixel = clamp(ivec2(uv * viewport.xy), ivec2(0), ivec2(viewport.xy) - 1);
+            float opaque = texelFetch(prismTexture2D(none, transmissionDepth.x, transmissionDepth.y), pixel, 0).r;
+            if (opaque + 1e-6 < gl_FragCoord.z)
+            {
+                uv = gl_FragCoord.xy / viewport.xy;
+                coverage = 1.0;
+            }
+        }
+
         if (coverage >= 1.0)
             return textureLod(transmissionSource, uv, log2(transmissionFootprint(refractedRoughness))).rgb;
     }

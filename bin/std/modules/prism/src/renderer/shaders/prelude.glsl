@@ -26,6 +26,7 @@ BLOCK(0, 0) uniform Frame
     uvec4 emissiveLighting;  // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
     uvec4 indirectOcclusion; // Transparent visibility texture, sampler and near-field reach in float bits.
     uvec4 glassTextures;     // Reflection texture, sampler, packed origin and full grid size.
+    uvec4 transmissionDepth; // Opaque depth texture and sampler, zero when unavailable.
 };
 
 // The push constants of a forward draw, as Prism.ForwardConstants packs them. The light data

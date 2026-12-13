@@ -1679,6 +1679,7 @@ impl Renderer
                 .write(copied, copy)
                 recorders.add(ref copyPass)
                 transparentPass.transmission = copy
+                transparentPass.opaqueDepth = gbuffer
             }
 
             // Both temporal resolves compare the final scene against its opaque color.
@@ -1696,6 +1697,11 @@ impl Renderer
                 if transparentPass.transmission.isValid()
                 {
                     .read(blended, transparentPass.transmission)
+                }
+
+                if transparentPass.opaqueDepth.isValid()
+                {
+                    .use(blended, transparentPass.opaqueDepth, .DepthRead)
                 }
 
                 if atlas.isValid()

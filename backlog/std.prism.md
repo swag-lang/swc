@@ -749,6 +749,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   viewport edge. The mirror panel, the panel moved to the edge of the view and AnisotropyBarnLamp
   give identical pixels at 640x400. Software Vulkan pass medians in those views fall from
   0.83, 0.70 and 0.77 ms to 0.57, 0.45 and 0.54 ms; hardware timings are still needed.
+- Progress: with the G-buffer available, transmission reads its opaque depth at the projected
+  exit. A sample in front of the glass falls back to the unobstructed view at the entry pixel.
+  The Vulkan regression moves a red card from in front of a clear pane to behind its exit point.
+  The card's screen-space duplicate disappears in the first position and its refracted image is
+  visible in the second. The existing G-buffer supplies depth without another pass or ray.
 - Evidence: generated tangents are not the cause of CompareAnisotropy's cap. The importer now
   generates missing tangents with MikkTSpace (`Primitive.generateTangents`, `src/scene/mikktspace.swg`)
   instead of the renderer's per-vertex average. In devmode its corners match the Sample Viewer's

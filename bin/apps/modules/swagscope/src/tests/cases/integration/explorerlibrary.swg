@@ -70,7 +70,7 @@ using Core, Gui, Pixel
             if not entry.onlinePending
             {
                 let settings = ThumbnailSettings.capture(window, entry, localArtworkOnly: explorer.artworkSource == .Local, previewEpoch: explorer.previewEpoch)
-                let key      = expect ThumbnailCache.key(entry.path, settings: settings)
+                let key      = expect ThumbnailCache.key(entry.path, settings: ThumbnailSettings.cacheIdentity(settings, entry.path))
                 let image    = ThumbnailCache.read(key)
                 if image.isValid()
                 {

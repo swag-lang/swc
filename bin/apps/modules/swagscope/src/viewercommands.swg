@@ -273,6 +273,12 @@ impl ViewerWindow
         .registerKeyShortcut(.Alt, .Right, ViewerCommands.Forward)
         .registerKeyShortcut(.Alt, .Up, ViewerCommands.Up)
         .registerKeyShortcut(.Control, .L, ViewerCommands.EditLocation)
+        .registerKeyShortcut(Input.KeyModifiers.Control | .Shift, .C, ViewerCommands.CopyPath)
+        .registerKeyShortcut(.Control, .D1, ViewerCommands.Modes[0])
+        .registerKeyShortcut(.Control, .D2, ViewerCommands.Modes[1])
+        .registerKeyShortcut(.Control, .D3, ViewerCommands.Modes[2])
+        .registerKeyShortcut(.Control, .D4, ViewerCommands.Modes[3])
+        .registerKeyShortcut(.Control, .D5, ViewerCommands.Modes[4])
     }
 
     // Answers the lens with the viewers that can show the open file, the one in use underlined, or

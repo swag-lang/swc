@@ -21,6 +21,22 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(false, "exploration did not settle")
 }
 
+// Opening the folder again before its listing lands hides and shows the page in between: the end
+// of the listing still reaches it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let folder = unwrap Path.directoryName(fixture("epub/sample.epub"))
+    window.openExplorer(folder)
+    window.openExplorer(folder)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.entries.count > 0)
+}
+
 // Explorer dates keep the language's month names and day/month order.
 #test
 {
@@ -34,10 +50,14 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     let now = Time.DateTime{2026, 11, 21, 15, 0, 0, 0}
     let old = Time.DateTime{2026, 11, 21, 14, 30, 0, 0}
     Swag.require(explorerFileTime(old, now, "fr") == "14:30")
-    Swag.require(explorerFileTime({2026, 11, 20, 14, 30, 0, 0}, now, "fr") == "20 nov. · 14:30")
+    Swag.require(explorerFileTime({2026, 11, 20, 14, 30, 0, 0}, now, "fr") == "hier · 14:30")
+    Swag.require(explorerFileTime({2026, 11, 17, 14, 30, 0, 0}, now, "fr") == "mar. · 14:30")
+    Swag.require(explorerFileTime({2026, 11, 2, 14, 30, 0, 0}, now, "fr") == "2 nov. · 14:30")
     Swag.require(explorerFileTime({2025, 11, 20, 0, 0, 0, 0}, now, "fr") == "20 nov. 2025")
     expect host.app.setLanguage(ReferenceLanguage)
-    Swag.require(explorerFileTime({2026, 11, 20, 14, 30, 0, 0}, now, "en") == "Nov 20 · 14:30")
+    Swag.require(explorerFileTime({2026, 11, 20, 14, 30, 0, 0}, now, "en") == "Yesterday · 14:30")
+    Swag.require(explorerFileTime({2025, 12, 31, 23, 0, 0, 0}, {2026, 1, 1, 8, 0, 0, 0}, "en") == "Yesterday · 23:00")
+    Swag.require(explorerFileTime({2026, 11, 2, 14, 30, 0, 0}, now, "en") == "Nov 2 · 14:30")
 }
 
 // Filesystem and ZIP locations expose the same immediate-child model, including implicit folders.

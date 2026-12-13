@@ -158,3 +158,23 @@ using Core, Gui
     Swag.require(window.searchBox.text().count == 0 and explorer.shown.count == 3)
     Swag.require(not explorer.queryChip.isLocallyVisible() and not explorer.filterOpen)
 }
+
+// Ctrl 1 to 5 choose the way the listing is shown, in the order of the View menu.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window   = boardWindow(ref host, false, films: false, width: 960, height: 640)
+    let explorer = unwrap window.explorer
+    for name in ["Alpha.txt", "Beta.md"]
+    {
+        explorer.entries.add({name: name, attempted: true})
+    }
+
+    showBoard(ref host, window, "Documents", "Notes")
+    host.keyPress(.D2, .Control)
+    Swag.require(explorer.mode == .Details)
+    host.keyPress(.D4, .Control)
+    Swag.require(explorer.mode == .Medium)
+    host.keyPress(.D1, .Control)
+    Swag.require(explorer.mode == .Names)
+}

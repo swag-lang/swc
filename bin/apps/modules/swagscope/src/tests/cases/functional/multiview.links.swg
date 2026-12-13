@@ -679,6 +679,7 @@ func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
     completeExplorer(ref host, middleExplorer)
     Swag.require(Path.equals(middleExplorer.listing.path, nested) and Path.equals(leftExplorer.listing.path, folder))
     Swag.require(not workspace.openLinkedExplorerFolder(middle, folder))
+    Swag.require(Path.equals(workspace.linkedFollowingFolder(left), nested))
 
     // A file chosen in either Explorer opens in the third cell, skipping the second Explorer.
     Swag.require(workspace.openLinkedExplorerFile(left, second, singleClick: true))
@@ -688,4 +689,74 @@ func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
     completeQueuedViewerFile(ref host, reader)
     Swag.require(Path.equals(reader.currentFile, inner) and scene.views[scene.viewInCell(2)].document == reader)
     Swag.require(workspace.scenes.count == 1)
+}
+
+// A lone Explorer opens its linked pane from its header, and the same button gives the tab back.
+#test
+{
+    let folder = Testing.tempFilePath("scope-explorer-pane-", "")
+    let first  = Path.combine(folder, "Alpha.txt")
+    expect Directory.create(folder)
+    defer catch Directory.delete(folder, recurse: true)
+    discard expect File.writeAllText(first, "Alpha")
+    discard expect File.writeAllText(Path.combine(folder, "Beta.txt"), "Beta")
+    discard expect File.writeAllText(Path.combine(folder, "Gamma.txt"), "Gamma")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.primary.openExplorer(folder)
+    let explorer = unwrap workspace.primary.explorer
+    completeExplorer(ref host, explorer)
+    explorer.layoutTools()
+
+    let closed = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerPane)
+    Swag.require(not closed.hidden and not closed.checked)
+    Swag.require(explorer.paneButton.isLocallyVisible() and not explorer.paneButton.isChecked)
+
+    Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerPane))
+    let scene = unwrap workspace.scene()
+    Swag.require(scene.cellCount() == 2 and scene.linked and scene.links.explorer and scene.links.explorerSingleClick)
+    Swag.require(workspace.explorerPaneOpen(workspace.primary))
+    explorer.layoutTools()
+    Swag.require(explorer.paneButton.isChecked)
+
+    // A file chosen in the Explorer reaches the pane.
+    explorer.setMode(.Names)
+    var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 0.5})
+    host.surface.surfaceToScreen(ref point)
+    clickLinkedExplorerFile(ref host, point)
+    let content = unwrap scene.views[1].document
+    completeQueuedViewerFile(ref host, content)
+    Swag.require(content.currentFile == first)
+
+    // The Explorer marks the file the pane shows; the pane names the Explorer and goes back to it.
+    Swag.require(Path.equals(workspace.linkedContentFile(workspace.primary), first))
+    for ref entry in explorer.entries
+    {
+        Swag.require(explorer.isLinkedEntry(entry) == Path.equals(entry.path, first))
+    }
+
+    content.layoutCellCaption()
+    Swag.require(content.followLink.isLocallyVisible())
+    Swag.require(Utf8.contains(content.followLink.text(), Path.fileName(folder) orelse folder))
+    Swag.require(workspace.focusLinkedExplorer(content) and workspace.activeDocument() == workspace.primary)
+
+    // Next and previous in the pane walk the Explorer's order, not the folder's, and the
+    // Explorer's choice follows: sorted backwards, the file after Alpha wraps to Gamma.
+    explorer.sortBy(0, true)
+    Swag.require(content.runCommand(ViewerCommands.NextFile))
+    completeQueuedViewerFile(ref host, content)
+    Swag.require((Path.fileName(content.currentFile) orelse "") == "Gamma.txt")
+    Swag.require((Path.fileName(explorer.entries[explorer.selected].path) orelse "") == "Gamma.txt")
+    Swag.require(content.runCommand(ViewerCommands.PreviousFile))
+    completeQueuedViewerFile(ref host, content)
+    Swag.require(content.currentFile == first)
+
+    let open = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerPane)
+    Swag.require(not open.hidden and open.checked)
+    Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerPane))
+    let alone = unwrap workspace.scene()
+    Swag.require(alone.cellCount() == 1 and alone.views.count == 1 and not alone.linked)
+    Swag.require(workspace.primary.isExploring() and not workspace.explorerPaneOpen(workspace.primary))
 }

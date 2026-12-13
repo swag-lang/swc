@@ -144,24 +144,35 @@ impl Explorer
         .refreshPinnedFolderButton()
         .extractAll.show(.listing.isArchive)
         .modeMenu.show()
+        .sortButton.show(exploring and .mode != .Details)
+        .sortButton.setQuietText(.sortAnchorText())
+        .searchButton.show()
+        .paneButton.show(.window.workspace?.canToggleExplorerPane(.window) orelse false)
+        .paneButton.setChecked(.window.workspace?.explorerPaneOpen(.window) orelse false)
         let modeIcon = .window.explorerModeIcon(.mode)
         .modeMenu.setIcon(modeIcon)
         .tools.spacing = 4
 
-        // The View button keeps its glyph as the path shrinks. The narrowest tier uses the same
-        // square as Search so Back and Up can still fit once Forward has left the line.
+        // The sort anchor leaves first, then the View button keeps its glyph as the path shrinks.
+        // The narrowest tier uses the same square as Search so Back and Up can still fit once
+        // Forward has left the line.
         let name       = .viewModeName()
         let wanted     = CrumbMinimum + (open ? 180.0 : 0.0)
         var toolsWidth = 0.0
-        for tier in 4
+        for tier in 5
         {
-            let square  = tier == 3
+            let square  = tier == 4
             let padding = square ? Math.max((ControlSize - modeIcon.sizeX) * 0.5, 0) : metrics.btnIcon_Padding
             .modeMenu.padding.x = padding
             .modeMenu.padding.z = padding
             .modeMenu.setArrowPosition(square ? .None : .RightDownward)
-            .modeMenu.setQuietText(tier == 0 ? name : (tier == 1 ? firstWord(name) : ""))
-            if tier >= 2
+            .modeMenu.setQuietText(tier <= 1 ? name : (tier == 2 ? firstWord(name) : ""))
+            if tier >= 1
+            {
+                .sortButton.hide()
+            }
+
+            if tier >= 3
             {
                 .extractAll.hide()
             }
@@ -173,11 +184,21 @@ impl Explorer
             }
         }
 
+        // Then the history buttons leave, then the pin, the linked pane and the search glyph, which
+        // the View menu, the lens and typing still reach: the name of the folder is the last thing
+        // the line keeps.
         var navCount = 3
-        while navCount > 1 and navigationWidth(navCount) + HeaderGap + toolsWidth > space
+        while navCount > 1 and space - navigationWidth(navCount) - 2 * HeaderGap - toolsWidth < wanted
         {
             navCount -= 1
         }
+
+        .pinFolder.show(.pinFolder.isLocallyVisible() and space - navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
+        toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
+        .paneButton.show(.paneButton.isLocallyVisible() and space - navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
+        toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
+        .searchButton.show(open or space - navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
+        toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
 
         // An open field is worth more than the history buttons, and at the last extreme more than
         // the View button: it takes their room before it gives up its own.
@@ -375,6 +396,17 @@ impl Explorer
         .focusContent()
     }
 
+    // Puts an empty field away without moving the keyboard, which has already gone elsewhere. A
+    // query in force keeps its field open.
+    mtd foldFilter()
+    {
+        if .filterOpen and .filter.text().count == 0
+        {
+            .filterOpen = false
+            .layoutTools()
+        }
+    }
+
     mtd toggleFilter()
     {
         if .filterOpen
@@ -412,6 +444,14 @@ impl Explorer
             .style.setFont(me.theme().createDefaultFontFs(ViewerReadingLine.FontSize), .Regular)
             .style.addStyleSheetColors("label_TextLight $label_TextFaint")
             .setTextAlignment(.Left, .OpticalCenter)
+        }
+
+        with .footSpace = Label.create(.foot, "", {0, 0, 0, FootHeight}, null, .SecondaryText)
+        {
+            .style.setFont(me.theme().createDefaultFontFs(ViewerReadingLine.FontSize), .Regular)
+            .style.addStyleSheetColors("label_TextLight $label_TextFaint")
+            .setTextAlignment(.Right, .OpticalCenter)
+            .hide()
         }
 
         with .openLink = IconButton.createQuiet(.foot, menu: false)
@@ -483,12 +523,29 @@ impl Explorer
 
         .footLabel.setText(line)
         .footLabel.toolTip = line
+        .refreshFreeSpace()
         let several = .window.workspace != null and .selectionPaths().count > 1
         .openLink.setQuietText(text.cmd_OpenChosen)
         .compareLink.setQuietText(text.scene_Compare)
         .openLink.show(several)
         .compareLink.show(several)
         .layoutFoot()
+    }
+
+    // Writes the room left on the volume of the folder, read once per folder: a viewer that
+    // stands in for the system's file explorer answers how much is left without being asked.
+    private mtd refreshFreeSpace()
+    {
+        let folder = .listing.isArchive or not .window.isExploring() ? "" : .folder.toString()
+        if folder != .freeSpaceFolder
+        {
+            .freeSpaceFolder = folder
+            .freeSpace       = folder.count and g_ExplorerReadsFreeSpace ? (catch Directory.freeSpace(folder) orelse 0) : 0
+        }
+
+        let text = .freeSpace ? Format.toString(appStrings().explore_FreeSpace, displaySize(.freeSpace)) : String{}
+        .footSpace.setText(text)
+        .footSpace.show(text.count != 0)
     }
 
     // Places the line of the foot and its links, which stand at its end.
@@ -502,6 +559,14 @@ impl Explorer
         let left  = .foot.padding.x
         var right = Math.max(.clientRect().width - .foot.padding.z, left)
         let top   = Math.round((FootHeight - ControlSize) * 0.5)
+        if .footSpace.isLocallyVisible()
+        {
+            let width = Math.ceil(.footSpace.itf.measureContent({}).x)
+            right -= width
+            .footSpace.setPosition({Math.max(right, left), 0, width, FootHeight})
+            right -= HeaderGap
+        }
+
         for link in [.compareLink, .openLink] where link.isLocallyVisible()
         {
             let width = link.position.width

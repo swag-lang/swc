@@ -119,6 +119,8 @@ explore_Modified Modifié
 explore_DateMonths janv.;févr.;mars;avr.;mai;juin;juil.;août;sept.;oct.;nov.;déc.
 explore_DateSameYear % · %
 explore_DateOtherYear % %
+explore_DateYesterday hier · %
+explore_DateWeekdays dim.;lun.;mar.;mer.;jeu.;ven.;sam.
 explore_SelectFile Sélectionnez un fichier pour afficher ses informations.
 explore_FileProperties Fichier
 explore_Detection Détection
@@ -148,6 +150,7 @@ explore_Selected % sélectionnés
 explore_SelectedSize % sélectionnés, %
 explore_OneSelected 1 sélectionné
 explore_OneSelectedSize 1 sélectionné, %
+explore_FreeSpace % libres
 explore_FolderEmpty vide
 size_Byte octet
 size_Bytes octets
@@ -411,6 +414,8 @@ scene_Columns3      3 colonnes
 scene_ExplorerSetups  Dispositions explorateur
 scene_ExplorerFile  Dossier / Fichier
 scene_ExplorerExplorerFile  Dossier / Dossier / Fichier
+scene_ExplorerPane  Volet lié
+scene_FollowsExplorer  suit %
 scene_Stacked       Empilées
 scene_Grid2         Grille 2 × 2
 scene_Grid3         Grille 3 × 3

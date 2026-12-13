@@ -205,3 +205,53 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     host.clickWnd(explorer.compareLink)
     Swag.require(workspace.scenes.count == scenes + 1)
 }
+
+// The narrowest cell gives up the history, the pin and the tools' words before the folder's name.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window   = headerExplorer(ref host, ["alpha.txt", "beta.txt"], width: 200)
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Medium)
+    window.applyLayout()
+    explorer.layoutTools()
+    Swag.require(explorer.upButton.isVisible() and not explorer.forwardButton.isVisible())
+    Swag.require(explorer.modeMenu.isVisible())
+    Swag.require(explorer.address.isVisible() and explorer.address.position.width >= Explorer.CrumbMinimum)
+    Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
+}
+
+// Tiles have no column header: the sort anchor names their order, follows it and leaves in Details.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window   = headerExplorer(ref host, ["alpha.txt", "beta.txt"])
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Medium)
+    window.applyLayout()
+    Swag.require(explorer.sortButton.isVisible())
+    Swag.require(Utf8.startsWith(explorer.sortButton.text(), appStrings().explore_Name))
+
+    explorer.sortBy(3, true)
+    Swag.require(Utf8.startsWith(explorer.sortButton.text(), appStrings().explore_Modified))
+    Swag.require(Utf8.endsWith(explorer.sortButton.text(), "\u2193"))
+
+    explorer.setMode(.Details)
+    window.applyLayout()
+    Swag.require(not explorer.sortButton.isVisible())
+}
+
+// The foot ends on the room left on the volume of the folder, read once per folder.
+#test
+{
+    g_ExplorerReadsFreeSpace = true
+    defer g_ExplorerReadsFreeSpace = false
+    var host: Testing.HeadlessHost
+    let window   = headerExplorer(ref host, ["alpha.txt", "beta.txt"])
+    let explorer = unwrap window.explorer
+    explorer.folder = Env.getSpecialDirectory(.Temp)
+    explorer.refreshFoot()
+    Swag.require(explorer.freeSpace > 0 and explorer.footSpace.isVisible())
+    Swag.require(explorer.footLabel.surfaceRect().right() <= explorer.footSpace.surfaceRect().x)
+    Swag.require(explorer.footSpace.surfaceRect().right() <= explorer.foot.surfaceRect().right())
+}

@@ -147,6 +147,261 @@ impl ViewerWorkspace
         return true
     }
 
+    // Whether `source` is the Explorer of a linked tab of two cells, the other one showing what it
+    // chooses: the tab its Linked Pane command opened.
+    mtd explorerPaneOpen(source: *ViewerWindow)->bool
+    {
+        let scene = .scene()
+        if not scene or not scene.linked or not scene.links.explorer or scene.cellCount() != 2 or scene.views.count > 2
+        {
+            return false
+        }
+
+        if not source.isExploring()
+        {
+            return false
+        }
+
+        for view in scene.views where view.document == source
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Whether the Explorer of `source` can gain its linked pane, standing alone in its tab, or lose it.
+    mtd canToggleExplorerPane(source: *ViewerWindow)->bool
+    {
+        if not source.isExploring() or source.explorer == null or source.explorer.listing.isArchive
+        {
+            return false
+        }
+
+        if .explorerPaneOpen(source)
+        {
+            return true
+        }
+
+        let scene = .scene()
+        if not scene
+        {
+            return source == .primary
+        }
+
+        return scene.views.count == 1 and scene.views[0].document == source and .vacancy == null
+    }
+
+    // Opens a content cell linked beside a lone Explorer, or gives the whole tab back to the Explorer.
+    mtd toggleExplorerPane(source: *ViewerWindow)->bool
+    {
+        if not .canToggleExplorerPane(source)
+        {
+            return false
+        }
+
+        if not .explorerPaneOpen(source)
+        {
+            return .openExplorerSetup(explorers: 1)
+        }
+
+        let scene = unwrap .scene()
+        scene.links.explorer = false
+        scene.linked         = false
+        scene.manual         = false
+        var content          = Swag.U64.Max
+        for view, index in scene.views where view.document != source
+        {
+            content = index
+        }
+
+        if content != Swag.U64.Max
+        {
+            .closeView(content)
+        }
+        else
+        {
+            .dismissVacancy()
+            scene.layout = .Single
+            .showScene()
+            catch .primary.saveState()
+        }
+
+        source.explorer?.focusContent()
+        return true
+    }
+
+    // The view of the Explorer whose choices the content cell of `document` shows, in a linked tab.
+    mtd linkedExplorerView(document: *ViewerWindow)->u64
+    {
+        let scene = .scene()
+        if not scene or not scene.linked or not scene.links.explorer or scene.compared or document.isExploring()
+        {
+            return Swag.U64.Max
+        }
+
+        var cell = Swag.U64.Max
+        for view, index in scene.views where view.document == document
+        {
+            cell = scene.cellOf(index)
+        }
+
+        if cell == Swag.U64.Max
+        {
+            return cell
+        }
+
+        for view, index in scene.views
+        {
+            if let source = view.document where source.isExploring() and
+                                               not source.explorer!.listing.isArchive and
+                                               .explorerContentCell(scene, index) == cell
+            {
+                return index
+            }
+        }
+
+        return Swag.U64.Max
+    }
+
+    // The file the content cell linked to the Explorer of `source` shows, or nothing.
+    mtd linkedContentFile(source: *ViewerWindow)->string
+    {
+        let scene = .scene()
+        if not scene or not scene.linked or not scene.links.explorer or scene.compared
+        {
+            return ""
+        }
+
+        for view, index in scene.views where view.document == source
+        {
+            let cell = .explorerContentCell(scene, index)
+            if cell == Swag.U64.Max
+            {
+                return ""
+            }
+
+            let target = scene.viewInCell(cell)
+            if target == Swag.U64.Max
+            {
+                return ""
+            }
+
+            let document = unwrap scene.views[target].document
+            return document.pendingFile.isEmpty() ? document.currentFile : document.pendingFile
+        }
+
+        return ""
+    }
+
+    // The folder the Explorer chained after the Explorer of `source` shows, or nothing.
+    mtd linkedFollowingFolder(source: *ViewerWindow)->string
+    {
+        let scene = .scene()
+        if not scene or not scene.linked or not scene.links.explorer or scene.compared
+        {
+            return ""
+        }
+
+        for view, index in scene.views where view.document == source
+        {
+            let target = .explorerFollowing(scene, index)
+            if target == Swag.U64.Max
+            {
+                return ""
+            }
+
+            let explorer = unwrap scene.views[target].document!.explorer
+            return explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path
+        }
+
+        return ""
+    }
+
+    // Repaints the marks of the Explorers of the tab once a link has moved.
+    mtd refreshLinkedMarks()
+    {
+        let scene = .scene()
+        if not scene
+        {
+            return
+        }
+
+        for view in scene.views
+        {
+            if let document = view.document where document.isExploring()
+            {
+                document.explorer?.refreshLinkedMarks()
+            }
+        }
+    }
+
+    // The folder of the Explorer the content cell of `document` follows, or nothing.
+    mtd linkedExplorerFolder(document: *ViewerWindow)->String
+    {
+        let index = .linkedExplorerView(document)
+        if index == Swag.U64.Max
+        {
+            return {}
+        }
+
+        let explorer = unwrap (unwrap .scene()).views[index].document!.explorer
+        return String.from(explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path)
+    }
+
+    // Opens in `document` the file `delta` steps away in the order of the Explorer that feeds its
+    // cell, wrapping at either end, and moves the Explorer's choice with it.
+    mtd navigateLinkedExplorer(document: *ViewerWindow, delta: s32)->bool
+    {
+        let index = .linkedExplorerView(document)
+        if index == Swag.U64.Max
+        {
+            return false
+        }
+
+        let source   = unwrap .scene()!.views[index].document
+        let explorer = unwrap source.explorer
+        let current  = document.pendingFile.isEmpty() ? document.currentFile : document.pendingFile
+        var files: Array!{u64}
+        var at     = Swag.U64.Max
+        for entry, row in explorer.shown where not explorer.entries[entry].directory
+        {
+            if Path.equals(explorer.entries[entry].path, current)
+            {
+                at = files.count
+            }
+
+            files.add(row)
+        }
+
+        // A file the Explorer does not show leaves the walk to the folder of the file.
+        if at == Swag.U64.Max or files.count <= 1
+        {
+            return at != Swag.U64.Max
+        }
+
+        let count = cast(s64, files.count)
+        let next  = files[cast(u64, ((cast(s64, at) + delta) % count + count) % count)]
+        explorer.revealRow(next)
+        document.queueFile(explorer.entries[explorer.shown[next]].path)
+        .refreshLinkedMarks()
+        return true
+    }
+
+    // Gives the keyboard back to the Explorer the content cell of `document` follows.
+    mtd focusLinkedExplorer(document: *ViewerWindow)->bool
+    {
+        let index = .linkedExplorerView(document)
+        if index == Swag.U64.Max
+        {
+            return false
+        }
+
+        .selectView(index)
+        (unwrap .scene()).views[index].document!.explorer?.focusContent()
+        return true
+    }
+
     mtd canLinkFraming()->bool
     {
         let scene = unwrap .scene()
@@ -321,6 +576,7 @@ impl ViewerWorkspace
             explorer.navigate(path)
         }
 
+        .refreshLinkedMarks()
         return true
     }
 
@@ -358,6 +614,7 @@ impl ViewerWorkspace
                 }
             }
 
+            .refreshLinkedMarks()
             return true
         }
 

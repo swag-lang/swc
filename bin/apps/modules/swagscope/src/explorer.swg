@@ -3,6 +3,12 @@
 using Core, Gui, Pixel, Video
 
 enum ExplorerMode { Names, Details, Small, Medium, Large }
+
+// Whether the foot reads the room left on the volume. Tests turn it off: the room is the machine's.
+var g_ExplorerReadsFreeSpace = true
+
+const SortOptions = [ViewerCommands.SortName, ViewerCommands.SortType, ViewerCommands.SortSize,
+                     ViewerCommands.SortModified, ViewerCommands.SortAscending, ViewerCommands.SortDescending]
 enum ExplorerKindFilter { All, Videos, Images, Audio, Documents, Subtitles, Archives, Folders }
 enum ExplorerArtworkSource { Online, Local }
 const ExplorerModeValues:          [5] ExplorerMode          = [.Names, .Details, .Small, .Medium, .Large]
@@ -127,12 +133,37 @@ func formatDuration(seconds: u64)->String
     return Format.toString("%:%{02}", minutes, seconds % 60)
 }
 
-// Writes a local file time in the current interface language and date order.
+// Returns the number of days from the civil epoch to `time`'s date, to count days between dates.
+func explorerCivilDay(time: Time.DateTime)->s64
+{
+    let month = cast(s64, time.month)
+    let year  = cast(s64, time.year) - (month <= 2 ? 1 : 0)
+    let era   = (year >= 0 ? year : year - 399) / 400
+    let yoe   = year - era * 400
+    let doy   = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + cast(s64, time.day) - 1
+    let doe   = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    return era * 146097 + doe
+}
+
+// Writes a local file time in the current interface language and date order. The past week reads
+// as days, the way a reader remembers it: yesterday, then the name of the day.
 func explorerFileTime(time, now: Time.DateTime, language: string)->String
 {
-    if time.year == now.year and time.month == now.month and time.day == now.day
+    let days = explorerCivilDay(now) - explorerCivilDay(time)
+    if days == 0
     {
         return time.toString(.TimeIsoHm)
+    }
+
+    if days == 1
+    {
+        return Format.toString(appStrings().explore_DateYesterday, time.toString(.TimeIsoHm))
+    }
+
+    if days > 1 and days < 7
+    {
+        let names = Tokenize.split(appStrings().explore_DateWeekdays, ';'_rune)
+        return Format.toString(appStrings().explore_DateSameYear, names[cast(u64, time.dayOfWeek())], time.toString(.TimeIsoHm))
     }
 
     let months = Tokenize.split(appStrings().explore_DateMonths, ';'_rune)
@@ -187,7 +218,9 @@ struct Explorer
         failure:       *ViewerErrorView
         extractAll:    *IconButton
         modeMenu:      *IconButton     // The View button, naming how the listing is shown.
+        sortButton:    *IconButton     // Names the order of the tiles and opens its choices.
         pinFolder:     *IconButton
+        paneButton:    *IconButton     // Opens or closes the content cell linked beside the Explorer.
         backButton:    *IconButton
         forwardButton: *IconButton
         upButton:      *IconButton
@@ -196,6 +229,7 @@ struct Explorer
         queryChip:     *ExplorerChip
         foot:          *Wnd
         footLabel:     *Label
+        footSpace:     *Label          // The room left on the volume, at the end of the foot.
         openLink:      *IconButton
         compareLink:   *IconButton
         filter:        *EditBox
@@ -210,6 +244,8 @@ struct Explorer
     filterOpen:          bool     // Whether the filename field stands open in the header.
     nameFilterStatus:    ViewerRegexSearchStatus
     footCount:           String     // What the listing counts, before its weight or its selection.
+    freeSpaceFolder:     String     // The folder `freeSpace` was read for.
+    freeSpace:           u64        // The room left on the volume of `freeSpaceFolder`, zero when unknown.
     mode:                ExplorerMode          = .Medium
     history:             NavigationHistory
     listing:             ExplorerListing
@@ -381,7 +417,14 @@ impl Explorer
                 let explorer = unwrap list.ancestorByType!{Explorer}()
                 let index    = explorer.shown[row]
                 let entry    = ref explorer.entries[index]
-                line.setItem(0, entry.name, explorer.entryIcon(index))
+                // A row the linked cell shows wears its glyph in the Arc of the choice.
+                var icon = explorer.entryIcon(index)
+                if explorer.isLinkedEntry(entry)
+                {
+                    icon.color = explorer.themeColors().arc
+                }
+
+                line.setItem(0, entry.name, icon)
                 if explorer.mode == .Details
                 {
                     explorer.fillDetailCells(line, entry)
@@ -401,7 +444,12 @@ impl Explorer
 
             .sigKeyPressed += func|result|(_, evt)
             {
-                if evt.key == .Return
+                if evt.key == .Return and evt.modifiers.has(.Control)
+                {
+                    result.openInNewTab(result.selected)
+                    evt.accepted = true
+                }
+                else if evt.key == .Return
                 {
                     result.openSelection()
                     evt.accepted = true
@@ -628,6 +676,16 @@ impl Explorer
             .hide()
         }
 
+        // The tiles have no column header: one quiet anchor names their order and changes it.
+        with .sortButton = IconButton.createQuiet(.tools, menu: false)
+        {
+            .layoutSpec.alignY = .Center
+            .resize(0, ControlSize)
+            .toolTip    = appStrings().explore_Sort
+            .sigPressed += func|view = me|(_) { view.showSortMenu() }
+            .hide()
+        }
+
         // One quiet button names how the listing is shown and opens every option of the page.
         with .modeMenu = IconButton.createQuiet(.tools)
         {
@@ -650,6 +708,18 @@ impl Explorer
             .resize(ControlSize, ControlSize)
             .toolTip    = appStrings().ui_FilterFiles
             .sigPressed += func|view = me|(_) { view.toggleFilter() }
+        }
+
+        // The Linked Pane opens the content cell beside a lone Explorer, the tab's own preview.
+        with .paneButton = IconButton.createQuiet(.tools, SceneCommands.ExplorerPane, menu: false)
+        {
+            .layoutSpec.alignY = .Center
+            .setIcon(me.theme().icon(.Columns, themeRowIconSize(me.themeMetrics())))
+            .resize(ControlSize, ControlSize)
+            .updateFlags(add: .Toggle)
+            .setCheckIndicator(.None)
+            .toolTip = appStrings().scene_ExplorerPane
+            .hide()
         }
 
         // The breadcrumb names the folder: the title stays hidden and only holds the location's
@@ -677,14 +747,56 @@ impl Explorer
         sheet.doModal(.modeMenu, autoDestroy: true)
     }
 
+    // Chooses the entry at `row` alone and brings it into view, whatever the listing shows.
+    mtd revealRow(row: u64)
+    {
+        if row >= .shown.count
+        {
+            return
+        }
+
+        if .list.isLocallyVisible()
+        {
+            .list.unselectAll()
+            .list.setFocusedIndex(cast(u32, row))
+            .list.selectLine(cast(u32, row))
+            .selected = .shown[row]
+            .showMediaInfo()
+        }
+        else
+        {
+            .grid.select(row)
+        }
+    }
+
+    // Shows the order choices of the listing under the sort anchor.
+    mtd showSortMenu()
+    {
+        let sheet = OptionSheet.View.create(.sortButton, func|view = me|(page) { view.describeSortOptions(page) }, owner: me)
+        sheet.doModal(.sortButton, autoDestroy: true)
+    }
+
+    mtd describeSortOptions(page: *OptionSheet.Page)
+    {
+        for id in SortOptions
+        {
+            page.addCommand(id, .window)
+        }
+    }
+
+    // Returns the words of the sort anchor: the sorted column and the direction of its arrow.
+    mtd sortAnchorText()->String
+    {
+        let column = .sortColumn < ExplorerColumnValues.count ? ExplorerColumnValues[.sortColumn] : ExplorerColumn.Name
+        return Format.toString("% %", explorerColumnTitle(column), .descending ? "\u2193" : "\u2191")
+    }
+
     mtd describeViewOptions(page: *OptionSheet.Page)
     {
         let text = appStrings()
         let size = themeRowIconSize(.themeMetrics())
         page.addCommandLink(text.explore_View, ViewerCommands.Modes, .window, .window.explorerModeIcon(.mode))
 
-        const SortOptions = [ViewerCommands.SortName, ViewerCommands.SortType, ViewerCommands.SortSize,
-                             ViewerCommands.SortModified, ViewerCommands.SortAscending, ViewerCommands.SortDescending]
         const TextOptions = [ViewerCommands.MatchCase, ViewerCommands.WholeWord, ViewerCommands.RegularExpression]
         page.addCommandLink(text.explore_Sort, SortOptions, .window, .theme().icon(.Sort, size))
         page.addCommandLink(text.explore_FilterByType, ViewerCommands.KindFilters, .window, .theme().icon(.Filter, size))
@@ -945,6 +1057,7 @@ impl Explorer
             return explorer.entries[first].compareForSort(ref explorer.entries[second], column, descending)
         })
         .updateSortIndicators()
+        .layoutTools()
         .fill()
     }
 
@@ -972,7 +1085,9 @@ impl Explorer
     {
         let text = appStrings()
         .modeMenu.toolTip     = text.explore_View
+        .sortButton.toolTip   = text.explore_Sort
         .searchButton.toolTip = text.ui_FilterFiles
+        .paneButton.toolTip   = text.scene_ExplorerPane
         .extractAll.setQuietText(text.cmd_ExtractAll)
         .window.refreshExplorerCaption()
 
@@ -1041,7 +1156,17 @@ impl Explorer
             .clearFileDrag()
         }
 
-        .show(visible)
+        // A hidden Explorer keeps its queued events: the end of a listing or a preview it still
+        // waits for must reach it, or the load would read as running once the page shows again.
+        if visible
+        {
+            .show()
+        }
+        else
+        {
+            .hide(keepActivities: true)
+        }
+
         .window.registerKeyShortcut(.None, .F5, visible ? ViewerCommands.Refresh : ViewerCommands.Reload)
         .updateWatchTimer()
         .showMediaInfo()
@@ -2401,6 +2526,27 @@ impl Explorer
         return result
     }
 
+    // Whether a linked cell of the tab shows `entry`: the file of the content cell, or the folder
+    // of the Explorer chained after this one.
+    mtd isLinkedEntry(entry: *const ExplorerEntry)->bool
+    {
+        let workspace = .window.workspace
+        if not workspace
+        {
+            return false
+        }
+
+        let linked = entry.directory ? workspace.linkedFollowingFolder(.window) : workspace.linkedContentFile(.window)
+        return linked.count != 0 and Path.equals(linked, entry.path)
+    }
+
+    // Repaints the listing so the mark of the linked entry follows the link.
+    mtd refreshLinkedMarks()
+    {
+        .grid.invalidate()
+        .list.invalidate()
+    }
+
     mtd entryIcon(index: u64, size: f32 = 16)->Icon
     {
         let entry = ref .entries[index]
@@ -2856,6 +3002,21 @@ impl Explorer
     // first move beyond the desktop's threshold is already outside the source control.
     private mtd handleFileDrag(source: *Wnd, evt: *MouseEvent)->bool
     {
+        // The middle button opens what it points at in a tab of its own, as a browser does.
+        if evt.button == .Middle
+        {
+            if evt.kind == .Released and not .listing.isArchive
+            {
+                let row = source == .grid ? .grid.rowAt(source.surfaceToLocal(evt.surfacePos)) : cast(u64, .list.rowAt(evt.surfacePos))
+                if row < .shown.count
+                {
+                    .openInNewTab(.shown[row])
+                }
+            }
+
+            return evt.kind == .Released or evt.kind == .Pressed
+        }
+
         if evt.kind == .Pressed and evt.button == .Left
         {
             .clearFileDrag()
@@ -3116,6 +3277,21 @@ impl Explorer
         }
 
         return result
+    }
+
+    // Opens the entry at `index`, a folder or a file, in a new tab, leaving this one as it is.
+    mtd openInNewTab(index: u64)
+    {
+        let workspace = .window.workspace
+        if not workspace or index >= .entries.count or .entries[index].path.isEmpty() or .listing.isArchive
+        {
+            return
+        }
+
+        if workspace.scenes.count < ViewerWorkspace.MaxScenes
+        {
+            workspace.openDocument(.entries[index].path, newTab: true)
+        }
     }
 
     mtd openSelection(compare = false)
@@ -3887,6 +4063,10 @@ impl ExplorerGrid
     // choice, and the focus ring drawn around that cell.
     const CellInset = 12.0
 
+    // The mark of the file a linked cell shows: an Arc dot and the ring of ground around it.
+    const LinkedMarkRadius = 4.0
+    const LinkedMarkRing   = 2.0
+
     // The tiles: the air between two of them, the narrowest a tile gets and its height over its
     // width, upright for posters; and the room under a tile for its name and its facts.
     const Gap          = 16.0
@@ -4275,6 +4455,13 @@ impl ExplorerGrid
         }
 
         FileTile.paint(me, painter, tile, ref content, options)
+
+        // The file a linked cell shows beside the Explorer carries a small Arc mark, so the eye
+        // finds it again once the keyboard has gone to that cell.
+        if .explorer.isLinkedEntry(entry)
+        {
+            .paintLinkedMark(painter, tile)
+        }
 
         // A file left in its middle carries how far it was read along the foot of its picture.
         if not entry.directory
@@ -4860,6 +5047,18 @@ impl ExplorerGrid
         return {first: Math.min(first, .explorer.shown.count), end: Math.min(first + rows * .columns, .explorer.shown.count)}
     }
 
+    // Draws the mark of the file shown in the linked cell: an Arc dot ringed with the ground, in
+    // the upper trailing corner of its picture.
+    private mtd paintLinkedMark(painter: *Painter, tile: Math.Rectangle)
+    {
+        let colors = .themeColors()
+        let inset  = .themeMetrics().fileTile_Inset
+        let center = Math.Point{tile.right() - inset - LinkedMarkRadius, tile.y + inset + LinkedMarkRadius}
+        painter.setAntialiased(true)
+        painter.fillCircle(center.x, center.y, LinkedMarkRadius + LinkedMarkRing, colors.ground)
+        painter.fillCircle(center.x, center.y, LinkedMarkRadius, colors.arc)
+    }
+
     private mtd nameScrollRect(row: u64)->Math.Rectangle
     {
         let tile = .tileRect(row)
@@ -4893,7 +5092,7 @@ impl ExplorerGrid
             }
 
             let name = safeMediaText(.tileName(ref .explorer.entries[index]))
-            let end  = FileTile.nameScrollTicks(me, name, .tile.x, .explorer.entryIcon(index, .themeMetrics().chevron_Size))
+            let end  = FileTile.nameScrollTicks(me, name, .tile.x)
             if not end
             {
                 continue
@@ -5239,7 +5438,16 @@ impl IWnd for ExplorerGrid
         let rangeModifiers = evt.modifiers & .Shift
         switch evt.key
         {
-        case .Return: .explorer.openSelection()
+        case .Return:
+            if evt.modifiers.has(.Control)
+            {
+                .explorer.openInNewTab(.explorer.selected)
+            }
+            else
+            {
+                .explorer.openSelection()
+            }
+
         case .Left:   .select(row > 0 ? row - 1 : 0, rangeModifiers)
         case .Right:  .select(row + 1, rangeModifiers)
         case .Up:     .select(row >= .columns ? row - .columns : 0, rangeModifiers)

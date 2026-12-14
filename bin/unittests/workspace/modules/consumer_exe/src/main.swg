@@ -202,6 +202,10 @@ func verifyExportAndStaticModules()
     opaqueGenericBox.init(7)
     Swag.assert(opaqueGenericBox.addSeed(35) == 42)
 
+    var opaqueRegistry: DepOpaqueRegistry
+    opaqueRegistry.init(6)
+    Swag.assert(opaqueRegistry.scaled(7) == 42 and opaqueRegistry.offset(36) == 42)
+
     var namespaced: DepTools.DepNamespaced
     namespaced.value = 12
     Swag.assert(namespaced.value == 12)

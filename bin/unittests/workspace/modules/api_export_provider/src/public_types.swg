@@ -138,6 +138,40 @@ impl DepOpaqueGenericBox
     }
 }
 
+// Private storage of a private type, which a generic method reaches through a public method and
+// through the field itself: the interface lays the struct out from its source, so that type
+// travels with it.
+private struct DepOpaqueEntry
+{
+    weight: s32
+}
+
+#[Swag.Opaque]
+struct DepOpaqueRegistry
+{
+    entry: DepOpaqueEntry
+}
+
+impl DepOpaqueRegistry
+{
+    mtd init(weight: s32)
+    {
+        .entry.weight = weight
+    }
+
+    mtd weight()->s32 => .entry.weight
+
+    mtd scaled!{T}(value: T)->T
+    {
+        return value * cast(T, .weight())
+    }
+
+    mtd offset!{T}(value: T)->T
+    {
+        return value + cast(T, .entry.weight)
+    }
+}
+
 interface IDepScore
 {
     mtd score(value: s32)->s32

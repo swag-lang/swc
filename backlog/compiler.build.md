@@ -437,17 +437,3 @@ backends are the supported architecture. Refresh measurements before using them 
 - Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
   compiler executables.
 - Related: compiler.build.003, compiler.build.030.
-
-### compiler.build.125 — A generic method of an opaque struct exports its private storage
-
-- Evidence: adding `mtd addSettings!{T}` to the `#[Swag.Opaque]` `Core.Commands.Catalog` made the
-  published `core.swg` API declare `Catalog` a second time, in its own `namespace Commands` block,
-  with its private field `registrations: Array!{Registration}`. `Registration` is private and is
-  not exported, so every consumer (`ogl` first) failed with `sema_err_unknown_symbol` on the
-  imported API, while `core` itself built and passed its tests. The same body as a free generic
-  function, `Commands.addSettings!{T}(catalog: *Catalog, ...)`, exports cleanly.
-- Next: reduce it to a two-module workspace fixture with an opaque struct, a private field type
-  and one generic method, then decide whether the export keeps the struct opaque or the producer
-  reports the generic method that needs the storage.
-- Done when: the fixture either builds in the consumer or fails in the producer with a message
-  that names the generic method, never as an unknown symbol in generated API source.

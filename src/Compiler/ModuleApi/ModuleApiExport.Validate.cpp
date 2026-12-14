@@ -11,8 +11,8 @@ SWC_BEGIN_NAMESPACE();
 
 namespace
 {
+    using ModuleApiExport::exportsModuleApiOpaqueLayout;
     using ModuleApiExport::isCurrentModuleSymbol;
-    using ModuleApiExport::isModuleApiOpaqueType;
     using ModuleApiExport::isWholeFileExportedSymbol;
     using ModuleApiExport::ModuleApiValidationStack;
     using ModuleApiExport::symbolKindName;
@@ -165,7 +165,7 @@ namespace
 
     Result validatePublicStructSymbol(TaskContext& ctx, const SymbolStruct& symbolStruct, ModuleApiValidationStack& stack)
     {
-        if (isModuleApiOpaqueType(symbolStruct))
+        if (exportsModuleApiOpaqueLayout(ctx, symbolStruct))
             return Result::Continue;
 
         for (const SymbolVariable* field : symbolStruct.fields())

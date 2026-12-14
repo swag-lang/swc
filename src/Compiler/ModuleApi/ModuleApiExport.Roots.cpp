@@ -12,8 +12,8 @@ SWC_BEGIN_NAMESPACE();
 namespace
 {
     using ModuleApiExport::collectModuleApiSymbolDependencies;
+    using ModuleApiExport::exportsModuleApiOpaqueLayout;
     using ModuleApiExport::isCurrentModuleSymbol;
-    using ModuleApiExport::isModuleApiOpaqueType;
     using ModuleApiExport::isWholeFileExportedSymbol;
     using ModuleApiExport::ModuleApiDependencyCollector;
     using ModuleApiExport::ModuleApiDependencyScope;
@@ -211,7 +211,7 @@ namespace ModuleApiExport
                     collectModuleApiGenericArgDependencies(collector, genericArgs.span());
             }
 
-            if (isModuleApiOpaqueType(*symbolStruct))
+            if (exportsModuleApiOpaqueLayout(*collector.ctx, *symbolStruct))
                 return;
 
             for (const SymbolVariable* field : symbolStruct->fields())

@@ -21,11 +21,11 @@ namespace
 {
     using ModuleApiExport::appendGeneratedRootUnique;
     using ModuleApiExport::collectModuleApiSymbolDependencies;
+    using ModuleApiExport::exportsModuleApiOpaqueLayout;
     using ModuleApiExport::extractPublicNamespacePath;
     using ModuleApiExport::findExportDeclRoot;
     using ModuleApiExport::isCurrentModuleSymbol;
     using ModuleApiExport::isExportedPublicDeclScope;
-    using ModuleApiExport::isModuleApiOpaqueType;
     using ModuleApiExport::isWholeFileExportedSymbol;
     using ModuleApiExport::ModuleApiDependencyCollector;
     using ModuleApiExport::ModuleApiDependencyScope;
@@ -476,7 +476,7 @@ namespace
         // A field, a member constant and an enum value travel with their type.
         if (const SymbolMap* owningType = owningTypeOfMember(symbol))
         {
-            if (isModuleApiOpaqueType(*owningType))
+            if (const auto* owningStruct = owningType->safeCast<SymbolStruct>(); owningStruct && exportsModuleApiOpaqueLayout(*collector.ctx, *owningStruct))
                 return false;
 
             return owningType->isPublic() || addSupportingSymbol(collector, *owningType);
@@ -563,7 +563,7 @@ namespace
     Result collectInternalFieldDependencies(SupportingCollector& collector, const ModuleApiGeneratedRoot& root)
     {
         const SymbolStruct* symbolStruct = root.symbol ? root.symbol->safeCast<SymbolStruct>() : nullptr;
-        if (!root.file || !symbolStruct || symbolStruct->isGenericRoot() || isModuleApiOpaqueType(*symbolStruct))
+        if (!root.file || !symbolStruct || symbolStruct->isGenericRoot() || exportsModuleApiOpaqueLayout(*collector.ctx, *symbolStruct))
             return Result::Continue;
 
         TaskContext& ctx = *collector.ctx;

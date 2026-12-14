@@ -1113,12 +1113,41 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on Intel Arc the Vulkan point-light share assertion in `integration/lights.swg`
   fails on both the clustered-light change and its `9d5e403e5d` baseline. Isolate the cause
   before using that assertion as a hardware photometry reference.
-- Decision: the light data is one upload-memory storage buffer of 16-byte texels (header,
+- Decision: the light data is an upload-memory storage buffer of 16-byte texels (header,
   lights, shadow views, cluster ranges, light indices) indexed through the push constants, the
-  same for the opaque, transparent and a future compute resolve; the atlas is a Depth32Float
-  texture read through a comparison sampler. A light counts until its illuminance falls below
-  1/4096 of display white after exposure. Depth bias is pipeline state, read when the shadow
-  pipelines compile.
+  same for the opaque, transparent and a future compute resolve; each frame slot keeps its own
+  buffers, one per view drawn in the frame, so an upload never writes what the GPU may still
+  read; the atlas is a Depth32Float texture read through a comparison sampler. A light counts
+  until its illuminance falls below 1/4096 of display white after exposure. Depth bias is
+  pipeline state, read when the shadow pipelines compile and recompiled when the settings
+  change; no draw reads it from a uniform.
+- Decision: `RenderSettings.gpuLightClusters` (off by default) leaves the cluster table and the
+  index list to three compute passes (`src/lighting/shaders/lightclusters.comp`: count, scan,
+  list) recorded as the "light clusters" pass of the render graph. The CPU still gathers the
+  lights, bins their bounds into slices and computes each light's tile rectangle and the tile
+  edges, which divide (2.5 ULP on Vulkan); the GPU repeats only the sphere and plane tests of
+  the CPU build with `precise` arithmetic, in the same order. The CPU build stays as fallback
+  and reference. Release builds may contract the CPU arithmetic into fused multiply-adds, so a
+  light may differ only where it touches a cluster box to within a rounding.
+- Evidence: on lavapipe (`tests/cases/integration/lightgrid.swg`), sixteen random sets of 54 to
+  2491 lights of every kind (one-sided rects and disks included) at three sizes, and the
+  10,000-light city block, list exactly the same lights on the GPU as on the CPU in every
+  cluster (0 boundary differences in 3.7 million entries), and a renderer with 200 lights draws
+  the same image with the setting on as off over two frame slots. For the city block on 16 by 9
+  tiles and four shared, busy cores, two runs gave 2.6 and 6.5 ms for the CPU build, 1.4 and
+  4.2 ms for the CPU part of the GPU build, and 10.6 and 14.4 ms for lavapipe's passes from
+  submission to completion; a hardware measurement is still missing.
+- Decision: a one-sided rect or disk light draws only the cube faces whose quadrant reaches its
+  lit side (`ShadowMaps.litFaces`); the kept faces are a mask in word 15 of its GPU record, and
+  `lights.glsl` and the volumetric fog count the views of the kept faces before the sampled
+  one. A rect facing the ground draws five views; its shadow and the ground beside it match the
+  six-view result on lavapipe, under the caster and on the open ground.
+- Evidence: the sun's cascades blend over the last 7.5% of each window. On lavapipe a roof's
+  shadow edge on the ground, seen across two cascade boundaries (`integration/lights.swg`),
+  sits 0.25 m off its line in the farthest cascade and 0.07 m in the nearer ones; the blend
+  spreads that 0.32 m shift over about ten rows, whose largest row-to-row step is 0.12 m, the
+  texel staircase within the farthest cascade. With the blend removed the edge jumps 0.33 m
+  between two rows and the test fails.
 - Evidence: on Vulkan the light data is a storage buffer of the bindless table (set 0, binding
   2) reached through the prelude's `PRISM_BUFFER` macros, and the atlas a `D32_SFLOAT` image drawn
   by depth-only passes clipped to its tiles. `tests/cases/integration/lights.swg` checks the depth
@@ -1172,19 +1201,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   0.0073, LightVisibility 0.0079, PointLightIntensityTest 0.0120 with its falloff and colors
   matching (its errors are on label text). DiffuseTransmissionPlant's animated firefly lights do
   not move (std.prism.025). Shadows have no reference in this benchmark.
-- Next: run the lighting-tier and Sponza-with-sun scenes on Vulkan, then build the clusters in
-  a compute pass with the CPU build as its reference, keep one light buffer per frame in flight,
-  blend cascades, extend static shadow reuse to mutable render worlds and streamed casters,
-  and put the bias in the shader key. Import IES
-  profiles as a 1D angular texture per light; skip the cube faces behind a one-sided light;
-  replace the isotropic lobe of anisotropic surfaces under area lights with an anisotropic LTC;
-  add textured rect lights (prefiltered emission image) for screens and windows. Where the device
-  has ray queries, trace the sun's shadow through the shared traced scene (std.prism.023), with
-  the penumbra of its 0.53 degree disk and no cascade seams; measure and tune the screen-space
-  contact-shadow pass against the lighting-tier and Sponza scenes. Trace the shadows of area lights
-  the same way where PCSS only approximates their penumbra. Without ray queries, replace the sun's
-  cascades by virtual shadow maps (a sparse page table of 16K by 16K texels, pages drawn when the
-  view first needs them and cached while nothing moves).
+- Next: run the lighting-tier and Sponza-with-sun scenes on Vulkan, measure the GPU cluster
+  build on hardware and turn `gpuLightClusters` on by default where it is faster, extend static
+  shadow reuse to mutable render worlds and streamed casters. Import IES profiles as a 1D
+  angular texture per light; replace the isotropic lobe of anisotropic surfaces under area
+  lights with an anisotropic LTC; add textured rect lights (prefiltered emission image) for
+  screens and windows. Where the device has ray queries, trace the sun's shadow through the
+  shared traced scene (std.prism.023), with the penumbra of its 0.53 degree disk and no cascade
+  seams; measure and tune the screen-space contact-shadow pass against the lighting-tier and
+  Sponza scenes. Trace the shadows of area lights the same way where PCSS only approximates
+  their penumbra. Without ray queries, replace the sun's cascades by virtual shadow maps (a
+  sparse page table of 16K by 16K texels, pages drawn when the view first needs them and cached
+  while nothing moves).
 - Done when: every lighting-tier scene and Sponza under a sun render their shadows on Vulkan
   without acne or swimming as the camera moves, and a scene with ten thousand point lights stays
   within frame budget with the clusters built on the GPU.

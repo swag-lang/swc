@@ -327,6 +327,14 @@ the reader is:
   navigation order. An inline row is for one exclusive choice, not unrelated action shortcuts.
 - A section label is always `Gui.SectionLabel` — small spaced semibold capitals in the faint ink —
   whether a component, an application header or a painted list draws it; nobody shapes its own.
+- After `>`, the lens is also the console. A first word that spells a command's canonical name
+  turns the query into a command line: the words that follow are its argument tokens, read by
+  `Core.CommandLine.tokenize`. The lens then shows the command, its argument help as a faint note
+  under the label, and the window's examples as mono lines. A line that cannot run stays listed
+  and says why: arguments needed, an open quote, or the command's own reason. Enter runs it by
+  name, through the route MCP uses. `>` alone lists the command lines run last. `Tab` writes the
+  chosen command, with its arguments, into the input; the footer teaches it only in the room the
+  keys that run a row leave. There is no separate console surface with a transcript.
 
 #### Direct controls and task walkthroughs
 
@@ -364,8 +372,9 @@ supplies wording, availability, checked state, shortcuts and argument examples. 
 a direct control and the lens send the same name through the window's command routing. An
 application can also register that window's commands in the shared catalog. A module registers
 its operations under the live target it owns. Swag Scope, Swag Capture and Swag Vault expose
-these commands through MCP `list_commands` and `run_command`. A console can use the same
-catalog and ordered argument tokens.
+these commands through MCP `list_commands` and `run_command`. The lens command line, typed after
+`>`, is the console: it reads the same names and ordered argument tokens, and `Lens.View.runCommand`
+runs them by the same route as MCP.
 
 A result that identifies a file, filter or destination supplies the value to the same command.
 Keep paths, names and positions in the invocation, independent of translated labels, search text

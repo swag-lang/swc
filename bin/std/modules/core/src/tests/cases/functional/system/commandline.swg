@@ -337,3 +337,59 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     Swag.require(assertStringValues(options.labels, ["Bob", "Alice"]))
     Swag.require(result.isSet.labels)
 }
+
+// A typed line splits on spaces and tabs; quotes keep spaces in a token, a token can mix quoted
+// and unquoted runs, and a Windows path keeps its backslashes.
+#test
+{
+    let tokens = expect CommandLine.tokenize(#raw """  scope.open --path "C:\My Files\a.txt" --name="two words" "" end  """)
+    Swag.require(tokens.count == 6)
+    Swag.require(tokens[0] == "scope.open")
+    Swag.require(tokens[1] == "--path")
+    Swag.require(tokens[2] == #raw """C:\My Files\a.txt""")
+    Swag.require(tokens[3] == "--name=two words")
+    Swag.require(tokens[4] == "")
+    Swag.require(tokens[5] == "end")
+
+    let tabbed = expect CommandLine.tokenize("a\tb")
+    Swag.require(tabbed.count == 2 and tabbed[1] == "b")
+
+    // Inside quotes, a backslash escapes a quote or a backslash only.
+    let escaped = expect CommandLine.tokenize(#raw """say "a \"q\"" "a\\b" C:\dir\ "\d" """)
+    Swag.require(escaped.count == 5)
+    Swag.require(escaped[1] == "a \"q\"")
+    Swag.require(escaped[2] == "a\\b")
+    Swag.require(escaped[3] == "C:\\dir\\")
+    Swag.require(escaped[4] == "\\d")
+
+    Swag.require((expect CommandLine.tokenize("")).isEmpty())
+    Swag.require((expect CommandLine.tokenize(" \t ")).isEmpty())
+}
+
+// A quote left open fails at the position of the quote.
+#test
+{
+    var failure: Swag.Error
+    discard catch CommandLine.tokenize("capture.save \"unfinished") into failure
+    let error = failure.value()
+    Swag.require(error is Errors.SyntaxError)
+    Swag.require((assume cast(*Errors.SyntaxError, error)).seek == 13)
+}
+
+// A joined line is read back into the same tokens, quoting only the tokens that need it.
+#test
+{
+    let plain = CommandLine.join(["capture.area", "10", "-20", "C:\\dir\\file"])
+    Swag.require(plain == "capture.area 10 -20 C:\\dir\\file")
+
+    let tokens: [8] string = ["scope.open", "", "two words", "say \"hi\"", "C:\\My Files\\", "a\\\\b c", "tab\there", "x\\\""]
+    let line = CommandLine.join(tokens)
+    Swag.require(Utf8.startsWith(line, "scope.open \"\" \"two words\" "))
+
+    let back = expect CommandLine.tokenize(line)
+    Swag.require(back.count == tokens.count)
+    for token, index in tokens
+    {
+        Swag.require(back[index] == token)
+    }
+}

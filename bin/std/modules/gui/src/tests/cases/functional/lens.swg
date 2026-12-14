@@ -763,3 +763,109 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(received.count == 2)
     Swag.require(received[0] == "/tmp/test document.txt" and received[1] == "--read-only=true")
 }
+
+// Typed after `>`, the stable name of a command makes the query a command line: its arguments are
+// read as tokens, the argument help stands under it, and Enter runs it through the MCP route.
+#test
+{
+    var received: Array!{String}
+    var host:     Testing.HeadlessHost
+    host.setup(800, 600)
+    lensConsoleHost(ref host, ref received)
+
+    let lens = Lens.View.create(ref host.root)
+    lens.addCommand("File", "test.open")
+
+    // The name alone cannot run a command that needs arguments.
+    lens.open(">test.open")
+    let line = unwrap lens.results.sections[0]
+    Swag.require(lens.results.sections.count == 1)
+    Swag.require(line.label == strings().lens_CommandLine and line.invocation)
+    Swag.require(Utf8.startsWith(line.note, "Use the absolute document path"))
+    Swag.require(line.entries.count == 1 and line.entries[0].title == "Open Document")
+    Swag.require(line.entries[0].disabled and line.entries[0].detail == strings().lens_NeedsArguments)
+    Swag.require(lens.rows[1].entry == Lens.NoteRow and lens.rows[1].height > 0)
+
+    // A quoted path stays one token; Enter closes the lens and queues the command.
+    lens.setQuery(">test.open \"/tmp/my file.txt\" --read-only")
+    let entry = unwrap lens.chosenEntry()
+    Swag.require(not entry.disabled)
+    Swag.require(entry.arguments.count == 2 and entry.arguments[0] == "/tmp/my file.txt")
+    lens.runChosen()
+    Swag.require(not lens.isOpen() and received.isEmpty())
+    host.pumpPostedEvents()
+    Swag.require(received.count == 2)
+    Swag.require(received[0] == "/tmp/my file.txt" and received[1] == "--read-only")
+
+    // `>` alone offers the command lines run last, ready to run again.
+    lens.open(">")
+    let history = unwrap lens.results.sections[0]
+    Swag.require(history.label == strings().lens_Recent and history.invocation)
+    Swag.require(history.entries[0].title == "test.open \"/tmp/my file.txt\" --read-only")
+    Swag.require(history.entries[0].arguments.count == 2)
+
+    // An open quote leaves the line unusable as typed, and says so.
+    lens.setQuery(">test.open \"/tmp/unfinished")
+    Swag.require(lens.results.sections[0]!.entries[0].disabled)
+    Swag.require(lens.results.sections[0]!.entries[0].detail == strings().lens_UnclosedQuote)
+
+    // A word without a dot, or a name no command has, stays a search.
+    lens.setQuery(">open")
+    Swag.require(not lens.results.sections[0]!.invocation)
+    lens.setQuery(">test.missing")
+    Swag.require(lens.results.sections.isEmpty() or not lens.results.sections[0]!.invocation)
+}
+
+// `Tab` writes the chosen command into the input after `>`, and the examples a source supplies
+// come back as command lines of their own.
+#test
+{
+    var received: Array!{String}
+    var host:     Testing.HeadlessHost
+    host.setup(800, 600)
+    lensConsoleHost(ref host, ref received)
+
+    let lens = Lens.View.create(ref host.root)
+    lens.addCommand("File", "test.open")
+    lensConsoleExamples(lens, ref host.root)
+
+    lens.open(">open doc")
+    Swag.require(lens.chosenEntry()!.id == "test.open")
+    host.keyPress(.Tab)
+    Swag.require(lens.query() == ">test.open ")
+
+    let examples = unwrap lens.results.sections[1]
+    Swag.require(examples.label == strings().lens_Examples and examples.invocation)
+    Swag.require(examples.entries.count == 2 and examples.entries[0].title == "test.open /tmp/example.txt")
+    Swag.require(examples.entries[1].title == "test.open \"/tmp/release notes.md\"")
+
+    // The line without its arguments cannot run, so the keys stand on the example, which Tab
+    // writes in turn.
+    Swag.require(unwrap lens.chosenEntry() == ref examples.entries[0])
+    Swag.require(lens.completeCommandLine())
+    Swag.require(lens.query() == ">test.open /tmp/example.txt")
+
+    // The typed line is already what Tab would write: the key goes on to the input.
+    Swag.require(not lens.completeCommandLine())
+}
+
+// Running a command by name reports why it did not run, or queues it with its tokens.
+#test
+{
+    var received: Array!{String}
+    var host:     Testing.HeadlessHost
+    host.setup(800, 600)
+    lensConsoleHost(ref host, ref received)
+
+    let lens = Lens.View.create(ref host.root)
+    lens.addCommand("File", "test.open")
+
+    let missing = expect lens.runCommand("test.open", [])
+    Swag.require(missing.status == .ArgumentRequired and Utf8.startsWith(missing.reason, "Use the absolute"))
+    Swag.require((expect lens.runCommand("test.unknown", [])).status == .Unavailable)
+
+    let queued = expect lens.runCommand("test.open", ["/tmp/a.txt"])
+    Swag.require(queued.status == .Queued)
+    host.pumpPostedEvents()
+    Swag.require(received.count == 1 and received[0] == "/tmp/a.txt")
+}

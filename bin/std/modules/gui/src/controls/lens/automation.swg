@@ -35,7 +35,30 @@ public struct CommandInfo
 // Identifies the active application context in a command catalog exposed by Lens.
 public const ApplicationTarget = "app"
 
-private struct CommandRoute
+// What [[Gui.Lens.View.runCommand]] did with a command of the active window.
+public enum CommandStatus
+{
+    Queued               // Posted to the window that owns it, with its argument tokens.
+    Disabled             // Declined by its window now; the outcome carries the reason.
+    ArgumentRequired     // Left unrun for want of argument tokens; the outcome carries the argument help.
+    Unavailable          // Not a command of the active window.
+}
+
+// The answer of [[Gui.Lens.View.runCommand]]: what became of the command, and why.
+public struct CommandOutcome
+{
+    public
+    {
+        status: CommandStatus     // Whether the command was queued and, if not, why.
+        reason: String            // Reason a disabled command gives, or the argument help of one missing its arguments.
+    }
+}
+
+// The most command lines the lens keeps, and the most examples it shows for one command.
+private const HistoryCount = 8
+private const ExampleCount = 8
+
+struct CommandRoute
 {
     info:   CommandInfo
     target: maybe *Wnd
@@ -256,31 +279,55 @@ public impl View
             return try Mcp.encode(CommandReply{name: request.name, status: "unavailable"})
         }
 
-        let name   = request.name.toString()
+        let arguments = CommandLine.argumentViews(request.arguments.toSlice())
+        let outcome   = try .runCommand(request.name, arguments.toSlice())
+        var status: string
+        switch outcome.status
+        {
+        case .Queued:           status = "queued"
+        case .Disabled:         status = "disabled"
+        case .ArgumentRequired: status = "argument_required"
+        case .Unavailable:      status = "unavailable"
+        }
+
+        return try Mcp.encode(CommandReply{name: request.name, status: status, reason: outcome.reason})
+    }
+
+    // Runs the command `name` of the active window with the argument tokens `arguments`.
+    //
+    // This is the route of every command run by name: MCP `run_command` and the command line of
+    // the lens take it, and so does a console of an application. The command is found among those
+    // the lens lists, the actions of its sources included, and checked against the state its window
+    // computes now. It is then posted to that window with the tokens, as a key or a menu posts it,
+    // and handled once the current event returns. A disabled command, or one that needs arguments
+    // and has none, is left unrun.
+    //
+    // Fails when the command cannot be queued.
+    mtd runCommand(name: string, arguments: [..] const string)->CommandOutcome fail
+    {
         let routes = .commandRoutes("", examples: false)
-        for ref route, index in routes where route.info.name == name
+        for route, index in routes where route.info.name == name
         {
             if not route.info.enabled
             {
-                return try Mcp.encode(CommandReply{name: name, status: "disabled", reason: route.info.reason})
+                return CommandOutcome{.Disabled, route.info.reason}
             }
 
-            if route.info.argumentRequired and request.arguments.isEmpty()
+            if route.info.argumentRequired and arguments.count == 0
             {
-                return try Mcp.encode(CommandReply{name: name, status: "argument_required", reason: route.info.argumentHelp})
+                return CommandOutcome{.ArgumentRequired, route.info.argumentHelp}
             }
 
-            let arguments = CommandLine.argumentViews(request.arguments.toSlice())
             var catalog: Commands.Catalog
             try addRoutes(ref catalog, routes[index until index + 1], queued: true)
-            try catalog.run(ApplicationTarget, name, arguments.toSlice())
-            return try Mcp.encode(CommandReply{name: name, status: "queued"})
+            try catalog.run(ApplicationTarget, name, arguments)
+            return CommandOutcome{.Queued}
         }
 
-        return try Mcp.encode(CommandReply{name: name, status: "unavailable"})
+        return CommandOutcome{.Unavailable}
     }
 
-    private mtd commandRoutes(query: string, examples: bool)->Array!{CommandRoute}
+    internal mtd commandRoutes(query: string, examples: bool)->Array!{CommandRoute}
     {
         var result: #returntype
         let owner = .ownerOrParent()
@@ -331,5 +378,268 @@ private func appendCommandRows(routes: *Array!{CommandRoute}, rows: *const Resul
             let example: [..] const String = examples ? entry.arguments.toSlice() : []
             CommandRoute.add(routes, name, entry.target orelse owner, example, entry.title, entry.disabled)
         }
+    }
+}
+
+// Writes the command `name` and its argument tokens as one command line.
+private func commandLineText(name: string, arguments: [..] const String)->String
+{
+    var words: Array!{string}
+    words.add(name)
+    words.add(CommandLine.argumentViews(arguments).toSlice())
+    return CommandLine.join(words.toSlice())
+}
+
+// Reports whether `word` can be the stable name of a command, which has dot-separated segments.
+private func isStableName(word: string)->bool => Utf8.contains(word, '.'_u8)
+
+// The command line of the lens: `>`, the stable name of a command, and its argument tokens.
+impl View
+{
+    // Shows `line`, typed after `>`, as a command line when its first word is the stable name of a
+    // command of the window, and reports whether it did.
+    //
+    // A first word without a dot stays a search, and costs no discovery of the commands.
+    mtd addCommandLine(line: string)->bool
+    {
+        let typed = Latin1.trim(line)
+        var end   = 0_u64
+        while end < typed.count and typed[end] != ' ' and typed[end] != '\t'
+        {
+            end += 1
+        }
+
+        let name = Swag.makeString(typed.buffer, end)
+        if not isStableName(name)
+        {
+            return false
+        }
+
+        let routes = .commandRoutes("", examples: true)
+        for route in routes where route.info.name == name
+        {
+            .addInvocationSections(route, typed)
+            return true
+        }
+
+        return false
+    }
+
+    // Adds the command line `line` that `route` runs, then the examples of its command.
+    mtd addInvocationSections(route: *const CommandRoute, line: string)
+    {
+        let info    = ref route.info
+        let target  = unwrap route.target
+        let state   = target.sendComputeCommandStateEvent(info.name)
+        let section = .results.addSection(strings().lens_CommandLine)
+        section.note       = info.argumentHelp
+        section.invocation = true
+
+        // The first token is the name; a quote left open makes the line unusable as typed.
+        var tokens:  Array!{String}
+        var failure: Swag.Error
+        catch
+        {
+            tokens = try CommandLine.tokenize(line)
+        } into failure
+
+        var arguments: Array!{String}
+        for token, index in tokens where index > 0
+        {
+            arguments.add(deref token)
+        }
+
+        with let entry = section.addEntry(info.title)
+        {
+            .bindId     = info.name
+            .target     = target
+            .arguments  = #move arguments
+            .answered   = true
+            .monoDetail = true
+            if state.updatedFields.has(.Icon)
+            {
+                .glyph = state.icon
+            }
+
+            if state.updatedFields.has(.Shortcut)
+            {
+                .detail = state.shortcut
+            }
+
+            // A line that cannot run says why instead of the key that would run its command.
+            var reason: string = ""
+            if failure.value() != null
+            {
+                reason = strings().lens_UnclosedQuote
+            }
+            else if not info.enabled
+            {
+                reason = info.reason
+            }
+            else if info.argumentRequired and .arguments.isEmpty()
+            {
+                reason = strings().lens_NeedsArguments
+            }
+
+            if reason.count > 0
+            {
+                .disabled   = true
+                .detail     = reason
+                .monoDetail = false
+            }
+        }
+
+        if info.examples.isEmpty()
+        {
+            return
+        }
+
+        let examples = .results.addSection(strings().lens_Examples)
+        examples.invocation = true
+        for example, index in info.examples where index < ExampleCount
+        {
+            with let entry = examples.addEntry(commandLineText(info.name, example.arguments.toSlice()))
+            {
+                .bindId    = info.name
+                .target    = target
+                .arguments = example.arguments
+                .monoTitle = true
+                .answered  = true
+                .disabled  = not info.enabled
+            }
+        }
+    }
+
+    // Adds the command lines run last whose command the window still offers.
+    mtd addHistorySection()
+    {
+        if .history.isEmpty()
+        {
+            return
+        }
+
+        let routes = .commandRoutes("", examples: false)
+        var section: maybe *Section
+        for line in .history
+        {
+            // Every line of the history was written by the lens, which can read it back.
+            let tokens = assume CommandLine.tokenize(deref line)
+            for route in routes where route.info.name == tokens[0]
+            {
+                if not section
+                {
+                    section = .results.addSection(strings().lens_Recent)
+                    section.invocation = true
+                }
+
+                var arguments: Array!{String}
+                for token, index in tokens where index > 0
+                {
+                    arguments.add(deref token)
+                }
+
+                with let entry = section.addEntry(deref line)
+                {
+                    .bindId    = route.info.name
+                    .target    = route.target
+                    .arguments = #move arguments
+                    .monoTitle = true
+                    .answered  = true
+                    .disabled  = not route.info.enabled
+                }
+
+                break
+            }
+        }
+    }
+
+    // Keeps the command line of `entry` first in the history, closes the lens unless `keepOpen`,
+    // then runs the line through [[Gui.Lens.View.runCommand]].
+    mtd runInvocation(entry: *const Entry, keepOpen: bool)
+    {
+        let name: String = entry.bindId
+        let values       = entry.arguments
+        let arguments    = CommandLine.argumentViews(values.toSlice())
+        .rememberLine(commandLineText(name, values.toSlice()))
+        if not keepOpen
+        {
+            .close()
+        }
+
+        // A line is offered only while its command runs, so an outcome other than queued has
+        // nothing left to show.
+        discard catch .runCommand(name, arguments.toSlice())
+        if keepOpen
+        {
+            .refresh()
+        }
+    }
+
+    // Keeps `line` first among the command lines run last.
+    mtd rememberLine(line: string)
+    {
+        for i in .history.count where .history[i] == line
+        {
+            .history.removeAtOrdered(i)
+            break
+        }
+
+        .history.insertAt(0, line)
+        if .history.count > HistoryCount
+        {
+            .history.removeBack()
+        }
+    }
+
+    // Returns the query `Tab` writes for the chosen row: `>`, its command and its arguments, or
+    // nothing when the row names no command.
+    mtd chosenCompletion()->String
+    {
+        var result: #returntype
+        if .results.prefix != .Action
+        {
+            return result
+        }
+
+        let entry = .chosenEntry()
+        if not entry
+        {
+            return result
+        }
+
+        let id = entry.commandId()
+        if not id or not isStableName(id)
+        {
+            return result
+        }
+
+        result.append(prefixText(.Action))
+        result.append(commandLineText(id, entry.arguments.toSlice()))
+        if entry.arguments.isEmpty()
+        {
+            result.append(' '_u8)
+        }
+
+        return result
+    }
+
+    // Reports whether `Tab` would change the query, writing the chosen command into it.
+    mtd chosenIsCompletable()->bool
+    {
+        let completion = .chosenCompletion()
+        return not completion.isEmpty() and Latin1.trim(completion) != Latin1.trim(.input.text())
+    }
+
+    // Writes the chosen command and its arguments into the input, to be completed, and reports
+    // whether there was one to write.
+    mtd completeCommandLine()->bool
+    {
+        if not .chosenIsCompletable()
+        {
+            return false
+        }
+
+        .setQuery(.chosenCompletion())
+        return true
     }
 }

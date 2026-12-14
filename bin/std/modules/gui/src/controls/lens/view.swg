@@ -23,6 +23,13 @@ using Core, Pixel
 //   captures. A source answers the unprefixed query and the one of its [[Gui.Lens.Prefix]];
 //   commands answer the unprefixed query and `>`.
 //
+// After `>`, a first word that spells the stable name of a command of the window turns the query
+// into a command line, as a console reads one: the words that follow are its argument tokens,
+// split by [[Core.CommandLine.tokenize]], and Enter runs it through [[Gui.Lens.View.runCommand]],
+// the route MCP uses. The lens shows the command, its argument help and the examples of the
+// window, and `>` alone lists the command lines run last. `Tab` writes the chosen command, with its
+// arguments, into the input to be completed.
+//
 // Opened with nothing typed, the lens is a palette of what can be done here and now, not a list
 // of everything: the sections of the rest sources ([[Gui.Lens.View.addRestSource]]) — the actions
 // of the object in hand — then the commands chosen last. An application that declares neither
@@ -84,6 +91,7 @@ struct View
     restSources:       Array!{Provider}     // What the lens offers before anything is typed.
     menuFamilies:      Array!{MenuLabelResolver}     // Root families of the command menu placed ahead of the others.
     recent:            Array!{String}       // Commands chosen last, the latest first.
+    history:           Array!{String}       // Command lines run last, without their `>`, the latest first.
     sectionOrder:      Array!{u64}          // Sections in the order they show, by index into the results.
     scroll:            f32
     returnFocus:       maybe *Wnd
@@ -116,6 +124,9 @@ const PictureRow = Swag.U64.Max - 1
 // The `entry` of the [[Gui.Lens.Row]] holding every row of an inline section, as segments.
 const InlineRow = Swag.U64.Max - 2
 
+// The `entry` of the [[Gui.Lens.Row]] holding the note of a section, under its label.
+const NoteRow = Swag.U64.Max - 3
+
 // The ring of the picture the keys stand on, in a strip of the lens: its gap and its weight.
 internal const PictureRingGap   = 2.0
 internal const PictureRingWidth = 2.0
@@ -126,7 +137,7 @@ struct Row
     public
     {
         section: *Section     // Section the line belongs to.
-        entry:   u64          // Index of the row in its section, `U64.Max` for the section label, [[Gui.Lens.PictureRow]] for the strip, [[Gui.Lens.InlineRow]] for the segments.
+        entry:   u64          // Index of the row in its section, `U64.Max` for the section label, [[Gui.Lens.PictureRow]] for the strip, [[Gui.Lens.InlineRow]] for the segments, [[Gui.Lens.NoteRow]] for the note.
         top:     f32          // Top of the line under the input, before scrolling.
         height:  f32          // Height of the line.
     }
@@ -230,6 +241,10 @@ impl IWnd for View
             else if row.entry == InlineRow
             {
                 continue
+            }
+            else if row.entry == NoteRow
+            {
+                .paintNoteRow(painter, rect, row.section)
             }
             else
             {
@@ -847,17 +862,25 @@ impl View
         }
         else
         {
-            for source in .sources where split.prefix == .None or source.prefix == split.prefix
+            // A query that names a command after `>` is a command line, which no source answers.
+            let commandLine = split.prefix == .Action and .addCommandLine(split.rest)
+            for source in .sources where not commandLine and (split.prefix == .None or source.prefix == split.prefix)
             {
                 source.provide(ref .results)
             }
 
-            if split.prefix == .None or split.prefix == .Action
+            if split.prefix == .Action and split.rest.count == 0
+            {
+                .addHistorySection()
+            }
+
+            if not commandLine and (split.prefix == .None or split.prefix == .Action)
             {
                 .addCommandSections()
             }
 
             if .commands.count and
+               not commandLine and
                split.rest.count >= 3 and
                (split.prefix == .None or split.prefix == .Action)
             {
@@ -1137,6 +1160,13 @@ impl View
             return
         }
 
+        // A typed command line, its examples and its history run by name, as MCP runs them.
+        if .rows[.chosen].section.invocation
+        {
+            .runInvocation(entry, keepOpen)
+            return
+        }
+
         let run       = entry.run
         let id        = entry.commandId()
         let command   = String.from(id orelse entry.bindId.toString())
@@ -1229,6 +1259,7 @@ private impl View
         case .PageUp:   .moveChoice(-page)
         case .PageDown: .moveChoice(page)
         case .Return:   .runChosen()
+        case .Tab:      return .completeCommandLine()
         case .Escape:   .backOut()
         case .Left:     return .moveSegment(-1)
         case .Right:    return .moveSegment(1)
@@ -1440,6 +1471,13 @@ private impl View
 
             .rows.add(Row{section, Swag.U64.Max, y, metrics.lens_SectionHeight})
             y += metrics.lens_SectionHeight
+            if not section.note.isEmpty()
+            {
+                let height = .noteHeight(section)
+                .rows.add(Row{section, NoteRow, y, height})
+                y += height
+            }
+
             if section.inline and not section.order.isEmpty()
             {
                 .rows.add(Row{section, InlineRow, y, metrics.lens_RowHeight})
@@ -1477,6 +1515,11 @@ private impl View
         if row.entry == PictureRow
         {
             return not row.section.pictures.isEmpty()
+        }
+
+        if row.entry == NoteRow
+        {
+            return false
         }
 
         return row.entry != Swag.U64.Max and not row.section.entries[row.entry].disabled
@@ -1558,15 +1601,13 @@ private impl View
             }
 
             let air = metrics.lens_RowInset + (row.entry == PictureRow ? metrics.lens_PictureGap : 0)
-            if row.entry != Swag.U64.Max and row.top < room and bottom - room <= air
+            if not .isHeading(index) and row.top < room and bottom - room <= air
             {
                 return room
             }
 
             // Keep the viewport stable while the choice moves; scrolling reveals later rows.
-            let label = index > 0 and .rows[index - 1].entry == Swag.U64.Max
-            let first = label ? index - 1 : index
-            let cut   = .rows[first].top
+            let cut = .rows[.headingStart(index)].top
             return cut > 0 ? Math.min(cut, room) : room
         }
 
@@ -1900,12 +1941,8 @@ private impl View
         let list = .listRect()
         let row  = .rows[.chosen]
 
-        // The label of a section stays in view with its first row.
-        var top = row.top
-        if .chosen > 0 and .rows[.chosen - 1].entry == Swag.U64.Max
-        {
-            top = .rows[.chosen - 1].top
-        }
+        // The label of a section, and its note, stay in view with its first row.
+        let top = .rows[.headingStart(.chosen)].top
 
         if top < .scroll
         {
@@ -1918,6 +1955,79 @@ private impl View
 
         .scroll = Math.clamp(.scroll, 0, .maxScroll())
         .placePaging()
+    }
+
+    // Reports whether row `index` heads a section: its label or its note.
+    mtd isHeading(index: u64)->bool => .rows[index].entry == Swag.U64.Max or .rows[index].entry == NoteRow
+
+    // Returns the first row of the heading standing right above row `index`, or `index` itself.
+    mtd headingStart(index: u64)->u64
+    {
+        var result = index
+        while result > 0 and .isHeading(result - 1)
+        {
+            result -= 1
+        }
+
+        return result
+    }
+
+    // Returns the font of a section note and the height of one of its lines.
+    mtd noteFont()->{font: *Font, lineHeight: f32}
+    {
+        let font = .theme().createDefaultFont(.themeMetrics().defaultFontSize)
+        return {font, Math.round(font.height * 1.4)}
+    }
+
+    // Returns the lines of the note of `section`, wrapped between the insets of the lens.
+    //
+    // The lines borrow the note. A word wider than the lens stands alone on its line.
+    mtd noteLines(section: *Section)->Array!{string}
+    {
+        var result: #returntype
+        let note  = section.note.toString()
+        let font  = .noteFont().font
+        let width = .body().width - 2 * .themeMetrics().lens_TextInset
+        var start = 0_u64
+        var end   = 0_u64
+        for i in 0 to note.count where i == note.count or note[i] == ' '
+        {
+            let candidate = Swag.makeString(note.buffer + start, i - start)
+            if end > start and Painter.measureString(candidate, font).width > width
+            {
+                result.add(Swag.makeString(note.buffer + start, end - start))
+                start = end + 1
+            }
+
+            end = i
+        }
+
+        if end > start
+        {
+            result.add(Swag.makeString(note.buffer + start, end - start))
+        }
+
+        return result
+    }
+
+    // Returns the height of the note of `section`: its lines, and the air under them.
+    mtd noteHeight(section: *Section)->f32
+    {
+        let lines = .noteLines(section)
+        return cast(f32, lines.count) * .noteFont().lineHeight + .themeMetrics().lens_RowInset
+    }
+
+    // Paints the note of `section` in the faint ink, aligned with its label.
+    mtd paintNoteRow(painter: *Painter, rect: Math.Rectangle, section: *Section)
+    {
+        let metrics = .themeMetrics()
+        let note    = .noteFont()
+        let left    = rect.x + metrics.lens_TextInset
+        for line, index in .noteLines(section)
+        {
+            let centerY = rect.y + (cast(f32, index) + 0.5) * note.lineHeight
+            discard paintTextLine(painter, left, centerY, line, note.font, .themeColors().faintText)
+        }
     }
 
     mtd paintSectionRow(painter: *Painter, rect: Math.Rectangle, section: *Section)
@@ -2106,7 +2216,16 @@ private impl View
         if .chosenIsCheckable() and x + stayWidth <= hintsRight
         {
             x += paintKeycap(me, painter, x, centerY, strings().key_CtrlEnter) + metrics.hintLine_KeyGap
-            discard paintTextLine(painter, x, centerY, strings().lens_Stay, font, colors.faintText)
+            x += paintTextLine(painter, x, centerY, strings().lens_Stay, font, colors.faintText) + metrics.hintLine_GroupGap
+        }
+
+        // A command chosen after `>` can be written into the input, to give it arguments. The keys
+        // that run it come first: this hint takes only the room they leave.
+        let completeWidth = keycapWidth(me, strings().key_Tab) + metrics.hintLine_KeyGap + Painter.measureString(strings().lens_Complete, font).width
+        if .chosenIsCompletable() and x + completeWidth <= hintsRight
+        {
+            x += paintKeycap(me, painter, x, centerY, strings().key_Tab) + metrics.hintLine_KeyGap
+            discard paintTextLine(painter, x, centerY, strings().lens_Complete, font, colors.faintText)
         }
 
         // A source is a link as well as a keyboard hint.

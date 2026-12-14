@@ -138,3 +138,51 @@ func addViewAsSection(results: *Lens.Results, chosen: *u64)
         }
     }
 }
+
+// Answers the state of a command that takes a document path, and records the arguments it receives.
+func lensConsoleHost(host: *Testing.HeadlessHost, received: *Array!{String})
+{
+    host.root.hookOnEvent = func|received|(_, evt)
+    {
+        if evt is CommandStateEvent as state where state.kind == .Compute and state.id == "test.open"
+        {
+            state.name             = "Open Document"
+            state.argumentHelp     = "Use the absolute document path, then --read-only to open it without changes."
+            state.argumentRequired = true
+            state.updatedFields.add(.Name)
+            state.accepted = true
+            return true
+        }
+
+        if evt is CommandEvent as command where command.id == "test.open"
+        {
+            deref received = command.arguments
+            return true
+        }
+
+        return false
+    }
+}
+
+// Supplies the contextual examples of `test.open` that automation discovers: the recent files.
+func lensConsoleExamples(lens: *Lens.View, root: *Wnd)
+{
+    lens.addSource(.Action, func|root|(results)
+    {
+        if not results.collectingCommands
+        {
+            return
+        }
+
+        let section = results.addSection("Recent Files")
+        for path in ["/tmp/example.txt", "/tmp/release notes.md"]
+        {
+            with let entry = section.addEntry(path)
+            {
+                .bindId = "test.open"
+                .target = root
+                .arguments.add(path)
+            }
+        }
+    })
+}

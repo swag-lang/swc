@@ -138,3 +138,68 @@ func decodeNamedFailure(content: string, fileName: string)->String
     discard catch Scene.load(testFixturePath("cube.gltf"), {maxInputBytes: 64}) into error
     Swag.require(error.value() is Errors.OverflowError)
 }
+
+// One triangle in Wavefront OBJ.
+const TriangleObj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+
+// Imports the glTF, GLB and OBJ fixtures, read whole or by range, and returns how many fail
+// with [[Prism.ImportCancelledError]].
+func cancelledImports()->u32
+{
+    var result   = 0_u32
+    let gltf     = testFixturePath("cube.gltf")
+    let glb      = testFixturePath("cube.glb")
+    let deferred = ImportOptions{deferMeshBuffers: true, deferImageFiles: true}
+    for attempt in 4
+    {
+        var error: Swag.Error
+        switch attempt
+        {
+        case 0: discard catch Scene.load(gltf) into error
+        case 1: discard catch Scene.load(glb) into error
+        case 2: discard catch Scene.load(glb, deferred) into error
+        default: discard catch Scene.decode(TriangleObj, "triangle.obj") into error
+        }
+
+        if error.value() is ImportCancelledError
+        {
+            result += 1
+        }
+    }
+
+    return result
+}
+
+// An import run by a cancelled task fails with `ImportCancelledError` whatever the format, and
+// the same imports succeed when nothing cancels them.
+#test
+{
+    if not Swag.workerCount()
+    {
+        return
+    }
+
+    Swag.require(cancelledImports() == 0)
+    Swag.require((expect Scene.decode(TriangleObj, "triangle.obj")).triangleCount() == 1)
+
+    var started: Swag.AtomicFlag
+    var task:    Swag.Task!{u32}
+    task.submit(func|ref started|()->u32
+    {
+        discard started.raise()
+        while not Swag.isCancelled()
+        {
+            Threading.Thread.sleep(1_ms)
+        }
+
+        return cancelledImports()
+    })
+
+    while not started.isRaised()
+    {
+        Threading.Thread.sleep(1_ms)
+    }
+
+    task.cancel()
+    Swag.require((expect task.take()) == 4)
+}

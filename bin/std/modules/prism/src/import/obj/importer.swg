@@ -826,6 +826,9 @@ private func loadMaterialLibraries(builder: *Builder, bytes: [..] const u8, base
     }
 }
 
+// Lines of an OBJ document read between two checks for cancellation.
+private const CancellationLines = 4096_u64
+
 private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: ImportOptions)->Scene fail
 {
     if bytes.count > options.maxInputBytes
@@ -960,6 +963,10 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
 
         offset     = end + 1
         lineNumber += 1
+        if lineNumber % CancellationLines == 0
+        {
+            try checkImportCancellation("OBJ")
+        }
     }
 
     flushPrimitive(ref builder)
@@ -973,13 +980,17 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
         fail limitError("OBJ scene exceeds the limit of % nodes", options.maxNodes)
     }
 
-    if baseDirectory and not Swag.isCancelled()
+    try checkImportCancellation("OBJ")
+    if baseDirectory
     {
         for entry in builder.materials where not entry.maps.isEmpty()
         {
             builder.loadMaps(baseDirectory)
             break
         }
+
+        // Loading the maps stops early when cancelled, leaving the materials incomplete.
+        try checkImportCancellation("OBJ")
     }
 
     builder.scene.meshes.add(#move builder.mesh)

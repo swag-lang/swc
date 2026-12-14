@@ -60,6 +60,7 @@ struct AnimationRig
     scales:       Array!{Vector3}        // Rest scale of each node.
     restMatrices: Array!{Matrix4x4}      // Local transform of nodes given as a matrix.
     usesMatrix:   Array!{bool}           // Whether a node keeps its matrix: given as one and never animated.
+    shown:        Array!{bool}           // Whether the roots reach a node through visible nodes only.
     nodeWeights:  Array!{u32}            // First morph weight of each node in an instance's weights, or `Swag.U32.Max`.
     restWeights:  Array!{f32}            // Morph weights of the rest pose, per mesh node.
     clips:        Array!{Animation}
@@ -122,9 +123,12 @@ impl AnimationRig
             pending.add(root)
         }
 
+        result.shown.resize(nodeCount)
         while not pending.isEmpty()
         {
-            let index = pending.popBack()
+            let index  = pending.popBack()
+            let parent = result.parents[index]
+            result.shown[index] = scene.nodes[index].visible and (parent == Swag.U32.Max or result.shown[parent])
             result.order.add(index)
             for child in scene.nodes[index].children.reversed()
             {
@@ -256,14 +260,10 @@ private impl AnimationRig
     // them: a hidden node places no light, and neither do the nodes under it.
     mtd addLights(scene: *const Scene)
     {
-        var shown: Array!{bool}
-        shown.resize(scene.nodes.count)
         for index in .order
         {
-            let node   = ref scene.nodes[index]
-            let parent = .parents[index]
-            shown[index] = node.visible and (parent == Swag.U32.Max or shown[parent])
-            if not shown[index] or node.light >= scene.lights.count
+            let node = ref scene.nodes[index]
+            if not .shown[index] or node.light >= scene.lights.count
             {
                 continue
             }

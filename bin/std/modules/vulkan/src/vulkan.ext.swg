@@ -2,19 +2,23 @@
 // @NOTICE: /bin/THIRDPARTY.md#khronos-vulkan-registry
 #global export
 
-const VK_EXT_DESCRIPTOR_INDEXING_SPEC_VERSION   = 2_u32
-const VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME = "VK_EXT_descriptor_indexing"
-const VK_EXT_MESH_SHADER_SPEC_VERSION           = 1_u32
-const VK_EXT_MESH_SHADER_EXTENSION_NAME         = "VK_EXT_mesh_shader"
-const VK_EXT_DEBUG_UTILS_SPEC_VERSION           = 2_u32
-const VK_EXT_DEBUG_UTILS_EXTENSION_NAME         = "VK_EXT_debug_utils"
-const VK_EXT_DEPTH_CLIP_CONTROL_SPEC_VERSION    = 1_u32
-const VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME  = "VK_EXT_depth_clip_control"
+const VK_EXT_DESCRIPTOR_INDEXING_SPEC_VERSION     = 2_u32
+const VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME   = "VK_EXT_descriptor_indexing"
+const VK_EXT_MESH_SHADER_SPEC_VERSION             = 1_u32
+const VK_EXT_MESH_SHADER_EXTENSION_NAME           = "VK_EXT_mesh_shader"
+const VK_EXT_CALIBRATED_TIMESTAMPS_SPEC_VERSION   = 2_u32
+const VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME = "VK_EXT_calibrated_timestamps"
+const VK_EXT_DEBUG_UTILS_SPEC_VERSION             = 2_u32
+const VK_EXT_DEBUG_UTILS_EXTENSION_NAME           = "VK_EXT_debug_utils"
+const VK_EXT_DEPTH_CLIP_CONTROL_SPEC_VERSION      = 1_u32
+const VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME    = "VK_EXT_depth_clip_control"
 
 #[Swag.Strict]
 alias VkDebugUtilsMessengerEXT       = u64
 
 alias VkDescriptorBindingFlagBitsEXT = VkDescriptorBindingFlagBits
+
+alias VkTimeDomainEXT = VkTimeDomainKHR
 
 #[Swag.EnumFlags]
 enum VkDebugUtilsMessageSeverityFlagBitsEXT: u32
@@ -113,6 +117,8 @@ struct VkDrawMeshTasksIndirectCommandEXT
     }
 }
 
+alias VkCalibratedTimestampInfoEXT = VkCalibratedTimestampInfoKHR
+
 struct VkDebugUtilsMessengerCallbackDataEXT
 {
     public
@@ -209,6 +215,8 @@ alias PFN_vkCmdDrawMeshTasksEXT              = func(commandBuffer: VkCommandBuff
 alias PFN_vkCmdDrawMeshTasksIndirectEXT      = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, drawCount: u32, stride: u32)
 #[Swag.CallingConvention(.C)]
 alias PFN_vkCmdDrawMeshTasksIndirectCountEXT = func(commandBuffer: VkCommandBuffer, buffer: VkBuffer, offset: VkDeviceSize, countBuffer: VkBuffer, countBufferOffset: VkDeviceSize, maxDrawCount: u32, stride: u32)
+alias PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsEXT = PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR
+alias PFN_vkGetCalibratedTimestampsEXT       = PFN_vkGetCalibratedTimestampsKHR
 #[Swag.CallingConvention(.C)]
 alias PFN_vkSetDebugUtilsObjectNameEXT       = func(device: VkDevice, pNameInfo: maybe *const VkDebugUtilsObjectNameInfoEXT)->VkResult
 #[Swag.CallingConvention(.C)]

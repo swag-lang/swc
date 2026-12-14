@@ -222,6 +222,45 @@ class ReferenceDefectTest(unittest.TestCase):
                     self.assertEqual(run.main(), expected)
 
 
+class ProfileReportTest(unittest.TestCase):
+    def test_compare_matches_passes_and_reports_p95(self):
+        old = {"scene": "Fox", "variant": "glTF-Binary", "status": "ok"}
+        old["profile"] = {"gpu_timed": True, "gpu": {"median": 20, "p95": 24},
+                          "passes": {"forward": {"median": 10, "p95": 12}}}
+        new = {**old, "profile": {**old["profile"],
+                                 "passes": {"forward": {"median": 10, "p95": 16},
+                                            "output": {"median": 0.1, "p95": 0.2}}}}
+        with tempfile.TemporaryDirectory() as folder:
+            old_path, new_path = Path(folder) / "old.json", Path(folder) / "new.json"
+            old_path.write_text(json.dumps({"results": [old]}))
+            new_path.write_text(json.dumps({"results": [new]}))
+            arguments = ["run.py", "compare", str(old_path), str(new_path)]
+            with unittest.mock.patch.object(sys, "argv", arguments), unittest.mock.patch("builtins.print"):
+                self.assertEqual(run.main(), 0)
+            with unittest.mock.patch.object(sys, "argv", [*arguments, "--passes"]), \
+                    unittest.mock.patch("builtins.print") as output:
+                self.assertEqual(run.main(), 1)
+                output.assert_any_call("regressed Fox/glTF-Binary: forward p95 12.00 ms -> 16.00 ms")
+
+    def test_report_lists_all_passes_and_escapes_names(self):
+        timing = {"median": 1, "p95": 2.5}
+        profile = {"gpu_timed": True, "gpu": timing, "cpu": timing,
+                   "passes": dict.fromkeys(("forward", "depth", "output", "a<b"), timing), "jobs": {}}
+        cost = run.format_cost(profile)
+        self.assertIn("GPU 1.00 / 2.50", cost)
+        self.assertIn("a&lt;b 1.00 / 2.50", cost)
+
+    def test_report_shows_opt_in_pipeline_counters(self):
+        timing = {"median": 1, "p95": 2.5}
+        counters = {"inputPrimitives": 12, "vertexInvocations": 24, "clippingInvocations": 12,
+                    "clippingPrimitives": 12, "fragmentInvocations": 2132, "computeInvocations": 0}
+        profile = {"gpu_timed": True, "gpu": timing, "cpu": timing, "passes": {}, "jobs": {},
+                   "pipeline_statistics": [{"name": "a<b", "queue": 0, "counters": counters}]}
+        cost = run.format_cost(profile)
+        self.assertIn("a&lt;b (Graphics)", cost)
+        self.assertIn("2,132 fragment invocations", cost)
+
+
 class ConversionTest(unittest.TestCase):
     def test_node_transform_and_normals(self):
         # Scale X by 2, then translate: positions move, normals follow the inverse transpose.

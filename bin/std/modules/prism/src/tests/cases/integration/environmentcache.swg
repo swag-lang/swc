@@ -122,6 +122,7 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
     let progress = ref activity.cooks[cast(u32, ViewCook.Environment)]
     Swag.require(progress.cooking == 0 and progress.cooked == 1)
     hud.clear(.BottomRight)
+    first.cache.wait()
 
     var second = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cache: ref cook})
     second.activity = ref activity
@@ -159,6 +160,7 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
     var baker     = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cache: ref cook})
     let reference = expect baker.bake(image, SmallEnvironment)
     let path      = baker.cache.path(.Environment, baker.environmentKey(image, SmallEnvironment))
+    baker.cache.wait()
     Swag.require(File.exists(path))
 
     // Another version.
@@ -171,6 +173,7 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
     // The file of another image, renamed to the key of this one.
     let otherReference = expect baker.bake(other, SmallEnvironment)
     let otherPath      = baker.cache.path(.Environment, baker.environmentKey(other, SmallEnvironment))
+    baker.cache.wait()
     let bytes          = expect File.readAllBytes(path)
     discard expect File.writeAllBytes(otherPath, bytes.toSlice())
     let otherAgain = expect baker.bake(other, SmallEnvironment)
@@ -201,6 +204,7 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
     var first     = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cache: ref cook})
     let reference = expect first.bake(image, SmallEnvironment)
     let path      = first.cache.path(.Environment, first.environmentKey(image, SmallEnvironment))
+    first.cache.wait()
 
     // A byte in the middle of the first chunk of the payload.
     let index = expect Streaming.Pack.Index.load(path)
@@ -211,10 +215,12 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
     Swag.require(first.cache.stats.reads == 0 and first.cache.stats.writes == 3)
     requireSameEnvironment(gpu, reference, flipped)
 
+    first.cache.wait()
     rewriteFile(path, func(bytes: *Array!{u8}) { bytes.resize(bytes.count - 16) })
     let truncated = expect first.bake(image, SmallEnvironment)
     Swag.require(first.cache.stats.reads == 0 and first.cache.stats.writes == 4)
     requireSameEnvironment(gpu, reference, truncated)
+    first.cache.wait()
 
     // The BRDF table, cut to its header.
     var tablePath: String
@@ -227,14 +233,15 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
     var second = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cache: ref cook})
     Swag.require(second.cache.stats.reads == 0 and second.cache.stats.writes == 1)
     requireSameTexels(gpu, {first.brdfTable}, {second.brdfTable})
+    second.cache.wait()
 
     var third = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cache: ref cook})
     Swag.require(third.cache.stats.reads == 1 and third.cache.stats.writes == 0)
     requireSameTexels(gpu, {first.brdfTable}, {third.brdfTable})
 }
 
-// A renderer given a cache directory keeps the studio its first frame bakes there, and a second
-// renderer reads it back instead of baking it.
+// A renderer given a cache directory keeps the studio its first frame bakes there, without the
+// solar sky, and a second renderer reads it back instead of baking it, once the first has dropped.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {

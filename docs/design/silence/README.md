@@ -371,8 +371,11 @@ Use `Core.Commands` to describe and execute operations. GUI resolves the active 
 supplies wording, availability, checked state, shortcuts and argument examples. A key, a menu,
 a direct control and the lens send the same name through the window's command routing. An
 application can also register that window's commands in the shared catalog. A module registers
-its operations under the live target it owns. Swag Scope, Swag Capture and Swag Vault expose
-these commands through MCP `list_commands` and `run_command`. The lens command line, typed after
+its operations under the live target it owns, and the application lends those targets to the lens
+with `Lens.View.addCatalogSource`. A defined command is visible to every client: the lens search,
+the lens command line and MCP list and run the same commands, the window's and the module
+targets' alike, and the lens shows a module command's typed result in a toast. Swag Scope, Swag
+Capture and Swag Vault expose these commands through MCP `list_commands` and `run_command`. The lens command line, typed after
 `>`, is the console: it reads the same names and ordered argument tokens, and `Lens.View.runCommand`
 runs them by the same route as MCP.
 

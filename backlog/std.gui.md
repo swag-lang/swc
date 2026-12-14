@@ -422,18 +422,3 @@ Operating-system integrations, including native accessibility and input methods,
 - Done when: combining marks, emoji modifiers, family emoji, regional indicators and mixed
   ordinary text move and delete as graphemes, with exact owned-text offsets and undo coverage.
 - Related: std.core.060, platform.portability.049
-
-### std.gui.074 — Reach module command targets from the lens command line
-
-- Evidence: `Lens.View.runCommand` and the lens command line typed after `>` only reach the
-  active window's application target. Swag Scope builds a separate `Core.Commands.Catalog` of
-  module targets, such as Prism world streaming, for MCP alone (`scopeCommandCatalog` in
-  `bin/apps/modules/swagscope/src/mcp.swg`), so those commands and their typed results cannot be
-  typed in the lens. A command's typed result also has nowhere to show once the lens has closed.
-- Next: let an application lend the lens a catalog provider, resolve `target:name` or a target
-  chosen from a completion row, and show a record result in a transient note under the input
-  instead of closing. Keep one transcript-free surface; propose a persistent console window only
-  when a concrete workflow (scripted sequences, headless runs, test drivers) needs a log.
-- Done when: a Scope module command is discovered, completed and run from the lens with the same
-  validation and result as MCP `run_command`, covered by a functional test.
-- Related: design.silence.018

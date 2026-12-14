@@ -869,3 +869,58 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     host.pumpPostedEvents()
     Swag.require(received.count == 1 and received[0] == "/tmp/a.txt")
 }
+
+// The commands of a catalog source are listed, completed and run by the lens as its own, and
+// MCP reaches them by name without naming their target.
+#test
+{
+    var zoom: s32
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    let lens = Lens.View.create(ref host.root)
+    lensCatalogSource(lens, ref zoom)
+
+    // A search finds them under the label of their target, a declined one with its reason.
+    lens.open(">view zoom")
+    let section = unwrap lens.results.sections[0]
+    Swag.require(section.label == "Model View" and section.invocation)
+    Swag.require(section.entries[0].bindId == "test.view.zoom" and section.entries[0].catalogTarget == "view.1")
+    lens.setQuery(">reset view")
+    let reset = ref lens.results.sections[0]!.entries[0]
+    Swag.require(reset.disabled and reset.detail == "The zoom is already reset.")
+
+    // Typed by name, the command becomes a command line with its argument help.
+    lens.setQuery(">test.view.zoom --zoom 150")
+    let line = unwrap lens.results.sections[0]
+    Swag.require(line.label == strings().lens_CommandLine and Utf8.startsWith(line.note, "Use --zoom"))
+    Swag.require(not line.entries[0].disabled and line.entries[0].arguments.count == 2)
+    lens.runChosen()
+    Swag.require(zoom == 150 and not lens.isOpen())
+    Swag.require(lens.resultToast != null and lens.resultToast.isLocallyVisible())
+
+    // The history offers the line again on its target.
+    lens.open(">")
+    Swag.require(lens.results.sections[0]!.entries[0].title == "test.view.zoom --zoom 150")
+    Swag.require(lens.results.sections[0]!.entries[0].catalogTarget == "view.1")
+    lens.close()
+
+    // By name, the command runs at once and hands its record to the receiver.
+    var answered: s32
+    let outcome = expect lens.runCommand("test.view.status", [], func|ref answered|(value) fail
+    {
+        if value is LensZoomRecord as record
+        {
+            answered = record.zoom
+        }
+    })
+    Swag.require(outcome.status == .Completed and outcome.target == "view.1" and answered == 150)
+    Swag.require((expect lens.runCommand("test.view.zoom", [])).status == .ArgumentRequired)
+
+    // MCP lists them and runs them without their target, answering with their record.
+    let listing = expect lens.listMcpCommands(#raw """{"query":"zoom"}""")
+    Swag.require(Utf8.contains(listing, "test.view.zoom") and Utf8.contains(listing, "view.1"))
+    let status = expect lens.runMcpCommand(#raw """{"name":"test.view.status"}""")
+    Swag.require(Utf8.contains(status, "150"))
+    let named = expect lens.runMcpCommand(#raw """{"name":"test.view.zoom","target":"view.1","arguments":["--zoom","75"]}""")
+    Swag.require(zoom == 75 and Utf8.contains(named, "75"))
+}

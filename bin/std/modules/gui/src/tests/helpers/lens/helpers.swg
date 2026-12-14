@@ -186,3 +186,53 @@ func lensConsoleExamples(lens: *Lens.View, root: *Wnd)
         }
     })
 }
+
+// The zoom a test view answers with after a command of its own has run.
+struct LensZoomRecord
+{
+    zoom: s32
+}
+
+// The arguments of `test.view.zoom`.
+struct LensZoomArguments
+{
+    zoom: s32
+}
+
+// Registers one view target, "Model View", whose commands set and read `zoom`; its reset is
+// declined while `zoom` is zero.
+func lensCatalogSource(lens: *Lens.View, zoom: *s32)
+{
+    lens.addCatalogSource(func|zoom|(catalog) fail
+    {
+        let set: Commands.Invoke = func|zoom|(_, arguments, receive) fail
+        {
+            var input: LensZoomArguments
+            discard try CommandLine.parse(ref input, arguments)
+            deref zoom = input.zoom
+            if receive
+            {
+                try receive(LensZoomRecord{zoom: input.zoom})
+            }
+        }
+
+        let get: Commands.Invoke = func|zoom|(_, _, receive) fail
+        {
+            if receive
+            {
+                try receive(LensZoomRecord{zoom: deref zoom})
+            }
+        }
+
+        let reset: Commands.Invoke = func|zoom|(_, _, _) fail
+        {
+            deref zoom = 0
+        }
+
+        let bindings: [3] Commands.Binding = [
+            {spec: {name: "test.view.zoom", title: "Set View Zoom", argumentHelp: "Use --zoom with a whole percentage.", argumentRequired: true}, invoke: set},
+            {spec: {name: "test.view.status", title: "View Status"}, invoke: get},
+            {spec: {name: "test.view.reset", title: "Reset View Zoom"}, disabled: deref zoom == 0, reason: "The zoom is already reset.", invoke: reset}]
+        try catalog.add("view.1", "Model View", bindings)
+    })
+}

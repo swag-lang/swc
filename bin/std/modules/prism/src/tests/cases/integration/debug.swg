@@ -541,3 +541,70 @@ func gridOcclusionScene()->Scene
     let moved = expect gpu.readTarget(target)
     Swag.require(moved.pixelColor(lowX, lowY).b == 0 and moved.pixelColor(highX, highY).b > 60, "a batch moved again stays where it was")
 }
+
+// Small text anchored in the scene keeps its coverage while the camera moves by fractions of a
+// pixel: the anchor lands on a pixel corner, so the glyphs move by whole pixels and sample the
+// atlas alike in every frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Steps = 12_u32
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    var scene    = outOfView()
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.toneMapper = .Clamp
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: DebugSize, height: DebugSize})
+    defer gpu.destroyTarget(target)
+
+    let overlay = Memory.new!{DebugDraw.Overlay}()
+    let drawn: IRenderOverlay = overlay
+    defer
+    {
+        drawn.release(gpu)
+        Memory.delete(overlay)
+    }
+
+    let overlays: [1] IRenderOverlay = [drawn]
+    for size in [5.0_f32, 7.0_f32, 9.0_f32]
+    {
+        let frame  = overlay.begin()
+        var writer = frame.writer()
+        writer.text({0, 0, 0}, "Mw#8@", {size: size, align: .Center, vertical: .Middle})
+        overlay.publish()
+
+        // A quarter of a pixel at the target for each step, three pixels in all.
+        var camera  = OrbitCamera{distance: 8, sceneRadius: 10}
+        let pixel   = 2 * camera.distance * Math.tan(camera.verticalFov.radians * 0.5) / cast(f32, DebugSize)
+        var lowest  = Swag.F64.Max
+        var highest = 0.0_f64
+        for step in Steps
+        {
+            camera.target = {cast(f32, step) * pixel * 0.25, cast(f32, step) * pixel * 0.1, 0}
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+            let image = expect gpu.readTarget(target)
+            var total = 0.0_f64
+            for y in image.height
+            {
+                for x in image.width
+                {
+                    let color = image.pixelColor(cast(s32, x), cast(s32, y))
+                    total += cast(f64, cast(u32, color.r) + color.g + color.b)
+                }
+            }
+
+            lowest  = Math.min(lowest, total)
+            highest = Math.max(highest, total)
+        }
+
+        Console.printf("debug text of % px under sub-pixel camera motion: coverage from % to %, % percent apart\n", size, lowest, highest, (highest - lowest) / highest * 100)
+        Swag.require(lowest > 0 and (highest - lowest) <= highest * 0.02, "small text changes its coverage as the camera moves")
+    }
+}

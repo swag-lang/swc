@@ -86,6 +86,7 @@ internal struct LightBound
     firstSlice: u32
     lastSlice:  u32
     visible:    bool     // Whether some slice of the view may see it.
+    rangeBound: bool     // The sphere encloses the full authored range, including the zero falloff.
 }
 
 // What one slice job produces: the lights of each of its clusters, cluster after cluster.
@@ -130,6 +131,8 @@ struct LightGrid
     tanX:   f32     // Half width of the view at depth one.
     tanY:   f32     // Half height of the view at depth one.
     cutoff: f32     // Illuminance below which a light is ignored, before exposure.
+    tilesX: u32 = TilesX
+    tilesY: u32 = TilesY
 
     // Lights in GPU order: every live light of the world, in slot order.
     gpuLights:   Array!{GpuLight}
@@ -164,6 +167,11 @@ impl LightGrid
     const TilesX = 16_u32
     const TilesY = 9_u32
     const Slices = 24_u32
+
+    // Refine after four local lights per coarse screen tile, keeping at least 16 pixels per tile.
+    private const DenseLights        = TilesX * TilesY * 4
+    private const MinTilePixels      = 16_u32
+    private const MaxTileSubdivision = 4_u32
 
     // Directional lights a shader evaluates; further ones are ignored, dimmest first.
     const MaxDirectionalLights = 4_u32
@@ -231,7 +239,7 @@ impl LightGrid
     // Replaces the shadow views of the previous build.
     mtd build(world: *const RenderWorld, view: LightView) => .buildWithSun(world, view, {})
 
-    internal mtd buildWithSun(world: *const RenderWorld, view: LightView, sun: RenderLight)
+    internal mtd buildWithSun(world: *const RenderWorld, view: LightView, sun: RenderLight, refineTiles: bool = false)
     {
         .view        = view
         .tanX        = 1 / Math.max(Math.abs(view.projection.m[0, 0]), 1e-6)
@@ -240,7 +248,27 @@ impl LightGrid
         .shadowAtlas = {}
         .gatherLights(world, sun)
 
-        let clusterCount = TilesX * TilesY * Slices
+        let grid       = me
+        let boundCount = .bounds.count
+        let runInJobs  = boundCount and boundCount >= .parallelAt
+        if runInJobs
+        {
+            let chunks = (boundCount + BoundChunk - 1) / BoundChunk
+            parallel for |grid, boundCount| chunk in chunks
+            {
+                grid.boundLights(chunk * BoundChunk, Math.min(boundCount, (chunk + 1) * BoundChunk))
+            }
+        }
+        else
+        {
+            .boundLights(0, boundCount)
+        }
+
+        let subdivision = refineTiles ? .tileSubdivision() : 1
+        .tilesX = TilesX * subdivision
+        .tilesY = TilesY * subdivision
+        let tileCount    = .tilesX * .tilesY
+        let clusterCount = tileCount * Slices
         .clusters.resize(cast(u64, clusterCount) * 2)
         if .bounds.isEmpty()
         {
@@ -259,24 +287,27 @@ impl LightGrid
         if .slices.count != Slices
         {
             .slices.resize(Slices)
-            for ref slice in .slices
-            {
-                slice.counts.resize(cast(u64, TilesX * TilesY))
-            }
         }
 
-        if .bounds.count < .parallelAt
+        for ref slice in .slices
         {
-            .boundLights(0, .bounds.count)
-            .binSlices()
-            for slice in Slices
+            slice.counts.resize(tileCount)
+        }
+
+        .binSlices()
+        if runInJobs
+        {
+            parallel for |grid| slice in Slices
             {
-                .fillSlice(slice)
+                grid.fillSlice(cast(u32, slice))
             }
         }
         else
         {
-            .buildParallel()
+            for slice in Slices
+            {
+                .fillSlice(slice)
+            }
         }
 
         .joinSlices()
@@ -289,7 +320,7 @@ impl LightGrid
     // Returns the GPU indices of the lights of cluster (`x`, `y`, `slice`) in the last build.
     mtd const clusterLights(x, y, slice: u32)->[..] const u32
     {
-        let cluster = x + y * TilesX + slice * TilesX * TilesY
+        let cluster = x + y * .tilesX + slice * .tilesX * .tilesY
         let first   = .clusters[cluster * 2]
         return .indices.toSlice()[first until first + .clusters[cluster * 2 + 1]]
     }
@@ -534,7 +565,8 @@ internal impl LightGrid
         var result: #returntype
         let reach  = light.reach(.cutoff)
         var center = light.position
-        result.radius = reach
+        result.radius     = reach
+        result.rangeBound = light.range > 0 and reach == light.range
         if light.kind == .Spot and light.extentX == 0
         {
             // The smallest sphere around a cone of slant `reach` and half angle `angle`: around
@@ -580,6 +612,39 @@ internal impl LightGrid
         }
 
         return result
+    }
+
+    // Crowds of compact local lights benefit from smaller screen tiles. A sphere that reaches
+    // farther than a coarse tile can cover many fine tiles, so keep the coarse lists for those
+    // views and for bounds that depend on the brightness cutoff rather than the authored range.
+    mtd const tileSubdivision()->u32
+    {
+        let available = Math.min(.view.width / (TilesX * MinTilePixels),
+                                 .view.height / (TilesY * MinTilePixels))
+        if available < 2 or .bounds.count < DenseLights
+        {
+            return 1
+        }
+
+        let tileSlope = Math.min(.tanX / TilesX, .tanY / TilesY)
+        var visible   = 0_u32
+        for bound in .bounds where bound.visible
+        {
+            let nearDepth = bound.center.z - bound.radius
+            if not bound.rangeBound or bound.radius > nearDepth * tileSlope
+            {
+                return 1
+            }
+
+            visible += 1
+        }
+
+        if visible < DenseLights
+        {
+            return 1
+        }
+
+        return available >= MaxTileSubdivision ? MaxTileSubdivision : 2
     }
 
     // Lists in each slice the local lights that cross it.
@@ -636,16 +701,16 @@ internal impl LightGrid
 
         let near = .sliceDepth(sliceIndex)
         let far  = .sliceDepth(sliceIndex + 1)
-        var columns: [TilesX] Vector2
-        var rows:    [TilesY] Vector2
-        for x in TilesX
+        var columns: [TilesX * MaxTileSubdivision] Vector2
+        var rows:    [TilesY * MaxTileSubdivision] Vector2
+        for x in .tilesX
         {
-            columns[x] = tileBounds(x, TilesX, .tanX, near, far)
+            columns[x] = tileBounds(x, .tilesX, .tanX, near, far)
         }
 
-        for y in TilesY
+        for y in .tilesY
         {
-            rows[y] = tileBounds(y, TilesY, .tanY, near, far)
+            rows[y] = tileBounds(y, .tilesY, .tanY, near, far)
         }
 
         for boundIndex in slice.lights
@@ -660,8 +725,8 @@ internal impl LightGrid
             let b  = Math.min(far, c.z + r)
             var x0 = 0_u32
             var y0 = 0_u32
-            var x1 = TilesX - 1
-            var y1 = TilesY - 1
+            var x1 = .tilesX - 1
+            var y1 = .tilesY - 1
             if a > 1e-4
             {
                 let minX = Math.min((c.x - r) / (a * .tanX), (c.x - r) / (b * .tanX))
@@ -673,10 +738,10 @@ internal impl LightGrid
                     continue
                 }
 
-                x0 = tile(minX, TilesX)
-                x1 = tile(maxX, TilesX)
-                y0 = tile(minY, TilesY)
-                y1 = tile(maxY, TilesY)
+                x0 = tile(minX, .tilesX)
+                x1 = tile(maxX, .tilesX)
+                y0 = tile(minY, .tilesY)
+                y1 = tile(maxY, .tilesY)
             }
 
             let dz        = Math.max(Math.max(near - c.z, c.z - far), 0)
@@ -715,7 +780,7 @@ internal impl LightGrid
                         }
                     }
 
-                    let cluster = x + y * TilesX
+                    let cluster = x + y * .tilesX
                     slice.counts[cluster] += 1
                     slice.pairs.add((cast(u64, cluster) << 32) | .localLights[boundIndex])
                 }
@@ -740,29 +805,11 @@ internal impl LightGrid
         }
     }
 
-    // Joins only the light grid's own work at each stage.
-    mtd buildParallel()
-    {
-        let grid   = me
-        let count  = .bounds.count
-        let chunks = (count + BoundChunk - 1) / BoundChunk
-        parallel for |grid, count| chunk in chunks
-        {
-            grid.boundLights(chunk * BoundChunk, Math.min(count, (chunk + 1) * BoundChunk))
-        }
-
-        .binSlices()
-        parallel for |grid| slice in Slices
-        {
-            grid.fillSlice(cast(u32, slice))
-        }
-    }
-
     // Joins the slices into the cluster table and the index list, cluster by cluster.
     mtd joinSlices()
     {
         .indices.clear()
-        let tiles = TilesX * TilesY
+        let tiles = .tilesX * .tilesY
         for slice, sliceIndex in .slices
         {
             let base = cast(u32, .indices.count)
@@ -798,11 +845,11 @@ internal impl LightGrid
         with ref .header
         {
             .viewDepth    = {-m[0, 2], -m[1, 2], -m[2, 2], -m[3, 2]}
-            .clusterScale = {cast(f32, TilesX) / me.view.width,
-                             cast(f32, TilesY) / me.view.height,
+            .clusterScale = {cast(f32, me.tilesX) / me.view.width,
+                             cast(f32, me.tilesY) / me.view.height,
                              Slices / range,
                              -cast(f32, Slices) * Math.log(me.view.nearPlane) / range}
-            .clusterCounts = [TilesX, TilesY, Slices, cast(u32, me.directional.count)]
+            .clusterCounts = [me.tilesX, me.tilesY, Slices, cast(u32, me.directional.count)]
         }
 
         .fillSections()

@@ -170,6 +170,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on Intel Arc at 1280x720, 50–51 million visible triangles took 38–52 ms at the
   median with 100 and 1,024 terrain tiles. Culling, draw preparation and command recording cost
   more CPU time with 1,024 tiles. [Scale report](../docs/reports/prism/intel-arc-scale.md)
+- Evidence: a single-pass opaque terrain prototype took 25.9–26.7 ms at the median for 50 million
+  triangles, against 47.6–47.7 ms with the prepass. Fixed and moving camera captures matched byte
+  for byte under Vulkan validation.
+  [Terrain experiments](../docs/reports/prism/intel-arc-scale.md#terrain-geometry-experiments)
 - Next: build parent clusters that simplify across internal region boundaries while retaining
   the group's outer edges. Prism can already choose between whole-primitive LODs and the
   visible pages of a dense static primitive. Its independent regional LOD chains lock shared
@@ -1075,6 +1079,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on Intel Arc at 1280x720, 10,000 point lights over a 100 m square took 1.07 ms
   median for CPU clustering and 49.20 ms for forward shading. The cluster build is a smaller
   cost than shading at this density. [Scale report](../docs/reports/prism/intel-arc-scale.md)
+- Evidence: finer screen tiles for dense, compact lights cut the forward median by 60–65% at
+  1,000 lights and the 10,000-light forward p95 from 92–103 to about 54 ms on Intel Arc. The
+  two grids produce identical images at two exposures.
+  [Paired runs](../docs/reports/prism/intel-arc-scale.md#adaptive-tiles-for-dense-lighting)
+- Evidence: on Intel Arc the Vulkan point-light share assertion in `integration/lights.swg`
+  fails on both the clustered-light change and its `9d5e403e5d` baseline. Isolate the cause
+  before using that assertion as a hardware photometry reference.
 - Decision: the light data is one upload-memory storage buffer of 16-byte texels (header,
   lights, shadow views, cluster ranges, light indices) indexed through the push constants, the
   same for the opaque, transparent and a future compute resolve; the atlas is a Depth32Float
@@ -3791,6 +3802,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   tested ray budgets. Software traversal produced diffuse bounce. The Cornell comparison failed
   on the same adapter, and the isolated one-triangle query returned a zero result.
   [Ray-query measurements](../docs/reports/prism/intel-arc-ray-queries.md#sponza-diffuse-gi)
+- Evidence: compiling only software traversal for frames without a top-level acceleration
+  structure reduced Sponza's median probe trace by 6.6–7.1% on Intel Arc across two cameras
+  and two ray budgets. The renderer selects the traversal pipeline from the acceleration
+  structure available to the frame.
 - Next: isolate the one-triangle failure on Intel before comparing traversal cost. Measure the
   software path on a ray-query-free device. Add parallax-corrected reflection captures and
   offline-baked probes for static scenes.

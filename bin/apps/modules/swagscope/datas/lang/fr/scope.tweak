@@ -282,6 +282,7 @@ home_ResumeShare Reprendre à % %%
 home_PageShort p. % / %
 home_Folders Dossiers
 home_Places Emplacements
+home_NoPlaces Aucun emplacement connu n'est disponible.
 home_Clear Effacer
 home_RemoveRecent Retirer des fichiers récents
 home_RemoveRecentTitle Retirer le fichier récent

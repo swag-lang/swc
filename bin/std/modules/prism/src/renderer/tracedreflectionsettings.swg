@@ -20,6 +20,7 @@ struct TracedReflectionSettings
 {
     public
     {
+        #[AppliesOnLoad, Gui.Properties.Description("Applies when a scene is next loaded.")]
         enabled:         bool          // Whether frames trace them, where the device can; off by default.
         resolution:      ScreenSpaceResolution = .Half     // Resolution of the traced rays and of their resolve; the accumulation upsamples it.
         maxRoughness:    f32 = 1       // Roughest perceptual roughness that traces rays; rougher surfaces keep the fallback.

@@ -136,3 +136,75 @@ struct PropCtrlGoldenData
     #[Category("Advanced/Export"), Name("Scale")]
     scale: f32 = 2
 }
+
+// --- Groups ------------------------------------------------------------------
+//
+// Nested structures five levels deep: groups with and without an `enabled` switch, a switch
+// that is off, and changes hidden in folded groups.
+
+enum PropGroupResolution
+{
+    Full
+    Half
+    Quarter
+}
+
+struct PropGroupSample
+{
+    radius:  f32 = 1.5
+    samples: s32 = 8
+}
+
+struct PropGroupFalloff
+{
+    enabled:  bool = true
+    strength: f32  = 0.5
+    sample:   PropGroupSample
+}
+
+struct PropGroupDetail
+{
+    scale:   f32 = 1
+    falloff: PropGroupFalloff
+}
+
+struct PropGroupTemporal
+{
+    jitter:    bool
+    blend:     f32 = 0.05
+    clipGamma: f32 = 1.25
+}
+
+struct PropGroupShading
+{
+    enabled:  bool = true
+    temporal: PropGroupTemporal
+    detail:   PropGroupDetail
+}
+
+struct PropGroupReflections
+{
+    #[Properties.Description("Applies when a scene is next loaded.")]
+    enabled:      bool
+    resolution:   PropGroupResolution = .Half
+    maxRoughness: f32 = 1
+}
+
+struct PropGroupFog
+{
+    enabled: bool = true
+    density: f32  = 0.02
+    height:  f32  = 10
+}
+
+struct PropGroupData
+{
+    #[Properties.Category("Lighting")]
+    exposure: f32 = 0
+    #[Properties.Category("Lighting")]
+    screenSpace: PropGroupShading
+    #[Properties.Category("Lighting")]
+    tracedReflections: PropGroupReflections
+    #[Properties.Category("Lighting")]
+    volumetricFog: PropGroupFog
+}

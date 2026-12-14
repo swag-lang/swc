@@ -46,18 +46,21 @@ struct GlobalIlluminationSettings
 {
     public
     {
-        enabled:          bool                      // Whether probes give the diffuse indirect light, where the device traces rays.
-        probeSpacing:     f32     = 1               // Distance between neighbor probes of the finest cascade, in meters.
-        probeCounts:      [3] u32 = [16, 8, 16]     // Probes of each cascade along X, Y and Z, from two to 64 each.
-        cascades:         u32     = 3               // Cascades, from one to four, each twice as coarse as the previous one.
-        raysPerProbe:     u32     = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
-        rayBudget:        u32     = 131072          // Rays traced per frame, across the cascades: new probes first, then those whose light changed, then the others in turn; an inactive probe costs its 32 fixed rays.
-        hysteresis:       f32     = 0.995           // Fraction of the previous irradiance kept per frame since a probe's last update, from zero to below one; after an edit of the lighting, a plain mean of the updates since, from 0.3.
-        bias:             f32     = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
-        proxyError:       f32     = 0.5             // Error a streamed primitive's traced level of detail may have, as a fraction of the finest spacing.
-        intensity:        f32     = 1               // Scale of the indirect light, one for physically consistent light.
-        debugView:        ProbeDebugView            // What a debug view shows.
-        useRadianceCache: bool                      // Enables the experimental world-space bounce cache.
+        #[AppliesOnLoad, Gui.Properties.Description("Applies when a scene is next loaded.")]
+        enabled: bool     // Whether probes give the diffuse indirect light, where the device traces rays.
+        #[AppliesOnLoad, Gui.Properties.Description("Applies when a scene is next loaded.")]
+        probeSpacing: f32     = 1               // Distance between neighbor probes of the finest cascade, in meters.
+        probeCounts:  [3] u32 = [16, 8, 16]     // Probes of each cascade along X, Y and Z, from two to 64 each.
+        cascades:     u32     = 3               // Cascades, from one to four, each twice as coarse as the previous one.
+        raysPerProbe: u32     = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
+        rayBudget:    u32     = 131072          // Rays traced per frame, across the cascades: new probes first, then those whose light changed, then the others in turn; an inactive probe costs its 32 fixed rays.
+        hysteresis:   f32     = 0.995           // Fraction of the previous irradiance kept per frame since a probe's last update, from zero to below one; after an edit of the lighting, a plain mean of the updates since, from 0.3.
+        bias:         f32     = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
+        #[AppliesOnLoad, Gui.Properties.Description("Applies when a scene is next loaded.")]
+        proxyError:       f32 = 0.5          // Error a streamed primitive's traced level of detail may have, as a fraction of the finest spacing.
+        intensity:        f32 = 1            // Scale of the indirect light, one for physically consistent light.
+        debugView:        ProbeDebugView     // What a debug view shows.
+        useRadianceCache: bool               // Enables the experimental world-space bounce cache.
     }
 }
 

@@ -20,14 +20,21 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     return false
 }
 
+// Picks the lighting `label` among the segments of the Light page.
 func chooseModelLighting(sheet: *OptionSheet.View, label: string)
 {
-    Swag.require(sheet.activateRow(Viewers.Model.texts().ui_LightingMode))
-    Swag.require(sheet.activateRow(label))
-    sheet.back()
+    let row = ref sheet.page.rows[0]
+    Swag.require(row.kind == .Segments)
+    for segment, index in row.segments where deref segment == label
+    {
+        discard sheet.activateRow(Viewers.Model.texts().ui_LightingMode, cast(s32, index) + 1)
+        return
+    }
+
+    Swag.require(false, label)
 }
 
-// The grid starts hidden and follows Debug Display.
+// The options keep to what a reader changes, and every drawing has its own switch.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -41,7 +48,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     Swag.require(not view.gridSettings().visible)
 
     let strings = Viewers.Model.texts()
-    Swag.require(strings.ui_DebugDisplay == "Affichage de débogage")
+    Swag.require(strings.ui_Inspect == "Inspection")
     discard host.render(window)
     let middle = window.readingLine.surfaceRect().vertCenter()
     for button in view.info.children
@@ -65,13 +72,8 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     discard runModelLensRow(ref host, view, strings.cmd_ShowWireframe)
     Swag.require(view.settings.normalsVisible and view.settings.wireframeVisible)
 
-    discard runModelLensRow(ref host, view, strings.cmd_ShowGrid)
-    Swag.require(runModelLensRow(ref host, view, strings.cmd_HideDebugDisplay))
-    Swag.require(not view.gridSettings().visible and view.settings.gridVisible)
-    host.keyPress(.G)
-    Swag.require(not view.gridSettings().visible and view.settings.gridVisible)
-    Swag.require(not runModelLensRow(ref host, view, strings.cmd_ShowDebugDisplay))
-    Swag.require(view.gridSettings().visible)
+    Swag.require(not runModelLensRow(ref host, view, strings.cmd_ShowGrid))
+    Swag.require(view.gridSettings().visible and view.settings.gridVisible)
 
     discard runModelLensRow(ref host, view, strings.cmd_RestoreSceneLighting)
     discard runModelLensRow(ref host, view, strings.cmd_ShowEnvironmentBackground)
@@ -82,76 +84,57 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     var page: OptionSheet.Page
     view.describeOptions(ref page)
     let rows = page.rows.toSlice()
-    Swag.require(rows.count == 6)
-    for row in rows[0 until 5]
-    {
-        Swag.require(row.kind == .Link)
-    }
+    Swag.require(rows.count == 7)
+    Swag.require(rows[0].kind == .Link and
+                 rows[0].label.text == strings.ui_Light and
+                 rows[0].value.text == strings.ui_SceneLighting)
+    Swag.require(rows[1].kind == .Link and
+                 rows[1].label.text == strings.ui_Inspect and
+                 rows[1].value.text == strings.ui_Normals)
+    Swag.require(rows[2].kind == .Toggle and rows[2].label.text == strings.ui_Grid and rows[2].checked)
+    Swag.require(rows[3].kind == .Toggle and rows[3].label.text == strings.ui_Wireframe and rows[3].checked)
+    Swag.require(rows[4].kind == .Link and
+                 rows[4].label.text == strings.ui_RenderQuality and
+                 rows[4].value.text == strings.ui_QualityHigh)
+    Swag.require(rows[5].kind == .Action and
+                 rows[5].label.text == strings.ui_RendererOptions and
+                 rows[5].closesSheet)
+    Swag.require(rows[6].kind == .Action and rows[6].label.text == strings.cmd_ResetModelOptions)
 
-    Swag.require(rows[0].label.text == strings.ui_RenderView and rows[0].value.text == strings.ui_Shaded)
-    Swag.require(rows[1].label.text == strings.ui_Light and rows[1].value.text == strings.ui_SceneLighting)
-    Swag.require(rows[2].label.text == strings.ui_Display and rows[2].value.text == strings.ui_GridCellAuto)
-    Swag.require(rows[3].label.text == strings.ui_Performance and
-                 rows[3].value.text == strings.ui_QualityHigh)
-    Swag.require(rows[4].label.text == strings.ui_Debug and rows[4].value.text == Format.toString(strings.ui_SwitchesOn, 2))
-    Swag.require(rows[5].kind == .Action and rows[5].label.text == strings.cmd_ResetModelOptions)
-
-    var mode: OptionSheet.Page
-    rows[0].buildLink(ref mode)
-    Swag.require(mode.rows.count == 9 and mode.rows[0].checked)
-    Swag.require(mode.rows[1].label.text == strings.ui_AmbientOcclusion)
-    for row in mode.rows
-    {
-        Swag.require(row.shortcut.isEmpty(), row.label.text)
-    }
-
-    Swag.require(mode.rows[1].disabled == not view.canShowRenderView(.AmbientOcclusion))
+    var inspect: OptionSheet.Page
+    rows[1].buildLink(ref inspect)
+    let inspectRows = inspect.rows.toSlice()
+    Swag.require(inspectRows.count == 6 and
+                 inspectRows[0].kind == .Choice and
+                 inspectRows[0].label.text == strings.ui_Shaded and
+                 inspectRows[0].checked and
+                 inspectRows[1].label.text == strings.ui_ShadingNormals and
+                 inspectRows[2].label.text == strings.ui_Roughness and
+                 inspectRows[3].label.text == strings.ui_AmbientOcclusion and
+                 inspectRows[3].disabled == not view.canShowRenderView(.AmbientOcclusion) and
+                 inspectRows[4].kind == .Toggle and
+                 inspectRows[4].label.text == strings.ui_Bounds and
+                 not inspectRows[4].checked and
+                 inspectRows[5].label.text == strings.ui_Normals and
+                 inspectRows[5].checked)
 
     var light: OptionSheet.Page
-    rows[1].buildLink(ref light)
+    rows[0].buildLink(ref light)
     let lightRows = light.rows.toSlice()
     Swag.require(lightRows.count == 4 and
-                 lightRows[0].kind == .Link and
+                 lightRows[0].kind == .Segments and
                  lightRows[0].label.text == strings.ui_LightingMode and
-                 lightRows[0].value.text == strings.ui_SceneLighting and
+                 lightRows[0].selected == 1 and
                  lightRows[1].kind == .Stepper and
                  lightRows[2].kind == .Toggle and
                  lightRows[2].checked and
                  lightRows[3].kind == .Stepper)
 
-    var display: OptionSheet.Page
-    rows[2].buildLink(ref display)
-    Swag.require(display.rows.count == 1 and display.rows[0].label.text == strings.ui_Grid)
-    var grid: OptionSheet.Page
-    display.rows[0].buildLink(ref grid)
-    let gridRows = grid.rows.toSlice()
-    Swag.require(gridRows.count == 3 and
-                 gridRows[0].label.text == strings.ui_Grid and
-                 gridRows[1].kind == .Stepper and
-                 gridRows[2].kind == .Stepper)
-
-    var debug: OptionSheet.Page
-    rows[4].buildLink(ref debug)
-    let debugRows = debug.rows.toSlice()
-    Swag.require(debugRows.count == 5 and
-                 debugRows[0].label.text == strings.ui_DebugDisplay and
-                 debugRows[0].checked and
-                 debugRows[1].kind == .Link and
-                 debugRows[1].label.text == strings.ui_RenderDiagnostics and
-                 debugRows[2].label.text == strings.ui_Bounds and
-                 not debugRows[2].checked and
-                 debugRows[3].label.text == strings.ui_Normals and
-                 debugRows[3].checked and
-                 debugRows[4].label.text == strings.ui_Wireframe and
-                 debugRows[4].checked)
-
-    var performance: OptionSheet.Page
-    rows[3].buildLink(ref performance)
-    let performanceRows = performance.rows.toSlice()
-    Swag.require(performanceRows.count == 5 and performanceRows[0].label.text == strings.ui_RenderQuality)
-    Swag.require(performanceRows[3].kind == .Choice and
-                 performanceRows[3].label.text == strings.ui_QualityHigh and
-                 performanceRows[3].checked)
+    var quality: OptionSheet.Page
+    rows[4].buildLink(ref quality)
+    let qualityRows = quality.rows.toSlice()
+    Swag.require(quality.isChoiceList() and qualityRows.count == 4)
+    Swag.require(qualityRows[2].label.text == strings.ui_QualityHigh and qualityRows[2].checked)
 
     let stateFile = Testing.tempFilePath("scope-model-options-", ".scc")
     host.app.setStatePath(stateFile)
@@ -175,9 +158,10 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
         sheet.afterChoice = .Stay
         Swag.require(sheet.activateRow(labels.ui_Light))
         chooseModelLighting(sheet, labels.ui_Daylight)
+        Swag.require(sheet.page.rows[0].selected == 0)
         Swag.require(sheet.page.rows[1].value.text == "12:00")
         Swag.require(sheet.activateRow(labels.ui_SolarTime, 1) and sheet.page.rows[1].value.text == "12:30")
-        let daylight = Viewers.Model.renderSettings(ref view.settings, false, .None)
+        let daylight = Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, .None)
         Swag.require(daylight.solarSky.enabled and
                      daylight.solarSky.hour == 12.5 and
                      daylight.background == .Environment)
@@ -195,17 +179,17 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
         Swag.require(sheet.page.rows[1].value.text == "6:00")
         Swag.require(not sheet.page.rows[1].canDecrease)
         chooseModelLighting(sheet, labels.ui_SceneLighting)
-        Swag.require(sheet.page.rows[0].value.text == labels.ui_SceneLighting)
+        Swag.require(sheet.page.rows[0].selected == 1)
         host.keyPress(.D0, .Shift)
         Swag.require(view.showsNeutralLighting() and
-                     sheet.page.rows[0].value.text == labels.ui_NeutralLighting and
+                     sheet.page.rows[0].selected == 2 and
                      sheet.page.rows.count == 1)
         host.keyPress(.NumPad1)
-        Swag.require(not view.showsNeutralLighting() and sheet.page.rows[0].value.text == labels.ui_SceneLighting)
+        Swag.require(not view.showsNeutralLighting() and sheet.page.rows[0].selected == 1)
         chooseModelLighting(sheet, labels.ui_NeutralLighting)
         Swag.require(view.showsNeutralLighting())
         sheet.back()
-        Swag.require(sheet.activateRow(labels.ui_RenderView))
+        Swag.require(sheet.activateRow(labels.ui_Inspect))
         Swag.require(sheet.page.rows[0].checked)
         if view.canShowRenderView(.AmbientOcclusion)
         {
@@ -217,8 +201,8 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
         Swag.require(sheet.activateRow(labels.ui_Light))
         chooseModelLighting(sheet, labels.ui_SceneLighting)
         sheet.back()
-        Swag.require(sheet.activateRow(labels.ui_Performance))
-        Swag.require(sheet.activateRow(labels.ui_QualityMedium) and view.settings.quality == .Medium)
+        Swag.require(sheet.activateRow(labels.ui_RenderQuality))
+        Swag.require(sheet.activateRow(labels.ui_QualityMedium) and view.prism.quality == .Medium)
         sheet.close()
     }
 
@@ -239,7 +223,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     Swag.require(view.settings.solarSky and view.settings.solarMinute == 720)
     Swag.require(view.settings.exposureStops == 0 and
                  not view.settings.environmentBackground and
-                 view.settings.quality == .High)
+                 view.prism.quality == .High)
     Swag.require(not view.settings.gridVisible and not view.settings.normalsVisible)
     Swag.require((view.camera.position() - view.initialCamera.position()).length() < 1e-5)
 }
@@ -278,7 +262,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
 
     host.keyPress(.D0)
     Swag.require(view.showsNeutralLighting())
-    Swag.require(Viewers.Model.renderSettings(ref view.settings, false, view.renderView()).neutralLighting)
+    Swag.require(Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, view.renderView()).neutralLighting)
     host.keyPress(.D1)
     Swag.require(not view.showsNeutralLighting())
 
@@ -296,7 +280,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     let strings = Viewers.Model.texts()
     discard runModelLensRow(ref host, view, strings.ui_AmbientOcclusion)
     Swag.require(view.renderView() == .AmbientOcclusion)
-    let ao = Viewers.Model.renderSettings(ref view.settings, false, view.renderView())
+    let ao = Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, view.renderView())
     Swag.require(ao.screenSpace.debugView == .AmbientOcclusion and ao.screenSpace.occlusion.enabled)
 
     discard host.render(window)
@@ -316,12 +300,26 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     Swag.require(not stats.gpuTimed or stats.passMs("screen-space debug view") > 0)
     Swag.require(prismView.frameFailure().isEmpty())
 
-    discard runModelLensRow(ref host, view, strings.ui_Reflections)
-    Swag.require(view.renderView() == .Reflections)
-    let reflections = Viewers.Model.renderSettings(ref view.settings, false, view.renderView())
+    // A renderer diagnostic is not an option of the sheet: the lens offers it once searched for.
+    var search  = Testing.lensResults(strings.ui_Reflections)
+    var entries = Viewer.LensEntries.create(ref search, "3D model", host.theme)
+    view.describeLens(ref entries)
+    let title = Format.toString("% · %", strings.ui_Diagnostic, strings.ui_Reflections)
+    var found: bool
+    for entry in search.sections[0]!.entries where entry.title == title
+    {
+        found = entry.id == "scope.model.configure" and
+                entry.arguments.count == 1 and
+                entry.arguments[0] == "--diagnostic=reflections"
+    }
+
+    Swag.require(found)
+    view.sendCommandEvent("scope.model.configure", ["--diagnostic=reflections"])
+    Swag.require(view.renderView() == .Reflections and view.diagnostic().name == "reflections")
+    let reflections = Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, view.renderView())
     Swag.require(reflections.screenSpace.reflections.enabled)
     host.keyPress(.D1)
     Swag.require(view.renderView() == .None)
-    let natural = Viewers.Model.renderSettings(ref view.settings, false, view.renderView())
+    let natural = Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, view.renderView())
     Swag.require(not natural.screenSpace.occlusion.enabled and not natural.screenSpace.reflections.enabled)
 }

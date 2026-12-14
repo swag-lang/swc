@@ -9,12 +9,13 @@ struct ViewHud
 {
     public
     {
-        visible:   bool = true            // Whether the view draws any text over its frames.
-        modes:     bool = true            // The top-left panel of active render and animation modes.
-        log:       bool = true            // Actual work and first-frame timing in the bottom-right panel.
-        frameRate: bool = true            // The frame rate and the CPU and GPU times at the bottom left; measures the frames.
-        scale:     f32  = 1               // Pixels of the frame per logical pixel of the text, for dense displays.
-        style:     DebugDraw.HudStyle     // Sizes in logical pixels, and colors.
+        visible:   bool = true     // Whether the view draws any text over its frames.
+        modes:     bool = true     // The top-left panel of active render and animation modes.
+        log:       bool = true     // Actual work and first-frame timing in the bottom-right panel.
+        frameRate: bool = true     // The frame rate and the CPU and GPU times at the bottom left; measures the frames.
+        #[Gui.Properties.Hidden]
+        scale: f32 = 1     // Pixels of the frame per logical pixel of the text, for dense displays.
+        style: DebugDraw.HudStyle     // Sizes in logical pixels, and colors.
     }
 }
 

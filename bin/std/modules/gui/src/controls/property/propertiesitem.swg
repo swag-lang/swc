@@ -27,6 +27,12 @@ enum PropertiesItemFlags
     Header     // Marks a non-collapsible heading row.
     Spacer     // Marks a vertical spacing row.
     Note       // Marks an informational note row.
+
+    // A nested structure shown as a group: a chevron and its name over its indented fields, in
+    // every presentation. GroupSwitch marks the `enabled` field of a group, built but hidden,
+    // whose check box the group header carries.
+    Group           // Marks the header row of a nested structure.
+    GroupSwitch     // Marks the `enabled` field hoisted into its group header.
 }
 
 // Stores one row of a [[Gui.Properties]] grid: its window, its bound field, its editors, and its validation state.
@@ -123,6 +129,13 @@ struct PropertiesItem
     // Grid only: height of the value cell (label + editor) on its own. The row grows below
     // it to host the validation message bar, so we keep the base height to restore/recompute.
     valueCellHeight: f32
+
+    // Group rows (properties.groups.swg): the hoisted `enabled` field and the check box the
+    // header shows for it, and the last visible descendant the guide under the chevron reaches.
+    groupSwitch:      maybe *PropertiesItem
+    late switchCheck: *CheckButton
+    guideEnd:         maybe *PropertiesItem
+    faded:            bool     // Whether the row's words are faint under a group switched off.
 
     // Dynamic-array editor cache. Keep it separate from the public application payloads.
     arrayElementCount: u64

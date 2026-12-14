@@ -57,20 +57,22 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Progress: the bounds of each placed mesh and of the scene, the vertex normals as lines (one
   vertex out of every so many past 65536), the wireframe (outline and creases of each primitive)
   are drawn through `Prism.DebugDraw` (std.prism.027) as retained batches written when the scene
-  shows (`viewers/model/debugviews.swg`). The first page of the options sheet links to each group
-  and shows its settings.
-  The groups are Light (environment background, exposure, environment rotation), Grid (grid,
-  cell, major cell), Overlays (bounds, normals, wireframe, mode panel, log), Performance (render
-  quality, frame rate) and Animation
-  when the scene has clips. Every on-off option is a `ViewSwitch` with a toggle and
-  a Show/Hide lens command (G, B, N and W for the grid, bounds, normals and wireframe), the
-  exposure and the environment rotation are lens commands each way. Debug Display gates all
-  inspection drawings and text while remembering
-  the individual switches. The frame rate is on by default. The timing line shows
-  the display cadence and Prism's measured CPU work and GPU pass time. Active modes share the top-left
-  panel. The bottom-right log shows up to five recent lines for actual preparation work and the
-  first frame, and expires each line independently. The Vulkan
-  tests of the viewer run on Linux under lavapipe.
+  shows (`viewers/model/debugviews.swg`). The options sheet keeps to what a reader of a model
+  changes, as a material inspector of a 3D viewer does: Light (daylight, scene or neutral side by
+  side, then the solar time, exposure, environment background and rotation that apply), Inspect
+  (shaded, shading normals, roughness or ambient occlusion, then the bounds and normals), the
+  Grid and Wireframe toggles on the first page, Animation when the scene has clips, Quality and
+  Reset. Every drawing is a `ViewSwitch` with its own toggle and Show/Hide lens command (G, B and
+  N for the grid, bounds and normals); no master switch gates them. The renderer's own buffers
+  (indirect diffuse, reflections and their coverage, bent normals, motion vectors, the probe
+  views and the instance BVH) are not options: `scope.model.setDiagnostic` names each of them for
+  automation, and the lens lists them under Renderer Diagnostic once something is typed, until
+  Prism describes them itself (std.prism.050). Every other renderer setting is in Prism's own
+  options: the general options hold the defaults each model opens with, saved with Scope's
+  state, and list the shown model's settings first; the options sheet opens them with Renderer
+  Options. Settings the viewer drives from its light and inspection controls are hidden there,
+  and a setting read on upload waits for the next model instead of reloading the scene. The
+  Vulkan tests of the viewer run on Linux under lavapipe.
 - Next: draw the views with the palette roles of the active theme instead of fixed colors, make
   the normals and wireframe follow a playing animation, build the batches on the import worker
   for very large scenes, and add unlit base color, normals as colors and a UV checker.
@@ -111,9 +113,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.008 — Show a reference grid under the model
 
 - Evidence: a model floating on the background gives no sense of its scale or orientation.
-- Progress: the grid of std.prism.027 starts hidden. The reading line, options sheet, lens
-  and G shortcut control it while Debug Display is enabled. The options set the minor cell, on a
-  1-2-5 series or Auto, which follows the scene radius, and the minor cells per major cell.
+- Progress: the grid of std.prism.027 starts hidden. The reading line, the first page of the
+  options sheet, the lens and the G shortcut show and hide it. Its minor cell is the power of ten
+  that cuts the scene radius into about ten cells, with a major cell every ten.
 - Done when: the grid appears under every glTF fixture at a readable density, and a viewer test
   checks the toggle and the settings.
 - Related: std.prism.027

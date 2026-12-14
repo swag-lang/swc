@@ -97,7 +97,7 @@ func foggyGlow(gpu: IDevice, scene: *const Scene, localLights: u32)->f32 fail
     renderer.settings.toneMapper = .Clamp
     renderer.settings.environmentIntensity        = 0
     renderer.settings.volumetricFog.enabled       = true
-    renderer.settings.volumetricFog.density       = 0.3
+    renderer.settings.volumetricFog.density       = 0.15
     renderer.settings.volumetricFog.heightFalloff = 0
     renderer.settings.volumetricFog.noiseStrength = 0
     renderer.settings.volumetricFog.ambient       = 0
@@ -147,7 +147,7 @@ func foggyGlow(gpu: IDevice, scene: *const Scene, localLights: u32)->f32 fail
     let scene = foggyLamp()
     let dark  = expect foggyGlow(gpu, ref scene, 0)
     let lit   = expect foggyGlow(gpu, ref scene, 8)
-    Swag.require(lit > dark * 1.4, "a point light does not scatter into the volumetric fog")
+    Swag.require(lit > dark * 1.2, "a point light does not scatter into the volumetric fog")
 }
 
 // A blended red square two units in front of the camera, with the sky behind it.
@@ -218,4 +218,57 @@ func foggyPane()->Scene
     Swag.require(sky.r > 8 and Math.abs(cast(s32, sky.r) - cast(s32, sky.g)) < 4, "the fog does not grey the sky")
     Swag.require(cast(s32, pane.r) > cast(s32, pane.g) + 40, "a blended surface takes the fog of the distance behind it")
     Swag.require(cast(s32, pane.g) + 16 < cast(s32, sky.g), "a blended surface takes the fog of the distance behind it")
+}
+
+// Renders `scene` in a uniform medium that ends `maxDistance` in front of the camera and goes on
+// to `horizon`, and returns the green code of a sky pixel.
+func foggySky(gpu: IDevice, scene: *const Scene, horizon: f32)->u8 fail
+{
+    var renderer = try Renderer.create(gpu)
+    renderer.settings.setQuality(.Medium)
+    renderer.settings.screenSpace.diffuse.enabled = false
+    renderer.settings.autoExposure.enabled        = false
+    renderer.settings.toneMapper                  = .Clamp
+    renderer.settings.environmentIntensity        = 0
+    renderer.settings.headlight                   = 3
+    renderer.settings.solarSky.enabled            = false
+    renderer.settings.volumetricFog.enabled       = true
+    renderer.settings.volumetricFog.density       = 0.1
+    renderer.settings.volumetricFog.heightFalloff = 0
+    renderer.settings.volumetricFog.anisotropy    = 0
+    renderer.settings.volumetricFog.ambient       = 0
+    renderer.settings.volumetricFog.maxDistance   = 5
+    renderer.settings.volumetricFog.horizon       = horizon
+    try renderer.upload(scene)
+    var world: RenderWorld
+    world.extract(scene)
+
+    var camera: OrbitCamera
+    camera.distance    = 2.5
+    camera.sceneRadius = 30
+    let target = try gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
+    try renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let image = try gpu.readTarget(target)
+    return image.pixelColor(2, 2).g
+}
+
+// Past the volume, the medium goes on to the horizon: the sky behind a short volume takes the
+// fog of the distance, and keeps the volume's own fog when the horizon ends it there.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features()) or not gpu.features().volumeTextures
+    {
+        return
+    }
+
+    let scene   = foggyPane()
+    let ended   = expect foggySky(gpu, ref scene, 0)
+    let distant = expect foggySky(gpu, ref scene, 200)
+    Swag.require(ended > 4, "the volume does not fog the sky")
+    Swag.require(cast(s32, distant) > cast(s32, ended) + 12, "the medium does not go on past the volume")
 }

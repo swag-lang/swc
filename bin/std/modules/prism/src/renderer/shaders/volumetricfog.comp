@@ -18,7 +18,7 @@
 // camera that the slices do not crowd within a few units of it.
 float fogNear(ScreenView view, float far)
 {
-    return max(linearDepth(view, 0.0), far * 1e-3);
+    return max(linearDepth(view, 0.0), far * 1e-2);
 }
 
 // Returns the view depth at slice coordinate `s` of `slices`.
@@ -93,6 +93,8 @@ void main()
 
 #endif
 
+#if defined(FOG_INJECT) || defined(FOG_COMPOSE)
+
 #ifdef FOG_INJECT
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -120,11 +122,27 @@ PRISM_PUSH_CONSTANTS
     vec4 wind;           // World-space offset of the density noise, then the scattered share of the probes' radiance.
 } pc;
 
-// Returns the cell columns across and rows down.
-uvec2 gridSize()
+#else
+
+PRISM_PUSH_CONSTANTS
 {
-    return uvec2(pc.size & 0xFFFFu, pc.size >> 16);
-}
+    uint fog;
+    uint depth;
+    uint view;
+    uint slices;
+    uvec2 size;
+    float far;
+    float exposure;
+    vec4 medium;         // Density, base height, height falloff, anisotropy.
+    vec4 extra;          // Unit direction toward a light outside the light data, then the horizon: how far sky pixels see the medium, zero to end it at the volume.
+    vec4 extraRadiance;  // Scattered share of that light's illuminance, zero for none.
+    vec4 ambient;        // Irradiance texture entry as bits, scattered share of its average radiance, of the lights.
+    uvec4 lights;        // Light data entry, unused, FogLight flags, unused.
+} pc;
+
+layout(location = 0) out vec4 fragment;
+
+#endif
 
 const uint FogLightData    = 1u;   // The light data lists the scene's lights.
 const uint FogLightShadows = 2u;   // The shadow atlas holds their shadow views.
@@ -186,6 +204,64 @@ FogLight fogLight(uint index)
     return light;
 }
 
+float phaseHenyeyGreenstein(float cosine, float anisotropy)
+{
+    float g2 = anisotropy * anisotropy;
+    float denominator = max(1.0 + g2 - 2.0 * anisotropy * cosine, 1e-3);
+    return (1.0 - g2) / (4.0 * Pi * denominator * sqrt(denominator));
+}
+
+// Returns the extinction of the height profile at world height `y`, without the noise.
+float profileAt(float y)
+{
+    return pc.medium.z > 0.0 ? pc.medium.x * exp(-max(y - pc.medium.y, 0.0) * pc.medium.z) : pc.medium.x;
+}
+
+// Returns the optical depth of the height profile from `position` along the unit `direction` over
+// `distance`: constant below the base height, then decaying exponentially above it.
+float opticalDepth(vec3 position, vec3 direction, float distance)
+{
+    float falloff = pc.medium.z;
+    if (falloff <= 0.0)
+        return pc.medium.x * distance;
+
+    float below = position.y - pc.medium.y;
+    float level  = 0.0;
+    if (below < 0.0)
+    {
+        // The constant layer under the base height, crossed upward or not left at all.
+        level = direction.y > 0.0 ? min(-below / direction.y, distance) : distance;
+        position += direction * level;
+        distance -= level;
+    }
+
+    float rate = falloff * direction.y;
+    float decayed = abs(rate * distance) < 1e-4 ? distance : (1.0 - exp(-rate * distance)) / rate;
+    return pc.medium.x * level + profileAt(position.y) * decayed;
+}
+
+// Returns the light that arrives at a point with `illuminance` toward the unit `towardLight` and
+// scatters along the unit `ray`, per unit of extinction, after `depth` of optical depth through the
+// medium on its way. The beam keeps its transmittance and scatters through the phase function; the
+// share it lost scatters once more, with the albedo, isotropically, which stands for the multiple
+// scattering that keeps dense fog bright.
+vec3 scatteredLight(vec3 illuminance, vec3 towardLight, vec3 ray, float depth)
+{
+    float transmittance = exp(-depth);
+    float phase = phaseHenyeyGreenstein(dot(ray, towardLight), clamp(pc.medium.w, -0.95, 0.95));
+    return illuminance * (transmittance * phase + (1.0 - transmittance) * pc.ambient.z * (0.25 / Pi));
+}
+
+#endif
+
+#ifdef FOG_INJECT
+
+// Returns the cell columns across and rows down.
+uvec2 gridSize()
+{
+    return uvec2(pc.size & 0xFFFFu, pc.size >> 16);
+}
+
 float hashNoise(vec3 p)
 {
     p = fract(p * 0.1031);
@@ -205,33 +281,26 @@ float valueNoise(vec3 p)
     return mix(mix(a, b, f.y), mix(c, d, f.y), f.z);
 }
 
-float phaseHenyeyGreenstein(float cosine, float anisotropy)
-{
-    float g2 = anisotropy * anisotropy;
-    float denominator = max(1.0 + g2 - 2.0 * anisotropy * cosine, 1e-3);
-    return (1.0 - g2) / (4.0 * Pi * denominator * sqrt(denominator));
-}
-
 // Returns the extinction of the medium at `position`: the height profile, shaped by two octaves
 // of value noise that the wind carries, the finer one faster, so the medium drifts and churns.
 float extinctionAt(vec3 position)
 {
-    float heightDensity = pc.medium.z > 0.0
-        ? exp(-max(position.y - pc.medium.y, 0.0) * pc.medium.z)
-        : 1.0;
+    float heightDensity = profileAt(position.y);
     if (pc.extraRadiance.w <= 0.0)
-        return pc.medium.x * heightDensity;
+        return heightDensity;
 
     vec3 drift = pc.wind.xyz;
     float coarse = valueNoise((position - drift) * 0.19);
     float detail = valueNoise((position - drift * 1.7) * 0.71 + 19.17);
     float material = mix(1.0, mix(0.35, 1.65, coarse * 0.7 + detail * 0.3), pc.extraRadiance.w);
-    return pc.medium.x * heightDensity * material;
+    return heightDensity * material;
 }
 
 // Returns whether the light toward `towardLight` reaches `position`, from the visible depth along
 // four jittered probes toward it, as far as half the depth of the point: the occlusion of a light
-// without a shadow view.
+// without a shadow view. A visible surface blocks a probe behind it within a fifth of its depth, the
+// thickness it is assumed to have, so that a nearer surface does not shadow the medium far behind
+// it.
 float screenVisibility(ScreenView view, vec3 position, float depth, vec3 towardLight, float jitter)
 {
     for (int i = 0; i < 4; ++i)
@@ -250,7 +319,9 @@ float screenVisibility(ScreenView view, vec3 position, float depth, vec3 towardL
         if (blockerDepth >= 1.0)
             continue;
 
-        if (linearDepth(view, blockerDepth) + max(probeDistance * 0.025, 1e-3) < probeDistance)
+        float blocker = linearDepth(view, blockerDepth);
+        float behind = probeDistance - blocker;
+        if (behind > max(probeDistance * 0.025, 1e-3) && behind < blocker * 0.2)
             return 0.0;
     }
 
@@ -377,7 +448,7 @@ uint lightClusterLight(uint entry)
 // extinction, along the unit `ray` from the camera.
 vec3 sceneLight(ScreenView view, vec3 position, float depth, vec3 ray, float jitter)
 {
-    float anisotropy = clamp(pc.medium.w, -0.95, 0.95);
+    float far = pc.extra.w;
     uint flags = pc.lights.z & 0xFFu;
     bool shadows = (flags & FogLightShadows) != 0u;
     vec3 result = vec3(0.0);
@@ -390,8 +461,9 @@ vec3 sceneLight(ScreenView view, vec3 position, float depth, vec3 ray, float jit
         float visibility = shadows && light.shadowView != FogNoShadow
             ? cascadeVisibility(view, light, position, depth)
             : screenVisibility(view, position, depth, towardLight, jitter);
+        // The sun crosses the medium up to the far end of the volume.
         if (visibility > 0.0)
-            result += light.intensity * (visibility * phaseHenyeyGreenstein(dot(ray, towardLight), anisotropy));
+            result += scatteredLight(light.intensity * visibility, towardLight, ray, opticalDepth(position, towardLight, far));
     }
 
     uint budget = pc.lights.z >> 8;
@@ -413,7 +485,9 @@ vec3 sceneLight(ScreenView view, vec3 position, float depth, vec3 ray, float jit
 
         if (localShadows && light.shadowView != FogNoShadow)
             arriving *= localVisibility(view, light, -toLight);
-        result += arriving * phaseHenyeyGreenstein(dot(ray, normalize(toLight)), anisotropy);
+        float distance = length(toLight);
+        vec3 towardLight = toLight / max(distance, 1e-6);
+        result += scatteredLight(arriving, towardLight, ray, opticalDepth(position, towardLight, distance));
     }
 
     return result;
@@ -598,21 +672,36 @@ void main()
 
 #ifdef FOG_COMPOSE
 
+// Returns the light scattered toward the camera along the unit `ray` at `position`, beyond the
+// volume, per unit of extinction: the directional lights without their shadows, the light outside
+// the light data, and the sky's average radiance. The probes do not reach that far.
+vec3 distantLight(vec3 position, vec3 ray)
+{
+    vec3 result = pc.ambient.y > 0.0
+        ? fetchTexel(floatBitsToUint(pc.ambient.x), ivec2(0), 0).rgb * (0.282095 * pc.ambient.y)
+        : vec3(0.0);
+    if ((pc.lights.z & FogLightData) != 0u && pc.ambient.z > 0.0)
+    {
+        uvec4 counts = lightTexel(2u);
+        for (uint slot = 0u; slot < counts.w; ++slot)
+        {
+            FogLight light = fogLight(lightTexel(4u + slot).x);
+            vec3 towardLight = -light.direction;
+            result += scatteredLight(light.intensity, towardLight, ray, opticalDepth(position, towardLight, pc.far)) * pc.ambient.z;
+        }
+    }
+
+    if (dot(pc.extraRadiance.rgb, vec3(1.0)) > 0.0)
+    {
+        vec3 towardLight = normalize(pc.extra.xyz);
+        result += pc.extraRadiance.rgb * phaseHenyeyGreenstein(dot(ray, towardLight), clamp(pc.medium.w, -0.95, 0.95));
+    }
+
+    return result;
+}
+
 // A full-screen draw over the scene color, blended with premultiplied alpha: it adds the light
 // the medium scatters in front of the opaque surface of each pixel and keeps the transmittance.
-PRISM_PUSH_CONSTANTS
-{
-    uint fog;
-    uint depth;
-    uint view;
-    uint slices;
-    uvec2 size;
-    float far;
-    float exposure;
-} pc;
-
-layout(location = 0) out vec4 fragment;
-
 void main()
 {
     ivec2 pixel = min(ivec2(gl_FragCoord.xy), ivec2(pc.size) - 1);
@@ -630,7 +719,28 @@ void main()
     if (s < 1.0)
         medium = mix(vec4(0.0, 0.0, 0.0, 1.0), medium, s);
 
-    fragment = vec4(medium.rgb * pc.exposure, 1.0 - medium.a);
+    // Past the volume, the medium goes on as its height profile, to the surface or to the horizon,
+    // lit as one segment: the light it scatters per unit of extinction, constant along it, times
+    // the share of the segment's transmittance it loses (Hillaire 2015).
+    vec3 light = medium.rgb;
+    float transmittance = medium.a;
+    if (pc.extra.w > pc.far && depth >= pc.far)
+    {
+        vec3 viewRay = fogViewRay(view, uv);
+        float stretch = length(viewRay);
+        vec3 ray = normalize(mat3(view.inverseView) * viewRay);
+        float start = pc.far * stretch;
+        float end = surface < 1.0 ? depth * stretch : pc.extra.w;
+        if (end > start)
+        {
+            vec3 origin = view.camera.xyz + ray * start;
+            float segment = exp(-opticalDepth(origin, ray, end - start));
+            light += transmittance * (1.0 - segment) * distantLight(origin, ray);
+            transmittance *= segment;
+        }
+    }
+
+    fragment = vec4(light * pc.exposure, 1.0 - transmittance);
 }
 
 #endif

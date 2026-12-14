@@ -141,6 +141,10 @@ internal impl Properties
             {
                 .selItem.checkBox.toggle()
             }
+            else if .selItem and .selItem.groupSwitch
+            {
+                discard .switchGroup(.selItem, .isGroupOff(.selItem))
+            }
             else
             {
                 .activateSel()
@@ -155,13 +159,11 @@ internal impl Properties
                 .selItem.sliderBox.slider.setFocus()
                 .selItem.sliderBox.slider.stepBy(1)
             }
-            else if .isGridLike() and
-                    .selItem and
-                    .selItem.numChilds > 0 and
+            else if .selItem and
+                    .canCollapse(.selItem) and
                     not .selItem.flags.has(.Expanded)
             {
-                .selItem.flags.add(.Expanded)
-                .updateStates()
+                .setItemExpanded(.selItem, true)
             }
             else
             {
@@ -174,10 +176,9 @@ internal impl Properties
                 .selItem.sliderBox.slider.setFocus()
                 .selItem.sliderBox.slider.stepBy(-1)
             }
-            else if .isGridLike() and .selItem and .selItem.numChilds > 0 and .selItem.flags.has(.Expanded)
+            else if .selItem and .canCollapse(.selItem) and .selItem.flags.has(.Expanded)
             {
-                .selItem.flags.remove(.Expanded)
-                .updateStates()
+                .setItemExpanded(.selItem, false)
             }
 
         default:
@@ -328,7 +329,7 @@ private impl Properties
             return true
         }
 
-        if .isGridLike() and item.numChilds > 0
+        if .canCollapse(item)
         {
             return true
         }
@@ -488,10 +489,9 @@ private impl Properties
             return
         }
 
-        if .isGridLike() and item.numChilds > 0
+        if .canCollapse(item)
         {
-            item.flags.toggle(.Expanded)
-            .updateStates()
+            .setItemExpanded(item, not item.flags.has(.Expanded))
             return
         }
 

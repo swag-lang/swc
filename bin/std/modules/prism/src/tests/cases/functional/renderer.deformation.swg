@@ -248,3 +248,131 @@ using Core, Core.Math
     let placed   = world.transform(instances[1]).transformPoint({0, 0, 0})
     Swag.require((placed - expected).length() < 0.001)
 }
+
+// Animated instances give the render world joint poses; the frame upload lists them, one record
+// per instance naming its range and its skin's inverse bind matrices, and the palette pass
+// completes them in a compute dispatch recorded before any draw.
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
+    let scene = expect Scene.load(testFixturePath("khronos/fox.glb"))
+    expect renderer.upload(ref scene)
+    Swag.require(renderer.deformation.palettePipeline.isValid())
+    Swag.require(renderer.deformation.skinFirst.count == 2 and renderer.deformation.bindColumns.count == 24 * 3)
+
+    let rig = AnimationRig.create(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var foxes: [2] AnimationInstance
+    for ref fox, index in foxes
+    {
+        deref fox = AnimationInstance.create(ref rig)
+        fox.players.add(AnimationPlayer{clip: cast(u32, index), time: 0.5})
+        fox.attach(ref world)
+    }
+
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+    let gpu: IDevice = ref device
+    let target       = expect gpu.createTarget({width: 16, height: 16})
+    let start        = device.submissions.count
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+
+    // One record per animated fox; the fox at rest holds joint matrices and needs none.
+    let resources = ref renderer.deformation
+    Swag.require(resources.pendingPalettes == 2 and resources.palettes.count == 2)
+    for record in resources.palettes
+    {
+        Swag.require(record.count == 24 and record.inverseBind == 0)
+    }
+
+    Swag.require(resources.palettes[0].joints != resources.palettes[1].joints)
+    let table = cast([*] const PaletteRecord, cast([*] const void, unwrap device.contents[resources.paletteTable.buffer.id - 1].buffer))
+    Swag.require(table[1].joints == resources.palettes[1].joints)
+
+    // The dispatch, one workgroup per record, precedes every deformed draw of the frame.
+    var dispatched, deformed, drawn: bool
+    var pipeline = 0_u32
+    for submission in device.submissions.toSlice()[start until device.submissions.count]
+    {
+        for command in submission.commands
+        {
+            switch command.kind
+            {
+            case .SetPipeline:
+                pipeline = command.pipeline.id
+            case .Dispatch:
+                if pipeline == resources.palettePipeline.id
+                {
+                    Swag.require(not drawn, "a deformed draw precedes the palette pass")
+                    Swag.require(command.groups[0] == 2 and command.groups[1] == 1)
+                    dispatched = true
+                }
+
+            case .SetUniforms:
+                deformed = deformed or command.slot == resources.binding
+            case .DrawIndexed:
+                drawn = drawn or deformed
+            default:
+                break
+            }
+        }
+    }
+
+    Swag.require(dispatched and drawn)
+}
+
+// Without compute, the frame upload completes the joint poses on the CPU: the array the passes
+// read holds the joint matrices, the inverse bind matrix of each joint before its pose.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.compute = false
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
+    let scene = expect Scene.load(testFixturePath("khronos/fox.glb"))
+    expect renderer.upload(ref scene)
+    Swag.require(not renderer.deformation.palettePipeline.isValid())
+
+    let rig = AnimationRig.create(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var fox = AnimationInstance.create(ref rig)
+    fox.root = Matrix4x4.createTranslation({40, 0, 0})
+    fox.players.add(AnimationPlayer{clip: 1, time: 0.4})
+    fox.attach(ref world)
+
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+    let gpu: IDevice = ref device
+    let target       = expect gpu.createTarget({width: 16, height: 16})
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.deformation.pendingPalettes == 0 and renderer.deformation.palettes.count == 1)
+
+    var meshNode = Swag.U32.Max
+    for node, index in scene.nodes where node.mesh != NoMesh
+    {
+        meshNode = cast(u32, index)
+    }
+
+    let frame   = cast([*] const Vector4, cast([*] const void, unwrap device.contents[renderer.deformation.frame.buffer.id - 1].buffer))
+    let first   = renderer.deformation.palettes[0].joints
+    let skin    = ref scene.skins[0]
+    let inverse = fox.nodeWorld(meshNode).inverted()
+    for joint, position in skin.joints
+    {
+        let matrix   = skin.inverseBindMatrices[position].multiplied(fox.nodeWorld(joint).multiplied(inverse))
+        let expected = jointColumns(matrix)
+        for column in 3
+        {
+            let value = frame[first + position * 3 + column]
+            let error = (value - expected[column]).absolute()
+            let scale = 1 + expected[column].absolute().length()
+            Swag.require(Math.max(Math.max(error.x, error.y), Math.max(error.z, error.w)) <= 0.0001 * scale)
+        }
+    }
+}

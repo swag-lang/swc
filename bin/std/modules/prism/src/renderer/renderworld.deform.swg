@@ -6,12 +6,19 @@ using Core, Core.Math
 //
 // Every deformed instance owns one range of a single array of four-float elements, so that the
 // deformation of a whole frame is one allocation that the renderer copies to the GPU at once and
-// that the vertex shader indexes: the joint matrices first, three elements per joint, then the
-// morph weights, four per element. A compute pass can later fill the same layout on the GPU.
+// that the vertex shader indexes: the joints first, three elements per joint, then the morph
+// weights, four per element.
 //
 // A joint matrix maps a vertex of the mesh, in bind space, to the space of the node that places
 // the instance, for row vectors; element `c` of a joint holds column `c` of that matrix, whose
 // last column is (0, 0, 0, 1). The node's own transform then applies as for any instance.
+//
+// The range of a joint holds either its joint matrix, given by
+// [[Prism.RenderWorld.setJointMatrices]], or its pose, given by
+// [[Prism.RenderWorld.setJointPoses]]: the joint's transform to the space of the node, which the
+// renderer completes with the inverse bind matrix of the joint in the same layout, on the GPU
+// when the device runs compute (`shaders/jointpalette.comp`), or with
+// `jointMatrixColumns` otherwise.
 impl RenderWorld
 {
     // Elements per row of the deformation array as the renderer uploads it. The array is kept a
@@ -26,18 +33,22 @@ impl RenderWorld
     mtd setJointMatrices(instance: InstanceHandle, matrices: [..] const Matrix4x4)
     {
         Swag.assert(.contains(instance), "the instance was removed")
-        Swag.assert(matrices.count == .jointCounts[instance.slot], "one matrix per joint")
-        var element = .deformFirst[instance.slot]
-        for matrix in matrices
-        {
-            let m = matrix.m
-            .deformation[element]     = {m[0, 0], m[1, 0], m[2, 0], m[3, 0]}
-            .deformation[element + 1] = {m[0, 1], m[1, 1], m[2, 1], m[3, 1]}
-            .deformation[element + 2] = {m[0, 2], m[1, 2], m[2, 2], m[3, 2]}
-            element += 3
-        }
+        .writeJoints(instance.slot, matrices)
+        .jointSkins[instance.slot] = NoSkin
+    }
 
-        .logChange(instance.slot)
+    // Sets the joint poses that skin the instance `instance` with skin `skin` of the scene the
+    // renderer uploaded, one per joint of that skin.
+    //
+    // Each pose maps the space of a joint to the space of the instance, for row vectors; the
+    // renderer multiplies it by the joint's inverse bind matrix to get the joint matrix. Only the
+    // instance's own range is written, so instances can be set from parallel jobs.
+    mtd setJointPoses(instance: InstanceHandle, skin: u32, poses: [..] const Matrix4x4)
+    {
+        Swag.assert(.contains(instance), "the instance was removed")
+        Swag.assert(skin != NoSkin, "joint poses need the skin of their inverse bind matrices")
+        .writeJoints(instance.slot, poses)
+        .jointSkins[instance.slot] = skin
     }
 
     // Sets the morph target weights of the instance `instance`.
@@ -85,6 +96,42 @@ impl RenderWorld
         Swag.assert(.contains(instance), "the instance was removed")
         return .weightCounts[instance.slot]
     }
+
+    // Returns the skin whose inverse bind matrices complete the joint poses of the instance
+    // `instance`, or `NoSkin` when its range holds joint matrices.
+    mtd const jointSkin(instance: InstanceHandle)->u32
+    {
+        Swag.assert(.contains(instance), "the instance was removed")
+        return .jointSkins[instance.slot]
+    }
+}
+
+// Returns the first three columns of `matrix`, as the deformation array holds a joint: the last
+// one is (0, 0, 0, 1).
+internal func jointColumns(matrix: Matrix4x4)->[3] Vector4
+{
+    let m = matrix.m
+    return [{m[0, 0], m[1, 0], m[2, 0], m[3, 0]}, {m[0, 1], m[1, 1], m[2, 1], m[3, 1]}, {m[0, 2], m[1, 2], m[2, 2], m[3, 2]}]
+}
+
+// Returns the joint matrix of a joint, in the three columns of the deformation array, from its
+// pose and its inverse bind matrix in the same three columns: the inverse bind matrix, then the
+// pose, for row vectors.
+//
+// This is the reference of `shaders/jointpalette.comp`, and how the renderer completes the
+// poses on a device without compute.
+internal func jointMatrixColumns(pose, inverseBind: [3] Vector4)->[3] Vector4
+{
+    // Column `c` of the product is the inverse bind matrix applied to column `c` of the pose: the
+    // weighted sum of its columns, then the translation the pose's column carries.
+    var result: [3] Vector4
+    for column in 3
+    {
+        let p = pose[column]
+        result[column] = inverseBind[0] * p.x + inverseBind[1] * p.y + inverseBind[2] * p.z + Vector4{0, 0, 0, p.w}
+    }
+
+    return result
 }
 
 internal impl RenderWorld
@@ -107,6 +154,7 @@ internal impl RenderWorld
     mtd reserveDeformation(slot: u32, jointCount, weightCount: u32)
     {
         .jointCounts[slot]  = jointCount
+        .jointSkins[slot]   = NoSkin
         .weightCounts[slot] = weightCount
         let needed = jointCount * 3 + (weightCount + 3) / 4
         if not needed
@@ -140,6 +188,23 @@ internal impl RenderWorld
 
     // Returns the used elements of the deformation array, in whole rows.
     mtd const deformationData()->[..] const Vector4 => .deformation.toSlice()
+
+    // Writes `matrices` into the joint range of `slot`, three columns each.
+    mtd writeJoints(slot: u32, matrices: [..] const Matrix4x4)
+    {
+        Swag.assert(matrices.count == .jointCounts[slot], "one matrix per joint")
+        var element = .deformFirst[slot]
+        for matrix in matrices
+        {
+            let columns = jointColumns(matrix)
+            .deformation[element]     = columns[0]
+            .deformation[element + 1] = columns[1]
+            .deformation[element + 2] = columns[2]
+            element += 3
+        }
+
+        .logChange(slot)
+    }
 }
 
 private impl RenderWorld
@@ -205,10 +270,10 @@ private impl RenderWorld
             {
                 let jointWorld = joint < .nodeWorlds.count ? .nodeWorlds[joint] : Matrix4x4.createIdentity()
                 let matrix     = skin.inverseBindMatrices[position].multiplied(jointWorld).multiplied(inverse)
-                let m          = matrix.m
-                .deformation[element]     = {m[0, 0], m[1, 0], m[2, 0], m[3, 0]}
-                .deformation[element + 1] = {m[0, 1], m[1, 1], m[2, 1], m[3, 1]}
-                .deformation[element + 2] = {m[0, 2], m[1, 2], m[2, 2], m[3, 2]}
+                let columns    = jointColumns(matrix)
+                .deformation[element]     = columns[0]
+                .deformation[element + 1] = columns[1]
+                .deformation[element + 2] = columns[2]
                 element += 3
                 bounds.add(morphed.transformed(matrix))
             }

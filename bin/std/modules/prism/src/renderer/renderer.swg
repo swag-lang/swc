@@ -940,6 +940,7 @@ impl Renderer
         }
 
         .meshFirst.add(cast(u32, .primitives.count))
+        try .deformation.addSkins(.device, scene)
 
         // Build hardware structures for emissive lighting, traced reflections or local visibility
         // on alpha-blended surfaces. Their probe rays use the same structure.
@@ -1268,6 +1269,14 @@ impl Renderer
                                   viewport: {width, height, 0, 0}}
         let pass = PickingPass{renderer: me, world: world, frame: frame}
         var commands: CommandList
+        if .deformation.pendingPalettes
+        {
+            let palettes = .deformation.frame.buffer
+            commands.barrier(Barrier.ofBuffer(palettes, .AnyRead, .ShaderWrite))
+            .deformation.recordPalettes(ref commands)
+            commands.barrier(Barrier.ofBuffer(palettes, .ShaderWrite, .AnyRead))
+        }
+
         pass.recordTarget(.pickingTarget, ref commands)
         try .device.submit(ref commands)
         if .device is ITargetTexelReadback as readback
@@ -1562,6 +1571,7 @@ impl Renderer
         let declaring = profiler.beginJob("declare passes")
 
         var pickingPass:    PickingPass
+        var palettePass     = JointPalettePass{ref .deformation}
         var depthPass       = DepthPrepass{renderer: me, world: world, frame: frame}
         var gbufferPass     = GBufferPass{renderer: me, world: world, frame: frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
         var forwardPass     = ForwardPass{renderer: me, world: world, frame: frame}
@@ -1669,6 +1679,14 @@ impl Renderer
                 {
                     graph.read(pass, input)
                 }
+            }
+
+            // Joint poses become joint matrices before any pass draws them.
+            if me.deformation.pendingPalettes
+            {
+                let pass = .addPass("joint palettes", .Compute)
+                .use(pass, .importBuffer("deformation", me.deformation.frame.buffer), .StorageWrite)
+                recorders.add(ref palettePass)
             }
 
             if picking.isValid()

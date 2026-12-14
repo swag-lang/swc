@@ -171,6 +171,22 @@ struct DeformUniforms
     buffers: [4] u32     // Buffer table entries of the frame's array, of the morph offsets, and of the previous frame's array.
 }
 
+// One skinned instance of a frame whose joint poses the palette pass completes, as
+// `shaders/jointpalette.comp` reads it.
+struct PaletteRecord
+{
+    joints:      u32     // First element of the instance's joints in the frame array.
+    count:       u32     // Joints the pass completes.
+    inverseBind: u32     // First element of the skin's inverse bind matrices.
+    unused:      u32
+}
+
+// Push constants of `shaders/jointpalette.comp`.
+struct PaletteConstants
+{
+    tables: [4] u32     // Buffer table entries of the frame array, the inverse bind matrices and the records, then the record count.
+}
+
 // GPU copy of the deformation data of one primitive.
 struct GpuDeformation
 {
@@ -182,6 +198,12 @@ struct GpuDeformation
 
 // What the renderer keeps to draw skinned and morphed primitives: the per-primitive data of the
 // uploaded scene, and the joint matrices and morph weights of the frame and of the frame before.
+//
+// The render world gives some instances joint poses rather than joint matrices (see
+// [[Prism.RenderWorld.setJointPoses]]). The frame upload lists them, and the palette pass, a
+// compute pass of the frame before any draw, multiplies each pose in place by the inverse bind
+// matrix of its joint, kept on the GPU for every skin of the uploaded scene. Without compute, the
+// upload completes them on the CPU with the same arithmetic (`jointMatrixColumns`).
 //
 // GPU skinning reads four joints per vertex. A vertex with more influences keeps its four
 // heaviest ones, renormalized; no sample of the benchmark ladder needs more. The previous frame's
@@ -196,6 +218,30 @@ struct DeformationResources
     frameElements:    u64              // Elements of `frame` the last upload wrote.
     previousElements: u64              // Elements of `previous` the upload before wrote.
     binding:          u32              // Uniform block binding of `DeformUniforms`.
+
+    // Joint poses the palette pass completes.
+    inverseBinds:     ElementArray              // Inverse bind matrices of every skin of the uploaded scene, three elements each.
+    bindColumns:      Array!{Vector4}           // The same on the CPU.
+    skinFirst:        Array!{u32}               // First element of each skin in `bindColumns`, then their count.
+    palettes:         Array!{PaletteRecord}     // Instances of the last upload whose joints hold poses.
+    paletteTable:     ElementArray              // `palettes` on the GPU.
+    completed:        Array!{Vector4}           // The frame array with its poses completed, without compute.
+    palettePipeline:  PipelineHandle            // `shaders/jointpalette.comp`, when the device runs compute.
+    pendingPalettes:  u32                       // Records the palette pass completes in `frame` after the last upload.
+}
+
+// Completes the joint poses of the frame array in place, before the passes that draw.
+struct JointPalettePass
+{
+    resources: *const DeformationResources
+}
+
+impl IRenderPass for JointPalettePass
+{
+    mtd impl record(_: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        .resources.recordPalettes(commands)
+    }
 }
 
 // The parts of the deformed forward pipeline that differ from the plain one, kept alive while it
@@ -215,6 +261,14 @@ impl DeformationResources
 
     // Vertex buffer slot of the joint influences, after the plain and extra streams.
     const SkinSlot = 2_u32
+
+    // Source of the palette pass.
+    const PaletteSource = #include("shaders/jointpalette.comp")
+
+    // Joints of one instance the palette pass completes in parallel, and the most instances one
+    // row of its dispatch holds.
+    const PaletteGroup   = 64_u32
+    const PaletteRowSize = 65535_u32
 
     // Returns the description of a deformed forward pipeline built from the plain one, whose
     // vertex inputs and blocks it extends; `storage` must outlive the returned
@@ -305,6 +359,40 @@ impl DeformationResources
         gpu.layout      = [cast(s32, vertexCount), stride, normalSlot, tangentSlot]
     }
 
+    // Copies the inverse bind matrices of every skin of `scene` to the GPU, replacing those of the
+    // scene uploaded before, and creates the palette pass when the device runs compute.
+    mtd addSkins(device: IDevice, scene: *const Scene) fail
+    {
+        .bindColumns.clear()
+        .skinFirst.clear()
+        for skin in scene.skins
+        {
+            .skinFirst.add(cast(u32, .bindColumns.count))
+            for matrix in skin.inverseBindMatrices
+            {
+                .bindColumns.add(jointColumns(matrix))
+            }
+        }
+
+        .skinFirst.add(cast(u32, .bindColumns.count))
+        if .bindColumns.isEmpty()
+        {
+            return
+        }
+
+        let features = device.features()
+        if features.compute and features.storageBuffers and not .palettePipeline.isValid()
+        {
+            .palettePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, PaletteSource)},
+                                                                 pushConstantBytes: cast(u32, #sizeof(PaletteConstants))})
+        }
+
+        if .palettePipeline.isValid()
+        {
+            try .inverseBinds.write(device, .bindColumns.toSlice())
+        }
+    }
+
     // Reports whether primitive `primitive` is drawn deformed when its instance is.
     mtd const deforms(primitive: u32)->bool
     {
@@ -314,13 +402,90 @@ impl DeformationResources
 
     // Copies the joint matrices and morph weights of `world` for the frame, keeping those of the
     // previous frame.
+    //
+    // The joints that hold poses are listed for the palette pass, or completed here without
+    // compute.
     mtd uploadFrame(device: IDevice, world: *const RenderWorld) fail
     {
         let data = world.deformationData()
         swap(ref .frame, ref .previous)
         .previousElements = .frameElements
         .frameElements    = data.count
+        .pendingPalettes  = 0
+        .listPalettes(world)
+        if .palettes.isEmpty()
+        {
+            try .frame.write(device, data)
+            return
+        }
+
+        if not .palettePipeline.isValid()
+        {
+            try .frame.write(device, .completePalettes(data))
+            return
+        }
+
         try .frame.write(device, data)
+        try .paletteTable.write(device, elementsOf(.palettes.toSlice()))
+        .pendingPalettes = cast(u32, .palettes.count)
+    }
+
+    // Lists the live skinned instances of `world` whose joints hold poses of a skin of the
+    // uploaded scene.
+    mtd listPalettes(world: *const RenderWorld)
+    {
+        .palettes.clear()
+        let skinCount = .skinFirst.isEmpty() ? 0 : cast(u32, .skinFirst.count - 1)
+        for slot in world.slotCount()
+        {
+            let skin = world.jointSkins[slot]
+            if skin >= skinCount or not world.jointCounts[slot] or world.meshes[slot] == NoMesh
+            {
+                continue
+            }
+
+            let first = .skinFirst[skin]
+            let count = Math.min(world.jointCounts[slot], (.skinFirst[skin + 1] - first) / 3)
+            .palettes.add(PaletteRecord{world.deformFirst[slot], count, first, 0})
+        }
+    }
+
+    // Returns a copy of `data` with the joints of `palettes` completed, as the palette pass does.
+    mtd completePalettes(data: [..] const Vector4)->[..] const Vector4
+    {
+        .completed.clear()
+        .completed.add(data)
+        for record in .palettes
+        {
+            for joint in record.count
+            {
+                let element = cast(u64, record.joints + joint * 3)
+                let bind    = cast(u64, record.inverseBind + joint * 3)
+                let pose: [3] Vector4    = [.completed[element], .completed[element + 1], .completed[element + 2]]
+                let inverse: [3] Vector4 = [.bindColumns[bind], .bindColumns[bind + 1], .bindColumns[bind + 2]]
+                let columns = jointMatrixColumns(pose, inverse)
+                .completed[element]     = columns[0]
+                .completed[element + 1] = columns[1]
+                .completed[element + 2] = columns[2]
+            }
+        }
+
+        return .completed.toSlice()
+    }
+
+    // Records the palette pass over the frame array the last upload wrote; the caller places the
+    // barriers around it.
+    mtd const recordPalettes(commands: *CommandList)
+    {
+        if not .pendingPalettes
+        {
+            return
+        }
+
+        let constants = PaletteConstants{[.frame.descriptor.index, .inverseBinds.descriptor.index, .paletteTable.descriptor.index, .pendingPalettes]}
+        commands.setPipeline(.palettePipeline)
+        commands.setPushConstants(constants)
+        commands.dispatch(Math.min(.pendingPalettes, PaletteRowSize), (.pendingPalettes + PaletteRowSize - 1) / PaletteRowSize)
     }
 
     // Returns the buffer table entry of the joint matrices and weights of the previous frame, or of
@@ -358,6 +523,11 @@ impl DeformationResources
         }
 
         .primitives.clear()
+        .inverseBinds.release(device)
+        .bindColumns.clear()
+        .skinFirst.clear()
+        .palettes.clear()
+        .pendingPalettes = 0
     }
 
     // Releases everything.
@@ -366,6 +536,12 @@ impl DeformationResources
         .release(device)
         .frame.release(device)
         .previous.release(device)
+        .paletteTable.release(device)
+        if .palettePipeline.isValid()
+        {
+            device.destroyPipeline(.palettePipeline)
+            .palettePipeline = {}
+        }
     }
 }
 

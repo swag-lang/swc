@@ -177,3 +177,129 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
     Swag.require(result.covered > 100)
     Swag.require(result.difference > 40)
 }
+
+// Returns the joint matrices of every skinned instance of `world` whose joints hold poses, in the
+// layout of the frame array, as `jointMatrixColumns` completes them on the CPU, and the bound of
+// the rounding of each element.
+//
+// A float sum of n products differs from the exact one by at most n ulps of the sum of their
+// magnitudes, about n * 2^-24 of it; the GPU may also fuse a product into an addition. Two
+// computations of the same four terms thus differ by at most 8 * 2^-24 of the sum of their
+// magnitudes, which `bounds` holds per component.
+func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.RenderWorld, bounds: *Array!{Vector4})->Array!{Vector4}
+{
+    var result: #returntype
+    let data    = world.deformationData()
+    let binds   = renderer.deformation.bindColumns.toSlice()
+    let epsilon = 8 / 16777216.0_f32
+    for record in renderer.deformation.palettes
+    {
+        for joint in record.count
+        {
+            let element = cast(u64, record.joints + joint * 3)
+            let bind    = cast(u64, record.inverseBind + joint * 3)
+            let pose: [3] Vector4    = [data[element], data[element + 1], data[element + 2]]
+            let inverse: [3] Vector4 = [binds[bind], binds[bind + 1], binds[bind + 2]]
+            let columns = Prism.jointMatrixColumns(pose, inverse)
+            for column in 3
+            {
+                let p = pose[column]
+                result.add(columns[column])
+                bounds.add((inverse[0].absolute() * Math.abs(p.x) + inverse[1].absolute() * Math.abs(p.y) + inverse[2].absolute() * Math.abs(p.z) + Vector4{0, 0, 0, Math.abs(p.w)}) * epsilon)
+            }
+        }
+    }
+
+    return result
+}
+
+// The palette pass completes the joint poses of animated instances on the GPU as the CPU
+// reference does, within the rounding of their four-term sums, and leaves the joint matrices of
+// an instance at rest as the render world holds them.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    Swag.require(gpu.features().compute)
+
+    let scene    = expect Prism.Scene.load(testFixturePath("khronos/fox.glb"))
+    let rig      = Prism.AnimationRig.create(ref scene)
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    expect renderer.upload(ref scene)
+    Swag.require(renderer.deformation.palettePipeline.isValid())
+
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var foxes: [3] Prism.AnimationInstance
+    for ref fox, index in foxes
+    {
+        deref fox = Prism.AnimationInstance.create(ref rig)
+        fox.root = Matrix4x4.createTranslation({cast(f32, index) * 120 - 120, 0, 0})
+        fox.players.add(Prism.AnimationPlayer{clip: cast(u32, index), time: 0.3 + cast(f32, index) * 0.25})
+        fox.attach(ref world)
+    }
+
+    var camera: Prism.OrbitCamera
+    camera.fit(world.bounds())
+    let target = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.deformation.palettes.count == 3)
+
+    // Read back the frame array the passes drew with.
+    let frame    = renderer.deformation.frame
+    let size     = renderer.deformation.frameElements * #sizeof(Vector4)
+    let readback = expect gpu.createBuffer(Prism.BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+    var commands: Prism.CommandList
+    commands.declareExplicit()
+    commands.barrier(Prism.Barrier.ofBuffer(frame.buffer, .AnyRead, .CopySource))
+    commands.copyBuffer(frame.buffer, 0, readback, 0, size)
+    commands.barrier(Prism.Barrier.ofBuffer(frame.buffer, .CopySource, .AnyRead))
+    let lists: [1] *const Prism.CommandList = [ref commands]
+    let ticket = expect gpu.submit(Prism.SubmitDesc{queue: .Graphics, lists: lists})
+    expect gpu.wait(ticket)
+    expect gpu.invalidateBuffer(readback, 0, size)
+    let bytes    = expect gpu.mapBuffer(readback)
+    let elements = cast([*] const Vector4, cast([*] const void, bytes.buffer))
+
+    var bounds: Array!{Vector4}
+    let expected = expectedPalettes(ref renderer, ref world, ref bounds)
+    var position = 0_u64
+    var largest  = 0_f32
+    for record in renderer.deformation.palettes
+    {
+        for element in record.count * 3
+        {
+            let gpuValue = elements[record.joints + element]
+            let cpuValue = expected[position]
+            let bound    = bounds[position]
+            let error    = (gpuValue - cpuValue).absolute()
+            Swag.require(error.x <= bound.x and error.y <= bound.y and error.z <= bound.z and error.w <= bound.w,
+                         "the palette pass differs from the CPU reference beyond rounding")
+            largest = Math.max(largest, Math.max(Math.max(error.x, error.y), Math.max(error.z, error.w)))
+            position += 1
+        }
+    }
+
+    Swag.require(position == 3 * 24 * 3)
+    Console.printf("joint palettes: largest difference from the CPU reference %\n", largest)
+
+    // The fox at rest holds joint matrices, which the pass leaves alone.
+    var restNode = Swag.U32.Max
+    for node, index in scene.nodes where node.mesh != Prism.NoMesh
+    {
+        restNode = cast(u32, index)
+    }
+
+    let handle = world.instanceOf(restNode)
+    Swag.require(world.jointSkin(handle) == Prism.NoSkin)
+    let range = world.deformationOf(handle.slot)
+    for element in world.jointCount(handle) * 3
+    {
+        Swag.require(elements[range.joints + element] == world.deformationData()[range.joints + element])
+    }
+}

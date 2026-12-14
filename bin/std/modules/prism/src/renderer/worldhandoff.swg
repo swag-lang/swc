@@ -24,6 +24,7 @@ internal struct SlotRecord
     deformFirst:    u32
     deformCapacity: u32
     jointCount:     u32
+    jointSkin:      u32
     weightCount:    u32
     deformOffset:   u32     // First element of the slot's deformation in `WorldChanges.deformation`.
     mirrored:       bool
@@ -66,7 +67,7 @@ internal impl WorldChanges
         var record = SlotRecord{transform: source.transforms[slot], normalMatrix: source.normalMatrices[slot], box: source.boxes[slot],
                                 localBox: source.localBoxes[slot], slot: slot, mesh: source.meshes[slot], generation: source.generations[slot],
                                 deformFirst: source.deformFirst[slot], deformCapacity: source.deformCapacity[slot],
-                                jointCount: source.jointCounts[slot], weightCount: source.weightCounts[slot],
+                                jointCount: source.jointCounts[slot], jointSkin: source.jointSkins[slot], weightCount: source.weightCounts[slot],
                                 deformOffset: cast(u32, .deformation.count), mirrored: source.mirrored[slot]}
         let elements = record.jointCount * 3 + (record.weightCount + 3) / 4
         if elements
@@ -155,6 +156,7 @@ internal impl RenderWorld
         .deformFirst.resize(count)
         .deformCapacity.resize(count)
         .jointCounts.resize(count)
+        .jointSkins.resize(count)
         .weightCounts.resize(count)
         if .generations.count < count
         {
@@ -183,6 +185,7 @@ internal impl RenderWorld
         .deformFirst[slot]    = record.deformFirst
         .deformCapacity[slot] = record.deformCapacity
         .jointCounts[slot]    = record.jointCount
+        .jointSkins[slot]     = record.jointSkin
         .weightCounts[slot]   = record.weightCount
         let elements = record.jointCount * 3 + (record.weightCount + 3) / 4
         for element in elements

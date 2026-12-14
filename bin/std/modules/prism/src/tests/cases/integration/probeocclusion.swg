@@ -138,7 +138,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     code += cast(string, TransparentVisibilityPass.RaySource)
     code += cast(string, TransparentVisibilityPass.EmissionSource)
     code += """
-        layout(local_size_x = 11) in;
+        layout(local_size_x = 12) in;
         PRISM_IMAGE(rgba32f, image2D, outputImage);
         void main()
         {
@@ -147,10 +147,10 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
             {
                 TraceHit front, rear;
                 vec2 opacity;
-                traceVisibilityReceivers(vec3(0.77, 0.19, 1), vec3(0, 0, -1), 1.18, front, rear, opacity);
+                bool ordered = traceVisibilityReceivers(vec3(0.77, 0.19, 1), vec3(0, 0, -1), 1.18, front, rear, opacity);
                 imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
                            vec4(front.t, rear.t, front.instance != TraceNone && rear.instance != TraceNone,
-                                all(equal(opacity, vec2(0.5)))));
+                                ordered && all(equal(opacity, vec2(0.5)))));
                 return;
             }
             if (item == 8u)
@@ -159,11 +159,11 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
                 vec3 direction = vec3(0, 0, -1);
                 TraceHit front, rear;
                 vec2 opacity;
-                traceVisibilityReceivers(origin, direction, 1.18, front, rear, opacity);
+                bool ordered = traceVisibilityReceivers(origin, direction, 1.18, front, rear, opacity);
                 TraceHit sampled = traceHardware(origin, direction, 1.18, false);
                 imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
                            vec4(front.instance == sampled.instance, abs(front.t - sampled.t) < 1e-5,
-                                rear.instance == TraceNone, 1));
+                                rear.instance == TraceNone, !ordered));
                 return;
             }
 
@@ -182,6 +182,13 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
                 imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), emitted);
                 return;
             }
+            if (item == 11u)
+            {
+                imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
+                           vec4(reflectedEmitterReach(0.5, 0.0), reflectedEmitterReach(0.5, 0.5),
+                                reflectedEmitterReach(0.5, 0.70710678), reflectedEmitterReach(0.5, 1.0)));
+                return;
+            }
 
             const float reach[] = float[](0.85, 0.95, 1.02, 1.1, 1.15, 1.15, 2.0);
             float threshold = item == 5u ? 0.0625 : 0.015625;
@@ -192,7 +199,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code},
                                                       pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     defer gpu.destroyPipeline(pipeline)
-    let output = expect gpu.createTexture({width: 11, height: 1, format: .Rgba32Float, storage: true}, [])
+    let output = expect gpu.createTexture({width: 12, height: 1, format: .Rgba32Float, storage: true}, [])
     defer gpu.destroyTexture(output)
     let destination = expect gpu.createStorageTextureDescriptor(output, 0)
     defer gpu.destroyDescriptor(destination)
@@ -220,6 +227,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     requireTexel(result, 8, 0, {1, 1, 1, 1})
     requireTexel(result, 9, 0, {1, 0, 1, 1})
     requireTexel(result, 10, 0, {8, 2, 0.5, 0.6}, 0.04)
+    requireTexel(result, 11, 0, {2, 1, 0.5, 0.5})
     Swag.require(device.stats().stateMismatches == 0)
 }
 

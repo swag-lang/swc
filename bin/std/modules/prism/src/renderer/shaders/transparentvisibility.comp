@@ -22,12 +22,12 @@ float visibilityReceiverKey(uint instance, bool backFace)
     return info.w == 0u ? identity : -identity;
 }
 
-// Below the probe spacing, the closest covered hit can carry a distinct image of an emitter.
-// For scenes without emitters, retain the cheaper visibility-only traversal.
-vec4 traceReflectedEmission(vec3 origin, vec3 direction, float reach, out float visibility)
+// A covered hit close enough to resolve can contribute the image of an emitter. Ordinary
+// hits beyond the near field keep the visibility already supplied by the probes.
+vec4 traceReflectedEmission(vec3 origin, vec3 direction, float reach, float emitterReach, out float visibility)
 {
-    TraceHit hit = traceHardware(origin, direction, reach, false);
-    visibility = hit.instance == TraceNone ? 1.0 : 0.0;
+    TraceHit hit = traceHardware(origin, direction, emitterReach, false);
+    visibility = hit.instance == TraceNone || hit.t > reach ? 1.0 : 0.0;
     if (hit.instance == TraceNone)
         return vec4(0.0);
 
@@ -37,11 +37,21 @@ vec4 traceReflectedEmission(vec3 origin, vec3 direction, float reach, out float 
         return vec4(0.0);
 
     vec3 emitted = traceSurface(hit, direction).emission;
-    return vec4(emitted, any(greaterThan(emitted, vec3(0.0))) ? 1.0 : 0.0);
+    if (all(lessThanEqual(emitted, vec3(0.0))))
+        return vec4(0.0);
+
+    float coverage = 1.0;
+    if (hit.t > reach)
+    {
+        float fadeStart = max(reach, 0.75 * emitterReach);
+        coverage = 1.0 - smoothstep(fadeStart, emitterReach, hit.t);
+        visibility = 1.0 - coverage;
+    }
+    return vec4(emitted * coverage, coverage);
 }
 
 float reflectedVisibility(vec3 position, vec3 view, TraceSurface surface, float reach,
-                          vec2 sampleDirection, uint samples, inout TraceRandom random,
+                          bool orderedReceiver, vec2 sampleDirection, uint samples, inout TraceRandom random,
                           out float count, out vec4 emission)
 {
     float visibility = 0.0;
@@ -54,6 +64,8 @@ float reflectedVisibility(vec3 position, vec3 view, TraceSurface surface, float 
     float alpha = max(surface.roughness * surface.roughness, 1e-4);
     float radial = samples == 2u ? 0.5 * sampleDirection.x : sampleDirection.x;
     float azimuth = sampleDirection.y / (2.0 * TracePi);
+    // Keep the original reach for the stochastic receiver of a dense stack.
+    float emitterReach = orderedReceiver ? reflectedEmitterReach(reach, surface.roughness) : reach;
     for (uint index = 0u; index < samples; index++)
     {
         vec2 samplePoint = vec2(radial + 0.5 * float(index), fract(azimuth + 0.5 * float(index)));
@@ -65,7 +77,7 @@ float reflectedVisibility(vec3 position, vec3 view, TraceSurface surface, float 
             if (traceFrame.counts.x != 0u)
             {
                 float open;
-                emission += traceReflectedEmission(start, reflected, reach, open);
+                emission += traceReflectedEmission(start, reflected, reach, emitterReach, open);
                 visibility += open;
             }
             else
@@ -80,7 +92,7 @@ float reflectedVisibility(vec3 position, vec3 view, TraceSurface surface, float 
 }
 
 vec4 measureVisibility(TraceHit hit, vec3 origin, vec3 direction, vec2 sampleDirection,
-                       uint samples, inout TraceRandom random)
+                       uint samples, bool orderedReceiver, inout TraceRandom random)
 {
     if (hit.instance == TraceNone)
         return vec4(1.0, 0.0, 0.0, 0.0);
@@ -109,8 +121,8 @@ vec4 measureVisibility(TraceHit hit, vec3 origin, vec3 direction, vec2 sampleDir
             traceGuard = vec4(surface.geometric, float(passParams.w & 1u));
             float count;
             vec4 emission;
-            float visibility = reflectedVisibility(position, -direction, surface, reach, sampleDirection, samples,
-                                                   random, count, emission);
+            float visibility = reflectedVisibility(position, -direction, surface, reach, orderedReceiver,
+                                                   sampleDirection, samples, random, count, emission);
             float guide = uintBitsToFloat(packTransparentEmission(emission) | (uint(count) << 24u));
             // A negative signal stores reflection visibility as -(1 + visibility).
             return vec4(-1.0 - visibility, depth, identity, guide);
@@ -159,7 +171,7 @@ void main()
         traceCameraRay(vec2(cell) + 0.5, origin, direction);
         TraceHit front, rear;
         vec2 opacity;
-        traceVisibilityReceivers(origin, direction, 1e27, front, rear, opacity);
+        bool orderedReceivers = traceVisibilityReceivers(origin, direction, 1e27, front, rear, opacity);
         TraceRandom random = traceRandom(cell, passParams.z, 53u);
         float azimuth = 2.0 * TracePi * traceNext(random);
         float radial = traceNext(random);
@@ -173,9 +185,10 @@ void main()
             float jitter = fract(traceNext(allocation) + 0.25 * float(stratum));
             frontSamples = frontVisibilitySamples(opacity, jitter);
         }
-        first = measureVisibility(front, origin, direction, vec2(radial, azimuth), frontSamples, random);
+        first = measureVisibility(front, origin, direction, vec2(radial, azimuth), frontSamples,
+                                  orderedReceivers, random);
         second = measureVisibility(rear, origin, direction, vec2(fract(radial + 0.5), azimuth + TracePi),
-                                   2u - frontSamples, random);
+                                   2u - frontSamples, orderedReceivers, random);
     }
     imageStore(prismImage(transparentVisibilityOutput, passTables.x), ivec2(cell), first);
     imageStore(prismImage(transparentVisibilityOutput, passTables.x), ivec2(cell.x + passParams.x, cell.y), second);

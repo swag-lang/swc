@@ -199,9 +199,11 @@ done
 ~~~
 
 Use the probe-lit views for daylight comparisons, including the floor under the table.
-Compare that patch to the nearby exposed floor using the same camera and sky. Screen-space
-occlusion mainly adds contact shading there. The probes account for the sky blocked by the
-tabletop, including when that floor is seen through a pane. The raised-table test in
+Compare that patch to the nearby exposed floor using the same camera and sky. Repeat with
+`-gi false` to see how much of the shadow screen-space occlusion can reproduce. Its horizon
+search samples the camera's depth buffer and mainly adds contact shading. The probes trace the
+scene geometry and account for the sky blocked by the tabletop, including when that floor is
+seen through a pane. The raised-table test in
 [`probeocclusion.swg`](../../bin/std/modules/prism/src/tests/cases/integration/probeocclusion.swg)
 checks this with a uniform sky and a tinted pane.
 Set `-gi false` when measuring the transparency passes without the probe workload and

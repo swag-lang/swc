@@ -3100,10 +3100,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   over three paired runs on software Vulkan. A 128-film metallic stack with an emissive
   background takes 14.63 to 14.37 ms in two paired runs at 640x400. The near-field pass uses
   the two short rays it already casts and the same history textures.
-- Next: recover the reflected image of smaller emitters outside the near-field reach. The
-  1.15 m emitter in the two-film control still gives a broad patch from probes where Cycles
-  shows a distinct reflected image. Keep the ray and memory budgets explicit when choosing
-  which surfaces need longer reflected transport.
+- Ordered metallic films trace emitters beyond the near field when the reflected lobe is
+  narrow enough, with a reach capped at four times the probe contact radius. Dense stacks
+  keep the short reach. With the emitter 1.15 m from the rear film, the reflected luminance
+  gain under HDR is 0.33, up from 0.04. Cycles gives 0.36. An opaque card between the film and
+  emitter brings the gain down to 0.04 in Prism and zero in Cycles. The orbit matches across
+  reversed submission. On software Vulkan, the two visibility passes rise from 2.63 to
+  2.98 ms at 800x500 on the emitter control and from 14.10 to 15.08 ms at 640x400 on the
+  128-film metallic stack, whose pixels are identical. The reflected outline still fluctuates
+  with the sparse samples. Next, measure that variation during camera and emitter motion and
+  improve the reconstruction within the two-ray budget.
 - The two alpha films in Vitrine cover 31,963 pixels at 640x400. Of those, 5,528 see both
   films and none see a third alpha fragment. In Bistro, more than two alpha fragments reach
   13,100 of 20,901 covered pixels from the front and 7,864 of 16,546 from the oblique view.
@@ -3216,8 +3222,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   to the horizon search on software Vulkan. The shared daylight recipe uses probe GI and
   the standard occlusion settings.
 - A separate check isolates the floor directly under the Vitrine tabletop. With the same
-  HDR and the front camera at 768x480, the ratio to open floor is 0.69 with Prism screen AO,
-  0.085 with Prism probe GI, 0.079 in Cycles and 0.78 with Babylon.js SSAO2. The two floor
+  HDR and the front camera at 768x480, the ratio to open floor is 0.52 with Prism screen AO,
+  0.057 with Prism probe GI, 0.079 in Cycles and 0.78 with Babylon.js SSAO2. The two floor
   patches have `(x, z)` ranges `[-0.11, 0.45] × [0.05, 0.38]` and
   `[1.76, 1.98] × [0.12, 0.43]` in the fixture. The lateral views show the same loss of
   skylight below the tabletop with probe GI.

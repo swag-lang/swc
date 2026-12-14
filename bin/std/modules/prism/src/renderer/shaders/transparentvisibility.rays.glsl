@@ -81,8 +81,9 @@ bool sameVisibilityReceiver(TraceHit a, TraceHit b)
     return a.instance == b.instance && a.t == b.t;
 }
 
-void traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, out TraceHit front,
-                              out TraceHit rear, out vec2 opacity)
+// Returns false when a dense stack needs a single coverage-sampled receiver.
+bool traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, out TraceHit front,
+                             out TraceHit rear, out vec2 opacity)
 {
     front = TraceHit(farDistance, TraceNone, 0u, vec2(0.0));
     rear = front;
@@ -171,13 +172,22 @@ void traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, ou
         if (!sampledLit || front.t > limit)
             front.instance = TraceNone;
         rear.instance = TraceNone;
-        return;
+        return false;
     }
 
     if (front.t > limit)
         front.instance = TraceNone;
     if (rear.t > limit)
         rear.instance = TraceNone;
+    return true;
+}
+
+// Around the mirror direction, the typical reflected GGX footprint grows at twice the
+// microfacet slope. Resolve emitters while that footprint fits the near field. Clamp the
+// extension to four near-field lengths, even for an ideal mirror.
+float reflectedEmitterReach(float nearReach, float roughness)
+{
+    return nearReach / clamp(2.0 * roughness * roughness, 0.25, 1.0);
 }
 
 // Reserve a ray for each substantial contributor. A layer with less than half the other

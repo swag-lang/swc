@@ -129,6 +129,7 @@ impl IRenderOverlay for Grid
                                                    depthCompare: .LessEqual,
                                                    blend: .Alpha,
                                                    uniformBlocks: ["Grid"],
+                                                   attachments: context.sceneAttachments,
                                                    pushConstantBytes: 0})
         }
 

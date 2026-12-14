@@ -14,13 +14,14 @@ void main()
     uint index           = uint(gl_InstanceIndex);
     ShapeInstance shape  = loadShape(index);
     uvec4 style          = BLOCK_STYLE(index / BlockShapes);
+    bool screen          = isScreen(style);
     vFade                = uintBitsToFloat(style.x);
     vColor               = shape.color;
     vWidth               = shape.width;
 
-    vec3 a          = placeShape(shape, uintBitsToFloat(SHAPE_EDGE(edge * 2u).xyz));
-    vec3 b          = placeShape(shape, uintBitsToFloat(SHAPE_EDGE(edge * 2u + 1u).xyz));
-    LineCorner line = expandLine(a, b, shape.width, corner, isScreen(style));
+    vec3 a          = placeRecord(placeShape(shape, uintBitsToFloat(SHAPE_EDGE(edge * 2u).xyz)), screen);
+    vec3 b          = placeRecord(placeShape(shape, uintBitsToFloat(SHAPE_EDGE(edge * 2u + 1u).xyz)), screen);
+    LineCorner line = expandLine(a, b, shape.width, corner, screen);
     gl_Position     = line.position;
     vWorld          = line.world;
     vAcross         = line.across;

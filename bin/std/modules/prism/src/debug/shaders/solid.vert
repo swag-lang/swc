@@ -18,9 +18,9 @@ void main()
     bool screen         = isScreen(style);
     vFade               = uintBitsToFloat(style.x);
 
-    vec3 a = placeShape(shape, uintBitsToFloat(SHAPE_VERTEX(first).xyz));
-    vec3 b = placeShape(shape, uintBitsToFloat(SHAPE_VERTEX(first + 1u).xyz));
-    vec3 c = placeShape(shape, uintBitsToFloat(SHAPE_VERTEX(first + 2u).xyz));
+    vec3 a = placeRecord(placeShape(shape, uintBitsToFloat(SHAPE_VERTEX(first).xyz)), screen);
+    vec3 b = placeRecord(placeShape(shape, uintBitsToFloat(SHAPE_VERTEX(first + 1u).xyz)), screen);
+    vec3 c = placeRecord(placeShape(shape, uintBitsToFloat(SHAPE_VERTEX(first + 2u).xyz)), screen);
     vec3 world = vertex == first ? a : (vertex == first + 1u ? b : c);
 
     // Both sides of a face are lit alike: shapes are not closed once a transform flattens them.

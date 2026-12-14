@@ -12,7 +12,7 @@ layout(push_constant) uniform DebugPush
     vec4 eye;          // Camera position in XYZ, view depth where segments are clipped in W.
     vec4 viewport;     // Width and height in pixels, alpha scale, inverse exposure.
     uvec4 buffers;     // Descriptors of the records in X, the block styles in Y, the shape edges in Z, the shape faces in W.
-    uvec4 font;        // Descriptors of the glyph table in X, the atlas in Y, its sampler in Z.
+    uvec4 font;        // Descriptors of the glyph table in X, the atlas in Y, its sampler in Z; in W, the block style entry where the transform of a batch starts, or zero.
 } pc;
 
 layout(set = 0, binding = 0) uniform texture2D debugTextures[];
@@ -107,6 +107,20 @@ vec3 placeShape(ShapeInstance shape, vec3 local)
 {
     vec4 point = vec4(local, 1.0);
     return vec3(dot(shape.rows[0], point), dot(shape.rows[1], point), dot(shape.rows[2], point));
+}
+
+// Returns where the transform of a batch places `local`, a position its records hold in the
+// scene: three rows among the block styles, from the entry the push constants name. Positions on
+// the view, and those of a batch left where it was written, stay as they are.
+vec3 placeRecord(vec3 local, bool screen)
+{
+    uint first = pc.font.w;
+    if (first == 0u || screen)
+        return local;
+    vec4 point = vec4(local, 1.0);
+    return vec3(dot(uintBitsToFloat(BLOCK_STYLE(first)), point),
+                dot(uintBitsToFloat(BLOCK_STYLE(first + 1u)), point),
+                dot(uintBitsToFloat(BLOCK_STYLE(first + 2u)), point));
 }
 
 // A corner of the quad that draws a line.

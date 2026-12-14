@@ -536,12 +536,13 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
 
 // Returns the transient memory, the device counters, the pooled resources and the image of one
 // steady frame of `scene`, with the transient resources of a frame aliased by lifetime or not.
-func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, aliasing: bool)->{memory: Prism.TransientMemoryStats, stats: Prism.VulkanDeviceStats, pooled: u64, image: Pixel.Image}
+func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, aliasing: bool, screenSpace: bool = true)->{memory: Prism.TransientMemoryStats, stats: Prism.VulkanDeviceStats, pooled: u64, image: Pixel.Image}
 {
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.background      = .Environment
-    renderer.settings.aliasTransients = aliasing
+    renderer.settings.background          = .Environment
+    renderer.settings.aliasTransients     = aliasing
+    renderer.settings.screenSpace.enabled = screenSpace
     expect renderer.upload(scene)
     var world: Prism.RenderWorld
     world.extract(scene)
@@ -550,10 +551,13 @@ func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, alia
     camera.fit(scene.bounds())
     let target = expect gpu.createTarget({width: 96, height: 64, samples: 4})
     defer gpu.destroyTarget(target)
+    let beforeWarmup = device.stats()
     for 3
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
+
+    Swag.require(device.stats().validationMessages == beforeWarmup.validationMessages)
 
     let pooled = renderer.graph.pooledCount()
 
@@ -568,6 +572,23 @@ func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, alia
     result.pooled                   = renderer.graph.pooledCount() - pooled
     result.image                    = expect gpu.readTarget(target)
     return result
+}
+
+// Without a screen-space consumer, the multisampled scene color can live in the graphics
+// heap. Both the multisample color and its resolve must be ready for the first pass.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+
+    var scene = cubeGrid(4)
+    litAndBlended(ref scene, 1)
+    let separate = transientFrame(device, ref scene, aliasing: false, screenSpace: false)
+    let aliased  = transientFrame(device, ref scene, aliasing: true, screenSpace: false)
+    Swag.require(aliased.memory.placed > 0)
+    Swag.require(aliased.stats.stateMismatches == 0 and aliased.stats.validationMessages == 0)
+    Swag.require(sameImage(aliased.image, separate.image))
 }
 
 // Transient resources whose lifetimes within a frame do not overlap share the memory of a heap:

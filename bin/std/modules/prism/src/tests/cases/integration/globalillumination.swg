@@ -95,6 +95,7 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     result.settings.screenSpace.enabled  = false
     result.settings.toneMapper = .Clamp
     result.settings.environmentIntensity = 0
+    result.settings.solarSky.enabled     = false
     with ref result.settings.globalIllumination
     {
         .enabled      = true

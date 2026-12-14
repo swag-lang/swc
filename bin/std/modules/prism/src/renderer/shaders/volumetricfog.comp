@@ -1,9 +1,10 @@
-// Volumetric fog in a volume aligned with the camera frustum, compiled four times, three of them
-// compute stages:
+// Volumetric fog in a volume aligned with the camera frustum, with a compute shader for each of the
+// following stages:
 // - FOG_TILES finds the farthest visible depth of each cell column, beyond which no pixel looks;
+// - FOG_REACH includes neighbouring columns when bounding each column;
 // - FOG_INJECT lights each cell at a jittered point and blends it with its reprojected history;
 // - FOG_INTEGRATE accumulates each column front to back into scattered light and transmittance;
-// - FOG_COMPOSE, a fragment stage, blends the integrated volume over the opaque scene color at each
+// Its fragment shader, FOG_COMPOSE, blends the integrated volume over the opaque scene color at each
 //   pixel's depth; transparent surfaces apply it at their own depth (forward.frag).
 //
 // A cell column covers the same share of the screen at every depth. Slice `s` of `S` starts at
@@ -104,6 +105,27 @@ void main()
     imageStore(IMAGE_R32F(pc.destination), ivec2(column), vec4(depth));
 }
 
+#elif defined(FOG_REACH)
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint source;
+    uint destination;
+    uvec2 size;
+} pc;
+
+void main()
+{
+    ivec2 column = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(column, ivec2(pc.size))))
+        return;
+
+    float reach = fogColumnReach(pc.source, column, column);
+    imageStore(IMAGE_R32F(pc.destination), column, vec4(reach));
+}
+
 #endif
 
 #if defined(FOG_INJECT) || defined(FOG_COMPOSE)
@@ -115,6 +137,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 // The probes' radiance of each two-by-two block of the group's cells.
 shared vec4 blockAmbient[16];
 
+#ifndef FOG_CACHED_REACH
 // The farthest visible depth of the group's columns and of the ring of columns around them, rows
 // of ten, the edges of the grid repeated.
 shared float groupDepths[100];
@@ -132,6 +155,7 @@ float groupReach(ivec2 first, ivec2 last)
 
     return reach;
 }
+#endif
 
 PRISM_IMAGE(rgba16f, image3D, prismVolumesRgba16f);
 
@@ -149,7 +173,7 @@ PRISM_PUSH_CONSTANTS
     vec4 extra;          // Unit direction toward a light outside the light data, then the far depth of the volume.
     vec4 extraRadiance;  // Scattered share of that light's illuminance, zero for none, then the noise strength.
     vec4 ambient;        // Irradiance texture entry as bits, scattered share of its average radiance, of the lights, temporal blend.
-    uvec4 lights;        // Light data entry, shadow atlas entry, FogLight flags then local lights per cell from bit 8, tile image entry.
+    uvec4 lights;        // Light data entry, shadow atlas entry, FogLight flags then local lights per cell from bit 8, column reach image entry.
     vec4 wind;           // World-space offset of the density noise, then the scattered share of the probes' radiance.
 } pc;
 
@@ -292,6 +316,20 @@ uvec2 gridSize()
 {
     return uvec2(pc.size & 0xFFFFu, pc.size >> 16);
 }
+
+#ifdef FOG_CACHED_REACH
+// The two-by-two probe block reaches the union of the four dilated columns.
+float fogProbeReach(uvec2 first)
+{
+    uvec2 last = min(first + 1u, gridSize() - 1u);
+    float top = max(fetchTexel(pc.lights.w, ivec2(first), 0).x,
+                    fetchTexel(pc.lights.w, ivec2(last.x, first.y), 0).x);
+    float bottom = max(fetchTexel(pc.lights.w, ivec2(first.x, last.y), 0).x,
+                       fetchTexel(pc.lights.w, ivec2(last), 0).x);
+    return max(top, bottom);
+}
+
+#endif
 
 // Returns the slices along each column.
 uint fogSlices()
@@ -610,11 +648,13 @@ void main()
     // of a slice, at a point that moves through the block, unless every column of the block stops
     // in front of the slice. The first sixteen invocations of the group take one block each, so
     // that they run together. The temporal blend averages the points.
+#ifndef FOG_CACHED_REACH
     ivec2 origin = ivec2(gl_WorkGroupID.xy * 8u) - 1;
     ivec2 limit  = ivec2(gridSize()) - 1;
     for (uint i = gl_LocalInvocationIndex; i < 100u; i += 64u)
         groupDepths[i] = fetchTexel(pc.lights.w, clamp(origin + ivec2(i % 10u, i / 10u), ivec2(0), limit), 0).x;
     barrier();
+#endif
 
     bool probes = pc.probeVolume != 0u && pc.wind.w > 0.0;
     uvec2 block = gl_LocalInvocationID.xy >> 1;
@@ -624,14 +664,21 @@ void main()
         if (slot < 16u)
         {
             uvec2 first = gl_WorkGroupID.xy * 8u + uvec2(slot & 3u, slot >> 2) * 2u;
+            vec4 radiance = vec4(0.0);
+#ifndef FOG_CACHED_REACH
             ivec2 local = ivec2(slot & 3u, slot >> 2) * 2;
             float reach = groupReach(local, local + 1);
-            vec4 radiance = vec4(0.0);
-            if (all(lessThan(first, gridSize())) && cell.z < fogSlices() &&
-                fogSliceDepth(float(cell.z), float(fogSlices()), near, far) <= reach)
+#endif
+            if (all(lessThan(first, gridSize())) && cell.z < fogSlices())
             {
-                float jitter = interleavedGradientNoise(vec2(first) + float(cell.z) * vec2(7.13, 3.71), frame);
-                radiance = probeAmbient(cellPosition(view, vec2(first) + across * 2.0, float(cell.z) + jitter, near, far));
+#ifdef FOG_CACHED_REACH
+                float reach = fogProbeReach(first);
+#endif
+                if (fogSliceDepth(float(cell.z), float(fogSlices()), near, far) <= reach)
+                {
+                    float jitter = interleavedGradientNoise(vec2(first) + float(cell.z) * vec2(7.13, 3.71), frame);
+                    radiance = probeAmbient(cellPosition(view, vec2(first) + across * 2.0, float(cell.z) + jitter, near, far));
+                }
             }
             blockAmbient[slot] = radiance;
         }
@@ -643,7 +690,12 @@ void main()
 
     // No pixel reads the cells of a column past their reach: a cell that starts beyond it is left
     // unlit, marked for the history to reject.
-    if (fogSliceDepth(float(cell.z), float(fogSlices()), near, far) > groupReach(ivec2(gl_LocalInvocationID.xy), ivec2(gl_LocalInvocationID.xy)))
+#ifdef FOG_CACHED_REACH
+    float reach = fetchTexel(pc.lights.w, ivec2(cell.xy), 0).x;
+#else
+    float reach = groupReach(ivec2(gl_LocalInvocationID.xy), ivec2(gl_LocalInvocationID.xy));
+#endif
+    if (fogSliceDepth(float(cell.z), float(fogSlices()), near, far) > reach)
     {
         imageStore(prismImage(prismVolumesRgba16f, pc.destination), ivec3(cell), vec4(0.0, 0.0, 0.0, -1.0));
         return;
@@ -707,7 +759,7 @@ PRISM_PUSH_CONSTANTS
     uint slices;
     uvec2 size;
     float far;
-    uint tiles;
+    uint reach;
 } pc;
 
 void main()
@@ -719,7 +771,11 @@ void main()
     ScreenView view = SCREEN_VIEW(pc.view);
     float near = fogNear(view, pc.far);
     float slices = float(pc.slices);
-    float visible = fogColumnReach(pc.tiles, ivec2(column), ivec2(column));
+#ifdef FOG_CACHED_REACH
+    float visible = fetchTexel(pc.reach, ivec2(column), 0).x;
+#else
+    float visible = fogColumnReach(pc.reach, ivec2(column), ivec2(column));
+#endif
     float rayLength = length(fogViewRay(view, (vec2(column) + 0.5) / vec2(pc.size)));
     vec3 light = vec3(0.0);
     float transmittance = 1.0;

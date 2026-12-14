@@ -191,7 +191,9 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
 }
 
 // The shading reads the ambient occlusion through its one input: the lit corner of a floor and a
-// wall darkens, and the lit open floor keeps its color, against the same frame without it.
+// wall darkens, and the lit open floor keeps its color, against the same frame without it. The
+// studio environment lights the scene, without the solar sky's sun, whose direct light the
+// occlusion does not scale.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -218,6 +220,7 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     for enabled in 2
     {
         var renderer = expect Prism.Renderer.create(gpu)
+        renderer.settings.solarSky.enabled    = false
         renderer.settings.screenSpace.enabled = enabled == 1
         expect renderer.upload(ref scene)
         var world: Prism.RenderWorld
@@ -579,7 +582,8 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
 }
 
 // Returns a renderer for the anti-aliasing tests: single-sampled, the screen-space lighting on
-// with its lighting passes off, and temporal anti-aliasing as `antiAliasing` says.
+// with its lighting passes off, the contact shadows of the solar sky's sun included, and temporal
+// anti-aliasing as `antiAliasing` says.
 func antiAliasingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, antiAliasing: bool, samples: u32 = 1)->Prism.Renderer
 {
     var result = expect Prism.Renderer.create(gpu)
@@ -590,6 +594,7 @@ func antiAliasingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, antiAliasing:
         .screenSpace.occlusion.enabled    = false
         .screenSpace.reflections.enabled  = false
         .screenSpace.antiAliasing.enabled = antiAliasing
+        .contactShadows.enabled           = false
     }
 
     expect result.upload(scene)

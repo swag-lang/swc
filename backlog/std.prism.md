@@ -193,6 +193,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   triangles, against 47.6–47.7 ms with the prepass. Fixed and moving camera captures matched byte
   for byte under Vulkan validation.
   [Terrain experiments](../docs/reports/prism/intel-arc-scale.md#terrain-geometry-experiments)
+- Evidence: two overlapping opaque layers drawn far to near made single pass slower on Arc.
+  A rule for skipping the prepass needs to identify views with little shaded overdraw.
+  [Overdraw crossover](../docs/reports/prism/intel-arc-scale.md#opaque-overdraw-crossover)
 - Outcome: opaque draw keys sort by pipeline, then primitive. `recordDraws` draws a run of keys
   that differ only by their instance (same primitive, level, crossfade and caster offset) as one
   instanced draw; the vertex stage reads each instance from a per-view, per-frame-slot upload
@@ -3650,6 +3653,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: `RenderSettings.solarSky` supplies a Preetham clear sky and an attenuated directional
   sun to raster and traced lighting. At noon it follows the first authored directional light's
   bearing. It has no view-dependent atmospheric scattering along the ray to geometry.
+- Evidence: `environmentIntensity` scales the solar sky's dome but not its sun, which stands in
+  for the first authored directional light and is lit like one. A renderer therefore has no
+  environment light only with `environmentIntensity = 0` and `solarSky.enabled = false`, and
+  `Renderer.setEnvironment` lights it only with the sky off. The Vulkan integration tests written
+  before the sky became the default turn it off: emissive lighting, probes and punctual lights
+  without environment light, the white furnace and the ambient occlusion under their own
+  environment. Leaving the sun unscaled is consistent, since that scale never touched authored
+  lights, but the two settings are easy to miss: one switch for "no environment light" that also
+  drops the sun would be clearer.
 - Evidence: `RenderSettings.volumetricFog` (off by default) keeps height fog in a froxel volume.
   The fog is lit by the scene's directional lights through their shadow cascades. It is also lit
   by the clustered local lights of each cell, eight at High, and their shadow views. Its ambient

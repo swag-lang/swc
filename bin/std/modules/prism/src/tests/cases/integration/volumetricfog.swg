@@ -88,8 +88,8 @@ func foggyLamp()->Scene
 
 // Renders the first frame of `scene` in a uniform medium where each cell scatters at most
 // `localLights` local lights, and returns the linear red sum of the 9 by 9 pixels around the
-// center of the 64 by 48 image.
-func foggyGlow(gpu: IDevice, scene: *const Scene, localLights: u32)->f32 fail
+// center of the odd-sized image.
+func foggyGlow(gpu: IDevice, scene: *const Scene, localLights, slices: u32)->f32 fail
 {
     var renderer = try Renderer.create(gpu)
     renderer.settings.setQuality(.High)
@@ -103,6 +103,7 @@ func foggyGlow(gpu: IDevice, scene: *const Scene, localLights: u32)->f32 fail
     renderer.settings.volumetricFog.ambient       = 0
     renderer.settings.volumetricFog.maxDistance   = 20
     renderer.settings.volumetricFog.localLights   = localLights
+    renderer.settings.volumetricFog.slices        = slices
     try renderer.upload(scene)
     var world: RenderWorld
     world.extract(scene)
@@ -112,10 +113,11 @@ func foggyGlow(gpu: IDevice, scene: *const Scene, localLights: u32)->f32 fail
     camera.distance    = 6
     camera.pitch       = Angle.fromDegrees(10)
     camera.sceneRadius = 12
-    let target = try gpu.createTarget({width: 64, height: 48})
+    let target = try gpu.createTarget({width: 65, height: 49})
     defer gpu.destroyTarget(target)
     try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     Swag.require(livePasses(ref renderer, "volumetric fog column depth") == 1)
+    Swag.require(livePasses(ref renderer, "volumetric fog column reach") == (slices == 128 ? 1 : 0))
     let image = try gpu.readTarget(target)
 
     var result: f32
@@ -145,9 +147,12 @@ func foggyGlow(gpu: IDevice, scene: *const Scene, localLights: u32)->f32 fail
     }
 
     let scene = foggyLamp()
-    let dark  = expect foggyGlow(gpu, ref scene, 0)
-    let lit   = expect foggyGlow(gpu, ref scene, 8)
-    Swag.require(lit > dark * 1.2, "a point light does not scatter into the volumetric fog")
+    for slices in [64_u32, 128]
+    {
+        let dark = expect foggyGlow(gpu, ref scene, localLights: 0, slices: slices)
+        let lit  = expect foggyGlow(gpu, ref scene, localLights: 8, slices: slices)
+        Swag.require(lit > dark * 1.2, "a point light does not scatter into the volumetric fog")
+    }
 }
 
 // A blended red square two units in front of the camera, with the sky behind it.

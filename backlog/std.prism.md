@@ -505,8 +505,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   and disocclusion. Use Cycles for transport and a real-time reference that supports the
   effect being scored, including off-screen reflections for the glass tests. Record importer
   and reference limitations with the captures. Keep the large assets in the external cache.
-  Run the benchmark on Windows on a real GPU and keep median and p95 timings for the opaque
-  and transparent passes, the glass ray passes, and total GPU time.
+  Run the benchmark on Windows on real NVIDIA, AMD and Intel desktop GPUs and keep median and
+  p95 timings for the opaque and transparent passes, the glass ray passes, and total GPU time.
 - Done when: one command produces, on a GPU machine, a report with an image score and frame
   times for every scene of every tier, and a change to Prism is judged by the score and the
   times it moves.
@@ -3957,3 +3957,154 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   its lens and its options without a change to the viewer, and a headless test lists and runs the
   same settings through `Core.Commands`.
 - Related: std.prism.027, app.scope.model.004
+
+### std.prism.051 — Render terrain from height fields
+
+- Evidence: Prism draws authored meshes only. Open worlds, which std.prism.024 streams by
+  cells, need ground that spans kilometers with continuous detail, and a glTF mesh per cell
+  cannot provide it without seams or a fixed resolution.
+- Next: draw a height field through geometry clipmaps centered on the camera, with morphing
+  between rings, heights and splat weights paged from the streamed world cells, and layered
+  materials blended by weight, slope and height through the existing material functions. Give
+  the traced scene and the shadow views the same rings at a coarser level.
+- Done when: a terrain of at least 16 by 16 km streams under a moving camera without cracks or
+  popping, casts and receives shadows and global illumination, and its GPU cost stays flat as the
+  terrain grows.
+- Related: std.prism.012, std.prism.022, std.prism.023, std.prism.024
+
+### std.prism.052 — Render water surfaces
+
+- Evidence: transmission and refraction exist for glass (std.prism.028), but no surface moves
+  like water, and lakes, rivers and seas have no path.
+- Next: an FFT ocean spectrum in compute, sampled as displacement and normal cascades on a
+  camera-projected grid; shade it with the transparent path's refraction, reflections from the
+  screen, the probes and traced rays, depth-based absorption and foam; let bounded water bodies
+  reuse the same shading on authored meshes.
+- Done when: a sea and a bounded lake render with waves that stay stable under camera motion,
+  refract and reflect the scene consistently with glass, and show depth-dependent color, at a
+  cost a mid-range GPU affords.
+- Related: std.prism.023, std.prism.028, std.prism.032
+
+### std.prism.053 — Draw distant scenery through hierarchical proxies and impostors
+
+- Evidence: streaming (std.prism.024) loads cells near the camera and the global illumination
+  traces fixed proxy levels, but cells beyond the streaming radius draw nothing, so large worlds
+  end at the horizon of loaded cells.
+- Next: cook a merged proxy mesh with baked materials per group of cells (hierarchical levels of
+  detail, coarser groups further away) and octahedral impostors for isolated objects; select
+  them by screen error in the render world, cross-fade with the cells they replace, and keep them
+  resident at a fixed memory cost.
+- Done when: the horizon of a streamed world shows its distant cells with no visible hole or
+  popping as the camera crosses cell boundaries, within a fixed memory and draw budget.
+- Related: std.prism.012, std.prism.024
+
+### std.prism.054 — Render dense vegetation that moves in the wind
+
+- Evidence: masked foliage and diffuse transmission render correctly (std.prism.013, 022), but
+  leaves and grass stay static and each instance costs a classic draw, so fields of grass and
+  forests exceed the draw budget.
+- Next: procedural wind deformation of vegetation materials (trunk sway, branch and leaf
+  flutter from vertex weights) in the deformation passes, with motion vectors for the temporal
+  passes; GPU-placed grass instances from terrain density maps, culled and drawn indirectly.
+- Done when: a forest scene with a grass field moves in the wind without temporal smearing,
+  shadows and global illumination follow the motion, and the instance count does not raise the
+  CPU frame cost.
+- Related: std.prism.012, std.prism.025, std.prism.051
+
+### std.prism.055 — Shape lights with photometric profiles and projected textures
+
+- Evidence: punctual lights follow the glTF range window and spot cone, and area lights use LTC,
+  but architectural and product scenes describe real fixtures by IES or EULUMDAT profiles, and
+  games project patterns through light cookies.
+- Next: import IES and EULUMDAT files into a profile atlas sampled by direction in the light
+  shader, the volumetric fog and the traced light; add a projected texture to spot and
+  directional lights, sampled with the shadow view's projection.
+- Done when: a fixture rendered with a manufacturer's IES profile matches an offline render of
+  the same profile within the benchmark thresholds, and a cookie shapes the light on surfaces and
+  in the fog alike.
+- Related: std.prism.022, std.prism.032
+
+### std.prism.056 — Reflect the scene through placed probes on devices without ray queries
+
+- Evidence: glossy reflections come from the screen and from traced rays. Without ray queries
+  (std.prism.037), off-screen objects reflect only the environment, and interiors show the sky
+  in their mirrors and floors.
+- Next: capture local reflection probes placed by nodes (std.prism.025) as prefiltered cube
+  maps, relit over frames from the G-buffer of their faces, with parallax correction against
+  their boxes; blend them by influence volume under the screen reflections and use them as the
+  fallback where traced rays are disabled.
+- Done when: Sponza with ray queries turned off reflects its arcades in the floor and the glass
+  instead of the sky, within an agreed error of the traced reflections.
+- Related: std.prism.023, std.prism.025, std.prism.037
+
+### std.prism.057 — Recover from device loss and locate GPU faults
+
+- Evidence: a GPU hang, a driver reset or a removed device ends the Vulkan device with no record
+  of the pass or draw that faulted, and the view cannot continue.
+- Next: write markers before and after each pass with `VK_AMD_buffer_marker` or
+  `VK_NV_device_diagnostic_checkpoints` where available, report the last completed pass on
+  `VK_ERROR_DEVICE_LOST`, then recreate the device and re-upload the scene from the render world
+  and the cook cache without restarting the host.
+- Done when: a deliberately hung test pass is named in the report, and Swag Scope shows the
+  scene again after the device is recreated.
+- Related: std.prism.026, std.prism.029
+
+### std.prism.058 — Pace frames and bound the latency from input to display
+
+- Evidence: frames are timed by the GPU passes they contain (std.prism.026), but the interval
+  at which they reach the display and the delay between input and the frame that shows it are
+  not measured or controlled, which decides whether interaction feels smooth.
+- Next: measure the present-to-display interval and the input-to-photon latency through
+  `VK_KHR_present_id` and `VK_KHR_present_wait` where available, select the present mode
+  (FIFO, mailbox, immediate) and the number of frames in flight per use, and start CPU work for a
+  frame as late as the measured GPU time allows.
+- Done when: a camera moving at constant speed shows even frame intervals under load, and the
+  measured input latency is reported and lower than with the default queue depth.
+- Related: std.prism.009, std.prism.026, std.prism.034
+
+### std.prism.059 — Render stereo views for XR headsets
+
+- Evidence: `Prism.View` renders one camera per target, while headsets need two views per frame
+  with their own projections, at a fixed refresh rate.
+- Next: render both eyes in one pass through `VK_KHR_multiview`, share culling, shadows and
+  probe updates between them, and present to an OpenXR swapchain with its predicted poses;
+  keep the temporal passes and the upscaler per eye.
+- Done when: a glTF scene displays in an OpenXR runtime at the headset's refresh rate without
+  dropped frames on a mid-range GPU, with the shared passes recorded once.
+- Related: std.prism.009, std.prism.034, std.prism.058
+
+### std.prism.060 — Extend materials with custom shader code
+
+- Evidence: every material is a glTF material evaluated by Prism's built-in material functions,
+  so an application cannot add a procedural surface, an animated effect or a custom lighting
+  response without changing the module.
+- Next: let a material carry a shader fragment that overrides the inputs of the material
+  functions (base color, normal, roughness, emission, opacity, deformation), compiled as a
+  permutation through the cook cache (std.prism.021), reloaded when its source changes, and
+  evaluated in the forward, shadow, prepass and traced material passes alike.
+- Done when: a test material defined by a fragment renders identically in the raster and traced
+  passes, and editing its source updates the running view without a hitch.
+- Related: std.prism.020, std.prism.021, std.prism.023
+
+### std.prism.061 — Render a path-traced reference inside Prism
+
+- Evidence: global illumination is judged against Mitsuba renders of pinned rigs
+  (std.prism.018), which requires a conversion per scene and cannot judge an arbitrary view in
+  Swag Scope.
+- Next: add a progressive path tracer over the traced scene (`RayScene`) that uses the same
+  material and light functions as the raster passes and accumulates while the camera rests,
+  selectable as a view mode and from `prismbench`.
+- Done when: Sponza's path-traced view converges within the benchmark thresholds of the Mitsuba
+  reference, and Swag Scope can switch any view between real-time and path-traced rendering.
+- Related: std.prism.018, std.prism.023, std.prism.036
+
+### std.prism.062 — Run Prism on macOS through MoltenVK
+
+- Evidence: Vulkan is the only backend, and macOS exposes Metal only. std.prism.030 lists
+  MoltenVK through the portability enumeration extension, but no target owns the port.
+- Next: open the device through MoltenVK with `VK_KHR_portability_enumeration` and
+  `VK_KHR_portability_subset`, gate the features it lacks (ray queries, some descriptor indexing
+  limits) through the existing device features, and present to a Metal layer.
+- Done when: the showcase scenes render on macOS on Apple silicon with zero validation messages,
+  and the features MoltenVK lacks fall back as on other devices without them.
+- Related: std.prism.029, std.prism.030, std.prism.037

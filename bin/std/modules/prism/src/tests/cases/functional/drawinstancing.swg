@@ -75,3 +75,72 @@ using Core, Core.Math
         Swag.require(found)
     }
 }
+
+// Deformed placements of one primitive share a draw, with one range per instance. A mirrored
+// placement keeps its own pipeline and reusing a slot refreshes the range even at the same pose.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.settings.neutralLighting = true
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+
+    var scene = screenCube()
+    let primitive = ref scene.meshes[0].primitives[0]
+    var skin: SkinInfluences
+    var morph: MorphTarget
+    for primitive.positions.count
+    {
+        let joints: [4] u16 = [0, 0, 0, 0]
+        skin.joints.add(joints)
+        skin.weights.add({1, 0, 0, 0})
+        morph.positions.add({0, 1, 0})
+    }
+
+    primitive.influences.add(#move skin)
+    primitive.targets.add(#move morph)
+    scene.nodes.clear()
+    scene.roots.clear()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let middle = Matrix4x4.createTranslation({2, 0, 0})
+    let left   = world.addDeformed(0, Matrix4x4.createIdentity(), jointCount: 1, weightCount: 2)
+    let right  = world.addDeformed(0, middle, jointCount: 2, weightCount: 1)
+    let mirror = Matrix4x4.createScale({-1, 1, 1}).multiplied(Matrix4x4.createTranslation({4, 0, 0}))
+    let mirrored = world.addDeformed(0, mirror, jointCount: 1, weightCount: 1)
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+    expect renderer.render(ref world, camera, target, {})
+
+    let pass = device.lastPassInto(.Rgba16Float)
+    var merged, singles: u32
+    for command in pass.commands where command.kind == .DrawIndexed
+    {
+        if command.instances == 2
+        {
+            merged += 1
+        }
+        else if command.instances == 1
+        {
+            singles += 1
+        }
+    }
+
+    Swag.require(merged == 1 and singles == 1)
+    let leftRecord = renderer.drawRecords[left.slot].deformation
+    let rightRecord = renderer.drawRecords[right.slot].deformation
+    let mirrorRecord = renderer.drawRecords[mirrored.slot].deformation
+    Swag.require(leftRecord == [0, 1, 3, 2])
+    Swag.require(rightRecord == [4, 2, 10, 1])
+    Swag.require(mirrorRecord == [11, 1, 14, 1])
+
+    world.remove(right)
+    let replacement = world.addDeformed(0, middle, jointCount: 4, weightCount: 5)
+    Swag.require(replacement.slot == right.slot)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.drawRecords[replacement.slot].deformation == [15, 4, 27, 5])
+}

@@ -101,7 +101,6 @@ impl ViewerWorkspace
         scene.maximized      = false
         scene.linked         = true
         scene.links.explorer = true
-        scene.links.explorerSingleClick = true
 
         if scene.views.isEmpty()
         {
@@ -537,14 +536,13 @@ impl ViewerWorkspace
         return Swag.U64.Max
     }
 
-    // The view of a linked Explorer that reports its selection to the scene.
-    private mtd linkedExplorerView(scene: *const ViewerScene, source: *ViewerWindow, singleClick: bool)->u64
+    // The source view of an Explorer opening an entry in a linked scene.
+    private mtd linkedExplorerView(scene: *const ViewerScene, source: *ViewerWindow)->u64
     {
         if not .isTiled() or
            scene.compared or
            not scene.linked or
-           not scene.links.explorer or
-           (singleClick and not scene.links.explorerSingleClick)
+           not scene.links.explorer
         {
             return Swag.U64.Max
         }
@@ -557,7 +555,7 @@ impl ViewerWorkspace
         return Swag.U64.Max
     }
 
-    // A selected folder takes the next Explorer to that folder, leaving the selection of the source alone.
+    // Opens the folder in the next linked Explorer and leaves the source in place.
     mtd openLinkedExplorerFolder(source: *ViewerWindow, path: string)->bool
     {
         let scene = .scene()
@@ -566,7 +564,7 @@ impl ViewerWorkspace
             return false
         }
 
-        let index = .linkedExplorerView(scene, source, singleClick: true)
+        let index = .linkedExplorerView(scene, source)
         if index == Swag.U64.Max
         {
             return false
@@ -588,7 +586,7 @@ impl ViewerWorkspace
         return true
     }
 
-    mtd openLinkedExplorerFile(source: *ViewerWindow, path: string, singleClick = false)->bool
+    mtd openLinkedExplorerFile(source: *ViewerWindow, path: string)->bool
     {
         let scene = .scene()
         if not scene
@@ -596,7 +594,7 @@ impl ViewerWorkspace
             return false
         }
 
-        let index = .linkedExplorerView(scene, source, singleClick)
+        let index = .linkedExplorerView(scene, source)
         if index != Swag.U64.Max
         {
             let cell = .explorerContentCell(scene, index)

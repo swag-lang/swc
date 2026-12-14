@@ -78,8 +78,16 @@ func fileSize(path: string)->u64
 // Returns whether the file `path` holds `bytes`.
 func sameBytes(path: string, bytes: [..] const u8)->bool
 {
-    let read = expect File.readAllBytes(path)
-    return read.toSlice() == bytes
+    var stream = expect File.open(path, .Open, .Read, .Read | .Delete)
+    if (expect stream.size()) != bytes.count
+    {
+        return false
+    }
+
+    var read: Array!{u8}
+    read.resize(bytes.count)
+    let complete = expect stream.readExact(read.toSlice())
+    return complete and read.toSlice() == bytes
 }
 
 // Waits long enough for the next write time to differ, which orders eviction.

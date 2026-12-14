@@ -6,6 +6,9 @@ using Core.Math, Pixel
 private const ThumbnailTriangleLimit = 500_000_u64
 private const ThumbnailFill = 0.88_f32
 
+// Marks previews where the camera has already framed the scene.
+const FramedThumbnailTag = "scope.thumbnail.model-framed"
+
 // Draws a studio-lit overview of the scene on the preview worker.
 func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 {
@@ -124,6 +127,7 @@ private func renderThumbnailFrame(renderer: *Prism.Renderer,
         var result = Image.describe(frame.width, frame.height, frame.pixelFormat, .Premultiplied)
         result.pixels = #move frame.pixels
         result.convertAlphaTo(.Straight)
+        result.metadata.add(ImageMetadata{tag: FramedThumbnailTag, value: "1"})
         return result
     }
 

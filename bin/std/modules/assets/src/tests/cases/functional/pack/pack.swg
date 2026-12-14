@@ -239,7 +239,7 @@ func parses(bytes: [..] const u8)->bool
     Swag.require(not parses("not a pack, only text of more than sixty-four bytes in all, nothing else"))
 }
 
-// A pack written to a file reads back through a file source; saving again replaces it.
+// A pack reads back through a file source and can be replaced while the source holds it open.
 #test
 {
     let pack = testPack()
@@ -267,6 +267,7 @@ func parses(bytes: [..] const u8)->bool
         source.open(index, path, ref files)
         let bytes = expect source.readResource("texture")
         Swag.require(bytes.toSlice() == expected(pack.levels.toSlice()[4 to], 0, 400_000).toSlice())
+        expect other.save(path)
     }
 }
 

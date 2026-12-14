@@ -102,6 +102,48 @@ validation frame, and the second control timing varied sharply. The capped fit u
 entries and saved about 0.7 ms in forward while increasing the CPU light-grid median by about
 0.16 ms. The fits stayed in the benchmark pending evidence across other layouts and resolutions.
 
+### Specializing forward shaders for views without shadow maps
+
+When a view disables shadow maps, its forward shaders can omit shadow-map sampling. The
+specialized shader evaluates directional-light attenuation through fog and contact shadow
+visibility. The Release benchmark alternated shader variants in a single build from
+`f5e3a5b94e`. Each run rendered 150 frames at 1280 × 720 and retained 120 timing samples.
+
+| Lights | Span | Control A | Specialized A | Specialized B | Control B |
+|---:|---|---:|---:|---:|---:|
+| 1,000 | Forward | 1.73 / 7.00 | 0.83 / 3.35 | 0.83 / 2.85 | 1.70 / 5.11 |
+| | Frame | 3.32 / 9.33 | 2.31 / 6.16 | 2.32 / 6.75 | 3.18 / 9.05 |
+| 10,000 | Forward | 17.44 / 26.31 | 8.38 / 15.19 | 14.24 / 29.92 | 17.49 / 34.18 |
+| | Frame | 23.33 / 31.40 | 12.63 / 18.54 | 18.63 / 33.76 | 23.88 / 38.16 |
+
+The table gives median / p95 in milliseconds. Forward medians fell by about half at 1,000
+lights. The median fell in both 10,000-light pairs, with wider variation between repeats. All
+timed PNGs matched within each light count. The low-exposure Vulkan comparisons also matched
+at 1,000 and 10,000 lights and with 100 mixed point, spot, area and directional lights.
+The production Release build passed 27 focused functional tests and all 15 Vulkan lighting
+tests, including rendered comparisons with shadow maps on and off.
+
+### Specializing forward shaders for punctual point lights
+
+In a view with shadow maps disabled and only punctual point lights, the forward shader reads
+two texels per light for position, range and intensity. The Release A/B build from `4974a33ebc`
+used the previously optimized shadow-map-free shader as its control. Both arms disabled the solar
+sky. Each run rendered 150 frames at 1280 × 720 and retained 120 timing samples.
+
+| Lights | Span | Control A | Specialized A | Specialized B | Control B |
+|---:|---|---:|---:|---:|---:|
+| 1,000 | Forward | 0.54 / 1.01 | 0.41 / 2.18 | 0.41 / 0.67 | 0.53 / 2.35 |
+| | Frame | 1.82 / 4.81 | 1.77 / 5.04 | 1.73 / 4.50 | 1.86 / 4.95 |
+| 10,000 | Forward | 3.65 / 6.03 | 2.47 / 4.77 | 2.43 / 4.89 | 3.70 / 5.96 |
+| | Frame | 6.32 / 9.66 | 5.20 / 8.28 | 5.31 / 8.98 | 6.33 / 9.46 |
+
+The table gives median / p95 in milliseconds. At 10,000 lights, forward medians fell by 32–34%
+and frame medians by 16–18%. All timed PNGs matched byte for byte within each light count.
+Low-exposure captures with Vulkan validation also matched, including a 1,000-light scene with
+environment lighting and the mixed-light control.
+The production Release build passed 28 focused functional tests and all 15 Vulkan lighting
+tests. The pipeline test covers a spot, a sized point and toggling shadow maps in the same renderer.
+
 ## Reproduce
 
 From the checkout on Windows, build the scale driver under an external directory. The terrain
@@ -233,3 +275,66 @@ Separate eight-frame Vulkan validation runs matched the final PNG byte for byte 
 counts. Four Fox instances and AnimatedMorphCube also matched in the G-buffer motion-vector
 view, which reads the previous pose. Vulkan validation reported zero messages. Fourteen focused
 Release tests covered animation, world handoffs and adjacent or reused deformation ranges.
+
+## Instanced skinned and morphed draws
+
+The opaque depth, shading and shadow passes can batch deformed instances of one primitive with
+matching draw state. Each instance reads its own palette and morph range from the draw table.
+The G-buffer binds each instance's previous transform per draw. On Arc, the
+instanced binary recorded 499 Vulkan draw commands for 300,199 instances across 150 frames at
+1,000 Fox. The counters include setup and output draws.
+
+The Release control `f5e3a5b94e` and instanced variant ran `characters 150 1000` with the Fox
+fixture at 1280 × 720. The first series used control, instanced, instanced, control order. The
+repeat reversed the order and used the same binaries. Each cell gives median / p95 in
+milliseconds over the last 120 completed frames.
+
+| Series | Run | Frame | GPU span | CPU recording | CPU submission |
+|---|---|---:|---:|---:|---:|
+| First | Control A | 5.0901 / 10.1306 | 1.7899 / 6.9286 | 0.1071 / 0.1391 | 0.4112 / 0.5681 |
+| First | Instanced A | 6.6293 / 15.5597 | 1.7901 / 12.2918 | 0.0321 / 0.0643 | 0.2095 / 0.3098 |
+| First | Instanced B | 7.2024 / 11.3465 | 1.7386 / 7.0078 | 0.0418 / 0.0872 | 0.2804 / 0.4130 |
+| First | Control B | 7.0242 / 11.1979 | 1.7105 / 7.0287 | 0.1489 / 0.2474 | 0.5932 / 0.8722 |
+| Repeat | Instanced A | 4.7522 / 11.5788 | 1.8199 / 4.2043 | 0.0199 / 0.0325 | 0.1289 / 0.2272 |
+| Repeat | Control A | 5.1799 / 9.8212 | 1.8503 / 5.2430 | 0.1064 / 0.1569 | 0.3979 / 0.5515 |
+| Repeat | Control B | 5.2979 / 11.4514 | 1.9036 / 7.6729 | 0.1087 / 0.1495 | 0.3734 / 0.5384 |
+| Repeat | Instanced B | 4.6938 / 8.9088 | 1.8529 / 3.9823 | 0.0185 / 0.0368 | 0.1398 / 0.2462 |
+
+The first series had substantial frame variation, including in the rigid terrain control.
+Recording and submission fell in both series. In the repeat the median frame period fell by
+0.43–0.60 ms and the median draw-table upload rose from 0.018–0.021 to 0.033–0.038 ms. The GPU
+span medians were close and frame p95 varied across runs.
+
+Five eight-frame Vulkan capture pairs matched byte for byte with zero validation messages.
+They covered 100 and 1,000 Fox, four Fox and four AnimatedMorphCube instances in the motion-vector
+view, and rigid terrain with five million triangles. The focused Release tests check batching,
+mirrored pipeline separation and a reused slot whose palette range changes at the same transform.
+The production build also rendered both four-instance animation scenes with a directional light
+and shadow maps, running the shadow, G-buffer and forward passes without validation messages.
+
+## Deformation shader experiments
+
+Two isolated variants used Release control `4974a33ebc` at 1280 × 720, with 150 frames per run
+and the last 120 completed frames retained. Each cell gives median / p95 in milliseconds.
+
+| Variant and workload | Timing | Control A | Variant A | Variant B | Control B |
+|---|---|---:|---:|---:|---:|
+| Unrolled skinning, 1,000 Fox | GPU span | 1.5618 / 6.1191 | 1.4653 / 3.6404 | 1.5315 / 4.0834 | 1.5860 / 3.7397 |
+| Unrolled skinning, 400 Fox with motion | G-buffer | 0.3477 / 2.3638 | 0.3448 / 2.2917 | 0.3305 / 2.3163 | 0.3257 / 2.3365 |
+| Position-only deformation, 1,000 Fox | Depth prepass | 0.7198 / 2.9118 | 0.6941 / 2.8173 | 0.7204 / 2.7569 | 0.7932 / 4.3517 |
+| Position-only deformation, 1,000 Fox | Forward | 0.6641 / 0.8039 | 0.6363 / 2.7115 | 0.6795 / 2.7161 | 0.7162 / 2.5377 |
+| Position-only deformation, 400 Fox with directional shadow | Shadow | 0.2480 / 0.3002 | 0.2500 / 2.1857 | 0.2562 / 0.6413 | 0.2524 / 0.2689 |
+
+Unrolling the four joint influences preserved accumulation order and increased shaderc SPIR-V
+size by 21% for depth and forward and 31% for the G-buffer. The smaller GPU span medians for
+1,000 Fox did not carry over to a consistent frame or G-buffer gain.
+
+Skipping normal and tangent deformation under `PASS_DEPTH` removed the matrix inverse and cut
+depth vertex SPIR-V from 9,220 to 8,080 bytes. The opaque forward and G-buffer binaries from
+shaderc matched the control byte for byte. Forward and prepass timings varied together in the
+depth-only trial. The directional shadow pass took slightly longer. Both variants stayed experimental.
+
+All nine eight-frame Vulkan capture pairs matched byte for byte without validation messages.
+The checks included skinned Fox, morph-only AnimatedMorphCube, and RiggedFigure with a rotated,
+nonuniformly scaled root and animated position and normal morph offsets. The depth variant also
+matched with that rig's vertex-alpha mask, directional shadow and G-buffer motion enabled.

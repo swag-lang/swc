@@ -25,7 +25,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     return window
 }
 
-// The View button uses the mode glyph without a caption, whatever the mode.
+// The View button keeps its options glyph and no caption in every listing mode.
 #test
 {
     var host: Testing.HeadlessHost
@@ -37,7 +37,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
         explorer.setMode(mode)
         window.applyLayout()
         Swag.require(explorer.modeMenu.isVisible() and explorer.modeMenu.text().count == 0)
-        Swag.require(explorer.modeMenu.icon == window.explorerModeIcon(mode))
+        Swag.require(explorer.modeMenu.icon.index == cast(s32, ThemeIcons.Options))
     }
 
     // The button opens the options of the page: view, order, kinds and search stand on it.
@@ -82,9 +82,9 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
         {
             let mode = explorer.modeMenu.surfaceRect()
             Swag.require(field.right() <= mode.x or mode.right() <= field.x,
-                         Format.toString("width=%; field=%..%; mode=%..%", width,
-                                         field.x, field.right(), mode.x, mode.right()))
+                         Format.toString("width=%; field=%..%; mode=%..%", width, field.x, field.right(), mode.x, mode.right()))
         }
+
         if window.searchOptionsButton.isLocallyVisible()
         {
             Swag.require(header.contains(window.searchOptionsButton.surfaceRect()))
@@ -261,7 +261,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
 }
 
-// Tiles have no column header: the sort anchor names the order and leaves in Details.
+// The sort button keeps its bounds when the sort changes and leaves in Details.
 #test
 {
     var host: Testing.HeadlessHost
@@ -270,11 +270,11 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     explorer.setMode(.Medium)
     window.applyLayout()
     Swag.require(explorer.sortButton.isVisible())
-    Swag.require(Utf8.startsWith(explorer.sortButton.text(), appStrings().explore_Name))
+    Swag.require(explorer.sortButton.text() == appStrings().explore_Sort)
+    let bounds = explorer.sortButton.surfaceRect()
 
     explorer.sortBy(3, true)
-    Swag.require(Utf8.startsWith(explorer.sortButton.text(), appStrings().explore_Modified))
-    Swag.require(Utf8.endsWith(explorer.sortButton.text(), "\u2193"))
+    Swag.require(explorer.sortButton.text() == appStrings().explore_Sort and explorer.sortButton.surfaceRect() == bounds)
 
     explorer.setMode(.Details)
     window.applyLayout()

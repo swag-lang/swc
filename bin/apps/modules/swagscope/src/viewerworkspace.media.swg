@@ -16,7 +16,6 @@ struct SceneLinks
     framing:  bool         = true
     scroll:   bool
     explorer: bool
-    explorerSingleClick: bool
     mode:     SceneTimeMode
     end:      SceneEndMode = .Independent
     leader:   u64          = Swag.U64.Max
@@ -1109,10 +1108,6 @@ impl ViewerWorkspace
         if .canLinkExplorer()
         {
             page.addToggle(text.scene_LinkExplorer, scene.links.explorer, func|workspace|(value) { workspace.setSceneLink(MediaCommands.Explorer, value) })
-            if scene.links.explorer
-            {
-                page.addToggle(text.scene_LinkExplorerSingleClick, scene.links.explorerSingleClick, func|workspace|(value) { workspace.setSceneLink(MediaCommands.ExplorerSingleClick, value) })
-            }
         }
 
         if not media

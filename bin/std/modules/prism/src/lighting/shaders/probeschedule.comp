@@ -23,6 +23,7 @@ shared uint sharedBudget;
 shared uint sharedFull;
 shared uint sharedFixed;
 shared uint sharedRejected;
+shared uint sharedHasItems;
 
 // Returns the sweep that lists probe `probe`, and in `fixedOnly` whether it traces its fixed rays
 // only.
@@ -61,6 +62,7 @@ void main()
         sharedFull     = 0u;
         sharedFixed    = 0u;
         sharedRejected = ProbeScheduleNone;
+        sharedHasItems = 0u;
     }
 
     for (uint sweep = 0u; sweep < 3u; sweep++)
@@ -86,9 +88,15 @@ void main()
             uint prefix = item;
             uint source = 0u;
             sharedCounts[local] = prefix;
+            // Fresh and changed probes are often sparse. An empty block needs no prefix scan.
+            if (sweep < 2u && item != 0u)
+                atomicOr(sharedHasItems, 1u);
+            barrier();
+            if (sweep < 2u && sharedHasItems == 0u)
+                continue;
+
             for (uint offset = 1u; offset < ProbeScheduleGroup; offset <<= 2)
             {
-                barrier();
                 if (local >= offset)
                     prefix += sharedCounts[source + local - offset];
                 if (local >= 2u * offset)
@@ -97,6 +105,8 @@ void main()
                     prefix += sharedCounts[source + local - 3u * offset];
                 source ^= ProbeScheduleGroup;
                 sharedCounts[source + local] = prefix;
+                if (offset < ProbeScheduleGroup / 4u)
+                    barrier();
             }
 
             uint full = prefix & 0xFFFFu;
@@ -123,6 +133,7 @@ void main()
                 sharedFull += total & 0xFFFFu;
                 sharedFixed += total >> 16u;
                 sharedBudget = left - ((total & 0xFFFFu) * rays.x + (total >> 16u) * rays.y);
+                sharedHasItems = 0u;
                 if (sharedRejected != ProbeScheduleNone)
                     cursors[sweep] = (cursor + start + sharedRejected) % probes;
             }

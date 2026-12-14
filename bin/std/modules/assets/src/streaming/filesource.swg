@@ -285,7 +285,7 @@ private impl FileLane
             .files.removeAtOrdered(0)
         }
 
-        var stream = try File.openRead(name)
+        var stream = try File.open(name, .Open, .Read, .Read | .Delete)
         .files.add(FileLaneFile{String.from(name), #move stream})
         return ref .files.backPtr().stream
     }

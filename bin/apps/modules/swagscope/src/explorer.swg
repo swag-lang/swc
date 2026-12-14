@@ -8,7 +8,7 @@ enum ExplorerMode { Names, Details, Small, Medium, Large }
 var g_ExplorerReadsFreeSpace = true
 
 const SortOptions = [ViewerCommands.SortName, ViewerCommands.SortType, ViewerCommands.SortSize,
-                     ViewerCommands.SortModified, ViewerCommands.SortAscending, ViewerCommands.SortDescending]
+                     ViewerCommands.SortModified]
 enum ExplorerKindFilter { All, Videos, Images, Audio, Documents, Subtitles, Archives, Folders }
 enum ExplorerArtworkSource { Online, Local }
 const ExplorerModeValues:          [5] ExplorerMode          = [.Names, .Details, .Small, .Medium, .Large]
@@ -217,8 +217,8 @@ struct Explorer
         status:        *Label
         failure:       *ViewerErrorView
         extractAll:    *IconButton
-        modeMenu:      *IconButton     // The View button, showing the listing mode.
-        sortButton:    *IconButton     // Names the order of the tiles and opens its choices.
+        modeMenu:      *IconButton     // Opens the Explorer's view options.
+        sortButton:    *IconButton     // Opens the sort choices for the tiles.
         pinFolder:     *IconButton
         paneButton:    *IconButton     // Opens or closes the content cell linked beside the Explorer.
         backButton:    *IconButton
@@ -264,8 +264,6 @@ struct Explorer
     dragSource:            maybe *Wnd
     dragOrigin:            Math.Point
     dragPath:              String
-    pendingFolderSource:   maybe *Wnd
-    pendingFolderPath:     String
     draggingFile:          bool
     previews:              Array!{*ExplorerPreview}     // Stable task storage while the runtime owns each preview.
     generation:            u64
@@ -283,7 +281,6 @@ struct Explorer
     additionalKindFilters: u32     // Other file kinds included with `kindFilter`.
     filterCriteriaValid:   bool                  = true
     artworkSource:         ExplorerArtworkSource = .Online
-    thumbnailCrop:         Image.SmartCropMode   = .Attention
     showTileCaption:       bool                  = true
     menuPaths:             Array!{String}
     previewSettings:       String
@@ -431,9 +428,14 @@ impl Explorer
                 }
             }
 
-            .sigLeftDoubleClicked += func|result|(_, _)
+            .sigLeftDoubleClicked += func|result|(_, point)
             {
-                result.activate(result.selected)
+                let list = result.list
+                let row  = list.rowAt(list.listView.localToSurface(point))
+                if row < result.shown.count
+                {
+                    result.activate(result.shown[row])
+                }
             }
 
             .sigRightClicked += func|result|(_, point)
@@ -681,17 +683,18 @@ impl Explorer
             .hide()
         }
 
-        // The tiles have no column header: one quiet anchor names their order and changes it.
+        // The tiles have no column header, so they open their sort options from the toolbar.
         with .sortButton = IconButton.createQuiet(.tools, menu: false)
         {
             .layoutSpec.alignY = .Center
             .resize(0, ControlSize)
-            .toolTip    = appStrings().explore_Sort
+            .toolTip = appStrings().explore_Sort
+            .setQuietText(appStrings().explore_Sort)
             .sigPressed += func|view = me|(_) { view.showSortMenu() }
             .hide()
         }
 
-        // One quiet glyph shows the listing mode and opens every option of the page.
+        // One quiet glyph opens the options of the page.
         with .modeMenu = IconButton.createQuiet(.tools)
         {
             .layoutSpec.alignY = .Center
@@ -785,17 +788,20 @@ impl Explorer
 
     mtd describeSortOptions(page: *OptionSheet.Page)
     {
+        let window = .window
         for id in SortOptions
         {
-            page.addCommand(id, .window)
+            let column = sortColumnOf(id)
+            page.addChoice(sortCommandName(column), .sortColumn == column, func|window, id|() { window.sendCommandEvent(id) })
         }
-    }
 
-    // Returns the words of the sort anchor: the sorted column and the direction of its arrow.
-    mtd sortAnchorText()->String
-    {
-        let column = .sortColumn < ExplorerColumnValues.count ? ExplorerColumnValues[.sortColumn] : ExplorerColumn.Name
-        return Format.toString("% %", explorerColumnTitle(column), .descending ? "\u2193" : "\u2191")
+        page.addToggle(appStrings().cmd_SortDescending,
+                       .descending,
+                       func|window|(descending)
+                       {
+                           window.sendCommandEvent(descending ? ViewerCommands.SortDescending : ViewerCommands.SortAscending)
+                       },
+                       icon: .theme().icon(.ChevronDown, themeRowIconSize(.themeMetrics())))
     }
 
     mtd describeViewOptions(page: *OptionSheet.Page)
@@ -805,7 +811,7 @@ impl Explorer
         page.addCommandLink(text.explore_View, ViewerCommands.Modes, .window, .window.explorerModeIcon(.mode))
 
         const TextOptions = [ViewerCommands.MatchCase, ViewerCommands.WholeWord, ViewerCommands.RegularExpression]
-        page.addCommandLink(text.explore_Sort, SortOptions, .window, .theme().icon(.Sort, size))
+        page.addLink(text.explore_Sort, sortCommandName(.sortColumn), func|view = me|(choices) { view.describeSortOptions(choices) }, icon: .theme().icon(.Sort, size))
         page.addCommandLink(text.explore_FilterByType, ViewerCommands.KindFilters, .window, .theme().icon(.Filter, size))
         page.addCommandLink(text.ui_SearchOptions, TextOptions, .window, .theme().icon(.Search, size))
         if .listing.isArchive and not .listing.archive.isDebian()
@@ -813,23 +819,18 @@ impl Explorer
             page.addCommand(ViewerCommands.ExtractAll, .window)
         }
 
-        if .isThumbnailView()
+        if .isThumbnailView() and not .listing.isArchive
         {
-            if not .listing.isArchive
-            {
-                page.addLink(text.explore_Organization,
-                             .viewName(),
-                             func|view = me|(choices)
+            page.addLink(text.explore_Organization,
+                         .viewName(),
+                         func|view = me|(choices)
+                         {
+                             for id in ViewerCommands.Boards
                              {
-                                 for id in ViewerCommands.Boards
-                                 {
-                                     choices.addCommand(id, view.window)
-                                 }
-                             },
-                             icon: .theme().icon(.Grid, size))
-            }
-
-            page.addCommandLink(text.explore_ThumbnailFraming, ViewerCommands.ThumbnailCrops, .window, .theme().icon(.CenterCrop, size))
+                                 choices.addCommand(id, view.window)
+                             }
+                         },
+                         icon: .theme().icon(.Grid, size))
         }
 
         if .showsMedia()
@@ -881,17 +882,6 @@ impl Explorer
     // online. The choice holds in every arrangement, an even grid included, because the films
     // and the albums of the page take their pictures from it whatever shape their tiles have.
     mtd showsMedia()->bool => .holdsMedia and .isThumbnailView() and not .listing.isArchive
-
-    mtd setThumbnailCrop(mode: Image.SmartCropMode)
-    {
-        if .thumbnailCrop == mode
-        {
-            return
-        }
-
-        .thumbnailCrop = mode
-        .grid.invalidate()
-    }
 
     mtd setArtworkSource(source: ExplorerArtworkSource)
     {
@@ -1100,12 +1090,13 @@ impl Explorer
         }
     }
 
-    // Writes the View button, which names how the page is shown now, and the chips of the filters.
+    // Updates the localized header controls and filter chips.
     mtd refreshQuietMenus()
     {
         let text = appStrings()
-        .modeMenu.toolTip     = text.explore_View
-        .sortButton.toolTip   = text.explore_Sort
+        .modeMenu.toolTip   = text.explore_View
+        .sortButton.toolTip = text.explore_Sort
+        .sortButton.setQuietText(text.explore_Sort)
         .searchButton.toolTip = text.ui_FilterFiles
         .paneButton.toolTip   = text.scene_ExplorerPane
         .extractAll.setQuietText(text.cmd_ExtractAll)
@@ -3018,8 +3009,6 @@ impl Explorer
         let source = .dragSource
         .dragSource = null
         .dragPath.clear()
-        .pendingFolderSource = null
-        .pendingFolderPath.clear()
         if source and source.mouseCapture() == source
         {
             source.releaseMouse()
@@ -3057,20 +3046,12 @@ impl Explorer
             if row < .shown.count
             {
                 let entry = ref .entries[.shown[row]]
-                if not entry.path.isEmpty()
+                if not entry.directory and not entry.path.isEmpty()
                 {
-                    if entry.directory
-                    {
-                        .pendingFolderPath   = entry.path
-                        .pendingFolderSource = source
-                    }
-                    else
-                    {
-                        .dragPath   = entry.path
-                        .dragOrigin = evt.surfacePos
-                        .dragSource = source
-                        source.captureMouse()
-                    }
+                    .dragPath   = entry.path
+                    .dragOrigin = evt.surfacePos
+                    .dragSource = source
+                    source.captureMouse()
                 }
             }
 
@@ -3079,36 +3060,12 @@ impl Explorer
 
         if .dragSource != source
         {
-            if .pendingFolderSource != source or evt.kind != .Released or evt.button != .Left
-            {
-                return false
-            }
-
-            let inside = source.surfaceRect().contains(evt.surfacePos)
-            let path   = .pendingFolderPath
-            .pendingFolderSource = null
-            .pendingFolderPath.clear()
-            if inside and evt.modifiers == .None
-            {
-                discard .window.workspace?.openLinkedExplorerFolder(.window, path) orelse false
-            }
-
-            return not inside
+            return false
         }
 
         if evt.kind == .Released and evt.button == .Left
         {
             let inside = source.surfaceRect().contains(evt.surfacePos)
-            if inside and evt.modifiers == .None
-            {
-                let row = source == .grid ? .grid.rowAt(source.surfaceToLocal(evt.surfacePos)) : cast(u64, .list.rowAt(evt.surfacePos))
-                if row < .shown.count and .entries[.shown[row]].path == .dragPath
-                {
-                    let path = .dragPath
-                    discard .window.workspace?.openLinkedExplorerFile(.window, path, singleClick: true) orelse false
-                }
-            }
-
             .clearFileDrag()
             return not inside
         }
@@ -3366,7 +3323,7 @@ impl Explorer
             {
                 .navigate(.listing.path, entry.path)
             }
-            else
+            else if not (.window.workspace?.openLinkedExplorerFolder(.window, entry.path) orelse false)
             {
                 .navigate(entry.path)
             }
@@ -4449,12 +4406,6 @@ impl ExplorerGrid
         options.previewPainter = func|grid = me, index|(_, painter, tile)->bool
         {
             let entry = ref grid.explorer.entries[index]
-            if entry.texture.isValid() and entry.framing.specimen
-            {
-                entry.framing.paint(grid, painter, entry.texture, tile, .Grid, .None)
-                return true
-            }
-
             let glyph = grid.theme().fileGlyph(entry.name, entry.directory, 16)
             if entry.texture.isValid() and
                (entry.texture.width > 1 or
@@ -4462,21 +4413,10 @@ impl ExplorerGrid
                 glyph.index == cast(s32, ThemeIcons.FileImage) or
                 glyph.index == cast(s32, ThemeIcons.FileVideo))
             {
-                let mode = grid.explorer.thumbnailCrop
-                let relativeAspect = cast(f32, entry.texture.width) * tile.height /
-                                     (cast(f32, entry.texture.height) * tile.width)
-
-                // Automatic framing keeps the whole image when filling would discard over two thirds.
-                let severeCrop = relativeAspect > 3 or relativeAspect < 1.0_f32 / 3
-                if mode == .None or (mode != .Center and severeCrop)
-                {
-                    return false
-                }
-
                 let shape: ThumbnailShape = grid.posters ? .Poster :
                                             (grid.board == .Covers ? .Square :
                                              (grid.explorer.previewAspect == ExplorerFilmPreviewAspect ? .Wide : .Grid))
-                entry.framing.paint(grid, painter, entry.texture, tile, shape, mode)
+                entry.framing.paint(grid, painter, entry.texture, tile, shape)
                 return true
             }
 
@@ -4720,15 +4660,7 @@ impl ExplorerGrid
         painter.fillRoundRect(coverRect, radius, radius, colors.raised)
         if cover and cover.texture.width > 1
         {
-            if explorer.thumbnailCrop == .None
-            {
-                let content = FileTile.Content{texture: cover.texture}
-                FileTile.paint(me, painter, coverRect, ref content, {fit: .Contain, showCaption: false})
-            }
-            else
-            {
-                cover.framing.paint(me, painter, cover.texture, coverRect, .Square, explorer.thumbnailCrop)
-            }
+            cover.framing.paint(me, painter, cover.texture, coverRect, .Square)
         }
         else
         {
@@ -5435,7 +5367,7 @@ impl IWnd for ExplorerGrid
         .setFocus()
         if evt.kind == .DoubleClick and row < .explorer.shown.count
         {
-            .explorer.activate(.explorer.selected)
+            .explorer.activate(.explorer.shown[row])
         }
     }
 

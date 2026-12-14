@@ -274,6 +274,7 @@ struct Renderer
     lightGrid:          LightGrid                   // Lights of the current frame, by cluster.
     retainShadowAtlas:  bool                        // A View owns the world and invalidates the atlas whenever it poses it.
     punctualOnly:       bool                        // The frame has only punctual lights and a black environment.
+    pointLightsOnly:    bool                        // The frame has only punctual point lights and does not draw shadow maps.
     thinShadows:        bool                        // The uploaded scene includes casters that filter direct light.
     rayStructures:      RayTracingScene             // Acceleration structures of `rayScene`, on devices with ray queries.
     postProcessing:     bool                        // Whether the current frame runs `post`.
@@ -3392,8 +3393,8 @@ private impl Renderer
         try .materialsDirty.write(.device, ref .materialBuffer, elementsOf(.materialTable.toSlice()), #sizeof(MaterialRecord) / #sizeof(Vector4))
     }
 
-    // Writes the records of the instance slots whose transforms changed. The world's change log
-    // names those slots; a world the log does not answer for has every slot compared.
+    // Writes the records of the instance slots whose transforms or deformation ranges changed.
+    // The world's change log names those slots. Without a usable cursor, compare every slot.
     internal mtd uploadDrawTable(world: *const RenderWorld) fail
     {
         let count    = world.slotCount()
@@ -3437,18 +3438,15 @@ private impl Renderer
         .drawRecords.resize(count)
         for slot in .drawChanges where slot < uploaded
         {
-            let model  = ref world.transforms[slot]
-            let target = ref .drawRecords[slot]
-            if not Memory.bytesEqual(ref target.model, model)
+            if .drawRecords[slot].refresh(world, slot, uploaded: true)
             {
-                deref target = {deref model, world.normalMatrices[slot]}
                 .drawDirty.mark(slot)
             }
         }
 
         for slot in uploaded until count
         {
-            .drawRecords[slot] = {world.transforms[slot], world.normalMatrices[slot]}
+            discard .drawRecords[slot].refresh(world, slot, uploaded: false)
             .drawDirty.mark(slot)
         }
     }
@@ -3457,7 +3455,7 @@ private impl Renderer
     // to the last.
     mtd refreshAllDrawRecords(world: *const RenderWorld)
     {
-        // Records past the previous count are new; the others change when their transform does.
+        // Records past the previous count are new.
         let count    = world.slotCount()
         let uploaded = .drawRecords.count
         .drawRecords.resize(count)
@@ -3511,23 +3509,17 @@ private impl Renderer
         }
     }
 
-    // Updates one range of slots. The normal matrix changes with the model, so unchanged
-    // records compare only the model and leave the other matrix untouched.
+    // Updates one range of slots, returning the span of the records that changed.
     func refreshDrawRecords(world: *const RenderWorld, draws: [..] DrawRecord, uploaded, first, end: u64)->DrawTableRange
     {
         var changed = DrawTableRange{draws.count, 0}
         for index in first until end
         {
-            let model  = ref world.transforms[index]
-            let target = ref draws[index]
-            if index < uploaded and Memory.bytesEqual(ref target.model, model)
+            if draws[index].refresh(world, index, uploaded: index < uploaded)
             {
-                continue
+                changed.first = Math.min(changed.first, index)
+                changed.end   = index + 1
             }
-
-            deref target = {deref model, world.normalMatrices[index]}
-            changed.first = Math.min(changed.first, index)
-            changed.end   = index + 1
         }
 
         return changed
@@ -3624,6 +3616,15 @@ private impl Renderer
             key.bits |= ShaderKey.FilteredLightBit
         }
 
+        if .lighting and shades and not .settings.shadows.enabled
+        {
+            key.bits |= ShaderKey.NoShadowMapsBit
+            if .pointLightsOnly
+            {
+                key.bits |= ShaderKey.PointLightsOnlyBit
+            }
+        }
+
         if let device = .deferredPipelines where pass != .Picking
         {
             let samples = pass == .Shadow or pass == .ShadowFilter or pass == .GBuffer ? 1 : device.supportedSamples(.settings.samples)
@@ -3671,6 +3672,16 @@ private impl Renderer
         if lights and key.has(ShaderKey.PunctualOnlyBit)
         {
             defines += "#define PRISM_PUNCTUAL_ONLY\n"
+        }
+
+        if lights and key.has(ShaderKey.NoShadowMapsBit)
+        {
+            defines += "#define PRISM_NO_SHADOW_MAPS\n"
+        }
+
+        if lights and key.has(ShaderKey.PointLightsOnlyBit)
+        {
+            defines += "#define PRISM_POINT_LIGHTS_ONLY\n"
         }
 
         if lights and (key.has(ShaderKey.FilteredLightBit) or key.bits == key.fallback().bits)
@@ -4677,19 +4688,26 @@ private impl Renderer
     mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, picking: bool, advanceLevels: bool = true) fail
     {
         // Coverage and the set of light integrals select the forward pipelines.
-        let multisample  = .settings.samples > 1
-        var punctualOnly = .settings.environmentIntensity == 0 and not .frameSun().live
+        let multisample     = .settings.samples > 1
+        let hasSun          = .settings.solarSky.enabled and not .settings.neutralLighting and .solarSun.live
+        var punctualOnly    = .settings.environmentIntensity == 0 and not hasSun
+        var pointLightsOnly = .lighting and not .settings.neutralLighting and not .settings.shadows.enabled and
+                             not hasSun and world.lightCount() > 0
         for light in world.lights.records where light.live
         {
             if light.extentX > 0 or light.kind == .Tube or light.kind == .Rect or light.kind == .Disk
             {
-                punctualOnly = false
+                punctualOnly    = false
+                pointLightsOnly = false
                 break
             }
+
+            pointLightsOnly = pointLightsOnly and light.kind == .Point
         }
 
-        .multisample  = multisample
-        .punctualOnly = punctualOnly
+        .multisample     = multisample
+        .punctualOnly    = punctualOnly
+        .pointLightsOnly = pointLightsOnly
 
         .drawKeys.clear()
         .transparentKeys.clear()

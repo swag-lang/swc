@@ -236,7 +236,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     explorer.selected = 2
 }
 
-// Wide and portrait media fill every grid cell with a centered crop, without inset frames.
+// The grid fills close matches and fits wide and portrait media that would lose their edges.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -257,9 +257,15 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     let image  = host.renderSettled(ref host.surfaceWnd)
     for row in explorer.shown.count
     {
-        let tile   = grid.tileRect(row)
-        let sample = Math.Point{origin.x + tile.horzCenter(), origin.y + tile.y + 8}
-        Swag.require(image.pixelColor(cast(s32, sample.x), cast(s32, sample.y)) != host.theme.colors.raised)
+        let tile    = grid.tileRect(row)
+        let texture = explorer.entries[explorer.shown[row]].texture
+        let center  = tile.center()
+        let sample  = texture.width < texture.height ? Math.Point{tile.x + 8, center.y} :
+                      Math.Point{center.x, tile.y + 8}
+        let edge   = image.pixelColor(cast(s32, origin.x + sample.x), cast(s32, origin.y + sample.y))
+        let middle = image.pixelColor(cast(s32, origin.x + center.x), cast(s32, origin.y + center.y))
+        Swag.require(middle != host.theme.colors.raised)
+        Swag.require((edge == host.theme.colors.raised) == (texture.width != Widths[0]))
     }
 
     Pixel.Testing.assertImageGolden(ref image, "explorer.grid.framing.encre")

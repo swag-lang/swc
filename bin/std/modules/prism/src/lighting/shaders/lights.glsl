@@ -95,11 +95,18 @@ SceneLight lightRecord(uint index)
 {
     uint  base = lightSections().x + index * 6u;
     uvec4 t0   = lightTexel(base);
-    uvec4 t1   = lightTexel(base + 1u);
     uvec4 t2   = lightTexel(base + 2u);
+#ifdef PRISM_POINT_LIGHTS_ONLY
+    uvec4 t1   = uvec4(0u, 0u, 0u, LightPoint);
+    uvec4 t3   = uvec4(0u);
+    uvec4 t4   = uvec4(0u);
+    uvec4 t5   = uvec4(0u);
+#else
+    uvec4 t1   = lightTexel(base + 1u);
     uvec4 t3   = lightTexel(base + 3u);
     uvec4 t4   = lightTexel(base + 4u);
     uvec4 t5   = lightTexel(base + 5u);
+#endif
     SceneLight light;
     light.position        = uintBitsToFloat(t0.xyz);
     light.range           = uintBitsToFloat(t0.w);
@@ -160,7 +167,11 @@ LightList lightList(vec3 worldPosition, vec2 pixel)
 {
     LightList list;
     list.viewDepth   = lightViewDepth(worldPosition);
+#ifdef PRISM_POINT_LIGHTS_ONLY
+    list.directional = 0u;
+#else
     list.directional = lightClusterCounts().w;
+#endif
     uint  cluster = lightCluster(pixel, list.viewDepth);
     uvec4 texel   = lightTexel(lightSections().z + cluster / 2u);
     uvec2 range   = (cluster & 1u) == 0u ? texel.xy : texel.zw;
@@ -867,7 +878,11 @@ vec3 lightCasterVisibility(SceneLight light, vec3 worldPosition, vec3 normal, ma
 vec3 lightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
 {
     float medium = light.kind == LightDirectional ? lightMediumTransmittance(worldPosition, -light.direction) : 1.0;
+#ifdef PRISM_NO_SHADOW_MAPS
+    return vec3(medium);
+#else
     return lightCasterVisibility(light, worldPosition, normal, footprint, viewDepth) * medium;
+#endif
 }
 
 float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)

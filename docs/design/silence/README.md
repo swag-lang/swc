@@ -703,8 +703,8 @@ the screen to its work.
   the cell's Back, Forward and Parent Folder buttons as one group (a very narrow cell drops
   Forward, then Back); the breadcrumb on the same line, without a folder icon, which keeps the
   last levels, sends earlier ancestors to its overflow and stays editable (`Ctrl L`); the filter
-  as a search glyph; then, at the end of the line, the **View** button. The header carries
-  controls only: counts and sizes belong to the foot. The folder name appears only in the breadcrumb, as its last
+  as a search glyph and the **View** button with its fixed sliders glyph at the end of the line.
+  Counts and sizes belong to the foot. The folder name appears only in the breadcrumb, as its last
   and strongest level. A chosen item is selected as a cell (see Pointing, focus and selection),
   its details belonging to the sheet.
   - **Search.** There is no permanent filter field. The search glyph, `Ctrl F` or `/` (or a
@@ -715,15 +715,12 @@ the screen to its work.
     on the Arc selection ground between the breadcrumb and the View button. Pressing a chip or
     its cross lifts that filter. A narrow cell squeezes the chips, then drops them, before it
     squeezes the path further.
-  - **View.** One button names how the listing is shown ("Names", "Details", "Small thumbnails",
-    "Medium thumbnails", "Large thumbnails"), then its first word, then its chevron alone as the
-    room shrinks. It opens one sheet whose rows lead to the other choices: **View** (the mode),
-    **Sort**, **Filter by type** and the search options (match case, whole word, regular
-    expression) in every mode; **Extract All** in an archive; in thumbnails, **Organization**
-    (the arrangement: automatic, grid, covers or posters; not offered in an archive) and
-    **Framing** (crop by attention, by entropy, centre crop, or the whole image); **Artwork**
-    (online or local pictures) where the thumbnails show films or music; the thumbnail **Captions** switch; **Columns** in
-    Details (the columns to show, fit to the width, reset); and **Refresh** at the foot.
+  - **View.** The sliders button opens one sheet whose rows lead to **View** (the listing mode),
+    **Sort** (one criterion and a switch for descending order), **Filter by type** and the search
+    options in every mode. Archives offer **Extract All**. Thumbnail views offer **Captions** and
+    **Organization** (automatic, grid, covers or posters). Film and music thumbnails also offer
+    **Artwork** (online or local pictures). In Details, **Columns** chooses, fits and resets the
+    columns. **Refresh** stays at the foot.
   - **Foot.** A single quiet line under the listing, inset like the page: the count of its
     items and their total size, then what is chosen ("1 selected", "3 selected, 24 MB"), or
     "N of M items" while a filter is in force. With several files chosen, **Open** and
@@ -752,17 +749,17 @@ the screen to its work.
     the name and the size in mono; the one under the pointer ringed.
   The kind is read from what most of the folder holds; the View sheet can always force grid,
   covers, posters or details.
+  Thumbnail framing is automatic. A cover crop keeps the subject in view when it fits with a
+  modest trim. Composed previews and images that would lose more than a third fit whole in their tile.
   - **Details** is a list of rows whose columns the reader chooses under **Columns** in the
     View sheet (Type, Size, Modified, Duration, Created, Accessed, Attributes, Dimensions,
     Lines; the name always stays), with fit to the width and reset beside them.
 - Scenes: tiled scenes place explorers and viewers side by side, stacked, in a grid, and with
   three views a side-by-side scene is a row of three cells and a stacked one a column of three.
   A scene's views can be linked. With **Link Explorer to Content** a file chosen in an explorer
-  opens in the cell after it, and the explorer can also lead another explorer: a selected folder
-  takes the next explorer to that folder, so an explorer, a second explorer and a viewer chain
-  from left to right, each taking what the one before selects. A single click follows the choice
-  when **Open in Linked Pane with a Single Click** is on. An archive listing keeps its own
-  navigation and does not take part in the chain.
+  opens in the linked content cell. Activating a folder takes the next linked explorer to that
+  folder while the source stays in place. A single click selects an entry. A double click or
+  Enter opens it. An archive listing keeps its own navigation and does not take part in the chain.
 - A vacant cell of a tiled scene invites instead of showing the home: one faint sentence above
   two stacked actions, **Open File…** and **Explore Folder**, centred in the cell. The sentence
   is the first to give way when the cell is small, and the cell keeps neither history nor

@@ -64,6 +64,85 @@ The four fog pass medians add to 1.565 ms. The GPU span varied by much more betw
 
 Local strength 0.25 changed the image (mean FLIP 0.16219 against local strength 0). That difference measures the operator's strength, and does not determine whether its changes improve highlights and shadows. The strength 0.5 process reached the 40-second limit without a completed frame report. Afternoon views and halo assessment remain open.
 
+### Skipping foreground tone mapping at zero coverage
+
+The output shader can write the display background once it has added any bloom and confirmed zero scene coverage. This skips the local exposure lookup and foreground tone curve for those pixels. Positive coverage keeps the display-space blend, including the contribution from low-opacity geometry.
+
+The Release benchmark used `430d5b5e9c` and the shader change. Both builds used one sample, immediate exposure adaptation, and disabled GI, screen-space effects, contact shadows and upscaler sharpening. All cases used local strength `0.25` and a color background of `(0.16, 0.21, 0.28, 0.5)`. Warm each executable with six frames and measure 125 frames per run in the order before, after, after, before. Each GPU timestamp series contains 120 samples.
+
+- **BoxInterleaved** at 1920 × 1080 used Medium, target `(0, 0, 0)`, distance `3.8`, radius `1`, yaw `−30`, pitch `15`, render scale `1` and bloom off. The output alpha matched the clear background on 90.8% of pixels.
+- **Dense HDR chart** at 2560 × 1440 used UltraHigh, Agx, environment intensity `0`, exposure `1`, target `(0, 0, 0)`, distance `1.8`, radius `2.3`, yaw and pitch `0`, and bloom off. The scene had 35 emissive quads on a seven-by-five grid in the XY plane, spaced `0.68` and `0.49` units, with half-extents `(0.339, 0.244)`. Emissive strengths ranged from `0` to `59000`. Output was opaque on 99.1% of pixels.
+- **Sparse HDR chart** kept the dense chart settings, moved the camera to distance `7`, retained preset bloom and added two emissive quads with opacity `0.001` and `0.5`. The output alpha matched the clear background on 80.2% of pixels.
+
+Each cell gives the median and p95 in milliseconds.
+
+| Workload | Span | Before A | After A | After B | Before B |
+|---|---|---:|---:|---:|---:|
+| BoxInterleaved | Output | 0.2372 / 0.2694 | 0.1681 / 0.2923 | 0.1648 / 0.1960 | 0.2326 / 0.2772 |
+| | Whole GPU | 0.8198 / 3.2311 | 0.7591 / 3.0716 | 0.7429 / 3.3603 | 0.8053 / 3.8732 |
+| Dense HDR chart | Output | 0.4811 / 0.9362 | 0.4633 / 0.9015 | 0.4664 / 0.4939 | 0.4568 / 0.8992 |
+| | Whole GPU | 1.5723 / 6.7898 | 1.5402 / 4.9836 | 1.5388 / 3.7117 | 1.5303 / 5.8359 |
+| Sparse HDR chart | Output | 0.7901 / 1.0674 | 0.5276 / 0.6416 | 0.5265 / 0.6495 | 0.7182 / 1.0090 |
+| | Whole GPU | 2.2059 / 6.7348 | 1.8739 / 6.0421 | 1.8552 / 6.8935 | 2.0663 / 6.6490 |
+
+Median output time fell 29% on BoxInterleaved and 27–33% on the sparse chart. Both dense-chart medians fell inside the baseline repeat range. The four images matched byte for byte on BoxInterleaved and the dense chart. The sparse chart kept identical alpha in all four captures. Its RGB values varied on repeats of the same executable, with mean absolute differences across RGBA of 0.062 and 0.064 eight-bit codes. The corresponding cross-build differences were 0.059 and 0.081.
+
+The native Vulkan test isolates the output pass with constant bloom data and compares RGBA32Float readback against expected display-space values at coverage `0`, `0.001`, `0.5` and `1`, with bloom off and on. All five Release Vulkan tone mapping and post-process cases passed after rebuilding the module on `a2130f8c61` with the change.
+
+An earlier experiment cached squared luminance and its reciprocal for the local range filter. Its deterministic images matched byte for byte, and the 1440p output medians rose from `0.453–0.467 ms` to `0.495–0.496 ms`.
+
+### Reducing contention in the exposure histogram
+
+Each group of 64 invocations now distributes its weighted counts across four interleaved counters per histogram bin. A group sums the four integers before issuing at most one global atomic addition per bin. Local storage grows from 256 bytes to 1 KiB per group.
+
+The Release benchmark used `f5e3a5b94e` and the shader change. Both builds set immediate exposure adaptation and switched off bloom and temporal anti-aliasing after applying UltraHigh. Local exposure was set to `0`. The preset overrides the CLI sample, GI, screen-space and shadow options, so those features kept their UltraHigh settings in the measured runs. Warm each build with six frames and then run before, after, after, before at 125 frames. Each GPU timestamp series contains 120 samples.
+
+```powershell
+& $driver $asset $image $width $height 125 -quality UltraHigh -samples 1 `
+  -gi false -screen-space false -shadows false -environment-intensity 0 `
+  -exposure 1 -local-strength 0 -background-mode Color -background 0.16 0.21 0.28 0.5
+```
+
+- **BoxInterleaved** at 1921 × 1081 used `-target 0 0 0 -distance 3.8 -radius 1 -yaw -30 -pitch 15 -headlight 2`.
+- **Dense HDR chart** at 2560 × 1440 reused the grid above with `-target 0 0 0 -distance 1.8 -radius 2.3 -yaw 0 -pitch 0`.
+- **Crytek Sponza** at 1280 × 720 used `-camera-index 1 -headlight 2`.
+
+| Workload | Span | Before A | After A | After B | Before B |
+|---|---|---:|---:|---:|---:|
+| BoxInterleaved | Exposure | 0.1242 / 0.1416 | 0.0472 / 0.0583 | 0.0484 / 0.0547 | 0.1341 / 0.1468 |
+| | Whole GPU | 8.5084 / 14.9444 | 11.2223 / 17.4895 | 9.1682 / 14.8853 | 8.3044 / 15.7667 |
+| Dense HDR chart | Exposure | 0.2864 / 5.5216 | 0.0973 / 0.2207 | 0.1787 / 0.2943 | 0.3259 / 2.6443 |
+| | Whole GPU | 65.1442 / 92.6205 | 62.2071 / 136.7377 | 112.0942 / 212.5342 | 66.4939 / 108.1476 |
+| Crytek Sponza | Exposure | 0.1168 / 0.1756 | 0.0341 / 0.0374 | 0.0357 / 0.0792 | 0.0640 / 0.1139 |
+| | Whole GPU | 67.7373 / 125.4686 | 36.7991 / 48.7091 | 44.3858 / 97.9699 | 40.0742 / 75.3860 |
+
+The measured pass includes both the histogram and the exposure resolve. Its median fell 44–71% across the paired runs. Whole-frame timing varied substantially across repeats.
+
+Every timed BoxInterleaved and HDR chart PNG matched byte for byte. Sponza kept the same alpha in all four captures. Mean absolute differences across RGBA were at most 0.000009 eight-bit codes, including the two candidate repeats. Separate two-frame captures with Vulkan validation enabled matched byte for byte within all three workloads.
+
+The native Vulkan regression reads all 64 histogram bins before the exposure resolve and compares each integer against the CPU-weighted reference. It checks both an all-black image and one that populates every bin at 35 × 21, clipping workgroups on both edges. All six Release Vulkan tone mapping and post-process cases passed after rebuilding the module on `ef53f135fa` with the change.
+
+### Experimental reuse of bloom downsample boxes
+
+On `4974a33ebc`, cache the 2 × 2 box averages of the 13-tap bloom downsample in workgroup memory. A full 8 × 8 output group uses 181 distinct boxes across its two source-corner grids, down from 832 evaluations. The prototype uses a separate pipeline from the same GLSL source for downsample levels at least 16 × 16, created on first use. Smaller downsamples and all upsamples use the original pipeline. Both paths use the same filter weights and edge clamping.
+
+Set UltraHigh, Agx, environment intensity `0`, exposure `1` and color background `(0.16, 0.21, 0.28, 0.5)`. In both scratch drivers, override the preset to use one sample and six bloom levels at intensity `0.125`. Disable GI, screen-space effects, shadows, contact shadows, exposure metering and sharpening. For BoxInterleaved at 61 × 57, use `-target 0 0 0 -distance 3.8 -radius 1 -yaw -30 -pitch 15 -headlight 2`. For the dense HDR chart at 2560 × 1440, use its camera above. For Crytek Sponza at 1601 × 901, use `-camera-index 1 -headlight 12`. Warm each executable with six frames, then capture 125 frames in the order before, after, after, before, with 120 GPU samples per run and Vulkan validation disabled for timing.
+
+| Workload | Span | Before A | After A | After B | Before B |
+|---|---|---:|---:|---:|---:|
+| BoxInterleaved | Bloom | 0.0476 / 0.0498 | 0.0463 / 0.0498 | 0.0465 / 0.0494 | 0.0468 / 0.0504 |
+| | Whole GPU | 0.1061 / 0.1096 | 0.1029 / 0.1092 | 0.1038 / 0.1098 | 0.1034 / 0.1320 |
+| Dense HDR chart | Bloom | 0.7583 / 3.0380 | 0.5429 / 0.7532 | 0.5470 / 0.7723 | 0.7499 / 1.0079 |
+| | Whole GPU | 2.0185 / 5.2117 | 1.7797 / 4.2941 | 1.8107 / 3.9135 | 1.9861 / 3.9968 |
+| Crytek Sponza | Bloom | 0.3418 / 0.5883 | 0.2765 / 2.3045 | 0.2775 / 0.3349 | 0.3557 / 0.3815 |
+| | Whole GPU | 2.7576 / 7.5570 | 2.7702 / 8.3233 | 2.7422 / 8.2627 | 2.8240 / 7.1157 |
+
+Median bloom time fell 27–28% on the dense HDR chart and 19–22% on Sponza. The tiny control had byte-identical PNGs and similar timings. Sponza’s two cross-build PNG comparisons averaged about 0.239 eight-bit codes across RGBA, against less than 0.001 within either build. Cross-build differences on the HDR chart averaged 1.87–2.20 codes, with repeat differences of 0.15 and 0.54. Alpha matched for all captures.
+
+The isolated Vulkan downsample agreed with an independent CPU kernel to `0.00001` on a 67 × 71 patterned source, for both sampled-texture and storage-buffer input, including partial workgroups. A same-executable comparison of the full bloom chain also matched exactly at 135 × 135. For that test, paint a 22 × 24 rectangle at the lower right with linear RGB `(4096, 0.125, 3.5)` over `(0.003, 0.25, 0.5)`, use six levels at intensity `1`, and compare the raw buffers for the legacy and tiled paths before interpreting the PNG.
+
+At 903 × 903, the same control failed full-chain parity. The final upsampled 14 × 14, 28 × 28 and 56 × 56 levels matched exactly. At 112 × 112, 8,808 of 50,176 components differed across paths and 864 differed between tiled repeats. At the final 451 × 451 level, 63,653 components differed between legacy repeats and 91,855 between tiled repeats. The experiment remains out of production pending isolation of the first divergent dispatch.
+
 ### Reusing column reach at 128 fog slices
 
 At 128 slices, injection and integration share a 2D image of the farthest visible depth in each column and its neighbours. The maximum over four of these entries gives the same extent as the depth halo around a two-by-two probe block. The exploratory comparison at 64 slices was mixed, and the extra dispatch outweighed the injection gain in the smaller no-probe case.

@@ -56,6 +56,11 @@ VARYING(9) out vec4 previousClip;
 
 void main()
 {
+    prismDrawInstance = drawInstance();
+    DrawRecord draw   = drawRecord();
+#ifdef DEFORMED
+    ivec4 range = deformationRange(draw);
+#endif
     vec3 position = inPosition;
     vec3 normal   = inNormal;
     vec3 tangent  = inTangent.xyz;
@@ -64,14 +69,12 @@ void main()
 #ifdef DEFORMED
     vec3 previousNormal  = inNormal;
     vec3 previousTangent = inTangent.xyz;
-    deformPreviousVertex(previousPosition, previousNormal, previousTangent);
+    deformPreviousVertex(range, previousPosition, previousNormal, previousTangent);
 #endif
 #endif
 #ifdef DEFORMED
-    deformVertex(position, normal, tangent);
+    deformVertex(range, position, normal, tangent);
 #endif
-    prismDrawInstance = drawInstance();
-    DrawRecord draw   = drawRecord();
     vec4 world    = draw.model * vec4(position, 1.0);
 #if defined(PASS_SHADOW) || defined(PASS_SHADOW_FILTER)
     // A caster drawn at a coarser level of detail than the camera's may lie in front of the

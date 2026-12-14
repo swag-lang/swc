@@ -204,9 +204,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   a frame, submission from 48–57 to 0.5 ms and recording from 8–9 to 0.8 ms; images are
   bit-identical. The depth prepass, shading and shadow passes merge; transparent, picking and
   transmission-depth draws stay single.
-- Next: the G-buffer pass still draws one instance per call, because it binds each instance's
-  previous transform as a uniform block: read previous transforms from a table indexed like the
-  draw table so it merges too. Deformed draws bind their own vertex streams and stay single.
+- Next: the G-buffer pass binds each instance's previous transform as a uniform block. Read
+  previous transforms from a table indexed like the draw table so those draws can merge.
 - Next: build parent clusters that simplify across internal region boundaries while retaining
   the group's outer edges. Prism can already choose between whole-primitive LODs and the
   visible pages of a dense static primitive. Its independent regional LOD chains lock shared
@@ -3022,6 +3021,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   2.8. Sampling stays on the CPU: the boxes culling reads and the items the nodes place need the
   posed hierarchy on the CPU in the same frame, so sampling on the GPU would add a readback, or
   GPU culling of deformed instances, to save at most a third of the work.
+- Evidence: opaque depth, shading and shadow passes can batch deformed instances of one
+  primitive. At 1,000 Fox on Arc, the repeat's median CPU submission fell from 0.37–0.40 to
+  0.13–0.14 ms and the median frame period from 5.18–5.30 to 4.69–4.75 ms.
+  [Scale report](../docs/reports/prism/intel-arc-scale.md#instanced-skinned-and-morphed-draws)
 - Evidence: benchmark of 2026-12-11 (std.prism.018), each scene posed with the clips the Sample
   Viewer selects at time zero: the animation tier scores a mean FLIP of 0.0131 with IoU 0.994
   (0.692 at rest pose in the first run); Fox 0.0033, MorphStressTest 0.0046, InterpolationTest

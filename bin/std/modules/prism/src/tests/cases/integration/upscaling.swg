@@ -98,12 +98,11 @@ struct Fence
 
 impl Fence
 {
-    // Takes the bars out of the frames to come, far above the view, and leaves the wall and the
-    // sphere.
+    // Hides the bars from the frames to come, and leaves the wall and the sphere.
     mtd hideBars()
     {
-        .scene.nodes[0].translation = {0, 100, 0}
-        .world.extract(ref .scene)
+        .scene.nodes[0].visible = false
+        .world.refresh(ref .scene, [0_u32])
     }
 }
 

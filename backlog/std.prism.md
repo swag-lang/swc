@@ -3892,18 +3892,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   with stable color and coverage.
 - Related: std.prism.028, std.prism.032
 
-### std.prism.048 — Hide the meshes of invisible nodes
-
-- Evidence: `Node.visible` says it hides the node and its subtree, but `RenderWorld.placeNode`
-  uses the visibility only for lights: a mesh of a hidden node is still placed and drawn. The
-  upscaling integration moves its bars out of view instead of hiding them.
-- Next: skip or free the placements of a node that is not shown when the world is extracted or
-  animated, so that showing it again places it back, and cover it with a functional test of the
-  world's instances.
-- Done when: a scene node marked invisible draws nothing, and showing it again draws it where it
-  was.
-- Related: std.prism.034
-
 ### std.prism.049 — Remove the bright green specks on Sponza's green curtain
 
 - Evidence: under the solar sky at noon, short vertical dashes one pixel wide, about twice as

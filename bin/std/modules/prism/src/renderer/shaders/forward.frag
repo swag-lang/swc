@@ -1,7 +1,7 @@
 // Fragment stage of every forward pass: gathers the interpolated surface, then writes coverage
-// in the depth prepass, the normal, roughness and motion of the surface in the G-buffer pass, or
-// the shaded radiance in the opaque and transparent passes. Inserted after the prelude, the BRDF
-// terms, the image-based lighting chunk and the material functions.
+// in the depth prepass, the normal, roughness, motion and reactive mask of the surface in the
+// G-buffer pass, or the shaded radiance in the opaque and transparent passes. Inserted after the
+// prelude, the BRDF terms, the image-based lighting chunk and the material functions.
 
 #if defined(PASS_OPAQUE) || (defined(PASS_TRANSPARENT) && defined(ALPHA_BLEND))
 // Opaque draws already have coverage from the prepass, and blended draws only read depth.
@@ -33,6 +33,11 @@ layout(location = 0) out vec4 fragment;
 layout(location = 1) out float alphaOpticalDepth;
 #endif
 #ifdef PASS_GBUFFER
+// Share of the history the temporal resolves drop where a surface shows a view: most of it, so
+// that the view's content leaves no trail, but not all, so that the jitter of its edges still
+// resolves a little.
+const float ViewTextureReactive = 0.9;
+
 VARYING(8) in vec4 currentClip;
 VARYING(9) in vec4 previousClip;
 layout(location = 1) out vec4 motion;
@@ -219,7 +224,10 @@ void main()
     // with the motion vector; projecting the current point cannot recover that depth.
     bool wasVisible = previousClip.w > 0.0;
     vec2 velocity = wasVisible ? (currentClip.xy / currentClip.w - previousClip.xy / previousClip.w) * 0.5 : vec2(0.0);
-    motion = vec4(velocity, wasVisible ? log2(previousClip.w) : -65504.0, 0.0);
+    // The reactive mask of the surface: a material that shows a view changes every frame without
+    // moving, and its texels keep little history in the temporal resolves.
+    float reactive = uint(matEmissive.w) != 0u ? ViewTextureReactive : 0.0;
+    motion = vec4(velocity, wasVisible ? log2(previousClip.w) : -65504.0, reactive);
 #elif defined(PASS_SHADOW_FILTER)
 #ifdef ALPHA_MASK
     if (evaluateBaseColor(s).a < materialAlphaCutoff())

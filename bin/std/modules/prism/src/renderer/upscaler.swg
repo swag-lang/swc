@@ -62,10 +62,13 @@ impl IRenderPass for SharpenPass
 // The temporal upscaler (`shaders/upscale.comp`) reads the G-buffer of the screen-space passes and
 // keeps two histories at the output size: the color, and the weight each texel accumulated with
 // its lock, the remaining lifetime and luminance of a thin feature whose history is kept
-// unclipped, as FSR 2 does. It resolves the jitter of the frame as it upscales, in place of the
-// temporal anti-aliasing. The
-// spatial upscaler reads one frame alone. Both run where the screen-space passes can
-// ([[ScreenSpaceLighting.supports]]); the pipelines are compiled the first time a frame needs them.
+// unclipped, as FSR 2 does. It drops the history where the previous depth shows a disocclusion,
+// and lowers it where a reactive mask says the history cannot follow the scene: where transparent
+// draws change the scene, and where the G-buffer pass marks a surface, as a material that shows a
+// view. It resolves the jitter of the frame as it upscales, in place of the temporal
+// anti-aliasing. The spatial upscaler reads one frame alone. Both run where the screen-space
+// passes can ([[ScreenSpaceLighting.supports]]); the pipelines are compiled the first time a frame
+// needs them.
 //
 // The sharpening pass ([[SharpenPass]]) draws into a single-sampled `Rgba16Float` target of the
 // output size, with a depth image the output overlays clear and test against: the seam where the

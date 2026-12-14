@@ -17,10 +17,14 @@ const WideBars = 0.4_f32
 // target's size: a detail the render samples of one frame miss.
 const ThinBars = 0.15_f32
 
-// Returns a fence of light bars, each `share` of their spacing wide, before a dark wall, slanted
-// away from the camera, and a sphere in front of it. The bars are the first node, the wall and the
-// sphere the second.
-func fenceScene(share: f32)->Scene
+// Share of their height the bars lean sideways in the slanted fence: steep enough that a bar
+// under a render texel wide crosses a texel column every few rows.
+const Slant = 0.2_f32
+
+// Returns a fence of light bars, each `share` of their spacing wide and leaning `slant` of their
+// height sideways, before a dark wall, slanted away from the camera, and a sphere in front of it.
+// The bars are the first node, the wall and the sphere the second.
+func fenceScene(share: f32, slant = 0.0_f32)->Scene
 {
     var result: #returntype
     result.materials.add(lambertian({0.9, 0.85, 0.7}))
@@ -32,7 +36,7 @@ func fenceScene(share: f32)->Scene
     for bar in 12
     {
         let x = -1 + cast(f32, bar) * spacing
-        addQuad(ref bars, {x, -0.7, x * 0.4}, {spacing * share, 0, spacing * share * 0.4}, {0, 1.4, 0})
+        addQuad(ref bars, {x - slant * 0.7, -0.7, x * 0.4}, {spacing * share, 0, spacing * share * 0.4}, {slant * 1.4, 1.4, 0})
     }
 
     var wall = primitiveOf(1)
@@ -88,6 +92,35 @@ func meanDistance(a, b: *const Pixel.Image)->f32
     return cast(f32, total / (a.width * a.height * 3))
 }
 
+// Returns the mean light that `a` shows beyond `b`, from 0 to 255: the luminance of each pixel of
+// `a` over that of the block of `b` it covers, where it is higher, as `meanDistance` compares them.
+func excessLight(a, b: *const Pixel.Image)->f32
+{
+    let factor = b.width / a.width
+    let block  = cast(f32, factor * factor)
+    var total: f64
+    for y in a.height
+    {
+        for x in a.width
+        {
+            var light: f32
+            for by in factor
+            {
+                for bx in factor
+                {
+                    let q = b.pixelColor(x * factor + bx, y * factor + by)
+                    light += 0.2126 * q.r + 0.7152 * q.g + 0.0722 * q.b
+                }
+            }
+
+            let p = a.pixelColor(x, y)
+            total += Math.max(0.2126 * p.r + 0.7152 * p.g + 0.0722 * p.b - light / block, 0)
+        }
+    }
+
+    return cast(f32, total / (a.width * a.height))
+}
+
 // The fence uploaded to a renderer, and the camera that frames it.
 struct Fence
 {
@@ -106,11 +139,11 @@ impl Fence
     }
 }
 
-// Uploads the fence of bars `share` of their spacing wide to `renderer`, framed close enough that
-// the bars fill the target.
-func uploadFence(renderer: *Renderer, share = WideBars)->Fence
+// Uploads the fence of bars `share` of their spacing wide, leaning `slant` of their height, to
+// `renderer`, framed close enough that the bars fill the target.
+func uploadFence(renderer: *Renderer, share = WideBars, slant = 0.0_f32)->Fence
 {
-    var result = Fence{scene: fenceScene(share)}
+    var result = Fence{scene: fenceScene(share, slant)}
     expect renderer.upload(ref result.scene)
     result.world.extract(ref result.scene)
     result.camera.yaw   = Angle.fromDegrees(-15)
@@ -134,21 +167,22 @@ func drawFence(gpu: IDevice, renderer: *Renderer, fence: *const Fence, frames: u
     return expect gpu.readTarget(target)
 }
 
-// Uploads the fence of bars `share` of their spacing wide to `renderer`, renders `frames` frames of
-// it `supersample` times the size of the tests' images each way and returns the last.
-func renderFence(gpu: IDevice, renderer: *Renderer, frames: u32, share = WideBars, supersample: u32 = 1)->Pixel.Image
+// Uploads the fence of bars `share` of their spacing wide, leaning `slant` of their height, to
+// `renderer`, renders `frames` frames of it `supersample` times the size of the tests' images each
+// way and returns the last.
+func renderFence(gpu: IDevice, renderer: *Renderer, frames: u32, share = WideBars, supersample: u32 = 1, slant = 0.0_f32)->Pixel.Image
 {
-    let fence = uploadFence(renderer, share)
+    let fence = uploadFence(renderer, share, slant)
     return drawFence(gpu, renderer, ref fence, frames, supersample)
 }
 
-// Returns the reference image of the fence of bars `share` of their spacing wide: rendered with
-// anti-aliasing at twice the size of the tests' images each way, to compare by blocks of two by
-// two pixels.
-func referenceFence(gpu: IDevice, share = WideBars)->Pixel.Image
+// Returns the reference image of the fence of bars `share` of their spacing wide, leaning `slant`
+// of their height: rendered with anti-aliasing at twice the size of the tests' images each way, to
+// compare by blocks of two by two pixels.
+func referenceFence(gpu: IDevice, share = WideBars, slant = 0.0_f32)->Pixel.Image
 {
     var native = upscalingRenderer(gpu, {maxPixels: 0})
-    return renderFence(gpu, ref native, Frames, share, 2)
+    return renderFence(gpu, ref native, Frames, share, 2, slant)
 }
 
 // A renderer that resolves frames over time, with the screen-space passes that give their motion
@@ -310,4 +344,221 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     let difference = meanDistance(ref uncovered, ref settled)
     Console.printf("Temporal upscale error on the first uncovered frame %\n", difference)
     Swag.require(difference < 3, "the uncovered wall still shows the moving bars")
+}
+
+// Slanted bars thinner than a render texel stay straight: where a bar crosses from one column of
+// output texels to the next, it straddles two texels, which both keep their history while it is
+// locked, instead of the texel a sample last landed in brightening into a step beside the bar.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not Upscaler.supports(gpu.features())
+    {
+        return
+    }
+
+    let reference = referenceFence(gpu, ThinBars, Slant)
+
+    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25})
+    let upscaled = renderFence(gpu, ref temporal, Frames, ThinBars, 1, Slant)
+
+    var spatial = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, upscaling: .Spatial})
+    let single  = renderFence(gpu, ref spatial, Frames, ThinBars, 1, Slant)
+
+    let temporalError = meanDistance(ref upscaled, ref reference)
+    let spatialError  = meanDistance(ref single, ref reference)
+    let steps         = excessLight(ref upscaled, ref reference)
+    Console.printf("Slanted thin bars: temporal upscale error %, light beside the bars %, spatial error %\n", temporalError, steps, spatialError)
+    Swag.require(temporalError < spatialError * 0.25, "the temporal upscale loses the slanted thin bars")
+    Swag.require(steps < 1.5, "the slanted thin bars step from one column to the next")
+}
+
+// Distance the bars of the fence move along X each frame, and the frames they move: a few render
+// texels in all, under one texel a frame, so that most of the wall they uncover lies next to a bar,
+// where the neighborhood of the history holds the bars' color.
+const BarStep  = 0.03_f32
+const BarSteps = 7_u32
+
+// Moves the bars of `fence` by `BarStep` along X, and renders one frame of it with `renderer`, at
+// the size of the tests' images.
+func slideBars(gpu: IDevice, renderer: *Renderer, fence: *Fence)->Pixel.Image
+{
+    let bars: [1] u32 = [0]
+    fence.scene.nodes[0].translation.x += BarStep
+    fence.world.refresh(ref fence.scene, bars)
+    return drawFence(gpu, renderer, fence, 1)
+}
+
+// A wall that bars moving before a still camera uncover takes its own light at once: its history
+// shows the bars, which the depth of the previous frame places in front of it, and which a moving
+// surface next to it shows to have left. One jitter sequence after the bars stop, the frame is
+// as near the supersampled frame as a still one.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not Upscaler.supports(gpu.features())
+    {
+        return
+    }
+
+    var native  = upscalingRenderer(gpu, {maxPixels: 0})
+    var resting = uploadFence(ref native)
+    resting.scene.nodes[0].translation.x += BarStep * BarSteps
+    resting.world.extract(ref resting.scene)
+    let reference = drawFence(gpu, ref native, ref resting, Frames, 2)
+
+    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25})
+    var fence    = uploadFence(ref temporal)
+    discard drawFence(gpu, ref temporal, ref fence, Frames)
+    var moving: Pixel.Image
+    for BarSteps
+    {
+        moving = slideBars(gpu, ref temporal, ref fence)
+    }
+
+    let stopped      = drawFence(gpu, ref temporal, ref fence, temporal.temporal.jitterPhases)
+    let movingError  = meanDistance(ref moving, ref reference)
+    let stoppedError = meanDistance(ref stopped, ref reference)
+    Console.printf("Bars moving before a still camera: temporal upscale error % while moving, % once stopped\n", movingError, stoppedError)
+    Swag.require(movingError < 20, "the wall the bars uncover shows them")
+    Swag.require(stoppedError < 6, "the wall the bars uncovered keeps their trail")
+}
+
+// Size of the feed a screen shows, in texels: about one per render texel of the screen at half the
+// size of the tests' images.
+const FeedWidth  = 48_u32
+const FeedHeight = 32_u32
+
+// Spacing of the stripes of the feed, and the frames the feed holds them before they jump by half
+// of it, which turns each stripe into a gap.
+const StripeSpacing = 0.5_f32
+const StripeHold    = 16_u32
+
+// A screen showing a camera feed of stripes, and the feed's camera.
+struct Monitor
+{
+    scene:  Scene
+    world:  RenderWorld
+    screen: OrbitCamera     // Frames the screen, which fills the view.
+    feed:   OrbitCamera     // Frames the stripes, far from the screen.
+}
+
+impl Monitor
+{
+    // Moves the stripes of the feed by half their spacing along X.
+    mtd jump()
+    {
+        .scene.nodes[1].translation.x += StripeSpacing * 0.5
+        let stripes: [1] u32 = [1]
+        .world.refresh(ref .scene, stripes)
+    }
+}
+
+// Returns a monitor: an unlit screen, the first node, whose base color the caller binds to a
+// feed, and unlit light stripes far from it, the second, which the feed frames over a dark
+// background.
+func monitorScene()->Monitor
+{
+    var result: Monitor
+    result.scene = texturedSquares(1, {})
+    result.scene.materials[0] = Material{unlit: true}
+    result.scene.materials.add(Material{unlit: true, baseColor: {0.9, 0.85, 0.7, 1}})
+
+    var stripes = primitiveOf(1)
+    for stripe in 10
+    {
+        addQuad(ref stripes, {-2.5 + cast(f32, stripe) * StripeSpacing, -2, 0}, {StripeSpacing * 0.5, 0, 0}, {0, 4, 0})
+    }
+
+    var primitives: Array!{Primitive}
+    primitives.add(#move stripes)
+    placeMesh(ref result.scene, #move primitives)
+    result.scene.nodes[1].translation = {1000, 0, 0}
+
+    var bounds: Bounds
+    bounds.add({999, -1, 0})
+    bounds.add({1001, 1, 0})
+    result.feed.fit(bounds)
+    result.feed.distance *= 0.6
+    result.screen.fit(squareBounds(0))
+    result.screen.distance *= 0.4
+    result.world.extract(ref result.scene)
+    return result
+}
+
+// Uploads a monitor to `renderer`, renders `frames` frames of it with `settings` into a target
+// `supersample` times the size of the tests' images each way, the stripes of the feed jumping
+// every `StripeHold` frames, and returns the last.
+func renderMonitor(gpu: IDevice, renderer: *Renderer, settings: RenderSettings, frames: u32, supersample: u32 = 1)->Pixel.Image
+{
+    var monitor = monitorScene()
+    expect renderer.upload(ref monitor.scene)
+    let feed   = expect gpu.createTarget({width: FeedWidth, height: FeedHeight, sampled: true})
+    let target = expect gpu.createTarget({width: Width * supersample, height: Height * supersample})
+    defer
+    {
+        gpu.destroyTarget(target)
+        gpu.destroyTarget(feed)
+    }
+
+    let texture: [1] ViewTexture = [{material: 0, slot: .BaseColor, target: feed}]
+    let views:   [2] RenderView  = [
+        {view: renderer.createView(), camera: monitor.feed, target: feed, settings: {environmentIntensity: 0, toneMapper: .Clamp, samples: 1}, background: {0.05, 0.08, 0.12, 1}},
+        {view: renderer.createView(), camera: monitor.screen, target: target, settings: settings, background: {0, 0, 0, 1}, textures: texture}]
+    for frame in frames
+    {
+        if frame and frame % StripeHold == 0
+        {
+            monitor.jump()
+        }
+
+        expect renderer.renderViews(ref monitor.world, views)
+    }
+
+    return expect gpu.readTarget(target)
+}
+
+// A screen whose feed changes without motion keeps little history of it: the G-buffer pass marks a
+// material that shows a view reactive, so that on the frame its stripes jump into its gaps, the
+// upscaled frame shows the new stripes, near a supersampled frame drawn without history, where the
+// history alone, which the neighborhood holding both colors cannot clip, would show the old ones.
+// The anti-aliasing at the target's size follows the same mask.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not Upscaler.supports(gpu.features())
+    {
+        return
+    }
+
+    let frames   = StripeHold * 3 + 1
+    var native   = upscalingRenderer(gpu, {maxPixels: 0})
+    var settings = native.settings
+    settings.screenSpace.antiAliasing.enabled = false
+    let reference = renderMonitor(gpu, ref native, settings, frames, 2)
+
+    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25})
+    let upscaled = renderMonitor(gpu, ref temporal, temporal.settings, frames)
+
+    var spatial = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, upscaling: .Spatial})
+    let single  = renderMonitor(gpu, ref spatial, spatial.settings, frames)
+
+    var resolved = upscalingRenderer(gpu, {maxPixels: 0})
+    let smooth   = renderMonitor(gpu, ref resolved, resolved.settings, frames)
+
+    let temporalError = meanDistance(ref upscaled, ref reference)
+    let spatialError  = meanDistance(ref single, ref reference)
+    let nativeError   = meanDistance(ref smooth, ref reference)
+    Console.printf("Feed jumping: temporal upscale error %, spatial %, anti-aliased at the target's size %\n", temporalError, spatialError, nativeError)
+    Swag.require(temporalError < 20, "the upscaled screen shows the stripes before the jump")
+    Swag.require(spatialError < 24 and nativeError < 14, "the anti-aliased screen shows the stripes before the jump")
 }

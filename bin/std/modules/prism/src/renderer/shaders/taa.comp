@@ -22,7 +22,8 @@
 // (the automatic reactive mask of FidelityFX Super Resolution 2), which the pass keeps for the
 // next frame. The larger of the mask now and the mask the previous frame left at the reprojected
 // place raises the weight of the current frame toward one, where the transparent surface is and
-// where it was.
+// where it was. The G-buffer pass also marks the surfaces whose look changes without motion, as a
+// material that shows a view, in the motion's fourth channel, which raises it the same way.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -31,7 +32,7 @@ PRISM_PUSH_CONSTANTS
     uint  view;            // Record of the view buffer.
     uint  color;           // Resolved scene color of this frame.
     uint  depth;           // Depth of the G-buffer.
-    uint  motion;          // Motion of the G-buffer: current minus previous texture coordinates.
+    uint  motion;          // Motion of the G-buffer: current minus previous texture coordinates, previous depth, reactive mask.
     uint  history;         // Previous image of the history, sampled.
     uint  destination;     // Storage view of the current image of the history.
     float blend;           // Weight of the current frame in a steady state.
@@ -109,12 +110,14 @@ void main()
 
     vec2 motion;
     float expectedDepth;
+    float surfaceReactive = 0.0;
     bool uncovered = false;
     if (nearest < 1.0)
     {
-        vec3 motionDepth = fetchTexel(pc.motion, closest, 0).xyz;
+        vec4 motionDepth = fetchTexel(pc.motion, closest, 0);
         motion = motionDepth.xy;
         expectedDepth = exp2(motionDepth.z);
+        surfaceReactive = motionDepth.w;
         // A moving foreground neighbor would reproject into the uncovered sky.
         uncovered = centerDepth >= 1.0 && length(motion * size) > 0.25;
     }
@@ -176,8 +179,9 @@ void main()
 
         // Keep bright subpixel coverage proportional to its radiance at rest. On moving pixels
         // luminance weighting limits flicker as the reprojected samples cross a pixel footprint.
-        // Where a transparent surface is or was, the current frame weighs more.
-        float shown = reactive;
+        // Where a transparent surface is or was, or where the G-buffer pass marked the surface
+        // reactive, as a material that shows a view, the current frame weighs more.
+        float shown = max(reactive, surfaceReactive);
         if ((pc.flags & PreviousReactive) != 0u)
             shown = max(shown, sampleTexture(pc.reactive, view.samplers.y, previous, 0.0).x);
 

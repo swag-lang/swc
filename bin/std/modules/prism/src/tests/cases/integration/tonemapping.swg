@@ -224,7 +224,7 @@ impl IRenderPass for FillPass
         for coverage in coverages
         {
             graph.begin()
-            let scene = graph.createTarget("scene", {width: 4, height: 4, format: .Rgba16Float, sampled: true})
+            let scene = graph.createTarget("scene", {width: 4, height: 4, format: .Rgba16Float, sampled: true}, descriptors: true)
             let shown = graph.importTarget("display", display)
             var fill = FillPass{scene, {coverage, coverage, coverage, coverage}}
             var output = ToneMapPass{pipeline: renderer.toneMapPipeline, sceneColor: scene, display: shown, sampler: renderer.clampEntry.index}

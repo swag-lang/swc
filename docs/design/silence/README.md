@@ -616,7 +616,8 @@ levels start folded, and each group keeps its open state when the grid is built 
 with an `enabled` flag carries the flag's check box in its header, after the chevron, and the
 flag's own row goes; switched off, the header says "Off" on the right and its fields' names fade
 while they stay editable. A folded group says on the right how many settings it holds, or how
-many of them changed, and the Arc dot of a change it hides sits on its header.
+many of them changed, and the Arc dot of a change it hides sits on its header. Space on a header
+with a switch turns the group on or off, and its context menu folds and switches it.
 [List](../../../bin/std/modules/gui/src/tests/goldens/properties.groups.list.open.ink.png)
 · [Grid](../../../bin/std/modules/gui/src/tests/goldens/properties.groups.grid.open.paper.png)
 · [Condensed](../../../bin/std/modules/gui/src/tests/goldens/properties.groups.condensed.folded.paper.png)

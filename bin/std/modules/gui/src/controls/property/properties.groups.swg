@@ -186,10 +186,9 @@ internal impl Properties
         group.switchCheck = check
         .syncGroupSwitch(group)
 
-        check.sigChanged += func|prop = me, sw|(c)
+        check.sigChanged += func|prop = me, group|(c)
         {
-            sw.checkBox.setState(c.isChecked() ? .Checked : .Unchecked)
-            prop.validateBool(sw)
+            discard prop.switchGroup(group, c.isChecked())
         }
 
         // A row with a refresh signal is refreshed by it alone, so the bool refresh goes first.
@@ -590,6 +589,120 @@ internal impl Properties
                 let color = Color.lerpRgb(colors.ground, colors.line, 0.6)
                 painter.fillRect(Math.Rectangle{after, y, right - after, metrics.separator_HairlineSize}, color)
             }
+        }
+    }
+}
+
+impl Properties
+{
+    // Opens or folds `item`, a group or, in grid presentations, any row with descendants.
+    //
+    // A row that does not fold is left alone. Every gesture that folds a row goes through this
+    // method, and [[Gui.Properties.sigExpandedChanged]] follows each change.
+    mtd setItemExpanded(item: *PropertiesItem, expanded: bool)
+    {
+        if not .canCollapse(item) or item.flags.has(.Expanded) == expanded
+        {
+            return
+        }
+
+        if expanded
+        {
+            item.flags.add(.Expanded)
+        }
+        else
+        {
+            item.flags.remove(.Expanded)
+        }
+
+        .updateStates()
+        .sigExpandedChanged.call(me)
+    }
+
+    // Turns the group `item` on or off through the `enabled` flag its header carries.
+    //
+    // The change is committed like an edit of the flag: undo, validation and the notify
+    // interfaces see it. Returns false, changing nothing, when `item` carries no switch or the
+    // flag cannot be changed.
+    mtd switchGroup(item: *PropertiesItem, on: bool)->bool
+    {
+        let sw = item.groupSwitch
+        if not sw or not .canChangeItem(sw)
+        {
+            return false
+        }
+
+        sw.checkBox.setState(on ? .Checked : .Unchecked)
+        .validateBool(sw)
+        .syncGroupSwitch(item)
+        return true
+    }
+
+    // Returns the open state of the groups, one `+path` or `-path` line per group, so that a host
+    // can keep it with its own settings.
+    //
+    // It holds the groups shown and those remembered from earlier rows. Give it back to
+    // [[Gui.Properties.setGroupStates]], before or after the rows are built.
+    mtd groupStates()->String
+    {
+        .rememberGroups()
+        var lines: Array!{String}
+        for key, value in .groupExpansion
+        {
+            var line = String.from(value ? "+" : "-")
+            line.append(key.toString())
+            lines.add(line)
+        }
+
+        lines.sort()
+        var result: String
+        for line in lines
+        {
+            result.append(line.toString())
+            result.append("\n")
+        }
+
+        return result
+    }
+
+    // Restores the open state of the groups that [[Gui.Properties.groupStates]] returned.
+    //
+    // Groups already shown take their state at once; the others take it when they are built.
+    // A line that is not a state is ignored.
+    mtd setGroupStates(states: string)
+    {
+        for line in Tokenize.splitLines(states)
+        {
+            if line.count < 2 or (line[0] != '+' and line[0] != '-')
+            {
+                continue
+            }
+
+            discard .groupExpansion.add(String.from(Swag.makeString(line.buffer + 1, line.count - 1)), line[0] == '+')
+        }
+
+        var changed = false
+        for it in .items
+        {
+            let item = unwrap it
+            if not item.flags.has(.Group)
+            {
+                continue
+            }
+
+            if let entry = .groupExpansion.tryFind(.groupKey(item))
+            {
+                if entry.value != item.flags.has(.Expanded)
+                {
+                    item.flags.toggle(.Expanded)
+                    changed = true
+                }
+            }
+        }
+
+        if changed
+        {
+            .updateStates()
         }
     }
 }

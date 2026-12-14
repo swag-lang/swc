@@ -206,6 +206,10 @@ prop_KindGrid         Grille
 prop_KindCondensed    Condensé
 prop_KindPanel        Panneau
 prop_MixedValues      Valeurs différentes
+prop_Expand           Développer
+prop_Collapse         Réduire
+prop_TurnOn           Activer
+prop_TurnOff          Désactiver
 prop_GroupOff         Désactivé
 prop_GroupSettingOne  % réglage
 prop_GroupSettingMany % réglages

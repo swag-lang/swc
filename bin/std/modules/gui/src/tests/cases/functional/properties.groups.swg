@@ -180,3 +180,99 @@ func groupGrid(host: *Testing.HeadlessHost, kind: PropertiesKind, data: *PropGro
     Swag.require(prop.hitsDisclosure(temporal, {}, {x, y}))
     Swag.require(not prop.hitsDisclosure(temporal, {}, {x + prop.groupSlot() * 2, y}))
 }
+
+// Opening and folding go through one method, which reports each change.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 920)
+    var data:    PropGroupData
+    let prop = groupGrid(ref host, .List, ref data)
+    var changes: u32
+    prop.sigExpandedChanged += func|changes = ref changes|(_) { deref changes += 1 }
+
+    let temporal = unwrap findFieldItem(prop, #nameof(PropGroupShading.temporal))
+    let exposure = unwrap findFieldItem(prop, #nameof(PropGroupData.exposure))
+    prop.setItemExpanded(temporal, true)
+    Swag.require(temporal.flags.has(.Expanded) and changes == 1)
+    prop.setItemExpanded(temporal, true)
+    prop.setItemExpanded(exposure, true)
+    Swag.require(changes == 1 and not exposure.flags.has(.Expanded))
+}
+
+// The menu of a group header folds it and switches it, through the same operations.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 920)
+    var data: PropGroupData
+    let prop       = groupGrid(ref host, .Grid, ref data)
+    let reflection = unwrap findFieldItem(prop, #nameof(PropGroupData.tracedReflections))
+    let temporal   = unwrap findFieldItem(prop, #nameof(PropGroupShading.temporal))
+
+    prop.menuItem = reflection
+    var state = prop.sendComputeCommandStateEvent(ActionProperties.SwitchGroup)
+    Swag.require(not state.disabled and state.name == strings().prop_TurnOn)
+    prop.sendCommandEvent(ActionProperties.SwitchGroup)
+    Swag.require(data.tracedReflections.enabled and reflection.switchCheck.isChecked())
+
+    prop.sendCommandEvent(ActionProperties.ToggleGroup)
+    Swag.require(not reflection.flags.has(.Expanded))
+
+    prop.menuItem = temporal
+    state         = prop.sendComputeCommandStateEvent(ActionProperties.SwitchGroup)
+    Swag.require(state.disabled)
+    Swag.require(not prop.switchGroup(temporal, true))
+}
+
+// Space on a header with a switch turns the group on and off; Left and Right fold and open it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 920)
+    var data: PropGroupData
+    let prop       = groupGrid(ref host, .Grid, ref data)
+    let reflection = unwrap findFieldItem(prop, #nameof(PropGroupData.tracedReflections))
+    prop.setSelItem(reflection)
+    prop.focusNavigation()
+
+    host.keyPress(.Space)
+    Swag.require(data.tracedReflections.enabled)
+    host.keyPress(.Space)
+    Swag.require(not data.tracedReflections.enabled)
+
+    host.keyPress(.Left)
+    Swag.require(not reflection.flags.has(.Expanded))
+    host.keyPress(.Right)
+    Swag.require(reflection.flags.has(.Expanded))
+}
+
+// The open state of the groups goes from one grid to another as text, which a host keeps with
+// its settings.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 920)
+    var data: PropGroupData
+    let first    = groupGrid(ref host, .List, ref data)
+    let temporal = unwrap findFieldItem(first, #nameof(PropGroupShading.temporal))
+    let fog      = unwrap findFieldItem(first, #nameof(PropGroupData.volumetricFog))
+    first.setItemExpanded(temporal, true)
+    first.setItemExpanded(fog, false)
+    let states = first.groupStates()
+    Swag.require(states.contains("+") and states.contains("-"))
+
+    // Before the rows are built.
+    let second = Properties.create(ref host.root, {0, 0, 600, 900}, .Grid)
+    second.setGroupStates(states)
+    second.addStruct(data)
+    Swag.require((unwrap findFieldItem(second, #nameof(PropGroupShading.temporal))).flags.has(.Expanded))
+    Swag.require(not (unwrap findFieldItem(second, #nameof(PropGroupData.volumetricFog))).flags.has(.Expanded))
+
+    // After the rows are built, and with lines that are not states.
+    let third = groupGrid(ref host, .Panel, ref data)
+    third.setGroupStates("noise\n\n")
+    third.setGroupStates(states)
+    Swag.require((unwrap findFieldItem(third, #nameof(PropGroupShading.temporal))).flags.has(.Expanded))
+    Swag.require(third.groupStates() == states)
+}

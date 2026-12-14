@@ -82,6 +82,11 @@ impl ViewerWindow
             .dockStyle = .Center
         }
 
+        // The page opens its groups as they were left, and remembers each one the reader opens or
+        // folds, whether the options are then saved or not.
+        grid.properties.setGroupStates(.optionGroups)
+        grid.properties.sigExpandedChanged += func|me|(prop) { me.optionGroups = prop.groupStates() }
+
         let active = .activeViewOptions()
         if active.plugin and active.plugin.viewOptions
         {

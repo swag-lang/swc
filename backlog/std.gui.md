@@ -422,15 +422,3 @@ Operating-system integrations, including native accessibility and input methods,
 - Done when: combining marks, emoji modifiers, family emoji, regional indicators and mixed
   ordinary text move and delete as graphemes, with exact owned-text offsets and undo coverage.
 - Related: std.core.060, platform.portability.049
-
-### std.gui.074 — Keep property-group state and switches reachable beyond one grid
-
-- Evidence: a nested structure in `Gui.Properties` is a folding group whose open state is kept per
-  group path in the grid object (`properties.groups.swg`), so it survives a rebuild but not a
-  closed and reopened options dialog. The check box a group header carries for its `enabled` flag
-  answers the mouse only: Space on the header row folds the group instead.
-- Next: let a host save and restore the open state map with its own settings, and give the
-  header switch a keyboard gesture and a named `Core.Commands` operation.
-- Done when: reopening Swag Scope's options shows the groups as they were left, and a keyboard
-  user can switch a group on and off from its header, with headless tests for both.
-- Related: std.prism.050

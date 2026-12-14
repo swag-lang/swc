@@ -141,6 +141,10 @@ internal impl Properties
             {
                 .selItem.checkBox.toggle()
             }
+            else if .selItem and .selItem.groupSwitch
+            {
+                discard .switchGroup(.selItem, .isGroupOff(.selItem))
+            }
             else
             {
                 .activateSel()
@@ -159,8 +163,7 @@ internal impl Properties
                     .canCollapse(.selItem) and
                     not .selItem.flags.has(.Expanded)
             {
-                .selItem.flags.add(.Expanded)
-                .updateStates()
+                .setItemExpanded(.selItem, true)
             }
             else
             {
@@ -175,8 +178,7 @@ internal impl Properties
             }
             else if .selItem and .canCollapse(.selItem) and .selItem.flags.has(.Expanded)
             {
-                .selItem.flags.remove(.Expanded)
-                .updateStates()
+                .setItemExpanded(.selItem, false)
             }
 
         default:
@@ -489,8 +491,7 @@ private impl Properties
 
         if .canCollapse(item)
         {
-            item.flags.toggle(.Expanded)
-            .updateStates()
+            .setItemExpanded(item, not item.flags.has(.Expanded))
             return
         }
 

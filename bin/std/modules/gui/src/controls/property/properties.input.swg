@@ -125,8 +125,7 @@ internal impl Properties
             // Toggle/Expand
             if prop.selItem and prop.hitsDisclosure(prop.selItem, pt, mouseEvt.surfacePos)
             {
-                prop.selItem.flags.toggle(.Expanded)
-                prop.updateStates()
+                prop.setItemExpanded(prop.selItem, not prop.selItem.flags.has(.Expanded))
             }
 
             // Clicking a row (but not its editor) puts the keyboard focus on the
@@ -149,8 +148,7 @@ internal impl Properties
                prop.canCollapse(prop.selItem) and
                not (prop.selItem.switchCheck != null and mouseEvt.target == cast(maybe *Wnd, prop.selItem.switchCheck))
             {
-                prop.selItem.flags.toggle(.Expanded)
-                prop.updateStates()
+                prop.setItemExpanded(prop.selItem, not prop.selItem.flags.has(.Expanded))
             }
             // Toggle checkbox
             else if prop.selItem and prop.selItem.checkBox != null

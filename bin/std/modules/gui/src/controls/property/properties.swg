@@ -155,7 +155,8 @@ struct Properties
 
     public
     {
-        sigValueChanged: SigArray!{func||(*Wnd, maybe *PropertiesItem)}     // Emitted after an edited value changes; item is null for detached undo/redo.
+        sigValueChanged:    SigArray!{func||(*Wnd, maybe *PropertiesItem)}     // Emitted after an edited value changes; item is null for detached undo/redo.
+        sigExpandedChanged: SigArray!{func||(*Properties)}     // Emitted after rows were opened or folded.
 
         // What the grid currently shows. Rows are produced by 'addStruct' and friends and the
         // selection moves with the keyboard and the mouse; a host reads both to follow the grid.
@@ -1096,6 +1097,7 @@ impl Properties
         }
 
         .updateStates()
+        .sigExpandedChanged.call(me)
     }
 
     // Collapses every visible collapsible row: sections, categories and groups in grid
@@ -1112,6 +1114,7 @@ impl Properties
         }
 
         .updateStates()
+        .sigExpandedChanged.call(me)
     }
 
     // Expands only the branches containing fields that differ from their declared defaults.
@@ -1140,6 +1143,7 @@ impl Properties
         }
 
         .updateStates()
+        .sigExpandedChanged.call(me)
     }
 
     // Shows only the section at `sectionIndex`; an index past the last section shows every section.
@@ -1224,8 +1228,13 @@ impl Properties
         var mustEnable = false
 
         // The `enabled` field of a group shows as the box of the group header, never as a row.
+        // Hidden, it still takes the edits of the header box, so it keeps its enabled state.
         let inSection = item.section == .currentSectionIndex or .currentSectionIndex >= .sections.count
-        if inSection and not item.flags.has(.GroupSwitch)
+        if item.flags.has(.GroupSwitch)
+        {
+            mustEnable = .itemState(item).enable
+        }
+        else if inSection
         {
             mustShow = not .modifiedOnly or (item.data != null and item.isModified)
             if mustShow and not .stringFilter.isEmpty()

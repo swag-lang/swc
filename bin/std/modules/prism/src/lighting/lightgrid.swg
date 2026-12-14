@@ -49,8 +49,9 @@ internal struct LightConstants
 //
 // The texels hold the position and range; the direction and the kind (the two-sided flag in bit
 // 8); the radiance and the first shadow view; the spot falloff, the shadow view count and the
-// slot among the directional lights; then the X axis and the X extent, and the Y axis and the Y
-// extent of the shape, as [[RenderLight]] defines them.
+// slot among the directional lights, or the cube faces with a view of another local light, a bit
+// each; then the X axis and the X extent, and the Y axis and the Y extent of the shape, as
+// [[RenderLight]] defines them.
 internal struct GpuLight
 {
     words: [24] u32
@@ -92,10 +93,41 @@ internal struct LightBound
 // What one slice job produces: the lights of each of its clusters, cluster after cluster.
 internal struct LightSlice
 {
-    lights:  Array!{u32}     // Bound indices of the lights crossing the slice.
-    pairs:   Array!{u64}     // Cluster in the slice, high bits, and light, low bits, of every hit.
-    counts:  Array!{u32}     // Hits per cluster of the slice, then their prefix sums.
-    indices: Array!{u32}     // GPU light indices, cluster by cluster.
+    lights:  Array!{u32}         // Bound indices of the lights crossing the slice.
+    rects:   Array!{u32}         // Per light of `lights`, its tiles: first and last column and row by bytes, or `LightGrid.NoTiles`.
+    edges:   Array!{Vector2}     // View-space X bounds of each tile column, then Y bounds of each tile row, over the slice.
+    near:    f32                 // View depth where the slice starts.
+    far:     f32                 // View depth where it ends.
+    pairs:   Array!{u64}         // Cluster in the slice, high bits, and light, low bits, of every hit.
+    counts:  Array!{u32}         // Hits per cluster of the slice, then their prefix sums.
+    indices: Array!{u32}         // GPU light indices, cluster by cluster.
+}
+
+// Push constants of the passes that build the cluster lists on the GPU
+// (`shaders/lightclusters.comp`).
+internal struct LightClusterConstants
+{
+    lightData:  u32     // Entry of the light data in the buffer table.
+    inputWord:  u32     // Word of the light data where the build inputs start.
+    boundCount: u32     // Local lights with a bound.
+    unused:     u32
+}
+
+// One buffer of light data, in upload memory, mapped while it lives.
+internal struct LightBuffer
+{
+    buffer:     BufferHandle
+    descriptor: Descriptor
+    words:      [..] u32 = []     // The mapped buffer.
+}
+
+// The buffers of light data of one frame slot: one per upload of the frame that last used it,
+// since each view of a frame keeps its own lights.
+internal struct LightSlot
+{
+    frame:   u64     // Frame whose uploads the buffers hold.
+    used:    u32     // Buffers that frame took.
+    buffers: Array!{LightBuffer}
 }
 
 // Assigns the lights of a [[Prism.RenderWorld]] to the clusters of a view, so that a shader
@@ -113,16 +145,18 @@ internal struct LightSlice
 // The build bounds chunks of lights in parallel, then fills independent depth slices in parallel
 // and joins their lists in upload order. The result does not depend on the scheduling.
 //
-// [[Prism.LightGrid.upload]] copies a header, the lights, the shadow views, the cluster table and
+// [[Prism.LightGrid.upload]] writes a header, the lights, the shadow views, the cluster table and
 // the index list into one storage buffer of the device, an array of texels of four 32-bit words
-// that shaders index through [[Prism.LightGrid.glslSource]]. A compute pass can build the same
-// lists on the GPU into the same layout; the CPU build stays as its fallback and its reference.
-// The shadow atlas is a depth texture read through a comparison sampler, and through a plain one
-// to find the casters of a soft shadow. Rect, disk, sphere and tube lights read the table of
-// [[Prism.LtcTable]], which the grid uploads.
+// that shaders index through [[Prism.LightGrid.glslSource]]. Each frame in flight has its own
+// buffers in upload memory, so that a frame never writes what the GPU may still read. A renderer
+// can leave the cluster table and the index list to compute passes that build the same lists on
+// the GPU, from the bounds the CPU gives the lights; the CPU build stays as their fallback and
+// their reference. The shadow atlas is a depth texture read through a comparison sampler, and
+// through a plain one to find the casters of a soft shadow. Rect, disk, sphere and tube lights
+// read the table of [[Prism.LtcTable]], which the grid uploads.
 //
-// The grid owns a buffer, its descriptor, textures and samplers of the device it uploads to;
-// release them with [[Prism.LightGrid.release]] before the device goes.
+// The grid owns buffers, their descriptors, textures, samplers and pipelines of the device it
+// uploads to; release them with [[Prism.LightGrid.release]] before the device goes.
 #[Swag.NoCopy]
 struct LightGrid
 {
@@ -148,11 +182,17 @@ struct LightGrid
     header:      LightHeader
     parallelAt:  u64 = ParallelLights     // Local lights from which the build runs as jobs.
 
+    // Cluster lists built on the GPU.
+    clustersOnGpu:    bool                 // The last build left the cluster table and the index list to [[LightGrid.recordClusters]].
+    indexCapacity:    u64                  // Most light indices the GPU lists of the last build can hold.
+    buildWords:       Array!{u32}          // Inputs of the GPU build, as `shaders/lightclusters.comp` reads them.
+    buildFirst:       u64                  // Word of the uploaded light data where they start.
+    clusterPipelines: [3] PipelineHandle   // The passes that count, place and list the lights of each cluster.
+
     // Device copy.
-    buffer:      BufferHandle      // Device storage read by the shaders.
-    descriptor:  Descriptor        // Entry of `buffer` in the buffer table.
-    capacity:    u64               // Bytes of `buffer`.
-    staging:     Array!{u32}       // Words uploaded to `buffer`.
+    slots:       Array!{LightSlot}     // Buffers of each frame slot.
+    buffer:      BufferHandle          // Buffer of the last upload, read by the shaders.
+    descriptor:  Descriptor            // Entry of `buffer` in the buffer table.
     emptyAtlas:  TextureHandle     // One texel at the far depth, bound when no atlas is given.
     compare:     SamplerHandle     // Comparison sampler of the shadow atlas.
     nearest:     SamplerHandle     // Plain sampler of the shadow atlas depths, for the soft shadow caster search.
@@ -198,12 +238,21 @@ impl LightGrid
     internal const LightTexels      = 6_u32
     internal const ShadowViewTexels = 7_u32
 
+    // Words of one light bound among the inputs of the GPU build, and the tiles of a light that
+    // misses the screen in a slice.
+    internal const BoundWords = 9_u32
+    internal const NoTiles    = Swag.U32.Max
+
+    // Invocations of a work group of the passes that count and list the lights of each cluster.
+    internal const ClusterGroup = 64_u32
+
     // Names of the samplers [[Prism.LightGrid.glslSource]] declares, in the order of the texture
     // units [[Prism.LightGrid.bind]] binds them to: the shadow atlas through its comparison
     // sampler, the table of linearly transformed cosines, and the shadow atlas depths.
     const SamplerNames: [3] string = ["lightShadowAtlas", "lightLtcTable", "lightShadowDepth"]
 
-    private const LightsSource = #include("shaders/lights.glsl")
+    private const LightsSource   = #include("shaders/lights.glsl")
+    private const ClustersSource = #include("shaders/lightclusters.comp")
 
     // Returns the GLSL functions that read the lights of the grid at a surface point.
     //
@@ -239,9 +288,12 @@ impl LightGrid
     // Replaces the shadow views of the previous build.
     mtd build(world: *const RenderWorld, view: LightView) => .buildWithSun(world, view, {})
 
-    internal mtd buildWithSun(world: *const RenderWorld, view: LightView, sun: RenderLight, refineTiles: bool = false)
+    // With `onGpu`, the build stops at the screen rectangles of the lights in each slice, and the
+    // passes of [[LightGrid.recordClusters]] list them on the GPU after the upload.
+    internal mtd buildWithSun(world: *const RenderWorld, view: LightView, sun: RenderLight, refineTiles: bool = false, onGpu: bool = false)
     {
-        .view        = view
+        .clustersOnGpu = false
+        .view          = view
         .tanX        = 1 / Math.max(Math.abs(view.projection.m[0, 0]), 1e-6)
         .tanY        = 1 / Math.max(Math.abs(view.projection.m[1, 1]), 1e-6)
         .cutoff      = ExposedCutoff / Math.max(view.exposure, 1e-30)
@@ -295,6 +347,36 @@ impl LightGrid
         }
 
         .binSlices()
+        if onGpu
+        {
+            if runInJobs
+            {
+                parallel for |grid| slice in Slices
+                {
+                    grid.clipSlice(cast(u32, slice))
+                }
+            }
+            else
+            {
+                for slice in Slices
+                {
+                    .clipSlice(slice)
+                }
+            }
+
+            // An empty index list keeps meaning an all-zero cluster table on the CPU.
+            if not .indices.isEmpty()
+            {
+                .clusters.fill(0)
+                .indices.clear()
+            }
+
+            .packClusterInputs()
+            .clustersOnGpu = true
+            .fillHeader()
+            return
+        }
+
         if runInJobs
         {
             parallel for |grid| slice in Slices
@@ -317,7 +399,8 @@ impl LightGrid
     // Returns the number of lights of the last build, directional lights included.
     mtd const lightCount()->u64 => .gpuLights.count
 
-    // Returns the GPU indices of the lights of cluster (`x`, `y`, `slice`) in the last build.
+    // Returns the GPU indices of the lights of cluster (`x`, `y`, `slice`) in the last build that
+    // listed them on the CPU.
     mtd const clusterLights(x, y, slice: u32)->[..] const u32
     {
         let cluster = x + y * .tilesX + slice * .tilesX * .tilesY
@@ -331,67 +414,49 @@ impl LightGrid
     // Returns the cluster slice of a point `depth` in front of the camera, as the shaders find it.
     mtd const sliceOf(depth: f32)->u32 => .sliceOf(depth, Math.log(.view.farPlane / .view.nearPlane))
 
-    // Copies the result of the last build to `device`, growing the buffer when it is too small.
+    // Writes the result of the last build into a buffer of `device` that frame slot `slot` owns,
+    // growing it when it is too small, and makes it the buffer the following draws read.
     //
-    // Queue the upload between frames. Earlier draws must finish reading their light lists
-    // and shadow transforms before the device replaces them with those of the new camera.
-    mtd upload(device: IDevice) fail
+    // The GPU must be done with the frames that last used the slot, as after
+    // [[Prism.FrameRing.begin]] returned it. Each upload of frame `frame` takes another buffer of
+    // the slot, so that the draws of an earlier view of the frame keep reading their own lights.
+    mtd upload(device: IDevice, slot: u32, frame: u64) fail
     {
         try .prepare(device)
 
-        // Sections, each a whole number of texels: header, lights, shadow views, clusters, indices.
+        // Sections, each a whole number of texels: header, lights, shadow views, clusters, indices,
+        // then the inputs of a GPU build.
         .fillSections()
-        let pad:   [3] u32 = [0, 0, 0]
-        let parts: [6] [..] const u32 = [
+        let indexWords   = .clustersOnGpu ? .indexCapacity : .indices.count
+        let clusterWord  = cast(u64, .header.sections[2]) * 4
+        let indexWord    = cast(u64, .header.sections[3]) * 4
+        let words        = indexWord + ((indexWords + 3) & ~3_u64) + .buildWords.count
+        .buildFirst = words - .buildWords.count
+
+        let target = try .takeBuffer(device, slot, frame, words)
+        let cpu: [3] [..] const u32 = [
             Swag.makeSlice(cast([*] const u32, ref .header), cast(u64, HeaderTexels) * 4),
             Swag.makeSlice(cast([*] const u32, .gpuLights.toSlice().buffer), .gpuLights.count * LightTexels * 4),
-            Swag.makeSlice(cast([*] const u32, .shadowViews.toSlice().buffer), .shadowViews.count * ShadowViewTexels * 4),
-            .clusters.toSlice(), .indices.toSlice(), pad[0 until (4 - .indices.count % 4) % 4]]
-        var words = 0_u64
-        for part in parts
-        {
-            words += part.count
-        }
-
-        // Staging mirrors the device buffer. Compare whole sections and issue one copy covering
-        // the changes. An identical frame needs no transfer between the two frames' draws.
-        let resized = .staging.count != words
-        .staging.resize(words)
-        var first = words
-        var last  = 0_u64
+            Swag.makeSlice(cast([*] const u32, .shadowViews.toSlice().buffer), .shadowViews.count * ShadowViewTexels * 4)]
         var start = 0_u64
-        for part in parts
+        for part in cpu
         {
-            let end    = start + part.count
-            let staged = .staging.toSlice()[start until end]
-            if part.count and (resized or staged != part)
-            {
-                Memory.copy(.staging.storage() + start, part.buffer, part.count * 4)
-                first = Math.min(first, start)
-                last  = end
-            }
-
-            start = end
+            Memory.copy(target.words.buffer + start, part.buffer, part.count * 4)
+            start += part.count
         }
 
-        if first == words
+        if .clustersOnGpu
         {
+            // The passes of recordClusters write the clusters and the indices.
+            try device.flushBuffer(target.buffer, 0, start * 4)
+            Memory.copy(target.words.buffer + .buildFirst, .buildWords.toSlice().buffer, .buildWords.count * 4)
+            try device.flushBuffer(target.buffer, .buildFirst * 4, .buildWords.count * 4)
             return
         }
 
-        defer #fail .staging.clear()
-        let bytes = words * 4
-        if bytes > .capacity
-        {
-            .releaseBuffer(device)
-            let capacity = (bytes + bytes / 2 + 15) & ~15_u64
-            .buffer     = try device.createBuffer(BufferDesc{size: capacity, usage: .Storage}, [])
-            .descriptor = try device.createBufferDescriptor(.buffer, 0, capacity)
-            .capacity   = capacity
-        }
-
-        let changed = .staging.toSlice()[first until last]
-        try device.writeBuffer(.buffer, first * 4, Swag.makeSlice(cast([*] const u8, changed.buffer), changed.count * 4))
+        Memory.copy(target.words.buffer + clusterWord, .clusters.toSlice().buffer, .clusters.count * 4)
+        Memory.copy(target.words.buffer + indexWord, .indices.toSlice().buffer, .indices.count * 4)
+        try device.flushBuffer(target.buffer, 0, words * 4)
     }
 
     // Creates on `device` what the grid binds besides its data: the samplers of the shadow atlas,
@@ -437,11 +502,27 @@ impl LightGrid
         commands.setTexture(firstUnit + 2, atlas, .nearest)
     }
 
-    // Releases the copy the grid uploaded to `device`.
+    // Releases what the grid created on `device`.
     mtd release(device: IDevice)
     {
-        .staging.clear()
-        .releaseBuffer(device)
+        for ref slot in .slots
+        {
+            for ref light in slot.buffers
+            {
+                device.destroyDescriptor(light.descriptor)
+                device.destroyBuffer(light.buffer)
+            }
+        }
+
+        for ref pipeline in .clusterPipelines
+        {
+            device.destroyPipeline(deref pipeline)
+            deref pipeline = {}
+        }
+
+        .slots.clear()
+        .buffer           = {}
+        .descriptor       = {}
         device.destroyTexture(.emptyAtlas)
         device.destroyTexture(.ltcTable)
         device.destroySampler(.compare)
@@ -457,17 +538,45 @@ impl LightGrid
 
 private impl LightGrid
 {
-    mtd releaseBuffer(device: IDevice)
+    // Returns a buffer of frame slot `slot` of at least `words` words for the next upload of frame
+    // `frame`, and makes it the current one.
+    mtd takeBuffer(device: IDevice, slot: u32, frame: u64, words: u64)->*LightBuffer fail
     {
-        if .descriptor.isValid()
+        if .slots.count <= slot
         {
-            device.destroyDescriptor(.descriptor)
+            .slots.resize(slot + 1)
         }
 
-        device.destroyBuffer(.buffer)
-        .descriptor = {}
-        .buffer     = {}
-        .capacity   = 0
+        let owner = ref .slots[slot]
+        if owner.frame != frame
+        {
+            owner.frame = frame
+            owner.used  = 0
+        }
+
+        if owner.buffers.count == owner.used
+        {
+            owner.buffers.add({})
+        }
+
+        let result = ref owner.buffers[owner.used]
+        owner.used += 1
+        if result.words.count < words
+        {
+            device.destroyDescriptor(result.descriptor)
+            device.destroyBuffer(result.buffer)
+            deref result = {}
+            let capacity = (words + words / 2 + 3) & ~3_u64
+            let bytes    = capacity * 4
+            result.buffer     = try device.createBuffer(BufferDesc{size: bytes, usage: .Storage | .CopySource, memory: .Upload}, [])
+            result.descriptor = try device.createBufferDescriptor(result.buffer, 0, bytes)
+            var mapped = try device.mapBuffer(result.buffer)
+            result.words = Swag.makeSlice(cast([*] u32, mapped.buffer), capacity)
+        }
+
+        .buffer     = result.buffer
+        .descriptor = result.descriptor
+        return result
     }
 }
 
@@ -681,39 +790,30 @@ internal impl LightGrid
         return {Math.min(low * near, low * far), Math.max(high * near, high * far)}
     }
 
-    // Finds the clusters of slice `slice` that each of its lights reaches.
+    // Finds the view-space bounds of the tiles of slice `sliceIndex`, and the rectangle of tiles
+    // each of its lights may reach.
     //
-    // Writes only the lists of that slice, so slices can be filled by parallel jobs.
-    mtd fillSlice(sliceIndex: u32)
+    // Writes only that slice, so slices can be clipped by parallel jobs.
+    mtd clipSlice(sliceIndex: u32)
     {
         let slice = ref .slices[sliceIndex]
-        slice.pairs.clear()
-        slice.indices.clear()
-        for ref count in slice.counts
-        {
-            deref count = 0
-        }
-
-        if slice.lights.isEmpty()
-        {
-            return
-        }
-
-        let near = .sliceDepth(sliceIndex)
-        let far  = .sliceDepth(sliceIndex + 1)
-        var columns: [TilesX * MaxTileSubdivision] Vector2
-        var rows:    [TilesY * MaxTileSubdivision] Vector2
+        let near  = .sliceDepth(sliceIndex)
+        let far   = .sliceDepth(sliceIndex + 1)
+        slice.near = near
+        slice.far  = far
+        slice.edges.resize(.tilesX + .tilesY)
         for x in .tilesX
         {
-            columns[x] = tileBounds(x, .tilesX, .tanX, near, far)
+            slice.edges[x] = tileBounds(x, .tilesX, .tanX, near, far)
         }
 
         for y in .tilesY
         {
-            rows[y] = tileBounds(y, .tilesY, .tanY, near, far)
+            slice.edges[.tilesX + y] = tileBounds(y, .tilesY, .tanY, near, far)
         }
 
-        for boundIndex in slice.lights
+        slice.rects.resize(slice.lights.count)
+        for boundIndex, index in slice.lights
         {
             let bound = .bounds[boundIndex]
             let c     = bound.center
@@ -735,6 +835,7 @@ internal impl LightGrid
                 let maxY = Math.max((c.y + r) / (a * .tanY), (c.y + r) / (b * .tanY))
                 if maxX < -1 or minX > 1 or maxY < -1 or minY > 1
                 {
+                    slice.rects[index] = NoTiles
                     continue
                 }
 
@@ -743,6 +844,49 @@ internal impl LightGrid
                 y0 = tile(minY, .tilesY)
                 y1 = tile(maxY, .tilesY)
             }
+
+            slice.rects[index] = x0 | (x1 << 8) | (y0 << 16) | (y1 << 24)
+        }
+    }
+
+    // Finds the clusters of slice `slice` that each of its lights reaches.
+    //
+    // Writes only the lists of that slice, so slices can be filled by parallel jobs.
+    mtd fillSlice(sliceIndex: u32)
+    {
+        let slice = ref .slices[sliceIndex]
+        slice.pairs.clear()
+        slice.indices.clear()
+        for ref count in slice.counts
+        {
+            deref count = 0
+        }
+
+        if slice.lights.isEmpty()
+        {
+            return
+        }
+
+        .clipSlice(sliceIndex)
+        let near    = slice.near
+        let far     = slice.far
+        let columns = slice.edges.toSlice()[0 until .tilesX]
+        let rows    = slice.edges.toSlice()[.tilesX until .tilesX + .tilesY]
+        for boundIndex, index in slice.lights
+        {
+            let rect = slice.rects[index]
+            if rect == NoTiles
+            {
+                continue
+            }
+
+            let x0    = rect & 0xFF
+            let x1    = (rect >> 8) & 0xFF
+            let y0    = (rect >> 16) & 0xFF
+            let y1    = rect >> 24
+            let bound = .bounds[boundIndex]
+            let c     = bound.center
+            let r     = bound.radius
 
             let dz        = Math.max(Math.max(near - c.z, c.z - far), 0)
             let dzSquared = dz * dz
@@ -805,6 +949,107 @@ internal impl LightGrid
         }
     }
 
+    // Creates on `device` the compute pipelines of [[LightGrid.recordClusters]], once.
+    mtd prepareClusters(device: IDevice) fail
+    {
+        if .clusterPipelines[0].isValid()
+        {
+            return
+        }
+
+        defer #fail
+        {
+            for ref pipeline in .clusterPipelines
+            {
+                device.destroyPipeline(deref pipeline)
+                deref pipeline = {}
+            }
+        }
+
+        let passes: [3] string = ["LIGHT_CLUSTERS_COUNT", "LIGHT_CLUSTERS_OFFSETS", "LIGHT_CLUSTERS_LIST"]
+        for pass, index in passes
+        {
+            var source = String.from("#version 450\n#define ")
+            source += pass
+            source += "\n"
+            source += cast(string, ClustersSource)
+            .clusterPipelines[index] = try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(LightClusterConstants))})
+        }
+    }
+
+    // Records the passes that fill the cluster table and the light index list of the uploaded
+    // light data from the inputs of the last build, made with `onGpu`. The light data is in the
+    // `ShaderWrite` state, and stays in it.
+    mtd const recordClusters(commands: *CommandList)
+    {
+        let clusters  = .tilesX * .tilesY * Slices
+        let groups    = (clusters + ClusterGroup - 1) / ClusterGroup
+        let data      = .descriptor.index
+        let constants = LightClusterConstants{data, cast(u32, .buildFirst), cast(u32, .bounds.count), 0}
+        var barrier   = Barrier.ofBuffer(.buffer, .ShaderWrite, .ShaderWrite)
+        barrier.beforeStages = .Compute
+        barrier.afterStages  = .Compute
+
+        commands.setPipeline(.clusterPipelines[0])
+        commands.setPushConstants(constants)
+        commands.dispatch(groups)
+        commands.barrier(barrier)
+        commands.setPipeline(.clusterPipelines[1])
+        commands.setPushConstants(constants)
+        commands.dispatch(1)
+        commands.barrier(barrier)
+        commands.setPipeline(.clusterPipelines[2])
+        commands.setPushConstants(constants)
+        commands.dispatch(groups)
+    }
+
+    // Packs the inputs of the GPU build from the clipped slices, as `shaders/lightclusters.comp`
+    // reads them, and the most light indices its lists can take: every tile of every rectangle.
+    mtd packClusterInputs()
+    {
+        let tiles = .tilesX + .tilesY
+        .buildWords.clear()
+        .indexCapacity = 0
+        var pairs = 0_u32
+        for slice in .slices
+        {
+            var count = 0_u32
+            for rect in slice.rects where rect != NoTiles
+            {
+                let columns = ((rect >> 8) & 0xFF) - (rect & 0xFF) + 1
+                let rows    = (rect >> 24) - ((rect >> 16) & 0xFF) + 1
+                .indexCapacity += cast(u64, columns * rows)
+                count += 1
+            }
+
+            .buildWords.add([bits(slice.near), bits(slice.far), pairs, count])
+            pairs += count
+        }
+
+        for slice in .slices
+        {
+            for edge in slice.edges.toSlice()[0 until tiles]
+            {
+                .buildWords.add([bits(edge.x), bits(edge.y)])
+            }
+        }
+
+        for bound, index in .bounds
+        {
+            let p = bound.plane
+            .buildWords.add([bits(bound.center.x), bits(bound.center.y), bits(bound.center.z), bits(bound.radius),
+                             bits(p.x), bits(p.y), bits(p.z), bits(p.w), .localLights[index]])
+        }
+
+        for slice in .slices
+        {
+            for rect, index in slice.rects where rect != NoTiles
+            {
+                .buildWords.add([slice.lights[index], rect])
+            }
+        }
+    }
+
     // Joins the slices into the cluster table and the index list, cluster by cluster.
     mtd joinSlices()
     {
@@ -858,5 +1103,21 @@ internal impl LightGrid
             .header.directional[index * 4] = light
             .gpuLights[light].words[15]    = cast(u32, index)
         }
+    }
+}
+
+// The compute pass of a frame that lists the lights of each cluster on the GPU, before the passes
+// that read them.
+internal struct LightClusterPass
+{
+    grid: *const LightGrid
+    data: GraphResource     // The light data, imported.
+}
+
+internal impl IRenderPass for LightClusterPass
+{
+    mtd impl record(_: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        .grid.recordClusters(commands)
     }
 }

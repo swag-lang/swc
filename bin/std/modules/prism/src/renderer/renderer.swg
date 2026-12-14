@@ -1385,11 +1385,7 @@ impl Renderer
 
     private mtd renderView(world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, bounds: maybe *const Bounds, picking: TargetHandle = {}) fail
     {
-        defer #fail
-        {
-            .shadows.retainedViews = 0
-            .lightGrid.staging.clear()
-        }
+        defer #fail .shadows.retainedViews = 0
 
         try .prepareFrameEnvironment(world)
 
@@ -1559,6 +1555,7 @@ impl Renderer
         let declaring = profiler.beginJob("declare passes")
 
         var pickingPass:    PickingPass
+        var clusterPass     = LightClusterPass{grid: ref .lightGrid}
         var depthPass       = DepthPrepass{renderer: me, world: world, frame: frame}
         var gbufferPass     = GBufferPass{renderer: me, world: world, frame: frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
         var forwardPass     = ForwardPass{renderer: me, world: world, frame: frame}
@@ -1666,6 +1663,16 @@ impl Renderer
                 {
                     graph.read(pass, input)
                 }
+            }
+
+            // The lights of each cluster, listed on the GPU before any pass reads them; the graph
+            // returns the light data to its resting state right after.
+            if me.lighting and not neutral and me.lightGrid.clustersOnGpu
+            {
+                clusterPass.data = .importBuffer("light data", me.lightGrid.buffer)
+                let pass = .addPass("light clusters", .Compute)
+                .write(pass, clusterPass.data)
+                recorders.add(ref clusterPass)
             }
 
             if picking.isValid()
@@ -3666,12 +3673,13 @@ private impl Renderer
             lightView = {view: frame.view, projection: frame.projection, nearPlane: range.nearPlane,
                          farPlane: range.farPlane, width: frame.width, height: frame.height,
                          exposure: .settings.exposure.scale}
-            let view = ref lightView
-            let grid = jobs.add(func|renderer, profiler, world, view, ref lightsJob|(_)
+            let view   = ref lightView
+            let onGpu  = .settings.gpuLightClusters and .device.features().compute
+            let grid   = jobs.add(func|renderer, profiler, world, view, onGpu, ref lightsJob|(_)
             {
                 lightsJob = profiler.beginJob("lights")
                 let mark  = profiler.beginJob("light grid", lightsJob)
-                renderer.lightGrid.buildWithSun(world, deref view, renderer.frameSun(), refineTiles: true)
+                renderer.lightGrid.buildWithSun(world, deref view, renderer.frameSun(), refineTiles: true, onGpu: onGpu)
                 profiler.endJob(mark)
             })
 
@@ -3791,7 +3799,12 @@ private impl Renderer
         .lightGrid.header.medium = fog.enabled and fog.dimsSunlight and fog.density > 0
             ? Vector4{fog.density, fog.baseHeight, Math.max(fog.heightFalloff, 0), Math.max(fog.maxDistance, 0.01)}
             : Vector4{}
-        try .lightGrid.upload(.device)
+        if .lightGrid.clustersOnGpu
+        {
+            try .lightGrid.prepareClusters(.device)
+        }
+
+        try .lightGrid.upload(.device, .frames.slot(), .frames.frameCount())
     }
 
     // Adds the depth and filter casters culled against `view` to the draw lists of the frame,

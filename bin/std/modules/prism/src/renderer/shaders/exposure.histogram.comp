@@ -16,9 +16,13 @@ PRISM_PUSH_CONSTANTS
 
 PRISM_BUFFER(Histogram) { uint bins[]; } PRISM_BUFFER_INSTANCE(histograms);
 
-shared uint counts[64];
+const uint BinCount = 64u;
+const uint PartitionCount = 4u;
 
-void addTexel(ivec2 texel)
+// Interleaved lanes use independent counters for frequently hit bins.
+shared uint counts[BinCount * PartitionCount];
+
+void addTexel(ivec2 texel, uint lanePartition)
 {
     if (any(greaterThanEqual(texel, size.xy)))
         return;
@@ -41,23 +45,27 @@ void addTexel(ivec2 texel)
     float c = clamp((radialSquared - 0.0225) / 0.70, 0.0, 1.0);
     float center = 1.0 - c * c * (3.0 - 2.0 * c);
     uint weight = uint(range.z) + uint(center * range.w + 0.5) + uint(highlight * range.w + 0.5);
-    atomicAdd(counts[bin], weight);
+    atomicAdd(counts[bin * PartitionCount + lanePartition], weight);
 }
 
 void main()
 {
     uint local = gl_LocalInvocationIndex;
-    counts[local] = 0u;
+    uint lanePartition = local % PartitionCount;
+    for (uint index = local; index < BinCount * PartitionCount; index += BinCount)
+        counts[index] = 0u;
     barrier();
 
     ivec2 texel = ivec2(gl_WorkGroupID.xy) * 16 + ivec2(gl_LocalInvocationID.xy);
-    addTexel(texel);
-    addTexel(texel + ivec2(8, 0));
-    addTexel(texel + ivec2(0, 8));
-    addTexel(texel + ivec2(8, 8));
+    addTexel(texel, lanePartition);
+    addTexel(texel + ivec2(8, 0), lanePartition);
+    addTexel(texel + ivec2(0, 8), lanePartition);
+    addTexel(texel + ivec2(8, 8), lanePartition);
 
     barrier();
-    uint count = counts[local];
+    uint count = 0u;
+    for (uint index = 0u; index < PartitionCount; ++index)
+        count += counts[local * PartitionCount + index];
     if (count != 0u)
         atomicAdd(prismBuffer(histograms, tables.x).bins[local], count);
 }

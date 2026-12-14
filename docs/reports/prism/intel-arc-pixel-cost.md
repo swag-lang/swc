@@ -89,6 +89,37 @@ The native Vulkan test isolates the output pass with constant bloom data and com
 
 An earlier experiment cached squared luminance and its reciprocal for the local range filter. Its deterministic images matched byte for byte, and the 1440p output medians rose from `0.453–0.467 ms` to `0.495–0.496 ms`.
 
+### Reducing contention in the exposure histogram
+
+Each group of 64 invocations now distributes its weighted counts across four interleaved counters per histogram bin. A group sums the four integers before issuing at most one global atomic addition per bin. Local storage grows from 256 bytes to 1 KiB per group.
+
+The Release benchmark used `f5e3a5b94e` and the shader change. Both builds set immediate exposure adaptation and switched off bloom and temporal anti-aliasing after applying UltraHigh. Local exposure was set to `0`. The preset overrides the CLI sample, GI, screen-space and shadow options, so those features kept their UltraHigh settings in the measured runs. Warm each build with six frames and then run before, after, after, before at 125 frames. Each GPU timestamp series contains 120 samples.
+
+```powershell
+& $driver $asset $image $width $height 125 -quality UltraHigh -samples 1 `
+  -gi false -screen-space false -shadows false -environment-intensity 0 `
+  -exposure 1 -local-strength 0 -background-mode Color -background 0.16 0.21 0.28 0.5
+```
+
+- **BoxInterleaved** at 1921 × 1081 used `-target 0 0 0 -distance 3.8 -radius 1 -yaw -30 -pitch 15 -headlight 2`.
+- **Dense HDR chart** at 2560 × 1440 reused the grid above with `-target 0 0 0 -distance 1.8 -radius 2.3 -yaw 0 -pitch 0`.
+- **Crytek Sponza** at 1280 × 720 used `-camera-index 1 -headlight 2`.
+
+| Workload | Span | Before A | After A | After B | Before B |
+|---|---|---:|---:|---:|---:|
+| BoxInterleaved | Exposure | 0.1242 / 0.1416 | 0.0472 / 0.0583 | 0.0484 / 0.0547 | 0.1341 / 0.1468 |
+| | Whole GPU | 8.5084 / 14.9444 | 11.2223 / 17.4895 | 9.1682 / 14.8853 | 8.3044 / 15.7667 |
+| Dense HDR chart | Exposure | 0.2864 / 5.5216 | 0.0973 / 0.2207 | 0.1787 / 0.2943 | 0.3259 / 2.6443 |
+| | Whole GPU | 65.1442 / 92.6205 | 62.2071 / 136.7377 | 112.0942 / 212.5342 | 66.4939 / 108.1476 |
+| Crytek Sponza | Exposure | 0.1168 / 0.1756 | 0.0341 / 0.0374 | 0.0357 / 0.0792 | 0.0640 / 0.1139 |
+| | Whole GPU | 67.7373 / 125.4686 | 36.7991 / 48.7091 | 44.3858 / 97.9699 | 40.0742 / 75.3860 |
+
+The measured pass includes both the histogram and the exposure resolve. Its median fell 44–71% across the paired runs. Whole-frame timing varied substantially across repeats.
+
+Every timed BoxInterleaved and HDR chart PNG matched byte for byte. Sponza kept the same alpha in all four captures. Mean absolute differences across RGBA were at most 0.000009 eight-bit codes, including the two candidate repeats. Separate two-frame captures with Vulkan validation enabled matched byte for byte within all three workloads.
+
+The native Vulkan regression reads all 64 histogram bins before the exposure resolve and compares each integer against the CPU-weighted reference. It checks both an all-black image and one that populates every bin at 35 × 21, clipping workgroups on both edges. All six Release Vulkan tone mapping and post-process cases passed after rebuilding the module on `ef53f135fa` with the change.
+
 ### Reusing column reach at 128 fog slices
 
 At 128 slices, injection and integration share a 2D image of the farthest visible depth in each column and its neighbours. The maximum over four of these entries gives the same extent as the depth halo around a two-by-two probe block. The exploratory comparison at 64 slices was mixed, and the extra dispatch outweighed the injection gain in the smaller no-probe case.

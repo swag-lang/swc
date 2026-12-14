@@ -3614,11 +3614,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 - Evidence: the scene passes render at a render size bounded by a pixel budget per quality level,
   moved by dynamic resolution, and the temporal upscaler (`upscale.comp`) brings them to the
-  output size before sharpening, post-processing and the screen overlays. Thin features lock their
-  output texels as in FSR 2. Against a frame supersampled twice, a fence of bars a few render
-  texels wide at half size stays within 6 of 255 where the spatial upscale is near 19, and bars
-  under one render texel within 4 where it is near 10; slanted thin bars still zigzag by one
-  output texel where both neighbors of the line take locks.
+  output size before sharpening, post-processing and the screen overlays. Thin features lock
+  every output texel they are the nearest sample of, so one lock spans a line across its width,
+  as in FSR 2; in motion, a lock keeps only a history within the luminance of its feature and the
+  neighborhood. A still texel drops its history when the previous depth around it shows a nearer
+  surface and the nearest surface in front of it now moves. A reactive mask lowers the history
+  where transparent draws change the scene and where the G-buffer pass marks the surface (the
+  fourth channel of motion, 0.9 on a material that shows a view), in the upscaler and the
+  temporal anti-aliasing alike.
+- Evidence: against a frame supersampled twice, a fence of bars a few render texels wide at half
+  size stays within 6 of 255 where the spatial upscale is near 19, and bars under one render
+  texel within 4 where it is near 10. On lavapipe (2026-12-14), slanted thin bars measure 2.67
+  with 1.17 of light beside them, bars sliding before a still camera 3.66 one jitter sequence
+  after they stop, and a monitor whose feed jumps by half a stripe 11.9 upscaled and 7.8
+  anti-aliased at full size.
 - Evidence: on Intel Arc integrated graphics in Release, alternating the old and new upscale
   kernels on the same Sponza camera path at High quality (1724x1203 to 1920x1340, GI on)
   reduced the median reconstruction time from 3.20 to 2.70 ms. With sharpening the median
@@ -3627,11 +3636,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   background texels. Over 112 matching fence frames at rest, in motion, during scale changes
   and after disocclusion, the mean RGB difference was 0.0053 on an 8-bit scale. Swag Capture
   recorded the moving Sponza and emissive-strength fixtures in the Release viewer.
-- Next: keep one lock per thin line across its width (the locks of a texel's horizontal or
-  vertical neighbors with the same luminance could yield to the nearest sample), reject
-  disoccluded history by depth, add a reactive mask for animated textures, and measure
-  the cost of the lighting passes against the render size on
-  Sponza.
+- Next: measure the cost of the lighting passes against the render size on Sponza on a GPU, and
+  the cost of the still-texel depth test of the upscaler, which gathers the previous depth of
+  every still texel and searches the neighborhood of those next to a nearer surface.
 - Done when: Sponza rendered at 67 % of 1280x720 and upscaled stays within an agreed FLIP of the
   native frame, thin geometry does not shimmer under a moving camera, and the frame cost of the
   lighting passes falls with the render resolution.

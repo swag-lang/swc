@@ -9,14 +9,21 @@
 //   positions reconstructs the current color, clamped to the four nearest texels so that its
 //   lobes do not ring, and the texels' moments in YCoCg bound what the history may hold;
 // - the center surface's motion reprojects the history, read with a Catmull-Rom filter of
-//   five bilinear taps. Previous depth and camera cuts discard history from disocclusions;
+//   five bilinear taps. Previous depth and camera cuts discard history from disocclusions: a
+//   moving surface whose previous depth disagrees with its own, and a still one that the previous
+//   depth places behind a surface in front of it that has moved since;
 // - the history is clipped toward the mean of the neighborhood, within `clipGamma` deviations and
 //   its bounds; a clipped history loses accumulated weight, so that what appears is taken up
 //   quickly instead of ghosting;
 // - a thin feature, a render texel brighter or darker than its neighborhood that no quadrant of
-//   it matches, locks the output texel its sample lands in, as FSR 2 does: while the lock lasts,
-//   about one jitter sequence after the feature was last seen there, the texel keeps its history
-//   unclipped, so that a detail the samples of most frames miss stays whole;
+//   it matches, locks the output texels it is the nearest sample of, as FSR 2 does: while the
+//   lock lasts, about one jitter sequence after the feature was last seen there, the texels keep
+//   their history unclipped, so that a detail the samples of most frames miss stays whole, and a
+//   line that straddles two texels keeps both instead of stepping from one to the other. In
+//   motion, a lock keeps only a history within the luminance of its feature and the neighborhood;
+// - a reactive mask lowers the history where it cannot follow the scene: where transparent draws
+//   change the neighborhood, compared with the scene before them, and where the G-buffer pass
+//   marks the surface, as a material that shows a view;
 // - the current color enters with the confidence of the nearest sample, which falls with its
 //   distance from the texel center in output texels, against the weight the history accumulated,
 //   capped by `maxWeight` and lowered by fast motion, which blurs a resampled history. Both enter
@@ -37,7 +44,7 @@ PRISM_PUSH_CONSTANTS
     uint  view;                 // Record of the view buffer, at the render size.
     uint  color;                // Lit scene color at the render size.
     uint  depth;                // Depth of the G-buffer.
-    uint  motion;               // Motion of the G-buffer: current minus previous texture coordinates.
+    uint  motion;               // Motion of the G-buffer: current minus previous texture coordinates, previous depth, reactive mask.
     uint  history;              // Previous image of the color history, sampled.
     uint  weights;              // Previous image of the weight and lock history, sampled.
     uint  destination;          // Storage view of the current image of the color history.
@@ -202,6 +209,27 @@ vec3 gatherRow(inout Neighborhood n, ivec2 start, ivec2 last, vec2 offset, out m
     return vec3(luminance(left.rgb), luminance(middle.rgb), luminance(right.rgb));
 }
 
+// Reports whether a still surface at linear depth `expected`, seen by render texel `center` of
+// stored depth `depth`, was hidden in the previous frame by a surface that moves away from it: a
+// previous depth around `uv` lies in front of it, and the nearest surface in front of it around the
+// texel moves. A still silhouette, whose jittered samples also fall on the surface in front, and a
+// feature thinner than a texel, which the samples of this frame may miss, keep their history. Only
+// texels next to a nearer surface search their neighborhood.
+bool uncoveredByMotion(ScreenView view, ivec2 center, float depth, vec2 uv, float expected)
+{
+    vec4 stored = textureGather(prismTexture2D(previous, pc.previousDepth, view.samplers.x), uv);
+    if (all(greaterThanEqual(stored, vec4(expected * (1.0 - pc.depthTolerance)))))
+        return false;
+
+    float nearest = depth;
+    ivec2 closest = ivec2(-1);
+    nearestForeground(view, pc.depth, center, nearest, closest);
+    if (linearDepth(view, nearest) >= linearDepth(view, depth) * (1.0 - pc.depthTolerance))
+        return false;
+    vec2 motion = fetchTexel(pc.motion, closest, 0).xy * view.viewport.xy;
+    return any(greaterThan(abs(motion), vec2(0.25)));
+}
+
 void main()
 {
     ivec2 p       = ivec2(gl_GlobalInvocationID.xy);
@@ -268,12 +296,14 @@ void main()
 
     vec2 motion;
     float expectedDepth;
+    float surfaceReactive = 0.0;
     bool uncovered = false;
     if (nearest < 1.0)
     {
-        vec3 motionDepth = fetchTexel(pc.motion, closest, 0).xyz;
+        vec4 motionDepth = fetchTexel(pc.motion, closest, 0);
         motion = motionDepth.xy;
         expectedDepth = exp2(motionDepth.z);
+        surfaceReactive = motionDepth.w;
         uncovered = centerDepth >= 1.0 && any(greaterThan(abs(motion * renderSize), vec2(0.25)));
     }
     else
@@ -284,10 +314,14 @@ void main()
         expectedDepth = previousDepth(view, world);
     }
 
-    // The sample of that texel locks the output texel it lands in: its history is kept unclipped
-    // while the lock lasts, about one jitter sequence after the feature was last seen there.
-    float reactive = clamp(n.change * pc.response, 0.0, 1.0);
-    bool locks = thin && !uncovered && all(lessThan(abs(sampleOffset), vec2(0.5)));
+    // The reactive mask: the change the transparent draws make to the neighborhood, or the mask the
+    // G-buffer pass wrote for the surface, as for a material that shows a view.
+    float reactive = max(clamp(n.change * pc.response, 0.0, 1.0), surfaceReactive);
+
+    // The sample of that texel locks every output texel it is the nearest sample of, so that one
+    // lock spans a thin line across its width: its history is kept unclipped while the lock lasts,
+    // about one jitter sequence after the feature was last seen there.
+    bool locks = thin && !uncovered;
 
     vec4 history = vec4(0.0);
     float accumulated = 0.0;
@@ -303,7 +337,8 @@ void main()
     bool  cut    = pc.cut != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
     if (pc.historyValid != 0u && !cut && !uncovered && expectedDepth > 0.0 &&
         all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))) &&
-        (!moving || historyDepthMatches(view, pc.previousDepth, previousDepthUV, expectedDepth, pc.depthTolerance)))
+        (moving ? historyDepthMatches(view, pc.previousDepth, previousDepthUV, expectedDepth, pc.depthTolerance) :
+                  !uncoveredByMotion(view, center, centerDepth, previousDepthUV, expectedDepth)))
     {
         // The lock moves with the surface, and its luminance, linear, with the exposure. A frame
         // whose neighborhood does not hold that luminance shortens it twice as fast: a feature
@@ -321,7 +356,7 @@ void main()
 
         // Transparent draws have no motion vectors. Store their influence in the
         // spare weight channel, so a departing surface also releases its history.
-        keep = pc.response > 0.0 ? 1.0 - max(reactive, previousLock.w) : 1.0;
+        keep = 1.0 - max(reactive, previousLock.w);
         lifetime *= keep;
         float lock = moving && !holds ? 0.0 : clamp(lifetime * 4.0, 0.0, 1.0);
 
@@ -331,6 +366,13 @@ void main()
         history = max(history, vec4(0.0));
         history.a = min(history.a, 1.0);
         history.rgb   *= view.exposure.z;
+
+        // In motion, a lock keeps a history only as bright or as dark as its feature and the
+        // neighborhood, not one that shows what the feature passed by, as a surface that has gone.
+        float shown = compressLuma(luminance(history.rgb));
+        if (moving && (shown > max(compressLuma(lumaHigh), compressed) * SimilarRatio + 1e-3 ||
+                       shown * SimilarRatio + 1e-3 < min(compressLuma(lumaLow), compressed)))
+            lock = 0.0;
 
         // Clip toward the mean, within the deviations and the bounds of the neighborhood; a
         // history far outside them shows what the scene no longer does, and loses its weight. A

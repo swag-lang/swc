@@ -1,6 +1,6 @@
 // Shares the grid's local visibility among fragments close to the same sampled surface.
 // Depth rejection keeps foreground leaves from darkening transparency far behind them.
-vec4 transparentVisibility()
+vec4 transparentVisibility(bool reflected)
 {
     if (indirectOcclusion.x == 0u)
         return vec4(0.0, 0.0, 0.0, 1.0);
@@ -21,13 +21,13 @@ vec4 transparentVisibility()
         float frontDelta = receivers.y > 0.0 ? abs(receivers.y - depth) : 1e27;
         float rearDelta = receivers.w > 0.0 ? abs(receivers.w - depth) : 1e27;
         vec2 tap = frontDelta <= rearDelta ? receivers.xy : receivers.zw;
-        if (tap.y <= 0.0)
+        if (tap.y <= 0.0 || (tap.x < 0.0) != reflected)
             continue;
 
         vec2 weight = mix(1.0 - fraction, fraction, vec2(offset));
         float compatible = clamp(1.0 - min(frontDelta, rearDelta) / reach, 0.0, 1.0);
         float contribution = weight.x * weight.y * compatible;
-        vec4 ambient = unpackSnorm4x8(floatBitsToUint(tap.x));
+        vec4 ambient = unpackSnorm4x8(floatBitsToUint(abs(tap.x)));
         float visibility = (round(ambient.w * 127.0) - 1.0) / 125.0;
         occluded += vec4(ambient.xyz, 1.0 - visibility) * contribution;
         total += contribution;

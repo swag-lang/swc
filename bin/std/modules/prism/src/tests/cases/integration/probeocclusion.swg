@@ -217,15 +217,15 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
 
 func unpackFilteredAmbient(packed: f32)->Vector4
 {
-    let bits = cast #bit (u32, packed)
+    let bits = cast #bit (u32, Math.abs(packed))
     let x = cast #bit (s8, cast(u8, bits & 255))
     let y = cast #bit (s8, cast(u8, (bits >> 8) & 255))
     let z = cast #bit (s8, cast(u8, (bits >> 16) & 255))
     return {cast(f32, x) / 127, cast(f32, y) / 127, cast(f32, z) / 127, (cast(f32, bits >> 24) - 1) / 125}
 }
 
-// The filter combines samples and history across both slots of a placement. It rejects
-// unrelated receivers and clamps old shadows to visibility in the current footprint.
+// The filter combines samples and history across both slots of a placement. It keeps
+// reflected and diffuse visibility separate and clamps old shadows to the current footprint.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -245,7 +245,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
                              1,    1,   12, 0,
                              0.25, 1,   12, blockedY,
                              1,    2,   12, twoRays,
-                             1,    0,    0, 0,
+                            -1.5,  2,   12, twoRays,
                              1,    0,    0, 0,
                              1,    1,   11, twoRays,
                              1,    0,    0, 0,
@@ -312,7 +312,9 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     Swag.require(Math.abs(neighbor.y + 0.09375) < 0.008 and Math.abs(neighbor.w - 0.25) < 0.008)
     Swag.require(unpackFilteredAmbient(swapped.x).w == 1)
     Swag.require(unpackFilteredAmbient(texelAt(result, 4, 0).x).w == 1)
-    Swag.require(texelAt(result, 5, 0).y == 0)
+    let reflected = texelAt(result, 5, 0)
+    Swag.require(reflected.x < 0 and reflected.y == 2 and reflected.w == 0)
+    Swag.require(Math.abs(unpackFilteredAmbient(reflected.x).w - 0.5) < 0.008)
     Swag.require(device.stats().stateMismatches == 0)
 }
 

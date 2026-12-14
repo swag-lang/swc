@@ -3077,9 +3077,21 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - At 800x500 with TAA, three paired runs on software Vulkan put the summed median visibility
   pass times at 2.38 to 2.68 ms on the crossed films. The 128-film control gives 21.19 to
   20.69 ms and retains its previous mean within one sRGB code.
-- Next: check the response to small, bright occluders and emitters that move across separate
-  transparent objects. Track how much of the remaining contact error is diffuse lighting and
-  how much comes from the specular lobe.
+- Fully metallic alpha-blended surfaces use their short visibility rays for the visible GGX
+  lobe. The grid keeps diffuse and reflected visibility separate across both depth slots and
+  through history. On the dark-blocker control under HDR, the polished film's reflected
+  luminance relative to the same patch with the blocker removed goes from 0.96 to 0.12.
+  Cycles gives 0.15 and Babylon.js OIT gives 1.00. The rough film goes from 0.96 to 0.36
+  compared with 0.34 in Cycles. Both films give identical 18-frame orbits after their scene
+  roots are reversed. The visibility attenuates the environment portion of the reflected
+  light and retains the local radiance from probes or traced reflections.
+- At 800x500 under HDR, three paired Vulkan software runs give 3.08 to 3.09 ms for the
+  two visibility passes on the polished film, with the same two short rays per grid cell.
+  The crossed-film visibility passes take 2.68 to 2.78 ms, and the opaque forward pass
+  takes 10.70 ms in both versions.
+- Next: test small bright emitters moving across separate transparent objects. Establish how
+  much of that light the probe fallback can place in the reflection and when a local
+  reflected radiance sample is needed.
 - The two alpha films in Vitrine cover 31,963 pixels at 640x400. Of those, 5,528 see both
   films and none see a third alpha fragment. In Bistro, more than two alpha fragments reach
   13,100 of 20,901 covered pixels from the front and 7,864 of 16,546 from the oblique view.

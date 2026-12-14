@@ -36,10 +36,11 @@ void accumulateVisibility(vec4 tap, float weight, inout VisibilityAverage averag
     float contribution = weight * round(guide.w * 127.0);
     if (contribution > 0.0)
     {
-        average.sum += vec4(guide.xyz, tap.x) * contribution;
+        float visibility = tap.x < 0.0 ? -1.0 - tap.x : tap.x;
+        average.sum += vec4(guide.xyz, visibility) * contribution;
         average.total += contribution;
-        average.minimum = min(average.minimum, tap.x);
-        average.maximum = max(average.maximum, tap.x);
+        average.minimum = min(average.minimum, visibility);
+        average.maximum = max(average.maximum, visibility);
     }
 }
 
@@ -49,25 +50,28 @@ void filterTap(vec4 center, vec4 first, vec4 second, float weight, inout Visibil
     float firstDelta = first.y > 0.0 && first.z == center.z ? abs(first.y - center.y) : pc.reach;
     float secondDelta = second.y > 0.0 && second.z == center.z ? abs(second.y - center.y) : pc.reach;
     vec4 tap = firstDelta <= secondDelta ? first : second;
+    if ((tap.x < 0.0) != (center.x < 0.0))
+        return;
     float compatible = clamp(1.0 - min(firstDelta, secondDelta) / pc.reach, 0.0, 1.0);
     accumulateVisibility(tap, weight * compatible, average);
 }
 
 vec4 decodeVisibility(float packed)
 {
-    vec4 ambient = unpackSnorm4x8(floatBitsToUint(packed));
+    vec4 ambient = unpackSnorm4x8(floatBitsToUint(abs(packed)));
     ambient.w = (round(ambient.w * 127.0) - 1.0) / 125.0;
     return ambient;
 }
 
-float encodeVisibility(vec4 ambient)
+float encodeVisibility(vec4 ambient, bool reflected)
 {
     // Keep the high byte in [1, 126] so depth and the ambient sample fit in two floats.
     ambient.w = (1.0 + 125.0 * ambient.w) / 127.0;
-    return uintBitsToFloat(packSnorm4x8(ambient));
+    float packed = uintBitsToFloat(packSnorm4x8(ambient));
+    return reflected ? -packed : packed;
 }
 
-void historyTap(ivec2 cell, float identity, float depth, float weight, inout vec4 sum, inout float total)
+void historyTap(ivec2 cell, float identity, float depth, bool reflected, float weight, inout vec4 sum, inout float total)
 {
     vec2 ids = texelFetch(prismTextures2D[nonuniformEXT(pc.previousPlacements)], cell, 0).rg;
     if (all(notEqual(ids, vec2(identity))))
@@ -77,7 +81,7 @@ void historyTap(ivec2 cell, float identity, float depth, float weight, inout vec
     vec2 difference = abs(history.yw - depth);
     vec2 tap = ids.x == identity && (ids.y != identity || difference.x <= difference.y) ? history.xy : history.zw;
     float tolerance = min(pc.reach, 0.02 * depth);
-    if (abs(tap.y - depth) <= tolerance)
+    if ((tap.x < 0.0) == reflected && abs(tap.y - depth) <= tolerance)
     {
         sum += decodeVisibility(tap.x) * weight;
         total += weight;
@@ -107,7 +111,7 @@ vec4 temporalVisibility(vec2 ndc, ivec2 size, vec4 receiver, VisibilityAverage a
                 ivec2 offset = ivec2(corner & 1u, corner >> 1u);
                 ivec2 neighbor = clamp(base + offset, ivec2(0), size - 1);
                 vec2 weight = mix(1.0 - fraction, fraction, vec2(offset));
-                historyTap(neighbor, receiver.z, old.w, weight.x * weight.y, history, support);
+                historyTap(neighbor, receiver.z, old.w, receiver.x < 0.0, weight.x * weight.y, history, support);
             }
             if (support > 0.0)
             {
@@ -171,7 +175,8 @@ void main()
     vec4 frontAmbient = temporalVisibility(ndc, size, front, frontAverage);
     vec4 rearAmbient = temporalVisibility(ndc, size, rear, rearAverage);
     imageStore(prismImage(transparentVisibilityFiltered, pc.destination), cell,
-               vec4(encodeVisibility(frontAmbient), front.y, encodeVisibility(rearAmbient), rear.y));
+               vec4(encodeVisibility(frontAmbient, front.x < 0.0), front.y,
+                    encodeVisibility(rearAmbient, rear.x < 0.0), rear.y));
     if (pc.placements != 0u)
         imageStore(prismImage(transparentVisibilityPlacements, pc.placements), cell, vec4(front.z, rear.z, 0.0, 0.0));
 }

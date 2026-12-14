@@ -746,10 +746,11 @@ vec3 probeDiffuseLight(vec3 n, vec4 probes, float environmentVisibility)
     return probes.a >= 1.0 ? radiance : mix(iblDiffuseLight(n) * environmentVisibility, radiance, probes.a);
 }
 
-vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradiance, float coverage, float environmentVisibility)
+vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradiance, float coverage,
+                        float environmentVisibility, float nearVisibility)
 {
     vec3 environment = iblSpecularLight(n, v, roughness);
-    vec3 fallback = environment * environmentVisibility;
+    vec3 fallback = environment * (environmentVisibility * nearVisibility);
     if (coverage == 0.0)
         return fallback;
 
@@ -763,7 +764,15 @@ vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradianc
     // contribution with the locally transported light. A polished conductor in
     // an interior still reflects local light when its screen ray misses.
     vec3 local = max(radiance - skyRadiance * visible, vec3(0.0));
-    vec3 occluded = mix(environment * visible + local, radiance, smoothstep(0.5, 1.0, roughness));
+    float roughBlend = smoothstep(0.5, 1.0, roughness);
+    vec3 occluded = mix(environment * visible + local, radiance, roughBlend);
+    if (nearVisibility < 1.0)
+    {
+        // The extra ray measures the sky that the short segment blocks. Preserve the reflected
+        // local radiance from the probes and the part already supplied by traced reflections.
+        vec3 skyContribution = mix(environment * visible, radiance - local, roughBlend);
+        occluded -= skyContribution * (1.0 - nearVisibility);
+    }
     return mix(fallback, occluded, coverage);
 }
 
@@ -945,17 +954,20 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 
     ScreenLighting screen = screenLighting();
     vec3 diffuseNormal = m.bentNormal;
+    float nearSpecular = 1.0;
 #ifdef PRISM_TRANSPARENT_OCCLUSION
     float visibility = 1.0;
     if (m.metallic < 1.0 && m.transmissionFactor < 1.0 && m.diffuseTransmissionFactor < 1.0)
     {
-        vec4 ambient = transparentVisibility();
+        vec4 ambient = transparentVisibility(false);
         visibility = ambient.w;
         // The unblocked cosine hemisphere has a first moment of two thirds along its normal.
         vec3 unblocked = (2.0 / 3.0) * diffuseNormal - ambient.xyz;
         if (visibility < 1.0 && dot(unblocked, diffuseNormal) > 0.0)
             diffuseNormal = normalize(unblocked);
     }
+    else if (m.metallic >= 1.0 && screen.reflection.a < 1.0)
+        nearSpecular = transparentVisibility(true).w;
 #endif
     vec3 specularNormal = n;
 #ifdef MATERIAL_ANISOTROPY
@@ -995,7 +1007,8 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     diffuse = mix(diffuse, iblVolumeRefraction(m, position, v), m.transmissionFactor);
 #endif
 
-    vec3 specular = needsSpecular ? probeSpecularLight(specularNormal, v, m.perceptualRoughness, reflected, probes.a, m.specularOcclusion) : vec3(0.0);
+    vec3 specular = needsSpecular ? probeSpecularLight(specularNormal, v, m.perceptualRoughness, reflected,
+                                                      probes.a, m.specularOcclusion, nearSpecular) : vec3(0.0);
     specular = screen.reflection.rgb + specular * (1.0 - screen.reflection.a);
 
     vec3 metal      = iblGgxReflectance(nv, m.perceptualRoughness, m.ggxAlbedo, baseColor, 1.0) * specular;
@@ -1015,7 +1028,8 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     if (prismPush.probeVolumeIndex != 0u && m.clearcoatFactor > 0.0)
         coatProbes = sampleProbeIrradiance(position, m.ng, reflect(-v, m.clearcoatNormal));
 #endif
-    vec3 coat = probeSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness, coatProbes.rgb, coatProbes.a, m.specularOcclusion);
+    vec3 coat = probeSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness, coatProbes.rgb, coatProbes.a,
+                                   m.specularOcclusion, 1.0);
     color = mix(color, coat, m.clearcoatFactor);
 #endif
     return color;

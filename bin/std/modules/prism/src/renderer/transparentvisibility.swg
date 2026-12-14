@@ -27,6 +27,7 @@ impl TransparentVisibilityPass
 {
     private const Source = #include("shaders/transparentvisibility.comp")
     const RaySource = #include("shaders/transparentvisibility.rays.glsl")
+    const EmissionSource = #include("shaders/transparentemission.glsl")
     private const ScreenSource = #include("shaders/screenspace.glsl")
     private const FilterSource = #include("shaders/transparentvisibility.filter.comp")
 
@@ -36,6 +37,7 @@ impl TransparentVisibilityPass
         source += cast(string, RayScene.ShaderSource)
         source += cast(string, ScreenSource)
         source += cast(string, RaySource)
+        source += cast(string, EmissionSource)
         source += cast(string, Source)
         return try device.createComputePipeline({shaders: {glslCompute: source},
                                                  pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
@@ -43,7 +45,10 @@ impl TransparentVisibilityPass
 
     func createFilterPipeline(device: IDevice)->PipelineHandle fail
     {
-        return try device.createComputePipeline({shaders: {glslCompute: cast(string, FilterSource)},
+        var source = String.from("#version 450\n")
+        source += cast(string, EmissionSource)
+        source += cast(string, FilterSource)
+        return try device.createComputePipeline({shaders: {glslCompute: source},
                                                  pushConstantBytes: ScreenDispatch.PushConstantBytes})
     }
 

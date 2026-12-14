@@ -747,7 +747,7 @@ vec3 probeDiffuseLight(vec3 n, vec4 probes, float environmentVisibility)
 }
 
 vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradiance, float coverage,
-                        float environmentVisibility, float nearVisibility)
+                        float environmentVisibility, float nearVisibility, float nearEmissiveCoverage)
 {
     vec3 environment = iblSpecularLight(n, v, roughness);
     vec3 fallback = environment * (environmentVisibility * nearVisibility);
@@ -756,7 +756,7 @@ vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradianc
 
     vec3 radiance = reflectedIrradiance / Pi;
     if (iblIntensity == 0.0)
-        return radiance * coverage;
+        return radiance * (coverage * (1.0 - nearEmissiveCoverage));
     vec3 skyRadiance = iblDiffuseLight(reflect(-v, n));
     float sky = dot(skyRadiance, vec3(0.2126, 0.7152, 0.0722));
     float visible = sky > 0.0 ? clamp(dot(radiance, vec3(0.2126, 0.7152, 0.0722)) / sky, 0.0, 1.0) : 1.0;
@@ -773,6 +773,8 @@ vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradianc
         vec3 skyContribution = mix(environment * visible, radiance - local, roughBlend);
         occluded -= skyContribution * (1.0 - nearVisibility);
     }
+    // A ray that reaches local emission replaces the probe's estimate for that part of the lobe.
+    occluded -= local * nearEmissiveCoverage;
     return mix(fallback, occluded, coverage);
 }
 
@@ -955,11 +957,14 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     ScreenLighting screen = screenLighting();
     vec3 diffuseNormal = m.bentNormal;
     float nearSpecular = 1.0;
+    vec3 nearEmission = vec3(0.0);
+    float nearEmissiveCoverage = 0.0;
 #ifdef PRISM_TRANSPARENT_OCCLUSION
     float visibility = 1.0;
     if (m.metallic < 1.0 && m.transmissionFactor < 1.0 && m.diffuseTransmissionFactor < 1.0)
     {
-        vec4 ambient = transparentVisibility(false);
+        float unused;
+        vec4 ambient = transparentVisibility(false, unused);
         visibility = ambient.w;
         // The unblocked cosine hemisphere has a first moment of two thirds along its normal.
         vec3 unblocked = (2.0 / 3.0) * diffuseNormal - ambient.xyz;
@@ -967,7 +972,11 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
             diffuseNormal = normalize(unblocked);
     }
     else if (m.metallic >= 1.0 && screen.reflection.a < 1.0)
-        nearSpecular = transparentVisibility(true).w;
+    {
+        vec4 reflected = transparentVisibility(true, nearEmissiveCoverage);
+        nearSpecular = reflected.w;
+        nearEmission = reflected.xyz;
+    }
 #endif
     vec3 specularNormal = n;
 #ifdef MATERIAL_ANISOTROPY
@@ -1008,8 +1017,9 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #endif
 
     vec3 specular = needsSpecular ? probeSpecularLight(specularNormal, v, m.perceptualRoughness, reflected,
-                                                      probes.a, m.specularOcclusion, nearSpecular) : vec3(0.0);
-    specular = screen.reflection.rgb + specular * (1.0 - screen.reflection.a);
+                                                      probes.a, m.specularOcclusion, nearSpecular,
+                                                      nearEmissiveCoverage) : vec3(0.0);
+    specular = screen.reflection.rgb + (specular + nearEmission) * (1.0 - screen.reflection.a);
 
     vec3 metal      = iblGgxReflectance(nv, m.perceptualRoughness, m.ggxAlbedo, baseColor, 1.0) * specular;
     vec3 dielectric = mix(diffuse, specular, iblGgxReflectance(nv, m.perceptualRoughness, m.ggxAlbedo, m.f0Dielectric, m.specularWeight));
@@ -1029,7 +1039,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
         coatProbes = sampleProbeIrradiance(position, m.ng, reflect(-v, m.clearcoatNormal));
 #endif
     vec3 coat = probeSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness, coatProbes.rgb, coatProbes.a,
-                                   m.specularOcclusion, 1.0);
+                                   m.specularOcclusion, 1.0, 0.0);
     color = mix(color, coat, m.clearcoatFactor);
 #endif
     return color;

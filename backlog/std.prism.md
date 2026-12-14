@@ -3089,9 +3089,21 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   two visibility passes on the polished film, with the same two short rays per grid cell.
   The crossed-film visibility passes take 2.68 to 2.78 ms, and the opaque forward pass
   takes 10.70 ms in both versions.
-- Next: test small bright emitters moving across separate transparent objects. Establish how
-  much of that light the probe fallback can place in the reflection and when a local
-  reflected radiance sample is needed.
+- The short GGX rays on two metallic films now return emission from their first covered hit
+  in an emissive scene. In the HDR control, subtracting the dark-panel view gives reflected
+  luminance gains of 0.33 and 0.43 after the change, up from 0.03 and 0.02. Cycles gives 0.39
+  and 0.46 with the same camera. The two films keep identical images over an 18-frame orbit
+  after reversing their submission. Moving the emitter out of the reflection clears the
+  bright image on the first frame. The filter keeps emission and its coverage in the
+  existing reflection samples and limits history to emission present in the current footprint.
+- At 800x500 under HDR, the two visibility passes on the emitter control take 2.52 to 2.78 ms
+  over three paired runs on software Vulkan. A 128-film metallic stack with an emissive
+  background takes 14.63 to 14.37 ms in two paired runs at 640x400. The near-field pass uses
+  the two short rays it already casts and the same history textures.
+- Next: recover the reflected image of smaller emitters outside the near-field reach. The
+  1.15 m emitter in the two-film control still gives a broad patch from probes where Cycles
+  shows a distinct reflected image. Keep the ray and memory budgets explicit when choosing
+  which surfaces need longer reflected transport.
 - The two alpha films in Vitrine cover 31,963 pixels at 640x400. Of those, 5,528 see both
   films and none see a third alpha fragment. In Bistro, more than two alpha fragments reach
   13,100 of 20,901 covered pixels from the front and 7,864 of 16,546 from the oblique view.

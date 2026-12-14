@@ -3327,6 +3327,7 @@ private impl Renderer
             if (pass == .Transparent or pass == .AlphaCapture) and key.alphaMode() == .Blend
             {
                 result.fragment += "#define PRISM_TRANSPARENT_OCCLUSION\n"
+                result.fragment += cast(string, TransparentVisibilityPass.EmissionSource)
                 result.fragment += cast(string, ForwardOcclusion)
             }
         }

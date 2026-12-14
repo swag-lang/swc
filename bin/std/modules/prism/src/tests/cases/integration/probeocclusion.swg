@@ -136,8 +136,9 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     var code = String.from("#version 450\n")
     code += cast(string, RayScene.ShaderSource)
     code += cast(string, TransparentVisibilityPass.RaySource)
+    code += cast(string, TransparentVisibilityPass.EmissionSource)
     code += """
-        layout(local_size_x = 10) in;
+        layout(local_size_x = 11) in;
         PRISM_IMAGE(rgba32f, image2D, outputImage);
         void main()
         {
@@ -175,6 +176,12 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
                                 frontVisibilitySamples(vec2(0.5, 0.5), 0.9)));
                 return;
             }
+            if (item == 10u)
+            {
+                vec4 emitted = unpackTransparentEmission(packTransparentEmission(vec4(8, 2, 0.5, 0.6)));
+                imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), emitted);
+                return;
+            }
 
             const float reach[] = float[](0.85, 0.95, 1.02, 1.1, 1.15, 1.15, 2.0);
             float threshold = item == 5u ? 0.0625 : 0.015625;
@@ -185,7 +192,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code},
                                                       pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     defer gpu.destroyPipeline(pipeline)
-    let output = expect gpu.createTexture({width: 10, height: 1, format: .Rgba32Float, storage: true}, [])
+    let output = expect gpu.createTexture({width: 11, height: 1, format: .Rgba32Float, storage: true}, [])
     defer gpu.destroyTexture(output)
     let destination = expect gpu.createStorageTextureDescriptor(output, 0)
     defer gpu.destroyDescriptor(destination)
@@ -212,6 +219,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     requireTexel(result, 7, 0, {0.9, 1, 1, 1})
     requireTexel(result, 8, 0, {1, 1, 1, 1})
     requireTexel(result, 9, 0, {1, 0, 1, 1})
+    requireTexel(result, 10, 0, {8, 2, 0.5, 0.6}, 0.04)
     Swag.require(device.stats().stateMismatches == 0)
 }
 
@@ -238,6 +246,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     }
 
     let twoRays = cast #bit (f32, 0x0200_0000_u32)
+    let emittingRays = cast #bit (f32, 0x0299_091f_u32)
     let blockedX = cast #bit (f32, 0x0100_007f_u32)
     let blockedY = cast #bit (f32, 0x0100_a100_u32)
     let samples: [48] f32 = [0,    1,   11, blockedX,
@@ -245,7 +254,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
                              1,    1,   12, 0,
                              0.25, 1,   12, blockedY,
                              1,    2,   12, twoRays,
-                            -1.5,  2,   12, twoRays,
+                            -1.5,  2,   12, emittingRays,
                              1,    0,    0, 0,
                              1,    1,   11, twoRays,
                              1,    0,    0, 0,
@@ -315,6 +324,8 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     let reflected = texelAt(result, 5, 0)
     Swag.require(reflected.x < 0 and reflected.y == 2 and reflected.w == 0)
     Swag.require(Math.abs(unpackFilteredAmbient(reflected.x).w - 0.5) < 0.008)
+    let packed = cast #bit (u32, Math.abs(reflected.x))
+    Swag.require((packed & 0x00ff_ffff) == 0x0099_091f)
     Swag.require(device.stats().stateMismatches == 0)
 }
 

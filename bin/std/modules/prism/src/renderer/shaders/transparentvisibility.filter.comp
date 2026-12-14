@@ -1,5 +1,3 @@
-#version 450
-
 layout(local_size_x = 8, local_size_y = 8) in;
 PRISM_IMAGE(rgba32f, image2D, transparentVisibilityFiltered);
 PRISM_IMAGE(rg32f, image2D, transparentVisibilityPlacements);
@@ -20,6 +18,8 @@ PRISM_PUSH_CONSTANTS
 struct VisibilityAverage
 {
     vec4 sum;
+    vec4 peakEmission;
+    float emissiveCoverage;
     float total;
     float minimum;
     float maximum;
@@ -37,7 +37,15 @@ void accumulateVisibility(vec4 tap, float weight, inout VisibilityAverage averag
     if (contribution > 0.0)
     {
         float visibility = tap.x < 0.0 ? -1.0 - tap.x : tap.x;
-        average.sum += vec4(guide.xyz, visibility) * contribution;
+        vec3 signal = guide.xyz;
+        if (tap.x < 0.0)
+        {
+            vec4 emission = unpackTransparentEmission(floatBitsToUint(tap.w));
+            signal = emission.rgb;
+            average.emissiveCoverage += emission.w * contribution;
+            average.peakEmission = max(average.peakEmission, emission);
+        }
+        average.sum += vec4(signal, visibility) * contribution;
         average.total += contribution;
         average.minimum = min(average.minimum, visibility);
         average.maximum = max(average.maximum, visibility);
@@ -56,22 +64,34 @@ void filterTap(vec4 center, vec4 first, vec4 second, float weight, inout Visibil
     accumulateVisibility(tap, weight * compatible, average);
 }
 
-vec4 decodeVisibility(float packed)
+vec4 decodeVisibility(float packed, out float emissiveCoverage)
 {
-    vec4 ambient = unpackSnorm4x8(floatBitsToUint(abs(packed)));
-    ambient.w = (round(ambient.w * 127.0) - 1.0) / 125.0;
-    return ambient;
+    uint bits = floatBitsToUint(abs(packed));
+    float visibility = (float(bits >> 24u) - 1.0) / 125.0;
+    emissiveCoverage = 0.0;
+    if (packed < 0.0)
+    {
+        vec4 emission = unpackTransparentEmission(bits);
+        emissiveCoverage = emission.w;
+        return vec4(emission.rgb, visibility);
+    }
+    return vec4(unpackSnorm4x8(bits).xyz, visibility);
 }
 
-float encodeVisibility(vec4 ambient, bool reflected)
+float encodeVisibility(vec4 ambient, bool reflected, float emissiveCoverage)
 {
     // Keep the high byte in [1, 126] so depth and the ambient sample fit in two floats.
+    if (reflected)
+    {
+        uint visibility = 1u + uint(round(125.0 * ambient.w));
+        return -uintBitsToFloat(packTransparentEmission(vec4(ambient.xyz, emissiveCoverage)) | (visibility << 24u));
+    }
     ambient.w = (1.0 + 125.0 * ambient.w) / 127.0;
-    float packed = uintBitsToFloat(packSnorm4x8(ambient));
-    return reflected ? -packed : packed;
+    return uintBitsToFloat(packSnorm4x8(ambient));
 }
 
-void historyTap(ivec2 cell, float identity, float depth, bool reflected, float weight, inout vec4 sum, inout float total)
+void historyTap(ivec2 cell, float identity, float depth, bool reflected, float weight,
+                inout vec4 sum, inout float emissiveCoverage, inout float total)
 {
     vec2 ids = texelFetch(prismTextures2D[nonuniformEXT(pc.previousPlacements)], cell, 0).rg;
     if (all(notEqual(ids, vec2(identity))))
@@ -83,17 +103,21 @@ void historyTap(ivec2 cell, float identity, float depth, bool reflected, float w
     float tolerance = min(pc.reach, 0.02 * depth);
     if ((tap.x < 0.0) == reflected && abs(tap.y - depth) <= tolerance)
     {
-        sum += decodeVisibility(tap.x) * weight;
+        float tapCoverage;
+        sum += decodeVisibility(tap.x, tapCoverage) * weight;
+        emissiveCoverage += tapCoverage * weight;
         total += weight;
     }
 }
 
-vec4 temporalVisibility(vec2 ndc, ivec2 size, vec4 receiver, VisibilityAverage average)
+vec4 temporalVisibility(vec2 ndc, ivec2 size, vec4 receiver, VisibilityAverage average, out float emissiveCoverage)
 {
     const float blend = 0.125;
+    bool reflected = receiver.x < 0.0;
+    emissiveCoverage = average.emissiveCoverage / max(average.total, 1e-6);
     vec4 ambient = average.total > 0.0 ? average.sum / average.total : vec4(0.0, 0.0, 0.0, 1.0);
     if (pc.placements == 0u)
-        return vec4(0.0, 0.0, 0.0, ambient.w);
+        return reflected ? ambient : vec4(0.0, 0.0, 0.0, ambient.w);
 
     if (pc.previous != 0u && receiver.y > 0.0 && receiver.z > 0.0)
     {
@@ -105,32 +129,50 @@ vec4 temporalVisibility(vec2 ndc, ivec2 size, vec4 receiver, VisibilityAverage a
             ivec2 base = ivec2(floor(position));
             vec2 fraction = fract(position);
             vec4 history = vec4(0.0);
+            float historyCoverage = 0.0;
             float support = 0.0;
             for (uint corner = 0u; corner < 4u; corner++)
             {
                 ivec2 offset = ivec2(corner & 1u, corner >> 1u);
                 ivec2 neighbor = clamp(base + offset, ivec2(0), size - 1);
                 vec2 weight = mix(1.0 - fraction, fraction, vec2(offset));
-                historyTap(neighbor, receiver.z, old.w, receiver.x < 0.0, weight.x * weight.y, history, support);
+                historyTap(neighbor, receiver.z, old.w, reflected, weight.x * weight.y,
+                           history, historyCoverage, support);
             }
             if (support > 0.0)
             {
                 history /= support;
+                historyCoverage /= support;
+                float currentWeight = 1.0 - (1.0 - blend) * support;
                 if (average.total > 0.0)
                 {
-                    // Bound stale shadows by the current footprint, scaling the blocked
-                    // moment by the same fraction of the occluded hemisphere.
                     float visibility = clamp(history.w, average.minimum, average.maximum);
-                    history.xyz *= min(1.0, (1.0 - visibility) / max(1.0 - history.w, 1e-4));
+                    if (reflected)
+                    {
+                        // A departed emissive must not persist in a neighboring reflection.
+                        history.xyz = min(history.xyz, average.peakEmission.rgb);
+                        historyCoverage = min(historyCoverage, average.peakEmission.w);
+                    }
+                    else
+                    {
+                        history.xyz *= min(1.0, (1.0 - visibility) / max(1.0 - history.w, 1e-4));
+                    }
                     history.w = visibility;
                 }
-                return mix(history, ambient, 1.0 - (1.0 - blend) * support);
+                vec4 result = mix(history, ambient, currentWeight);
+                if (reflected)
+                {
+                    float emissionWeight = historyCoverage == 0.0 ? 1.0 : currentWeight;
+                    result.xyz = mix(history.xyz, ambient.xyz, emissionWeight);
+                    emissiveCoverage = mix(historyCoverage, emissiveCoverage, emissionWeight);
+                }
+                return result;
             }
         }
     }
 
     // Start the directional estimate at the mean of an open hemisphere until we have history.
-    return vec4(ambient.xyz * blend, ambient.w);
+    return reflected ? ambient : vec4(ambient.xyz * blend, ambient.w);
 }
 
 void main()
@@ -144,7 +186,7 @@ void main()
     ivec2 layer = ivec2(size.x, 0);
     vec4 front = visibilitySample(cell);
     vec4 rear = visibilitySample(cell + layer);
-    VisibilityAverage frontAverage = VisibilityAverage(vec4(0.0), 0.0, 1.0, 0.0);
+    VisibilityAverage frontAverage = VisibilityAverage(vec4(0.0), vec4(0.0), 0.0, 0.0, 1.0, 0.0);
     VisibilityAverage rearAverage = frontAverage;
     accumulateVisibility(front, 4.0, frontAverage);
     accumulateVisibility(rear, 4.0, rearAverage);
@@ -172,11 +214,12 @@ void main()
     }
 
     vec2 ndc = 2.0 * (vec2(cell) + 0.5) / vec2(size) - 1.0;
-    vec4 frontAmbient = temporalVisibility(ndc, size, front, frontAverage);
-    vec4 rearAmbient = temporalVisibility(ndc, size, rear, rearAverage);
+    float frontCoverage, rearCoverage;
+    vec4 frontAmbient = temporalVisibility(ndc, size, front, frontAverage, frontCoverage);
+    vec4 rearAmbient = temporalVisibility(ndc, size, rear, rearAverage, rearCoverage);
     imageStore(prismImage(transparentVisibilityFiltered, pc.destination), cell,
-               vec4(encodeVisibility(frontAmbient, front.x < 0.0), front.y,
-                    encodeVisibility(rearAmbient, rear.x < 0.0), rear.y));
+               vec4(encodeVisibility(frontAmbient, front.x < 0.0, frontCoverage), front.y,
+                    encodeVisibility(rearAmbient, rear.x < 0.0, rearCoverage), rear.y));
     if (pc.placements != 0u)
         imageStore(prismImage(transparentVisibilityPlacements, pc.placements), cell, vec4(front.z, rear.z, 0.0, 0.0));
 }

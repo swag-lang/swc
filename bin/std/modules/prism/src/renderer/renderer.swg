@@ -1746,6 +1746,13 @@ impl Renderer
         let slotting = profiler.beginJob("draw slots")
         try .writeDrawSlots(slot, prepared.shadowViews)
         profiler.endJob(slotting)
+        if .lighting and not neutral
+        {
+            let writing = profiler.beginJob("light data")
+            try .writeLightData(slot)
+            profiler.endJob(writing)
+        }
+
         let declaring = profiler.beginJob("declare passes")
 
         var pickingPass:    PickingPass
@@ -4036,12 +4043,18 @@ private impl Renderer
         .lightGrid.header.medium = fog.enabled and fog.dimsSunlight and fog.density > 0
             ? Vector4{fog.density, fog.baseHeight, Math.max(fog.heightFalloff, 0), Math.max(fog.maxDistance, 0.01)}
             : Vector4{}
+    }
+
+    // Writes the light data of the frame in frame slot `slot`, once the GPU has finished the frame
+    // that last used it, with the pipelines of the GPU cluster build when it lists the clusters.
+    mtd writeLightData(slot: u32) fail
+    {
         if .lightGrid.clustersOnGpu
         {
             try .lightGrid.prepareClusters(.device)
         }
 
-        try .lightGrid.upload(.device, .frames.slot(), .frames.frameCount())
+        try .lightGrid.upload(.device, slot, .frames.frameCount())
     }
 
     // Adds the depth and filter casters culled against `view` to the draw lists of the frame,

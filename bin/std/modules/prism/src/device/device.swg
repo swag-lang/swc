@@ -861,12 +861,6 @@ interface IDevice
     // device has no timestamps or the range leaves the pool.
     mtd readTimestamps(pool: QueryPoolHandle, first: u32, results: [..] u64) fail
 
-    // Runs the recorded commands on the graphics queue, in order.
-    //
-    // Fails when a command names a resource the device does not own. Same as a [[Prism.SubmitDesc]]
-    // of one list.
-    mtd submit(commands: *const CommandList) fail
-
     // Runs the lists of `desc` in order on its queue, after the work of its waits, and returns the
     // point of the queue's timeline that completes with them.
     //

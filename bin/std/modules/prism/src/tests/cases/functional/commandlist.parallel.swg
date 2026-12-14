@@ -64,7 +64,7 @@ func recordedDraws(device: *const RecordingDevice)->Array!{u32}
 
     var single: CommandList
     recordDraws(ref single, target, 0, Draws)
-    expect gpu.submit(ref single)
+    discard expect submitList(gpu, ref single)
     let expected = recordedDraws(ref device)
     Swag.require(expected.count == Draws)
 
@@ -85,6 +85,7 @@ func recordedDraws(device: *const RecordingDevice)->Array!{u32}
     }
 
     device.submissions.clear()
+    device.batches.clear()
     let ticket = expect gpu.submit(SubmitDesc{lists: pointers.toSlice()})
     Swag.require(ticket.queue == .Graphics and ticket.isValid() and gpu.isComplete(ticket))
     Swag.require(device.batches.count == 1 and device.batches[0].count == Jobs)
@@ -184,8 +185,9 @@ func drawCount(submission: RecordedSubmission)->u32
     var toRead: CommandList
     toRead.declareExplicit()
     toRead.barrier(Barrier.ofTarget(display, .Color, .ColorTarget, .ShaderRead))
-    expect gpu.submit(ref toRead)
+    discard expect submitList(gpu, ref toRead)
     device.submissions.clear()
+    device.batches.clear()
 
     func frame(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, items, itemsPerList: u32)
     {

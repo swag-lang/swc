@@ -43,7 +43,7 @@ const TriangleFragment = """
     commands.setUniforms(0, Vector4{1, 0, 0, 1})
     commands.draw(3)
     commands.endPass()
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
 
     let image = expect gpu.readTarget(target)
     Swag.require(image.width == 32 and image.height == 32)

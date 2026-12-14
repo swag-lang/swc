@@ -50,7 +50,7 @@ using Core, Core.Math
         commands.setPushConstants(constants)
         commands.dispatch(1)
         commands.barrier(Barrier.ofTexture(output, .ShaderWrite, .ShaderRead))
-        expect gpu.submit(ref commands)
+        discard expect submitList(gpu, ref commands)
 
         let result = expect gpu.readTexture({output})
         for index, pixel in indices

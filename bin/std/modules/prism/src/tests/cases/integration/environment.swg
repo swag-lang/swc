@@ -253,7 +253,7 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
     commands.setPushConstants(baker.record(ref environment))
     commands.draw(3)
     commands.endPass()
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
 
     let lit     = expect gpu.readTexture({output})
     let doubled = Vector4{expected.x * 2, expected.y * 2, expected.z * 2, 1}
@@ -677,7 +677,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     commands.setPushConstants(baker.record(ref environment))
     commands.draw(3)
     commands.endPass()
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
 
     let lit = expect gpu.readTexture({output})
     for column in 4
@@ -719,7 +719,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     commands.setPipeline(pipeline)
     commands.draw(3)
     commands.endPass()
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
 
     let image = expect gpu.readTexture({output})
     for i in 5

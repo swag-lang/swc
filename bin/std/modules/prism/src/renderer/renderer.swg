@@ -1447,7 +1447,8 @@ impl Renderer
         }
 
         pass.recordTarget(.pickingTarget, ref commands, recordEntry.index)
-        try .device.submit(ref commands)
+        let lists: [1] *const CommandList = [ref commands]
+        discard try .device.submit(SubmitDesc{lists: lists})
         if .device is ITargetTexelReadback as readback
         {
             let texels = try readback.readTargetTexels(.pickingTarget)

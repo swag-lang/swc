@@ -46,7 +46,7 @@ struct StorageConstants
     var commands: CommandList
     commands.beginTexturePass({texture: atlas, layer: 1}, {0, 0, 0, 1})
     commands.endPass()
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     Swag.require(device.submissions[0].commands[0].layer == 1)
 }
 
@@ -115,7 +115,7 @@ struct StorageConstants
     commands.setPushConstants(StorageConstants{image: level1.index})
     commands.dispatch(1)
     commands.barrier(Barrier.ofTexture(pyramid, .ShaderWrite, .ShaderRead))
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     Swag.require(device.descriptorUses.count == 2 and
                  device.descriptorUses[1].kind == .StorageTexture and
                  device.descriptorUses[1].index == level1.index)
@@ -130,6 +130,6 @@ struct StorageConstants
     commands.setPushConstants(StorageConstants{image: level0.index})
     commands.dispatch(1)
     commands.barrier(Barrier.ofTexture(pyramid, .CopyDest, .ShaderRead))
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     Swag.require(device.violations.count == 1 and device.violations[0] == "a storage texture is used in another state")
 }

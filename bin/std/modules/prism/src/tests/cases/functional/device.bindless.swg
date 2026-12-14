@@ -88,7 +88,7 @@ const BindlessSlots: [2] RecordedSlot = [{kind: .Texture, offset: 0, samplerOffs
     commands.draw(3)
     commands.endPass()
     commands.barrier(Barrier.ofBuffer(values, .ShaderRead, .AnyRead))
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
 
     // The dispatch read the buffer; the first draw the texture and the buffer; the second the
     // null texture and the buffer.

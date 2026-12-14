@@ -1068,7 +1068,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     commands.dispatch(2)
     commands.barrier(Prism.Barrier.ofTexture(filtered, .ShaderWrite, .ShaderRead))
     commands.barrier(Prism.Barrier.ofTexture(depth, .ShaderWrite, .ShaderRead))
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
 
     let color = expect gpu.readTexture({filtered})
     let guides = expect gpu.readTexture({depth})

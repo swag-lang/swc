@@ -77,7 +77,7 @@ const FetchFragment = """
         commands.setTexture(0, texture)
         commands.draw(3)
         commands.endPass()
-        expect gpu.submit(ref commands)
+        discard expect submitList(gpu, ref commands)
         let actual = (expect gpu.readTexture({output})).convertedTo(.RGBA8)
 
         // ASTC decoders may round its 16-bit interpolation either way to 8 bits.
@@ -169,7 +169,7 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
         commands.setTexture(0, texture)
         commands.draw(3)
         commands.endPass()
-        expect gpu.submit(ref commands)
+        discard expect submitList(gpu, ref commands)
         let actual   = expect gpu.readTexture({output})
         let expected = expect source.decode()
 
@@ -255,7 +255,7 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     commands.setTexture(0, texture)
     commands.draw(3)
     commands.endPass()
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     let actual = (expect gpu.readTexture({output})).convertedTo(.RGBA8)
     for y in Height
     {

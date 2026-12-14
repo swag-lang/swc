@@ -32,7 +32,7 @@ func drawCover(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, col
     commands.setPushConstants(color)
     commands.draw(3)
     commands.endPass()
-    assume gpu.submit(ref commands)
+    discard assume submitList(gpu, ref commands)
     let image = assume gpu.readTarget(target)
     return image.pixelColor(8, 8)
 }

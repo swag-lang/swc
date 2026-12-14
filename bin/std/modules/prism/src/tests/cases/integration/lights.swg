@@ -167,7 +167,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     commands.setUniforms(0, Vector4{-0.5, 0, 0, 0})
     commands.draw(3)
     commands.endPass()
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
 
     let depths = expect gpu.readTexture({shadowMap})
     requireTexel(depths, 0, 0, {1, 0, 0, 1})
@@ -194,7 +194,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     commands.setTexture(0, shadowMap, sampler)
     commands.draw(3)
     commands.endPass()
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
 
     let image = expect gpu.readTarget(target)
     for y in 4

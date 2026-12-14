@@ -94,7 +94,7 @@ const SampleFragment = """
         }
     }
 
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     for level in 2
     {
         for face in 6
@@ -109,7 +109,7 @@ const SampleFragment = """
     // Built mips average the first level: every face of the 1-texel level keeps its face index.
     commands.clear()
     commands.generateMipmaps(cube)
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     for face in 6
     {
         let image = expect gpu.readTexture({cube, level: 3, face: face})
@@ -158,7 +158,7 @@ const SampleFragment = """
         commands.setTexture(0, image, sampler)
         commands.draw(3)
         commands.endPass()
-        expect gpu.submit(ref commands)
+        discard expect submitList(gpu, ref commands)
         let result = expect gpu.readTexture({output})
         return [texelAt(result, 0, 0).x, texelAt(result, 1, 0).x, texelAt(result, 2, 0).x, texelAt(result, 3, 0).x]
     }

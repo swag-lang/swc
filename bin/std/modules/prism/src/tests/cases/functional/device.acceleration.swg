@@ -77,7 +77,7 @@ struct TraceConstants
     commands.barrier(Barrier.ofAccelerationStructure(mesh, .AccelerationRead, .AccelerationWrite))
     commands.updateAccelerationStructure(mesh)
     commands.barrier(Barrier.ofAccelerationStructure(mesh, .AccelerationWrite, .AccelerationRead))
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     Swag.require(device.builds == 3 and
                  device.descriptorUses.count == 1 and
                  device.descriptorUses[0].kind == .AccelerationStructure)
@@ -93,7 +93,7 @@ struct TraceConstants
     commands.setPushConstants(TraceConstants{scene: traced.index})
     commands.dispatch(1)
     commands.barrier(Barrier.ofAccelerationStructure(scene, .AccelerationWrite, .AccelerationRead))
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     Swag.require(device.violations.count == 2)
     Swag.require(device.violations[0] == "an acceleration structure is built in another state")
     Swag.require(device.violations[1] == "an acceleration structure is traced in another state")

@@ -1388,11 +1388,6 @@ impl Prism.IDevice for RecordingDevice
         .remove(pipeline.id, .Pipeline)
     }
 
-    mtd impl submit(list: *const Prism.CommandList) fail
-    {
-        .record(list, .Graphics)
-    }
-
     mtd impl readTarget(target: Prism.TargetHandle)->Pixel.Image fail
     {
         Swag.require(.owns(target.id, .Target), "an unknown target is read")

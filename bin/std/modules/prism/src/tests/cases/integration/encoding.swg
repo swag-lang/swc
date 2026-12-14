@@ -64,7 +64,7 @@ const CellFragment = """
     commands.endPass()
 
     let before = device.stats()
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     let after = device.stats()
     Swag.require(after.draws - before.draws == Cells)
     Swag.require(after.pipelineBinds - before.pipelineBinds == 1)
@@ -352,7 +352,7 @@ func sameImage(a, b: Pixel.Image)->bool
     var whole: CommandList
     whole.declareExplicit()
     recordCells(ref whole, target, pipeline, vertices, index, texture, 0, Draws)
-    expect gpu.submit(ref whole)
+    discard expect submitList(gpu, ref whole)
     let expected = expect gpu.readTarget(target)
 
     // The same pass in four parts, translated in order, then in parallel.

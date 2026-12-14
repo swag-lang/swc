@@ -56,7 +56,7 @@ func drawCover(gpu: IDevice, pipeline: PipelineHandle)->Pixel.Color fail
     commands.setUniforms(0, Vector4{0, 1, 0, 1})
     commands.draw(3)
     commands.endPass()
-    try gpu.submit(ref commands)
+    discard try submitList(gpu, ref commands)
     return (try gpu.readTarget(target)).pixelColor(2, 2)
 }
 

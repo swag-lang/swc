@@ -213,7 +213,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     commands.setPushConstants(constants)
     commands.dispatch(1)
     commands.barrier(Barrier.ofTexture(output, .ShaderWrite, .ShaderRead))
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
 
     let result = expect gpu.readTexture({output})
     requireTexel(result, 0, 0, {1, 0, 0, 1})
@@ -316,7 +316,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
                                                                    placements: placementsEntry.index, reach: 0.3})
     commands.dispatch(1)
     commands.barrier(Barrier.ofTexture(filtered, .ShaderWrite, .ShaderRead))
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
 
     let result = expect gpu.readTexture({filtered})
     let contact = texelAt(result, 0, 0)

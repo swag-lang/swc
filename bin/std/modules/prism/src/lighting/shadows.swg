@@ -211,7 +211,8 @@ internal impl ShadowView
         var commands: CommandList
         commands.declareExplicit()
         commands.barrier(Barrier.ofTarget(.filterTarget, .Color, .ColorTarget, .ShaderRead))
-        try device.submit(ref commands)
+        let lists: [1] *const CommandList = [ref commands]
+        discard try device.submit(SubmitDesc{lists: lists})
         .filterSize = size
         .filtered   = true
     }

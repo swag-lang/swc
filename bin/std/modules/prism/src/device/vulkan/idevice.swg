@@ -746,13 +746,6 @@ impl IDevice for VulkanDevice
         }
     }
 
-    mtd impl submit(commands: *const CommandList) fail
-    {
-        let lists:  [1] *const CommandList = [commands]
-        let device: IDevice = me
-        discard try device.submit({lists: lists})
-    }
-
     mtd impl submit(desc: SubmitDesc)->SubmitTicket fail
     {
         // Pipelines whose shaders cooked take the place of their fallback before any list reads them.

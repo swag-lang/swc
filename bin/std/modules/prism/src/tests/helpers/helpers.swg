@@ -142,11 +142,18 @@ func requireTexel(image: Pixel.Image, x, row: s32, expected: Vector4, tolerance:
     }
 }
 
+// Submits `commands` alone to the graphics queue of `device`, and returns the ticket of its work.
+func submitList(device: Prism.IDevice, commands: *const Prism.CommandList)->Prism.SubmitTicket fail
+{
+    let lists: [1] *const Prism.CommandList = [commands]
+    return try device.submit(Prism.SubmitDesc{lists: lists})
+}
+
 // Reports whether submitting `commands` to `device` fails.
 func failsToSubmit(device: Prism.IDevice, commands: *const Prism.CommandList)->bool
 {
     var error: Swag.Error
-    discard catch device.submit(commands) into error
+    discard catch submitList(device, commands) into error
     return error.value() != null
 }
 

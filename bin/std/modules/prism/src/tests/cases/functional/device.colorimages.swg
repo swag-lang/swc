@@ -51,7 +51,7 @@ struct SampleConstants
     commands.setPushConstants(SampleConstants{depth.index, filter.index})
     commands.dispatch(1)
     commands.barrier(Barrier.ofTarget(gbuffer, .Depth, .DepthRead, .DepthWrite))
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     Swag.require(device.descriptorUses.count == 1 and device.descriptorUses[0].index == depth.index)
 
     // Sampling the depth image while the pass may still write it is caught.
@@ -61,7 +61,7 @@ struct SampleConstants
     commands.setPipeline(occlusion)
     commands.setPushConstants(SampleConstants{depth.index, filter.index})
     commands.dispatch(1)
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     Swag.require(device.violations.count == 1 and device.violations[0] == "a depth image is sampled in another state")
 }
 
@@ -82,7 +82,7 @@ struct SampleConstants
     commands.endPass()
     commands.barrier(Barrier.ofTexture(radiance, .ColorTarget, .ShaderRead))
     commands.barrier(Barrier.ofTexture(moments, .ColorTarget, .ShaderRead))
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     let begin = device.submissions[0].commands[0]
     Swag.require(begin.kind == .BeginTexturePass and
                  begin.count == 2 and
@@ -96,7 +96,7 @@ struct SampleConstants
     commands.beginTexturePass(views, {0, 0, 0, 0})
     commands.endPass()
     commands.barrier(Barrier.ofTexture(radiance, .ColorTarget, .ShaderRead))
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     Swag.require(device.violations.count == 1 and device.violations[0] == "a pass draws into a texture in another state")
 }
 

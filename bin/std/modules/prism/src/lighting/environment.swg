@@ -449,7 +449,8 @@ internal impl EnvironmentBaker
         .recordSpecular(ref .commands, result.radiance, result.specular, options.specularSamples)
         .recordSheen(ref .commands, result.radiance, result.sheen, options.sheenSamples)
         .recordIrradiance(ref .commands, result.radiance, result.irradiance, options.irradianceSize)
-        try .device.submit(ref .commands)
+        let lists: [1] *const CommandList = [ref .commands]
+        discard try .device.submit(SubmitDesc{lists: lists})
         if cache
         {
             .writeEnvironment(key, result, options.format)
@@ -709,7 +710,8 @@ internal impl EnvironmentBaker
             .barrier(Barrier.ofTexture(me.brdfTable, .ColorTarget, .ShaderRead))
         }
 
-        try .device.submit(ref .commands)
+        let lists: [1] *const CommandList = [ref .commands]
+        discard try .device.submit(SubmitDesc{lists: lists})
         if .cache.enabled()
         {
             var payload: Array!{u8}

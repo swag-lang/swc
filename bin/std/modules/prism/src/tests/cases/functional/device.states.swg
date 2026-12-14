@@ -25,7 +25,7 @@ using Core, Core.Math
     var commands: CommandList
     commands.declareExplicit()
     sample(ref commands, source, target)
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     Swag.require(device.violations.count == 1 and device.violations[0] == "a target is sampled in another state")
 
     commands.clear()
@@ -40,20 +40,20 @@ using Core, Core.Math
                     Barrier.ofTarget(source, .Depth, .DepthRead, .DepthWrite)]
     commands.barriers(restores)
     Swag.require(commands.barriersOf(commands.commands.back()).count == 2)
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     Swag.require(device.violations.count == 1 and device.stateOf(source.id) == .ColorTarget)
 
     // A barrier must start from the state its resource is in.
     commands.clear()
     commands.declareExplicit()
     commands.barrier(Barrier.ofTarget(source, .Color, .ShaderRead, .ColorTarget))
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     Swag.require(device.violations.count == 2 and device.violations[1] == "a barrier does not start from the state of its resource")
 
     // A tracked list moves the target itself, and leaves it where it moved it.
     commands.clear()
     sample(ref commands, source, target)
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     Swag.require(device.violations.count == 2 and device.stateOf(source.id) == .ShaderRead)
     Swag.require(not device.submissions.back().explicit)
 }
@@ -79,7 +79,7 @@ using Core, Core.Math
     commands.declareExplicit()
     commands.copyBuffer(source, 0, result, 0, 16)
     commands.copyBuffer(result, 0, source, 0, 16)
-    expect gpu.submit(ref commands)
+    discard expect submitList(gpu, ref commands)
     Swag.require(device.violations.count == 2)
     Swag.require(device.violations[0] == "a copy reads a buffer in another state")
     Swag.require(device.violations[1] == "a copy writes a buffer in another state")

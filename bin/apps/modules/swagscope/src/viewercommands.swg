@@ -152,7 +152,8 @@ impl ViewerWindow
         }
     }
 
-    // Registers the commands of the view this document shows, once its file is loaded.
+    // Registers the commands of the view this document shows, once its file is loaded, under the
+    // name of the file: the lens heads them with it.
     private mtd registerDocumentCommands(catalog: *Commands.Catalog) fail
     {
         if .pendingFile.isEmpty() and .activeChoiceIndex < .instances.count
@@ -160,7 +161,7 @@ impl ViewerWindow
             let session = ref .instances[.activeChoiceIndex]
             if let source = session.commandSource where session.view and session.view == .currentView
             {
-                try source(catalog, .currentFile)
+                try source(catalog, Path.fileName(.currentFile) orelse .currentFile.toString())
             }
         }
     }

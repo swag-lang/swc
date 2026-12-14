@@ -305,20 +305,12 @@ public impl View
 
         let request = try Mcp.decode!{CommandCall}(input, ["name"])
         defer Memory.delete(request)
-        if not request.target.isEmpty() and request.target != ApplicationTarget
-        {
-            let catalog = try .moduleCatalog()
-            if catalog.entries(request.target).isEmpty()
-            {
-                return try Mcp.encode(CommandReply{name: request.name, status: "unavailable"})
-            }
 
-            return try Mcp.runTargetCommand(ref catalog, input)
-        }
-
+        // An explicit module target answers as a name alone does: a refusal is a status, not an error.
+        let target    = request.target == ApplicationTarget ? "" : request.target.toString()
         let arguments = CommandLine.argumentViews(request.arguments.toSlice())
         var result    = String.from("{}")
-        let outcome   = try .runCommand(request.name, arguments.toSlice(), func|ref result|(value) fail { result = try Mcp.encodeResult(value) })
+        let outcome   = try .runTargetCommand(target, request.name, arguments.toSlice(), func|ref result|(value) fail { result = try Mcp.encodeResult(value) })
         var status: string
         switch outcome.status
         {
@@ -445,6 +437,76 @@ private func runCatalogCommand(catalog: *const Commands.Catalog, entry: *const C
 
     try catalog.run(entry.target, entry.spec.name, arguments, receive)
     return CommandOutcome{.Completed, entry.target}
+}
+
+// Writes the JSON object `json` that a command answered as `key: value` pairs a reader can scan,
+// without its braces and quotes. An empty object writes nothing.
+func readableRecord(json: string)->String
+{
+    var result:   #returntype
+    var inString: bool
+    var escaped:  bool
+    var depth:    s32
+    for c in json
+    {
+        if inString
+        {
+            if escaped
+            {
+                result.append(c)
+                escaped = false
+            }
+            else if c == '\\'
+            {
+                escaped = true
+            }
+            else if c == '"'
+            {
+                inString = false
+            }
+            else
+            {
+                result.append(c)
+            }
+
+            continue
+        }
+
+        switch c
+        {
+        case '"':
+            inString = true
+
+        case ' ', '\t', '\r', '\n':
+            break
+
+        case ':':
+            result.append(": ")
+
+        case ',':
+            result.append(", ")
+
+        case '{', '[':
+            depth += 1
+            if depth > 1
+            {
+                result.append(c)
+            }
+
+        case '}', ']':
+            if depth > 1
+            {
+                result.append(c)
+            }
+
+            depth -= 1
+
+        default:
+            result.append(c)
+        }
+    }
+
+    return result
 }
 
 // Writes the command `name` and its argument tokens as one command line.
@@ -728,11 +790,13 @@ impl View
         }
     }
 
-    // Keeps the command line of `entry` first in the history, closes the lens unless `keepOpen`,
-    // then runs the line by name, or on its catalog target when the row names one.
+    // Runs the command line of `entry`, keeps it first in the history and closes the lens unless
+    // `keepOpen`.
     //
-    // A command of a catalog target runs at once: a toast shows the line with its result, or with
-    // the error that stopped it. A command of the window shows its own effect.
+    // A command that needs arguments and has none is not run: its name is written after `>`, for
+    // the arguments to be typed. A command of a catalog target runs at once and a toast shows the
+    // line with its result, or with the reason or error that stopped it. A command of the window
+    // shows its own effect once it is handled.
     mtd runInvocation(entry: *const Entry, keepOpen: bool)
     {
         let name:   String = entry.bindId
@@ -740,11 +804,6 @@ impl View
         let values         = entry.arguments
         let arguments      = CommandLine.argumentViews(values.toSlice())
         let line           = commandLineText(name, values.toSlice())
-        .rememberLine(line)
-        if not keepOpen
-        {
-            .close()
-        }
 
         var result:  String
         var outcome: CommandOutcome
@@ -755,13 +814,34 @@ impl View
             outcome = try .runTargetCommand(target, name, arguments.toSlice(), receive)
         } into failure
 
+        if failure.value() == null and outcome.status == .ArgumentRequired
+        {
+            var query = String.from(prefixText(.Action))
+            query.append(line)
+            query.append(' '_u8)
+            .setQuery(query)
+            return
+        }
+
+        .rememberLine(line)
+        if not keepOpen
+        {
+            .close()
+        }
+
         if let error = failure.value()
         {
             .showResult(line, Errors.message(error), .Failure)
         }
-        else if outcome.status == .Completed
+        else
         {
-            .showResult(line, result, .Done)
+            switch outcome.status
+            {
+            case .Completed:   .showResult(line, readableRecord(result), .Done)
+            case .Disabled:    .showResult(line, outcome.reason, .Failure)
+            case .Unavailable: .showResult(line, strings().lens_CommandUnavailable, .Failure)
+            default:           break
+            }
         }
 
         if keepOpen

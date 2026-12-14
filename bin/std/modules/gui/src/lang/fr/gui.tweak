@@ -79,6 +79,7 @@ lens_CommandLine Ligne de commande
 lens_Examples    Exemples
 lens_NeedsArguments Arguments requis
 lens_UnclosedQuote  Guillemet non fermé
+lens_CommandUnavailable  Cette commande n'est plus disponible
 lens_Line        ligne
 lens_Files       fichiers
 lens_Actions     actions

@@ -153,26 +153,25 @@ impl Explorer
         .modeMenu.setIcon(modeIcon)
         .tools.spacing = 4
 
-        // The sort anchor leaves first, then the View button keeps its glyph as the path shrinks.
-        // The narrowest tier uses the same square as Search so Back and Up can still fit once
-        // Forward has left the line.
-        let name       = .viewModeName()
+        // The sort anchor and archive action leave as the path or an open filter need room. The
+        // View glyph remains until the narrowest tier.
         let wanted     = CrumbMinimum + (open ? 180.0 : 0.0)
         var toolsWidth = 0.0
-        for tier in 5
+        let fieldMinimum = ViewerWindow.SearchFieldWidth * .deviceScale()
+        for tier in 4
         {
-            let square  = tier == 4
+            let square  = tier == 3
             let padding = square ? Math.max((ControlSize - modeIcon.sizeX) * 0.5, 0) : metrics.btnIcon_Padding
             .modeMenu.padding.x = padding
             .modeMenu.padding.z = padding
-            .modeMenu.setArrowPosition(square ? .None : .RightDownward)
-            .modeMenu.setQuietText(tier <= 1 ? name : (tier == 2 ? firstWord(name) : ""))
+            .modeMenu.setArrowPosition(.None)
+            .modeMenu.setQuietText("")
             if tier >= 1
             {
                 .sortButton.hide()
             }
 
-            if tier >= 3
+            if tier >= 2
             {
                 .extractAll.hide()
             }
@@ -199,21 +198,27 @@ impl Explorer
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         .searchButton.show(open or space - navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
+        .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
+        .tools.computeLayout()
+        var right = .tools.position.x - HeaderGap
 
         // An open field is worth more than the history buttons, and at the last extreme more than
         // the View button: it takes their room before it gives up its own.
-        var room = space - toolsWidth - HeaderGap - navigationWidth(navCount) - HeaderGap
-        while open and room < FieldMinimum and navCount > 0
+        var room = right - HeaderGap - navigationWidth(navCount)
+        while open and room < fieldMinimum and navCount > 0
         {
             navCount -= 1
-            room     = space - toolsWidth - HeaderGap - navigationWidth(navCount) - HeaderGap
+            room     = right - HeaderGap - navigationWidth(navCount)
         }
 
-        if open and room < FieldMinimum
+        if open and room < fieldMinimum
         {
             .modeMenu.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
-            room       = space - toolsWidth - HeaderGap - HeaderGap
+            .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
+            .tools.computeLayout()
+            right = .tools.position.x - HeaderGap
+            room  = right - HeaderGap
         }
 
         // The navigation of the cell keeps its place at the start of the line.
@@ -231,14 +236,10 @@ impl Explorer
         var fieldWidth = 0.0
         if open
         {
-            fieldWidth = room - CrumbMinimum >= 120 ? Math.min(room - CrumbMinimum, 300) : Math.clamp(room - 40, Math.min(room, FieldMinimum), 300)
+            fieldWidth = room - CrumbMinimum >= 120 ? Math.min(room - CrumbMinimum, 300) : Math.clamp(room - 40, Math.min(room, fieldMinimum), 300)
             fieldWidth = Math.max(fieldWidth, 0)
         }
 
-        .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
-        .tools.computeLayout()
-
-        var right = space - toolsWidth - HeaderGap
         if exploring
         {
             let group = .window.searchGroup
@@ -318,20 +319,6 @@ impl Explorer
 
     // Returns the width the first `count` buttons of the navigation take.
     private func navigationWidth(count: u64)->f32 => count != 0 ? cast(f32, count) * Explorer.ControlSize + cast(f32, count - 1) * 4 : 0
-
-    // Names how the listing is shown, on the View button.
-    mtd viewModeName()->string
-    {
-        let text = appStrings()
-        switch .mode
-        {
-        case .Names:   return text.explore_Names
-        case .Details: return text.explore_Details
-        case .Small:   return text.explore_Small
-        case .Medium:  return text.explore_Medium
-        default:       return text.explore_Large
-        }
-    }
 
     // Enables the navigation of the cell as far as its own history goes.
     mtd refreshNavigation()
@@ -577,15 +564,4 @@ impl Explorer
 
         .footLabel.setPosition({left, 0, Math.max(right - left, 0), FootHeight})
     }
-}
-
-// Returns the first word of `text`.
-private func firstWord(text: string)->string
-{
-    for index in text.count where text[index] == ' '_u8
-    {
-        return text[0 until index]
-    }
-
-    return text
 }

@@ -91,13 +91,8 @@ impl ViewerHomeFolders
         let pinnedCount = .folders.count
         .collect(.recent.toSlice())
         .explored = not .folders.isEmpty()
-        if .folders.count > pinnedCount
-        {
-            return
-        }
-
-        // Known folders can be redirected to an offline share. Even asking Windows for their
-        // paths belongs here, rather than in the window constructor.
+        // Known folders can be redirected to an offline share, so resolve them here rather than
+        // in the window constructor.
         if .useSystemPlaces and .system.isEmpty()
         {
             for kind in SystemPlaceKinds
@@ -109,6 +104,11 @@ impl ViewerHomeFolders
 
                 .system.add(Env.getSpecialDirectory(kind))
             }
+        }
+
+        if .folders.count > pinnedCount
+        {
+            return
         }
 
         .collect(.system.toSlice(), knownPlaces: .useSystemPlaces)

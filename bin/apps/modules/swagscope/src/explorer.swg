@@ -217,7 +217,7 @@ struct Explorer
         status:        *Label
         failure:       *ViewerErrorView
         extractAll:    *IconButton
-        modeMenu:      *IconButton     // The View button, naming how the listing is shown.
+        modeMenu:      *IconButton     // The View button, showing the listing mode.
         sortButton:    *IconButton     // Names the order of the tiles and opens its choices.
         pinFolder:     *IconButton
         paneButton:    *IconButton     // Opens or closes the content cell linked beside the Explorer.
@@ -335,7 +335,6 @@ impl Explorer
     const FieldHeight  = 30.0
     const FootHeight   = ViewerReadingLine.Height
     const HeaderGap    = 12.0     // Air between two groups of the header line.
-    const FieldMinimum = 96.0     // The least an open field keeps, taking the room of the history buttons first.
     const CrumbMinimum = 96.0     // The least the path keeps before it ellipsizes away.
 
     // With chips standing, the path may squeeze further, and a chip squeezes to a stub before it goes.
@@ -560,7 +559,7 @@ impl Explorer
         {
             .focusPolicy                = .Click
             .breadcrumb.maxVisibleItems = 3
-            .breadcrumb.overflowAlways  = false
+            .breadcrumb.overflowAlways  = true
             .breadcrumb.overflowCommand = ViewerCommands.ChooseFolder
             .position.height            = ControlSize
             .sigNavigate                += func|explorer = me|(_, path)
@@ -576,6 +575,11 @@ impl Explorer
             .breadcrumb.sigFillMenu += func|explorer = me|(_, index, menu)
             {
                 explorer.fillBreadcrumbMenu(index, menu)
+            }
+
+            .breadcrumb.sigFillOverflowMenu += func|explorer = me|(_, menu)
+            {
+                explorer.fillPlacesOverflowMenu(menu)
             }
 
             .breadcrumb.hookOnEvent = func|explorer = me|(_, evt)
@@ -687,7 +691,7 @@ impl Explorer
             .hide()
         }
 
-        // One quiet button names how the listing is shown and opens every option of the page.
+        // One quiet glyph shows the listing mode and opens every option of the page.
         with .modeMenu = IconButton.createQuiet(.tools)
         {
             .layoutSpec.alignY = .Center
@@ -2133,6 +2137,41 @@ impl Explorer
             menu.addItem(child.name, target, .theme().icon(.Folder, .themeMetrics().menuPopup_IconSize), checked: selected)
             item += 1
         }
+    }
+
+    private mtd fillPlacesOverflowMenu(menu: *MenuCtrl)
+    {
+        menu.addSeparator()
+        let places = MenuCtrl.createPopup(.address, owner: .window)
+        let labels = Gui.strings()
+        for path, index in .window.systemPlaces
+        {
+            if path.isEmpty() or not Directory.exists(deref path)
+            {
+                continue
+            }
+
+            var label: string
+            switch index
+            {
+            case 0: label = labels.browser_Pictures
+            case 1: label = labels.browser_Videos
+            case 2: label = labels.browser_Music
+            case 3: label = labels.browser_Documents
+            case 4: label = labels.browser_Downloads
+            default: label = Path.fileName(deref path) orelse deref path
+            }
+            let argument = Format.toString("--path=%", deref path)
+            places.addItem(label, ViewerCommands.OpenPlace,
+                           .theme().fileGlyph(deref path, true)).setArguments([argument])
+        }
+
+        if places.items.isEmpty()
+        {
+            places.addNote(appStrings().home_NoPlaces)
+        }
+
+        menu.addPopup(appStrings().home_Places, places, .theme().icon(.Folder, .themeMetrics().menuPopup_IconSize))
     }
 
     mtd goBack()

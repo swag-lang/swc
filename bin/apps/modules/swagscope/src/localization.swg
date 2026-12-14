@@ -385,6 +385,7 @@ struct AppStrings
     home_PageShort:                    string = "p. % / %"                                                          // Page a document was left at, on a home tile.
     home_Folders:                      string = "Folders"                                                           // Section label of the folders explored lately, on the home page.
     home_Places:                       string = "Places"                                                            // Section label of the system's folders, on a first launch.
+    home_NoPlaces:                     string = "No known places are available."                                     // Note inside the Places menu when no system folder is available.
     home_Clear:                        string = "Clear"                                                             // Quiet menu button under the last files.
     home_RemoveRecent:                 string = "Remove from Recent Files"                                          // Tooltip for removing a home-page recent file.
     home_RemovePinnedFolder:           string = "Unpin this folder"                                                 // Tooltip for removing a pinned home-page folder.

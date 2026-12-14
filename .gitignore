@@ -1,4 +1,5 @@
 bin/*.exe
+!bin/swc.exe
 bin/*.pdb
 .tmp/
 .output/

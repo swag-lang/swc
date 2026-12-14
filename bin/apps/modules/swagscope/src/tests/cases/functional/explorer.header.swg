@@ -25,30 +25,70 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     return window
 }
 
-// The View button names the way the listing is shown, whatever the mode.
+// The View button uses the mode glyph without a caption, whatever the mode.
 #test
 {
     var host: Testing.HeadlessHost
     let window   = headerExplorer(ref host, ["a.txt", "b.txt"])
     let explorer = unwrap window.explorer
-    let text     = appStrings()
     let modes    = [ExplorerMode.Names, .Details, .Small, .Medium, .Large]
-    let names    = [text.explore_Names, text.explore_Details, text.explore_Small, text.explore_Medium, text.explore_Large]
-    for mode, index in modes
+    for mode in modes
     {
         explorer.setMode(mode)
         window.applyLayout()
-        Swag.require(explorer.modeMenu.isVisible() and explorer.modeMenu.text() == names[index])
+        Swag.require(explorer.modeMenu.isVisible() and explorer.modeMenu.text().count == 0)
         Swag.require(explorer.modeMenu.icon == window.explorerModeIcon(mode))
     }
 
     // The button opens the options of the page: view, order, kinds and search stand on it.
+    let text = appStrings()
     for row in [text.explore_View, text.explore_Sort, text.explore_FilterByType, text.ui_SearchOptions]
     {
         let sheet = OptionSheet.View.create(explorer.modeMenu, func|explorer|(page) { explorer.describeViewOptions(page) }, owner: explorer)
         sheet.refresh()
         Swag.require(sheet.activateRow(row))
         sheet.destroy()
+    }
+}
+
+// The header controls stay within the Explorer pane as it narrows, with or without a filter.
+#test
+{
+    for width in [200, 280, 380, 640, 960]
+    {
+        var host: Testing.HeadlessHost
+        let window   = headerExplorer(ref host, ["alpha.txt", "beta.txt"], width)
+        let explorer = unwrap window.explorer
+        explorer.setMode(.Medium)
+        window.applyLayout()
+
+        let header = explorer.header.surfaceRect()
+        Swag.require(explorer.modeMenu.text().count == 0)
+        Swag.require(header.contains(explorer.modeMenu.surfaceRect()) and header.contains(explorer.searchButton.surfaceRect()))
+        Swag.require(header.contains(explorer.tools.surfaceRect()))
+        Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
+        if explorer.sortButton.isVisible()
+        {
+            Swag.require(header.contains(explorer.sortButton.surfaceRect()) and explorer.sortButton.text().count != 0)
+        }
+
+        explorer.filterOpen = true
+        explorer.layoutTools()
+        window.applyLayout()
+        let field = window.searchBox.surfaceRect()
+        Swag.require(field.x >= header.x and field.right() <= header.right(),
+                     Format.toString("width=%; header=% to %; field=% to %", width, header.x, header.right(), field.x, field.right()))
+        if explorer.modeMenu.isVisible()
+        {
+            let mode = explorer.modeMenu.surfaceRect()
+            Swag.require(field.right() <= mode.x or mode.right() <= field.x,
+                         Format.toString("width=%; field=%..%; mode=%..%", width,
+                                         field.x, field.right(), mode.x, mode.right()))
+        }
+        if window.searchOptionsButton.isLocallyVisible()
+        {
+            Swag.require(header.contains(window.searchOptionsButton.surfaceRect()))
+        }
     }
 }
 
@@ -221,7 +261,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
 }
 
-// Tiles have no column header: the sort anchor names their order, follows it and leaves in Details.
+// Tiles have no column header: the sort anchor names the order and leaves in Details.
 #test
 {
     var host: Testing.HeadlessHost

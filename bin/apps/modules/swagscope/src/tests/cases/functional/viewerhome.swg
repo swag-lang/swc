@@ -8,6 +8,23 @@ internal const HomeNow = 17_u64 * Time.TicksPerHour + 50 * Time.TicksPerMinute +
 
 func homeFixture(name: string)->String => scopeTestFixturePath(name, #curlocation)
 
+// System places remain available to Explorer when Home already has a recent folder.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = homeWindow(ref host, false)
+    let datas  = scopeTestFixtureDirectory()
+    window.home.useSystemPlaces = true
+    window.systemPlaces.clear()
+    window.exploredFolders.clear()
+    window.exploredFolders.add(datas)
+
+    window.home.refresh()
+    completeHomeFolders(ref host, window.home)
+    Swag.require(window.systemPlaces.count == ViewerHomeFolders.SystemPlaceKinds.count)
+    Swag.require(window.home.explored and window.home.places.count == 1)
+}
+
 // Builds a window whose history holds six fixtures opened over the last days and two explored
 // folders, on the theme of `light`, with the application mark the home shows.
 internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640, fixedVideoPreview = false)->*ViewerWindow

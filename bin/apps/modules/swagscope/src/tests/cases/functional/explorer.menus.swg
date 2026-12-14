@@ -39,15 +39,16 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(not explorer.load.started)
 }
 
-// The path carries no folder button of its own: the folder picker is a command, and the menu of
-// hidden levels ends with it.
+// The overflow menu keeps the folder picker and known Places within reach beside the address.
 #test
 {
     var host: Testing.HeadlessHost
     let window     = openMenuExplorer(ref host)
     let explorer   = unwrap window.explorer
     let breadcrumb = explorer.address.breadcrumb
+    window.systemPlaces.add(scopeTestFixtureDirectory())
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.ChooseFolder).hidden)
+    Swag.require(breadcrumb.overflowAlways)
 
     for hidden in [true]
     {
@@ -65,7 +66,7 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
         host.surface.surfaceToScreen(ref point)
 
         var checked: bool
-        host.app.sigFrame += func|host = ref host, ref checked, hidden|(_)
+        host.app.sigFrame += func|host = ref host, window, ref checked, hidden|(_)
         {
             if checked
             {
@@ -78,13 +79,19 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
                 return
             }
 
-            Swag.require(menu.items.count == (hidden ? 3 : 1))
+            Swag.require(menu.items.count == (hidden ? 5 : 3))
             if hidden
             {
                 Swag.require(menu.items[0]!.name.text == "Parent" and menu.items[1]!.separator)
             }
 
-            Swag.require(menu.items.back()!.id == ViewerCommands.ChooseFolder)
+            let chooseFolder = unwrap (hidden ? menu.items[2] : menu.items[0])
+            Swag.require(chooseFolder.id == ViewerCommands.ChooseFolder)
+            let placesItem = unwrap menu.items.back()
+            Swag.require(placesItem.name.text == appStrings().home_Places and placesItem.popup.items.count == 1)
+            let place = unwrap placesItem.popup.items[0]
+            Swag.require(place.id == ViewerCommands.OpenPlace)
+            Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.OpenPlace).argumentRequired)
             checked = true
             Swag.require(host.dismissPopupMenu())
         }
@@ -93,6 +100,11 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
         host.app.sigFrame.clear()
         Swag.require(checked)
     }
+
+    let parent = Path.directoryName(scopeTestFixtureDirectory()) orelse ""
+    Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", parent)]))
+    waitMenuExplorer(ref host, window)
+    Swag.require(Path.equals(explorer.listing.path, parent))
 }
 
 func selectParentInFolderPicker(host: *Testing.HeadlessHost, window: *ViewerWindow, current, parent: string)
@@ -286,7 +298,7 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     Swag.require(explorer.kindFilter == .All and not explorer.kindChip.isLocallyVisible())
 }
 
-// The view menu changes the view once, and its button names what the page shows.
+// The view menu changes the view once, and its icon follows the mode without taking header width.
 #test
 {
     var host: Testing.HeadlessHost
@@ -294,12 +306,12 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     let explorer = unwrap window.explorer
     window.sendCommandEvent(ViewerCommands.Modes[1])
     Swag.require(explorer.mode == .Details)
-    Swag.require(explorer.modeMenu.text() == appStrings().explore_Details)
+    Swag.require(explorer.modeMenu.text().count == 0 and explorer.modeMenu.icon == window.explorerModeIcon(.Details))
     window.sendCommandEvent(ViewerCommands.Modes[3])
     Swag.require(explorer.mode == .Medium)
     window.sendCommandEvent(ViewerCommands.Boards[1])
     Swag.require(explorer.forced and explorer.forcedBoard == .Grid and explorer.grid.board == .Grid)
-    Swag.require(explorer.modeMenu.text() == appStrings().explore_Medium)
+    Swag.require(explorer.modeMenu.text().count == 0 and explorer.modeMenu.icon == window.explorerModeIcon(.Medium))
 
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.ThumbnailCrops[0]).checked)
     let settings    = explorer.previewSettings

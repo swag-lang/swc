@@ -82,6 +82,26 @@ captures also matched at 100, 1,000 and 10,000 lights and with a mix of punctual
 directional lights. The forward median rose in both series, and p95 showed no consistent gain.
 The shader experiment stayed in the benchmark.
 
+### Fitting the lighting depth slices
+
+An isolated build from `430d5b5e9c` fitted the 24 logarithmic depth slices to the bounds of the
+range-limited lights eligible for adaptive screen tiles. The tight fit padded the bounds by 1%
+at each end. The capped fit also reserved at least half the camera's logarithmic depth range.
+Each comparison alternated control, variant, variant, control at 1280 × 720, with 150 frames per
+run and 120 timed samples. The table gives the range across each pair of runs, in milliseconds.
+
+| Lights and fit | Forward median / p95, control | Forward median / p95, fit | Frame median / p95, control | Frame median / p95, fit |
+|---|---:|---:|---:|---:|
+| 1,000, tight | 1.71–1.73 / 4.38–5.28 | 1.61–1.63 / 3.88–5.54 | 3.13–3.37 / 8.16–8.41 | 3.47–3.59 / 7.60–8.86 |
+| 10,000, tight | 12.77–37.60 / 16.68–58.33 | 10.41–11.77 / 16.31–24.21 | 16.82–42.39 / 22.51–63.90 | 16.50–17.06 / 21.14–26.52 |
+| 10,000, capped | 13.25–13.49 / 16.38–16.82 | 12.54–12.79 / 16.31–16.67 | 17.00–18.23 / 22.14–22.89 | 16.93–17.01 / 21.04–22.04 |
+
+Each set produced byte-identical PNGs, including its lower-exposure pair with Vulkan validation.
+At 10,000 lights, the tight fit grew the index list from 79,098 to 285,429 entries in the
+validation frame, and the second control timing varied sharply. The capped fit used 96,603
+entries and saved about 0.7 ms in forward while increasing the CPU light-grid median by about
+0.16 ms. The fits stayed in the benchmark pending evidence across other layouts and resolutions.
+
 ## Reproduce
 
 From the checkout on Windows, build the scale driver under an external directory. The terrain

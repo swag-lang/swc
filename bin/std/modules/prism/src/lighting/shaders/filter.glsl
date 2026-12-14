@@ -1,10 +1,12 @@
 // Shared code of the environment filter passes, after the Khronos glTF Sample Viewer
 // (source/shaders/ibl_filtering.frag). Inserted after the BRDF terms of brdf.glsl.
 
-layout(std140) uniform Filter
+// The push constants of a filter pass, as Prism.FilterConstants packs them.
+PRISM_PUSH_CONSTANTS
 {
     ivec4 filterConfig;     // Cube face drawn, sample count, face size of the source, unused.
     vec4  filterParams;     // Roughness, level bias, size of the level drawn, largest value written.
+    uvec2 filterSource;     // Texture and sampler table entries of the image read.
 };
 
 // Returns the direction through point `uv` of cube face `face`, with `uv` from -1 to 1 along the

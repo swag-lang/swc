@@ -146,7 +146,7 @@ func constantImage(radiance: Vector3)->Pixel.Image
     Swag.require(environment.specular.size == 256 and environment.specular.levels == 5)
 
     // Samples taken by the draws into the specular cube, per level; the second integer of the
-    // `Filter` block of a filter pass is its sample count.
+    // push constants of a filter pass is its sample count.
     var perLevel: [5] u64
     var level = Swag.U32.Max
     for command in device.commands
@@ -155,7 +155,7 @@ func constantImage(radiance: Vector3)->Pixel.Image
         {
             level = command.texture.id == environment.specular.texture.id ? command.level : Swag.U32.Max
         }
-        else if command.kind == .SetUniforms and level != Swag.U32.Max
+        else if command.kind == .SetPushConstants and level != Swag.U32.Max
         {
             let size   = cast(u64, environment.specular.size >> level)
             let config = cast([*] const s32, ref device.uniforms[command.dataOffset])

@@ -10,7 +10,8 @@
 // below, a small bright sun shows between the samples. Against the converged integral, 256
 // samples read this way err less than 1024 read at the full footprint.
 
-uniform samplerCube source;
+// The radiance cube read.
+#define source prismTextureCube(none, filterSource.x, filterSource.y)
 
 // Levels between the footprint of a sample and the level it reads.
 const float FootprintBias = 1.0;

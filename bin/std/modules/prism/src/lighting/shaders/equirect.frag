@@ -1,7 +1,8 @@
 // Draws one face of a radiance cube from an equirectangular image whose first row is the zenith
 // and whose center column looks toward +X, as the glTF Sample Viewer reads panoramas.
 
-uniform sampler2D source;
+// The equirectangular image read.
+#define source prismTexture2D(none, filterSource.x, filterSource.y)
 
 out vec4 fragment;
 

@@ -3,7 +3,8 @@
 // solid angle. The coefficient is then convolved with the clamped cosine and divided by pi, so
 // that `iblDiffuseLight` returns the radiance a white Lambertian surface reflects.
 
-uniform samplerCube source;
+// The radiance cube read.
+#define source prismTextureCube(none, filterSource.x, filterSource.y)
 
 out vec4 fragment;
 

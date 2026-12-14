@@ -9,7 +9,8 @@
 // every sample counts, and each one reads the radiance one level finer than its footprint, as the
 // specular samples do.
 
-uniform samplerCube source;
+// The radiance cube read.
+#define source prismTextureCube(none, filterSource.x, filterSource.y)
 
 // Sine of the widest half vector that reflects the normal above the horizon.
 const float MaxSinTheta = 0.70710678;

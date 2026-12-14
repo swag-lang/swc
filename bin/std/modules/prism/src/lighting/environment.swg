@@ -8,8 +8,9 @@ struct CubeMap
     public
     {
         texture: TextureHandle     // Cube texture.
-        size:    u32     // Face size of the first level, in texels.
-        levels:  u32     // Mip levels.
+        size:    u32               // Face size of the first level, in texels.
+        levels:  u32               // Mip levels.
+        entry:   Descriptor        // Texture table entry through which shaders sample the cube.
     }
 }
 
@@ -87,7 +88,8 @@ struct Environment
         radiance:   CubeMap           // Unfiltered radiance.
         specular:   CubeMap           // GGX-prefiltered radiance.
         sheen:      CubeMap           // Charlie-prefiltered radiance.
-        irradiance: TextureHandle     // Spherical-harmonic coefficients of the diffuse light.
+        irradiance:      TextureHandle     // Spherical-harmonic coefficients of the diffuse light.
+        irradianceEntry: Descriptor        // Texture table entry of `irradiance`.
     }
 }
 
@@ -198,18 +200,23 @@ impl Environment
             return
         }
 
-        device.destroyTexture(.radiance.texture)
-        device.destroyTexture(.specular.texture)
-        device.destroyTexture(.sheen.texture)
+        for cube in [.radiance, .specular, .sheen]
+        {
+            device.destroyDescriptor(cube.entry)
+            device.destroyTexture(cube.texture)
+        }
+
+        device.destroyDescriptor(.irradianceEntry)
         device.destroyTexture(.irradiance)
     }
 }
 
-// Constants of the `Filter` block of the filter passes, in std140 layout.
-private struct FilterUniforms
+// Push constants of the filter passes, as `shaders/filter.glsl` declares them.
+private struct FilterConstants
 {
     config: [4] s32     // Cube face drawn, sample count, face size of the source, unused.
     params: Vector4     // Roughness, level bias, size of the level drawn, largest value written.
+    source: [2] u32     // Texture and sampler table entries of the image read; zero for none.
 }
 
 // Prefilters environments for image-based lighting on the GPU of a device.
@@ -243,6 +250,9 @@ struct EnvironmentBaker
     equirectSampler:    SamplerHandle     // Wraps around the horizon, clamps at the poles.
     cubeSampler:        SamplerHandle     // Trilinear, clamped.
     tableSampler:       SamplerHandle     // Bilinear, clamped, one level.
+    equirectEntry:      Descriptor        // Sampler table entries of the samplers above.
+    cubeEntry:          Descriptor
+    tableEntry:         Descriptor
     commands:           CommandList
 
     public readonly
@@ -268,9 +278,8 @@ impl EnvironmentBaker
     // default argument is compiled where the method is called.
     const HalfMax = 65504.0
 
-    // Every block and sampler a filter pass declares, the environment ones unbound.
-    private const PassBlocks:   [2] string = ["Filter", Environment.UniformBlockName]
-    private const PassSamplers: [5] string = ["source", Environment.SamplerNames[0], Environment.SamplerNames[1], Environment.SamplerNames[2], Environment.SamplerNames[3]]
+    // The environment block and samplers the environment code declares, unbound in a filter pass.
+    private const PassBlocks: [1] string = [Environment.UniformBlockName]
 
     // Starts building the pipelines of the passes of a baker on the shared task pool of `device`.
     internal func preparePipelines(device: *VulkanDevice)
@@ -287,13 +296,12 @@ impl EnvironmentBaker
     // Returns the description of a filter pass of fragment stage `source`.
     func passDesc(source: string, withIbl: bool)->PipelineDesc
     {
-        let blockCount   = withIbl ? PassBlocks.count : 1
-        let samplerCount = withIbl ? PassSamplers.count : 1
         return {shaders: {cast(string, VertexShader), source},
-                uniformBlocks: PassBlocks[0 until blockCount],
-                samplers: PassSamplers[0 until samplerCount],
+                uniformBlocks: withIbl ? PassBlocks : [],
+                samplers: withIbl ? Environment.SamplerNames : [],
                 cullMode: .None,
-                depthTest: false}
+                depthTest: false,
+                pushConstantBytes: cast(u32, #sizeof(FilterConstants))}
     }
 
     // Creates a baker on `device`: compiles its passes, then integrates the BRDF table, or reads
@@ -324,6 +332,9 @@ impl EnvironmentBaker
         result.equirectSampler = try device.createSampler({addressV: .ClampToEdge, mipFilter: .None})
         result.cubeSampler     = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge})
         result.tableSampler    = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge, mipFilter: .None})
+        result.equirectEntry   = try device.createSamplerDescriptor(result.equirectSampler)
+        result.cubeEntry       = try device.createSamplerDescriptor(result.cubeSampler)
+        result.tableEntry      = try device.createSamplerDescriptor(result.tableSampler)
 
         var table = Cook.KeyBuilder.create(EnvironmentCache.cookerFor(.BrdfTable))
         table.addNumber("size", options.brdfTableSize)
@@ -341,6 +352,9 @@ impl EnvironmentBaker
         .device.destroyPipeline(.specularPipeline)
         .device.destroyPipeline(.irradiancePipeline)
         .device.destroyPipeline(.sheenPipeline)
+        .device.destroyDescriptor(.equirectEntry)
+        .device.destroyDescriptor(.cubeEntry)
+        .device.destroyDescriptor(.tableEntry)
         .device.destroySampler(.equirectSampler)
         .device.destroySampler(.cubeSampler)
         .device.destroySampler(.tableSampler)
@@ -409,16 +423,19 @@ internal impl EnvironmentBaker
                                                   mipmaps: false},
                                                  pixels.pixels.toSlice())
         defer .device.destroyTexture(equirect)
+        let equirectEntry = try .device.createTextureDescriptor(equirect)
+        defer .device.destroyDescriptor(equirectEntry)
 
         var result = Environment{device: .device}
-        result.radiance   = try createCube(.device, cubeSize, 0, options.format)
-        result.specular   = try createSpecularCube(.device, Math.min(options.specularSize, cubeSize), options.specularLowestSize, options.format)
-        result.sheen      = try createSpecularCube(.device, Math.min(options.sheenSize, cubeSize), options.specularLowestSize, options.format)
-        result.irradiance = try createIrradiance(.device)
+        result.radiance        = try createCube(.device, cubeSize, 0, options.format)
+        result.specular        = try createSpecularCube(.device, Math.min(options.specularSize, cubeSize), options.specularLowestSize, options.format)
+        result.sheen           = try createSpecularCube(.device, Math.min(options.sheenSize, cubeSize), options.specularLowestSize, options.format)
+        result.irradiance      = try createIrradiance(.device)
+        result.irradianceEntry = try .device.createTextureDescriptor(result.irradiance)
 
         let maxValue = options.format == .Rgba16Float ? HalfMax : Swag.F32.Max
         .commands.clear()
-        .recordEquirect(ref .commands, equirect, result.radiance, maxValue)
+        .recordEquirect(ref .commands, equirectEntry, result.radiance, maxValue)
         .recordSpecular(ref .commands, result.radiance, result.specular, options.specularSamples)
         .recordSheen(ref .commands, result.radiance, result.sheen, options.sheenSamples)
         .recordIrradiance(ref .commands, result.radiance, result.irradiance, options.irradianceSize)
@@ -449,19 +466,18 @@ impl EnvironmentBaker
         commands.setUniforms(binding, environment.uniforms())
     }
 
-    // Records the passes that draw the first level of `cube` from an equirectangular texture, then
-    // build its other levels.
+    // Records the passes that draw the first level of `cube` from an equirectangular texture, read
+    // through its texture table entry `equirect`, then build its other levels.
     //
-    // `equirect` is laid out as [[Prism.EnvironmentBaker.bake]] reads its image, first row at the
-    // zenith. Values above `maxValue` are clamped.
-    mtd recordEquirect(commands: *CommandList, equirect: TextureHandle, cube: CubeMap, maxValue: f32 = HalfMax)
+    // The texture is laid out as [[Prism.EnvironmentBaker.bake]] reads its image, first row at the
+    // zenith, and rests in the `ShaderRead` state. Values above `maxValue` are clamped.
+    mtd recordEquirect(commands: *CommandList, equirect: Descriptor, cube: CubeMap, maxValue: f32 = HalfMax)
     {
         for face in 6
         {
             commands.beginTexturePass({cube.texture, 0, face}, {})
             commands.setPipeline(.equirectPipeline)
-            commands.setTexture(0, equirect, .equirectSampler)
-            commands.setUniforms(0, FilterUniforms{[cast(s32, face), 0, 0, 0], {0, 0, cast(f32, cube.size), maxValue}})
+            commands.setPushConstants(FilterConstants{[cast(s32, face), 0, 0, 0], {0, 0, cast(f32, cube.size), maxValue}, [equirect.index, .equirectEntry.index]})
             commands.draw(3)
             commands.endPass()
         }
@@ -494,10 +510,9 @@ impl EnvironmentBaker
             {
                 commands.beginTexturePass({destination.texture, level, face}, {})
                 commands.setPipeline(.specularPipeline)
-                commands.setTexture(0, source.texture, .cubeSampler)
-                commands.setUniforms(0,
-                                     FilterUniforms{[cast(s32, face), cast(s32, count), cast(s32, source.size), 0],
-                                                    {roughness, Math.max(lodBias, 0), cast(f32, size), Swag.F32.Max}})
+                commands.setPushConstants(FilterConstants{[cast(s32, face), cast(s32, count), cast(s32, source.size), 0],
+                                                          {roughness, Math.max(lodBias, 0), cast(f32, size), Swag.F32.Max},
+                                                          [source.entry.index, .cubeEntry.index]})
                 commands.draw(3)
                 commands.endPass()
             }
@@ -521,10 +536,9 @@ impl EnvironmentBaker
             {
                 commands.beginTexturePass({destination.texture, level, face}, {})
                 commands.setPipeline(.sheenPipeline)
-                commands.setTexture(0, source.texture, .cubeSampler)
-                commands.setUniforms(0,
-                                     FilterUniforms{[cast(s32, face), cast(s32, Math.max(samples, 1)), cast(s32, source.size), 0],
-                                                    {roughness, 0, cast(f32, size), Swag.F32.Max}})
+                commands.setPushConstants(FilterConstants{[cast(s32, face), cast(s32, Math.max(samples, 1)), cast(s32, source.size), 0],
+                                                          {roughness, 0, cast(f32, size), Swag.F32.Max},
+                                                          [source.entry.index, .cubeEntry.index]})
                 commands.draw(3)
                 commands.endPass()
             }
@@ -548,8 +562,8 @@ impl EnvironmentBaker
 
         commands.beginTexturePass({destination}, {})
         commands.setPipeline(.irradiancePipeline)
-        commands.setTexture(0, source.texture, .cubeSampler)
-        commands.setUniforms(0, FilterUniforms{[0, 0, cast(s32, Math.max(source.size >> level, 1)), 0], {0, cast(f32, level), 9, Swag.F32.Max}})
+        commands.setPushConstants(FilterConstants{[0, 0, cast(s32, Math.max(source.size >> level, 1)), 0], {0, cast(f32, level), 9, Swag.F32.Max},
+                                                  [source.entry.index, .cubeEntry.index]})
         commands.draw(3)
         commands.endPass()
         rest(commands, destination, .ColorTarget)
@@ -569,18 +583,19 @@ impl EnvironmentBaker
         return cast(u32, Math.min(doubled, cast(u64, Math.max(samples, 1_u32 << 16))))
     }
 
-    // Creates a renderable cube of `levels` levels for the radiance of a probe or an environment;
-    // zero levels gives the full chain.
+    // Creates a renderable cube of `levels` levels for the radiance of a probe or an environment,
+    // with its texture table entry; zero levels gives the full chain.
     func createCube(device: IDevice, size, levels: u32, format: TextureFormat)->CubeMap fail
     {
         let texture = try device.createTexture({width: size, height: size, format: format, dimension: .Cube, levels: levels, renderable: true}, [])
-        var full    = 1_u32
+        defer #fail device.destroyTexture(texture)
+        var full = 1_u32
         while (size >> full) != 0
         {
             full += 1
         }
 
-        return {texture, size, levels ? Math.min(levels, full) : full}
+        return {texture, size, levels ? Math.min(levels, full) : full, try device.createTextureDescriptor(texture)}
     }
 
     // Creates a renderable cube for the prefiltered specular light, from `size` down to `lowestSize`.
@@ -682,7 +697,7 @@ internal impl EnvironmentBaker
             .clear()
             .beginTexturePass({me.brdfTable}, {})
             .setPipeline(pipeline)
-            .setUniforms(0, FilterUniforms{[0, cast(s32, samples), 0, 0], {0, 0, cast(f32, size), HalfMax}})
+            .setPushConstants(FilterConstants{[0, cast(s32, samples), 0, 0], {0, 0, cast(f32, size), HalfMax}, [0, 0]})
             .draw(3)
             .endPass()
             .barrier(Barrier.ofTexture(me.brdfTable, .ColorTarget, .ShaderRead))
@@ -711,10 +726,11 @@ internal impl EnvironmentBaker
             return false
         }
 
-        result.radiance   = try createCube(.device, cubeSize, 0, options.format)
-        result.specular   = try createSpecularCube(.device, Math.min(options.specularSize, cubeSize), options.specularLowestSize, options.format)
-        result.sheen      = try createSpecularCube(.device, Math.min(options.sheenSize, cubeSize), options.specularLowestSize, options.format)
-        result.irradiance = try createIrradiance(.device)
+        result.radiance        = try createCube(.device, cubeSize, 0, options.format)
+        result.specular        = try createSpecularCube(.device, Math.min(options.specularSize, cubeSize), options.specularLowestSize, options.format)
+        result.sheen           = try createSpecularCube(.device, Math.min(options.sheenSize, cubeSize), options.specularLowestSize, options.format)
+        result.irradiance      = try createIrradiance(.device)
+        result.irradianceEntry = try .device.createTextureDescriptor(result.irradiance)
 
         let cubes: [3] CubeMap = [result.radiance, result.specular, result.sheen]
         let layout = layoutOf(result, options.format)

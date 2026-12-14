@@ -1,0 +1,308 @@
+#global public
+
+using Core, Core.Math
+
+// A packet of a [[Prism.WorldHandoff]] that nobody holds.
+private const PacketFree = 0_u32
+
+// A published packet, which only the reader touches until it frees it.
+private const PacketReady = 1_u32
+
+// The packet the writer fills.
+private const PacketWriting = 2_u32
+
+// What one instance slot holds, as a [[Prism.WorldHandoff]] carries it to another world.
+internal struct SlotRecord
+{
+    transform:      Matrix4x4
+    normalMatrix:   Matrix4x4
+    box:            WorldBox
+    localBox:       WorldBox
+    slot:           u32
+    mesh:           u32
+    generation:     u32
+    deformFirst:    u32
+    deformCapacity: u32
+    jointCount:     u32
+    weightCount:    u32
+    deformOffset:   u32     // First element of the slot's deformation in `WorldChanges.deformation`.
+    mirrored:       bool
+}
+
+// The changes of a world that one hand-off carries: a whole copy to start from when the reader
+// cannot follow the source's change log, then the slots that changed, in order.
+internal struct WorldChanges
+{
+    serial:           u64      // Order of the hand-off.
+    full:             bool     // Whether `world` holds a whole copy, applied before the records.
+    world:            RenderWorld
+    records:          Array!{SlotRecord}
+    deformation:      Array!{Vector4}     // Joint matrices and weights of the records, back to back.
+    slotCount:        u64
+    liveCount:        u64
+    deformElements:   u64
+    lights:           Array!{RenderLight}
+    lightGenerations: Array!{u32}
+    lightCount:       u64
+    fogVolumes:       WorldFogVolumes
+}
+
+internal impl WorldChanges
+{
+    // Forgets what the packet holds, keeping its storage.
+    mtd reset()
+    {
+        .full = false
+        .records.clear()
+        .deformation.clear()
+    }
+
+    // Reports whether the packet changes nothing.
+    mtd const isEmpty()->bool => not .full and .records.isEmpty()
+
+    // Appends the record of slot `slot` of `source`.
+    mtd addSlot(source: *const RenderWorld, slot: u32)
+    {
+        var record = SlotRecord{transform: source.transforms[slot], normalMatrix: source.normalMatrices[slot], box: source.boxes[slot],
+                                localBox: source.localBoxes[slot], slot: slot, mesh: source.meshes[slot], generation: source.generations[slot],
+                                deformFirst: source.deformFirst[slot], deformCapacity: source.deformCapacity[slot],
+                                jointCount: source.jointCounts[slot], weightCount: source.weightCounts[slot],
+                                deformOffset: cast(u32, .deformation.count), mirrored: source.mirrored[slot]}
+        let elements = record.jointCount * 3 + (record.weightCount + 3) / 4
+        if elements
+        {
+            .deformation.add(source.deformation[record.deformFirst until record.deformFirst + elements])
+        }
+
+        .records.add(record)
+    }
+
+    // Records what `source` holds as a whole: counts, lights and fog volumes.
+    mtd addTotals(source: *const RenderWorld)
+    {
+        .slotCount      = source.slotCount()
+        .liveCount      = source.liveCount
+        .deformElements = source.deformation.count
+        .lights.clear()
+        .lights.add(source.lights.records.toSlice())
+        .lightGenerations.clear()
+        .lightGenerations.add(source.lights.generations.toSlice())
+        .lightCount = source.lights.liveCount
+        .fogVolumes = source.fogVolumes
+    }
+
+    // Brings `target` to the state the packet describes.
+    mtd apply(target: *RenderWorld)
+    {
+        if .full
+        {
+            deref target = #move .world
+            target.restartChanges()
+        }
+
+        if target.deformation.count < .deformElements
+        {
+            target.deformation.resize(.deformElements)
+        }
+
+        for record in .records
+        {
+            target.applySlot(record, .deformation.toSlice())
+        }
+
+        target.resizeSlots(.slotCount)
+        target.liveCount = .liveCount
+        target.lights.records.clear()
+        target.lights.records.add(.lights.toSlice())
+        target.lights.generations.clear()
+        target.lights.generations.add(.lightGenerations.toSlice())
+        target.lights.liveCount = .lightCount
+        target.fogVolumes       = .fogVolumes
+        target.notePlacementChange()
+        target.depthRevision += 1
+    }
+}
+
+internal impl RenderWorld
+{
+    // Gives every per-slot array `count` entries; generations never shrink.
+    mtd resizeSlots(count: u64)
+    {
+        if count == .meshes.count
+        {
+            return
+        }
+
+        if count > .meshes.count
+        {
+            let first = .meshes.count
+            .meshes.resize(count)
+            for slot in first until count
+            {
+                .meshes[slot] = NoMesh
+            }
+        }
+        else
+        {
+            .meshes.resize(count)
+        }
+
+        .transforms.resize(count)
+        .normalMatrices.resize(count)
+        .boxes.resize(count)
+        .mirrored.resize(count)
+        .localBoxes.resize(count)
+        .deformFirst.resize(count)
+        .deformCapacity.resize(count)
+        .jointCounts.resize(count)
+        .weightCounts.resize(count)
+        if .generations.count < count
+        {
+            .generations.resize(count)
+        }
+
+        .reserveChanges()
+    }
+
+    // Sets slot `record.slot` to what `record` holds, with its deformation from `deformation`.
+    mtd applySlot(record: SlotRecord, deformation: [..] const Vector4)
+    {
+        let slot = record.slot
+        if slot >= .meshes.count
+        {
+            .resizeSlots(slot + 1)
+        }
+
+        .transforms[slot]     = record.transform
+        .normalMatrices[slot] = record.normalMatrix
+        .boxes[slot]          = record.box
+        .localBoxes[slot]     = record.localBox
+        .meshes[slot]         = record.mesh
+        .generations[slot]    = record.generation
+        .mirrored[slot]       = record.mirrored
+        .deformFirst[slot]    = record.deformFirst
+        .deformCapacity[slot] = record.deformCapacity
+        .jointCounts[slot]    = record.jointCount
+        .weightCounts[slot]   = record.weightCount
+        let elements = record.jointCount * 3 + (record.weightCount + 3) / 4
+        for element in elements
+        {
+            .deformation[record.deformFirst + element] = deformation[record.deformOffset + element]
+        }
+
+        .logChange(slot)
+    }
+}
+
+// Carries the changes of a [[Prism.RenderWorld]] from the thread that changes it to a thread
+// that renders a mirror of it, without a lock, so that simulation of a frame can run while the
+// renderer draws the previous one.
+//
+// The thread that changes the source world calls [[Prism.WorldHandoff.publish]] between frames
+// of changes; the thread that renders calls [[Prism.WorldHandoff.receive]] before drawing its own
+// world. A hand-off carries the slots the source's change log names since the last one, so its
+// cost follows the number of changed instances, not the size of the world. The first hand-off,
+// and the one after the source was cleared, extracted again, grew its mesh catalog or changed
+// more instances than its log keeps, carries a whole copy. Lights and fog volumes go whole every
+// time.
+//
+// Three packets circulate: the writer fills one while the reader applies the others in the
+// order they were published. When the reader still holds both, the writer keeps adding to its
+// own, and hands it over with a later publish; nothing is dropped. The receiving world mirrors
+// the instances, lights and fog volumes for drawing: edit the source, never the mirror, and
+// query nodes and placements on the source.
+#[Swag.Opaque, Swag.NoCopy]
+struct WorldHandoff
+{
+    packets:   [3] WorldChanges
+    states:    [3] u32 = [PacketWriting, PacketFree, PacketFree]     // Read and written atomically.
+    writer:    u32              // Packet the writer fills.
+    published: u64              // Hand-offs so far.
+    revision:  u64              // Placement revision of the source at the last publish.
+    cursor:    ChangeCursor     // Where the writer read the source's change log up to.
+    changed:   Array!{u32}      // Slots changed since `cursor`.
+    holding:   bool             // Whether the writer's packet holds changes not handed over.
+}
+
+impl WorldHandoff
+{
+    // Collects the changes `source` went through since the last publish and hands them to the
+    // reader, if one of its packets is free. Returns whether every change is now on its way;
+    // false when the reader holds every other packet, in which case the changes go with a later
+    // publish.
+    //
+    // Call it on the thread that changes `source`, while nothing else changes it.
+    mtd publish(source: *const RenderWorld)->bool
+    {
+        let packet = ref .packets[.writer]
+        .changed.clear()
+        if not source.changedSlots(.cursor, ref .changed)
+        {
+            packet.reset()
+            packet.full  = true
+            packet.world = deref source
+        }
+        else
+        {
+            for slot in .changed where slot < source.slotCount()
+            {
+                packet.addSlot(source, slot)
+            }
+        }
+
+        let revision = source.placementRevision
+        if packet.isEmpty() and revision == .revision and not .holding
+        {
+            return true
+        }
+
+        packet.addTotals(source)
+        .cursor   = source.changeCursor()
+        .revision = revision
+        .holding  = true
+        for index in 3_u32 where index != .writer and Swag.atomicLoad(ref .states[index]) == PacketFree
+        {
+            packet.serial = .published
+            .published    += 1
+            Swag.atomicStore(ref .states[.writer], PacketReady)
+            .writer  = index
+            .holding = false
+            Swag.atomicStore(ref .states[index], PacketWriting)
+            return true
+        }
+
+        return false
+    }
+
+    // Applies to `target` every packet published since the last call, in the order they were
+    // published, and returns their number. `target` then draws what the source held at the last
+    // of them, and its own change log names the slots they changed.
+    //
+    // Call it on the thread that renders `target`, while nothing reads `target`.
+    mtd receive(target: *RenderWorld)->u64
+    {
+        var result: u64
+        while true
+        {
+            var next = 3_u32
+            for index in 3_u32 where Swag.atomicLoad(ref .states[index]) == PacketReady
+            {
+                if next == 3 or .packets[index].serial < .packets[next].serial
+                {
+                    next = index
+                }
+            }
+
+            if next == 3
+            {
+                return result
+            }
+
+            let packet = ref .packets[next]
+            packet.apply(target)
+            packet.reset()
+            Swag.atomicStore(ref .states[next], PacketFree)
+            result += 1
+        }
+    }
+}

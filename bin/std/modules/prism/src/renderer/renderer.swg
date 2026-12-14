@@ -255,6 +255,9 @@ struct Renderer
     drawTable:          ElementArray                // Each instance's `DrawRecord` for the frame.
     drawRecords:        Array!{DrawRecord}          // Staging of `drawTable`, as last uploaded, kept between frames.
     drawRevision:       u64                         // Transform revision mirrored by the draw table.
+    drawCursor:         ChangeCursor                // Change log of the world the draw table mirrors, read up to here.
+    drawChanges:        Array!{u32}                 // Slots the world changed since `drawCursor`.
+    drawDirty:          DirtyRecords                // Records of `drawRecords` to write to `drawTable`.
     drawTableRanges:    Array!{DrawTableRange}       // Changed records reported by each update job.
     multisample:        bool                        // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:        DeformationResources        // Skinning and morphing data of the primitives and of the frame.
@@ -3163,25 +3166,75 @@ private impl Renderer
         try .materialsDirty.write(.device, ref .materialBuffer, elementsOf(.materialTable.toSlice()), #sizeof(MaterialRecord) / #sizeof(Vector4))
     }
 
-    // Writes the changed instance transforms in one range, from the first edited slot to the last.
-    mtd uploadDrawTable(world: *const RenderWorld) fail
+    // Writes the records of the instance slots whose transforms changed. The world's change log
+    // names those slots; a world the log does not answer for has every slot compared.
+    internal mtd uploadDrawTable(world: *const RenderWorld) fail
     {
-        let count    = world.transforms.count
+        let count    = world.slotCount()
         let revision = world.placementRevision
         if not count or (revision and revision == .drawRevision)
         {
             return
         }
 
-        // Records past the previous count are new; the others change when their transform does.
-        let uploaded = .drawRecords.count
-        .drawRecords.resize(count)
         // A failed GPU write invalidates the snapshot used to detect changes on the next frame.
         defer #fail
         {
             .drawRecords.clear()
             .drawRevision = 0
+            .drawCursor   = {}
+            .drawDirty.markAll()
         }
+
+        .drawChanges.clear()
+        if .drawRecords.count and world.changedSlots(.drawCursor, ref .drawChanges)
+        {
+            .refreshChangedDrawRecords(world)
+        }
+        else
+        {
+            .refreshAllDrawRecords(world)
+        }
+
+        const PerRecord = #sizeof(DrawRecord) / #sizeof(Vector4)
+        let records = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .drawRecords.storage())), count * PerRecord)
+        try .drawDirty.write(.device, ref .drawTable, records, PerRecord)
+        .drawRevision = revision
+        .drawCursor   = world.changeCursor()
+    }
+
+    // Updates the records of the slots in `drawChanges`, and of the slots past the previous count.
+    mtd refreshChangedDrawRecords(world: *const RenderWorld)
+    {
+        let count    = world.slotCount()
+        let uploaded = Math.min(.drawRecords.count, count)
+        .drawRecords.resize(count)
+        for slot in .drawChanges where slot < uploaded
+        {
+            let model  = ref world.transforms[slot]
+            let target = ref .drawRecords[slot]
+            if not Memory.bytesEqual(ref target.model, model)
+            {
+                deref target = {deref model, world.normalMatrices[slot]}
+                .drawDirty.mark(slot)
+            }
+        }
+
+        for slot in uploaded until count
+        {
+            .drawRecords[slot] = {world.transforms[slot], world.normalMatrices[slot]}
+            .drawDirty.mark(slot)
+        }
+    }
+
+    // Compares every slot with its record, and marks the changed ones as one range from the first
+    // to the last.
+    mtd refreshAllDrawRecords(world: *const RenderWorld)
+    {
+        // Records past the previous count are new; the others change when their transform does.
+        let count    = world.slotCount()
+        let uploaded = .drawRecords.count
+        .drawRecords.resize(count)
         let draws   = .drawRecords.toSlice()
         var changed = DrawTableRange{count, 0}
 
@@ -3216,24 +3269,20 @@ private impl Renderer
 
         if not changed.end
         {
-            .drawRevision = revision
             return
         }
 
-        // A table that grows is written whole, into new storage.
-        const PerRecord = #sizeof(DrawRecord) / #sizeof(Vector4)
-        let records = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .drawRecords.storage())), count * PerRecord)
-        if count * PerRecord > .drawTable.count
+        // A wide range is written whole rather than sorted record by record.
+        if changed.end - changed.first > count / 4
         {
-            try .drawTable.write(.device, records)
-        }
-        else
-        {
-            let first = changed.first * PerRecord
-            try .drawTable.writeAt(.device, first, records[first until changed.end * PerRecord])
+            .drawDirty.markAll()
+            return
         }
 
-        .drawRevision = revision
+        for slot in changed.first until changed.end
+        {
+            .drawDirty.mark(slot)
+        }
     }
 
     // Updates one range of slots. The normal matrix changes with the model, so unchanged

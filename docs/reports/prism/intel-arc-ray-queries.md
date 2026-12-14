@@ -150,6 +150,36 @@ Khronos synchronization validation. The scheduler case checks ordered lists and 
 against the CPU rule on a 576-probe volume across startup, camera motion, a lighting edit,
 two empty priority sweeps, and a single changed probe in the partial block.
 
+## Emission in the irradiance blend
+
+A scratch Release benchmark from `4974a33ebc` packed a flag beside each ray's direction so
+the irradiance shader could skip reading and accumulating zero RGB emission. Every lane in
+the workgroup took the same branch for that ray. A bit-pattern check covered both signs of
+zero and retained all nonzero encodings, including subnormal and non-finite values.
+
+Each profile used 640 × 360, 65,536 software probe rays per frame, warmed shaders, and 119
+samples per run in control, variant, variant, control order. The dense fixture was a closed
+six-sided emissive room with a matte receiver. The table gives the range over both runs
+of each mode.
+
+| Profile | Probe irradiance median / p95, control (ms) | Probe irradiance median / p95, variant (ms) |
+| --- | ---: | ---: |
+| Sponza camera 1 | 0.141–0.142 / 0.178–0.180 | 0.169–0.171 / 0.230–0.296 |
+| Emissive room | 0.113–0.114 / 0.146–0.148 | 0.153–0.154 / 0.221–0.503 |
+
+Both profiles produced byte-identical PNGs across all four runs. The mean of the per-run
+irradiance medians rose 21% in Sponza and 35% in the emissive room. The per-ray branch stayed
+in the scratch benchmark.
+
+A second scratch variant omitted the emission inner-loop work at pipeline compilation. It
+selected the specialized shader for the tested Sponza scene by checking traced material
+emission, emissive textures, unlit materials and thin glass. The emissive room selected the
+general shader and produced identical PNGs. In Sponza the per-run irradiance medians were
+0.141–0.146 ms in control and 0.140–0.141 ms in the variant at 65,536 rays, and
+0.252–0.283 ms in control and 0.257–0.262 ms in the variant at 131,072 rays. The PNGs matched
+within each profile. The median ranges overlapped and total GPU frame medians showed no
+consistent gain. The scene-level specialization stayed in the benchmark.
+
 ## Streamed GI proxy batch size
 
 Sponza ran at 640 × 360 from camera 0 with `-load Streamed -defer-meshes true -samples 1

@@ -36,10 +36,7 @@ struct ViewerSettings
     environmentRotation:   f32
     solarSky:              bool                       = true
     solarMinute:           s32                        = SolarTimeNoon
-    debugDisplayVisible:   bool                       = true
     gridVisible:           bool
-    gridCellSize:          f32     // Zero follows the size of the scene.
-    gridMajorEvery:        u32                        = 10
     boundsVisible:         bool
     normalsVisible:        bool
     wireframeVisible:      bool
@@ -71,37 +68,25 @@ enum ViewSwitch: u8
     Bounds
     Normals
     Wireframe
-    DebugDisplay
 }
 
-// Switches listed together in the lens, in the same order as in the options.
-const DisplaySwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe]
+// Drawings over the model, in the order the options and the lens list them: the grid and the
+// wireframe on the first page of the options, the bounds and the normals on the Inspect page.
+const DisplaySwitches:    [?] ViewSwitch = [.Grid, .Wireframe, .Bounds, .Normals]
+const InspectionSwitches: [?] ViewSwitch = [.Bounds, .Normals]
 
-// A page of the options sheet. The first page links to each one with a summary of its state, so
-// a new option joins the page it belongs to and the first page keeps its length.
+/*
+A page of the options sheet. The first page keeps to what a reader of a model changes: the
+light, what the model shows, the grid and the wireframe, the playback and the quality. The
+renderer's own diagnostics are not offered there: they are commands of the lens and of
+automation, `scope.model.setDiagnostic`, until Prism describes them itself.
+*/
 enum OptionsPage: u8
 {
-    RenderView
     Light
-    Display
-    Grid
-    Performance
-    Debug
+    Inspect
     Animation
-}
-
-// Pages of the options sheet, in the order the first page links to them.
-const OptionsPages: [?] OptionsPage = [.RenderView, .Light, .Display, .Performance, .Debug, .Animation]
-
-// Returns the page of the options sheet that holds the toggle of `option`.
-func pageOf(option: ViewSwitch)->OptionsPage
-{
-    switch option
-    {
-    case .EnvironmentBackground: return .Light
-    case .Grid: return .Grid
-    case .DebugDisplay, .Bounds, .Normals, .Wireframe: return .Debug
-    }
+    Quality
 }
 
 impl ViewerSettings
@@ -112,19 +97,11 @@ impl ViewerSettings
         switch option
         {
         case .EnvironmentBackground: return .environmentBackground
-        case .Grid:         return .gridVisible
-        case .Bounds:       return .boundsVisible
-        case .Normals:      return .normalsVisible
-        case .Wireframe:    return .wireframeVisible
-        case .DebugDisplay: return .debugDisplayVisible
+        case .Grid:      return .gridVisible
+        case .Bounds:    return .boundsVisible
+        case .Normals:   return .normalsVisible
+        case .Wireframe: return .wireframeVisible
         }
-    }
-
-    // Reports whether this drawing is visible with the current debug display setting.
-    mtd const shows(option: ViewSwitch)->bool
-    {
-        let page = pageOf(option)
-        return (page != .Debug and page != .Grid or .debugDisplayVisible) and .isOn(option)
     }
 
     // Turns `option` on or off.
@@ -133,11 +110,10 @@ impl ViewerSettings
         switch option
         {
         case .EnvironmentBackground: .environmentBackground = on
-        case .Grid:         .gridVisible = on
-        case .Bounds:       .boundsVisible = on
-        case .Normals:      .normalsVisible = on
-        case .Wireframe:    .wireframeVisible = on
-        case .DebugDisplay: .debugDisplayVisible = on
+        case .Grid:      .gridVisible = on
+        case .Bounds:    .boundsVisible = on
+        case .Normals:   .normalsVisible = on
+        case .Wireframe: .wireframeVisible = on
         }
     }
 }
@@ -160,11 +136,10 @@ func switchWording(option: ViewSwitch)->SwitchWording
     switch option
     {
     case .EnvironmentBackground: return {strings.ui_EnvironmentBackground, strings.cmd_ShowEnvironmentBackground, strings.cmd_HideEnvironmentBackground, .Appearance, .None, "scope.model.environmentBackground"}
-    case .Grid:         return {strings.ui_Grid, strings.cmd_ShowGrid, strings.cmd_HideGrid, .Grid, .G, ModelCommands.Grid}
-    case .Bounds:       return {strings.ui_Bounds, strings.cmd_ShowBounds, strings.cmd_HideBounds, .FitView, .B, "scope.model.bounds"}
-    case .Normals:      return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "scope.model.normals"}
-    case .Wireframe:    return {strings.ui_Wireframe, strings.cmd_ShowWireframe, strings.cmd_HideWireframe, .Outline, .None, "scope.model.wireframe"}
-    case .DebugDisplay: return {strings.ui_DebugDisplay, strings.cmd_ShowDebugDisplay, strings.cmd_HideDebugDisplay, .Eye, .None, "scope.model.debugDisplay"}
+    case .Grid:      return {strings.ui_Grid, strings.cmd_ShowGrid, strings.cmd_HideGrid, .Grid, .G, ModelCommands.Grid}
+    case .Bounds:    return {strings.ui_Bounds, strings.cmd_ShowBounds, strings.cmd_HideBounds, .FitView, .B, "scope.model.bounds"}
+    case .Normals:   return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "scope.model.normals"}
+    case .Wireframe: return {strings.ui_Wireframe, strings.cmd_ShowWireframe, strings.cmd_HideWireframe, .Outline, .None, "scope.model.wireframe"}
     }
 }
 
@@ -181,13 +156,10 @@ func pageWording(option: OptionsPage)->PageWording
     let strings = texts()
     switch option
     {
-    case .RenderView:  return {strings.ui_RenderView, .Options}
-    case .Light:       return {strings.ui_Light, .Appearance}
-    case .Display:     return {strings.ui_Display, .Eye}
-    case .Grid:        return {strings.ui_Grid, .Grid}
-    case .Debug:       return {strings.ui_Debug, .Eye}
-    case .Performance: return {strings.ui_Performance, .PlaybackSpeed}
-    case .Animation:   return {strings.ui_Animation, .Play}
+    case .Light:     return {strings.ui_Light, .Appearance}
+    case .Inspect:   return {strings.ui_Inspect, .Eye}
+    case .Animation: return {strings.ui_Animation, .Play}
+    case .Quality:   return {strings.ui_RenderQuality, .PlaybackSpeed}
     }
 }
 
@@ -197,9 +169,6 @@ func exposureText(stops: f32)->String
     let strings = texts()
     return Format.toString(stops > 0 ? strings.ui_ExposureRaised : strings.ui_ExposureStops, stops)
 }
-
-// Sizes a grid cell steps through, a 1-2-5 series; zero follows the scene.
-private const CellSizes: [?] f32 = [0, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]
 
 // Steps of the exposure and environment rotation steppers, and their limits.
 private const ExposureStep   = 0.5_f32
@@ -212,11 +181,8 @@ private const SolarTimeStep  = 30
 
 private func solarTimeText(minute: s32)->String => Format.toString("%:%{02}", minute / 60, minute % 60)
 
-// Minor cells along the side of a major cell the stepper offers.
-private const MajorSteps:       [?] u32 = [2, 4, 5, 8, 10, 16, 20, 25, 50, 100]
-private const RenderQualities:  [?] Prism.RenderQuality  = [.Low, .Medium, .High, .UltraHigh]
-private const RenderDebugViews: [?] Prism.ProbeDebugView = [.None, .ProbeState, .Probes, .IrradianceAtlas, .VisibilityAtlas, .InstanceBvh]
-private const LightingModes:    [?] LightingMode         = [.Daylight, .Scene, .Neutral]
+private const RenderQualities: [?] Prism.RenderQuality = [.Low, .Medium, .High, .UltraHigh]
+private const LightingModes:   [?] LightingMode        = [.Daylight, .Scene, .Neutral]
 
 private func lightingLabel(mode: LightingMode)->string
 {
@@ -237,17 +203,56 @@ private struct RenderViewChoice
     neutral: bool
 }
 
+// The two lightings that have a key, then what a reader inspects on a model, as a material
+// inspector of a 3D viewer offers it: the shading normals, the roughness and the occlusion.
 private const RenderViews: [?] RenderViewChoice = [
     {.None, .D1, "scope.model.naturalLighting"},
     {.None, .D0, "scope.model.neutralLighting", true},
-    {.AmbientOcclusion, .None, "scope.model.renderView.ambientOcclusion"},
-    {.IndirectDiffuse, .None, "scope.model.renderView.indirectDiffuse"},
-    {.Reflections, .None, "scope.model.renderView.reflections"},
-    {.ReflectionHits, .None, "scope.model.renderView.reflectionHits"},
     {.Normals, .None, "scope.model.renderView.normals"},
-    {.BentNormals, .None, "scope.model.renderView.bentNormals"},
     {.Roughness, .None, "scope.model.renderView.roughness"},
-    {.MotionVectors, .None, "scope.model.renderView.motionVectors"}]
+    {.AmbientOcclusion, .None, "scope.model.renderView.ambientOcclusion"}]
+
+// What the Inspect page offers, the shaded model first.
+private const InspectionViews: [?] Prism.ScreenSpaceDebugView = [.None, .Normals, .Roughness, .AmbientOcclusion]
+
+// A diagnostic of the renderer, as `scope.model.setDiagnostic --view` names it: a screen-space
+// buffer, a view of the probes or of the instance BVH, or a lighting without some of its terms.
+struct RendererDiagnostic
+{
+    name:     string
+    screen:   Prism.ScreenSpaceDebugView
+    probe:    Prism.ProbeDebugView
+    lighting: string = ""     // `direct` or `unshadowed` for automation, empty otherwise.
+}
+
+const Diagnostics: [?] RendererDiagnostic = [
+    {name: "normal"},
+    {name: "shading-normals", screen: .Normals},
+    {name: "roughness", screen: .Roughness},
+    {name: "ao", screen: .AmbientOcclusion},
+    {name: "diffuse", screen: .IndirectDiffuse},
+    {name: "reflections", screen: .Reflections},
+    {name: "reflection-hits", screen: .ReflectionHits},
+    {name: "bent-normals", screen: .BentNormals},
+    {name: "motion", screen: .MotionVectors},
+    {name: "probes", probe: .Probes},
+    {name: "probe-state", probe: .ProbeState},
+    {name: "probe-light", probe: .IrradianceAtlas},
+    {name: "probe-depth", probe: .VisibilityAtlas},
+    {name: "bvh", probe: .InstanceBvh},
+    {name: "direct", lighting: "direct"},
+    {name: "unshadowed", lighting: "unshadowed"}]
+
+// Returns the diagnostic named `name`, or null.
+func diagnosticNamed(name: string)->maybe *const RendererDiagnostic
+{
+    for ref entry in Diagnostics where entry.name == name
+    {
+        return entry
+    }
+
+    return null
+}
 
 private func renderViewNumpadKey(key: Input.Key)->Input.Key
 {
@@ -257,6 +262,17 @@ private func renderViewNumpadKey(key: Input.Key)->Input.Key
     case .D1: return .NumPad1
     default:  return .None
     }
+}
+
+// Returns the command that shows `view`, one of the inspection views.
+private func renderViewId(view: Prism.ScreenSpaceDebugView)->WndId
+{
+    for choice in RenderViews where choice.view == view and not choice.neutral
+    {
+        return choice.id
+    }
+
+    return ""
 }
 
 private func renderViewLabel(view: Prism.ScreenSpaceDebugView, neutral = false)->string
@@ -279,6 +295,12 @@ private func renderViewLabel(view: Prism.ScreenSpaceDebugView, neutral = false)-
     case .Roughness:        return strings.ui_Roughness
     case .MotionVectors:    return strings.ui_MotionVectors
     }
+}
+
+// Returns how the lens names `diagnostic`.
+private func diagnosticLabel(diagnostic: RendererDiagnostic)->string
+{
+    return diagnostic.screen != .None ? renderViewLabel(diagnostic.screen) : renderDebugLabel(diagnostic.probe)
 }
 
 private func renderDebugLabel(view: Prism.ProbeDebugView)->string
@@ -340,7 +362,7 @@ func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, displ
         result.environmentRotation = Angle.fromDegrees(settings.environmentRotation)
     }
 
-    if settings.debugDisplayVisible and not result.neutralLighting and displayView == .None
+    if not result.neutralLighting and displayView == .None
     {
         result.globalIllumination.debugView = settings.renderDebugView
     }
@@ -359,21 +381,6 @@ func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, displ
         // surfaces as well, including daylight that enters through a small opening.
         result.autoExposure.lowPercentile  = 0.30
         result.autoExposure.highPercentile = 0.98
-    }
-
-    return result
-}
-
-// Returns the index of the entry of `values` nearest to `value`.
-private func nearestStep!{T}(values: [..] const T, value: T)->u32
-{
-    var result: u32
-    for entry, index in values
-    {
-        if Math.abs(cast(f64, entry) - cast(f64, value)) < Math.abs(cast(f64, values[result]) - cast(f64, value))
-        {
-            result = cast(u32, index)
-        }
     }
 
     return result
@@ -744,44 +751,21 @@ impl ModelView
         }
     }
 
-    // Returns the grid the render thread draws: the view settings, with a cell that
-    // follows the scene when none is chosen.
+    // Returns the grid the render thread draws, its cells following the size of the scene.
     mtd gridSettings()->Prism.DebugDraw.GridSettings
     {
         var result: #returntype
-        result.visible    = .canShowGrid() and .settings.isOn(.Grid)
-        result.cellSize   = .gridCellSize()
-        result.majorEvery = Math.max(.settings.gridMajorEvery, 2)
+        result.visible  = .settings.isOn(.Grid)
+        result.cellSize = .gridCellSize()
         return result
     }
 
-    // Returns the size of a minor cell: the chosen one, or the power of ten that cuts the
-    // scene radius into about ten cells.
+    // Returns the size of a minor cell: the power of ten that cuts the scene radius into about
+    // ten cells, as a viewer's floor grid follows the model it shows.
     mtd gridCellSize()->f32
     {
-        if .settings.gridCellSize > 0
-        {
-            return .settings.gridCellSize
-        }
-
         let radius = Math.max(.sceneRadius, 1e-3)
         return cast(f32, Math.pow(10.0, Math.floor(Math.log10(cast(f64, radius) * 0.2))))
-    }
-
-    // Moves the cell size `step` entries along the 1-2-5 series, where the first entry follows the scene.
-    mtd stepGridCellSize(step: s32)
-    {
-        let index = cast(s32, nearestStep(CellSizes, .settings.gridCellSize)) + step
-        .settings.gridCellSize = CellSizes[Math.clamp(index, 0, cast(s32, CellSizes.count) - 1)]
-        .gridChanged()
-    }
-
-    // Moves the number of cells per major cell `step` entries along the offered counts.
-    mtd stepGridMajor(step: s32)
-    {
-        let index = cast(s32, nearestStep(MajorSteps, .settings.gridMajorEvery)) + step
-        .settings.gridMajorEvery = MajorSteps[Math.clamp(index, 0, cast(s32, MajorSteps.count) - 1)]
-        .gridChanged()
     }
 
     mtd gridChanged()
@@ -791,8 +775,6 @@ impl ModelView
         .stale = true
         .invalidate()
     }
-
-    mtd canShowGrid()->bool => .settings.debugDisplayVisible
 
     mtd applySwitchShortcut(evt: *const KeyEvent)->bool
     {
@@ -1083,24 +1065,32 @@ impl ModelView
         return sheet
     }
 
+    // Fills the first page: the light and what the model shows behind links that say their
+    // state, the two drawings a reader turns on most often, the playback when the scene has
+    // clips, the quality, and the way back to the defaults.
     mtd describeOptions(page: *OptionSheet.Page)
     {
-        let size = themeRowIconSize(.themeMetrics())
-        for option in OptionsPages
+        .addPageLink(page, .Light)
+        .addPageLink(page, .Inspect)
+        .addSwitchRow(page, .Grid)
+        .addSwitchRow(page, .Wireframe)
+        if not .clipNames.isEmpty()
         {
-            if option == .Animation and .clipNames.isEmpty()
-            {
-                continue
-            }
-
-            let wording = pageWording(option)
-            page.addLink(wording.label,
-                         .pageSummary(option),
-                         func|view = me, option|(opened) { view.describePage(opened, option) },
-                         icon: .theme().icon(wording.icon, size))
+            .addPageLink(page, .Animation)
         }
 
+        .addPageLink(page, .Quality)
         page.addCommand(ModelCommands.Reset, me)
+    }
+
+    // Adds the link to the page `option`, with the summary of its state.
+    mtd addPageLink(page: *OptionSheet.Page, option: OptionsPage)
+    {
+        let wording = pageWording(option)
+        page.addLink(wording.label,
+                     .pageSummary(option),
+                     func|view = me, option|(opened) { view.describePage(opened, option) },
+                     icon: .theme().icon(wording.icon, themeRowIconSize(.themeMetrics())))
     }
 
     // Fills the page `option` of the options sheet.
@@ -1108,13 +1098,10 @@ impl ModelView
     {
         switch option
         {
-        case .RenderView:  .describeRenderViews(page)
-        case .Light:       .describeLightOptions(page)
-        case .Display:     .describeDisplayOptions(page)
-        case .Grid:        .describeGridOptions(page)
-        case .Performance: .describePerformanceOptions(page)
-        case .Debug:       .describeDebugOptions(page)
-        case .Animation:   .describeAnimationOptions(page)
+        case .Light:     .describeLightOptions(page)
+        case .Inspect:   .describeInspectOptions(page)
+        case .Animation: .describeAnimationOptions(page)
+        case .Quality:   .describeQualityOptions(page)
         }
     }
 
@@ -1124,39 +1111,19 @@ impl ModelView
         let strings = texts()
         switch option
         {
-        case .RenderView:
-            let view = .renderView()
-            return String.from(view == .None ? strings.ui_Shaded : renderViewLabel(view))
-
         case .Light:
             return String.from(lightingLabel(.lightingMode()))
 
-        case .Display:
-            return .pageSummary(.Grid)
-
-        case .Grid:
-            return .settings.shows(.Grid) ? .gridCellText() : String.from(strings.ui_Off)
-
-        case .Performance:
-            return String.from(.qualityLabel(.settings.quality))
-
-        case .Animation:
-            return .clipLabel(.player.clip)
-
-        case .Debug:
-            if not .settings.debugDisplayVisible
+        case .Inspect:
+            let view = .renderView()
+            if view != .None
             {
-                return String.from(strings.ui_Off)
-            }
-
-            if .settings.renderDebugView != .None
-            {
-                return String.from(renderDebugLabel(.settings.renderDebugView))
+                return String.from(renderViewLabel(view))
             }
 
             var count: u32
             var last:  ViewSwitch
-            for each in DisplaySwitches where pageOf(each) == option and .settings.shows(each)
+            for each in InspectionSwitches where .settings.isOn(each)
             {
                 count += 1
                 last  = each
@@ -1164,19 +1131,16 @@ impl ModelView
 
             switch count
             {
-            case 0:  return String.from(strings.ui_Off)
+            case 0:  return String.from(strings.ui_Shaded)
             case 1:  return String.from(switchWording(last).label)
             default: return Format.toString(strings.ui_SwitchesOn, count)
             }
-        }
-    }
 
-    // Adds the toggles of the page `option`, in the order the lens lists them.
-    mtd addSwitchRows(page: *OptionSheet.Page, option: OptionsPage)
-    {
-        for each in DisplaySwitches where pageOf(each) == option
-        {
-            .addSwitchRow(page, each)
+        case .Animation:
+            return .clipLabel(.player.clip)
+
+        case .Quality:
+            return String.from(.qualityLabel(.settings.quality))
         }
     }
 
@@ -1196,21 +1160,28 @@ impl ModelView
         return .settings.neutralLighting and .settings.displayView == .None
     }
 
-    mtd describeRenderViews(page: *OptionSheet.Page)
+    // Adds what the model shows, the shaded model or one property of its surfaces, then the
+    // drawings that check its geometry.
+    mtd describeInspectOptions(page: *OptionSheet.Page)
     {
         let selected = .renderView()
-        for entry in RenderViews where not entry.neutral
+        for view in InspectionViews
         {
-            let view      = entry.view
             let available = .canShowRenderView(view)
+            let id        = view == .None ? "scope.model.naturalLighting" : renderViewId(view)
             page.addChoice(view == .None ? texts().ui_Shaded : renderViewLabel(view),
                            selected == view,
-                           func|owner = me, id = entry.id, view|()
+                           func|owner = me, id, view|()
                            {
                                owner.sendCommandEvent(view == .None and owner.showsNeutralLighting() ? "scope.model.neutralLighting" : id)
                            },
                            detail: available ? null : texts().ui_GraphicsUnavailable,
                            disabled: not available)
+        }
+
+        for each in InspectionSwitches
+        {
+            .addSwitchRow(page, each)
         }
     }
 
@@ -1253,9 +1224,8 @@ impl ModelView
     }
 
     // Adds the quality presets of the model viewport.
-    mtd describePerformanceOptions(page: *OptionSheet.Page)
+    mtd describeQualityOptions(page: *OptionSheet.Page)
     {
-        page.addHeading(texts().ui_RenderQuality)
         for quality in RenderQualities
         {
             page.addChoice(.qualityLabel(quality),
@@ -1264,50 +1234,9 @@ impl ModelView
         }
     }
 
-    mtd describeDisplayOptions(page: *OptionSheet.Page)
-    {
-        page.addLink(texts().ui_Grid, .pageSummary(.Grid), func|view = me|(opened) { view.describeGridOptions(opened) })
-    }
-
-    mtd describeDebugOptions(page: *OptionSheet.Page)
-    {
-        .addSwitchRow(page, .DebugDisplay)
-        page.addLink(texts().ui_RenderDiagnostics,
-                     renderDebugLabel(.settings.renderDebugView),
-                     func|view = me|(opened) { view.describeRenderDiagnostics(opened) })
-        .addSwitchRows(page, .Debug)
-    }
-
-    mtd describeRenderDiagnostics(page: *OptionSheet.Page)
-    {
-        let strings = texts()
-        for mode in RenderDebugViews
-        {
-            var detail: maybe string
-            if mode == .ProbeState
-            {
-                detail = strings.ui_ProbeStateLegend
-            }
-            else if mode == .InstanceBvh
-            {
-                detail = strings.ui_InstanceBvhLegend
-            }
-
-            page.addChoice(renderDebugLabel(mode),
-                           .settings.renderDebugView == mode,
-                           func|view = me, mode|() { view.sendCommandEvent(ModelTuning, [Viewer.enumOption("debugView", mode).toString()]) },
-                           detail: detail)
-        }
-    }
-
     mtd setRenderDebugView(mode: Prism.ProbeDebugView)
     {
         .settings.renderDebugView = mode
-        if mode != .None
-        {
-            .settings.debugDisplayVisible = true
-        }
-
         .gridChanged()
     }
 
@@ -1318,15 +1247,32 @@ impl ModelView
         .gridChanged()
     }
 
-    // Returns the size of a grid cell as the options write it.
-    mtd gridCellText()->String
+    // Shows the renderer diagnostic `diagnostic`, or the shaded model for `normal`.
+    mtd showDiagnostic(diagnostic: RendererDiagnostic) fail
     {
-        if .settings.gridCellSize > 0
+        if not .canShowRenderView(diagnostic.screen)
         {
-            return Format.toString("%", .gridCellSize())
+            fail Swag.SystemError{"The current graphics device does not offer that diagnostic"}
         }
 
-        return String.from(texts().ui_GridCellAuto)
+        .automationLighting = diagnostic.lighting
+        .setRenderView(diagnostic.screen)
+        .setRenderDebugView(diagnostic.probe)
+        .cameraRevision += 1
+    }
+
+    // Returns the diagnostic shown, or the `normal` one.
+    mtd diagnostic()->*const RendererDiagnostic
+    {
+        let screen = .renderView()
+        for ref entry in Diagnostics where entry.screen == screen and
+                                           entry.probe == .settings.renderDebugView and
+                                           entry.lighting == .automationLighting
+        {
+            return entry
+        }
+
+        return ref Diagnostics[0]
     }
 
     mtd lightingMode()->LightingMode
@@ -1349,35 +1295,8 @@ impl ModelView
         }
     }
 
-    mtd describeLightingModes(page: *OptionSheet.Page)
-    {
-        let strings = texts()
-        for mode in LightingModes
-        {
-            var detail: string
-            switch mode
-            {
-            case .Daylight: detail = strings.ui_DaylightDetail
-            case .Scene:    detail = strings.ui_SceneLightingDetail
-            case .Neutral:  detail = strings.ui_NeutralLightingDetail
-            }
-
-            page.addChoice(lightingLabel(mode),
-                           mode == .lightingMode(),
-                           func|view = me, mode|()
-                           {
-                               switch #complete mode
-                               {
-                                   case .Daylight: view.sendCommandEvent("scope.model.enableSolarSky")
-                                   case .Scene:    view.sendCommandEvent("scope.model.restoreSceneLighting")
-                                   case .Neutral:  view.sendCommandEvent("scope.model.neutralLighting")
-                               }
-                           },
-                           detail: detail)
-        }
-    }
-
-    // Adds only the controls that affect the chosen lighting.
+    // Adds the lighting, side by side, then only the controls that affect it: the solar time
+    // of the daylight, the exposure, and the background and turn of the scene's environment.
     mtd describeLightOptions(page: *OptionSheet.Page)
     {
         let strings  = texts()
@@ -1385,7 +1304,20 @@ impl ModelView
         let rotation = .settings.environmentRotation
         let minute   = .settings.solarMinute
         let mode     = .lightingMode()
-        page.addLink(strings.ui_LightingMode, lightingLabel(mode), func|view = me|(opened) { view.describeLightingModes(opened) })
+        let labels: [?] string = [lightingLabel(.Daylight), lightingLabel(.Scene), lightingLabel(.Neutral)]
+
+        #assert(LightingModes[0] == .Daylight and
+                LightingModes[1] == .Scene and
+                LightingModes[2] == .Neutral)
+        page.addSegments(strings.ui_LightingMode, labels, cast(u32, mode), func|view = me|(index)
+        {
+            switch #complete LightingModes[index]
+            {
+                case .Daylight: view.sendCommandEvent("scope.model.enableSolarSky")
+                case .Scene:    view.sendCommandEvent("scope.model.restoreSceneLighting")
+                case .Neutral:  view.sendCommandEvent("scope.model.neutralLighting")
+            }
+        })
         if mode == .Neutral
         {
             return
@@ -1406,21 +1338,6 @@ impl ModelView
             .addSwitchRow(page, .EnvironmentBackground)
             page.addStepper(strings.ui_EnvironmentRotation, Format.toString(strings.ui_Degrees, rotation), func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.environmentRight" : "scope.model.environmentLeft") })
         }
-    }
-
-    // Adds the grid with its cell and major cell to the options.
-    mtd describeGridOptions(page: *OptionSheet.Page)
-    {
-        let strings   = texts()
-        let cellStep  = cast(s32, nearestStep(CellSizes, .settings.gridCellSize))
-        let majorStep = cast(s32, nearestStep(MajorSteps, .settings.gridMajorEvery))
-        .addSwitchRows(page, .Grid)
-        page.addStepper(strings.ui_GridCellSize, .gridCellText(), func|view = me|(step) { view.sendCommandEvent(ModelTuning, [Format.toString("--gridCellStep=%", step).toString()]) }, cellStep > 0, cellStep + 1 < CellSizes.count)
-        page.addStepper(strings.ui_GridMajorEvery,
-                        Format.toString("%", .settings.gridMajorEvery),
-                        func|view = me|(step) { view.sendCommandEvent(ModelTuning, [Format.toString("--gridMajorStep=%", step).toString()]) },
-                        majorStep > 0,
-                        majorStep + 1 < MajorSteps.count)
     }
 
     // Adds the toggle of `option` to the options.
@@ -1497,7 +1414,8 @@ impl ModelView
     }
 
     // Gives the lens every option, in the order of the options sheet: a switch reads as the
-    // command that flips it, a stepper as one command each way.
+    // command that flips it, a stepper as one command each way. The diagnostics of the renderer
+    // appear once something is typed.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         .describeTuningCommands(entries)
@@ -1563,7 +1481,6 @@ impl ModelView
             entries.add(strings.cmd_DecreaseExposure, .Minus, func|view = me|() { view.stepExposure(-1) }, disabled: stops <= -ExposureMax, bindId: "scope.model.exposureDown")
         }
 
-        entries.addCommand(switchWording(.DebugDisplay).bindId, me)
         for option in DisplaySwitches
         {
             entries.addCommand(switchWording(option).bindId, me)
@@ -1920,12 +1837,10 @@ private const ModelTuning = "scope.model.configure"
 
 private struct ModelTuningOptions
 {
-    quality:       Prism.RenderQuality
-    debugView:     Prism.ProbeDebugView
-    playing:       bool
-    clip:          u32
-    gridCellStep:  s32
-    gridMajorStep: s32
+    quality:    Prism.RenderQuality
+    diagnostic: String
+    playing:    bool
+    clip:       u32
 }
 
 private impl ModelView
@@ -1935,9 +1850,7 @@ private impl ModelView
         var options: ModelTuningOptions
         let parsed = catch CommandLine.parse(ref options, arguments) { return; }
         if (parsed.isSet.clip and (not options.clip or options.clip > .clipNames.count)) or
-           (parsed.isSet.playing and .clipNames.isEmpty()) or
-           (options.gridCellStep < -1 or options.gridCellStep > 1) or
-           (options.gridMajorStep < -1 or options.gridMajorStep > 1)
+           (parsed.isSet.playing and .clipNames.isEmpty())
         {
             return
         }
@@ -1947,19 +1860,12 @@ private impl ModelView
             .setQuality(options.quality)
         }
 
-        if parsed.isSet.debugView
+        if parsed.isSet.diagnostic
         {
-            .setRenderDebugView(options.debugView)
-        }
-
-        if options.gridCellStep
-        {
-            .stepGridCellSize(options.gridCellStep)
-        }
-
-        if options.gridMajorStep
-        {
-            .stepGridMajor(options.gridMajorStep)
+            if let diagnostic = diagnosticNamed(options.diagnostic)
+            {
+                catch .showDiagnostic(deref diagnostic) {}
+            }
         }
 
         if parsed.isSet.clip
@@ -1989,17 +1895,19 @@ private impl ModelView
             entries.addInvocation(ModelTuning, [option.toString()], title, .Options, checked: .settings.quality == quality)
         }
 
-        for mode in RenderDebugViews
+        // A view of a renderer buffer that is not an inspection view, offered to whoever
+        // searches for it, as `scope.model.setDiagnostic` offers it to automation.
+        let shown = .diagnostic()
+        for ref entry in Diagnostics where entry.lighting == "" and (entry.screen == .None or not Slice.contains(InspectionViews, entry.screen))
         {
-            let title  = Format.toString("% · %", local.ui_RenderDiagnostics, renderDebugLabel(mode))
-            let option = Viewer.enumOption("debugView", mode)
-            entries.addInvocation(ModelTuning, [option.toString()], title, .Information, checked: .settings.renderDebugView == mode)
+            let title = Format.toString("% · %", local.ui_Diagnostic, diagnosticLabel(deref entry))
+            entries.addInvocation(ModelTuning,
+                                  [Format.toString("--diagnostic=%", entry.name).toString()],
+                                  title,
+                                  .Information,
+                                  checked: shown.name == entry.name,
+                                  disabled: not .canShowRenderView(entry.screen))
         }
-
-        entries.addInvocation(ModelTuning, ["--gridCellStep=-1"], Format.toString("% −", local.ui_GridCellSize), .Minus)
-        entries.addInvocation(ModelTuning, ["--gridCellStep=1"], Format.toString("% +", local.ui_GridCellSize), .Plus)
-        entries.addInvocation(ModelTuning, ["--gridMajorStep=-1"], Format.toString("% −", local.ui_GridMajorEvery), .Minus)
-        entries.addInvocation(ModelTuning, ["--gridMajorStep=1"], Format.toString("% +", local.ui_GridMajorEvery), .Plus)
 
         if not .clipNames.isEmpty()
         {

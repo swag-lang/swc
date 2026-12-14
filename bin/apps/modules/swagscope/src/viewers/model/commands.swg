@@ -19,8 +19,7 @@ impl ModelCommands
     const Diagnostic   = "scope.model.setDiagnostic"
 
     const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic]
-    const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Bounds, .Normals,
-                                      .Wireframe, .DebugDisplay]
+    const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Wireframe, .Bounds, .Normals]
 
     func switchFor(id: WndId)->maybe *const ViewSwitch
     {
@@ -84,7 +83,7 @@ impl IActionUI for ModelCommands
             case .Diagnostic:
                 evt.name         = "Set Model Diagnostic"
                 evt.help         = "Select a diagnostic for the rendered model."
-                evt.argumentHelp = "Use --view with normal, probes, probe-state, probe-light, probe-depth, bvh, diffuse, ao, reflections, motion, direct, or unshadowed."
+                evt.argumentHelp = "Use --view with normal, shading-normals, roughness, ao, diffuse, reflections, reflection-hits, bent-normals, motion, probes, probe-state, probe-light, probe-depth, bvh, direct, or unshadowed."
             }
 
             return true
@@ -93,23 +92,15 @@ impl IActionUI for ModelCommands
         var glyph: ThemeIcons
         if let found = ModelCommands.switchFor(cxt.id)
         {
-            let option   = deref found
-            let wording  = switchWording(option)
-            let disabled = option == .Grid and not view.canShowGrid()
+            let option  = deref found
+            let wording = switchWording(option)
+            let on      = view.settings.isOn(option)
             evt.name          = wording.label
-            evt.longName      = view.settings.isOn(option) and not disabled ? wording.hide : wording.show
+            evt.longName      = on ? wording.hide : wording.show
             evt.toolTip       = evt.longName
-            evt.checked       = view.settings.isOn(option) and not disabled
-            evt.disabled      = disabled
-            evt.updatedFields |= .LongName | .Checked | .Disabled
-            if disabled
-            {
-                evt.reason        = strings.ui_EnableDebugForGrid
-                evt.toolTip       = evt.reason
-                evt.updatedFields |= .Reason
-            }
-
-            glyph = wording.icon
+            evt.checked       = on
+            evt.updatedFields |= .LongName | .Checked
+            glyph             = wording.icon
         }
         else
         {
@@ -147,11 +138,7 @@ impl IActionUI for ModelCommands
         if let found = ModelCommands.switchFor(cxt.id)
         {
             let option = deref found
-            if option != .Grid or view.canShowGrid()
-            {
-                view.setSwitch(option, not view.settings.isOn(option))
-            }
-
+            view.setSwitch(option, not view.settings.isOn(option))
             return true
         }
 

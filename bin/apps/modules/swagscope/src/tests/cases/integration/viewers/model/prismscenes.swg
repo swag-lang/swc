@@ -37,7 +37,6 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
     let view = assume cast(*Viewers.Model.ModelView, window.currentView)
     view.restoreSceneLighting()
     view.setSwitch(.Grid, false)
-    view.setSwitch(.DebugDisplay, false)
     Swag.check(view.nodeCount > 0 and
                view.meshCount > 0 and
                view.triangleCount > 0 and

@@ -3845,3 +3845,33 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   crosses texel-wide gaps between the arcade's casters, or whether the self-test of the filter
   atlas lets the sheet's own back through.
 - Done when: the green curtain shows no pixel brighter than its lit neighborhood at rest.
+
+### std.prism.050 — Describe the view's settings and diagnostics to the host that shows them
+
+- Evidence: Swag Scope's model viewer restates Prism's vocabulary by hand: the cases of
+  `Prism.ScreenSpaceDebugView`, `Prism.ProbeDebugView` and `Prism.RenderQuality`, their labels,
+  their availability on the device and the command names that select them
+  (`viewers/model/viewer.swg`, `scope.model.setDiagnostic`). A view Prism adds reaches no host
+  until each host copies it, and each host words and groups it differently. std.prism.027 keeps
+  `Gui` tools with the application, and `Prism.ViewCommands` already gives camera, picking and
+  timing operations to any host through `Core.Commands` without a GUI.
+- Decision: `prism` does not import `gui`. Prism runs headless (thumbnails, tests, servers,
+  games without the toolkit) and sits beside `gui`, on `pixel`; importing it would bring the
+  OpenGL GUI under every renderer, and a window of its own would fix a placement that only the
+  host can choose: a page of its options sheet, a docked panel, a dialog, or nothing.
+- Next: publish, beside `Prism.ViewCommands`, a description of what a view lets a host change:
+  for each setting a canonical `prism.view.*` command name, a family (look, inspect, diagnostic,
+  performance), a kind (switch, exclusive choice, step, action), its values, its availability on
+  the current device, its value on the live view, and English wording for the host's string
+  catalog. Register those commands on the view's target like the camera commands, so a lens, an
+  MCP client and a console reach them without a GUI. Then add one presentation layer that reads
+  this description and fills `Gui` containers (an `OptionSheet.Page`, property grid rows, lens
+  entries) and offers a frame-timing panel as an ordinary `Wnd` the host places. It lives in a
+  module that imports both `prism` and `gui`, filters by family so a host can merge the look and
+  inspect settings into its own pages and keep diagnostics apart, and owns no window placement.
+  Diagnostics that need no host keep using the in-frame HUD of `Prism.DebugDraw`.
+- Done when: Swag Scope's model viewer lists its inspection views, quality presets and renderer
+  diagnostics from Prism's description instead of its own tables, a view Prism adds appears in
+  its lens and its options without a change to the viewer, and a headless test lists and runs the
+  same settings through `Core.Commands`.
+- Related: std.prism.027, app.scope.model.004

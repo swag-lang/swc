@@ -87,44 +87,12 @@ impl ModelView
     {
         var input: DiagnosticRequest
         discard try CommandLine.parse(ref input, arguments)
-        const Screens: [?] {name: string, view: Prism.ScreenSpaceDebugView} = [
-            {"diffuse", .IndirectDiffuse}, {"ao", .AmbientOcclusion}, {"reflections", .Reflections}, {"motion", .MotionVectors}]
-        const Probes: [?] {name: string, view: Prism.ProbeDebugView} = [
-            {"probes", .Probes}, {"probe-state", .ProbeState}, {"probe-light", .IrradianceAtlas}, {"probe-depth", .VisibilityAtlas}, {"bvh", .InstanceBvh}]
-
-        var screen:   Prism.ScreenSpaceDebugView
-        var probe:    Prism.ProbeDebugView
-        var lighting: string = ""
-        if input.view == "direct" or input.view == "unshadowed"
+        let diagnostic = diagnosticNamed(input.view)
+        if not diagnostic
         {
-            lighting = input.view == "direct" ? "direct" : "unshadowed"
-        }
-        else if input.view != "normal"
-        {
-            for entry in Screens where entry.name == input.view
-            {
-                screen = entry.view
-            }
-
-            for entry in Probes where entry.name == input.view
-            {
-                probe = entry.view
-            }
-
-            if screen == .None and probe == .None
-            {
-                fail BadParameterError{"Unknown model diagnostic"}
-            }
+            fail BadParameterError{"Unknown model diagnostic"}
         }
 
-        if not .canShowRenderView(screen)
-        {
-            fail SystemError{"The current graphics device does not offer that diagnostic"}
-        }
-
-        .automationLighting = lighting
-        .setRenderView(screen)
-        .setRenderDebugView(probe)
-        .cameraRevision += 1
+        try .showDiagnostic(deref diagnostic)
     }
 }

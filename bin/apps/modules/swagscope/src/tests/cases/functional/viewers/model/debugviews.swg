@@ -114,7 +114,7 @@ func debugViewScene()->Prism.Scene
 // label, lens commands and binding.
 #test
 {
-    let switches: [?] Viewers.Model.ViewSwitch = [.EnvironmentBackground, .DebugDisplay, .Grid, .Bounds, .Normals, .Wireframe]
+    let switches: [?] Viewers.Model.ViewSwitch = [.EnvironmentBackground, .Grid, .Wireframe, .Bounds, .Normals]
     var bindings: Array!{String}
     for option in switches
     {
@@ -137,19 +137,44 @@ func debugViewScene()->Prism.Scene
         bindings.add(wording.bindId)
     }
 
-    // The inspection switches start with the grid, whose steppers follow it in the options.
-    Swag.require(Viewers.Model.DisplaySwitches[0] == .Grid and Viewers.Model.DisplaySwitches.count == 4)
+    // The lens lists the drawings in the order of the options: the grid and the wireframe of the
+    // first page, then the bounds and the normals of the Inspect page.
+    Swag.require(Viewers.Model.DisplaySwitches.count == 4 and
+                 Viewers.Model.DisplaySwitches[0] == .Grid and
+                 Viewers.Model.DisplaySwitches[1] == .Wireframe)
+    for option, index in Viewers.Model.InspectionSwitches
+    {
+        Swag.require(Viewers.Model.DisplaySwitches[index + 2] == option)
+    }
 }
 
-// Debug Display hides the inspection drawings and the grid while retaining their settings.
+// Every drawing starts hidden and is shown by its own switch alone.
 #test
 {
     var settings: Viewers.Model.ViewerSettings
-    Swag.require(not settings.shows(.Grid))
-    settings.setOn(.EnvironmentBackground, true)
+    for option in Viewers.Model.DisplaySwitches
+    {
+        Swag.require(not settings.isOn(option))
+    }
+
     settings.setOn(.Grid, true)
-    settings.setOn(.DebugDisplay, false)
-    Swag.require(not settings.shows(.Grid) and settings.isOn(.Grid) and settings.shows(.EnvironmentBackground))
-    settings.setOn(.DebugDisplay, true)
-    Swag.require(settings.shows(.Grid))
+    Swag.require(settings.isOn(.Grid) and not settings.isOn(.Wireframe))
+}
+
+// Each diagnostic of the renderer has one name, and the first shows the shaded model.
+#test
+{
+    let first = Viewers.Model.Diagnostics[0]
+    Swag.require(first.name == "normal" and
+                 first.screen == .None and
+                 first.probe == .None and
+                 first.lighting == "")
+    for entry, index in Viewers.Model.Diagnostics
+    {
+        Swag.require(Viewers.Model.diagnosticNamed(entry.name) == ref Viewers.Model.Diagnostics[index])
+    }
+
+    Swag.require(Viewers.Model.diagnosticNamed("bvh")!.probe == .InstanceBvh)
+    Swag.require(Viewers.Model.diagnosticNamed("reflection-hits")!.screen == .ReflectionHits)
+    Swag.require(Viewers.Model.diagnosticNamed("unknown") == null)
 }

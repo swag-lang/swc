@@ -96,7 +96,7 @@ func encodeBc1Block(pixels: [16] u32, target: [*] u8)
     {
         const FirstWeights: [4] f32 = [3, 0, 2, 1]
         var aa, ab, bb: f32
-        var ax, bx: Vector3
+        var ax, bx:     Vector3
         for color, texel in colors
         {
             let a = FirstWeights[(best.indices >> (texel * 2)) & 3]
@@ -121,7 +121,8 @@ func encodeBc1Block(pixels: [16] u32, target: [*] u8)
 
     for byte in 4
     {
-        target[byte]     = cast(u8, best.endpoints >> (byte * 8))
-        target[byte + 4] = cast(u8, best.indices >> (byte * 8))
+        let shift = byte * 8
+        target[byte]     = cast(u8, (best.endpoints >> shift) & 0xFF)
+        target[byte + 4] = cast(u8, (best.indices >> shift) & 0xFF)
     }
 }

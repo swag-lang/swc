@@ -264,6 +264,13 @@ impl VulkanDevice
     }
 }
 
+// Returns the number of shader compilations performed by the active device.
+internal func shaderCompileCount(device: IDevice)->u64
+{
+    let vulkan = assume cast(*VulkanDevice, device)
+    return vulkan.shaders().stats().compiled
+}
+
 #[Swag.CallingConvention(.C)]
 private func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEXT,
                                  _: VkDebugUtilsMessageTypeFlagsEXT,

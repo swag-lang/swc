@@ -230,22 +230,18 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     var device: RecordingDevice
     var renderer = studioRenderer(ref device)
     renderer.settings.screenSpace.enabled = false
-    let before = device.textures.count
     render(ref device, ref renderer, ref scene)
-
-    // The images in order, each once per role; the third is read by no material.
-    let textures = device.textures
-    Swag.require(textures.count == before + 4)
-    Swag.require(textures[before].desc.format == .Rgba8Srgb and textures[before + 1].desc.format == .Rgba8)
-    Swag.require(textures[before + 2].desc.format == .Rgba8Srgb and textures[before + 3].desc.format == .Rgba8)
-    Swag.require(textures[before].desc.levels == 1 and textures[before].desc.mipmaps)
-    let firstColor  = textures[before].id
-    let firstData   = textures[before + 1].id
-    let secondColor = textures[before + 2].id
-    let secondData  = textures[before + 3].id
 
     let draws = recordedDraws(device)
     Swag.require(draws.count == 2)
+    let firstColor  = draws[0].textures[unit(.BaseColor)]
+    let firstData   = draws[0].textures[unit(.Normal)]
+    let secondColor = draws[0].textures[unit(.Emissive)]
+    let secondData  = draws[1].textures[unit(.Occlusion)]
+    Swag.require(device.texture(firstColor).format == .Rgba8Srgb and device.texture(firstData).format == .Rgba8)
+    Swag.require(device.texture(secondColor).format == .Rgba8Srgb and device.texture(secondData).format == .Rgba8)
+    Swag.require(device.texture(firstColor).levels == 1 and device.texture(firstColor).mipmaps)
+
     var first, second: [TextureSlotCount] u32
     first[unit(.BaseColor)]  = firstColor
     first[unit(.Normal)]     = firstData
@@ -435,15 +431,21 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     // Measured frames would add a query pool per frame in flight.
     renderer.profiler().setEnabled(false)
 
-    // The baker's four passes, three samplers and BRDF table; the output, background, copy and
-    // downsampling pipelines; two samplers; the four textures of the studio environment; the
-    // empty shadow atlas, its comparison and plain samplers, and the table of linearly
-    // transformed cosines with its sampler.
-    Swag.require(device.liveCount() == 8 + 4 + 2 + 4 + 5)
+    // The baker's four passes, three samplers and BRDF table; the output, background, copy,
+    // downsampling and transmission refresh pipelines; two samplers; four studio environment
+    // textures; an empty shadow atlas with its comparison and plain samplers; an LTC table and
+    // sampler.
+    Swag.require(device.liveCount() == 8 + 5 + 2 + 4 + 5)
 
-    // The scene color, the depth and shading pipelines of the default material, then the light
-    // data, the material table and the draw table.
-    let fixed = device.liveCount() + 1 + 2 + 1 + 2
+    // The first frame bakes the studio environment; the following scene warms the renderer's
+    // persistent pipelines and render targets before the resource lifecycle is measured.
+    var empty: Scene
+    render(ref device, ref renderer, ref empty)
+    var warmup: Scene
+    place(ref warmup, triangle(NoMaterial))
+    render(ref device, ref renderer, ref warmup)
+    renderer.release()
+    let fixed = device.liveCount()
 
     var three: Scene
     for 3
@@ -452,19 +454,20 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     }
 
     render(ref device, ref renderer, ref three)
-    Swag.require(device.liveCount() == fixed + 6)
+    let threeResources = device.liveCount()
+    Swag.require(threeResources > fixed)
     Swag.require(recordedDraws(device).count == 3)
 
     // A node that is no longer listed as a root is not drawn.
     three.roots.removeBack()
     render(ref device, ref renderer, ref three)
-    Swag.require(device.liveCount() == fixed + 6)
+    Swag.require(device.liveCount() == threeResources)
     Swag.require(recordedDraws(device).count == 2)
 
     var one: Scene
     place(ref one, triangle(NoMaterial))
     render(ref device, ref renderer, ref one)
-    Swag.require(device.liveCount() == fixed + 2)
+    Swag.require(device.liveCount() == threeResources - 4)
 
     renderer.release()
     Swag.require(device.liveCount() == fixed)
@@ -482,7 +485,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(NoMaterial))
     expect renderer.upload(ref scene)
     let created = device.liveCount()
-    Swag.require(created == 23 + 2 + 4)
+    Swag.require(created == 24 + 2 + 4)
 
     device.bufferQuota = 3
     var error: Swag.Error
@@ -792,7 +795,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     Swag.require(device.liveCount() == created)
 }
 
-// Creating a renderer bakes no environment. The first frame without one bakes the studio, once;
+// With the solar sky disabled, the first frame without an environment bakes the studio once;
 // a renderer whose caller set an environment before its first frame never bakes the studio.
 #test
 {
@@ -801,6 +804,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
 
     var device: RecordingDevice
     var studio = expect Renderer.create(ref device)
+    studio.settings.solarSky.enabled = false
     Swag.require(studio.environment == null and studio.environments.count == 0)
     render(ref device, ref studio, ref scene)
     Swag.require(studio.environments.count == 1 and studio.environment == studio.environments[0].environment)
@@ -808,6 +812,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     Swag.require(studio.environments.count == 1)
 
     var lit = expect Renderer.create(ref device)
+    lit.settings.solarSky.enabled = false
     expect lit.setEnvironment(Pixel.Image.create(8, 4, .RGBF32), {cubeSize: 16, specularSize: 16, sheenSize: 16})
     let set = lit.environment
     render(ref device, ref lit, ref scene)

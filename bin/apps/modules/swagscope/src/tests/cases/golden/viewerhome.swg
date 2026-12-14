@@ -5,8 +5,8 @@ using Core, Pixel, Gui
 
 // The home is a page of what was read lately: the last file as a card with its picture, how far
 // it was read and the action that takes it up again; the files before it as tiles with their
-// pictures and times; the folders explored lately as chips. The tile under the pointer is ringed
-// and offers its removal. One picture at rest and one in use.
+// pictures and times. The places stand beside the reading, in sections. The tile under the pointer
+// is ringed and offers its removal. One picture at rest and one in use.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -25,19 +25,24 @@ using Core, Pixel, Gui
     Swag.require(ViewerHome.openedText(home.rows[3].opened, HomeNow) == appStrings().home_Yesterday)
     Swag.require(Format.toString(appStrings().home_ResumeShare, 38) == home.resumeButton.text())
     Swag.require(home.restartButton.isLocallyVisible() and home.clearButton.isLocallyVisible())
-    Swag.require(home.openButton.isLocallyVisible() and home.exploreButton.isLocallyVisible())
+    Swag.require(not home.openButton.isLocallyVisible() and not home.exploreButton.isLocallyVisible())
     Swag.require(home.openButton.text() == appStrings().home_OpenFile)
 
     // Every part shares the left edge of the column, and the Clear menu ends the tiles' label.
     let place = home.layout()
     Swag.require(place.hero.x == place.column.x and place.recentLabel.x == place.column.x)
-    Swag.require(home.pictureRect(1).x == place.column.x and home.placeRect(0).x + ViewerHome.PlaceInset == place.column.x)
-    Swag.require(home.clearButton.position.right() == place.recentLabel.right() and place.showPlaces)
+    Swag.require(home.pictureRect(1).x == place.column.x and home.placeRect(0).x + ViewerHome.PlaceInset == place.places.x)
+    Swag.require(home.clearButton.position.right() == place.recentLabel.right())
+    Swag.require(place.sideActions and place.places.x == place.column.right() + ViewerHome.PlacesGap)
     Swag.require(home.resumeButton.position.x == place.heroText.x)
-    Swag.require(home.openButton.position.y == place.actions and home.exploreButton.position.right() == place.column.right())
-    Swag.require(home.openButton.position.x - place.column.x > Painter.measureString(appStrings().home_Invite, home.theme().createDefaultFont(ViewerHome.FontSize)).width)
-    Swag.require(host.mouseTargetAt(home.localToSurface(home.openButton.position.center())) == home.openButton)
-    Swag.require(host.mouseTargetAt(home.localToSurface(home.exploreButton.position.center())) == home.exploreButton)
+
+    // The direct actions head the places as rows of the list, under a label level with the card's,
+    // and the invitation to drop is their foot.
+    let openRow = home.actionRect(0)
+    Swag.require(openRow.y == place.actions and place.actions == place.heroLabel.bottom() + ViewerHome.LabelGap)
+    Swag.require(openRow.x == home.placeRect(0).x and home.actionRect(1).y == openRow.bottom())
+    Swag.require(place.line > home.actionRect(1).bottom() and place.places.y > place.line)
+    Swag.require(host.mouseTargetAt(home.localToSurface(openRow.center())) == home)
     for index in 1 until home.rows.count
     {
         Swag.require(home.rows[index].attempted)

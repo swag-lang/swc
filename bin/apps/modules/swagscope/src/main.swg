@@ -103,9 +103,10 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
     surface.setTitle(ProductName)
 
     let workspace = ViewerWorkspace.create(surface.wnd, #move index)
-    workspace.automation    = automation
-    workspace.startupWindow = bounds
+    workspace.automation                   = automation
+    workspace.startupWindow                = bounds
     workspace.primary.home.useSystemPlaces = true
+    workspace.primary.home.useDrives       = true
     workspace.primary.home.refresh()
     return workspace
 }

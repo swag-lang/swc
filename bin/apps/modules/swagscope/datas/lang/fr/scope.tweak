@@ -280,9 +280,13 @@ home_ResumeAt Reprendre à %
 home_ResumePage Reprendre page % sur %
 home_ResumeShare Reprendre à % %%
 home_PageShort p. % / %
+home_OpenSection Ouvrir
+home_Pinned Épinglés
 home_Folders Dossiers
+home_Drives Lecteurs
+home_RecentFolders Dossiers récents
+home_Unavailable indisponible
 home_Places Emplacements
-home_NoPlaces Aucun emplacement connu n'est disponible.
 home_Clear Effacer
 home_RemoveRecent Retirer des fichiers récents
 home_RemoveRecentTitle Retirer le fichier récent

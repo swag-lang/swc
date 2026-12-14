@@ -72,6 +72,48 @@ using Core, Pixel, Video, Gui, Viewers
     Swag.require(explorer.entries[0].texture.handle == texture.handle)
 }
 
+// The Explorer fits a composed thumbnail in a wide tile and preserves both ends after caching.
+#test
+{
+    var image = Image.create(320, 320, .RGB8)
+    image.visitPixels()
+    {
+        let edge = y < 28 or y >= 292
+        pix[0] = edge ? 220 : 0
+        pix[1] = 0
+        pix[2] = edge ? 0 : 220
+    }
+
+    image.metadata.add(ImageMetadata{tag: Viewers.Model.FramedThumbnailTag, value: "1"})
+    ThumbnailFraming.labelImage(ref image)
+    let path = Testing.tempFilePath("scope-contain-thumbnail-", ".png")
+    defer catch File.delete(path)
+    expect ThumbnailCache.write(path, ref image)
+    let cached = ThumbnailCache.read(path)
+    Swag.require(cached.isValid())
+    let framing = ThumbnailFraming.fromImage(ref cached)
+    Swag.require(framing.contain)
+
+    var host: Testing.HeadlessHost
+    let window   = boardWindow(ref host, true, films: false, width: 880, height: 560)
+    let explorer = unwrap window.explorer
+    let texture  = host.app.renderer.addImage(ref cached)
+    explorer.entries.add({name: "Model.glb", path: "Model.glb", texture: texture, framing: framing, attempted: true})
+    explorer.forceBoard(true, .Grid)
+    showBoard(ref host, window, "Models", "Scenes")
+
+    let grid = explorer.grid
+    let tile = grid.tileRect(0)
+    Swag.require(tile.width > tile.height)
+    let drawn = host.renderSettled(ref host.surfaceWnd)
+    for y in [tile.y + 5, tile.bottom() - 5]
+    {
+        let point = grid.localToSurface(Math.Point{tile.horzCenter(), y})
+        let color = drawn.pixelColor(cast(s32, point.x), cast(s32, point.y))
+        Swag.require(color.r > 200 and color.b < 10)
+    }
+}
+
 // Portrait video inside a wide canvas can have bands wider than a quarter of the frame.
 #test
 {

@@ -4449,7 +4449,7 @@ impl ExplorerGrid
         options.previewPainter = func|grid = me, index|(_, painter, tile)->bool
         {
             let entry = ref grid.explorer.entries[index]
-            if entry.texture.isValid() and entry.framing.specimen
+            if entry.texture.isValid() and (entry.framing.specimen or entry.framing.contain)
             {
                 entry.framing.paint(grid, painter, entry.texture, tile, .Grid, .None)
                 return true

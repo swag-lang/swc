@@ -24,6 +24,7 @@ struct ThumbnailFraming
     private offsets: [2, 5] u8
     private valid:   bool
     specimen:        bool
+    contain:         bool
 }
 
 impl ThumbnailFraming
@@ -32,9 +33,9 @@ impl ThumbnailFraming
     private const Aspects = [1.0 / ExplorerGrid.TileAspect, 1.0 / ExplorerFilmTileAspect,
                              1.0 / ExplorerGrid.PosterAspect, 1.0_f32, ViewerHome.HeroWidth / ViewerHome.HeroHeight]
 
-    private func isSpecimen(image: *const Image)->bool
+    private func hasLabel(image: *const Image, tag: string)->bool
     {
-        for ref record in image.metadata where record.isTag(cast([..] const u8, Viewers.Typeface.SpecimenThumbnailTag))
+        for ref record in image.metadata where record.isTag(cast([..] const u8, tag))
         {
             return cast(string, record.toSlice()) == "1"
         }
@@ -67,7 +68,8 @@ impl ThumbnailFraming
         if not image.isValid() or
            (image.width == 1 and image.height == 1) or
            Swag.isCancelled() or
-           isSpecimen(image)
+           hasLabel(image, Viewers.Typeface.SpecimenThumbnailTag) or
+           hasLabel(image, Viewers.Model.FramedThumbnailTag)
         {
             return
         }
@@ -98,9 +100,14 @@ impl ThumbnailFraming
     {
         func digit(value: u8)->u8 => value <= '9' ? value - '0'_u8 : value - 'A'_u8 + 10
 
-        if isSpecimen(image)
+        if hasLabel(image, Viewers.Typeface.SpecimenThumbnailTag)
         {
             return {specimen: true}
+        }
+
+        if hasLabel(image, Viewers.Model.FramedThumbnailTag)
+        {
+            return {contain: true}
         }
 
         for ref record in image.metadata where record.isTag(cast([..] const u8, Tag))
@@ -149,14 +156,15 @@ impl ThumbnailFraming
 
     mtd const paint(host: *Wnd, painter: *Painter, texture: Texture, tile: Math.Rectangle, shape: ThumbnailShape, mode: Image.SmartCropMode)
     {
-        if .specimen
+        if .specimen or .contain
         {
             let width  = cast(f32, texture.width)
             let height = cast(f32, texture.height)
             let scale  = Math.min(tile.width / width, tile.height / height)
             let frame  = Math.Rectangle{tile.horzCenter() - width * scale / 2, tile.vertCenter() - height * scale / 2,
                                         width * scale, height * scale}
-            painter.drawTexture(frame, texture, host.themeColors().softText)
+            let tint = .specimen ? host.themeColors().softText : Color.fromArgb(Argb.White)
+            painter.drawTexture(frame, texture, tint)
             return
         }
 

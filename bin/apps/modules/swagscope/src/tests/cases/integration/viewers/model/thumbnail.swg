@@ -71,6 +71,7 @@ using Core, Core.Math, Gui, Pixel
     var service: ThumbnailService
     let image = expect service.render(fileName)
     Swag.require(image.width == 320 and image.height == 320)
+    Swag.require(ThumbnailFraming.fromImage(ref image).contain)
     var left, right: u32
     for y in 320
     {

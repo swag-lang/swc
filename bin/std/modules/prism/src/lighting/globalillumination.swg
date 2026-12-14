@@ -41,6 +41,8 @@ struct GlobalIllumination
     visibilityStore: Descriptor             // The distance atlas as a storage image.
     trace:           TraceConstants         // Tables of the traced scene of the frame, for the trace.
     pipelines:       [6] PipelineHandle     // By ProbeStage.
+    rayQueryTrace:   PipelineHandle         // Variant for frames with a top-level acceleration structure.
+    traceRayQuery:   bool
     passes:          [6] ProbePass
     debug:           ProbeDebug     // The debug view of the settings.
     active:          bool           // Whether the shading of the frame reads the probes.
@@ -83,9 +85,10 @@ impl IRenderPass for ProbePass
 {
     mtd impl record(_: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
-        let probes = unwrap .probes
-        var push   = ProbePushConstants{probes.constantEntry.index, probes.raysEntry.index, probes.dataEntry.index, 0, probes.cache.descriptor.index}
-        commands.setPipeline(probes.pipelines[cast(u32, .stage)])
+        let probes        = unwrap .probes
+        var push          = ProbePushConstants{probes.constantEntry.index, probes.raysEntry.index, probes.dataEntry.index, 0, probes.cache.descriptor.index}
+        let useRayQueries = .stage == .Trace and probes.traceRayQuery
+        commands.setPipeline(useRayQueries ? probes.rayQueryTrace : probes.pipelines[cast(u32, .stage)])
 
         // The schedule pass writes the arguments of the dispatches of the others: `shaders/probecommon.glsl`.
         const ArgumentBytes = 16_u64
@@ -188,6 +191,11 @@ impl GlobalIllumination
             }
         }
 
+        if .rayQueryTrace.isValid()
+        {
+            device.destroyPipeline(.rayQueryTrace)
+        }
+
         device.destroyTexture(.irradiance)
         device.destroyTexture(.visibility)
         device.destroySampler(.sampler)
@@ -212,6 +220,8 @@ impl GlobalIllumination
         .irradianceStore = {}
         .visibilityStore = {}
         .pipelines       = [{}, {}, {}, {}, {}, {}]
+        .rayQueryTrace   = {}
+        .traceRayQuery   = false
         .active          = false
         .volume          = {}
         .lightingKnown   = false
@@ -281,26 +291,7 @@ impl GlobalIllumination
         .irradianceStore = try device.createStorageTextureDescriptor(.irradiance, 0)
         .visibilityStore = try device.createStorageTextureDescriptor(.visibility, 0)
 
-        // Each stage is the shared probe code then its own; the trace starts with the traced scene.
-        func compile(device: IDevice, define: string, stage: string, traces: bool)->PipelineHandle fail
-        {
-            var source = String.from("#version 450\n")
-            source += define
-            if traces
-            {
-                source += cast(string, RayScene.ShaderSource)
-            }
-
-            source += cast(string, ProbeCommonSource)
-            source += cast(string, CacheCommonSource)
-            source += cast(string, ProbesSource)
-            source += stage
-            let constants = traces ? #sizeof(TraceConstants) : #sizeof(ProbePushConstants)
-            return try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, constants)})
-        }
-
         .pipelines[cast(u32, ProbeStage.Schedule)] = try compile(device, "", cast(string, ScheduleSource), false)
-        .pipelines[cast(u32, ProbeStage.Trace)]    = try compile(device, "#define PROBE_TRACES\n#define TRACE_THIN_GLASS\n", cast(string, TraceSource), true)
         if settings.useRadianceCache
         {
             .pipelines[cast(u32, ProbeStage.Cache)] = try compile(device, "", cast(string, CacheSource), false)
@@ -310,6 +301,24 @@ impl GlobalIllumination
         .pipelines[cast(u32, ProbeStage.Irradiance)] = try compile(device, "#define PROBE_IRRADIANCE\n", cast(string, UpdateSource), false)
         .pipelines[cast(u32, ProbeStage.Visibility)] = try compile(device, "", cast(string, UpdateSource), false)
         .passes = [{me, .Schedule}, {me, .Trace}, {me, .Cache}, {me, .Relocate}, {me, .Irradiance}, {me, .Visibility}]
+    }
+
+    // Each stage is the shared probe code followed by its own; the trace starts with the traced scene.
+    private func compile(device: IDevice, define: string, stage: string, traces: bool)->PipelineHandle fail
+    {
+        var source = String.from("#version 450\n")
+        source += define
+        if traces
+        {
+            source += cast(string, RayScene.ShaderSource)
+        }
+
+        source += cast(string, ProbeCommonSource)
+        source += cast(string, CacheCommonSource)
+        source += cast(string, ProbesSource)
+        source += stage
+        let constants = traces ? #sizeof(TraceConstants) : #sizeof(ProbePushConstants)
+        return try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, constants)})
     }
 
     // Places the cascades using the scene bounds and eye, then counts the frame.
@@ -329,13 +338,26 @@ impl GlobalIllumination
         try device.writeBuffer(.constantBuffer, 0, Swag.makeSlice(cast([*] const u8, ref .constants), #sizeof(GpuProbeVolume)))
     }
 
-    // Stamps the frame of the last edit of the incident light in the constants: from there each
-    // probe restarts the ramp of its irradiance blends, so it responds quickly to the edit, then
-    // averages again as its updates since the edit grow. A batched update of the traced geometry,
-    // as streamed primitives enter or leave it, is such an edit. Camera movement and the noise in
-    // one batch of rays cannot trigger this.
-    mtd setLighting(scene: *const RayScene)
+    // Prepares the probe trace and stamps the last edit of its geometry or incident light.
+    mtd prepareTrace(device: IDevice, scene: *const RayScene) fail
     {
+        .traceRayQuery = scene.frame.structures[0] != 0
+        let pipeline = .traceRayQuery ? ref .rayQueryTrace : ref .pipelines[cast(u32, ProbeStage.Trace)]
+        if not pipeline.isValid()
+        {
+            // The software path has no query instructions even when its device supports them.
+            const TraceDefines = "#define PROBE_TRACES\n#define TRACE_THIN_GLASS\n"
+            var defines = String.from(TraceDefines)
+            if not .traceRayQuery
+            {
+                defines += "#undef PRISM_RAY_QUERY\n"
+            }
+
+            deref pipeline = try compile(device, defines, cast(string, TraceSource), traces: true)
+        }
+
+        // The probes restart their irradiance blend at an edit, including a batch of streamed
+        // geometry changes. Camera movement and the noise of a ray batch cannot restart it.
         let lights             = Swag.makeSlice(cast([*] const u8, cast(*const void, scene.punctual.toSlice().buffer)), scene.punctual.count * #sizeof(TracedLight))
         let worldToEnvironment = Swag.makeSlice(cast([*] const u8, ref scene.frame.environmentRotation), #sizeof(Matrix4x4))
         let environment        = Swag.makeSlice(cast([*] const u8, ref scene.frame.environment), #sizeof(Vector4))

@@ -54,6 +54,39 @@ Its first list writes through a bindless storage descriptor without declaring th
 tracked encoder. The result stayed zero when an isolated replay added that write dependency
 before dispatch. The cause of the one-triangle failure remains open.
 
+## Software probe trace specialization
+
+An isolated A/B build from `9d5e403e5d` compiled the probe trace either with both traversal
+paths or with software BVH traversal only. On the Arc, Sponza ran at 640 × 360 with
+`-load Decoded -settle-frames 120 -samples 1 -gi true -environment-intensity 0` and
+`-probe-ray-queries false`. Both shader variants were warmed before alternating control,
+variant, variant, control. Every timing series retained 119 GPU samples.
+
+| Authored camera | Rays per frame | Probe trace median before / after (ms) | Probe trace p95 before / after (ms) | GPU frame median before / after (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 65,536 | 2.834 / 2.636 | 5.189 / 4.169 | 8.487 / 8.202 |
+| 0 | 131,072 | 5.363 / 4.984 | 8.749 / 7.583 | 11.512 / 11.275 |
+| 1 | 65,536 | 3.587 / 3.341 | 5.606 / 5.303 | 8.627 / 8.475 |
+| 1 | 131,072 | 6.335 / 5.919 | 10.779 / 10.049 | 11.681 / 11.193 |
+
+Each cell averages the corresponding statistic from the two runs. The pass median fell
+6.6–7.1% across the four configurations. All camera 1 PNGs matched byte for byte within
+each budget. Three of four PNGs matched in each camera 0 set. The one-pixel differences
+were at most two RGB codes in one variant run at 65,536, and four codes in one control
+run at 131,072.
+
+The production renderer creates the selected probe pipeline on first use. Frames with no
+top-level acceleration structure compile software traversal alone. Frames with a top-level
+structure use the existing combined shader.
+
+The Release benchmark built from `dcef2684c3` with the production change then ran the same
+65,536-ray profile under Khronos synchronization validation. Camera 1 with
+`-probe-ray-queries false` matched the isolated control and variant PNG byte for byte.
+Camera 0 with `-probe-ray-queries true` matched the earlier GI-off-equivalent image. Each run
+reported 120 sampled probe-trace frames and zero validation messages. The specialization
+preserves the known behavior of the mixed pipeline while the ray-query correctness issue
+remains open.
+
 ## Streamed GI proxy batch size
 
 Sponza ran at 640 × 360 from camera 0 with `-load Streamed -defer-meshes true -samples 1

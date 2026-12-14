@@ -3922,7 +3922,7 @@ private impl Renderer
             try .prepareTracedFrame(world, traced, toLight)
         }
 
-        .globalIllumination.setLighting(ref .rayScene)
+        try .globalIllumination.prepareTrace(.device, ref .rayScene)
         try .globalIllumination.writeConstants(.device)
         return true
     }

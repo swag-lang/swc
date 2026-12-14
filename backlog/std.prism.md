@@ -3800,6 +3800,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   tested ray budgets. Software traversal produced diffuse bounce. The Cornell comparison failed
   on the same adapter, and the isolated one-triangle query returned a zero result.
   [Ray-query measurements](../docs/reports/prism/intel-arc-ray-queries.md#sponza-diffuse-gi)
+- Evidence: compiling only software traversal for frames without a top-level acceleration
+  structure reduced Sponza's median probe trace by 6.6–7.1% on Intel Arc across two cameras
+  and two ray budgets. The renderer selects the traversal pipeline from the acceleration
+  structure available to the frame.
 - Next: isolate the one-triangle failure on Intel before comparing traversal cost. Measure the
   software path on a ray-query-free device. Add parallax-corrected reflection captures and
   offline-baked probes for static scenes.

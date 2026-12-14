@@ -22,7 +22,7 @@ checks the size, alignment and field offsets of every structure against the C ru
 The integration cases carry the tag `integration.renderer.vulkan` and run only when selected:
 
 ```sh
-python3 tools/linux-tests.py std --compiler <swc> --build-cfg release --module vulkan \
+python3 tools/tool.py linux-tests std --compiler <swc> --build-cfg release --module vulkan \
     --test-tag integration.renderer.vulkan --output-dir <new directory>
 ```
 

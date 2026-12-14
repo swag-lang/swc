@@ -1,8 +1,7 @@
 # Repository tools
 
-Workspace launchers in this directory are Windows batch files. Each calls the checkout's existing
-compiler directly; launching a tool no longer compiles a Swag script first. Build the compiler
-once with `tools\devmode.bat` or `tools\release.bat` before using the launchers.
+Use `tools/tool.py` for repository builds, tests, documentation and host setup. It requires
+Python 3.9 or newer. Run the examples with `python` on Windows and `python3` on Linux.
 
 Run the checkout's own compiler whenever more than one worktree exists. `dm` selects
 `bin\swc.dm.exe`; without it, tools use `bin\swc.exe`. Tool compiler calls detect the available
@@ -13,7 +12,7 @@ Compiler options can be forwarded after the command and module.
 
 ## Directory layout
 
-The root contains build, workspace and campaign entry points. Other tools are grouped by purpose:
+The root contains the command runner and its host helpers. Other tools are grouped by purpose:
 
 | Directory | Purpose |
 | --- | --- |
@@ -26,22 +25,20 @@ The root contains build, workspace and campaign entry points. Other tools are gr
 | `help/` | Generate website assets and audit published API pages. |
 | `design/` | Refresh charter images from approved application goldens. |
 | `compiler/` | Check workspace dependency tracking and build determinism. |
-| `benchmarks/` | Benchmarks and their fixtures. |
+| `benchmarks/` | Benchmark programs and inputs. Measurement results live in [docs/reports/](../docs/reports/README.md). |
 | `tagbin-reference/` | Independent TagBin reference codec and vectors. |
 | `tests/` | Test the repository tools. |
 
 Generated outputs stay with the module or application that consumes them. Run source generators
 from the repository root unless their usage says otherwise.
 
-For application iteration, use the default `bin\swc.exe` by omitting `dm` or `-DevMode`. Reserve
-`swc.dm.exe` for debugging compiler problems. `-bc` and `-Configuration` select the compiled
+For application iteration, use the default `bin\swc.exe` by omitting `dm`. Reserve
+`swc.dm.exe` for debugging compiler problems. `-bc` and `--configuration` select the compiled
 program configuration independently.
 
 ## Shared Windows and Linux launchers
 
-Workspace commands and test selection live in `tool.py` and require Python 3.9 or newer.
-Call `tool.py` directly for automation. On Windows, use `python` and the same arguments.
-The workspace and test batch files delegate to this command.
+Workspace commands resolve the checkout compiler and forward its arguments.
 
 ```sh
 python3 tools/tool.py unittests dm sema
@@ -60,7 +57,7 @@ workspace fixtures and the ordinary tests of the standard modules, examples, app
 reference. It stops on failure by default and preserves the failing exit status. Dynamic-library
 fixtures use the host extension.
 WinFsp packaging runs only on Windows. Python routing tests cover both host command plans;
-the PowerShell probes under `tools/tests` exercise the Windows entry points themselves.
+the PowerShell probes under `tools/tests` exercise the runner against a native Windows compiler stand-in.
 
 Program configurations and `--rebuild`/`--rebuild-module` select the Swag stages' builds.
 Internal C++ tests manage their own compiled fixtures and rebuilds.
@@ -71,36 +68,30 @@ those defaults.
 
 ## Local Linux session from Windows
 
-With Ubuntu WSL 2 installed and a clone at `~/swag/swc`, open `tools\linux.bat` to enter
-an interactive Linux shell in that clone. The complete repository, including `tools/`, lives
-there; no separate copy of the tools is needed. Inside the shell, the same workspace launcher
-names and arguments work on both systems:
+With Ubuntu WSL 2 installed and a clone at `~/swag/swc`, open `python tools/tool.py wsl` to enter
+an interactive Linux shell in that clone. Inside it, use the same commands and arguments:
 
 ```sh
-apps.bat build swagscope
-apps.bat test swagscope --test-file commandpresentation.swg
-apps.bat run swagscope
-std.bat test gui --test-file appearancebutton.swg
+python3 tools/tool.py apps build swagscope
+python3 tools/tool.py apps test swagscope --test-file commandpresentation.swg
+python3 tools/tool.py apps run swagscope
+python3 tools/tool.py std test gui --test-file appearancebutton.swg
 ```
 
-In Windows CMD, `.bat` runs the batch launcher. In the Linux shell, Bash maps that same command
-to the shared Python tool engine. `dm`, `-bc release`, `--test-file` and the other compiler options
-keep their positions and meaning. `release.bat` builds the Linux Release compiler and refreshes its
-runtime beside it. The session sets `SWAG_SOURCE`, `SWAG_PATH`, `SWC_BUILD_DIR`, `SWC_COMPILER`,
-`SWC_DEVMODE_COMPILER`, `TMPDIR` and the compiler search path. WSLg displays Linux application
-windows on the Windows desktop. The underlying Python interface remains available for scripting.
+The session sets `SWAG_PATH`, `SWC_BUILD_DIR`, `SWC_COMPILER`, `SWC_DEVMODE_COMPILER`, `TMPDIR` and
+the compiler search path. WSLg displays Linux application windows on the Windows desktop.
 
 From Windows:
 
 ```bat
-tools\linux.bat
-tools\linux.bat sync
-tools\linux.bat build
-tools\linux.bat --release build
-tools\linux.bat test compiler
-tools\linux.bat test std --module core --execution native
-tools\linux.bat --release test apps --module swagscope --execution native
-tools\linux.bat exec pwd
+python tools/tool.py wsl
+python tools/tool.py wsl sync
+python tools/tool.py wsl build
+python tools/tool.py wsl --release build
+python tools/tool.py wsl test compiler
+python tools/tool.py wsl test std --module core --execution native
+python tools/tool.py wsl --release test apps --module swagscope --execution native
+python tools/tool.py wsl exec pwd
 ```
 
 `sync` fetches committed `master` changes from the Windows checkout containing this launcher,
@@ -123,8 +114,8 @@ One-time prerequisites: `g++-14` (GCC 13 lacks `<print>`) and `libegl1` for the 
 stages (`apt-get install -y g++-14 libegl1`).
 
 ```sh
-python3 tools/linux-build.py --build-dir /abs/build --configuration devmode --cxx g++-14
-python3 tools/linux-tests.py std --compiler /abs/build/devmode/swc.dm --build-cfg release --module core
+python3 tools/tool.py compiler --build-dir /abs/build --configuration devmode --cxx g++-14
+python3 tools/tool.py linux-tests std --compiler /abs/build/devmode/swc.dm --build-cfg release --module core
 ```
 
 Only real errors are reported. The runner probes the host before planning and skips tests tagged
@@ -141,7 +132,7 @@ fail under the JIT by design.
 ## Linux compiler build
 
 ```sh
-python3 tools/linux-build.py --build-dir /absolute/path/outside/checkout --configuration devmode
+python3 tools/tool.py compiler --build-dir /absolute/path/outside/checkout --configuration devmode
 ```
 
 This incremental GNU Make build reuses the compiler source inventory in `swc.vcxproj` and selects
@@ -199,7 +190,7 @@ same source manifest. It links the C++ runtime into the compiler; only Windows
 system DLLs are needed to run it. Install LLVM-MinGW and Wine outside the checkout, then use:
 
 ```sh
-python3 tools/linux-build.py --build-dir /absolute/build --configuration release \
+python3 tools/tool.py compiler --build-dir /absolute/build --configuration release \
   --target windows --cxx /absolute/llvm-mingw/bin/x86_64-w64-mingw32-clang++
 mkdir -p /absolute/build/windows/release/runtime
 cp -a bin/runtime/. /absolute/build/windows/release/runtime/
@@ -223,20 +214,20 @@ complete application workflows and physical desktop/GPU validation remain.
 ## Isolated Linux test campaigns
 
 ```sh
-python3 tools/linux-tests.py lexer --compiler /absolute/build/devmode/swc.dm
-python3 tools/linux-tests.py parser --compiler /absolute/build/devmode/swc.dm
-python3 tools/linux-tests.py cpp --compiler /absolute/build/devmode/swc.dm
-python3 tools/linux-tests.py dynamic-library --compiler /absolute/build/devmode/swc.dm
-python3 tools/linux-tests.py std --compiler /absolute/build/devmode/swc.dm --module core --test-file environment.locale.linux.swg
-python3 tools/linux-tests.py native --compiler /absolute/build/devmode/swc.dm --execution native
-python3 tools/linux-tests.py native --compiler /absolute/build/devmode/swc.dm --file-filter global_cache_line_alignment.swg
+python3 tools/tool.py linux-tests lexer --compiler /absolute/build/devmode/swc.dm
+python3 tools/tool.py linux-tests parser --compiler /absolute/build/devmode/swc.dm
+python3 tools/tool.py linux-tests cpp --compiler /absolute/build/devmode/swc.dm
+python3 tools/tool.py linux-tests dynamic-library --compiler /absolute/build/devmode/swc.dm
+python3 tools/tool.py linux-tests std --compiler /absolute/build/devmode/swc.dm --module core --test-file environment.locale.linux.swg
+python3 tools/tool.py linux-tests native --compiler /absolute/build/devmode/swc.dm --execution native
+python3 tools/tool.py linux-tests native --compiler /absolute/build/devmode/swc.dm --file-filter global_cache_line_alignment.swg
 ```
 
 To run the complete campaign, provide both compiler executables. The C++ stage uses DevMode;
 all other stages use the selected main compiler (Release is recommended for applications):
 
 ```sh
-python3 tools/linux-tests.py all --compiler /absolute/build/release/swc \
+python3 tools/tool.py linux-tests all --compiler /absolute/build/release/swc \
   --dev-compiler /absolute/build/devmode/swc.dm \
   --output-dir /absolute/scratch/linux-tests --keep-going
 ```
@@ -290,7 +281,7 @@ executable. It uses private XDG directories and needs GIO, `gio`, `/usr/bin/env`
 `update-mime-database`; it never changes the current user's associations:
 
 ```sh
-python3 tools/linux-tests.py std --compiler /absolute/build/devmode/swc.dm --module core \
+python3 tools/tool.py linux-tests std --compiler /absolute/build/devmode/swc.dm --module core \
   --execution native --test-file environment.registration.linux.swg \
   --test-tag integration.desktop.registration
 ```
@@ -303,7 +294,7 @@ Wait for `READY`, set both `DBUS_SESSION_BUS_ADDRESS` and `SWAG_CHOOSER_PRIVATE_
 address, then run:
 
 ```sh
-python3 tools/linux-tests.py std --compiler /absolute/build/devmode/swc.dm --module core \
+python3 tools/tool.py linux-tests std --compiler /absolute/build/devmode/swc.dm --module core \
   --execution native --test-file environment.chooser.linux.swg \
   --test-tag integration.desktop.chooser
 ```
@@ -315,8 +306,8 @@ appearance of a desktop application's dialog.
 ## Linux host primitives
 
 ```sh
-python3 tools/linux-host.py --configuration devmode
-python3 tools/linux-host.py --configuration release
+python3 tools/tool.py linux-host --configuration devmode
+python3 tools/tool.py linux-host --configuration release
 ```
 
 This focused Linux x86-64 boundary builds the implemented C++ host services
@@ -347,25 +338,25 @@ These are host-test build modes, not Swag program configurations. This launcher 
 ## Workspaces
 
 ```text
-tools\std.bat [dm] [build|test] [module] [options...]
-tools\examples.bat [dm] [build|run|test|smoke] [module] [options...]
-tools\apps.bat [dm] [build|run|test|smoke] [application] [options...]
-tools\reference.bat [dm] [build|test] [options...]
-tools\scripts.bat [dm] [run|smoke] [script] [options...]
+python tools/tool.py std [dm] [build|test] [module] [options...]
+python tools/tool.py examples [dm] [build|run|test|smoke] [module] [options...]
+python tools/tool.py apps [dm] [build|run|test|smoke] [application] [options...]
+python tools/tool.py reference [dm] [build|test] [options...]
+python tools/tool.py scripts [dm] [run|smoke] [script] [options...]
 ```
 
 Examples:
 
 ```text
-tools\examples.bat run gui2
-tools\apps.bat test swagcapture --test-file files.swg
-tools\std.bat dm test gui --test-tag golden
-tools\scripts.bat snake
+python tools/tool.py examples run gui2
+python tools/tool.py apps test swagcapture --test-file files.swg
+python tools/tool.py std dm test gui --test-tag golden
+python tools/tool.py scripts snake
 ```
 
 Use `-bc release` or `-bc devmode` to select a program configuration. `--debug`,
 `--test-file`, `--test-tag`, `--run-arg`, `--frames`, and other compiler options are forwarded.
-`scripts.bat smoke` recognizes a script's imports and setup, then runs its native executable
+`python tools/tool.py scripts smoke` recognizes a script's imports and setup, then runs its native executable
 with the smoke frame budget, isolation arguments, and executable timeout.
 
 `python3 tools/design/refresh-charter-images.py` refreshes the Swag Scope pictures of the Silence charter in
@@ -487,7 +478,7 @@ Workspace test launchers set `SWAG_RUNTIME_THREADS` from
 `--num-cores`, or the detected processor count, unless that environment variable is already
 defined. The setting is local to the launcher and its children. Application helper processes
 inherit the same count when testing the entire application workspace.
-`--all-cfg` and `apps run --async` are not supported by the batch launchers; run each configuration
+`--all-cfg` and `apps run --async` are not supported by the workspace runner; run each configuration
 separately.
 For a selected workspace module, `--rebuild-module` forces only that module and reuses
 current dependencies. `--rebuild` forces the module and its dependency closure.
@@ -498,7 +489,7 @@ Set `SWAG_RUNTIME_THREADS` before launching a compiled program or its test execu
 
 ```powershell
 $env:SWAG_RUNTIME_THREADS = '2'
-tools\apps.bat test swagcapture --test-file files.swg
+python tools/tool.py apps test swagcapture --test-file files.swg
 # An already built test executable honors the same variable when launched from its prepared directory.
 .\app.test.exe
 Remove-Item Env:SWAG_RUNTIME_THREADS
@@ -519,10 +510,10 @@ runtime before they honor the variable.
 ### Repository test passes
 
 ```text
-tools\tests.bat functional -bc release
-tools\tests.bat goldens
-tools\tests.bat smoke -bc release
-tools\tests.bat integrations -bc release
+python tools/tool.py tests functional -bc release
+python tools/tool.py tests goldens
+python tools/tool.py tests smoke -bc release
+python tools/tool.py tests integrations -bc release
 ```
 
 | Pass | Coverage |
@@ -536,7 +527,7 @@ On Linux, use `python3 tools/tool.py tests` with the same pass and options. `--k
 independent stages after a failure. The tagged passes `goldens` and `integrations` always
 continue with the other modules. Use `--test-file <substring>` to focus these passes.
 
-`tools\tests.bat integrations --list` lists integration tags and their source modules for the host.
+`python tools/tool.py tests integrations --list` lists integration tags and their source modules for the host.
 The default groups need a compatible graphical session. Use `--test-tag integration.<name>` to
 select explicit groups in place of the defaults. The compiler applies the case guards at build time.
 Specialized integrations may also need fixtures, compile-time `--tag` options, privileges or hardware.
@@ -544,17 +535,17 @@ Use their documented launchers for GPU reset, capture fixtures and privileged Va
 
 ### Focused application and rendering coverage
 
-`coverage.bat` selects `functional` by default. Use `-Workspace std|apps -Module <name>` and
-`-TestFile <substring>` to focus `functional`, `goldens` or `parity`.
+`python tools/tool.py coverage` selects `functional` by default. Use `--workspace std|apps --module <name>` and
+`--test-file <substring>` to focus `functional`, `goldens` or `parity`.
 
 ```text
-tools\coverage.bat -Configuration release -Suite functional -Workspace apps -Module swagscope
-tools\coverage.bat -Configuration release -Suite goldens -Workspace std -Module gui
-tools\std.bat test video -bc release --test-tag stress
-tools\coverage.bat -Configuration release -Suite parity
+python tools/tool.py coverage --configuration release --suite functional --workspace apps --module swagscope
+python tools/tool.py coverage --configuration release --suite goldens --workspace std --module gui
+python tools/tool.py std test video -bc release --test-tag stress
+python tools/tool.py coverage --configuration release --suite parity
 ```
 
-`-Configuration devmode|release` selects the program preset for coverage. Goldens use Release.
+`--configuration devmode|release` selects the program preset for coverage. Goldens use Release.
 The compatibility alias `fast` selects `functional`. The legacy `full` suite adds goldens in Release
 for `std` and `apps`. Use `--test-tag stress` with a workspace launcher to focus its scale cases.
 
@@ -568,11 +559,11 @@ Two campaigns own what the screen looks like, and they do not overlap.
 the same pixels on every machine and Release is the canonical program configuration for both
 recording and comparison. DevMode does not compare against or generate golden snapshots; use it
 for functional behavior and safety checks. A Release mismatch leaves `<name>.actual.png` to review
-and promote with `goldens.bat accept`.
+and promote with `python tools/tool.py goldens accept`.
 
 ```text
-tools\coverage.bat -Configuration release -Suite goldens
-tools\coverage.bat -Configuration release -Suite goldens -Workspace std -Module gui -TestFile menu.swg
+python tools/tool.py coverage --configuration release --suite goldens
+python tools/tool.py coverage --configuration release --suite goldens --workspace std --module gui --test-file menu.swg
 ```
 
 **Parity compares the renderers.** Tests tagged `integration.renderer.opengl` draw one scene with
@@ -587,8 +578,8 @@ test. Neither is a reference: a real divergence is fixed in the renderer, the GP
 right, and the scene that showed it stays as its regression test.
 
 ```text
-tools\coverage.bat -Configuration release -Suite parity
-tools\coverage.bat -Configuration release -Suite parity -Workspace std -Module pixel -TestFile sampling.ogl.swg
+python tools/tool.py coverage --configuration release --suite parity
+python tools/tool.py coverage --configuration release --suite parity --workspace std --module pixel --test-file sampling.ogl.swg
 ```
 
 Keep test surfaces proportional to the assertion. Decoder and cache tests should use compact
@@ -618,10 +609,10 @@ last native command's exit code. For a block with multiple commands, stop on the
 if later commands depend on its result. This also applies to the WSLg phases run from Windows.
 
 ```powershell
-.\tools\with-interactive-desktop.ps1 { & .\tools\tests.bat integrations -bc release }
+.\tools\with-interactive-desktop.ps1 { python tools/tool.py tests integrations -bc release }
 ```
 
-`apps.bat smoke` is the bounded startup check of the shipped executable. User journeys belong
+`python tools/tool.py apps smoke` is the bounded startup check of the shipped executable. User journeys belong
 in `<application>/src/tests/cases/journeys/<plan>.swg`, guarded by `#command ==
 Swag.CompilerCommand.Test` and tagged `integration.application.journey`. They use the ordinary
 test runner; integration tags keep them out of default headless tests. See
@@ -632,16 +623,16 @@ the `integration.desktop.input` tag.
 On Windows, run native scenarios on the normal interactive desktop:
 
 ```powershell
-tools/apps.bat test swagscope -bc release --test-file browsemedialibrary.swg --test-tag integration.application.journey --run-timeout 60
-tools/apps.bat test swagscope -bc release --test-file playrecentvideo.swg --test-tag integration.application.journey --run-timeout 60
-tools/apps.bat test swagcapture -bc devmode --test-file drawandundo.swg --test-tag integration.desktop.input --run-timeout 60
-tools/std.bat test gui -bc release --test-file presentation.win32.swg --test-tag integration.host.windows --run-timeout 60
+python tools/tool.py apps test swagscope -bc release --test-file browsemedialibrary.swg --test-tag integration.application.journey --run-timeout 60
+python tools/tool.py apps test swagscope -bc release --test-file playrecentvideo.swg --test-tag integration.application.journey --run-timeout 60
+python tools/tool.py apps test swagcapture -bc devmode --test-file drawandundo.swg --test-tag integration.desktop.input --run-timeout 60
+python tools/tool.py std test gui -bc release --test-file presentation.win32.swg --test-tag integration.host.windows --run-timeout 60
 ```
 
 These commands show real windows and may take focus. Application journeys call input handlers;
 desktop input journeys send operating-system pointer and keyboard input. Keep native presentation,
 monitor configuration, and ordinary window
-visibility in the reproduction boundary. Use `tools/apps.bat smoke swagscope -bc release` for
+visibility in the reproduction boundary. Use `python tools/tool.py apps smoke swagscope -bc release` for
 the shipped executable's startup smoke. `--run-timeout` bounds the test process; each individual
 journey must still finish within its own deadline below 40 seconds.
 
@@ -662,23 +653,23 @@ reset is real: run one at a time, on purpose, and expect displays driven through
 adapter to go dark for a few seconds while the driver recovers.
 
 ```powershell
-tools/std.bat dm test pixel --test-file devicereset.ogl.swg --test-tag integration.renderer.reset --run-timeout 120
-tools/std.bat dm test gui --test-file devicereset.win32.swg --test-tag integration.renderer.reset --run-timeout 120
+python tools/tool.py std dm test pixel --test-file devicereset.ogl.swg --test-tag integration.renderer.reset --run-timeout 120
+python tools/tool.py std dm test gui --test-file devicereset.win32.swg --test-tag integration.renderer.reset --run-timeout 120
 ```
 
 | Launcher | Purpose |
 | --- | --- |
-| `unittests.bat [dm] [suite] [options...]` | C++, lexer, parser, semantic, JIT, safety, sanity, native, and workspace input suites |
-| `build.bat [dm] [options...]` | Build the standard library, examples, applications, and reference |
-| `tests.bat [dm] [functional\|goldens\|smoke\|integrations] [options...]` | Run a repository test pass |
-| `vault.bat [dm]` | Build, launch, and restore the Swag Vault integration |
+| `python tools/tool.py unittests [dm] [suite] [options...]` | C++, lexer, parser, semantic, JIT, safety, sanity, native, and workspace input suites |
+| `python tools/tool.py build [dm] [options...]` | Build the standard library, examples, applications, and reference |
+| `python tools/tool.py tests [dm] [functional\|goldens\|smoke\|integrations] [options...]` | Run a repository test pass |
+| `python tools/tool.py vault [dm]` | Build, launch, and restore the Swag Vault integration |
 
 The former backlog, third-party-notice, and native-import audits are retired. The compiler
 workspace suite still runs its standalone inputs, but no longer performs the repository's custom
 artifact-layout and cache-invalidation probes. Select integration tests with
 `python tools/tool.py tests integrations` or narrow them with `--test-tag`.
 
-`unittests.bat` applies `-bc` to Swag programs only; internal C++ tests use the DevMode compiler's
+`python tools/tool.py unittests` applies `-bc` to Swag programs only; internal C++ tests use the DevMode compiler's
 own configuration. Parallel C++ fixtures and their child compilers inherit `--num-cores`.
 Fixtures that specifically test sequential behavior keep one worker.
 The workspace suite builds its dynamically loaded DLL before running its
@@ -689,43 +680,40 @@ consumer. Runner option routing, failure propagation, and fixture ordering are c
 
 | Launcher | Purpose |
 | --- | --- |
-| `format.bat [dm] [options...]` | Format sources under `bin/` |
-| `help.bat [dm] [options...]` | Regenerate the standard-library and language-reference pages in `bin/help/` |
-| `goldens.bat [dm] test [options...]` | Run tests tagged `golden` with the program built as Release |
-| `goldens.bat accept` / `python3 tools/tool.py goldens accept` | Promote every reviewed pending `.actual.txt` and `.actual.png` under `bin/` |
-| `setup.bat` | Add this checkout's `bin/` to the user `PATH` and set `SWAG_PATH` |
-| `setup.sh` | Configure Bash or Zsh with this checkout's Linux compiler and `SWAG_PATH` |
-| `package-linux.py` | Stage built Capture or Scope ELF, sibling libraries, desktop entry and icon in a tar archive |
+| `python tools/tool.py format [dm] [options...]` | Format sources under `bin/` |
+| `python tools/tool.py docs [dm] [options...]` | Regenerate the standard-library and language-reference pages in `bin/help/` |
+| `python tools/tool.py goldens [dm] test [options...]` | Run tests tagged `golden` with the program built as Release |
+| `python tools/tool.py goldens accept` | Promote every reviewed pending `.actual.txt` and `.actual.png` under `bin/` |
+| `python tools/tool.py setup` | Configure the user environment for this checkout |
+| `python3 tools/tool.py package-linux` | Stage built Capture or Scope ELF, sibling libraries, desktop entry and icon in a tar archive |
 | `benchmarks/edit-build-benchmark/run.py` | Compare compilers on clean, unchanged and one-edit `core` builds: wall time, peak memory, identity and an unchanged-compiler noise floor |
 | `std/prism/fit-ltc.py fit` / `std/prism/fit-ltc.py check` | Fit Prism's GGX table of linearly transformed cosines, or check one against brute-force integration (needs numpy and scipy); provenance in `bin/std/modules/prism/src/lighting/tables/README.md` |
 | `std/prism/convert-sponza.py` | Convert McGuire's Crytek Sponza OBJ to Prism's GLB load fixture (needs numpy and Pillow); provenance in `bin/std/modules/prism/src/tests/README.md` |
 
 The golden campaign discovers `golden` tags in module case sources under `src/tests/cases/` and skips workspaces
-that declare no golden tests; quoted tags in reference prose do not select a workspace. Its argument
-forwarding, and failure propagation can be checked without a compiler or desktop:
-`powershell -NoProfile -ExecutionPolicy Bypass -File tools/tests/goldens.ps1`.
+that declare no golden tests; quoted tags in reference prose do not select a workspace. Its argument forwarding and failure propagation are checked by the Python runner tests.
 
-The batch setup does not claim the `.swgs` file association. It updates the user environment;
-open a new terminal after running it.
+On Windows, `setup` adds this checkout to the user `PATH` and sets `SWAG_PATH`. Open a new terminal after running it.
 
-On Linux, `tools/setup.sh --status` reports whether the current Bash or Zsh profile has a setup
-block. Build the compiler first, then run `tools/setup.sh --install --compiler /absolute/path/to/swc`
+On Linux, `python3 tools/tool.py setup --status` reports whether the current Bash or Zsh profile has a setup
+block. Build the compiler first, then run `python3 tools/tool.py setup --install --compiler /absolute/path/to/swc`
 or pass a `swc.dm` binary. The script updates only its marked block in `~/.bashrc` or `~/.zshrc`,
-and `tools/setup.sh --remove` removes it. Open a new shell after either change. The compiler path
+and `python3 tools/tool.py setup --remove` removes it. Open a new shell after either change. The compiler path
 and this checkout's `bin/` directory are refreshed when setup is rerun after moving the checkout.
 These shells do not execute `.swgs` files directly; run `swc file.swgs` or `swc.dm file.swgs`.
 
 To stage a Linux GUI build without changing the host system, run
-`python3 tools/package-linux.py swagcapture --build-dir /path/to/executable/release/x86_64 --output /tmp/swagcapture-linux.tar.gz`.
+`python3 tools/tool.py package-linux swagcapture --build-dir /path/to/executable/release/x86_64 --output /tmp/swagcapture-linux.tar.gz`.
 The default install prefix is `/usr/local`; `--prefix` selects another absolute prefix. The archive
 contains the ELF and any published sibling `.so` files under `libexec/swag/`, a desktop entry, and
 the shipped 512 px icon. Scope is also supported. A clean-target launch and dependency audit are
 still required before release.
 
-`tools/devmode.bat` builds the DevMode compiler. `tools/release.bat` is an owner-only full-machine
-build entry point.
-The C++ project uses the detected processor count for compilation jobs by default.
-Both compiler build scripts accept `SWC_COMPILE_JOBS` for a different native job count.
+On Windows, `python tools/tool.py compiler --configuration devmode` builds the DevMode compiler
+and `--configuration release` builds the Release compiler. Both use MSBuild with the x64 C++
+toolset. The project detects the processor count. Set `SWC_COMPILE_JOBS` to override it.
+On Linux, use `python3 tools/tool.py compiler --build-dir <path> --configuration devmode`
+with GCC 14 or later.
 
 DevMode keeps assertions, compiler validators, race checks, allocator checks and C++ tests.
 Fields maintained only for debugger inspection are disabled by default in both compiler builds.

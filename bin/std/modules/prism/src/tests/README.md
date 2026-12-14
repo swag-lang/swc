@@ -208,7 +208,7 @@ cascades, probes and temporal anti-aliasing enabled. It measures smooth surface 
 to distinguish lighting flashes from subpixel coverage changes at high-contrast edges.
 
 ```powershell
-tools/std.bat test prism -bc release --test-file src/tests/cases/integration/sponza.swg --test-tag integration.renderer.vulkan --run-timeout 240
+python tools/tool.py std test prism -bc release --test-file src/tests/cases/integration/sponza.swg --test-tag integration.renderer.vulkan --run-timeout 240
 ```
 
 - Source: <https://casual-effects.com/g3d/data10/common/model/crytek_sponza/sponza.zip>, listed

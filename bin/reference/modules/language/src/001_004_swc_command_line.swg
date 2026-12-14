@@ -168,8 +168,7 @@ reports what each target holds while removing nothing.
 
 A script reads its dependencies from a copy rather than from where they were
 built, because the compiler loads their shared libraries into its own process:
-'tools/std.bat' rebuilds the very library it is running on, and could not
-replace a file the run has locked. Each copy is named after what it holds, so
+a script that rebuilds a library it uses cannot replace a file the run has locked. Each copy is named after what it holds, so
 every script importing the same build shares one, a rebuilt dependency lands
 beside the copy a running script is reading instead of replacing it, and no run
 can observe a copy while it is being filled.

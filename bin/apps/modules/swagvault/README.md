@@ -8,10 +8,10 @@ Its source, ordinary tests, and privileged integration harness share the applica
 Run these commands from the repository root with its compiler:
 
 ```text
-tools\apps.bat build swagvault
-tools\apps.bat run swagvault
-tools\apps.bat test swagvault
-tools\apps.bat smoke swagvault
+python tools/tool.py apps build swagvault
+python tools/tool.py apps run swagvault
+python tools/tool.py apps test swagvault
+python tools/tool.py apps smoke swagvault
 ```
 
 Add `dm` to debug compiler problems. Add `-bc release` after the application name to select the
@@ -112,7 +112,7 @@ integration.session`; it never locks or suspends the host session.
 ## Privileged integration
 
 ```text
-tools\vault.bat dm
+python tools/tool.py vault dm
 ```
 
 This explicit tool builds the `vault.integration` variant in the Release program configuration,

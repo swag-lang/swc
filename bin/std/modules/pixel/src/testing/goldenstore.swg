@@ -32,7 +32,7 @@ struct ImageGoldenOptions
 // A name whose golden no longer matches writes the produced
 // text next to it as '<name>.actual.txt', prints the first differing line, and fails the test
 // through [[Swag.check]]: the test goes on, so one run reports every golden it moved. Accepting
-// the new output is therefore a copy, which `tools/goldens.bat accept` does in bulk.
+// the new output is therefore a copy, which `python tools/tool.py goldens accept` does in bulk.
 //
 // These checks are supported only when the program is built as Release.
 //

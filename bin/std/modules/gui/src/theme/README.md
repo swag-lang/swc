@@ -9,8 +9,8 @@ Regenerate after changing the SVG or rasterizer, from the repository root:
 
 ```text
 bin/swc.dm.exe run -f tools/std/gui/rasterize-theme.swgs --num-cores 6
-tools/std.bat dm test gui --test-file theme.rasters.swg --test-file theme.resources.swg
-tools/std.bat dm test gui -bc release --test-file theme.rasters.swg
+python tools/tool.py std dm test gui --test-file theme.rasters.swg --test-file theme.resources.swg
+python tools/tool.py std dm test gui -bc release --test-file theme.rasters.swg
 ```
 
 The fourteen default TrueType faces are embedded as lossless zlib streams to reduce executable size.

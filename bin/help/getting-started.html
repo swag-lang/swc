@@ -36,12 +36,12 @@
 <p>Clone <a href="https://github.com/swag-lang/swc">swag-lang/swc</a>, then build the compiler for your system.</p>
 <p><b>On Windows</b>, install Visual Studio 2026 or its Build Tools with the C++ desktop workload, then build the release configuration and register the checkout:</p>
 <div class="code-block"><span class="SCde">msbuild swc.sln /m /p:Configuration=Release /p:Platform=x64
-tools\setup.bat</span></div>
-<p><span class="code-inline">setup.bat</span> adds the repository's <span class="code-inline">bin</span> directory to your <span class="code-inline">PATH</span> and points <span class="code-inline">SWAG_PATH</span> at it. Open a new terminal afterward.</p>
+python tools/tool.py setup</span></div>
+<p><span class="code-inline">python tools/tool.py setup</span> adds the repository's <span class="code-inline">bin</span> directory to your <span class="code-inline">PATH</span> and points <span class="code-inline">SWAG_PATH</span> at it. Open a new terminal afterward.</p>
 <p><b>On Linux</b>, install GCC 14 or later, build the compiler with the supplied script, and register it in your shell profile. Run these from the repository root:</p>
-<div class="code-block"><span class="SCde">python3 tools/linux-build.py --build-dir "$HOME/swc-build/release" --configuration release
+<div class="code-block"><span class="SCde">python3 tools/tool.py compiler --build-dir "$HOME/swc-build/release" --configuration release
 cp -a bin/runtime/. "$HOME/swc-build/release/runtime/"
-tools/setup.sh --install --compiler "$HOME/swc-build/release/swc"</span></div>
+python3 tools/tool.py setup --install --compiler "$HOME/swc-build/release/swc"</span></div>
 <p>Open a new shell, then check the result:</p>
 <div class="code-block"><span class="SCde">swc help</span></div>
 <p>GCC and MSVC are needed to build <span class="code-inline">swc</span>, not to use it. <span class="code-inline">swc</span> contains its own PE and ELF linkers, so on Linux an installed compiler needs no <span class="code-inline">cc</span>, assembler or external linker. On Windows it still reads the Windows SDK import libraries, so keep the SDK installed. The step-by-step build, including the pinned toolchain versions, is in <a href="how-to-build-swag.html">Build Swag from source</a>.</p>

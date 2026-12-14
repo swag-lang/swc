@@ -196,7 +196,7 @@ faceted gem, a fragmenting `S` and a drawn wordmark were all tried and rejected.
 
 `tools/help/brand.swgs` is the only definition of that geometry. It builds the mark once as
 a `Pixel.LinePath` and hands it to `Pixel.Svg.Document` and `Pixel.ImageCanvas`. Run it separately
-before `tools/help.bat` when the brand assets change. To regenerate the assets on their own:
+before `python tools/tool.py docs` when the brand assets change. To regenerate the assets on their own:
 
 ```
 swc run -f tools/help/brand.swgs
@@ -360,7 +360,7 @@ Console output, diagnostics and documentation prose follow
 ## Verify
 
 1. Regenerate the assets and the site: `swc run -f tools/help/brand.swgs`, then
-   `tools/help.bat dm`.
+   `python tools/tool.py docs dm`.
 2. Look at a page in both palettes and at a narrow width.
 3. Look at the mark at 16, 32 and 128 pixels. If the counters close up, the crop is wrong before
    the mark is.

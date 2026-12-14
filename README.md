@@ -106,16 +106,16 @@ Linux on x86-64 are supported as hosts and as targets.
 **Linux** needs GCC 14 or later. Run these from the repository root:
 
 ```sh
-python3 tools/linux-build.py --build-dir "$HOME/swc-build/release" --configuration release
+python3 tools/tool.py compiler --build-dir "$HOME/swc-build" --configuration release --cxx g++-14
 cp -a bin/runtime/. "$HOME/swc-build/release/runtime/"
-tools/setup.sh --install --compiler "$HOME/swc-build/release/swc"
+python3 tools/tool.py setup --install --compiler "$HOME/swc-build/release/swc"
 ```
 
 **Windows** needs Visual Studio 2026 or its Build Tools with the C++ desktop workload, and run these from the repository root:
 
 ```bat
-msbuild swc.sln /m /p:Configuration=Release /p:Platform=x64
-tools\setup.bat
+python tools/tool.py compiler --configuration release
+python tools/tool.py setup
 ```
 
 Open a new terminal, then:
@@ -147,9 +147,8 @@ The documentation is generated from this repository, and its sources are the fil
 | Runtime | [`bin/runtime`](bin/runtime) |
 | Open work, with evidence and acceptance criteria | [`backlog`](backlog) |
 
-Generate the whole site into `bin/help` with `tools\help.bat dm` on Windows. On Linux, the same
-two commands are listed in
-[Build Swag from source](bin/reference/modules/web/src/how-to-build-swag.md).
+Generate the site into `bin/help` with `python tools/tool.py docs dm` on Windows or
+`python3 tools/tool.py docs dm` on Linux. See the [tool guide](tools/README.md) for all commands.
 
 ## Repository layout
 

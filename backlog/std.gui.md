@@ -250,7 +250,7 @@ Operating-system integrations, including native accessibility and input methods,
 - Evidence: `--light --palettes` selects the neutral Light variant of `gui10`, whose system-blue
   accent is expected. The report of a selector changing on first pointer motion needs a frame
   capture with the Encre variant selected.
-- Next: run `tools/examples.bat dm run gui10 --run-arg=--swagdark --run-arg=--palettes`.
+- Next: run `python tools/tool.py examples dm run gui10 --run-arg=--swagdark --run-arg=--palettes`.
   Compare the first frame and the first pointer-triggered paint for selector, caption and ground.
 - Done when: a reproducible mismatch has a regression and fix, or matching frames retire the lead.
 

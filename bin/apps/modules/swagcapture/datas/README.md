@@ -9,7 +9,7 @@ Regenerate and verify from the repository root:
 
 ```text
 bin/swc.dm.exe run -f tools/apps/swagcapture/rasterize-icons.swgs
-tools/apps.bat dm test swagcapture --test-file icons.rasters.swg
+python tools/tool.py apps dm test swagcapture --test-file icons.rasters.swg
 ```
 
 Generation is manual asset maintenance; application builds include the PNG files directly.

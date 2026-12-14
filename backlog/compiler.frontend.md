@@ -4,7 +4,7 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 
 ### compiler.frontend.001 — Imported generic bodies intermittently duplicate a binding
 
-- Evidence: a six-worker DevMode script smoke (`tools/scripts.bat dm smoke`) once stopped
+- Evidence: a six-worker DevMode script smoke (`python tools/tool.py scripts dm smoke`) once stopped
   while checking `asciiart.swgs`. The generated core API's `hashtable.swg` reported local
   `mask` as already defined, and the previous-definition note pointed at the same
   declaration, in specialization `HashTable(string, ConcatBufferPosition)`. Isolated and

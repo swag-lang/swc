@@ -1,11 +1,11 @@
 # Website asset sources
 
 Website asset source and its subject-specific generator live here. The entry point that rebuilds
-the help pages is [`../help.bat`](../help.bat).
+the help pages is `python tools/tool.py docs`.
 
 | Tool | Produces |
 | --- | --- |
-| `../help.bat` | Runs `swc doc` over the `bin/std` and `bin/reference` workspaces |
+| `python tools/tool.py docs` | Runs `swc doc` over the `bin/std` and `bin/reference` workspaces |
 | `brand.swgs` | The mark, the icons, and the favicons, cut from one geometric definition |
 | `syntax/` | The page captured into `bin/help/imgs/syntax.png`, colored by the compiler itself |
 

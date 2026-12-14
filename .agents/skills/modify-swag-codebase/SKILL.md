@@ -83,9 +83,8 @@ folder and in `git worktree list`, and remove them easily.
 Once a branch is merged or abandoned, remove its worktree with `git worktree remove` and delete
 its branch. Do not leave a worktree or a branch behind when the work it holds is finished.
 
-Never invoke `tools/release.bat`. It is an owner-only interactive entry point. Release disables
-whole-program optimization and LTCG to keep iteration practical. An agent builds it only when the
-validation rules require it or the user explicitly requests it, through direct MSBuild.
+Use a Release compiler build only when validation requires one or the user requests it.
+Release disables whole-program optimization and LTCG to keep iteration practical.
 
 ## Keep The Compiler Version Stable During Ordinary Changes
 
@@ -347,7 +346,7 @@ check, read and follow
 [validate-swag-changes](../validate-swag-changes/SKILL.md). It owns the validation matrix and the
 stopping rule.
 
-`tools/tests.bat functional` runs the compiler input suites and ordinary workspace tests. It no longer
+`python tools/tool.py tests functional` runs the compiler input suites and ordinary workspace tests. It no longer
 runs the backlog, third-party-notice, native-import, or bespoke workspace cache/layout audits.
 Use the focused suites and their `--file-filter` or `--test-file` controls for change validation.
 
@@ -365,9 +364,9 @@ One executable still needs libraries beside it: one whose import closure names
 The tools place the runtime files first, then launch:
 
 ```
-tools/examples.bat [dm] run <example>
-tools/apps.bat [dm] run <module>
-tools/scripts.bat [dm] run <script>
+python tools/tool.py examples [dm] run <example>
+python tools/tool.py apps [dm] run <module>
+python tools/tool.py scripts [dm] run <script>
 ```
 
 The same rule holds when driving a program from a helper script, a debugger, or a screenshot

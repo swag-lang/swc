@@ -100,13 +100,13 @@ Execution order
 4. On Windows, run shared step B, then the host checks in release and devmode.
    Resolve failures and commit the validated batch on master. Prefix campaign commits with
    [prompt 1].
-5. Run tools\linux.bat sync. Verify tools\linux.bat exec git rev-parse HEAD against the
+5. Run python tools/tool.py wsl sync. Verify python tools/tool.py wsl exec git rev-parse HEAD against the
    validated Windows commit. Start Linux validation only after all required Windows checks
    pass in both release and devmode.
 6. On native Linux, run shared steps A and B, resolve failures and run Linux integrations.
 7. Verify the final revision. For a late correction, commit the fix on master and sync it
    to Linux. Repeat only affected maintenance and validation checks on each host. If Swag
-   Capture changed, finish with tools\apps.bat build swagcapture -bc release in the main
+   Capture changed, finish with python tools/tool.py apps build swagcapture -bc release in the main
    checkout. Run git diff --check and git status --short --branch. Finish when all required
    checks apply to the final committed tree, all discovered defects are resolved, and
    master is clean.
@@ -134,24 +134,24 @@ Shared build and test pass
    On Windows, resolve MSBuild from PATH or the Visual Studio installation.
 
      A. MSBuild.exe swc.sln /t:Build /m /p:Configuration=Release /p:Platform=x64
-        tools\build.bat -bc release
-        tools\std.bat build core -bc release --debug --rebuild
-     B. tools\tests.bat functional -bc release --keep-going
-        tools\tests.bat functional -bc devmode --keep-going
-        tools\tests.bat goldens
+        python tools/tool.py build -bc release
+        python tools/tool.py std build core -bc release --debug --rebuild
+     B. python tools/tool.py tests functional -bc release --keep-going
+        python tools/tool.py tests functional -bc devmode --keep-going
+        python tools/tool.py tests goldens
 
    In WSL 2
 
-     A. tools\linux.bat --release build
-        tools\linux.bat exec python3 tools/tool.py <workspace> build -bc release
+     A. python tools/tool.py wsl --release build
+        python tools/tool.py wsl exec python3 tools/tool.py <workspace> build -bc release
         Run the workspace command in order for std, examples, apps and reference.
-        tools\linux.bat exec python3 tools/tool.py std build core -bc release --debug --rebuild
-     B. tools\linux.bat exec python3 tools/tool.py tests functional -bc release --keep-going
-        tools\linux.bat exec python3 tools/tool.py tests goldens
+        python tools/tool.py wsl exec python3 tools/tool.py std build core -bc release --debug --rebuild
+     B. python tools/tool.py wsl exec python3 tools/tool.py tests functional -bc release --keep-going
+        python tools/tool.py wsl exec python3 tools/tool.py tests goldens
 
    The WSL wrapper sets the compiler and runtime paths. The shared tool uses the Linux
    checkout's normal incremental outputs for both builds and tests. On a native Linux
-   host, run the Python commands directly. Build with python3 tools/linux-build.py
+   host, run the Python commands directly. Build with python3 tools/tool.py compiler
    --build-dir <external path> --configuration release, copy bin/runtime beside the compiler,
    then set SWAG_PATH to <checkout>/bin and SWC_COMPILER to the external Release swc executable.
 
@@ -165,9 +165,9 @@ Failure diagnosis and reruns
 
    Narrow only as far as needed to reproduce and diagnose the failure.
 
-   - For a workspace or suite, run tools\<workspace>.bat build|test -bc <configuration>, or
-     tools\unittests.bat <suite> -bc <configuration> --keep-going.
-   - For a module, run tools\<workspace>.bat build|test <module> -bc <configuration>.
+   - For a workspace or suite, run python tools/tool.py <workspace> build|test -bc <configuration>, or
+     python tools/tool.py unittests <suite> -bc <configuration> --keep-going.
+   - For a module, run python tools/tool.py <workspace> build|test <module> -bc <configuration>.
    - For a file, append --test-file <path fragment> to a workspace test. For a standalone
      compiler-suite input, use --file-filter <path fragment> on unittests instead.
    - For a case, use an existing sufficiently narrow --test-tag within the selected file,
@@ -204,17 +204,17 @@ Host integrations
    On Windows, run these in order in release and devmode, inside the local desktop guard
    when applicable.
 
-     tools\tests.bat smoke -bc <configuration> --keep-going
-     tools\tests.bat integrations -bc <configuration>
+     python tools/tool.py tests smoke -bc <configuration> --keep-going
+     python tools/tool.py tests integrations -bc <configuration>
 
    For example, to resume the Windows DevMode program integrations from PowerShell:
 
-     .\tools\with-interactive-desktop.ps1 { & .\tools\tests.bat integrations -bc devmode }
+     .\tools\with-interactive-desktop.ps1 { python tools/tool.py tests integrations -bc devmode }
 
    On Linux, run these in order.
 
-     tools\linux.bat exec python3 tools/tool.py tests smoke -bc release --keep-going
-     tools\linux.bat exec python3 tools/tool.py tests integrations -bc release
+     python tools/tool.py wsl exec python3 tools/tool.py tests smoke -bc release --keep-going
+     python tools/tool.py wsl exec python3 tools/tool.py tests integrations -bc release
 
    The integration pass selects OpenGL, native host tests, application journeys and desktop input.
    The smoke pass checks bounded startup for examples and apps, plus scripts on Windows.
@@ -224,14 +224,14 @@ Host integrations
 
 Repository maintenance
 
-   - Run tools\format.bat, then clang-format on project-owned .cpp, .h and .inc files
+   - Run python tools/tool.py format, then clang-format on project-owned .cpp, .h and .inc files
       under src/, excluding vendored mimalloc. Review the diff and verify that a second pass
      of each formatter is idempotent.
-   - Run tools\help.bat -bc release to generate std and reference help. Review the diff and
+   - Run python tools/tool.py docs -bc release to generate std and reference help. Review the diff and
      verify idempotence with a second generation. On a Linux-only host, use Release format
      -d bin and doc --workspace <bin/std or bin/reference>
      --doc-output-dir bin/help --rebuild -bc release for target-specific validation. The
-     canonical help publication also needs the mixed-target sequence in tools/help.bat.
+     canonical help publication also needs the mixed-target sequence in python tools/tool.py docs.
    - Review backlog entries and actionable TODO/FIXME/HACK/XXX markers. Keep the backlog
       limited to unresolved outcomes and remove completed or disproved entries. Clean only
       reviewed generated residue. Preserve canonical test output roots and pre-existing work.
@@ -404,7 +404,7 @@ For each coherent batch of related checks, in this order, and do not skip step 1
      depends on the compiler's actual verdict.
   3. Exercise one affected consumer early when the rule crosses a module boundary. At a milestone
      after several retained batches, after a rule with unusually broad reach, and before claiming
-     the rule works across the repository, sweep the whole tree for false positives: tools/build.bat, tools/std.bat, tools/apps.bat, tools/examples.bat, and tools/reference.bat. Include test bodies: a build-only sweep misses them, including the
+     the rule works across the repository, sweep the whole tree for false positives: python tools/tool.py build, python tools/tool.py std, python tools/tool.py apps, python tools/tool.py examples, and python tools/tool.py reference. Include test bodies: a build-only sweep misses them, including the
      standard-library cases that have exposed false positives. A clean sweep becomes evidence only
      after the check is proved to fire.
   4. Triage every hit, one at a time, into exactly one of two buckets: a real defect in bin/ (fix

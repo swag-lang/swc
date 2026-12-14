@@ -1,5 +1,5 @@
 # Exercises suite routing, failure propagation, and dynamic fixture preparation without swc.
-param([string] $Tool = (Join-Path $PSScriptRoot '..\unittests.bat'))
+param([string] $Tool = (Join-Path $PSScriptRoot '..\tool.py'))
 
 $ErrorActionPreference = 'Stop'
 $scratchBase = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
@@ -10,7 +10,7 @@ $previousFailure = $env:SWC_RUNNER_TEST_FAILURE
 function Invoke-Suite([string[]] $Arguments, [int] $ExpectedExit, [string] $Failure = '') {
     $env:SWC_RUNNER_TEST_FAILURE = $Failure
     Set-Content -LiteralPath $env:SWC_RUNNER_TEST_LOG -Value '' -NoNewline
-    & (Join-Path $scratch 'tools\unittests.bat') @Arguments | Out-Null
+    & python (Join-Path $scratch 'tools\tool.py') unittests @Arguments | Out-Null
     if ($LASTEXITCODE -ne $ExpectedExit) {
         throw "Expected exit $ExpectedExit for '$Arguments', received $LASTEXITCODE"
     }
@@ -25,8 +25,7 @@ function Assert-Call([int] $Index, [string] $Text) {
 
 try {
     $null = New-Item -ItemType Directory -Path (Join-Path $scratch 'tools'), (Join-Path $scratch 'bin') -Force
-    Copy-Item -LiteralPath $Tool -Destination (Join-Path $scratch 'tools\unittests.bat')
-    Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $Tool) 'tool.py') -Destination (Join-Path $scratch 'tools\tool.py')
+    Copy-Item -LiteralPath $Tool -Destination (Join-Path $scratch 'tools\tool.py')
     $env:SWC_RUNNER_TEST_LOG = Join-Path $scratch 'calls.txt'
     $compilerSource = @'
 using System;

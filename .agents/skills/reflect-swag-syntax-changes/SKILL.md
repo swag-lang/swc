@@ -25,9 +25,9 @@ The reference lives in `bin/reference/modules/language/src/` and is COMPILED AND
 - Follow [../write-swag-compiler-messages/SKILL.md](../write-swag-compiler-messages/SKILL.md)
   for any prose, and [../modify-swag-codebase/SKILL.md](../modify-swag-codebase/SKILL.md)
   plus [../validate-swag-changes/SKILL.md](../validate-swag-changes/SKILL.md) for validation
-  (`tools/reference.bat dm test` must stay green).
+  (`python tools/tool.py reference dm test` must stay green).
 
 ## Finish Cleanly
 
-A syntax change is done only when the compiler accepts the new form, `tools/reference.bat dm test`
+A syntax change is done only when the compiler accepts the new form, `python tools/tool.py reference dm test`
 passes with the updated documentation.

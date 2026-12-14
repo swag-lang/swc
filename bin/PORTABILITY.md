@@ -35,7 +35,7 @@ implemented capabilities, not native source-line counts. `Windows` below means a
 exists in the named owner; it does not imply that a Windows campaign ran on the Linux host.
 `Missing` means Linux has no implementation of that contract, even when common policy exists.
 
-The Linux host-adapter boundary is `python3 tools/linux-host.py`, on Linux x86-64 with
+The Linux host-adapter boundary is `python3 tools/tool.py linux-host`, on Linux x86-64 with
 GCC 14 and C++23, glibc 2.36 or later and Linux 5.9 or later (pidfds, subreapers and
 `close_range` must be permitted). It tests actual compiler host adapters independently.
 `tools/linux-build.py` builds complete DevMode and Release compilers. Lexer/parser suites and

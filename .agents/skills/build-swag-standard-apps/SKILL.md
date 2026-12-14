@@ -479,7 +479,7 @@ Pixel.Testing.assertImageGolden(ref image, "surface.encre")
   [modify-swag-codebase](../modify-swag-codebase/SKILL.md).
 - Put a genuinely shared application helper directly under `bin/apps/modules`. Compile one
   application's viewers and optional backends into its own module. Do not create loadable plugin
-  modules or a special build path in `tools/apps.bat`.
+  modules or a special build path in `python tools/tool.py apps`.
 - A module that normally emits a library selects an executable backend for `#test` when its
   tests must run natively.
 - Put external components under `vendor/<product>/` inside the module, with their licence, and
@@ -488,7 +488,7 @@ Pixel.Testing.assertImageGolden(ref image, "surface.encre")
 - Never commit generated `.dep`, `.output` or `.tmp` files, or copied compiler binaries.
 - Keep a module README when setup, packaging, privileges or third-party deployment needs
   explaining. Add reusable entry points under `tools/`, with no personal absolute paths.
-- `tools/apps.bat` builds, tests, runs and smokes the workspace. Its positional name selects one
+- `python tools/tool.py apps` builds, tests, runs and smokes the workspace. Its positional name selects one
   application.
 
 ## Prove The Application
@@ -518,12 +518,12 @@ different contracts; none replaces the other two. Keep maintained snapshots in
 `src/tests/goldens/`.
 
 1. While iterating, run the owning test file:
-   `tools/apps.bat test <application> --test-file <name>.swg`.
+   `python tools/tool.py apps test <application> --test-file <name>.swg`.
 2. Run the application's routine functional selection only when shared application state or
    several test families changed:
 
    ```text
-   tools\coverage.bat -Suite functional -Workspace apps -Module <application>
+   python tools/tool.py coverage --suite functional --workspace apps --module <application>
    ```
 
    Use `--test-file` to check a focused scale case when its boundary changes.
@@ -531,14 +531,14 @@ different contracts; none replaces the other two. Keep maintained snapshots in
    charter picture, in Encre and in Papier. Do not review only the diff or only the part you
    meant to change. A golden that changed in a part you did not touch is a finding. Promote each
    reviewed snapshot on its own by moving it over its golden. Never run
-   `tools/goldens.bat accept`, which promotes every snapshot on disk.
-4. Build with `tools/apps.bat dm build <application>` when module setup, linking, resources
+   `python tools/tool.py goldens accept`, which promotes every snapshot on disk.
+4. Build with `python tools/tool.py apps dm build <application>` when module setup, linking, resources
    or packaging changed.
    For each SwagScope delivery, also compile its shipped release configuration with
-   `tools/apps.bat build swagscope -bc release` before delivery.
-5. Run `tools/apps.bat dm smoke <application>` when startup, the main loop or packaged
+   `python tools/tool.py apps build swagscope -bc release` before delivery.
+5. Run `python tools/tool.py apps dm smoke <application>` when startup, the main loop or packaged
    runtime behaviour changed.
-6. Run any dedicated integration tool that applies, such as `tools/vault.bat dm` for Swag
+6. Run any dedicated integration tool that applies, such as `python tools/tool.py vault dm` for Swag
    Vault and WinFsp. Keep tests that need UAC, drivers, hardware or visible interaction behind
    these tools.
 7. When packaging changed, inspect the packaged output for the executable, its runtime

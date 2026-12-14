@@ -89,29 +89,34 @@ const CellFragment = """
     gpu.destroyBuffer(vertices)
 }
 
-// Builds a grid of `count` unit cubes sharing one mesh and one material.
-func cubeGrid(count: u32)->Prism.Scene
+// Builds a grid of `count` unit cubes sharing one material, placing `meshes` copies of one cube
+// mesh in turn, so that one mesh draws as one instanced call and distinct meshes draw apart.
+func cubeGrid(count: u32, meshes: u32 = 1)->Prism.Scene
 {
-    var result:    #returntype
-    var primitive: Prism.Primitive
-    for corner in 8
+    var result: #returntype
+    for meshes
     {
-        primitive.positions.add({(corner & 1) ? 0.5 : -0.5, (corner & 2) ? 0.5 : -0.5, (corner & 4) ? 0.5 : -0.5})
+        var primitive: Prism.Primitive
+        for corner in 8
+        {
+            primitive.positions.add({(corner & 1) ? 0.5 : -0.5, (corner & 2) ? 0.5 : -0.5, (corner & 4) ? 0.5 : -0.5})
+        }
+
+        let faces: [36] u32 = [0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4,
+                               2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5]
+        primitive.indices.add(faces)
+        primitive.material = 0
+
+        var mesh: Prism.Mesh
+        mesh.primitives.add(#move primitive)
+        result.meshes.add(#move mesh)
     }
 
-    let faces: [36] u32 = [0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4,
-                           2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5]
-    primitive.indices.add(faces)
-    primitive.material = 0
-
-    var mesh: Prism.Mesh
-    mesh.primitives.add(#move primitive)
-    result.meshes.add(#move mesh)
     result.materials.add(Prism.Material{baseColor: {0.8, 0.05, 0.05, 1}, metallic: 0, roughness: 0.5})
     let side = cast(u32, Math.sqrt(cast(f32, count)))
     for index in count
     {
-        result.nodes.add(Prism.Node{translation: {cast(f32, index % side) * 2, cast(f32, index / side) * 2, 0}, mesh: 0})
+        result.nodes.add(Prism.Node{translation: {cast(f32, index % side) * 2, cast(f32, index / side) * 2, 0}, mesh: index % meshes})
         result.roots.add(index)
     }
 
@@ -124,6 +129,7 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
+    renderer.settings.balanceLists        = false
     expect renderer.upload(scene)
     var world: Prism.RenderWorld
     world.extract(scene)
@@ -150,9 +156,10 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     return result
 }
 
-// A frame of four times as many draws of one material and one mesh adds draws and their push
-// constants, and nothing else: no descriptor set written or bound, no pipeline or buffer bind.
-// A forward draw reaches its transforms and its material through the bindless tables.
+// A frame of four times as many instances of one material and one mesh records the same
+// commands: each pass draws the instances of the mesh in one instanced call, which reads their
+// transforms through the frame's draw slots and the bindless tables. No descriptor set is
+// written or bound, and no pipeline or buffer is bound again.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -162,14 +169,14 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     const Few = 16_u32
     let small = steadyFrame(device, cubeGrid(Few))
     let large = steadyFrame(device, cubeGrid(Few * 4))
-    Swag.require(small.draws >= Few * 2)
-    Swag.require(large.draws - small.draws == (small.draws / Few) * Few * 3)
+    Swag.require(small.draws >= 2 and small.draws < Few)
+    Swag.require(large.draws == small.draws)
     Swag.require(large.setWrites == small.setWrites)
     Swag.require(large.pipelineBinds == small.pipelineBinds)
     Swag.require(large.vertexBufferBinds == small.vertexBufferBinds)
     Swag.require(large.indexBufferBinds == small.indexBufferBinds)
     Swag.require(large.setBinds == small.setBinds)
-    Swag.require(large.pushConstantWrites - small.pushConstantWrites == large.draws - small.draws)
+    Swag.require(large.pushConstantWrites == small.pushConstantWrites)
 
     Swag.require(small.stateMismatches == 0 and large.stateMismatches == 0)
 }
@@ -182,7 +189,7 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     let device = openTestDevice()
     defer closeTestDevice(device)
 
-    let scene  = cubeGrid(16)
+    let scene  = cubeGrid(16, 16)
     let serial = steadyFrame(device, scene)
     Swag.require(serial.parallelLists == 0)
     device.parallelCommands = 0
@@ -442,11 +449,12 @@ func litAndBlended(scene: *Prism.Scene, count: u32)
     var primitive = scene.meshes[0].primitives[0]
     primitive.material = 1
     mesh.primitives.add(#move primitive)
+    let blended = cast(u32, scene.meshes.count)
     scene.meshes.add(#move mesh)
     for index in count
     {
         let below = scene.nodes[index].translation
-        scene.nodes.add(Prism.Node{translation: {below.x, below.y, 1.5}, mesh: 1})
+        scene.nodes.add(Prism.Node{translation: {below.x, below.y, 1.5}, mesh: blended})
         scene.roots.add(cast(u32, scene.nodes.count - 1))
     }
 
@@ -504,7 +512,8 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
     let device = openTestDevice()
     defer closeTestDevice(device)
 
-    var scene = cubeGrid(64)
+    // Distinct meshes keep every opaque draw single, so the parts cut the same draws.
+    var scene = cubeGrid(64, 64)
     litAndBlended(ref scene, 16)
     let whole = splitFrame(device, ref scene, 0)
     let split = splitFrame(device, ref scene, 7)

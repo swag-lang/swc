@@ -916,11 +916,15 @@ impl IDevice for VulkanDevice
         }
 
         inParallel = inParallel and commands >= .parallelCommands
+        var timings: [..] ListTiming = desc.timings
+        let timed = timings.count != 0
+        Swag.assert(not timed or desc.timings.count == desc.lists.count, "give one timing per submitted list")
 
         if not inParallel
         {
-            for list in desc.lists
+            for list, index in desc.lists
             {
+                let begin = timed ? Time.monotonicTicks() : 0
                 buffers.add(try .beginCommands(queue))
                 lanes.add(0)
                 var encoder = .encoder(list, queueIndex, buffers.back())
@@ -931,6 +935,10 @@ impl IDevice for VulkanDevice
 
                 try encoder.run()
                 .addCounts(encoder.counts)
+                if timed
+                {
+                    timings[index] = {begin, Time.monotonicTicks()}
+                }
             }
         }
         else
@@ -946,17 +954,34 @@ impl IDevice for VulkanDevice
 
             buffers.resize(desc.lists.count)
 
+            // Jobs start longest first, the number of commands standing for the cost of a list:
+            // the runners that take the last, short lists finish close together.
+            Swag.assert(desc.lists.count <= 0xFFFF, "submit at most 65535 lists at once")
+            .encodeOrder.clear()
+            for list, index in desc.lists
+            {
+                .encodeOrder.add((cast(u64, list.commands.count) << 16) | index)
+            }
+
+            .encodeOrder.sortReverse()
+
             var counts: Array!{VulkanDeviceStats}
             counts.resize(desc.lists.count)
-            var encoding = {device: me, queue, queueIndex, lists: desc.lists,
-                            commands: buffers.toSlice(), counts: counts.toSlice()}
-            try parallel for |ref encoding| index in desc.lists.count
+            var encoding = {device: me, queue, queueIndex, lists: desc.lists, order: .encodeOrder.toSlice(),
+                            commands: buffers.toSlice(), counts: counts.toSlice(), timings: timings}
+            try parallel for |ref encoding| job in desc.lists.count
             {
+                let index    = encoding.order[job] & 0xFFFF
+                let begin    = encoding.timings.count ? Time.monotonicTicks() : 0
                 let commands = try encoding.device.beginCommands(encoding.queue, cast(u32, index))
                 encoding.commands[index] = commands
                 var encoder = encoding.device.encoder(encoding.lists[index], encoding.queueIndex, commands)
                 try encoder.run()
                 encoding.counts[index] = encoder.counts
+                if encoding.timings.count
+                {
+                    encoding.timings[index] = {begin, Time.monotonicTicks()}
+                }
             }
 
             for counted in counts

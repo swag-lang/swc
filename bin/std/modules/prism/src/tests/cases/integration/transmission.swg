@@ -331,6 +331,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     var renderer = expect refractionRenderer(gpu, sky: 0)
     renderer.settings.samples = 1
     renderer.settings.drawsPerList = 1
+    renderer.settings.balanceLists = false
 
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})

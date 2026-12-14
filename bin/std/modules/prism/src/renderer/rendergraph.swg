@@ -156,6 +156,8 @@ struct GraphPassEntry
     items:        u32      // Items of the pass.
     firstList:    u32      // First command list of the pass, in `lists`.
     listCount:    u32      // Command lists of the pass: its parts.
+    firstBound:   u32      // First item bound of its parts, in `bounds`: `listCount + 1` positions.
+    cost:         u32      // One more than the index of the measured cost of the pass in `balance`, zero when unmeasured.
 }
 
 // One resource a pass uses.
@@ -362,7 +364,10 @@ internal impl RenderGraphHistories
 // A pass of many items, declared with [[RenderGraph.splitPass]], is recorded as several parts of
 // at least [[RenderGraph.itemsPerList]] items each, from parallel jobs, into consecutive command
 // lists that the device runs as one pass: the GPU sees the same draws in the same order, and both
-// the recording and the device's translation of the pass spread over the workers.
+// the recording and the device's translation of the pass spread over the workers. With
+// [[RenderGraph.balancing]], a pass measured in earlier frames is instead cut into parts of equal
+// cost, as many as the frame needs to keep the workers busy ([[GraphBalance]]), and the parts are
+// recorded longest first.
 //
 // With a profiler, the graph marks its compilation, recording and submission as jobs, and times
 // every live pass that does not run on the copy queue with two timestamps: one before the barriers
@@ -400,6 +405,12 @@ struct RenderGraph
     passTickets:   Array!{SubmitTicket}           // Ticket of the submission of each pass.
     tickets:       Array!{SubmitTicket}           // Ticket of each submission of the last execution.
     recordParts:   Array!{{pass, part: u32}}      // Independent pieces to record, indexed like the lists.
+    recordOrder:   Array!{u64}                    // Pieces to record, longest predicted first: ticks above 20 bits, piece below.
+    bounds:        Array!{u32}                    // Item bounds of the parts of each live pass.
+    listTicks:     Array!{u64}                    // Ticks spent recording each list of the execution.
+    listTimings:   Array!{ListTiming}             // Ticks the device spent translating each list of the execution.
+    balance:       GraphBalance                   // Costs of the passes, measured over the frames before.
+    balanced:      bool                           // Whether a pass of the execution was cut by the balance.
     pool:          Array!{PooledResource}
     using history: RenderGraphHistories
     poolFrame:     u64                      // One age for every view submitted in the same frame.
@@ -408,8 +419,13 @@ struct RenderGraph
     queryPool:     QueryPoolHandle          // Pool of the timestamps of the execution, invalid when untimed.
 
     // Fewest items a part of a split pass records: a pass splits into `items / itemsPerList`
-    // parts, and one of fewer items stays whole. Zero records every pass whole.
+    // parts, and one of fewer items stays whole. Zero records every pass whole. With `balancing`,
+    // this only applies to a pass the graph has not measured yet.
     itemsPerList: u32
+
+    // Whether a measured split pass is cut into parts of balanced cost ([[GraphBalance]]) rather
+    // than into parts of `itemsPerList` items.
+    balancing: bool
 }
 
 impl RenderGraph
@@ -775,6 +791,7 @@ impl RenderGraph
 
         // Record every live pass into its own lists, one per part, from parallel jobs when there
         // are several.
+        let started   = Time.monotonicTicks()
         let listCount = .layoutLists()
         if .lists.count < listCount
         {
@@ -788,9 +805,10 @@ impl RenderGraph
             // decode or cook an unrelated asset on the render thread.
             let graph = me
             let parts = .recordParts.toSlice()
-            parallel for |graph, parts, recorders, recording| index in parts.count
+            let order = .recordOrder.toSlice()
+            parallel for |graph, parts, order, recorders, recording| index in parts.count
             {
-                let part = ref parts[index]
+                let part = ref parts[order[index] & 0xF_FFFF]
                 graph.recordPart(part.pass, part.part, recorders[part.pass], recording)
             }
         }
@@ -807,6 +825,7 @@ impl RenderGraph
         let submitting = .beginJob("submit")
         try .submit(device)
         .endJob(submitting)
+        .learnCosts(Time.monotonicTicks() - started)
         .swapHistories()
         .trimPool(device)
     }
@@ -1207,35 +1226,108 @@ private impl RenderGraph
     }
 
     // Gives each live pass its command lists, consecutive in pass order: one, or one per part of
-    // a split pass. Returns the number of lists.
+    // a split pass, with the item bounds of its parts. Returns the number of lists.
     mtd layoutLists()->u64
     {
+        // The predicted cost of the whole frame sets the size of a balanced part.
+        .balance.begin(.passes.toSlice())
+        var total = 0.0_f64
+        for ref passEntry, index in .passes where passEntry.live
+        {
+            passEntry.cost = .balance.costOf(.balance.keys[index]) + 1
+            let cost = .balance.costs[passEntry.cost - 1]
+            total += cost.known ? cost.predict(Math.max(passEntry.items, 1)) : 0
+        }
+
+        let target = .balance.partTicks(total)
+        .balanced = false
         var result = 0_u32
         .recordParts.clear()
+        .recordOrder.clear()
+        .bounds.clear()
         for ref passEntry, index in .passes
         {
-            passEntry.firstList = result
-            passEntry.listCount = 0
+            passEntry.firstList  = result
+            passEntry.listCount  = 0
+            passEntry.firstBound = cast(u32, .bounds.count)
             if not passEntry.live
             {
+                passEntry.cost = 0
                 continue
             }
 
+            let cost     = .balance.costs[passEntry.cost - 1]
+            let balanced = .balancing and cost.known and passEntry.split and .itemsPerList
             passEntry.listCount = 1
-            if passEntry.split and .itemsPerList
+            if balanced
+            {
+                .balanced = true
+                passEntry.listCount = GraphBalance.parts(ref .balance.costs[passEntry.cost - 1], passEntry.items, target)
+            }
+            else if passEntry.split and .itemsPerList
             {
                 passEntry.listCount = Math.max(passEntry.items / .itemsPerList, 1)
             }
 
+            if balanced
+            {
+                cost.cut(passEntry.items, passEntry.listCount, ref .bounds)
+            }
+            else
+            {
+                // Item bounds at `part * items / parts`, in 64 bits: parts differ by one item at most.
+                for part in passEntry.listCount + 1
+                {
+                    .bounds.add(cast(u32, cast(u64, part) * passEntry.items / passEntry.listCount))
+                }
+            }
+
+            // The longest predicted parts are recorded first; items stand for ticks before any measure.
             for part in passEntry.listCount
             {
+                let begin = .bounds[passEntry.firstBound + part]
+                let count = .bounds[passEntry.firstBound + part + 1] - begin
+                let ticks = cost.known ? cast(u64, cost.predict(count)) : count
+                .recordOrder.add((Math.min(ticks, 0xFFF_FFFF_FFFF_u64) << 20) | .recordParts.count)
                 .recordParts.add({cast(u32, index), cast(u32, part)})
             }
 
             result += passEntry.listCount
         }
 
+        Swag.assert(.recordParts.count < 1 << 20, "record fewer than 2^20 parts")
+        .recordOrder.sortReverse()
+        .listTicks.clear()
+        .listTicks.resize(result)
+        .listTimings.clear()
+        .listTimings.resize(result)
         return result
+    }
+
+    // Folds the measured time of every list of the execution into the cost of its pass, and the
+    // `ticks` that recording and submitting took into the tuning of the balance.
+    mtd learnCosts(ticks: u64)
+    {
+        if .balanced
+        {
+            .balance.tuner.measure(cast(f64, ticks))
+        }
+
+        for passEntry in .passes where passEntry.cost
+        {
+            var samples: [GraphBalance.Buckets] GraphCostSample
+            var spent = 0_u64
+            let cost  = ref .balance.costs[passEntry.cost - 1]
+            for part in passEntry.listCount
+            {
+                let list = passEntry.firstList + part
+                spent += .listTicks[list] + .listTimings[list].ticks()
+                GraphPassCost.measure(samples, Math.max(passEntry.items, 1), .bounds[passEntry.firstBound + part],
+                                      Math.max(.bounds[passEntry.firstBound + part + 1], 1), .lists[list].commands.count)
+            }
+
+            cost.fold(samples, spent)
+        }
     }
 
     // Records part `part` of pass `index` into its list: the first part starts with the
@@ -1248,6 +1340,7 @@ private impl RenderGraph
         let first = part == 0
         let last  = part + 1 == entry.listCount
         let job   = .beginJob(entry.name, parent)
+        let start = Time.monotonicTicks()
         list.clear()
         list.declareExplicit()
         if not first
@@ -1271,9 +1364,8 @@ private impl RenderGraph
             list.barriers(.barriers.toSlice()[entry.firstBarrier until entry.firstBarrier + entry.barrierCount])
         }
 
-        // Item boundaries at `part * items / parts`, in 64 bits: parts differ by one item at most.
-        let begin = cast(u32, cast(u64, part) * entry.items / entry.listCount)
-        let end   = cast(u32, cast(u64, part + 1) * entry.items / entry.listCount)
+        let begin = .bounds[entry.firstBound + part]
+        let end   = .bounds[entry.firstBound + part + 1]
         recorder.record(me, list, {begin, end - begin})
 
         if last
@@ -1292,6 +1384,7 @@ private impl RenderGraph
             }
         }
 
+        .listTicks[entry.firstList + part] = Time.monotonicTicks() - start
         .endJob(job)
     }
 
@@ -1453,7 +1546,9 @@ private impl RenderGraph
                 scan += 1
             }
 
-            let ticket = try device.submit(SubmitDesc{queue: queue, lists: .submitted.toSlice(), waits: .waitTickets.toSlice()})
+            let firstList = .passes[index].firstList
+            let timings   = .listTimings.toSlice()[firstList until firstList + .submitted.count]
+            let ticket    = try device.submit(SubmitDesc{queue: queue, lists: .submitted.toSlice(), waits: .waitTickets.toSlice(), timings: timings})
             .tickets.add(ticket)
             for pass in index until last + 1
             {

@@ -34,16 +34,39 @@ impl SubmitTicket
     mtd const isValid()->bool => .value != 0
 }
 
+// When the device began and ended translating one command list of a submission into the commands
+// of its graphics API, in ticks of `Time.monotonicTicks`.
+//
+// A caller that balances the work it records across parallel jobs reads the translation cost of
+// each list here, beside its own recording cost.
+struct ListTiming
+{
+    public
+    {
+        begin: u64     // Translation start, zero when the device does not report it.
+        end:   u64     // Translation end.
+    }
+}
+
+impl ListTiming
+{
+    // Returns the ticks the translation took, zero when it was not reported.
+    mtd const ticks()->u64 => .end > .begin ? .end - .begin : 0
+}
+
 // Describes one submission to [[Prism.IDevice.submit]].
 //
 // Slices are borrowed during the call. The lists run in order, after the work of every ticket of
 // `waits` is complete; a wait on the same queue is already satisfied by submission order.
+// When `timings` is not empty it holds one entry per list, which the device fills with the time it
+// spent translating that list, or leaves zero when it does not measure it.
 struct SubmitDesc
 {
     public
     {
-        queue: QueueKind = .Graphics            // Queue that runs the lists.
-        lists: [..] *const CommandList          // Lists to run, in order.
-        waits: [..] const SubmitTicket = []     // Work of other queues that must complete first.
+        queue:   QueueKind = .Graphics            // Queue that runs the lists.
+        lists:   [..] *const CommandList          // Lists to run, in order.
+        waits:   [..] const SubmitTicket = []     // Work of other queues that must complete first.
+        timings: [..] ListTiming = []             // Translation time of each list, filled by the device when not empty.
     }
 }

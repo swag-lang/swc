@@ -464,6 +464,7 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.background   = .Environment
     renderer.settings.drawsPerList = drawsPerList
+    renderer.settings.balanceLists = false
     expect renderer.upload(scene)
     var world: Prism.RenderWorld
     world.extract(scene)

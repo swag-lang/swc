@@ -300,7 +300,8 @@ struct RenderSettings
         #[AppliesOnLoad, Gui.Properties.After("tracedReflections"), Gui.Properties.Description("Applies when a scene is next loaded.")]
         emissiveLights: bool     // Whether emissive surfaces light the opaque surfaces of the raster frame, through shadow rays; set before uploading the scene.
         #[Gui.Properties.Category("Performance")]
-        drawsPerList: u32 = 2048     // Fewest draws a part of a pass records when a pass of many draws is recorded and translated in parallel parts; zero records every pass whole.
+        drawsPerList: u32 = 2048     // Fewest draws a part of a pass records when a pass of many draws is recorded and translated in parallel parts; zero records every pass whole. With `balanceLists`, only until the pass is measured.
+        balanceLists: bool = true     // Whether a measured pass of many draws is cut into parts of equal measured cost, sized to the workers, instead of parts of `drawsPerList` draws.
         #[Gui.Properties.After("neutralLighting")]
         solarSky: SolarSkySettings     // Procedural atmosphere and primary direct sun, enabled by default.
     }

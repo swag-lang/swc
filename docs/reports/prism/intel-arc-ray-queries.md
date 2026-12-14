@@ -105,6 +105,22 @@ mode, with one pixel differing by at most four RGB codes. The trace improved at 
 Both variant runs at 131,072 rays took longer than either control, and forward timings varied
 between runs. The bitmask path remained in the isolated benchmark.
 
+## Software BVH child ordering
+
+An isolated A/B build from `430d5b5e9c` encoded each internal node's longest bounding-box
+axis in its 32-byte layout. The shader used that axis and the ray's direction signs, computed
+once per hierarchy walk, to visit children in the original order. Sponza camera 1 ran at
+640 × 360 with 65,536 software probe rays per frame. Both variants were warmed before running
+control, variant, variant, control with 119 samples per run.
+
+| Variant | Probe trace median / p95 (ms) | GPU frame median / p95 (ms) |
+| --- | ---: | ---: |
+| Control | 2.88–3.24 / 8.29–9.57 | 7.27–10.00 / 14.02–15.12 |
+| Packed axis | 2.82–3.26 / 8.30–10.13 | 7.35–8.41 / 13.56–16.04 |
+
+All four PNGs matched byte for byte. The mean of the two trace medians moved by under 0.5%,
+and both ends of the p95 range rose. The packed axis remained in the isolated benchmark.
+
 ## Streamed GI proxy batch size
 
 Sponza ran at 640 × 360 from camera 0 with `-load Streamed -defer-meshes true -samples 1

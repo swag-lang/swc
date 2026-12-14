@@ -3007,9 +3007,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   hand-computed keyframes, GPU skinning and morphing equal to the same cube moved by its node,
   and posed frames that differ. AnimatedMorphCube, BrainStem, CesiumMan, Fox, RiggedFigure,
   RecursiveSkeletons, InterpolationTest and MorphStressTest import and render posed at a quarter,
-  half and three quarters of their first clip.
-- Evidence: the `stress` test animates 1000 Fox instances (Release, four shared cores, load
-  average 11 to 14). Three alternating runs before and after the palette pass: 7.57, 5.28 and
+  half and three quarters of their first clip. The `stress` test animates 1000 Fox instances in
+  about 7.2 ms per frame on a loaded four-core sandbox, with no parallel gain measurable there.
+- Evidence: on Intel Arc, packing 1,000 Fox palettes in one storage buffer cut the upload from
+  16,384,000 to 1,152,000 bytes per frame and its median from 0.98–0.99 to 0.066–0.069 ms. The
+  median frame period at 1280x720 fell from 5.64–5.74 to 4.57–4.64 ms.
+  [Scale report](../docs/reports/prism/intel-arc-scale.md#packed-joint-palettes-and-morph-weights)
+- Evidence: the joint palette compute pass, measured on the `stress` test (Release, four shared
+  cores, load average 11 to 14) in three alternating runs before and after: 7.57, 5.28 and
   6.05 ms per frame in jobs (9.11, 7.14, 9.02 on one thread) against 5.71, 6.90 and 6.38 (7.53,
   8.92, 9.14): the inverse bind product it moves off the CPU, 24 000 matrix products a frame,
   is below the noise there. One instrumented single-thread run split 9.2 ms into sampling 3.0,
@@ -3017,9 +3022,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   2.8. Sampling stays on the CPU: the boxes culling reads and the items the nodes place need the
   posed hierarchy on the CPU in the same frame, so sampling on the GPU would add a readback, or
   GPU culling of deformed instances, to save at most a third of the work.
-- Evidence: the Release scale benchmark on Intel Arc animates and draws 1,000 Fox instances at
-  1280x720 in 6.54 ms median and 7.94 ms p95. Pose evaluation takes 1.40 ms and palette upload
-  1.02 ms at the median. [Scale report](../docs/reports/prism/intel-arc-scale.md)
 - Evidence: benchmark of 2026-12-11 (std.prism.018), each scene posed with the clips the Sample
   Viewer selects at time zero: the animation tier scores a mean FLIP of 0.0131 with IoU 0.994
   (0.692 at rest pose in the first run); Fox 0.0033, MorphStressTest 0.0046, InterpolationTest

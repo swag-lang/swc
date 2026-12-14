@@ -10,10 +10,13 @@ using Core, Core.Math, Gui, Pixel
     let obj = Testing.tempFilePath("scope-model-thumbnail-", ".obj")
     defer discard catch File.delete(obj)
     discard expect File.writeAllText(obj, "v -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 1 2 3\n")
+    let reversed = Testing.tempFilePath("scope-model-thumbnail-back-", ".obj")
+    defer discard catch File.delete(reversed)
+    discard expect File.writeAllText(reversed, "v -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 3 2 1\n")
     let glb = scopeTestFixturePath("glb/scene.glb")
 
     var service: ThumbnailService
-    for path in [glb, obj]
+    for path in [glb, obj, reversed]
     {
         let image = expect service.render(path.toString())
         Swag.require(image.width == 320 and image.height == 320)
@@ -30,6 +33,59 @@ using Core, Core.Math, Gui, Pixel
 
         Swag.require(covered > 100, path.toString())
     }
+}
+
+// Two separated placements fit in the frame and an authored camera and light leave it identical.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Scene            = """
+                  {
+                    "asset": {"version": "2.0"},
+                    "scene": 0,
+                    "scenes": [{"nodes": [%]}],
+                    "nodes": [
+                      {"mesh": 0, "translation": [-3, 0, 0]},
+                      {"mesh": 0, "translation": [3, 0, 0]}%
+                    ],
+                    "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+                    "materials": [{"pbrMetallicRoughness": {"metallicFactor": 0}}],
+                    "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [-1, -1, 0], "max": [1, 1, 0]}],
+                    "bufferViews": [{"buffer": 0, "byteLength": 36}],
+                    "buffers": [{"byteLength": 36, "uri": "data:application/octet-stream;base64,AACAvwAAgL8AAAAAAACAPwAAgL8AAAAAAAAAAAAAgD8AAAAA"}]%
+                  }
+                  """
+    const AuthoredNodes    = """
+                          , {"camera": 0, "translation": [100, 0, 3]},
+                          {"extensions": {"KHR_lights_punctual": {"light": 0}}}
+                          """
+    const AuthoredSettings = """
+                             , "cameras": [{"type": "perspective", "perspective": {"yfov": 1, "znear": 0.1}}],
+                             "extensionsUsed": ["KHR_lights_punctual"],
+                             "extensions": {"KHR_lights_punctual": {"lights": [{"type": "directional", "color": [1, 0, 0], "intensity": 100}]}}
+                             """
+    let fileName = Testing.tempFilePath("scope-model-thumbnail-studio-", ".gltf")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllText(fileName, Format.toString(Scene, "0, 1", "", ""))
+
+    var service: ThumbnailService
+    let image = expect service.render(fileName)
+    Swag.require(image.width == 320 and image.height == 320)
+    var left, right: u32
+    for y in 320
+    {
+        for x in 320 where image.pixelColor(x, y).a
+        {
+            Swag.require(x >= 16 and x < 304 and y >= 16 and y < 304)
+            left  += x < 120 ? 1 : 0
+            right += x > 200 ? 1 : 0
+        }
+    }
+
+    Swag.require(left > 100 and right > 100)
+    discard expect File.writeAllText(fileName, Format.toString(Scene, "0, 1, 2, 3", AuthoredNodes, AuthoredSettings))
+    let authored = expect service.render(fileName)
+    Swag.require(Slice.equals(image.pixels.toSlice(), authored.pixels.toSlice()))
 }
 
 // A translucent glTF material keeps its authored emission and straight alpha.

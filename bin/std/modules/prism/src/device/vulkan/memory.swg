@@ -56,6 +56,7 @@ struct VulkanMemory
     deviceAddress:  bool     // Whether memory is allocated with device addresses.
     blocks:         Array!{VulkanMemoryBlock}     // Blocks by index; a released block has no memory.
     allocatedBytes: u64      // Bytes of every live `VkDeviceMemory`.
+    allocations:    u64      // Allocations made through `vkAllocateMemory`, including those since freed.
     usedBytes:      u64      // Bytes handed out to resources.
     budget:         u64
     renderReserve:  u64
@@ -227,7 +228,8 @@ impl VulkanMemory
 
     mtd accountAllocation(size: u64)
     {
-        .allocatedBytes += size
+        .allocatedBytes     += size
+        .allocations        += 1
         .peakAllocatedBytes = Math.max(.peakAllocatedBytes, .allocatedBytes)
     }
 

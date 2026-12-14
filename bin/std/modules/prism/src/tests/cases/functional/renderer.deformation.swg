@@ -4,8 +4,8 @@
 using Core, Core.Math
 
 // A skinned model draws through pipelines whose key has the deformed bit, in every pass that
-// draws it: its joint influences sit in their own vertex buffer, the frame's joint matrices in one array of whole rows, and each draw
-// names its range of that array. Uploading another scene releases the deformation data.
+// draws it. The joint influences sit in their own vertex buffer and each draw names its range
+// of the frame's joint matrix array. Uploading another scene releases the deformation data.
 #test
 {
     var device: RecordingDevice
@@ -27,12 +27,12 @@ using Core, Core.Math
     let target       = expect gpu.createTarget({width: 16, height: 16})
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 
-    // The frame array is a storage buffer of whole rows of joint matrices, in the buffer table.
+    // The frame array is a storage buffer holding three columns per joint in the buffer table.
     let frame = renderer.deformation.frame
     Swag.require(device.owns(frame.buffer.id, .Buffer) and
                  frame.descriptor.kind == .Buffer and
                  frame.descriptor.index != 0)
-    Swag.require(frame.count % RenderWorld.DeformationRow == 0)
+    Swag.require(frame.count == 19 * 3)
 
     // The depth prepass and the shading pass both draw it through deformed pipelines.
     let passes = device.framePasses()
@@ -265,7 +265,8 @@ using Core, Core.Math
     let first  = world.deformationOf(instances[0].slot)
     let second = world.deformationOf(instances[1].slot)
     let joints = world.jointCount(instances[0])
-    Swag.require(joints == 19 and world.jointCount(instances[1]) == joints and first.joints != second.joints)
+    Swag.require(joints == 19 and world.jointCount(instances[1]) == joints)
+    Swag.require(second.joints == first.joints + joints * 3)
     for element in joints * 3
     {
         Swag.require(world.deformation[first.joints + element] == world.deformation[second.joints + element])
@@ -423,4 +424,41 @@ using Core, Core.Math
             Swag.require(Math.max(Math.max(error.x, error.y), Math.max(error.z, error.w)) <= 0.0001 * scale)
         }
     }
+}
+
+// Mixed palettes share a storage buffer without overlapping, and a reused slot keeps its range
+// only while the new palette fits.
+#test
+{
+    let scene = texturedSquare({})
+    var world: RenderWorld
+    world.extract(ref scene)
+    let transform = Matrix4x4.createIdentity()
+    let first  = world.addDeformed(0, transform, jointCount: 1, weightCount: 5)
+    let second = world.addDeformed(0, transform, jointCount: 2, weightCount: 1)
+    let firstRange  = world.deformationOf(first.slot)
+    let secondRange = world.deformationOf(second.slot)
+    Swag.require(firstRange.joints == 0 and firstRange.weights == 3)
+    Swag.require(secondRange.joints == 5 and secondRange.weights == 11)
+    Swag.require(world.deformationData().count == 12)
+
+    world.setMorphWeights(first, [0, 0, 0, 0, 0.75])
+    world.setMorphWeights(second, [0.25])
+    Swag.require(world.deformationData()[firstRange.weights + 1].x == 0.75)
+    Swag.require(world.deformationData()[secondRange.weights].x == 0.25)
+    Swag.require(world.deformationData()[secondRange.joints] == Vector4{1, 0, 0, 0})
+
+    world.remove(first)
+    let smaller = world.addDeformed(0, transform, jointCount: 1, weightCount: 1)
+    let smallerRange = world.deformationOf(smaller.slot)
+    Swag.require(smaller.slot == first.slot and smallerRange.joints == firstRange.joints)
+    Swag.require(world.deformationData().count == 12)
+    Swag.require(world.deformationData()[smallerRange.weights].x == 0)
+
+    world.remove(smaller)
+    let larger = world.addDeformed(0, transform, jointCount: 3, weightCount: 1)
+    let largerRange = world.deformationOf(larger.slot)
+    Swag.require(larger.slot == first.slot and largerRange.joints == 12 and largerRange.weights == 21)
+    Swag.require(world.deformationData().count == 22)
+    Swag.require(world.deformationData()[secondRange.weights].x == 0.25)
 }

@@ -463,6 +463,7 @@ struct RenderGraph
     balance:       GraphBalance                   // Costs of the passes, measured over the frames before.
     balanced:      bool                           // Whether a pass of the execution was cut by the balance.
     pool:          Array!{PooledResource}
+    poolCreations: u64                            // Entries created since construction, including expired entries.
     heaps:         Array!{GraphHeap}
     memoryCache:   Array!{GraphMemoryEntry}       // Memory of the transient descriptions of recent frames.
     placing:       Array!{u32}                    // Placed resources of one heap, while the frame is laid out.
@@ -1976,6 +1977,7 @@ private impl RenderGraph
             }
 
             .pool.add(#move pooled)
+            .poolCreations += 1
             found = cast(u32, .pool.count - 1)
         }
 
@@ -2114,6 +2116,7 @@ private impl RenderGraph
             }
 
             .pool.add(#move pooled)
+            .poolCreations += 1
             found = cast(u32, .pool.count - 1)
         }
 

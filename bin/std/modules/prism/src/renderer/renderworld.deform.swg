@@ -21,8 +21,7 @@ using Core, Core.Math
 // `jointMatrixColumns` otherwise.
 impl RenderWorld
 {
-    // Elements per row of the deformation array as the renderer uploads it. The array is kept a
-    // whole number of rows long.
+    // Number of elements used to round the primitive morph-offset storage size.
     internal const DeformationRow = 1024_u32
 
     // Sets the joint matrices that skin the instance `instance`, one per joint of its skin.
@@ -165,8 +164,7 @@ internal impl RenderWorld
         if needed > .deformCapacity[slot]
         {
             let first = .deformation.count
-            let rows  = (first + needed + DeformationRow - 1) / DeformationRow
-            .deformation.resize(rows * DeformationRow)
+            .deformation.resize(first + needed)
             .deformFirst[slot]    = cast(u32, first)
             .deformCapacity[slot] = needed
         }
@@ -186,7 +184,7 @@ internal impl RenderWorld
         }
     }
 
-    // Returns the used elements of the deformation array, in whole rows.
+    // Returns the deformation array through the end of its last allocated range.
     mtd const deformationData()->[..] const Vector4 => .deformation.toSlice()
 
     // Writes `matrices` into the joint range of `slot`, three columns each.

@@ -5,7 +5,8 @@ vec4 glassReflection(float roughness)
     if (glassTextures.x == 0u)
         return vec4(0.0);
 
-    float limit = uintBitsToFloat(glassTextures.y);
+    bool temporal = (glassTextures.y & 0x80000000u) != 0u;
+    float limit = uintBitsToFloat(glassTextures.y & 0x7fffffffu);
     ivec2 size = textureSize(prismTextures2D[nonuniformEXT(glassTextures.x)], 0);
     ivec2 origin = ivec2(glassTextures.z & 0xffffu, glassTextures.z >> 16u);
     ivec2 gridSize = ivec2(glassTextures.w & 0xffffu, glassTextures.w >> 16u);
@@ -40,8 +41,9 @@ vec4 glassReflection(float roughness)
                 vec2 delta = vec2(offset) - fraction;
                 vec2 weight = max(vec2(1.0) - 0.5 * abs(delta), vec2(0.0));
                 float inverseDepth = gl_FragCoord.w + dot(inverseDepthSlope, delta);
-                float compatible = clamp(1.0 - abs(tap.w * inverseDepth + 1.0) / 0.02, 0.0, 1.0);
-                result += vec4(tap.rgb, 1.0) * (0.25 * weight.x * weight.y * compatible);
+                vec2 guide = temporal ? unpackHalf2x16(floatBitsToUint(tap.w)) : vec2(-tap.w, -2.0);
+                float compatible = clamp(1.0 - abs(guide.x * inverseDepth - 1.0) / 0.02, 0.0, 1.0);
+                result += vec4(tap.rgb, -1.0 - guide.y) * (0.25 * weight.x * weight.y * compatible);
             }
         }
         return result * (1.0 - smoothstep(max(0.1, limit - 0.05), limit, roughness));

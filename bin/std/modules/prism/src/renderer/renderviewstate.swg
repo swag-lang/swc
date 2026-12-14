@@ -34,6 +34,8 @@ struct RenderViewState
     frameProfiler:      FrameProfiler            // Measures the jobs and passes of each frame.
     temporal:           TemporalState            // The previous frame, for the screen-space passes.
     transparentVisibilityFrame: u64              // Last temporal frame that wrote transparent visibility.
+    glassHistoryFrame:    u64                    // Last temporal frame that wrote reflected radiance for glass.
+    glassHistoryOrigin:   u32                    // Packed origin of that frame's cropped glass grid.
     screenSpace:        ScreenSpaceLighting      // Screen-space lighting, where the device runs it.
     contactShadows:     ScreenContactShadows     // Screen-space contact shadows of one scene directional light.
     tracedReflections:  TracedReflections        // Reflections traced through `rayStructures`, beside the screen-space ones.

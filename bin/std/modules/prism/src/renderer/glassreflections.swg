@@ -7,6 +7,21 @@ struct GlassReflectionConstants
     trace:       TraceConstants
     localLights: u32
     sampleFrame: u32
+    view:        u32
+    motion:      u32
+}
+
+struct GlassHistoryConstants
+{
+    samples:            u32
+    motion:             u32
+    previous:           u32
+    previousPlacements: u32
+    destination:        u32
+    placements:         u32
+    origin:             u32
+    previousOrigin:     u32
+    cut:                u32
 }
 
 // A world-space hierarchy of point and spot lights for the positions reached by glass rays.
@@ -106,14 +121,28 @@ struct GlassReflectionPass
     pipeline:  PipelineHandle
     constants: GlassReflectionConstants
     output:    GraphResource
+    motion:    GraphResource
     extent:    [2] u32
     grid:      [2] u32
 }
 
 impl GlassReflectionPass
 {
-    // Wider lobes use the existing probe and environment fallback.
-    const MaxRoughness = 0.3_f32
+    private const ScreenSource  = #include("shaders/screenspace.glsl")
+    private const HistorySource = #include("shaders/glassreflections.temporal.comp")
+
+    // Narrower lobes trace a mirror ray. Wider lobes use probes and the environment.
+    const GlossyThreshold = 0.1_f32
+    const MaxRoughness    = 0.3_f32
+
+    func createHistoryPipeline(device: IDevice)->PipelineHandle fail
+    {
+        var source = String.from("#version 450\n")
+        source += cast(string, ScreenSource)
+        source += cast(string, HistorySource)
+        return try device.createComputePipeline({shaders: {glslCompute: source},
+                                                 pushConstantBytes: ScreenDispatch.PushConstantBytes})
+    }
 
     // Projects a conservative box of the glass into a grid of at most 320 by 180 cells.
     // Keep an extra cell for the forward pass's filter and use the whole view at the eye plane.
@@ -151,7 +180,7 @@ impl GlassReflectionPass
     }
 
     mtd declare(graph: *RenderGraph, top: GraphResource, probes: ProbeResources, volume: u32,
-                width, height: u32, settings: TracedReflectionSettings, bounds: Bounds, projection: Matrix4x4)->GraphResource
+                width, height: u32, settings: TracedReflectionSettings, bounds: Bounds, projection: Matrix4x4)
     {
         let requested = settings.resolution == .Full ? 2_u32 : 4_u32
         let scale     = Math.max(requested, Math.max((width + 319) / 320, (height + 179) / 180))
@@ -166,7 +195,7 @@ impl GlassReflectionPass
         let topRow = Math.min(((region[1] >> 16) + 7) / 8 * 8, rows)
         .extent = [right - left, topRow - bottom]
         .grid = [left | (bottom << 16), columns | (rows << 16)]
-        .output = graph.createTexture("glass reflections", {width: .extent[0], height: .extent[1], format: .Rgba16Float, storage: true})
+        .output = graph.createTexture("glass reflections", {width: .extent[0], height: .extent[1], format: .Rgba16Float, mipmaps: false, storage: true})
         .constants.trace.passParams    = [columns, rows, volume, region[0]]
         .constants.trace.passTables[1] = cast #bit (u32, settings.distance)
         .constants.trace.passTables[2] = cast #bit (u32, Math.min(settings.maxRoughness, MaxRoughness))
@@ -181,7 +210,45 @@ impl GlassReflectionPass
         }
 
         graph.write(pass, .output)
-        return .output
+        if .constants.view
+        {
+            .motion = graph.createTexture("glass reflection motion", {width: .extent[0], height: .extent[1], format: .Rgba32Float, mipmaps: false, storage: true})
+            graph.write(pass, .motion)
+        }
+    }
+
+    mtd const resolveHistory(graph: *RenderGraph, pipeline: PipelineHandle, cut: GraphResource, previousOrigin: u32,
+                             previous: bool, dispatch: *ScreenDispatch)->GraphResource
+    {
+        let width  = .extent[0]
+        let height = .extent[1]
+        let history = graph.createHistory("glass reflection history", {width: width, height: height, format: .Rgba32Float, mipmaps: false, storage: true})
+        let placements = graph.createHistory("glass reflection placements", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
+        let constants = GlassHistoryConstants{origin: .grid[0], previousOrigin: previousOrigin}
+        deref dispatch = ScreenDispatch.of(pipeline, constants, width, height)
+        dispatch.bind(#offsetof(GlassHistoryConstants.samples), .output, .Texture)
+        dispatch.bind(#offsetof(GlassHistoryConstants.motion), .motion, .Texture)
+        dispatch.bind(#offsetof(GlassHistoryConstants.destination), history.current, .Storage)
+        dispatch.bind(#offsetof(GlassHistoryConstants.placements), placements.current, .Storage)
+        let pass = graph.addPass("glass reflection history", .Compute)
+        graph.read(pass, .output)
+        graph.read(pass, .motion)
+        graph.write(pass, history.current)
+        graph.write(pass, placements.current)
+        if previous and graph.isHistoryValid(history.previous) and graph.isHistoryValid(placements.previous)
+        {
+            graph.read(pass, history.previous)
+            graph.read(pass, placements.previous)
+            dispatch.bind(#offsetof(GlassHistoryConstants.previous), history.previous, .Texture)
+            dispatch.bind(#offsetof(GlassHistoryConstants.previousPlacements), placements.previous, .Texture)
+            if cut.isValid()
+            {
+                graph.read(pass, cut)
+                dispatch.bind(#offsetof(GlassHistoryConstants.cut), cut, .Texture)
+            }
+        }
+
+        return history.current
     }
 }
 
@@ -191,6 +258,11 @@ impl IRenderPass for GlassReflectionPass
     {
         var constants = .constants
         constants.trace.passTables[0] = graph.storageDescriptor(.output).index
+        if .motion.isValid()
+        {
+            constants.motion = graph.storageDescriptor(.motion).index
+        }
+
         commands.setPipeline(.pipeline)
         commands.setPushConstants(constants)
         commands.dispatch((.extent[0] + 7) / 8, (.extent[1] + 7) / 8)

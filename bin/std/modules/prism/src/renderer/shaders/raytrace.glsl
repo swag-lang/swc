@@ -27,6 +27,8 @@ PRISM_PUSH_CONSTANTS
 #ifdef TRACE_GLASS_REFLECTION
     uint glassLightIndex;
     uint glassSampleFrame;
+    uint glassViewIndex;
+    uint glassMotionOutput;
 #endif
 };
 
@@ -132,6 +134,25 @@ uint tracePcg(uint value)
     uint state = value * 747796405u + 2891336453u;
     uint word  = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
     return (word >> 22u) ^ word;
+}
+
+float tracePlacementIdentity(uint instance, bool backFace)
+{
+    uint record = instance * 7u;
+    uvec4 info = floatBitsToUint(traceInstance(record + 6u));
+    // Coverage identities survive submission order changes. Include the transform so a
+    // moving placement cannot accumulate history using camera reprojection alone.
+    const uvec4 factors = uvec4(0x9e3779b1u, 0x85ebca77u, 0xc2b2ae3du, 0x27d4eb2fu);
+    uint key = tracePcg(info.x ^ tracePcg(info.y));
+    for (uint row = 0u; row < 3u; row++)
+    {
+        uvec4 words = floatBitsToUint(traceInstance(record + row)) * factors;
+        key = tracePcg(key ^ tracePcg(words.x + words.y + words.z + words.w));
+    }
+    // A double-sided placement has independent histories on either side.
+    uint side = backFace ? 0x00800000u : 0u;
+    float identity = float(max(1u, key & 0x007fffffu) | side);
+    return info.w == 0u ? identity : -identity;
 }
 
 // A stream of uniform numbers in [0, 1).

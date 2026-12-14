@@ -829,8 +829,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   exit. The two placements of the punctual control isolate that lobe from specular reflection.
   In the off-screen panel view at roughness 0.18, the mean red signal above green and blue in
   the central patch rises from 0 to 81 display codes. Cycles gives 84 with the same camera and
-  lamp. Finer contours still vary between frames, and dense or rougher glass needs a resolve
-  that can follow the reflected hit through motion.
+  lamp. Reprojecting reflections through the virtual hit reduces the mean frame-to-frame
+  change at the reflected panel's edges from 7.1 to 2.3 display codes in an 18-frame orbit.
+  History is rejected when placements move, so an animated reflection needs the reflected
+  target's previous position to get the same benefit.
 - At 800x500 on software Vulkan, the median sum of the glass passes for the roughness 0.18
   control is 11.20 ms before and 13.62 ms after. For the 32-pane control at 384x384 the sum is
   220.37 and 208.33 ms. The refrigerator's opaque forward medians are 35.08 and 35.10 ms.

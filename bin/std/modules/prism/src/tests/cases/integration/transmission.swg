@@ -698,6 +698,16 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
                  "the glass misses the card behind its exit point")
 }
 
+func glassPanelScene(roughness: f32)->Prism.Scene
+{
+    var result: #returntype
+    result.materials.add(Prism.Material{metallic: 0, roughness: roughness, transmission: 1})
+    result.materials.add(Prism.Material{unlit: true, baseColor: {1, 0, 0, 1}})
+    addSquare(ref result, 1, 0, 0, Angle.fromDegrees(35).radians)
+    addSquare(ref result, 0.5, 0, 1, Angle.fromDegrees(-90).radians, translation: {2.1, 0, 0.76})
+    return result
+}
+
 // A tilted glass sheet reflects an off-screen red panel. The panel cannot enter the opaque scene
 // copy and the setting for traced reflections controls whether the glass sees it.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -719,12 +729,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
         .reflections.enabled = false
     }
 
-    var scene: Prism.Scene
-    scene.materials.add(Prism.Material{metallic: 0, roughness: 0, transmission: 1})
-    scene.materials.add(Prism.Material{unlit: true, baseColor: {1, 0, 0, 1}})
-    addSquare(ref scene, 1, 0, 0, Angle.fromDegrees(35).radians)
-    addSquare(ref scene, 0.5, 0, 1, Angle.fromDegrees(-90).radians, translation: {2.1, 0, 0.76})
-
+    var scene = glassPanelScene(0)
     let without = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
     renderer.settings.tracedReflections.enabled = true
     let withReflection = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
@@ -780,6 +785,55 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     let cropped = (expect drawnFromFront(gpu, ref renderer, ref scene, Width, Height)).pixelColor(x, y)
     Swag.require(cropped.r > 20 and cropped.g < 3 and cropped.b < 3,
                  "the cropped reflection grid loses the panel at the edge of the view")
+}
+
+// A reflection can disappear when its target moves even though camera and glass stay fixed.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    renderer.settings.samples = 1
+    renderer.settings.tracedReflections.enabled = true
+    with ref renderer.settings.screenSpace
+    {
+        .enabled             = true
+        .occlusion.enabled   = false
+        .reflections.enabled = false
+        .diffuse.enabled     = false
+        .antiAliasing.enabled = true
+    }
+
+    let scene = glassPanelScene(0.18)
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 128, height: 128})
+    defer gpu.destroyTarget(target)
+    let camera = frontCamera()
+    for 12
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let reflected = (expect gpu.readTarget(target)).pixelColor(64, 64)
+    Swag.require(reflected.r > 20 and livePasses(ref renderer, "glass reflection history") == 1)
+
+    let panel = world.instanceOf(1)
+    var transform = world.transform(panel)
+    transform.m[3, 0] += 20
+    world.setTransform(panel, transform)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let moved = (expect gpu.readTarget(target)).pixelColor(64, 64)
+    Swag.require(moved.r < reflected.r / 3, "the rough glass retains the reflection of a departed panel")
+    Swag.require(device.stats().stateMismatches == 0)
 }
 
 // The window reflects the direct light on a panel that lies outside the camera's view.

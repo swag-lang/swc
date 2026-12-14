@@ -217,6 +217,7 @@ struct Renderer
     transparentVisibilityPipeline: PipelineHandle
     transparentVisibilityFilterPipeline: PipelineHandle
     glassReflectionPipeline: PipelineHandle
+    glassHistoryPipeline:    PipelineHandle
     glassReflectionLights:    GlassReflectionLights
     glassRefractionPipeline: PipelineHandle
     alphaClearPipeline:   PipelineHandle
@@ -511,6 +512,7 @@ impl Renderer
         .device.destroyPipeline(.transparentVisibilityPipeline)
         .device.destroyPipeline(.transparentVisibilityFilterPipeline)
         .device.destroyPipeline(.glassReflectionPipeline)
+        .device.destroyPipeline(.glassHistoryPipeline)
         .glassReflectionLights.data.release(.device)
         .device.destroyPipeline(.glassRefractionPipeline)
         .device.destroyPipeline(.alphaClearPipeline)
@@ -1463,7 +1465,7 @@ impl Renderer
         }
 
         var glassBounds: Bounds
-        var transmission: {needed: bool, backgroundDraws: u32} = {false, 0}
+        var transmission: {needed: bool, backgroundDraws: u32, glossy: bool}
         if not neutral
         {
             transmission = .transmissionDraws(world, eye, forward, reflects ? ref glassBounds : null)
@@ -1517,6 +1519,7 @@ impl Renderer
         var blendOcclusion: TransparentVisibilityPass
         var blendOcclusionFilter: ScreenDispatch
         var glassReflections: GlassReflectionPass
+        var glassHistory: ScreenDispatch
         var glassRefraction: GlassRefractionPass
         var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
         outputPass.uniforms.background = background
@@ -1729,15 +1732,18 @@ impl Renderer
                 let volume = probes.irradiance.isValid() ? me.globalIllumination.probeVolumeIndex() : 0
                 let localLights = try me.glassReflectionLights.prepare(me.device, me.rayScene.frameLocalLights.toSlice())
                 let sampleFrame = antiAliasing or temporalUpscaling ? cast(u32, me.temporal.frameIndex & 4095) : 0
+                let reuseGlossy = transmission.glossy and (antiAliasing or temporalUpscaling) and
+                                  me.settings.tracedReflections.maxRoughness > GlassReflectionPass.GlossyThreshold
+                let viewIndex = reuseGlossy ? me.screenSpace.viewDescriptor.index : 0
                 glassReflections = GlassReflectionPass{pipeline: me.glassReflectionPipeline,
-                                                       constants: {me.rayScene.constants(), localLights, sampleFrame}}
-                transparentPass.reflections = glassReflections.declare(graph, top, probes, volume, width, height,
-                                                                       me.settings.tracedReflections, glassBounds, frame.viewProjection)
+                                                       constants: {me.rayScene.constants(), localLights, sampleFrame, viewIndex}}
+                glassReflections.declare(graph, top, probes, volume, width, height,
+                                         me.settings.tracedReflections, glassBounds, frame.viewProjection)
+                transparentPass.reflections = glassReflections.output
                 transparentPass.frame.glassTextures[1] = glassReflections.constants.trace.passTables[2]
                 transparentPass.frame.glassTextures[2] = glassReflections.grid[0]
                 transparentPass.frame.glassTextures[3] = glassReflections.grid[1]
                 recorders.add(ref glassReflections)
-
             }
 
             // Emissive lighting: the light of the emissive triangles at the surface of each pixel.
@@ -1828,6 +1834,26 @@ impl Renderer
                 {
                     recorders.add(dispatch)
                 }
+
+                if glassReflections.motion.isValid()
+                {
+                    if not me.glassHistoryPipeline.isValid()
+                    {
+                        me.glassHistoryPipeline = try GlassReflectionPass.createHistoryPipeline(me.device)
+                    }
+
+                    // Camera reprojection alone cannot follow a moved reflected placement.
+                    let hasPrevious = me.temporal.valid and me.glassHistoryFrame + 1 == me.temporal.frameIndex and
+                                      world.placementRevision == me.temporal.previousRevision
+                    transparentPass.reflections = glassReflections.resolveHistory(graph, me.glassHistoryPipeline,
+                                                                                 me.screenSpace.cut, me.glassHistoryOrigin,
+                                                                                 hasPrevious, ref glassHistory)
+                    transparentPass.frame.glassTextures[1] |= 0x80000000
+                    me.glassHistoryFrame = me.temporal.frameIndex
+                    me.glassHistoryOrigin = glassReflections.grid[0]
+                    recorders.add(ref glassHistory)
+                }
+
             }
 
             // Traced reflections (std.prism.023): rays through the traced scene for the rough
@@ -4168,11 +4194,13 @@ private impl Renderer
     }
 
     // Finds the transmissive draws and the sorted prefix entirely behind their world bounds.
-    mtd const transmissionDraws(world: *const RenderWorld, eye, forward: Vector3, bounds: maybe *Bounds)->{needed: bool, backgroundDraws: u32}
+    mtd const transmissionDraws(world: *const RenderWorld, eye, forward: Vector3, bounds: maybe *Bounds)
+                               ->{needed: bool, backgroundDraws: u32, glossy: bool}
     {
         let absForward = forward.absolute()
         var first = .transparentKeys.count
         var farthest = -Swag.F32.Max
+        var glossy = false
         for key, position in .transparentKeys
         {
             let index = key & DrawIndexMask
@@ -4185,13 +4213,15 @@ private impl Renderer
             first = Math.min(first, position)
             if first == 0 and not bounds
             {
-                return {true, 0}
+                return {true, 0, false}
             }
 
             let box = world.boxes[.drawItems[index].instance]
             if bounds
             {
                 bounds.add(box.toBounds())
+                let primitive = ref .primitives[.drawItems[index].primitive]
+                glossy = glossy or .rayScene.materials[primitive.material].surface.y > GlassReflectionPass.GlossyThreshold
             }
 
             if first != 0
@@ -4203,7 +4233,7 @@ private impl Renderer
 
         if first == .transparentKeys.count
         {
-            return {false, 0}
+            return {false, 0, false}
         }
 
         var backgroundDraws = 0_u32
@@ -4220,7 +4250,7 @@ private impl Renderer
             backgroundDraws += 1
         }
 
-        return {true, backgroundDraws}
+        return {true, backgroundDraws, glossy}
     }
 
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.

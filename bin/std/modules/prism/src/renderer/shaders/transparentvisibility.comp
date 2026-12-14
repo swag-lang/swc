@@ -3,25 +3,6 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 PRISM_IMAGE(rgba32f, image2D, transparentVisibilityOutput);
 
-float visibilityReceiverKey(uint instance, bool backFace)
-{
-    uint record = instance * 7u;
-    uvec4 info = floatBitsToUint(traceInstance(record + 6u));
-    // Coverage identities survive submission order changes. Include the transform so a
-    // moving placement cannot accumulate history using camera reprojection alone.
-    const uvec4 factors = uvec4(0x9e3779b1u, 0x85ebca77u, 0xc2b2ae3du, 0x27d4eb2fu);
-    uint key = tracePcg(info.x ^ tracePcg(info.y));
-    for (uint row = 0u; row < 3u; row++)
-    {
-        uvec4 words = floatBitsToUint(traceInstance(record + row)) * factors;
-        key = tracePcg(key ^ tracePcg(words.x + words.y + words.z + words.w));
-    }
-    // A double-sided placement has separate visibility on each side.
-    uint side = backFace ? 0x00800000u : 0u;
-    float identity = float(max(1u, key & 0x007fffffu) | side);
-    return info.w == 0u ? identity : -identity;
-}
-
 // A covered hit close enough to resolve can contribute the image of an emitter. Ordinary
 // hits beyond the near field keep the visibility already supplied by the probes.
 vec4 traceReflectedEmission(vec3 origin, vec3 direction, float reach, float emitterReach, out float visibility)
@@ -109,7 +90,7 @@ vec4 measureVisibility(TraceHit hit, vec3 origin, vec3 direction, vec2 sampleDir
                             traceInstance(inverse + 1u).xyz * objectNormal.y +
                             traceInstance(inverse + 2u).xyz * objectNormal.z);
     bool backFace = dot(normal, direction) > 0.0;
-    float identity = temporal ? visibilityReceiverKey(hit.instance, backFace) : float(hit.instance);
+    float identity = temporal ? tracePlacementIdentity(hit.instance, backFace) : float(hit.instance);
     uint primitive = floatBitsToUint(traceInstance(hit.instance * 7u + 6u)).x;
     uint material = tracePrimitive(primitive).z;
     float reach = uintBitsToFloat(passTables.y);

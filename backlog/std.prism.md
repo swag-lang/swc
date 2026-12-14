@@ -3389,6 +3389,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: Intel Arc crossed the 32 MiB alpha-layer and 8 MiB mixed-depth budgets and used
   the expected fallback passes under MSAA. The three-pane control matched after reversing
   submission. [Transparency measurements](../docs/reports/prism/intel-arc-pixel-cost.md#transparency-budget-boundaries)
+- Evidence: projected bounds restrict the clear and resolve of each exact-alpha stage. At
+  1080p on Intel Arc, the AlphaBlendModeTest GPU median fell from 1.32 to 0.58 ms. The two-pane
+  mixed control fell from 1.90 to 0.97 ms and the full-view control kept its timing. Every
+  before/after pair produced identical pixels.
 - Next: use the Vitrine overlap and dense Bistro views to limit depth, shading and storage
   to occupied tiles where useful. Exercise near-coplanar layers, opaque blockers and occlusion
   at the glass silhouette. Check what happens when

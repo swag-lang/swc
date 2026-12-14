@@ -117,6 +117,25 @@ The mixed suite used an unlit gray wall at `z = -2`, two overlapping panes with 
 
 Two 32-bit depth images need 7,372,800 bytes at 1280 × 720 and 8,520,192 bytes at 1376 × 774. Crossing 8 MiB switched the renderer to one pane depth with alpha passes on each side. The four-sample case used the sorted blended path and one transmission copy. Both three-pane images matched at all 921,600 pixels after reversing submission. These are small fixed-budget scenes. Dense foliage, tiles, adaptive allocation and glass reflections still need separate measurements.
 
+### Restricting exact alpha clear and resolve to draw bounds
+
+Each exact alpha stage now uses the conservative screen rectangle of the draws it captures. Clears still index the exact-layer buffer using full-frame coordinates, and resolves cover the same rectangle. Uncertain bounds and stages with more than 64 draws use the whole view. The existing layer memory cap and capture behavior still apply.
+
+Release drivers built before and after the change start from `9d5e403e5d27532aac85cb7c4010d97bd4300b2d`. Use the 1920 × 1080 single-sample corpus command and the 1280 × 720 single-sample mixed two-pane command above. For the full-coverage control, keep the same gray wall and replace the panes and cards with one facing white square of half-size four at `z = 0` with alpha 0.5. Run it at 1920 × 1080 with the mixed camera. Warm the shaders once for each executable and case, then run each scene in order before, after, after, before at 125 steady frames. Each GPU series contains 120 samples.
+
+| Workload | Run | GPU span before | GPU span after | Clear and resolve before | Clear and resolve after |
+|---|---|---:|---:|---:|---:|
+| AlphaBlendModeTest | First pair | 1.319 / 1.582 | 0.577 / 0.807 | 0.735 | 0.019 |
+| AlphaBlendModeTest | Second pair | 1.322 / 1.473 | 0.575 / 0.722 | 0.741 | 0.019 |
+| Mixed two panes | First pair | 1.901 / 2.373 | 0.966 / 1.290 | 0.893 | 0.043 |
+| Mixed two panes | Second pair | 1.906 / 2.428 | 0.966 / 1.412 | 0.893 | 0.042 |
+| Full coverage | First pair | 2.255 / 3.305 | 2.191 / 2.793 | 0.924 | 0.894 |
+| Full coverage | Second pair | 2.210 / 2.859 | 2.190 / 2.671 | 0.907 | 0.895 |
+
+GPU spans give median / p95 in milliseconds. Clear and resolve columns sum the medians of their passes. The three workloads produced byte-identical PNGs across all repetitions. Median CPU time to declare passes stayed at 0.004 ms in AlphaBlendModeTest and the full-coverage control. It ranged from 0.006 to 0.007 ms before and 0.007 to 0.008 ms after in the mixed case.
+
+The off-center 193 × 127 integration compared the cropped result against a full-view capture with the Vulkan validation layer and matched every pixel. The wider transmission test file passed 15 cases before stopping at the off-screen red-panel reflection assertion, which runs before the case adds alpha-blended films. A two-object benchmark reproduction of that glass view produced identical images with and without traced reflections on both executables and scheduled no alpha passes.
+
 ## Geometry LOD fade
 
 The fixture is a single two-triangle-per-cell 192 × 192 grid spanning `[-1, 1]` in X and Y, 73,728 triangles at full resolution. Its height is `0.035 sin(21x) cos(13y) + 0.04 cos(5y + 6x)`. Use unlit vertex colors with sinusoidal red and blue in opposite phase along `20x + 8y` and green along `7x - 16y`. Run the following at each fade length in the order 0, 8, 8, 0 with a warm cook cache.

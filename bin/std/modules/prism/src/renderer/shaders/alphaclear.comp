@@ -1,10 +1,13 @@
-layout(local_size_x = 64) in;
+layout(local_size_x = 32, local_size_y = 2) in;
 
-PRISM_PUSH_CONSTANTS { uint layerBuffer; uint pixelCount; };
+PRISM_PUSH_CONSTANTS { uint layerBuffer; uint width; uint left; uint top; uint right; uint bottom; };
 
 void main()
 {
-    uint index = gl_GlobalInvocationID.x;
-    if (index < pixelCount)
+    uvec2 pixel = gl_GlobalInvocationID.xy + uvec2(left, top);
+    if (pixel.x < right && pixel.y < bottom)
+    {
+        uint index = pixel.y * width + pixel.x;
         prismBuffer(alphaLayerBuffers, layerBuffer).samples[index] = u64vec2(EmptyAlphaLayer);
+    }
 }

@@ -4,6 +4,15 @@
 
 using Core, Pixel
 
+// Showing the window after opening a source gives the duplication a desktop present to acquire.
+func captureFrameWindow(identifier: string, x, y: s32)->Env.Window
+{
+    var window = expect Env.createWindow({identifier: identifier, title: "Readback frame",
+                                          width: 64, height: 48, stopLoopOnClose: false})
+    expect window.setPosition(x, y)
+    return window
+}
+
 // Cursor-only motion produces a new image without leaving the previous cursor behind.
 #[Swag.TestTag("integration.host.windows")]
 #test
@@ -40,7 +49,9 @@ using Core, Pixel
     let originalY = cursor.ptScreenPos.y
     defer SetCursorPos(originalX, originalY)
 
+    var frame  = captureFrameWindow("screen-cursor-frame", captureX, captureY)
     var source = expect Source.open({captureX, captureY, captureWidth, captureHeight, true})
+    expect frame.show()
     SetCursorPos(captureX + captureWidth / 4, captureY + captureHeight / 4)
     var image: Image
     Swag.require(expect source.grabInto(ref image))
@@ -78,24 +89,15 @@ using Core, Pixel
         return
     }
 
-    let width    = Math.min(256_s32, cast(s32, bounds.width))
-    let height   = Math.min(256_s32, cast(s32, bounds.height))
-    var source   = expect Source.open({cast(s32, bounds.x), cast(s32, bounds.y), width, height, false})
+    let width  = Math.min(256_s32, cast(s32, bounds.width))
+    let height = Math.min(256_s32, cast(s32, bounds.height))
+    let x      = cast(s32, bounds.x)
+    let y      = cast(s32, bounds.y)
+    var frame  = captureFrameWindow("screen-unchanged-frame", x, y)
+    var source = expect Source.open({x, y, width, height, false})
+    expect frame.show()
     var image: Image
-    var captured = false
-    for 32
-    {
-        if expect source.grabInto(ref image, copyUnchanged: false)
-        {
-            captured = true
-            break
-        }
-    }
-
-    if not captured
-    {
-        return
-    }
+    Swag.require(expect source.grabInto(ref image, copyUnchanged: false))
 
     for 32
     {
@@ -111,6 +113,8 @@ using Core, Pixel
                      "an unchanged frame should initialize a replacement target")
         return
     }
+
+    Swag.require(false, "the capture should see an unchanged frame")
 }
 
 // Split readbacks copy only the selected top-down regions into bottom-up image storage.
@@ -172,7 +176,9 @@ using Core, Pixel
         pointOptions = pointSource.captureOptions()
     }
 
-    var source    = expect Source.openMonitor(0)
+    var window = captureFrameWindow("screen-abort-frame", cast(s32, center.x), cast(s32, center.y))
+    var source = expect Source.openMonitor(0)
+    expect window.show()
     let selection = source.captureOptions()
     Swag.require(selection.x == cast(s32, monitorBounds.x) and
                  selection.y == cast(s32, monitorBounds.y) and
@@ -204,14 +210,13 @@ using Core, Pixel
     Swag.require(rejected, "a failed reopen should leave a recoverable source")
 
     native.options.x = originalX
+    expect window.hide()
+    Swag.require(DwmFlush() >= 0)
     expect source.reopen()
     Swag.require(source.lastFrameCaptureMicroseconds() == 0)
     Swag.require(source.lastFramePresentationMicroseconds() == 0)
 
     // Present on this output after reopening so an idle desktop can supply a fresh frame.
-    var window = expect Env.createWindow({identifier: "screen-readback-frame", title: "Readback frame",
-                                          width: 64, height: 48, stopLoopOnClose: false})
-    expect window.setPosition(cast(s32, center.x), cast(s32, center.y))
     expect window.show()
     Swag.require(expect native.beginGrab())
     Swag.require(native.pending)
@@ -230,8 +235,10 @@ using Core, Pixel
     }
 
     let bounds = monitors[0].physicalBounds
+    var frame  = captureFrameWindow("screen-single-output-frame", cast(s32, bounds.x), cast(s32, bounds.y))
     var source = expect Source.open({cast(s32, bounds.x), cast(s32, bounds.y),
                                      cast(s32, bounds.width), cast(s32, bounds.height), false})
+    expect frame.show()
     var image: Image
     let firstFresh = expect source.grabInto(ref image, copyUnchanged: false, updateChangedOnly: true)
     Swag.require(firstFresh and source.lastFrameCaptureMicroseconds() > 0)
@@ -384,9 +391,13 @@ using Core, Pixel
     let bounds = monitors[0].physicalBounds
     let width  = Math.min(cast(s32, bounds.width), 320)
     let height = Math.min(cast(s32, bounds.height), 181)
+    let x      = cast(s32, bounds.x)
+    let y      = cast(s32, bounds.y)
+    var frame  = captureFrameWindow("screen-first-frame", x, y)
     for 12
     {
-        var source = expect Source.open({cast(s32, bounds.x), cast(s32, bounds.y), width, height, false})
+        var source = expect Source.open({x, y, width, height, false})
+        expect frame.show()
         var image: Image
         Swag.require(expect source.grabInto(ref image, copyUnchanged: false, updateChangedOnly: true))
         Swag.require(image.width == width and image.height == height)
@@ -399,5 +410,7 @@ using Core, Pixel
         }
 
         Swag.require(opaque != 0, "the first frame of a screen source is empty")
+        expect frame.hide()
+        Swag.require(DwmFlush() >= 0)
     }
 }

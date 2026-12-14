@@ -83,18 +83,23 @@ impl PickingBuffer
 
         let index  = (cast(u64, .height - y - 1) * .width + x) * 4
         let pixels = cast([*] const f32, .texels.storage())
-        if pixels[index + 3] == 0
-        {
-            return {}
-        }
-
-        let slot  = cast(u32, pixels[index + 1]) | (cast(u32, pixels[index + 2]) << 16)
-        let depth = pixels[index]
-        let clip  = Vector3{(cast(f32, x) + 0.5) * 2 / .width - 1,
-                            1 - (cast(f32, y) + 0.5) * 2 / .height,
-                            depth * 2 - 1}
-        return PickingHit{{slot, .generations[slot]}, .inverseViewProjection.transformPoint(clip), depth}
+        return decodePickingHit(pixels + index, x, y, .width, .height, .generations.toSlice(), .inverseViewProjection)
     }
+}
+
+internal func decodePickingHit(pixel: [*] const f32, x, y, width, height: u32, generations: [..] const u32, inverseViewProjection: Matrix4x4)->PickingHit
+{
+    if pixel[3] == 0
+    {
+        return {}
+    }
+
+    let slot  = cast(u32, pixel[1]) | (cast(u32, pixel[2]) << 16)
+    let depth = pixel[0]
+    let clip  = Vector3{(cast(f32, x) + 0.5) * 2 / width - 1,
+                        1 - (cast(f32, y) + 0.5) * 2 / height,
+                        depth * 2 - 1}
+    return PickingHit{{slot, generations[slot]}, inverseViewProjection.transformPoint(clip), depth}
 }
 
 internal struct PickingPass
@@ -109,7 +114,15 @@ internal impl IRenderPass for PickingPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
-        commands.beginPass(graph.target(.target), {})
+        .recordTarget(graph.target(.target), commands)
+    }
+}
+
+internal impl PickingPass
+{
+    mtd const recordTarget(target: TargetHandle, commands: *CommandList)
+    {
+        commands.beginPass(target, {})
         commands.setUniforms(ForwardPass.FrameBinding, .frame)
         recordDraws(.renderer, .world, .renderer.drawKeys.toSlice(), .Picking, commands)
         recordDraws(.renderer, .world, .renderer.transparentKeys.toSlice(), .Picking, commands)

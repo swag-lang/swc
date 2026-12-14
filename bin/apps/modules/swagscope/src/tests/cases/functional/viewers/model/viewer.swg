@@ -72,7 +72,10 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     view.view!.setHud({style: {veil: {0.25, 0.07, 0.4, 1}}})
     let image = showModelFrame(ref host, window, view, frames: view.framesShown + 2)
     let rect  = view.surfaceRect()
-    Swag.require(view.picking.size().width == view.frameWidth)
+    Swag.require(view.view.takePickingFrame(view.displayedFrame).size().width == 0)
+    let background = view.pickPresentedFrame(0, 0)
+    Swag.require(background.available and background.inBounds and not background.hit)
+    Swag.require(background.width == view.frameWidth and background.frameRequest == view.displayedFrame)
     let inset   = Prism.DebugDraw.HudStyle{}.margin
     let hud     = image.pixelColor(cast(s32, rect.x + inset + 2), cast(s32, rect.bottom() - inset - 2))
     let outside = image.pixelColor(cast(s32, rect.x + inset + 2), cast(s32, rect.bottom() - inset))
@@ -106,10 +109,17 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     let localPt  = view.surfaceToLocal(startPt)
     var screenPt = startPt
     view.surface!.surfaceToScreen(ref screenPt)
-    let pivot     = view.cursorPivot(localPt)
+    let pixel     = view.pickCoordinates(localPt)
+    let sample    = view.pickPresentedFrame(pixel.x, pixel.y)
+    let pivot     = view.cursorPivot(localPt, sample.surface)
     let aspect    = rect.width / rect.height
     let projected = view.camera.viewMatrix().multiplied(view.camera.projectionMatrix(aspect)).transformPoint(pivot)
-    host.drag(screenPt, screenPt + {80, 10})
+    host.mouseDown(screenPt)
+    host.moveMouse(screenPt + {35, 18})
+    host.moveMouse(screenPt + {80, 10})
+    host.mouseUp(screenPt + {80, 10})
+    Swag.require(view.pointerNavigation.count == 3 and view.camera.position() == eye)
+    finishModelNavigation(ref host, view)
     Swag.require((view.camera.position() - eye).length() > 0.1)
     Swag.require((view.orbitPivot - pivot).length() < 1e-4)
     let orbited = view.camera.viewMatrix().multiplied(view.camera.projectionMatrix(aspect)).transformPoint(pivot)
@@ -119,9 +129,11 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     // Both inputs turn by six degrees about the same off-center point, even when the camera was coasting.
     host.drag(screenPt, screenPt + {15, 15})
+    finishModelNavigation(ref host, view)
     let mouseEye = view.camera.position()
     view.resetCamera()
     host.click(screenPt)
+    finishModelNavigation(ref host, view)
     Swag.require((view.orbitPivot - pivot).length() < 1e-4)
     host.moveMouse(screenPt + {85, 10})
     view.flyVelocity = {0.6, 0, 0}
@@ -137,7 +149,12 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(view.flyVelocity.lengthSquared() == 0)
 
     view.resetCamera()
+    let distance = view.camera.distance
     host.mouseWheel(screenPt, 1)
+    host.mouseWheel(screenPt, 1)
+    Swag.require(view.pointerNavigation.count == 2 and view.camera.position() == eye)
+    finishModelNavigation(ref host, view)
+    Swag.require(Math.abs(view.camera.distance - distance * ModelView.WheelDolly * ModelView.WheelDolly) < 1e-4)
     let zoomed = view.camera.viewMatrix().multiplied(view.camera.projectionMatrix(aspect)).transformPoint(pivot)
     Swag.require((view.camera.position() - eye).length() > 0.1)
     Swag.require(Math.abs(zoomed.x - projected.x) < 1e-4 and Math.abs(zoomed.y - projected.y) < 1e-4)
@@ -149,6 +166,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     let aiming    = view.camera.yaw
     let beforePan = view.orbitPivot
     host.drag(screenPt, screenPt + {35, 18}, .Middle)
+    finishModelNavigation(ref host, view)
     let pan = view.camera.position() - eye
     Swag.require(view.camera.yaw.radians == aiming.radians and pan.length() > 0.1)
     Swag.require((view.orbitPivot - beforePan - pan).length() < 1e-4)

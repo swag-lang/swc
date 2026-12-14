@@ -1228,9 +1228,56 @@ impl Renderer
         fail Errors.BadParameterError{"picking needs a device with target texel readback"}
     }
 
+    // Renders just the tile containing an in-bounds output pixel. The tile origin is aligned to
+    // the level-of-detail dither, and the crop preserves the full-size projection's depth.
+    internal mtd pickPixel(world: *const RenderWorld, camera: OrbitCamera, width, height, x, y: u32)->PickingHit fail
+    {
+        let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, width) / height))
+        const TileSize = 8_u32
+        let row    = height - y - 1
+        let left   = x / TileSize * TileSize
+        let bottom = row / TileSize * TileSize
+        var crop   = Matrix4x4.createScale({cast(f32, width) / TileSize, cast(f32, height) / TileSize, 1})
+        crop.m[3, 0] = (cast(f32, width) - 2 * cast(f32, left)) / TileSize - 1
+        crop.m[3, 1] = (cast(f32, height) - 2 * cast(f32, bottom)) / TileSize - 1
+        let tileProjection = projection.multiplied(crop)
+        .drawItems.clear()
+        world.cull(CullPlanes.from(tileProjection), 0, world.slotCount(), ref .drawItems)
+        if .drawItems.isEmpty()
+        {
+            return {}
+        }
+
+        let eye = camera.position()
+        .lodEye    = eye
+        .lodPixels = viewPixels(camera, height)
+        .expandRegionalDraws(world, projection)
+        try .prepareDraws(world, eye, (camera.target - eye).normalized(), picking: true, advanceLevels: false)
+        try .preparePickingTarget(TileSize, TileSize)
+        try .uploadDrawTable(world)
+        try .deformation.uploadFrame(.device, world)
+        try .uploadMaterialTable()
+
+        let frame = FrameUniforms{viewProjection: tileProjection, cameraPosition: {eye.x, eye.y, eye.z, 1},
+                                  viewport: {width, height, 0, 0}}
+        let pass = PickingPass{renderer: me, world: world, frame: frame}
+        var commands: CommandList
+        pass.recordTarget(.pickingTarget, ref commands)
+        try .device.submit(ref commands)
+        if .device is ITargetTexelReadback as readback
+        {
+            let texels = try readback.readTargetTexels(.pickingTarget)
+            let index  = ((row - bottom) * TileSize + x - left) * 4
+            let pixel  = cast([*] const f32, texels.storage()) + index
+            return decodePickingHit(pixel, x, y, width, height, world.generations.toSlice(), projection.inverted())
+        }
+
+        fail Errors.BadParameterError{"picking needs a device with target texel readback"}
+    }
+
     private mtd renderFrame(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, desc: TargetDesc, background: Vector4, overlays: [..] const IRenderOverlay, picking: bool = false) fail
     {
-        var frame = CameraFrame{outputWidth: desc.width, outputHeight: desc.height}
+        var frame    = CameraFrame{outputWidth: desc.width, outputHeight: desc.height}
         let request  = RenderView{camera: camera, target: target, settings: .settings, background: background, overlays: overlays}
         let renderer = me
         let input    = ref request
@@ -4281,7 +4328,7 @@ private impl Renderer
     }
 
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
-    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, picking: bool) fail
+    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, picking: bool, advanceLevels: bool = true) fail
     {
         // Coverage and the set of light integrals select the forward pipelines.
         let multisample  = .settings.samples > 1
@@ -4302,7 +4349,11 @@ private impl Renderer
         .transparentKeys.clear()
         .drawPipelines.clear()
         .fadeDraws.clear()
-        .levelFades.beginFrame()
+        if advanceLevels
+        {
+            .levelFades.beginFrame()
+        }
+
         .drawnTriangles  = 0
         .drawnRegions    = 0
         .shadowTriangles = 0
@@ -4330,7 +4381,7 @@ private impl Renderer
                 .drawnRegions += 1
             }
 
-            let choice = pageLevel == NoLevel ? .cameraLevels(world, item.instance, item.primitive) : LevelChoice{level: pageLevel}
+            let choice = pageLevel == NoLevel ? .cameraLevels(world, item.instance, item.primitive, advanceLevels) : LevelChoice{level: pageLevel}
             let level  = choice.level
             let fading = choice.next != NoLevel
             .drawnTriangles  += (level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount) / 3

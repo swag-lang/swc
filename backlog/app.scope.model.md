@@ -31,7 +31,8 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Evidence: the first slice only orbits around the scene bounds.
 - Progress: left drag orbits, right drag looks in place, middle drag pans and the wheel zooms
-  at the pointer. The camera reads depth from the picking buffer of the displayed Prism frame.
+  at the pointer. Navigation requests the depth under the pointer from the displayed Prism frame
+  and applies queued pointer motion in order when the asynchronous pick completes.
   Held keys move with time-based acceleration and braking. Shift plus the arrow keys rotates
   around the active pivot. The reading line and Lens share the recenter command.
 - Next: add fit to selection, the six axis views and an isometric view, and perspective and

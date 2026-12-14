@@ -1538,7 +1538,7 @@ internal impl Renderer
     // instance `instance` shows, `NoLevel` for a primitive without levels: the level its
     // crossfade state holds ([[LevelFades]]), and the one it fades toward. Records the finest one
     // for the plan of the next frame.
-    mtd cameraLevels(world: *const RenderWorld, instance, primitive: u32)->LevelChoice
+    mtd cameraLevels(world: *const RenderWorld, instance, primitive: u32, advance = true)->LevelChoice
     {
         let gpu = ref .primitives[primitive]
         if not gpu.levelCount
@@ -1549,8 +1549,22 @@ internal impl Renderer
         // Before the first measure, the finest resident level.
         let levels = .meshLevels.toSlice()[gpu.levelFirst until gpu.levelFirst + gpu.levelCount]
         let scale  = .lodPixels > 0 ? .screenMeasure(world, instance, primitive, .lodEye, .lodPixels, 1).scale : Swag.F32.Inf
-        var result = .levelFades.advance((cast(u64, instance) << 32) | primitive, levels, gpu.levelResident, scale, .meshLevelError)
-        .noteDrawnLevel(primitive, result.next != NoLevel ? Math.min(result.level, result.next) : result.level)
+        let key    = (cast(u64, instance) << 32) | primitive
+        var result: LevelChoice
+        if advance
+        {
+            result = .levelFades.advance(key, levels, gpu.levelResident, scale, .meshLevelError)
+            .noteDrawnLevel(primitive, result.next != NoLevel ? Math.min(result.level, result.next) : result.level)
+        }
+        else if let found = .levelFades.transitions.tryFind(key) where found.value.shown >= gpu.levelResident and found.value.target >= gpu.levelResident
+        {
+            result = LevelFades.choiceOf(ref found.value)
+        }
+        else
+        {
+            result.level = coarsestWithin(levels, gpu.levelResident, scale, .meshLevelError)
+        }
+
         result.level += gpu.levelFirst
         if result.next != NoLevel
         {

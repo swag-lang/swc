@@ -412,3 +412,61 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
         Swag.require(back[index] == token)
     }
 }
+
+enum NestedQuality
+{
+    Low
+    High
+}
+
+struct NestedFog
+{
+    enabled: bool
+    density: f32 = 0.025
+}
+
+struct NestedRender
+{
+    quality: NestedQuality = .Low
+    fog:     NestedFog
+    #[CommandLine.ArgParams(hidden: true)]
+    budget: u32 = 7
+}
+
+struct NestedSettings
+{
+    grid:   bool
+    render: NestedRender
+    label:  String
+}
+
+// A name reaches a nested struct at each '.', and a hidden field is out of reach.
+#test
+{
+    var settings: NestedSettings
+    let result = expect CommandLine.parse(ref settings, ["--render.fog.enabled", "true", "--render.fog.density=0.5", "--Render.Quality", "High"])
+    Swag.require(settings.render.fog.enabled and
+                 settings.render.fog.density == 0.5 and
+                 settings.render.quality == .High)
+    Swag.require(result.isSet.render and not result.isSet.grid)
+
+    var failure: Swag.Error
+    discard catch CommandLine.parse(ref settings, ["--render.budget", "9"]) into failure
+    Swag.require(failure.value() != null and settings.render.budget == 7)
+    discard catch CommandLine.parse(ref settings, ["--grid.on", "true"]) into failure
+    Swag.require(failure.value() != null)
+}
+
+// The options of a struct are listed from its type, nested ones by their path, with what each takes.
+#test
+{
+    let options = CommandLine.options(#typeof(NestedSettings))
+    Swag.require(options.count == 5)
+    Swag.require(options[0].name == "grid" and
+                 options[1].name == "render.quality" and
+                 options[3].name == "render.fog.density")
+    Swag.require(options[4].name == "label")
+    Swag.require(CommandLine.valueHelp(options[1].type) == "Low|High")
+    let help = CommandLine.optionHelp(#typeof(NestedSettings))
+    Swag.require(Utf8.startsWith(help, "--grid true|false\n--render.quality Low|High\n--render.fog.enabled true|false"))
+}

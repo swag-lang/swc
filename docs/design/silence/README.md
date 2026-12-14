@@ -374,7 +374,12 @@ application can also register that window's commands in the shared catalog. A mo
 its operations under the live target it owns, and the application lends those targets to the lens
 with `Lens.View.addCatalogSource`. A defined command is visible to every client: the lens search,
 the lens command line and MCP list and run the same commands, the window's and the module
-targets' alike, and the lens shows a module command's typed result in a toast. Swag Scope, Swag
+targets' alike, and the lens shows a module command's typed result in a toast. Settings are
+not described one by one: `Commands.addSettings` turns a settings record into a `get` and a `set`
+command, its fields found by reflection, nested ones named through their struct
+(`--render.volumetricFog true`). A command that names its `argumentType` lets the lens complete
+its option names and enum values, and flag an unknown option or an invalid value as it is typed.
+Swag Scope, Swag
 Capture and Swag Vault expose these commands through MCP `list_commands` and `run_command`. The lens command line, typed after
 `>`, is the console: it reads the same names and ordered argument tokens, and `Lens.View.runCommand`
 runs them by the same route as MCP.

@@ -26,7 +26,19 @@ func viewerPlugin()->Viewer.Plugin
     return result
 }
 
+// Lighting effects of the renderer that the options leave to the quality preset unless a command
+// changes them.
+struct RenderOptions
+{
+    globalIllumination: bool = true      // Diffuse indirect light from probes, where the device traces rays.
+    volumetricFog:      bool             // Height-shaped fog that scatters the light of the scene.
+    fogDensity:         f32  = 0.025     // Extinction of the fog per world unit at its base, zero or more.
+}
+
 // Rendering and display settings for one open model.
+//
+// Every field is also a setting of the commands `scope.model.settings.get` and
+// `scope.model.settings.set`, found by reflection: a new field reaches the lens and MCP as is.
 struct ViewerSettings
 {
     displayView:           Prism.ScreenSpaceDebugView = .None
@@ -45,6 +57,7 @@ struct ViewerSettings
     wireframeVisible:      bool
     quality:               Prism.RenderQuality        = .High
     renderDebugView:       Prism.ProbeDebugView
+    render:                RenderOptions
 }
 
 enum LightingMode: u8
@@ -313,8 +326,11 @@ func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, displ
 {
     var result: #returntype
     result.setQuality(settings.quality)
-    result.neutralLighting       = displayView == .None and settings.neutralLighting
-    result.screenSpace.debugView = displayView
+    result.globalIllumination.enabled = result.globalIllumination.enabled and settings.render.globalIllumination
+    result.volumetricFog.enabled      = settings.render.volumetricFog
+    result.volumetricFog.density      = settings.render.fogDensity
+    result.neutralLighting            = displayView == .None and settings.neutralLighting
+    result.screenSpace.debugView      = displayView
     switch displayView
     {
     case .AmbientOcclusion, .BentNormals: result.screenSpace.occlusion.enabled = true
@@ -2011,5 +2027,33 @@ private impl ModelView
                 entries.addOptionInvocation(ModelTuning, "clip", Format.toString("%", index + 1), title, .Play, checked: .player.clip == index)
             }
         }
+    }
+}
+
+impl Commands.IAdoptSettings for ModelView
+{
+    // Adopts settings a command changed, within the ranges the options sheet keeps, and draws the
+    // scene with them.
+    mtd impl adoptSettings(changed: any) fail
+    {
+        if changed is ViewerSettings as next
+        {
+            if next.render.fogDensity < 0
+            {
+                fail Errors.BadParameterError{"The fog density cannot be negative"}
+            }
+
+            var adopted = deref next
+            adopted.exposureStops       = Math.clamp(adopted.exposureStops, -ExposureMax, ExposureMax)
+            adopted.environmentRotation = Math.clamp(adopted.environmentRotation, -180, 180)
+            adopted.solarMinute         = Math.clamp(adopted.solarMinute, SolarTimeStart, SolarTimeEnd)
+            adopted.gridMajorEvery      = Math.max(adopted.gridMajorEvery, 2)
+            .settings = adopted
+            .views.show(.settings)
+            .gridChanged()
+            return
+        }
+
+        fail Errors.BadParameterError{"Model settings expected"}
     }
 }

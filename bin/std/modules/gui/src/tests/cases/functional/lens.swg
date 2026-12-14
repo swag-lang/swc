@@ -950,3 +950,49 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(Lens.readableRecord(#raw """{"zoom":150,"status":"ready"}""") == "zoom: 150, status: ready")
     Swag.require(Lens.readableRecord(#raw """{"at":{"x":1,"y":2},"tags":["a b","c\"d"]}""") == #raw """at: {x: 1, y: 2}, tags: [a b, c"d]""")
 }
+
+// A settings command offers the options its record declares, then the values an option takes,
+// and runs once the line names them.
+#test
+{
+    var owner: LensSettingsOwner
+    var host:  Testing.HeadlessHost
+    host.setup(800, 600)
+    let lens = Lens.View.create(ref host.root)
+    lensSettingsSource(lens, ref owner)
+
+    // With its name alone, the line offers every option, each with what it takes.
+    lens.open(">test.settings.set ")
+    let options = unwrap lens.results.sections[1]
+    Swag.require(options.label == strings().lens_Options and options.entries.count == 4)
+    Swag.require(options.entries[2].title == "--render.volumetricFog" and options.entries[2].detail == "true|false")
+    Swag.require(options.entries[3].detail == "Low|High")
+
+    // A typed part narrows the options; the line names no option yet, so the keys stand on the
+    // first one, which Enter writes into the line.
+    lens.setQuery(">test.settings.set --fog")
+    Swag.require(lens.results.sections[0]!.entries[0].disabled)
+    Swag.require(lens.results.sections[0]!.entries[0].detail == Format.toString(strings().lens_UnknownOption, "--fog"))
+    Swag.require(lens.chosenEntry()!.title == "--render.volumetricFog")
+    lens.runChosen()
+    Swag.require(lens.isOpen() and lens.query() == ">test.settings.set --render.volumetricFog ")
+
+    // After a bool or an enum option, its values.
+    let values = unwrap lens.results.sections[1]
+    Swag.require(values.label == strings().lens_Values and
+                 values.entries.count == 2 and
+                 values.entries[0].title == "true")
+    lens.setQuery(">test.settings.set --render.fogQuality h")
+    Swag.require(lens.chosenEntry()!.title == "High")
+    lens.runChosen()
+    Swag.require(owner.adopted == 1 and owner.settings.render.fogQuality == .High and not lens.isOpen())
+
+    // The options given already are not offered again.
+    lens.open(">test.settings.set --render.volumetricFog true ")
+    let rest = unwrap lens.results.sections[1]
+    Swag.require(rest.entries.count == 3)
+    lens.runChosen()
+    Swag.require(owner.adopted == 2 and
+                 owner.settings.render.volumetricFog and
+                 owner.settings.render.fogQuality == .High)
+}

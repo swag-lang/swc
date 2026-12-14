@@ -236,3 +236,53 @@ func lensCatalogSource(lens: *Lens.View, zoom: *s32)
         try catalog.add("view.1", "Model View", bindings)
     })
 }
+
+enum LensFogQuality
+{
+    Low
+    High
+}
+
+// The render settings of a test view, one level down from its own.
+struct LensRenderSettings
+{
+    globalIllumination: bool = true
+    volumetricFog:      bool
+    fogQuality:         LensFogQuality
+}
+
+// The settings of a test view, read and changed by reflection.
+struct LensViewSettings
+{
+    gridVisible: bool
+    render:      LensRenderSettings
+}
+
+// Owns the settings of a test view and adopts their changes.
+struct LensSettingsOwner
+{
+    settings: LensViewSettings
+    adopted:  u32
+}
+
+impl Commands.IAdoptSettings for LensSettingsOwner
+{
+    mtd impl adoptSettings(changed: any) fail
+    {
+        if changed is LensViewSettings as settings
+        {
+            .settings = deref settings
+            .adopted  += 1
+        }
+    }
+}
+
+// Registers the settings of `owner` as the commands `test.settings.get` and `test.settings.set`
+// of the view target "view.1".
+func lensSettingsSource(lens: *Lens.View, owner: *LensSettingsOwner)
+{
+    lens.addCatalogSource(func|owner|(catalog) fail
+    {
+        try Commands.addSettings(catalog, "view.1", "Model View", "test.settings", ref owner.settings, owner, "View Settings", "Change View Settings")
+    })
+}

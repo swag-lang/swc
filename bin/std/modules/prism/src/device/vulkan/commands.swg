@@ -181,6 +181,7 @@ struct VulkanEncoder
     statisticsPool:   VkQueryPool
     statisticsIndex:  u32
     statisticsActive: bool
+    statisticsEnd:    u64      // Index of the last end of a pass, when no draw or dispatch follows it, or none.
 }
 
 const MaxEncoderSlots = 8_u32
@@ -194,6 +195,7 @@ impl VulkanDevice
         result.indexType      = .VK_INDEX_TYPE_UINT16
         result.resumedBegin   = Swag.U64.Max
         result.suspendedBegin = Swag.U64.Max
+        result.statisticsEnd  = Swag.U64.Max
         return result
     }
 
@@ -540,6 +542,7 @@ impl VulkanEncoder
             if not list.isResumed() and not list.isSuspended()
             {
                 .beginStatistics()
+                .findStatisticsEnd()
             }
         }
 
@@ -609,6 +612,12 @@ impl VulkanEncoder
             .betweenParts = .suspendedBegin != Swag.U64.Max and index > .suspendedBegin
             if .resolveAtEnd.isValid()
             {
+                // Statistics count the work of the list, as in a split pass, not the resolve.
+                if .statisticsActive and index == .statisticsEnd
+                {
+                    .endStatistics()
+                }
+
                 try .resolveSamples(.resolveAtEnd)
                 .resolveAtEnd = {}
             }
@@ -918,6 +927,26 @@ impl VulkanEncoder
         if index == splitBegin and .statisticsPool != cast(VkQueryPool, 0)
         {
             .beginStatistics()
+        }
+    }
+
+    // Finds the end of the last pass of the list when no draw or dispatch follows it: the pipeline
+    // statistics of the list stop there, before a custom resolve.
+    mtd findStatisticsEnd()
+    {
+        for command, index in .list.commands
+        {
+            switch command.kind
+            {
+            case .EndPass:
+                .statisticsEnd = index
+
+            case .Draw, .DrawIndexed, .DrawIndirect, .DrawIndexedIndirect, .Dispatch, .DispatchIndirect:
+                .statisticsEnd = Swag.U64.Max
+
+            default:
+                break
+            }
         }
     }
 

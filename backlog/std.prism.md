@@ -304,17 +304,30 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   std.prism.012 draws them in one call. The renderer draws only the world
   and its own uploaded resources, never the scene. Culling tests instance boxes against the
   frustum planes, then the primitive boxes of an instance that crosses a plane, so a single-node
-  building such as Sponza draws only its parts in view. On the sandbox (4 shared cores, heavily
-  loaded), a grid of 262 144 instances extracts in 82 ms, culls in 2.6 ms on one thread and
-  1.9 ms in parallel batches, and refreshing 64 moved nodes takes 0.1 ms.
-- Next: keep two or three worlds in flight: `Prism.View` extracts and renders on one thread, so a
-  scene that changes every frame still needs a hand-off of a filled world (or of a list of
-  changed instances) to the render thread without a lock. Record the slots changed since the last
-  frame in the world, so a GPU-resident copy of the instance arrays (std.prism.012) uploads only
-  those, and cull it with a compute pass there. Let streaming (std.prism.024) fill the world
-  through `add` and `remove` as cells load, and keep slot arrays compact when many instances
-  leave. Store normal matrices as 3 by 4 and boxes in their own cache lines once the GPU copy
-  exists.
+  building such as Sponza draws only its parts in view.
+- Evidence: the world logs every slot it places, deforms, adds or removes in a ring of serials
+  (`ChangeCursor`, `changedSlots`), written with one atomic add so parallel animation jobs can
+  log disjoint slots; a copy, a clear or a grown catalog starts a new log and its readers compare
+  every slot once. The draw table writes the records of the logged slots only (`DirtyRecords`
+  runs) and the temporal snapshot copies only those slots. New instances take the lowest free
+  slot and the free slots at the end are dropped, generations kept, so handles stay valid.
+  `Prism.WorldHandoff` carries the logged slots of a source world to a mirror on another thread
+  through three packets and atomic states, without a lock; a lagging reader makes the writer
+  accumulate, never drop. On the sandbox (4 shared cores, loaded; alternated runs), the
+  262 144-instance grid with 64 moved nodes per frame (`stress/renderworld.swg`) extracts in
+  60 ms and refreshes in 0.06 ms, both unchanged; the draw table went from 7.2 ms and 33 MB per
+  frame to 0.014 ms and 8 KB, the previous transforms from 2.9 ms to 0.002 ms. The animation of
+  1000 foxes stays within noise.
+- Next: let `Prism.View` render a world received through a `WorldHandoff` instead of the one it
+  extracts and animates on its own thread, with a safe detach while its worker runs. Feed a
+  GPU-resident copy of the instance arrays from the change log (std.prism.012) and cull it in a
+  compute pass there; `RayScene.preparePlacements` still walks every slot when ray tracing is
+  on. Lights and fog volumes travel whole with each hand-off; log them when their counts grow.
+  Holes in the middle of the slot arrays stay until reused: moving instances would need a
+  handle-to-slot indirection, worth it only if a measured scene keeps many holes. Store normal
+  matrices as 3 by 4 and boxes in their own cache lines once the GPU copy exists; the forward
+  shaders read two 4 by 4 matrices per draw record today, so changing the CPU layout alone gains
+  nothing. Let streaming (std.prism.024) fill the world through `add` and `remove` as cells load.
 - Done when: a scene whose transforms change every frame renders without a lock between the
   thread that changes it and the renderer, and the extract cost grows with the number of changed
   objects, not the scene size.

@@ -3703,9 +3703,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   drive the device directly with their own shaders: `integration/encoding.swg` (whose guards
   still count set-1 writes), `shaders.swg`, `textures.swg`, `compressedtextures.swg`,
   `drawing.swg`, `lights.swg`, and `functional/device.states.swg` and
-  `environment.swg`. They move to push constants and the tables, then the machinery goes.
+  `environment.swg`. The renderer keeps one use, inside the device contract: the custom resolve
+  of a multisampled target (`TargetDesc.resolve`, the tone-mapped scene resolve of
+  `shaders/sceneresolve.frag`) reads its samples as a `sampler2DMS` bound to texture unit zero,
+  which the device sets itself; reading them from the texture table needs a multisampled view in
+  the table and a change to the `TargetDesc` contract. The tests move to push constants and the
+  tables, the resolve to the table, then the machinery goes.
 - Next: write the lighting passes against this contract (std.prism.023). Migrate the device
-  tests above, then remove the name-bound blocks and samplers in their own commit. Stream
+  tests above and the custom resolve, then remove the name-bound blocks and samplers in their own
+  commit. Stream
   textures and meshes through `UploadRing` on the transfer queue (std.prism.024).
 - Done when: the renderer runs through this contract with push constants and the tables only,
   and the tracked-list path is gone.

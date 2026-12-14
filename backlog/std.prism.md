@@ -3059,9 +3059,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   contact drops from 5.81 to 3.73 display codes with TAA. Reversing submission gives the same
   frames. All frames of the separate orbit with a 50% foreground film match the previous
   allocation. The contact remains softer than in Cycles with the same HDR and camera.
-- Next: isolate how much of the remaining contact error comes from applying one visibility
-  value to all directions of indirect light. Compare the blocker under the shared HDR and under
-  a uniform sky, keeping the near-field ray budget fixed.
+- The contact patch on the 4% foreground control retains 0.89 of its open-side luminance in
+  Prism under a uniform sky and 0.88 under the HDR. Cycles gives 0.76 and 0.65 respectively
+  with the same camera. These are ratios of decoded display luminance. Using the first moment
+  of the blocked rays to steer the probe's diffuse lookup brings the HDR ratio to 0.66 with
+  two rays, but raises the mean 18-frame luminance step at the contact from 3.73 to 8.04
+  display codes with TAA. Fixed spatial sample directions recover the motion stability and
+  give a ratio of 0.84, with more visible spatial noise in the contact.
+- Next: test accumulating the directional moment before forward shading. Reproject the
+  receiving surface and reject history on depth and placement changes, including when a film
+  moves between the two coverage slots. Check static contrast and motion in both skies at the
+  existing two-ray budget.
 - The two alpha films in Vitrine cover 31,963 pixels at 640x400. Of those, 5,528 see both
   films and none see a third alpha fragment. In Bistro, more than two alpha fragments reach
   13,100 of 20,901 covered pixels from the front and 7,864 of 16,546 from the oblique view.

@@ -2866,6 +2866,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `ImportOptions.maxInputBytes`; the renderer's streaming budgets bound what they hold.
 - Draco: deferred primitives decode on loader workers (stage 3); the synchronous import still
   decodes them one after another on the importing thread.
+- Evidence: on Intel Arc, an eight-frame geometry fade in a warm streamed grid reduced the
+  largest 8 × 8 mean channel change from 60.73 to 8.55 codes. The seven active frames cost
+  about 0.45 ms at the median, compared with 0.25–0.27 ms during immediate replacement.
+  [LOD measurement](../docs/reports/prism/intel-arc-pixel-cost.md#geometry-lod-fade)
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
   the configured budget while the camera moves through Sponza and traverses the cell route.
@@ -3379,11 +3383,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   scenes keep their previous pixels. On software Vulkan, the median second copy in Vitrine
   at 768x480 goes from 2.29 to 1.51 ms from the front. The 257x259 crossing control goes
   from 1.29 to 0.70 ms and matches with reversed submission.
-- Next: measure the current compositor on a hardware GPU. Use the Vitrine overlap and the
-  dense Bistro views to limit depth, shading and storage to occupied tiles where useful.
-  Check the existing limits at large resolutions and under MSAA. Exercise more than two
-  refractive depths, alpha crossing and sitting between refractive layers, near-coplanar
-  layers, opaque blockers and occlusion at the glass silhouette. Check what happens when
+- Evidence: Intel Arc crossed the 32 MiB alpha-layer and 8 MiB mixed-depth budgets and used
+  the expected fallback passes under MSAA. The three-pane control matched after reversing
+  submission. [Transparency measurements](../docs/reports/prism/intel-arc-pixel-cost.md#transparency-budget-boundaries)
+- Next: use the Vitrine overlap and dense Bistro views to limit depth, shading and storage
+  to occupied tiles where useful. Exercise near-coplanar layers, opaque blockers and occlusion
+  at the glass silhouette. Check what happens when
   the compositor exceeds its layer, triangle or memory budget. Keep stable depth ordering
   for independent objects and verify rendered pixels after reversing submission.
   Compare fixed and adaptive layer budgets on dense foliage and layered cards before
@@ -3618,6 +3623,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on Intel Arc at 1280x720 High, the median times of Sponza's four fog passes add to
   1.57 ms. The solar sky is sampled inside lighting and output passes.
   [Pixel cost report](../docs/reports/prism/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
+  The cube background control kept the output pass near 0.11 ms when switching from a clear
+  color to the procedural sky. [Sky measurement](../docs/reports/prism/intel-arc-shader-experiments.md#procedural-sky-in-the-background)
 - Next: add atmospheric transmittance, multiple scattering and aerial perspective after Hillaire
   (2020). Fog the reflections of transmissive glass, and blended surfaces past `maxDistance`,
   which read only the volume. Return the light the medium scatters to the surfaces it dims. Measure
@@ -3721,6 +3728,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The daylight response error in Sponza's gallery falls from 0.529 to 0.517. In that gallery the
   afternoon indirect error falls from 0.375 to 0.351, and the noon error rises from 0.349 to 0.361.
   The interpolant still cannot recover the local bounce distribution at a shadow boundary.
+- Evidence: on Intel Arc in the Crytek Sponza atrium, using the optional cache with 65,536
+  software probe rays raised GPU median time by 0.42–1.01 ms. The cache update pass took about
+  0.12 ms and the image changed, so quality needs a transport-reference comparison.
+  [Shader experiment](../docs/reports/prism/intel-arc-shader-experiments.md#sponza-probe-radiance-cache)
 - Next: add a final gather with adaptive screen-space probes placed every 8 to 16 pixels, traced
   through the screen first and the traced scene beyond, importance-sampled from the previous
   frame's radiance, and interpolated per pixel with ReSTIR GI resampling of their hits. Measure
@@ -3892,10 +3903,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   point-shadow kernel. The ray budget, atlas sizes, render scale and sample counts are unchanged.
   The native Sponza test measured temporal luminance error of 0.0032 at rest, 0.0084 after
   rotation and 0.0072 after travel. The forward pass alone still exceeds the 16.67 ms frame budget.
-- Next: benchmark Sponza at each preset and identify the remaining pixel cost per tier. Then test
-  one device-gated shading-rate, 16-bit or subgroup optimization at the quality levels where its
-  visual tradeoff fits; retain a full-rate comparison for each affected preset and track shader
-  occupancy.
+- Evidence: the [Arc preset sweep](../docs/reports/prism/intel-arc-pixel-cost.md#forward-and-depth-at-each-preset)
+  measures both Sponza views and shows forward is the largest median pass at every preset. An
+  [FP16 trial](../docs/reports/prism/intel-arc-shader-experiments.md#fp16-in-the-opaque-forward-shader)
+  using half-precision diffuse dots and Schlick weight kept both Low and High timings within
+  the two FP32 runs. Low also produced localized image differences.
+- Next: test a device-gated shading-rate or subgroup optimization where the visual tradeoff fits.
+  Retain a full-rate comparison for each affected preset and track shader occupancy.
 - Done when: the forward pass and the lighting passes cost measurably less on a GPU at no visible
   loss on Sponza (FLIP against the full-rate frame below an agreed threshold).
 - Related: std.prism.026, std.prism.034

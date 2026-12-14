@@ -15,7 +15,7 @@ void main()
     uvec4 second = RECORD(index * 2u + 1u);
     uvec4 style  = BLOCK_STYLE(index / BlockRecords);
     bool screen  = isScreen(style);
-    vWorld       = uintBitsToFloat(first.xyz);
+    vWorld       = placeRecord(uintBitsToFloat(first.xyz), screen);
     vColor       = unpackUnorm4x8(first.w);
     vFade        = uintBitsToFloat(style.x);
     vScale       = uintBitsToFloat(second.w) / AtlasEm;

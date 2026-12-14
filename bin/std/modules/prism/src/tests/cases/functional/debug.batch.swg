@@ -174,3 +174,113 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     Swag.require(overlay.stats().solids == 10 and overlay.stats().lines == 0)
 }
+
+// Placing a batch sends the rows of its transform after its block styles, and nothing else: its
+// records stay in the buffer they were uploaded to. Its draws and its culling name where the rows
+// lie; a batch left where it was written names none, and the frame never does.
+#test
+{
+    var scene:     Scene
+    let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    var primitive: Primitive
+    primitive.positions.add(corners)
+    let indices: [3] u32 = [0, 1, 2]
+    primitive.indices.add(indices)
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 16, height: 8})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    let overlay = Memory.new!{DebugDraw.Overlay}()
+    let drawn: IRenderOverlay = overlay
+    defer
+    {
+        drawn.release(gpu)
+        Memory.delete(overlay)
+    }
+
+    // Nine blocks of lines, enough for the culling pass.
+    const Blocks = 9_u32
+    var built: DebugDraw.Frame
+    built.reset({})
+    var writer = built.writer()
+    for i in Blocks * DebugDraw.BlockRecords
+    {
+        writer.line({0, 0, 0}, {cast(f32, i), 0, 0}, {1, 1, 1, 1})
+    }
+
+    let batch = overlay.addBatch(ref built)
+    let frame = overlay.begin()
+    writer = frame.writer()
+    writer.line({0, 0, 0}, {0, 1, 0}, {1, 1, 1, 1})
+    overlay.publish()
+
+    let overlays: [1] IRenderOverlay = [drawn]
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let retained = unwrap overlay.batches[batch.id - 1]
+    let buffer   = retained.buffer
+    Swag.require(retained.blockCount() == Blocks and
+                 overlay.drawer.sources[1].placement == 0 and
+                 overlay.culler.dispatches[1].placement == 0)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let steady = overlay.stats().bytes
+
+    // A move writes the 48 bytes of the rows, after the block styles.
+    let writes = device.bufferWrites.count
+    overlay.placeBatch(batch, Matrix4x4.createTranslation({2, 5, -1}))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    Swag.require(retained.buffer.id == buffer.id and overlay.stats().bytes == steady + DebugDraw.RetainedBatch.PlacementBytes)
+    Swag.require(device.bufferWrites.count == writes + 1)
+    let write = device.bufferWrites[writes]
+    Swag.require(write.buffer == buffer.id and
+                 write.size == DebugDraw.RetainedBatch.PlacementBytes and
+                 write.offset == DebugDraw.RetainedBatch.placementOffset(Blocks))
+    let rows = cast([*] const f32, device.contents[buffer.id - 1].toSlice().buffer + write.offset)
+    Swag.require(rows[0] == 1 and
+                 rows[3] == 2 and
+                 rows[5] == 1 and
+                 rows[7] == 5 and
+                 rows[10] == 1 and
+                 rows[11] == -1)
+
+    // The draws and the culling of the batch read the rows from the entry after its last style;
+    // the frame's records stay where they were written.
+    Swag.require(overlay.drawer.sources[0].placement == 0 and overlay.drawer.sources[1].placement == Blocks)
+    Swag.require(overlay.culler.dispatches[0].placement == 0 and overlay.culler.dispatches[1].placement == Blocks)
+    Swag.require(overlay.culler.dispatches[1].styles == retained.styles.index)
+
+    // A batch that does not move writes nothing more; placed back, it names no rows.
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    Swag.require(device.bufferWrites.count == writes + 1 and overlay.stats().bytes == steady)
+    overlay.placeBatch(batch, Matrix4x4.createIdentity())
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    Swag.require(overlay.drawer.sources[1].placement == 0 and overlay.culler.dispatches[1].placement == 0)
+
+    // A batch placed before its upload carries its rows in it.
+    var other: DebugDraw.Frame
+    other.reset({})
+    writer = other.writer()
+    writer.point({0, 0, 0}, {1, 1, 1, 1})
+    let pending = overlay.addBatch(ref other)
+    overlay.placeBatch(pending, Matrix4x4.createTranslation({0, 0, 3}))
+    let before = device.bufferWrites.count
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let pendingBatch = unwrap overlay.batches[pending.id - 1]
+    let pendingRows  = cast([*] const f32, device.contents[pendingBatch.buffer.id - 1].toSlice().buffer + DebugDraw.RetainedBatch.placementOffset(1))
+    Swag.require(device.bufferWrites.count == before and
+                 pendingRows[11] == 3 and
+                 overlay.drawer.sources[2].placement == 1)
+}

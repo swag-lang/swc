@@ -256,6 +256,31 @@ impl Overlay
         }
     }
 
+    // Places a batch in the scene by `transform`, from the next frame on.
+    //
+    // The records the batch holds in the scene move with it, those placed on the view do not. A
+    // move writes none of the records again: only the transform reaches the device. A batch
+    // starts where it was written, as the identity places it.
+    mtd placeBatch(batch: Batch, transform: Matrix4x4)
+    {
+        Sync.scopedLock(ref .mutex)
+        if batch.id == 0 or batch.id > .batches.count
+        {
+            return
+        }
+
+        let retained = .batches[batch.id - 1]
+        if retained
+        {
+            for k in 3
+            {
+                retained.rows[k] = {transform.m[0, k], transform.m[1, k], transform.m[2, k], transform.m[3, k]}
+            }
+
+            retained.moved = true
+        }
+    }
+
     // Turns the culling of blocks on the GPU on or off, from the next frame on; it is on unless
     // turned off, on a device with compute pipelines.
     mtd setCulling(enabled: bool)
@@ -317,10 +342,9 @@ impl IRenderOverlay for Overlay
         }
 
         stats.bytes += try .updateShapes(device, context)
-        for batch in .drawn where not batch.uploaded
+        for batch in .drawn
         {
-            try batch.upload(device)
-            stats.bytes += batch.stats.bytes
+            stats.bytes += try batch.upload(device)
         }
 
         let blocks = frame.blockCount()
@@ -339,8 +363,8 @@ impl IRenderOverlay for Overlay
         let ranges = .library.ranges.toSlice()
         .drawer.sources.clear()
         .culler.dispatches.clear()
-        .drawer.sources.add(DrawSource{slot.records.index, slot.styles.index, .layout.groups, 0})
-        .culler.dispatches.add(CullDispatch{slot.bounds.index, blocks, 0})
+        .drawer.sources.add(DrawSource{slot.records.index, slot.styles.index, .layout.groups, 0, 0})
+        .culler.dispatches.add(CullDispatch{slot.bounds.index, blocks, 0, slot.styles.index, 0})
         var screenBlocks = .layout.screenBlockCount()
         if not cull
         {
@@ -351,8 +375,8 @@ impl IRenderOverlay for Overlay
         for batch in .drawn where batch.blockCount()
         {
             screenBlocks += batch.layout.screenBlockCount()
-            .drawer.sources.add(DrawSource{batch.records.index, batch.styles.index, batch.layout.groups, base})
-            .culler.dispatches.add(CullDispatch{batch.bounds.index, batch.blockCount(), base})
+            .drawer.sources.add(DrawSource{batch.records.index, batch.styles.index, batch.layout.groups, base, batch.placement()})
+            .culler.dispatches.add(CullDispatch{batch.bounds.index, batch.blockCount(), base, batch.styles.index, batch.placement()})
             if not cull
             {
                 writeArgs(ref batch.layout, ranges, args + cast(u64, base) * UploadSlot.StyleBytes)
@@ -521,7 +545,7 @@ struct DrawPush
     glyphs:         u32         // Buffer descriptor of the glyph table.
     atlas:          u32         // Texture descriptor of the font atlas.
     sampler:        u32         // Sampler descriptor of the font atlas.
-    pad2:           u32
+    placement:      u32         // Block style entry where the rows of a batch's transform start, zero for none.
 }
 
 #assert(#sizeof(DrawPush) == 128)
@@ -569,8 +593,8 @@ struct CullPush
     count:          u32         // Blocks.
     first:          u32         // First argument written.
     shapes:         u32         // Shape ranges.
-    pad0:           u32
-    pad1:           u32
+    styles:         u32         // Buffer descriptor of the block styles.
+    placement:      u32         // Block style entry where the rows of a batch's transform start, zero for none.
 }
 
 #assert(#sizeof(CullPush) == 112)
@@ -579,9 +603,11 @@ struct CullPush
 #[Swag.NoDoc]
 struct CullDispatch
 {
-    bounds: u32     // Buffer descriptor of their bounds.
-    count:  u32
-    first:  u32     // First argument.
+    bounds:    u32     // Buffer descriptor of their bounds.
+    count:     u32
+    first:     u32     // First argument.
+    styles:    u32     // Buffer descriptor of their block styles.
+    placement: u32     // Block style entry of the transform that places them, zero for none.
 }
 
 // Invocations of the culling shader in a group.
@@ -605,24 +631,28 @@ impl IOverlayRecorder for CullRecorder
         for dispatch in .dispatches where dispatch.count
         {
             var push = .push
-            push.bounds = dispatch.bounds
-            push.count  = dispatch.count
-            push.first  = dispatch.first
+            push.bounds    = dispatch.bounds
+            push.count     = dispatch.count
+            push.first     = dispatch.first
+            push.styles    = dispatch.styles
+            push.placement = dispatch.placement
             commands.setPushConstants(push)
             commands.dispatch((dispatch.count + CullGroupSize - 1) / CullGroupSize)
         }
     }
 }
 
-// Records and block styles drawn from, as storage descriptors, with their groups of blocks and
-// where their indirect arguments start in the upload buffer, in entries.
+// Records and block styles drawn from, as storage descriptors, with their groups of blocks,
+// where their indirect arguments start in the upload buffer, in entries, and where the transform
+// of a batch lies among its styles.
 #[Swag.NoDoc]
 struct DrawSource
 {
-    records:  u32
-    styles:   u32
-    groups:   [GroupCount] DrawGroup
-    argsBase: u32
+    records:   u32
+    styles:    u32
+    groups:    [GroupCount] DrawGroup
+    argsBase:  u32
+    placement: u32     // Block style entry of the transform that places them, zero for none.
 }
 
 // Records the draws of a frame of debug geometry: what it reads was written by `declare`.
@@ -710,8 +740,9 @@ private impl DrawRecorder
             push.viewport = {outputSize.x, outputSize.y, alpha, 1}
         }
 
-        push.records = source.records
-        push.styles  = source.styles
+        push.records   = source.records
+        push.styles    = source.styles
+        push.placement = source.placement
         commands.setPipeline(.pipelines[kind * 3 + cast(u32, pipeline)])
         commands.setPushConstants(push)
         commands.drawIndirect(.buffer, .argsOffset + cast(u64, source.argsBase + group.start) * UploadSlot.StyleBytes, group.count)
@@ -868,8 +899,8 @@ impl UploadSlot
 private impl Overlay
 {
     // Takes the frame last published when there is a new one, keeping its records while the
-    // emitters write theirs, collects the emitters and the batches to draw, takes the batches
-    // removed, which frame `frameIndex` stops drawing, and returns the budget.
+    // emitters write theirs, collects the emitters and the batches to draw with their transforms,
+    // takes the batches removed, which frame `frameIndex` stops drawing, and returns the budget.
     mtd takeFrame(frameIndex: u64)->Budget
     {
         Sync.scopedLock(ref .mutex)
@@ -886,6 +917,18 @@ private impl Overlay
         for batch in .batches where batch and batch.visible
         {
             .drawn.add(batch)
+            if batch.moved
+            {
+                batch.placed  = batch.rows
+                batch.shifted = false
+                for k in 3
+                {
+                    batch.shifted = batch.shifted or batch.rows[k] != UnplacedRows[k]
+                }
+
+                batch.rewrite = true
+                batch.moved   = false
+            }
         }
 
         for batch in .removed

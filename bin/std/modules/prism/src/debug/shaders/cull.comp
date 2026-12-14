@@ -14,7 +14,7 @@ layout(push_constant) uniform CullPush
     mat4 viewProjection;
     vec4 viewport;     // Width and height in pixels, view depth where segments are clipped.
     uvec4 buffers;     // Descriptors of the block bounds in X, the shape ranges in Y, the arguments in Z; blocks in W.
-    uvec4 draw;        // First argument written in X, shapes in Y.
+    uvec4 draw;        // First argument written in X, shapes in Y, descriptor of the block styles in Z; in W, the style entry where the transform of a batch starts, or zero.
 } pc;
 
 layout(std430, set = 0, binding = 2) readonly buffer CullTable
@@ -30,6 +30,7 @@ layout(std430, set = 0, binding = 2) writeonly buffer ArgsTable
 #define BOUNDS(i) cullTable[pc.buffers.x].data[i]
 #define RANGE(i) cullTable[pc.buffers.y].data[i]
 #define ARGS(i) argsTable[pc.buffers.z].data[i]
+#define PLACEMENT(i) cullTable[pc.draw.z].data[pc.draw.w + i]
 
 // Kinds of the blocks of shapes, records of a block, and vertices drawn for each record.
 const uint KindWire       = 4u;
@@ -39,14 +40,20 @@ const uint RecordVertices = 6u;
 
 // Reports whether the box from `low` to `high` lies past one side of the view, the sides moved
 // out by `margin`, in clip units, or behind the clip depth. Each side is a half-space of the
-// clip coordinates, so the test holds for corners behind the camera too.
+// clip coordinates, so the test holds for corners behind the camera too. The corners of a batch
+// placed by a transform move with it.
 bool outside(vec3 low, vec3 high, vec2 margin)
 {
+    mat4 place = mat4(1.0);
+    if (pc.draw.w != 0u)
+        place = transpose(mat4(uintBitsToFloat(PLACEMENT(0u)), uintBitsToFloat(PLACEMENT(1u)), uintBitsToFloat(PLACEMENT(2u)), vec4(0.0, 0.0, 0.0, 1.0)));
+    mat4 toClip = pc.viewProjection * place;
+
     uint all = 31u;
     for (uint i = 0u; i < 8u; i++)
     {
         vec3 corner = vec3((i & 1u) != 0u ? high.x : low.x, (i & 2u) != 0u ? high.y : low.y, (i & 4u) != 0u ? high.z : low.z);
-        vec4 clip   = pc.viewProjection * vec4(corner, 1.0);
+        vec4 clip   = toClip * vec4(corner, 1.0);
         float sideX = clip.w * (1.0 + margin.x);
         float sideY = clip.w * (1.0 + margin.y);
         uint sides  = 0u;

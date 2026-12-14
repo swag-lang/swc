@@ -39,15 +39,16 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(not explorer.load.started)
 }
 
-// The overflow menu keeps the folder picker and known Places within reach beside the address.
+// The overflow menu keeps the folder picker and the page of the places within reach beside the
+// address. The page is the home; a place opened from it is explored again.
 #test
 {
     var host: Testing.HeadlessHost
     let window     = openMenuExplorer(ref host)
     let explorer   = unwrap window.explorer
     let breadcrumb = explorer.address.breadcrumb
-    window.systemPlaces.add(scopeTestFixtureDirectory())
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.ChooseFolder).hidden)
+    Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.Places).hidden)
     Swag.require(breadcrumb.overflowAlways)
 
     for hidden in [true]
@@ -88,9 +89,7 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
             let chooseFolder = unwrap (hidden ? menu.items[2] : menu.items[0])
             Swag.require(chooseFolder.id == ViewerCommands.ChooseFolder)
             let placesItem = unwrap menu.items.back()
-            Swag.require(placesItem.name.text == appStrings().home_Places and placesItem.popup.items.count == 1)
-            let place = unwrap placesItem.popup.items[0]
-            Swag.require(place.id == ViewerCommands.OpenPlace)
+            Swag.require(placesItem.id == ViewerCommands.Places and placesItem.popup == null)
             let openPlace = window.sendComputeCommandStateEvent(ViewerCommands.OpenPlace)
             Swag.require(openPlace.argumentRequired and not openPlace.disabled)
             checked = true
@@ -101,6 +100,10 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
         host.app.sigFrame.clear()
         Swag.require(checked)
     }
+
+    Swag.require(window.runWindowCommand(ViewerCommands.Places, []))
+    Swag.require(not window.isExploring() and window.home.isLocallyVisible())
+    Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.Places).hidden)
 
     let parent = Path.directoryName(scopeTestFixtureDirectory()) orelse ""
     var normalizedParent = String.from(parent)

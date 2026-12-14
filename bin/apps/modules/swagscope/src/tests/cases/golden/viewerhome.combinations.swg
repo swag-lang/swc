@@ -56,14 +56,19 @@ func assertHomeCombination(files, folders: u32, light: bool, name: string)
     let place = home.layout()
     Swag.require(home.rows.count == files and home.places.count == folders)
     Swag.require(home.explored == (folders != 0))
-    Swag.require(home.openButton.isLocallyVisible() and home.exploreButton.isLocallyVisible())
+    Swag.require(home.openButton.isLocallyVisible() == not place.sideActions and home.exploreButton.isLocallyVisible() == not place.sideActions)
+    Swag.require(place.sideActions == (files != 0 and folders != 0))
     Swag.require(home.resumeButton.isLocallyVisible() == (files != 0))
     Swag.require(home.clearButton.isLocallyVisible() == (files != 0))
     Swag.require(not home.restartButton.isLocallyVisible())
-    Swag.require(place.showPlaces == (folders != 0))
-    Swag.require(home.openButton.position.y == place.actions and home.exploreButton.position.y == place.actions)
-    Swag.require(host.mouseTargetAt(home.localToSurface(home.openButton.position.center())) == home.openButton)
-    Swag.require(host.mouseTargetAt(home.localToSurface(home.exploreButton.position.center())) == home.exploreButton)
+    Swag.require((place.places.height > 0) == (folders != 0))
+    if not place.sideActions
+    {
+        Swag.require(home.openButton.position.y == place.actions and home.exploreButton.position.y == place.actions)
+        Swag.require(host.mouseTargetAt(home.localToSurface(home.openButton.position.center())) == home.openButton)
+        Swag.require(host.mouseTargetAt(home.localToSurface(home.exploreButton.position.center())) == home.exploreButton)
+    }
+
     if folders != 0
     {
         Swag.require(home.placeShown(folders - 1))

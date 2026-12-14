@@ -700,8 +700,10 @@ impl Explorer
             .sigPressed += func|view = me|(_) { view.showModeMenu() }
         }
 
+        // The command names the pin for menus and the lens: the bar shows its glyph alone.
         with .pinFolder = IconButton.createQuiet(.tools, ViewerCommands.PinFolder, menu: false)
         {
+            .updateFlags(add: .IconOnly)
             .layoutSpec.alignY = .Center
             .resize(ControlSize, ControlSize)
         }
@@ -721,7 +723,7 @@ impl Explorer
             .layoutSpec.alignY = .Center
             .setIcon(me.theme().icon(.Columns, themeRowIconSize(me.themeMetrics())))
             .resize(ControlSize, ControlSize)
-            .updateFlags(add: .Toggle)
+            .updateFlags(add: .Toggle | .IconOnly)
             .setCheckIndicator(.None)
             .toolTip = appStrings().scene_ExplorerPane
             .hide()
@@ -2139,39 +2141,12 @@ impl Explorer
         }
     }
 
+    // Ends the overflow menu of the address with the page of the places: the home, which lists
+    // the pinned and known folders, the drives and the folders explored lately.
     private mtd fillPlacesOverflowMenu(menu: *MenuCtrl)
     {
         menu.addSeparator()
-        let places = MenuCtrl.createPopup(.address, owner: .window)
-        let labels = Gui.strings()
-        for path, index in .window.systemPlaces
-        {
-            if path.isEmpty() or not Directory.exists(deref path)
-            {
-                continue
-            }
-
-            var label: string
-            switch index
-            {
-            case 0: label = labels.browser_Pictures
-            case 1: label = labels.browser_Videos
-            case 2: label = labels.browser_Music
-            case 3: label = labels.browser_Documents
-            case 4: label = labels.browser_Downloads
-            default: label = Path.fileName(deref path) orelse deref path
-            }
-            let argument = Format.toString("--path=%", deref path)
-            places.addItem(label, ViewerCommands.OpenPlace,
-                           .theme().fileGlyph(deref path, true)).setArguments([argument])
-        }
-
-        if places.items.isEmpty()
-        {
-            places.addNote(appStrings().home_NoPlaces)
-        }
-
-        menu.addPopup(appStrings().home_Places, places, .theme().icon(.Folder, .themeMetrics().menuPopup_IconSize))
+        menu.addItem(ViewerCommands.Places)
     }
 
     mtd goBack()

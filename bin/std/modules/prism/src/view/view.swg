@@ -14,6 +14,26 @@ private struct FrameRequest
     picking:    bool
 }
 
+private struct PickRequest
+{
+    serial: u64
+    frame:  u64
+    x, y:   u32
+}
+
+private struct PendingViewPick
+{
+    request: PickRequest
+    result:  ViewPick
+    ready:   bool
+}
+
+private struct RenderedViewFrame
+{
+    request: FrameRequest
+    players: Array!{AnimationPlayer}
+}
+
 // Reports the render worker's progress and its latest error.
 struct ViewStatus
 {
@@ -159,12 +179,13 @@ internal func resetViewCooks(log: *ViewActivityLog)
 #[Swag.Opaque, Swag.NoCopy]
 struct View
 {
-    thread:   Threading.Thread
-    wake:     Sync.Event     // Signaled when the owner leaves work for the worker.
-    ready:    Sync.Event     // Signaled when the worker started, or published a frame.
-    activity: ViewActivityLog
+    thread:    Threading.Thread
+    wake:      Sync.Event     // Signaled when the owner leaves work for the worker.
+    ready:     Sync.Event     // Signaled when the worker started, or published a frame.
+    pickReady: Sync.Event     // Signaled when the worker answered a pick request.
+    activity:  ViewActivityLog
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
-    mutex:    Swag.Mutex     // Guards every field below.
+    mutex:     Swag.Mutex     // Guards every field below.
 
     startupFailed:    bool             // Terminal failure before the view could process requests.
     scene:            maybe *Scene     // Scene waiting to be uploaded, owned.
@@ -186,14 +207,20 @@ struct View
     sharedBusy:       [2] bool
     frame:            Pixel.Image
     picking:          PickingBuffer
+    presentedFrame:   u64
+    pickSerial:       u64
+    picks:            Array!{PendingViewPick}
     frameSerial:      u64
     framePending:     bool
     drawnMeshRegions: u32
-    failure:          String          // Why the device or the last frame failed.
-    stats:            FrameStats      // Last frame the renderer measured.
-    profiling:        bool = true     // Whether following frames are measured.
-    hudSettings:      ViewHud         // What the view tells over following frames.
-    sceneAt:          u64             // Monotonic milliseconds when the last scene was handed over.
+    failure:          String         // Why the device or the last frame failed.
+    stats:            FrameStats     // Last frame the renderer measured.
+
+    profiling: bool = true     // Whether following frames are measured.
+    pipelineStatistics: bool
+
+    hudSettings: ViewHud     // What the view tells over following frames.
+    sceneAt:     u64         // Monotonic milliseconds when the last scene was handed over.
 
     hud:        DebugDraw.Hud         // The text the view tells over its frames; any thread writes it.
     hudOverlay: DebugDraw.Overlay     // Draws `hud`, after the owner's overlays.
@@ -250,6 +277,7 @@ impl View
         result.fallbacks    = shaderFallbacks
         result.wake.init()
         result.ready.init()
+        result.pickReady.init()
         try result.thread.init(ref worker, result)
         try result.thread.start()
 
@@ -405,6 +433,93 @@ impl View
         return .picking.sample(x, y, .frameSerial, expectedFrame)
     }
 
+    // Retains the camera and pose of the frame the client is presenting for later picks.
+    //
+    // Pass the serial of a newly displayed frame, or zero to release the previous frame.
+    // The serial must still be recent when first supplied. A new scene releases the old pose.
+    mtd setPresentedFrame(serial: u64)
+    {
+        Sync.scopedLock(ref .mutex)
+        .presentedFrame = serial
+    }
+
+    // Queues a pick at one output pixel and returns its request serial immediately.
+    //
+    // Coordinates start at the top left. Pass the presented request serial, or zero to pick
+    // the latest completed frame at the time of the call. The view remembers recent frames,
+    // including the one retained by [[Prism.View.setPresentedFrame]]. Geometry and textures use
+    // their current residency. A pick does not present a frame or replace a view request.
+    // Collect each request with [[Prism.View.takePick]] or release it with [[Prism.View.cancelPick]].
+    mtd requestPick(x, y: u32, expectedFrame: u64 = 0)->u64
+    {
+        Sync.scopedLock(ref .mutex)
+        .pickSerial += 1
+        let frame = expectedFrame ? expectedFrame : .frameSerial
+        var pick  = PendingViewPick{request: {.pickSerial, frame, x, y}}
+        if not .frameSerial or .scene or .startupFailed
+        {
+            pick.result = {frameRequest: .frameSerial}
+            pick.ready  = true
+        }
+        else if .frameSerial == frame and .failure.isEmpty() and .picking.size().width
+        {
+            pick.result = .picking.sample(x, y, frame, frame)
+            pick.ready  = true
+        }
+        else
+        {
+            .wake.signal()
+        }
+
+        .picks.add(pick)
+        return .pickSerial
+    }
+
+    // Takes the completed result of a [[Prism.View.requestPick]] without waiting.
+    //
+    // Returns false and leaves `result` alone while the request is pending or if the serial
+    // is unknown. A completed result is consumed even when its frame was unavailable or its
+    // pixel missed. A coordinate outside an available frame still reports the frame size.
+    mtd takePick(serial: u64, result: *ViewPick)->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        for ref pick, index in .picks where pick.request.serial == serial and pick.ready
+        {
+            deref result = pick.result
+            .picks.removeAtOrdered(index)
+            return true
+        }
+
+        return false
+    }
+
+    // Releases a pending or completed pick without waiting for any work already running.
+    mtd cancelPick(serial: u64)
+    {
+        Sync.scopedLock(ref .mutex)
+        for pick, index in .picks where pick.request.serial == serial
+        {
+            .picks.removeAtOrdered(index)
+            return
+        }
+    }
+
+    // Requests a pick and waits for its result when the caller can block.
+    //
+    // Uses the same coordinates and frame selection as [[Prism.View.requestPick]]. An unavailable
+    // frame, a replaced scene or a failed pick returns an unavailable result.
+    mtd pickFrame(x, y: u32, expectedFrame: u64 = 0)->ViewPick
+    {
+        let serial = .requestPick(x, y, expectedFrame)
+        var result: ViewPick
+        while not .takePick(serial, ref result)
+        {
+            .pickReady.wait()
+        }
+
+        return result
+    }
+
     // Takes the completed picking snapshot for `serial`, or an empty buffer if it is unavailable.
     //
     // Does not wait. A later completed request replaces an untaken snapshot.
@@ -513,6 +628,16 @@ impl View
     {
         Sync.scopedLock(ref .mutex)
         .profiling = enabled
+    }
+
+    // Turns per-pass pipeline statistics on or off for subsequent frame requests.
+    //
+    // Enabling the counters also enables timing for those frames. See
+    // [[Prism.FrameProfiler.setPipelineStatistics]] for support and timing effects.
+    mtd setPipelineStatistics(enabled: bool)
+    {
+        Sync.scopedLock(ref .mutex)
+        .pipelineStatistics = enabled
     }
 
     // Requests a frame and waits for it, for callers that can block.
@@ -629,6 +754,9 @@ private impl View
         var pose:          AnimationInstance
         var players:       Array!{AnimationPlayer}
         var posed:         bool     // Whether the world holds the pose of `players`.
+        var recent:        [3] RenderedViewFrame
+        var latest:        u32
+        var pickRequests:  Array!{PickRequest}
         var target:        TargetHandle
         var width, height: u32
         defer device.destroyTarget(target)
@@ -672,16 +800,27 @@ private impl View
             var profiling = true
             var sharedSlot:     u32
             var uploadSettings: RenderSettings
+            var pipelineStatistics = false
             scope
             {
                 Sync.scopedLock(ref view.mutex)
-                newScene          = view.scene
-                view.scene        = null
-                uploadSettings    = view.settings
-                request           = view.wanted
+                newScene       = view.scene
+                view.scene     = null
+                uploadSettings = view.settings
+                request        = view.wanted
+                pickRequests.clear()
+                for pending in view.picks where not pending.ready
+                {
+                    pickRequests.add(pending.request)
+                }
+
                 requested         = view.requested
                 hudState.settings = view.hudSettings
-                profiling         = view.profiling or (view.hudSettings.visible and view.hudSettings.frameRate)
+
+                pipelineStatistics = view.pipelineStatistics
+                profiling = view.profiling or
+                            pipelineStatistics or
+                            (view.hudSettings.visible and view.hudSettings.frameRate)
                 if newScene
                 {
                     view.uploaded      = view.settings
@@ -731,6 +870,28 @@ private impl View
                 }
             }
 
+            for pick in pickRequests
+            {
+                var result = ViewPick{frameRequest: recent[latest].request.serial}
+                if not newScene
+                {
+                    for ref rendered in recent where rendered.request.serial == pick.frame
+                    {
+                        result = pickRenderedFrame(ref renderer, ref world, ref pose, ref posed, not scene.animations.isEmpty(), rendered, pick)
+                        break
+                    }
+                }
+
+                Sync.scopedLock(ref view.mutex)
+                for ref pending in view.picks where pending.request.serial == pick.serial
+                {
+                    pending.result = result
+                    pending.ready  = true
+                    view.pickReady.signal()
+                    break
+                }
+            }
+
             // Release the overlays no longer drawn, and remember the new ones.
             for index in reversed(known.count)
             {
@@ -755,10 +916,16 @@ private impl View
 
             let profiler = renderer.profiler()
             profiler.setEnabled(profiling)
+            profiler.setPipelineStatistics(pipelineStatistics)
 
             var failure: String
             if newScene
             {
+                for ref rendered in recent
+                {
+                    rendered.request.serial = 0
+                }
+
                 reportViewActivity(activity, .Upload)
                 resetViewCooks(activity)
                 shaderBase = shaderCompileCount(device)
@@ -903,6 +1070,26 @@ private impl View
             }
 
             Sync.scopedLock(ref view.mutex)
+            if failure.isEmpty()
+            {
+                // Keep the presented pose and the two newest submissions independently.
+                var oldest = Swag.U64.Max
+                for ref rendered, index in recent
+                {
+                    let serial = rendered.request.serial
+                    if serial < oldest and (not serial or serial != view.presentedFrame)
+                    {
+                        latest = cast(u32, index)
+                        oldest = serial
+                    }
+                }
+
+                let rendered = ref recent[latest]
+                rendered.request = request
+                rendered.players.clear()
+                rendered.players.add(players.toSlice())
+            }
+
             if sharedFrame.slot
             {
                 if view.sharedFrames
@@ -933,6 +1120,36 @@ private impl View
             view.ready.signal()
         }
     }
+}
+
+private func pickRenderedFrame(renderer: *Renderer, world: *RenderWorld, pose: *AnimationInstance, posed: *bool, animated: bool, rendered: *const RenderedViewFrame, pick: PickRequest)->ViewPick
+{
+    let request = ref rendered.request
+    var result  = ViewPick{frameRequest: request.serial, width: request.width, height: request.height,
+                           available: true, inBounds: pick.x < request.width and pick.y < request.height}
+    if not result.inBounds
+    {
+        return result
+    }
+
+    if animated
+    {
+        pose.players.clear()
+        pose.players.add(rendered.players.toSlice())
+        pose.evaluate(world)
+        deref posed = false
+    }
+
+    renderer.settings = request.settings
+    result.surface    = catch renderer.pickPixel(world, request.camera, request.width, request.height, pick.x, pick.y)
+    {
+        result.available = false
+        result.inBounds  = false
+        return result
+    }
+
+    result.hit = result.surface.isValid()
+    return result
 }
 
 // Renders the same view to a shared or local target, publishing its optional editor snapshot.

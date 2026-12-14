@@ -125,6 +125,24 @@ enum MouseGesture: u8
     Pan
 }
 
+enum PointerNavigationAction: u8
+{
+    Orbit
+    Pan
+    Zoom
+    Drag
+}
+
+struct PointerNavigation
+{
+    pick:      u64
+    action:    PointerNavigationAction
+    position:  Math.Point
+    drag:      Math.Point
+    gesture:   MouseGesture
+    wheel:     f32
+}
+
 // A setting of the model viewer that is on or off: a toggle in the options and a command of the
 // lens, worded by what it shows.
 enum ViewSwitch: u8
@@ -486,11 +504,10 @@ struct ModelView
     failure:          Viewer.FailureDiagnostic
     camera:           Prism.OrbitCamera
     initialCamera:    Prism.OrbitCamera
-    picking:          Prism.PickingBuffer     // Geometry of the image last painted.
-    collectedPicking: Prism.PickingBuffer
     requestedFrame:   u64
     collectedFrame:   u64
     displayedFrame:   u64
+    displayedSize:    {width: u32, height: u32}
     commandTarget:    String
     timingNotice:     maybe *Toast
     panDepth:         f32
@@ -519,6 +536,8 @@ struct ModelView
     triangleCount:    u64
     sceneRadius:      f32  = 1
     hasSceneLights:   bool
+
+    pointerNavigation: Array!{PointerNavigation}
 
     // Playback of the scene's clips: the player the render thread poses the scene with, and the
     // clock that advances it.
@@ -569,7 +588,7 @@ impl ModelView
                 return owner.submitCommandCamera()
             }, samplePresentedFrame: func|owner = result|(x, y, expected)->Prism.ViewPick
             {
-                return owner.picking.sample(x, y, owner.displayedFrame, expected)
+                return owner.pickPresentedFrame(x, y, expected)
             }}
             .registerAction!{ModelCommands}()
             for option in ModelCommands.Switches
@@ -628,14 +647,13 @@ impl ModelView
     // Hands the imported scene to the render thread and frames it.
     mtd showScene(model: #move Prism.Scene)
     {
+        .cancelPointerNavigation()
         let scene = ref model
-        .picking          = {}
-        .collectedPicking = {}
-        .preparing        = true
-        .nodeCount        = scene.nodes.count
-        .meshCount        = scene.meshes.count
-        .triangleCount    = scene.triangleCount()
-        .hasSceneLights   = not scene.lights.isEmpty()
+        .preparing      = true
+        .nodeCount      = scene.nodes.count
+        .meshCount      = scene.meshes.count
+        .triangleCount  = scene.triangleCount()
+        .hasSceneLights = not scene.lights.isEmpty()
         .camera.fitScene(scene)
         .initialCamera = .camera
         .orbitPivot    = .camera.target
@@ -697,7 +715,7 @@ impl ModelView
         .views.show(.settings)
         .view.setRenderSettings(.frameSettings())
         let camera = .frameCamera()
-        .requestedFrame  = .view.request(camera, width, height, background, picking: true)
+        .requestedFrame  = .view.request(camera, width, height, background)
         .requestedCamera = .cameraRevision
         .stale           = false
         .inFlight        = true
@@ -709,7 +727,6 @@ impl ModelView
     {
         if .collectFrame()
         {
-            .collectedPicking = .view!.takePickingFrame(.requestedFrame)
             let first = .preparing
             .preparing       = false
             .inFlight        = false
@@ -877,6 +894,7 @@ impl ModelView
 
     mtd stopNavigation()
     {
+        .cancelPointerNavigation()
         if .gesture != .None
         {
             .gesture = .None
@@ -892,7 +910,8 @@ impl ModelView
 
     mtd tickNavigation()
     {
-        if not .hasFocus() or .load.isPending()
+        .applyPointerNavigation()
+        if not .hasFocus() or .load.isPending() or not .pointerNavigation.isEmpty()
         {
             .flyVelocity = {}
             .navigationClock.reset()
@@ -1006,11 +1025,11 @@ impl ModelView
         .invalidateCamera()
     }
 
-    mtd turnCamera(delta: Math.Point)
+    mtd turnCamera(gesture: MouseGesture, delta: Math.Point)
     {
         let yaw   = Angle.fromDegrees(-delta.x * DragDegreesPerPixel)
         let pitch = Angle.fromDegrees(delta.y * DragDegreesPerPixel)
-        switch .gesture
+        switch gesture
         {
         case .Orbit:
             .rotateAroundPivot(yaw, pitch)
@@ -1037,44 +1056,116 @@ impl ModelView
         return depth * 2 * Math.tan(.camera.verticalFov.radians * 0.5) / Math.max(.clientRect().height, 1)
     }
 
-    mtd cursorPivot(position: Math.Point)->Math.Vector3
+    mtd pickPresentedFrame(x, y: u32, expected: u64 = 0)->Prism.ViewPick
     {
+        if let view = .view where .displayedFrame and (not expected or expected == .displayedFrame)
+        {
+            return view.pickFrame(x, y, .displayedFrame)
+        }
+
+        return {frameRequest: .displayedFrame, width: .displayedSize.width, height: .displayedSize.height}
+    }
+
+    mtd pickCoordinates(position: Math.Point)->{x: u32, y: u32, valid: bool}
+    {
+        let rect = .clientRect()
+        let size = .displayedSize
+        if not size.width or not size.height or not rect.contains(position)
+        {
+            return {0, 0, false}
+        }
+
+        return {cast(u32, (position.x - rect.x) * size.width / rect.width),
+                cast(u32, (position.y - rect.y) * size.height / rect.height), true}
+    }
+
+    mtd cursorPivot(position: Math.Point, hit: Prism.PickingHit)->Math.Vector3
+    {
+        let axes = .camera.axes()
+        let eye  = .camera.position()
+        if hit.isValid() and (eye - hit.position).dot(axes.back) > 0
+        {
+            return hit.position
+        }
+
         let rect      = .clientRect()
-        let axes      = .camera.axes()
-        let eye       = .camera.position()
         let units     = .unitsPerPixel(1)
         let direction = -axes.back + axes.right * ((position.x - rect.horzCenter()) * units) +
                         axes.up * ((rect.vertCenter() - position.y) * units)
-        let size = .picking.size()
-        if size.width and rect.contains(position)
-        {
-            let x   = cast(u32, (position.x - rect.x) * size.width / rect.width)
-            let y   = cast(u32, (position.y - rect.y) * size.height / rect.height)
-            let hit = .picking.hit(x, y)
-            if hit.isValid()
-            {
-                // The displayed frame may be one camera step behind the pointer event.
-                let depth = (eye - hit.position).dot(axes.back)
-                if depth > 0
-                {
-                    return eye + direction * depth
-                }
-            }
-        }
-
-        let depth = Math.max((eye - .orbitPivot).dot(axes.back), .sceneRadius * 0.05)
+        let depth     = Math.max((eye - .orbitPivot).dot(axes.back), .sceneRadius * 0.05)
         return eye + direction * depth
     }
 
-    mtd zoomCamera(position: Math.Point, delta: f32)
+    private mtd zoomCamera(pivot: Math.Vector3, delta: f32)
     {
-        .orbitPivot = .cursorPivot(position)
+        .orbitPivot = pivot
         let eye      = .camera.position()
         let distance = .camera.distance
         .camera.dolly(Math.pow(WheelDolly, delta))
         let zoomedEye = .orbitPivot + (eye - .orbitPivot) * (.camera.distance / distance)
         .camera.target += zoomedEye - .camera.position()
         .invalidateCamera()
+    }
+
+    private mtd queueNavigationPick(action: PointerNavigationAction, position: Math.Point, wheel: f32 = 0)
+    {
+        var navigation = PointerNavigation{action: action, position: position, wheel: wheel}
+        let pixel = .pickCoordinates(position)
+        if let view = .view where pixel.valid and .displayedFrame
+        {
+            navigation.pick = view.requestPick(pixel.x, pixel.y, .displayedFrame)
+        }
+
+        .pointerNavigation.add(navigation)
+    }
+
+    // Keep input order even if the button was released or another gesture started while the
+    // picked frame was still on the render thread.
+    private mtd applyPointerNavigation()
+    {
+        var applied = 0_u64
+        for navigation in .pointerNavigation
+        {
+            var result: Prism.ViewPick
+            if let view = .view where navigation.pick and not view.takePick(navigation.pick, ref result)
+            {
+                break
+            }
+
+            switch navigation.action
+            {
+            case .Orbit:
+                .orbitPivot = .cursorPivot(navigation.position, result.surface)
+
+            case .Pan:
+                let pivot = .cursorPivot(navigation.position, result.surface)
+                let depth = (.camera.position() - pivot).dot(.camera.axes().back)
+                .panDepth = Math.max(depth, .frameCamera().depthRange().nearPlane)
+
+            case .Zoom:
+                .zoomCamera(.cursorPivot(navigation.position, result.surface), navigation.wheel)
+
+            case .Drag:
+                .turnCamera(navigation.gesture, navigation.drag)
+            }
+
+            applied += 1
+        }
+
+        .pointerNavigation.removeAtOrdered(0, applied)
+    }
+
+    private mtd cancelPointerNavigation()
+    {
+        if let view = .view
+        {
+            for navigation in .pointerNavigation where navigation.pick
+            {
+                view.cancelPick(navigation.pick)
+            }
+        }
+
+        .pointerNavigation.clear()
     }
 
     mtd frameCamera()->Prism.OrbitCamera
@@ -1676,13 +1767,14 @@ impl IWnd for ModelView
         {
             // Until the frame of a new size arrives, the previous one is stretched over the window.
             evt.paintContext.painter.drawTexture(.clientRect(), texture)
-            if .paintedFrames != .framesShown
+            if .displayedFrame != .collectedFrame and .view
             {
-                .picking = #move .collectedPicking
+                .view.setPresentedFrame(.collectedFrame)
             }
 
             .displayedCamera = .collectedCamera
             .displayedFrame  = .collectedFrame
+            .displayedSize   = {.frameWidth, .frameHeight}
             .paintedFrames   = .framesShown
         }
     }
@@ -1738,10 +1830,8 @@ impl IWnd for ModelView
             .flyVelocity = {}
             if evt.button == .Middle
             {
-                let pivot = .cursorPivot(position)
-                let depth = (.camera.position() - pivot).dot(.camera.axes().back)
-                .panDepth = Math.max(depth, .frameCamera().depthRange().nearPlane)
-                .gesture  = .Pan
+                .gesture = .Pan
+                .queueNavigationPick(.Pan, position)
             }
             else if evt.button == .Right
             {
@@ -1749,12 +1839,11 @@ impl IWnd for ModelView
             }
             else
             {
+                .gesture = .Orbit
                 if not evt.modifiers.has(.Shift)
                 {
-                    .orbitPivot = .cursorPivot(position)
+                    .queueNavigationPick(.Orbit, position)
                 }
-
-                .gesture = .Orbit
             }
 
         case .Released where .gesture != .None and evt.button == (.gesture == .Pan ? .Middle : (.gesture == .Look ? .Right : .Left)):
@@ -1764,10 +1853,17 @@ impl IWnd for ModelView
         case .Move where .gesture != .None:
             let delta = position - .dragOrigin
             .dragOrigin = position
-            .turnCamera(delta)
+            if .pointerNavigation.isEmpty()
+            {
+                .turnCamera(.gesture, delta)
+            }
+            else
+            {
+                .pointerNavigation.add(PointerNavigation{action: .Drag, gesture: .gesture, drag: delta})
+            }
 
         case .Wheel where evt.delta.y != 0:
-            .zoomCamera(position, evt.delta.y)
+            .queueNavigationPick(.Zoom, position, evt.delta.y)
 
         default:
             evt.accepted = false

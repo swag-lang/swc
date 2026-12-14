@@ -197,8 +197,8 @@ internal impl DrawItem
 // world also keeps the local box of every mesh and primitive, so an instance can move without the
 // scene. A node with `EXT_mesh_gpu_instancing` instances places one instance per entry of
 // [[Prism.Node.instances]]. The punctual lights that nodes place are extracted the same way, one
-// slot per light under a stable [[Prism.LightHandle]]; a hidden node places no light, and neither
-// do the nodes under it.
+// slot per light under a stable [[Prism.LightHandle]]. A hidden node places no instance and no
+// light, and neither do the nodes under it.
 //
 // Instances are named by stable [[Prism.InstanceHandle]] values. After a node moves,
 // [[Prism.RenderWorld.refresh]] updates only the instances of that node and its descendants;
@@ -252,6 +252,7 @@ struct RenderWorld
     nodeShown:      Array!{bool}     // Whether the node and its ancestors are visible.
 
     lights: WorldLights     // Lights placed by nodes or added, see `lights.swg`.
+    fogVolumes: WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
 }
 
 impl RenderWorld
@@ -313,8 +314,8 @@ impl RenderWorld
     }
 
     // Updates the instances and lights of `nodes` and of every node under them after their local
-    // transforms changed in `scene`, the scene last extracted. A node hidden since loses its
-    // light, and a node shown again gets a new one.
+    // transforms or visibility changed in `scene`, the scene last extracted. A node hidden since
+    // loses its instances and its light, and a node shown again gets new ones where it now is.
     //
     // Only those instances are touched, so the cost follows the number of moved nodes, not the
     // size of the scene. A change of hierarchy, mesh or node count needs a new
@@ -477,7 +478,7 @@ impl RenderWorld
         return result
     }
 
-    // Forgets every instance and mesh.
+    // Forgets every instance, mesh, light and fog volume.
     mtd clear()
     {
         .depthRevision += 1
@@ -511,6 +512,10 @@ impl RenderWorld
         .nodeReached.clear()
         .nodeShown.clear()
         .lights.clear()
+        .fogVolumes.records.clear()
+        .fogVolumes.generations.clear()
+        .fogVolumes.freeSlots.clear()
+        .fogVolumes.liveCount = 0
     }
 }
 
@@ -660,8 +665,9 @@ internal impl RenderWorld
 private impl RenderWorld
 {
     // Computes the world transform of node `index` from its parent's, and moves its instances,
-    // each instance transform applying before the node's world transform. Returns the number of
-    // instances the node places.
+    // each instance transform applying before the node's world transform. A hidden node, or one
+    // under a hidden node, removes its instances, and a node shown again gets new ones. Returns
+    // the number of placements of the node, moved, added or removed.
     mtd placeNode(scene: *const Scene, index: u32)->u64
     {
         let node   = ref scene.nodes[index]
@@ -677,7 +683,11 @@ private impl RenderWorld
             return 0
         }
 
-        let count = node.placementCount()
+        // A skinned or morphed node deforms each of its placements: every one gets its own range
+        // of the deformation array, filled with the same pose.
+        let jointCount  = node.skin < scene.skins.count and scene.meshes[node.mesh].isSkinned() ? scene.skins[node.skin].joints.count : 0
+        let weightCount = scene.meshes[node.mesh].targetCount()
+        let count       = node.placementCount()
         if .nodePlacements[index] == NoPlacement
         {
             .nodePlacements[index] = cast(u32, .placements.count)
@@ -687,28 +697,33 @@ private impl RenderWorld
                 .placementNodes.add(index)
                 .placementSources.add(node.sourceIndex)
             }
+
+            if jointCount or weightCount
+            {
+                .deformedNodes.add(index)
+            }
         }
 
-        // A skinned or morphed node deforms each of its placements: every one gets its own range
-        // of the deformation array, filled with the same pose.
-        let jointCount  = node.skin < scene.skins.count and scene.meshes[node.mesh].isSkinned() ? scene.skins[node.skin].joints.count : 0
-        let weightCount = scene.meshes[node.mesh].targetCount()
-        let first       = .nodePlacements[index]
+        let first = .nodePlacements[index]
         for placement in count
         {
-            let offset   = node.instances.isEmpty() ? Matrix4x4.createIdentity() : node.instances[placement].toMatrix4x4()
-            let instance = .placements[first + placement]
+            let entry    = first + placement
+            let instance = .placements[entry]
+            if not shown
+            {
+                .removeItem(NodeItem.of(instance))
+                .placements[entry] = {}
+                continue
+            }
+
+            let offset = node.instances.isEmpty() ? Matrix4x4.createIdentity() : node.instances[placement].toMatrix4x4()
             if .contains(instance)
             {
                 .placeItem(NodeItem.of(instance), offset, world)
             }
             else
             {
-                .placements[first + placement] = .appendInstance(node.mesh, offset.multiplied(world), cast(u32, jointCount), cast(u32, weightCount))
-                if (jointCount or weightCount) and placement == 0
-                {
-                    .deformedNodes.add(index)
-                }
+                .placements[entry] = .appendInstance(node.mesh, offset.multiplied(world), cast(u32, jointCount), cast(u32, weightCount))
             }
         }
 

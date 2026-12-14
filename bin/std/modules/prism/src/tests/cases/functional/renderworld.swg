@@ -172,6 +172,83 @@ func frontPlanes()->CullPlanes
     Swag.require(world.refresh(ref scene, unreached) == 0)
 }
 
+// A hidden node places no instance, and neither do the nodes under it. Showing it again places
+// new instances where the node is then, and culling keeps them.
+#test
+{
+    var scene   = hierarchy()
+    var shifted = Transform3.Identity
+    shifted.position = {10, 0, 0}
+    scene.nodes[2].instances.add(Transform3.Identity)
+    scene.nodes[2].instances.add(shifted)
+    scene.nodes[0].visible = false
+    var world: RenderWorld
+    world.extract(ref scene)
+    Swag.require(world.instanceCount() == 2)
+    Swag.require(not world.contains(world.instanceOf(1)))
+
+    var items: Array!{DrawItem}
+    world.cull(frontPlanes(), 0, world.slotCount(), ref items)
+    Swag.require(items.isEmpty())
+
+    // Hiding a node with several placements removes every one; its handles stop naming anything.
+    let placed: [2] InstanceHandle = [world.instancesOf(2)[0], world.instancesOf(2)[1]]
+    scene.nodes[2].visible = false
+    Swag.require(world.refresh(ref scene, [2_u32]) == 2)
+    Swag.require(world.instanceCount() == 0)
+    Swag.require(not world.contains(placed[0]) and not world.contains(placed[1]))
+    Swag.require(world.bounds().isEmpty())
+
+    // Showing the group again places its child under the group as it now stands.
+    scene.nodes[0].visible     = true
+    scene.nodes[0].translation = {0, 0, 0}
+    Swag.require(world.refresh(ref scene, [0_u32]) == 1)
+    let child = world.instanceOf(1)
+    Swag.require(world.contains(child) and world.instanceCount() == 1)
+    requireVector(world.transform(child).transformPoint({1, 0, 0}), {-1, 0, 0})
+    items.clear()
+    world.cull(frontPlanes(), 0, world.slotCount(), ref items)
+    Swag.require(items.count == 1 and items[0].instance == child.slot)
+
+    scene.nodes[2].visible = true
+    world.refresh(ref scene, [2_u32])
+    let shown = world.instancesOf(2)
+    Swag.require(world.instanceCount() == 3 and world.contains(shown[0]) and world.contains(shown[1]))
+    requireVector(world.transform(shown[1]).transformPoint({0, 0, 0}), {10, 3, 0})
+}
+
+// An animation instance never places what a hidden node draws: posing a bound world leaves the
+// node's placements out, attaching adds none for it, and once a refresh shows the node again and
+// the instance binds again, the pose places it.
+#test
+{
+    var scene = hierarchy()
+    scene.nodes[2].visible = false
+    var world: RenderWorld
+    world.extract(ref scene)
+    let rig  = AnimationRig.create(ref scene)
+    var pose = AnimationInstance.create(ref rig)
+    pose.bind(ref world)
+    pose.root = Matrix4x4.createTranslation({0, 0, 4})
+    pose.evaluate(ref world)
+    Swag.require(world.instanceCount() == 1)
+    requireVector(world.transform(world.instanceOf(1)).transformPoint({0, 0, 0}), {2, 0, 4})
+
+    var copy = AnimationInstance.create(ref rig)
+    copy.attach(ref world)
+    Swag.require(world.instanceCount() == 2)
+    copy.evaluate(ref world)
+    copy.detach(ref world)
+    Swag.require(world.instanceCount() == 1)
+
+    scene.nodes[2].visible = true
+    world.refresh(ref scene, [2_u32])
+    pose.bind(ref world)
+    pose.evaluate(ref world)
+    Swag.require(world.instanceCount() == 2)
+    requireVector(world.transform(world.instanceOf(2)).transformPoint({0, 0, 0}), {0, 3, 4})
+}
+
 // Culling keeps the instances in view and, for an instance crossing the frustum, the primitives
 // in view.
 #test
@@ -205,4 +282,29 @@ func frontPlanes()->CullPlanes
     items.clear()
     world.cull(frontPlanes(), 0, world.slotCount(), ref items)
     Swag.require(items.count == 1 and items[0].instance == 3)
+}
+
+// Fog volumes keep stable handles: a removed volume's slot goes to the next one under a new
+// generation, and clearing the world forgets them all.
+#test
+{
+    var world: RenderWorld
+    let first  = world.addFogVolume(FogVolume{density: 0.2}, Matrix4x4.createIdentity())
+    let second = world.addFogVolume(FogVolume{shape: .Sphere}, Matrix4x4.createTranslation({0, 1, 0}))
+    Swag.require(world.fogVolumeCount() == 2)
+    Swag.require(world.containsFogVolume(first) and world.containsFogVolume(second))
+
+    world.setFogVolume(first, FogVolume{density: 0.4, edge: 0.1})
+    world.setFogVolumeTransform(second, Matrix4x4.createScale({3, 3, 3}))
+    world.removeFogVolume(first)
+    Swag.require(not world.containsFogVolume(first))
+    Swag.require(world.fogVolumeCount() == 1)
+
+    let third = world.addFogVolume(FogVolume{}, Matrix4x4.createIdentity())
+    Swag.require(third.slot == first.slot and third.generation != first.generation)
+    Swag.require(not world.containsFogVolume(first) and world.containsFogVolume(third))
+
+    world.clear()
+    Swag.require(world.fogVolumeCount() == 0)
+    Swag.require(not world.containsFogVolume(second) and not world.containsFogVolume(third))
 }

@@ -331,6 +331,10 @@ struct ScreenSpaceLighting
     fogDrift:             Vector3                // Distance the wind has carried the medium's noise.
     fogIrradiance:        TextureHandle          // Environment irradiance the fog reads its sky light from.
     fogIrradianceEntry:   Descriptor             // Its descriptor in the texture table.
+    fogVolumeBuffer:      BufferHandle           // The fog volumes of the frame, FogVolumeTexels each.
+    fogVolumeEntry:       Descriptor             // Its descriptor in the buffer table.
+    fogVolumeCapacity:    u64                    // Bytes of the buffer.
+    fogVolumeTexels:      Array!{Vector4}        // The fog volumes as uploaded.
     tracePipelines:       [2] PipelineHandle     // Reflections, then diffuse light.
     resolvePipelines:     [2] PipelineHandle
     debugPipeline:        PipelineHandle
@@ -596,6 +600,11 @@ impl ScreenSpaceLighting
         device.destroyDescriptor(.fogIrradianceEntry)
         .fogIrradiance      = {}
         .fogIrradianceEntry = {}
+        device.destroyDescriptor(.fogVolumeEntry)
+        device.destroyBuffer(.fogVolumeBuffer)
+        .fogVolumeEntry    = {}
+        .fogVolumeBuffer   = {}
+        .fogVolumeCapacity = 0
         device.destroySampler(.nearestSampler)
         device.destroySampler(.linearSampler)
         device.destroyBuffer(.views)

@@ -39,6 +39,13 @@ try frame.save("model.png")
 For an interactive viewer, use [[Prism.View.start]] to open the renderer while the source is
 imported, then hand over the scene and request frames as they are needed.
 
+Keep the frame on screen available for picks by passing its serial to
+[[Prism.View.setPresentedFrame]]. When a tool needs the object or depth under the pointer, call
+[[Prism.View.requestPick]] with the pixel coordinates and that serial. Keep the pick serial and poll
+[[Prism.View.takePick]] from the client loop. The result gives the instance, its world-space
+point and its device depth when a surface was hit. Use [[Prism.View.cancelPick]] when the tool
+no longer needs the answer.
+
 [[Prism.Scene.load]] picks an importer from the file content, then from its extension. glTF 2.0
 (`.gltf`, `.glb`) and Wavefront OBJ (`.obj`) are built in. [[Prism.Scene.registerImporter]] adds a
 format the same way `std/pixel` adds an image codec.
@@ -91,7 +98,8 @@ Shaders evaluate it with [[Prism.Environment.glslSource]], after the Khronos glT
 The renderer lights every scene this way: with a procedural neutral studio by default, or with
 the image given to [[Prism.Renderer.setEnvironment]]. Baked environments are kept on disk, keyed
 by their image, their options, the device and the filter shaders, so that a later run uploads
-them instead of baking them again ([[Prism.RendererOptions]]). Its materials follow the Sample Viewer
+them instead of baking them again ([[Prism.RendererOptions]]); a worker writes them, and the
+local budget of the cook cache evicts the least recently used. Its materials follow the Sample Viewer
 too, from the metallic-roughness core to every ratified `KHR_materials_*` extension. Each
 combination of features has its own shaders. Interactive views build these in the background.
 

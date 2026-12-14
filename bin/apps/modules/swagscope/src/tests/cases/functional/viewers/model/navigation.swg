@@ -109,6 +109,7 @@ func changedPoints(view: *Viewers.Model.ModelView, before, after: Image)->u32
 
     host.drag(center, {center.x + 50, center.y - 20})
     Swag.require(view.gesture == .None)
+    finishModelNavigation(ref host, view)
     Swag.require(Math.isEqualEpsilon(view.camera.yaw.toDegrees(), yaw - 20, 0.01))
     Swag.require(Math.isEqualEpsilon(view.camera.pitch.toDegrees(), pitch - 8, 0.01))
 
@@ -130,12 +131,14 @@ func changedPoints(view: *Viewers.Model.ModelView, before, after: Image)->u32
     let center   = screenCenter(view)
 
     host.mouseWheel(center, 1)
+    finishModelNavigation(ref host, view)
     Swag.require(Math.isEqualEpsilon(view.camera.distance, distance * 0.85, distance * 0.0001))
     let closer = awaitRequestedFrame(ref host, window, view)
     Swag.require(changedPoints(view, first, closer) > 20)
 
     host.mouseWheel(center, -1)
     host.mouseWheel(center, -1)
+    finishModelNavigation(ref host, view)
     Swag.require(Math.isEqualEpsilon(view.camera.distance, distance / 0.85, distance * 0.0001))
     discard awaitRequestedFrame(ref host, window, view)
 }

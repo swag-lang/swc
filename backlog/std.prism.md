@@ -46,6 +46,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: Scope alternates two `Prism.View` targets imported by OpenGL. The Windows main
   window swaps its own OpenGL back buffer, so the model and the composed frame stay on the GPU.
   The Linux path uses opaque file descriptors and the existing OpenGL window back buffer.
+  In the tested WSL setup, Mesa's D3D12 backend exposes the Intel GPU and the OpenGL extensions,
+  while the Vulkan loader provides llvmpipe without `VK_KHR_external_semaphore_fd`.
 - Next: run the sharing integration test with `SWAG_TEST_REQUIRE_GPU_SHARING=1` on a Linux driver
   that exposes external memory and semaphore file descriptors, then open a glTF in Scope.
 - Done when: Scope presents on Linux with no readback on a compatible driver.
@@ -68,7 +70,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   replaces a built-in decoder, and has none yet.
   Published Khronos samples for each feature are fixtures of `gltf.khronos.swg`. Animations,
   skins, morph targets and up to four `JOINTS_n`/`WEIGHTS_n` sets import (std.prism.025);
-  `KHR_animation_pointer` channels are listed as ignored and skipped. Import cannot be cancelled.
+  `KHR_animation_pointer` channels are listed as ignored and skipped. An import run as a
+  cancelled `Swag.Task` fails with `Prism.ImportCancelledError`.
   Import cost scales with the document: NodePerformanceTest (10 002 nodes, 10 000 meshes and
   materials, a 12.4 MB JSON chunk) imported in 4.3 s because the JSON decoder grew its arrays
   through `Core.Reflection`, which aligned each buffer on the element size rounded up to a power
@@ -108,10 +111,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   338 049 against 230 342). Decoding the images one after another takes 498, 1 040, 524 and
   333 ms of one core; the decoders themselves and the page faults that parallel decoding
   doubles are std.pixel.image.082.
-- Next: accept a cancellation flag in `ImportOptions`, checked between buffers, images and meshes;
-  read `KHR_animation_pointer` with std.prism.025.
-- Done when: a cancelled import fails promptly, and every scene of the benchmark ladder whose
-  extensions have decoders imports.
+- Next: read `KHR_animation_pointer` with std.prism.025.
+- Done when: every scene of the benchmark ladder whose extensions have decoders imports.
 - Related: std.prism.013, std.prism.024, std.prism.025, std.pixel.image.082, app.scope.model.001, app.scope.model.005
 
 ### std.prism.008 — Render deterministically without a GPU for tests
@@ -166,6 +167,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 - Evidence: CPU-issued draws and whole-mesh culling stop scaling at millions of triangles or
   many thousands of objects, which a 3D viewer meets with scans and CAD exports.
+- Evidence: on Intel Arc at 1280x720, 50–51 million visible triangles took 38–52 ms at the
+  median with 100 and 1,024 terrain tiles. Culling, draw preparation and command recording cost
+  more CPU time with 1,024 tiles. [Scale report](../docs/reports/prism/intel-arc-scale.md)
 - Next: build parent clusters that simplify across internal region boundaries while retaining
   the group's outer edges. Prism can already choose between whole-primitive LODs and the
   visible pages of a dense static primitive. Its independent regional LOD chains lock shared
@@ -525,8 +529,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   and disocclusion. Use Cycles for transport and a real-time reference that supports the
   effect being scored, including off-screen reflections for the glass tests. Record importer
   and reference limitations with the captures. Keep the large assets in the external cache.
-  Run the benchmark on Windows on a real GPU and keep median and p95 timings for the opaque
-  and transparent passes, the glass ray passes, and total GPU time.
+  The [Intel Arc corpus](../docs/reports/prism/intel-arc-corpus.md) scored all 90 scenes and gives
+  the median and p95 of each active pass. Repeat this configuration on comparable desktop NVIDIA,
+  AMD and Intel GPUs, and capture the glass ray passes with traced lighting enabled.
 - Done when: one command produces, on a GPU machine, a report with an image score and frame
   times for every scene of every tier, and a change to Prism is judged by the score and the
   times it moves.
@@ -653,11 +658,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   so nothing goes back to the CPU. Off by default: manual exposure stays the reference. A Vulkan
   test checks the stored EV100 against a CPU meter of the same histogram for a uniform and a
   split image, within 0.001 EV.
-- Next: bound the environment cache on disk (each Cannon_Exterior file is 9.4 MB, the studio
-  2.4 MB; files of an older key stay until removed): evict the least recently used files past a
-  size budget. Read the cubes back without converting them to 32-bit images (a raw readback in the
-  device contract) and write the file off the renderer's thread, so that a cold bake costs no more
-  than before. Raise the sheen samples, or spend them by level as the specular filter does, once
+- Progress: the environment cache is bounded and its write leaves the renderer's thread. Its
+  files live in the local tier of the cook cache, which keeps `CookOptions.localBudget` (4 GiB by
+  default) by evicting the least recently written or read files, those of keys no longer
+  computed included; the first write of a process also removes the `.prismibl` files of the
+  format before the cook cache, which no key reads and the cook cache never evicted.
+  `IDevice.readTextureBytes` reads a level back as the texture stores it, so the cubes reach the
+  payload without a round trip through 32-bit images, and `EnvironmentCache.write` hands the
+  payload to a `Swag.Work` of the shared pool, which packs, compresses and publishes it through a
+  temporary file renamed over the final one. A read of a result still being written waits for
+  it; the renderer, the baker and the cache wait for pending writes before the cook cache goes.
+  Headless tests cover eviction order, the budget at open and after a write, recency on read,
+  old keys, the legacy files, a reader polling a file while it is written, and a drop with a
+  write in flight. The bake still waits for the GPU to read the cubes back.
+- Next: raise the sheen samples, or spend them by level as the specular filter does, once
   measured on fabric scenes (64 samples still err by a quarter on a small sun). Resolve the scene color with
   tone-mapped weights (or a custom resolve) so bright edges do not alias, which a box resolve of HDR
   values does. Extract the sun of an HDR environment into a directional light instead of clamping
@@ -1060,6 +1074,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Sponza takes 90 ms a frame without the sun, 190 to 540 ms with a sun and four cascades.
   DirectionalLight's spheres are inside out (clockwise winding, inward normals): culling shows
   their far side, which a front-lit sun rightly shadows.
+- Evidence: on Intel Arc at 1280x720, 10,000 point lights over a 100 m square took 1.07 ms
+  median for CPU clustering and 49.20 ms for forward shading. The cluster build is a smaller
+  cost than shading at this density. [Scale report](../docs/reports/prism/intel-arc-scale.md)
 - Decision: the light data is one upload-memory storage buffer of 16-byte texels (header,
   lights, shadow views, cluster ranges, light indices) indexed through the push constants, the
   same for the opaque, transparent and a future compute resolve; the atlas is a Depth32Float
@@ -2090,8 +2107,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   without registration:
   `Prism.Meshopt` (`src/codec/meshopt.swg`) decodes every `KHR_`/`EXT_meshopt_compression`
   bitstream and filter, bit-exact with the reference scalar decoder on BrainStem and
-  MeshoptCubeTest, at about 600 MB/s of output against 810 MB/s for the reference scalar C++
-  and 2.2 GB/s for its SIMD path. `std/pixel` decodes KTX2 UASTC (Zstandard or not) to RGBA8
+  MeshoptCubeTest. Attribute groups decode through the byte-shuffle path of the reference SIMD
+  decoder (`Math.Simd.shuffle`), about 2.2 times the former scalar path on 16 MB of output;
+  the delta reconstruction is still scalar, where the reference transposes and sums four
+  lanes at once (`decodeDeltas4Simd`). `std/pixel` decodes KTX2 UASTC (Zstandard or not) to RGBA8
   for every level (`decode/basisu/uastc.swg` through `TextureBlocks`), 51 Mtexel/s with
   Zstandard on FlightHelmet. It also decodes BasisLZ (ETC1S) to RGBA8, alpha slices included
   (`decode/basisu/etc1s.swg`): the five ETC1S textures of FlightHelmet reach 34.9 to 38.7 dB
@@ -2162,8 +2181,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   blocks that cannot turn bottom-up go up top-down, and the base shader flips their vertical
   texture coordinate while readback reverses their rows. It keeps decoding ETC2 and ASTC on the
   CPU.
-- Next (codecs): speed up the meshopt attribute codec with the byte-shuffle group
-  decode of the reference SIMD path through `Math.Simd`.
 - Decision: streaming is two layers. The generic part is `Assets.Streaming` in `std/assets`, the
   module that also holds the pack format (`Assets.Streaming.Pack`) and cooking (`Assets.Cook`,
   std.assets.001) and depends on nothing but core (threads, files, Zstandard, hashing). It began
@@ -2869,6 +2886,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `ImportOptions.maxInputBytes`; the renderer's streaming budgets bound what they hold.
 - Draco: deferred primitives decode on loader workers (stage 3); the synchronous import still
   decodes them one after another on the importing thread.
+- Evidence: on Intel Arc, an eight-frame geometry fade in a warm streamed grid reduced the
+  largest 8 × 8 mean channel change from 60.73 to 8.55 codes. The seven active frames cost
+  about 0.45 ms at the median, compared with 0.25–0.27 ms during immediate replacement.
+  [LOD measurement](../docs/reports/prism/intel-arc-pixel-cost.md#geometry-lod-fade)
+- Evidence: on the same adapter with warm Crytek Sponza, a larger GI proxy batch cut the number
+  of updates from four to two. The default had the shorter median proxy load time in the warm
+  runs. [GPU measurements](../docs/reports/prism/intel-arc-ray-queries.md)
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
   the configured budget while the camera moves through Sponza and traverses the cell route.
@@ -2901,6 +2925,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   RecursiveSkeletons, InterpolationTest and MorphStressTest import and render posed at a quarter,
   half and three quarters of their first clip. The `stress` test animates 1000 Fox instances in
   about 7.2 ms per frame on a loaded four-core sandbox, with no parallel gain measurable there.
+- Evidence: the Release scale benchmark on Intel Arc animates and draws 1,000 Fox instances at
+  1280x720 in 6.54 ms median and 7.94 ms p95. Pose evaluation takes 1.40 ms and palette upload
+  1.02 ms at the median. [Scale report](../docs/reports/prism/intel-arc-scale.md)
 - Evidence: benchmark of 2026-12-11 (std.prism.018), each scene posed with the clips the Sample
   Viewer selects at time zero: the animation tier scores a mean FLIP of 0.0131 with IoU 0.994
   (0.692 at rest pose in the first run); Fox 0.0033, MorphStressTest 0.0046, InterpolationTest
@@ -2972,15 +2999,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   names, and several jobs worth measuring (view extraction, readback) are not task-graph jobs; a
   mark is cheaper than a hook on every node and leaves `std/core` unchanged. When the frame becomes
   one task graph (std.prism.009), each job body marks itself.
-- Decision: GPU and CPU clocks are not calibrated; a trace places a frame's passes from its
-  submission. Calibrated timestamps (`VK_KHR_calibrated_timestamps`, D3D12
-  `GetClockCalibration`) would place them on the CPU timeline.
+- Evidence: Vulkan calibrated timestamps place GPU passes on the CPU timeline when the device
+  exposes compatible GPU and host clocks. The profiler publishes the maximum deviation and falls
+  back to anchoring the passes at submission when calibration is unavailable. The integration
+  test exercises the calibrated path on Intel Arc with the Vulkan validation layer.
+- Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
+  invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
+  checks split graphics passes, compute-only queues and validation-clean transfer-only copies.
 - Next: a panel in Swag Scope's model viewer (lead, app.scope.model) drawing `View.frameStats`:
   one bar per pass and frame job with its median and p95, frame, CPU, GPU and critical-path
-  medians, and a switch over `View.setProfiling`. Add a `compare` of per-pass times to `run.py`
-  and run the benchmark on a GPU machine. Calibrate timestamps; time copy-queue passes (the copy
-  queue cannot reset queries: reset them from the host instead); add pipeline statistics queries
-  per pass.
+  medians, and a switch over `View.setProfiling`. Run the per-pass benchmark on GPU machines.
+  Calibrate the D3D12 backend when it lands. Time copy-queue passes (the copy queue cannot reset
+  queries: reset them from the host instead).
 - Done when: a benchmark report on a GPU machine gives, per scene, the time of each pass and job,
   and Swag Scope shows them live.
 - Related: std.prism.009, std.prism.018, std.prism.029
@@ -3118,14 +3148,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   text at the bottom left of the view. Tests cover the records, the budget of the normals, the
   batches replaced and released, and the statistics text; the pictures are not checked on a
   GPU yet.
-- Next: run the debug shaders on the Vulkan backend and add a pixel test (line coverage, depth
-  test, front and x-ray modes, text); give pipelines the attachment layout of the scene color,
-  which `OverlayContext` does not carry yet. The glyph shader samples the atlas without mipmaps,
-  so text far below 9 pixels may shimmer; measure it on the GPU first. A registered mesh uploads
-  the whole shape buffer again; past a few large meshes, append them in place instead. A batch
-  has no transform of its own yet, so geometry that moves as one is written again. Measure what
-  culling saves on a GPU with blocks wholly out of view; cull per shape instance as well when
-  blocks of shapes spread wide. Icons (screen-space images from an atlas) are not done yet.
+- Evidence: on Intel Arc, culling wholly off-screen blocks removed 16,400 bytes of indirect
+  arguments per frame and reduced the debug draw median from 0.38–0.40 to 0.02 ms, plus 0.016 ms
+  for the cull pass. In the same report a fractional glyph layout offset varied the integrated
+  luminance of the 5 px text by 35%, with the anchor fixed. A snapped-anchor control kept luminance
+  stable. [Measurements and workloads](../docs/reports/prism/intel-arc-pixel-cost.md#debug-draw-culling-and-glyph-sampling)
+- Next: add a Vulkan pixel test for line coverage, depth, front and x-ray modes, and text; give
+  pipelines the scene color's attachment layout, which `OverlayContext` does not carry yet.
+  Compare the atlas with mipmaps and measure glyph stability under camera motion. A registered
+  mesh uploads the whole shape buffer again; past a few large meshes, append them in place
+  instead. A batch has no transform of its own yet, so geometry that moves as one is written
+  again. Cull per shape instance when blocks of shapes spread wide. Icons (screen-space images
+  from an atlas) are not done yet.
   `Overlay.addBatch` adds a batch shown, so Swag Scope hides its views with `showBatch` right
   after; a visibility argument would close that gap. The per-record write cost and the
   single-threaded upload copy are the first things to measure again at scale.
@@ -3372,11 +3406,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   scenes keep their previous pixels. On software Vulkan, the median second copy in Vitrine
   at 768x480 goes from 2.29 to 1.51 ms from the front. The 257x259 crossing control goes
   from 1.29 to 0.70 ms and matches with reversed submission.
-- Next: measure the current compositor on a hardware GPU. Use the Vitrine overlap and the
-  dense Bistro views to limit depth, shading and storage to occupied tiles where useful.
-  Check the existing limits at large resolutions and under MSAA. Exercise more than two
-  refractive depths, alpha crossing and sitting between refractive layers, near-coplanar
-  layers, opaque blockers and occlusion at the glass silhouette. Check what happens when
+- Evidence: Intel Arc crossed the 32 MiB alpha-layer and 8 MiB mixed-depth budgets and used
+  the expected fallback passes under MSAA. The three-pane control matched after reversing
+  submission. [Transparency measurements](../docs/reports/prism/intel-arc-pixel-cost.md#transparency-budget-boundaries)
+- Next: use the Vitrine overlap and dense Bistro views to limit depth, shading and storage
+  to occupied tiles where useful. Exercise near-coplanar layers, opaque blockers and occlusion
+  at the glass silhouette. Check what happens when
   the compositor exceeds its layer, triangle or memory budget. Keep stable depth ordering
   for independent objects and verify rendered pixels after reversing submission.
   Compare fixed and adaptive layer budgets on dense foliage and layered cards before
@@ -3573,10 +3608,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Decision: probes, emissive lighting and traced reflections share `RayScene` and
   `shaders/raytrace.glsl`. They use a hierarchy per primitive and a hierarchy of the instances.
   The trace shader traverses either the GPU buffers or acceleration structures where supported.
-- Next: measure the emissive lighting pass with hardware ray queries on a GPU. Sample punctual,
-  sun and area lights through the same reservoirs where that wins. Evaluate the full forward
-  material shading on the kept sample, denoise the radiance and extend the pass to transparent
-  surfaces.
+- Evidence: on Intel Arc, the ray-query configuration with 8,192 emissive triangles took
+  0.81–0.93 ms at 640x360 and 9.61 ms at 1920x1080 for the emissive pass.
+  [Ray-query measurements](../docs/reports/prism/intel-arc-ray-queries.md#emissive-lighting)
+- Next: verify occlusion against an opaque blocker on hardware after isolating std.prism.037.
+  Sample punctual, sun and area lights through the same reservoirs where that wins. Evaluate the
+  full forward material shading on the kept sample, denoise the radiance and extend the pass to
+  transparent surfaces.
 - Done when: scenes with thousands of emissive triangles light opaque and transparent surfaces
   at interactive frame times on a mid-range GPU.
 - Related: std.prism.019, std.prism.020, std.prism.022, std.prism.023, std.prism.029
@@ -3598,14 +3636,25 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   and the share it lost scatters once more isotropically, an approximation of multiple
   scattering. Past `maxDistance` the medium goes on analytically to each opaque surface, or to
   `horizon` for the sky, lit without shadows. The slices start at a hundredth of the far depth.
+  `RenderWorld.addFogVolume` adds boxes and spheres of extra density with stable handles. Cells
+  are lit as deep as their column and its neighbors reach, so filtering at a column edge reads lit
+  cells.
+  `dimsSunlight` (off by default) dims the directional light reaching surfaces by the same
+  analytic transmittance, read from the light data header; the light the medium scatters does not
+  reach them. Transmissive glass shows the fogged scene behind it, since the composite precedes
+  the transmission copy; its own reflections are not fogged.
   The presets vary columns, slices, local lights, local shadows, noise and temporal blend. On
   lavapipe at 480x270, Sponza's four fog passes take about 6 ms at Low and Medium, 8 at High and
   28 at UltraHigh, the probe ambient and the distant medium included.
+- Evidence: on Intel Arc at 1280x720 High, the median times of Sponza's four fog passes add to
+  1.57 ms. The solar sky is sampled inside lighting and output passes.
+  [Pixel cost report](../docs/reports/prism/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
+  The cube background control kept the output pass near 0.11 ms when switching from a clear
+  color to the procedural sky. [Sky measurement](../docs/reports/prism/intel-arc-shader-experiments.md#procedural-sky-in-the-background)
 - Next: add atmospheric transmittance, multiple scattering and aerial perspective after Hillaire
-  (2020). Fog the surfaces seen through transmissive glass, which the transmission pass samples
-  from the scene color before the composite, and blended surfaces past `maxDistance`, which read
-  only the volume. Add local fog volumes (boxes and spheres of extra density). Measure the passes
-  on a discrete GPU.
+  (2020). Fog the reflections of transmissive glass, and blended surfaces past `maxDistance`,
+  which read only the volume. Return the light the medium scatters to the surfaces it dims. Measure
+  the passes on a discrete GPU.
 - Done when: Sponza shows haze over distance and light shafts through the arcades at noon and in
   the afternoon, with the same atmosphere lighting opaque and transparent surfaces.
 - Related: std.prism.022, std.prism.023, std.prism.031
@@ -3616,6 +3665,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   clipped the sky and the sunlit floor nearly white and flattened the contrast between sun and
   shade: one global exposure over a histogram average cannot hold a sunlit court and shaded
   arcades at once.
+- Evidence: at 1280x720 High on Intel Arc, local exposure strength 0.25 costs 0.031 ms median
+  and 0.039 ms p95 in Sponza's clear noon atrium. Halo evaluation and afternoon views remain open.
+  [Pixel cost report](../docs/reports/prism/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
 - Next: compare local strengths on the noon and afternoon Sponza views with exposure compensation
   fixed; tune the bilateral radius and luminance range to preserve highlight and shadow detail
   without halos, then measure the pass on GPU. Add a color grading lookup table after AgX once the
@@ -3641,11 +3693,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   background texels. Over 112 matching fence frames at rest, in motion, during scale changes
   and after disocclusion, the mean RGB difference was 0.0053 on an 8-bit scale. Swag Capture
   recorded the moving Sponza and emissive-strength fixtures in the Release viewer.
+- Evidence: at 67% linear scale on Intel Arc, the atrium's median forward pass cost fell 36–47%
+  across two pairs; p95 varied and mean FLIP against the native frames was about 0.046.
+  [Pixel cost report](../docs/reports/prism/intel-arc-pixel-cost.md#lighting-at-reduced-render-resolution)
 - Next: keep one lock per thin line across its width (the locks of a texel's horizontal or
   vertical neighbors with the same luminance could yield to the nearest sample), reject
-  disoccluded history by depth, add a reactive mask for animated textures, and measure
-  the cost of the lighting passes against the render size on
-  Sponza.
+  disoccluded history by depth and add a reactive mask for animated textures. Repeat the
+  lighting-pass comparison along the Sponza camera path and measure temporal quality.
 - Done when: Sponza rendered at 67 % of 1280x720 and upscaled stays within an agreed FLIP of the
   native frame, thin geometry does not shimmer under a moving camera, and the frame cost of the
   lighting passes falls with the render resolution.
@@ -3700,6 +3754,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The daylight response error in Sponza's gallery falls from 0.529 to 0.517. In that gallery the
   afternoon indirect error falls from 0.375 to 0.351, and the noon error rises from 0.349 to 0.361.
   The interpolant still cannot recover the local bounce distribution at a shadow boundary.
+- Evidence: on Intel Arc in the Crytek Sponza atrium, using the optional cache with 65,536
+  software probe rays raised GPU median time by 0.42–1.01 ms. The cache update pass took about
+  0.12 ms and the image changed, so quality needs a transport-reference comparison.
+  [Shader experiment](../docs/reports/prism/intel-arc-shader-experiments.md#sponza-probe-radiance-cache)
 - Next: add a final gather with adaptive screen-space probes placed every 8 to 16 pixels, traced
   through the screen first and the traced scene beyond, importance-sampled from the previous
   frame's radiance, and interpolated per pixel with ReSTIR GI resampling of their hits. Measure
@@ -3727,9 +3785,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   frame time is 491 ms and 459 ms respectively. The Cornell integration comparison also passes.
   These runs exercise software traversal but do not measure it on a ray-query-free device. Traced
   reflections still require ray queries; there is no scene reflection capture or offline probe bake.
-- Next: measure the software path on a ray-query-free device, then compare lower probe-ray budgets
-  there with the ray-query path. Add parallax-corrected reflection captures and offline-baked probes
-  for static scenes.
+- Evidence: on Intel Arc, Sponza with hardware ray queries matched the GI-off image at all three
+  tested ray budgets. Software traversal produced diffuse bounce. The Cornell comparison failed
+  on the same adapter, and the isolated one-triangle query returned a zero result.
+  [Ray-query measurements](../docs/reports/prism/intel-arc-ray-queries.md#sponza-diffuse-gi)
+- Next: isolate the one-triangle failure on Intel before comparing traversal cost. Measure the
+  software path on a ray-query-free device. Add parallax-corrected reflection captures and
+  offline-baked probes for static scenes.
 - Done when: Sponza with ray queries turned off keeps the probes' bounce within an agreed error
   of the ray-query path, at a cost a device without ray tracing affords.
 - Related: std.prism.023, std.prism.031
@@ -3846,9 +3908,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Vulkan allocations remain separate even when resource lifetimes do not overlap. On first use
   of an imported resource the graph starts on the consuming queue. Its wait list covers only
   producers declared in the same frame; Vulkan uploads run outside that graph on graphics.
+- Evidence: an Intel Arc prototype overlapped the G-buffer with probe relocation and atlas blends
+  by 0.65–0.69 ms in the recorded frames, with clean synchronization validation. Its image varied
+  between compute runs while the graphics controls matched.
+  [Queue experiment](../docs/reports/prism/intel-arc-ray-queries.md#queue-and-linux-capability-checks)
 - Next: validate upload-to-build and previous-frame read-to-rebuild dependencies for the ray
-  scene on distinct queue families. Measure overlap between the probe update and the G-buffer
-  on a GPU with `asyncCompute`, including the previous frame's probe reads. Compare total frame time.
+  scene on distinct queue families. Isolate the blend mismatch, including the previous frame's
+  reads, before comparing total frame time on hardware.
   Measure peak transient memory and implement aliasing by lifetime without extending resource
   usage across frames.
 - Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on
@@ -3871,10 +3937,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   point-shadow kernel. The ray budget, atlas sizes, render scale and sample counts are unchanged.
   The native Sponza test measured temporal luminance error of 0.0032 at rest, 0.0084 after
   rotation and 0.0072 after travel. The forward pass alone still exceeds the 16.67 ms frame budget.
-- Next: benchmark Sponza at each preset and identify the remaining pixel cost per tier. Then test
-  one device-gated shading-rate, 16-bit or subgroup optimization at the quality levels where its
-  visual tradeoff fits; retain a full-rate comparison for each affected preset and track shader
-  occupancy.
+- Evidence: the [Arc preset sweep](../docs/reports/prism/intel-arc-pixel-cost.md#forward-and-depth-at-each-preset)
+  measures both Sponza views and shows forward is the largest median pass at every preset. An
+  [FP16 trial](../docs/reports/prism/intel-arc-shader-experiments.md#fp16-in-the-opaque-forward-shader)
+  using half-precision diffuse dots and Schlick weight kept both Low and High timings within
+  the two FP32 runs. Low also produced localized image differences.
+- Next: test a device-gated shading-rate or subgroup optimization where the visual tradeoff fits.
+  Retain a full-rate comparison for each affected preset and track shader occupancy.
 - Done when: the forward pass and the lighting passes cost measurably less on a GPU at no visible
   loss on Sponza (FLIP against the full-rate frame below an agreed threshold).
 - Related: std.prism.026, std.prism.034
@@ -3905,18 +3974,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   surfaces occlude them at the correct depths, and the dense moving view meets its GPU budget
   with stable color and coverage.
 - Related: std.prism.028, std.prism.032
-
-### std.prism.048 — Hide the meshes of invisible nodes
-
-- Evidence: `Node.visible` says it hides the node and its subtree, but `RenderWorld.placeNode`
-  uses the visibility only for lights: a mesh of a hidden node is still placed and drawn. The
-  upscaling integration moves its bars out of view instead of hiding them.
-- Next: skip or free the placements of a node that is not shown when the world is extracted or
-  animated, so that showing it again places it back, and cover it with a functional test of the
-  world's instances.
-- Done when: a scene node marked invisible draws nothing, and showing it again draws it where it
-  was.
-- Related: std.prism.034
 
 ### std.prism.049 — Remove the bright green specks on Sponza's green curtain
 
@@ -3974,3 +4031,154 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   its lens and its options without a change to the viewer, and a headless test lists and runs the
   same settings through `Core.Commands`.
 - Related: std.prism.027, app.scope.model.004
+
+### std.prism.051 — Render terrain from height fields
+
+- Evidence: Prism draws authored meshes only. Open worlds, which std.prism.024 streams by
+  cells, need ground that spans kilometers with continuous detail, and a glTF mesh per cell
+  cannot provide it without seams or a fixed resolution.
+- Next: draw a height field through geometry clipmaps centered on the camera, with morphing
+  between rings, heights and splat weights paged from the streamed world cells, and layered
+  materials blended by weight, slope and height through the existing material functions. Give
+  the traced scene and the shadow views the same rings at a coarser level.
+- Done when: a terrain of at least 16 by 16 km streams under a moving camera without cracks or
+  popping, casts and receives shadows and global illumination, and its GPU cost stays flat as the
+  terrain grows.
+- Related: std.prism.012, std.prism.022, std.prism.023, std.prism.024
+
+### std.prism.052 — Render water surfaces
+
+- Evidence: transmission and refraction exist for glass (std.prism.028), but no surface moves
+  like water, and lakes, rivers and seas have no path.
+- Next: an FFT ocean spectrum in compute, sampled as displacement and normal cascades on a
+  camera-projected grid; shade it with the transparent path's refraction, reflections from the
+  screen, the probes and traced rays, depth-based absorption and foam; let bounded water bodies
+  reuse the same shading on authored meshes.
+- Done when: a sea and a bounded lake render with waves that stay stable under camera motion,
+  refract and reflect the scene consistently with glass, and show depth-dependent color, at a
+  cost a mid-range GPU affords.
+- Related: std.prism.023, std.prism.028, std.prism.032
+
+### std.prism.053 — Draw distant scenery through hierarchical proxies and impostors
+
+- Evidence: streaming (std.prism.024) loads cells near the camera and the global illumination
+  traces fixed proxy levels, but cells beyond the streaming radius draw nothing, so large worlds
+  end at the horizon of loaded cells.
+- Next: cook a merged proxy mesh with baked materials per group of cells (hierarchical levels of
+  detail, coarser groups further away) and octahedral impostors for isolated objects; select
+  them by screen error in the render world, cross-fade with the cells they replace, and keep them
+  resident at a fixed memory cost.
+- Done when: the horizon of a streamed world shows its distant cells with no visible hole or
+  popping as the camera crosses cell boundaries, within a fixed memory and draw budget.
+- Related: std.prism.012, std.prism.024
+
+### std.prism.054 — Render dense vegetation that moves in the wind
+
+- Evidence: masked foliage and diffuse transmission render correctly (std.prism.013, 022), but
+  leaves and grass stay static and each instance costs a classic draw, so fields of grass and
+  forests exceed the draw budget.
+- Next: procedural wind deformation of vegetation materials (trunk sway, branch and leaf
+  flutter from vertex weights) in the deformation passes, with motion vectors for the temporal
+  passes; GPU-placed grass instances from terrain density maps, culled and drawn indirectly.
+- Done when: a forest scene with a grass field moves in the wind without temporal smearing,
+  shadows and global illumination follow the motion, and the instance count does not raise the
+  CPU frame cost.
+- Related: std.prism.012, std.prism.025, std.prism.051
+
+### std.prism.055 — Shape lights with photometric profiles and projected textures
+
+- Evidence: punctual lights follow the glTF range window and spot cone, and area lights use LTC,
+  but architectural and product scenes describe real fixtures by IES or EULUMDAT profiles, and
+  games project patterns through light cookies.
+- Next: import IES and EULUMDAT files into a profile atlas sampled by direction in the light
+  shader, the volumetric fog and the traced light; add a projected texture to spot and
+  directional lights, sampled with the shadow view's projection.
+- Done when: a fixture rendered with a manufacturer's IES profile matches an offline render of
+  the same profile within the benchmark thresholds, and a cookie shapes the light on surfaces and
+  in the fog alike.
+- Related: std.prism.022, std.prism.032
+
+### std.prism.056 — Reflect the scene through placed probes on devices without ray queries
+
+- Evidence: glossy reflections come from the screen and from traced rays. Without ray queries
+  (std.prism.037), off-screen objects reflect only the environment, and interiors show the sky
+  in their mirrors and floors.
+- Next: capture local reflection probes placed by nodes (std.prism.025) as prefiltered cube
+  maps, relit over frames from the G-buffer of their faces, with parallax correction against
+  their boxes; blend them by influence volume under the screen reflections and use them as the
+  fallback where traced rays are disabled.
+- Done when: Sponza with ray queries turned off reflects its arcades in the floor and the glass
+  instead of the sky, within an agreed error of the traced reflections.
+- Related: std.prism.023, std.prism.025, std.prism.037
+
+### std.prism.057 — Recover from device loss and locate GPU faults
+
+- Evidence: a GPU hang, a driver reset or a removed device ends the Vulkan device with no record
+  of the pass or draw that faulted, and the view cannot continue.
+- Next: write markers before and after each pass with `VK_AMD_buffer_marker` or
+  `VK_NV_device_diagnostic_checkpoints` where available, report the last completed pass on
+  `VK_ERROR_DEVICE_LOST`, then recreate the device and re-upload the scene from the render world
+  and the cook cache without restarting the host.
+- Done when: a deliberately hung test pass is named in the report, and Swag Scope shows the
+  scene again after the device is recreated.
+- Related: std.prism.026, std.prism.029
+
+### std.prism.058 — Pace frames and bound the latency from input to display
+
+- Evidence: frames are timed by the GPU passes they contain (std.prism.026), but the interval
+  at which they reach the display and the delay between input and the frame that shows it are
+  not measured or controlled, which decides whether interaction feels smooth.
+- Next: measure the present-to-display interval and the input-to-photon latency through
+  `VK_KHR_present_id` and `VK_KHR_present_wait` where available, select the present mode
+  (FIFO, mailbox, immediate) and the number of frames in flight per use, and start CPU work for a
+  frame as late as the measured GPU time allows.
+- Done when: a camera moving at constant speed shows even frame intervals under load, and the
+  measured input latency is reported and lower than with the default queue depth.
+- Related: std.prism.009, std.prism.026, std.prism.034
+
+### std.prism.059 — Render stereo views for XR headsets
+
+- Evidence: `Prism.View` renders one camera per target, while headsets need two views per frame
+  with their own projections, at a fixed refresh rate.
+- Next: render both eyes in one pass through `VK_KHR_multiview`, share culling, shadows and
+  probe updates between them, and present to an OpenXR swapchain with its predicted poses;
+  keep the temporal passes and the upscaler per eye.
+- Done when: a glTF scene displays in an OpenXR runtime at the headset's refresh rate without
+  dropped frames on a mid-range GPU, with the shared passes recorded once.
+- Related: std.prism.009, std.prism.034, std.prism.058
+
+### std.prism.060 — Extend materials with custom shader code
+
+- Evidence: every material is a glTF material evaluated by Prism's built-in material functions,
+  so an application cannot add a procedural surface, an animated effect or a custom lighting
+  response without changing the module.
+- Next: let a material carry a shader fragment that overrides the inputs of the material
+  functions (base color, normal, roughness, emission, opacity, deformation), compiled as a
+  permutation through the cook cache (std.prism.021), reloaded when its source changes, and
+  evaluated in the forward, shadow, prepass and traced material passes alike.
+- Done when: a test material defined by a fragment renders identically in the raster and traced
+  passes, and editing its source updates the running view without a hitch.
+- Related: std.prism.020, std.prism.021, std.prism.023
+
+### std.prism.061 — Render a path-traced reference inside Prism
+
+- Evidence: global illumination is judged against Mitsuba renders of pinned rigs
+  (std.prism.018), which requires a conversion per scene and cannot judge an arbitrary view in
+  Swag Scope.
+- Next: add a progressive path tracer over the traced scene (`RayScene`) that uses the same
+  material and light functions as the raster passes and accumulates while the camera rests,
+  selectable as a view mode and from `prismbench`.
+- Done when: Sponza's path-traced view converges within the benchmark thresholds of the Mitsuba
+  reference, and Swag Scope can switch any view between real-time and path-traced rendering.
+- Related: std.prism.018, std.prism.023, std.prism.036
+
+### std.prism.062 — Run Prism on macOS through MoltenVK
+
+- Evidence: Vulkan is the only backend, and macOS exposes Metal only. std.prism.030 lists
+  MoltenVK through the portability enumeration extension, but no target owns the port.
+- Next: open the device through MoltenVK with `VK_KHR_portability_enumeration` and
+  `VK_KHR_portability_subset`, gate the features it lacks (ray queries, some descriptor indexing
+  limits) through the existing device features, and present to a Metal layer.
+- Done when: the showcase scenes render on macOS on Apple silicon with zero validation messages,
+  and the features MoltenVK lacks fall back as on other devices without them.
+- Related: std.prism.029, std.prism.030, std.prism.037

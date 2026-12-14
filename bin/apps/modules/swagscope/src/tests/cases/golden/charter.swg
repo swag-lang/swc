@@ -199,7 +199,7 @@ func charterArchive(light: bool, name: string)
     window.showEmpty(appStrings().ui_DropTitle)
     window.applyLayout()
     completeHomePreviews(ref host, window.home)
-    Swag.require(window.home.places.count == 2 and window.home.layout().showPlaces)
+    Swag.require(window.home.places.count == 2 and window.home.layout().places.height > 0)
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "charter.scope.home")
 }

@@ -37,12 +37,24 @@ impl ViewerHomeRow
     }
 }
 
+// The sections of the places of the home, in the order the page shows them.
+enum ViewerHomePlaceGroup
+{
+    Pinned      // Folders the reader pinned in Scope.
+    Folders     // The system's known folders: the desktop, documents, downloads, pictures...
+    Drives      // The volumes of the machine.
+    Recent      // The folders explored lately.
+}
+
 struct ViewerHomePlace
 {
-    folder: String
-    glyph:  Icon
+    folder:           String
+    glyph:            Icon
     specialDirectory: Env.SpecialDirectory     // Only the known places have a localized label.
-    pinned: bool
+    pinned:           bool
+    group:            ViewerHomePlaceGroup
+    available:        bool = true     // Whether the place answered the probe.
+    freeSpace:        u64             // Room left on a drive; zero when unknown.
 }
 
 // Probes an immutable history snapshot away from the GUI thread, including when the shared
@@ -54,26 +66,39 @@ struct ViewerHomeFolders
     pinned:          Array!{String}
     recent:          Array!{String}
     system:          Array!{String}
-    folders:         Array!{String}
+    found:           Array!{ViewerHomePlace}     // The places, section after section, without glyphs.
     generation:      u64
     explored:        bool
     useSystemPlaces: bool
-    folderKinds:     [ViewerHome.MaxPlaces] Env.SpecialDirectory
-    pinnedPlaces:    [ViewerHome.MaxPlaces] bool
+    useDrives:       bool
 }
 
 impl ViewerHomeFolders
 {
-    const SystemPlaceKinds = [Env.SpecialDirectory.UserPictures, Env.SpecialDirectory.UserVideos, Env.SpecialDirectory.UserMusic,
-                              Env.SpecialDirectory.UserDocuments, Env.SpecialDirectory.Downloads]
+    const SystemPlaceKinds = [Env.SpecialDirectory.Desktop, Env.SpecialDirectory.UserDocuments, Env.SpecialDirectory.Downloads,
+                              Env.SpecialDirectory.UserPictures, Env.SpecialDirectory.UserVideos, Env.SpecialDirectory.UserMusic]
+
+    // The most places one section lists: the folders explored lately give way first.
+    const MaxRecent = 6_u64
+    const MaxDrives = 12_u64
 
     mtd start(home: *ViewerHome)
     {
         .pinned = home.window.pinnedFolders
         .recent = home.window.exploredFolders
         .system = home.window.systemPlaces
-        .useSystemPlaces = home.useSystemPlaces
-        .folders.clear()
+
+        // Every tab is a page of the places, as the first window of the workspace is.
+        let workspace = home.window.workspace
+        let primary   = workspace and workspace.primary != null ? workspace.primary.home : home
+        .useSystemPlaces = home.useSystemPlaces or primary.useSystemPlaces
+        .useDrives       = home.useDrives or primary.useDrives
+        if .system.isEmpty() and workspace and workspace.primary != null
+        {
+            .system = workspace.primary.systemPlaces
+        }
+
+        .found.clear()
         .generation = home.placesGeneration
         .explored   = false
         if not .executor.isStarted()
@@ -87,10 +112,9 @@ impl ViewerHomeFolders
 
     private mtd probe()
     {
-        .collect(.pinned.toSlice(), pinned: true, retainMissing: true)
-        let pinnedCount = .folders.count
-        .collect(.recent.toSlice())
-        .explored = not .folders.isEmpty()
+        // Pinned folders stay listed while their location is away, so they can be unpinned.
+        .collect(.pinned.toSlice(), .Pinned, retainMissing: true)
+
         // Known folders can be redirected to an offline share, so resolve them here rather than
         // in the window constructor.
         if .useSystemPlaces and .system.isEmpty()
@@ -106,36 +130,105 @@ impl ViewerHomeFolders
             }
         }
 
-        if .folders.count > pinnedCount
+        .collect(.system.toSlice(), .Folders, knownPlaces: .useSystemPlaces)
+        if .useDrives
+        {
+            .collectDrives()
+        }
+
+        let before = .found.count
+        .collect(.recent.toSlice(), .Recent, limit: MaxRecent)
+        .explored = .found.count > before
+    }
+
+    // Lists the volumes a reader stores files on. Linux mounts every virtual filesystem too,
+    // so there only the root and the removable or added mounts are places.
+    private mtd collectDrives()
+    {
+        let drives = catch Directory.drives()
         {
             return
         }
 
-        .collect(.system.toSlice(), knownPlaces: .useSystemPlaces)
-    }
-
-    private mtd collect(paths: [..] const String, knownPlaces = false, pinned = false, retainMissing = false)
-    {
-        for path, index in paths
+        var count = 0_u64
+        for drive in drives
         {
-            if Swag.isCancelled() or .folders.count == ViewerHome.MaxPlaces
+            if Swag.isCancelled() or count == MaxDrives
             {
                 return
             }
 
+            #static if #os != Swag.TargetOs.Windows
+            {
+                let path = drive.toString()
+                if path != "/" and
+                   not Utf8.startsWith(path, "/media/") and
+                   not Utf8.startsWith(path, "/mnt/") and
+                   not Utf8.startsWith(path, "/run/media/")
+                {
+                    continue
+                }
+            }
+
+            with var place: ViewerHomePlace
+            {
+                .folder    = deref drive
+                .group     = .Drives
+                .available = Directory.exists(deref drive)
+                .freeSpace = .available ? (catch Directory.freeSpace(deref drive) orelse 0) : 0
+            }
+
+            .found.add(#move place)
+            count += 1
+        }
+    }
+
+    // Adds the folders of `paths` to `group`, once each across the whole page. A folder already
+    // listed above, a pinned one among the recent ones say, is not listed again.
+    private mtd collect(paths: [..] const String, group: ViewerHomePlaceGroup, knownPlaces = false, retainMissing = false, limit = Swag.U64.Max)
+    {
+        var count = 0_u64
+        for path, index in paths
+        {
+            if Swag.isCancelled() or count == limit
+            {
+                return
+            }
+
+            if path.isEmpty()
+            {
+                continue
+            }
+
             var duplicate = false
-            for existing in .folders where Path.equals(deref existing, deref path)
+            for ref existing in .found where Path.equals(existing.folder, deref path)
             {
                 duplicate = true
                 break
             }
 
-            if not duplicate and (retainMissing or Directory.exists(deref path))
+            if duplicate
             {
-                .folderKinds[.folders.count]  = knownPlaces ? SystemPlaceKinds[index] : Env.SpecialDirectory.Temp
-                .pinnedPlaces[.folders.count] = pinned
-                .folders.add(deref path)
+                continue
             }
+
+            let available = Directory.exists(deref path)
+            if not available and not retainMissing
+            {
+                continue
+            }
+
+            with var place: ViewerHomePlace
+            {
+                .folder           = deref path
+                .group            = group
+                .pinned           = group == .Pinned
+                .available        = available
+                .specialDirectory = knownPlaces and index < SystemPlaceKinds.count ? SystemPlaceKinds[index] : Env.SpecialDirectory.Temp
+            }
+
+            .found.add(#move place)
+            count += 1
         }
     }
 }
@@ -154,20 +247,22 @@ struct ViewerHomeLayout
     tile:        Math.Point         // Size of the picture of one tile.
     tilesTop:    f32
     columns:     u64 = 1
-    placesLabel: Math.Rectangle     // Section label of the folders.
-    placesTop:   f32
-    placesLeft:  f32      // Left of the ground of the first chip.
-    showPlaces:  bool     // Whether the folders have room above the hint line.
+    places:      Math.Rectangle     // The list of the places: beside the reading, or under it.
+    sideActions: bool     // Whether the direct actions head the column of the places.
+    height:      f32      // Height of the whole page, both columns.
+    scrollRange: f32      // How far the page scrolls; zero when it fits the window.
     invite:      bool     // Whether a vacant cell has room for its sentence above its two actions.
 }
 
-// The window without a file.
+// The window without a file, and the page of the places of the machine.
 //
-// With a history it is a page of what was read lately: the last file as a card with its picture,
-// where it was left and the one action that takes it up again; the files before it as tiles with
-// their pictures; and the folders explored lately. The invitation to drop and the direct actions
-// remain between the last file and the recent ones. Without history, the Scope mark joins those
-// actions and the system's places. Everything older is in the lens, under `/`.
+// The reading stands in the main column: the last file as a card with its picture, where it was
+// left and the one action that takes it up again; the files before it as tiles with their
+// pictures. The invitation to drop and the direct actions remain between the last file and the
+// recent ones. Without history, the Scope mark joins those actions. Beside the reading, or under
+// it in a narrow window, the places are one list in sections: the folders the reader pinned, the
+// system's known folders, the drives with the room left on them, and the folders explored lately.
+// The page scrolls when it is taller than the window. Everything older is in the lens, under `/`.
 //
 // The tile under the pointer is ringed and offers the cross that takes it out of the history; the
 // Clear menu at the end of the label of the tiles offers the partial clears and, apart, the whole
@@ -187,9 +282,10 @@ struct ViewerHome
     message:          String     // Sentence standing in for the invitation, such as why a file did not open.
     rows:             Array!{ViewerHomeRow}
     places:           Array!{ViewerHomePlace}
-    explored:         bool     // Whether `places` are folders the reader explored, rather than the system's.
+    explored:         bool     // Whether `places` hold folders the reader explored lately.
     hovered:          u64 = Swag.U64.Max
     hoveredPlace:     u64 = Swag.U64.Max
+    hoveredAction:    u64 = Swag.U64.Max
     chosen:           u64 = Swag.U64.Max
     pointerIn:        bool
     now:              u64     // Local ticks the times are written against; zero for the clock.
@@ -199,6 +295,8 @@ struct ViewerHome
     folders:          ViewerHomeFolders
     placesGeneration: u64
     useSystemPlaces:  bool
+    useDrives:        bool
+    scrollY:          f32     // How far the page is scrolled down.
 }
 
 impl ViewerHome
@@ -216,11 +314,17 @@ impl ViewerHome
     const TileMinWidth  = 120.0
     const MaxTiles      = 5_u64
     const MaxRows       = 1 + MaxTiles
-    const PlaceHeight   = 32.0
-    const PlaceInset    = 12.0
-    const PlaceGap      = 6.0
+    const PlaceHeight   = 30.0
+    const PlaceInset    = 10.0     // Ground of a place row around the edge of its column.
     const PlaceGlyph    = 16.0
-    const MaxPlaces     = 6_u64
+    const PlaceTextGap  = 10.0      // Between the glyph of a place and its name.
+    const PlaceSection  = 26.0      // Between two sections of places.
+    const PlacesWidth   = 260.0     // Column of the places beside the reading.
+    const PlacesGap     = 48.0      // Between the reading and the places.
+    const PlacesStacked = 400.0     // Widest column of the places under the reading.
+    const SplitWidth    = 720.0     // Narrowest page that keeps the places beside the reading.
+    const ScrollStep    = 48.0
+    const HintGap       = 6.0      // Between the direct actions and the invitation under them.
     const BottomReserve = 64.0     // The foot of the window, where the hint line stands.
     const MarkSize      = 64.0
     const MarkToLine    = 34.0
@@ -403,22 +507,20 @@ impl ViewerHome
             return
         }
 
-        .places.clear()
         if .folders.useSystemPlaces and .window.systemPlaces.isEmpty()
         {
             .window.systemPlaces = .folders.system
         }
 
-        for folder, index in .folders.folders
+        .places = .folders.found
+        for ref place in .places
         {
-            .places.add(ViewerHomePlace{deref folder,
-                                        .theme().fileGlyph(deref folder, true),
-                                        .folders.folderKinds[index],
-                                        .folders.pinnedPlaces[index]})
+            place.glyph = .theme().fileGlyph(place.folder, true)
         }
 
         .explored     = .folders.explored
         .hoveredPlace = Swag.U64.Max
+        .clampScroll()
         .layoutChildren()
         .invalidate()
     }
@@ -483,7 +585,9 @@ impl ViewerHome
         return result
     }
 
-    // Returns where every part of the home stands, from the size of the home.
+    // Returns where every part of the home stands, from the size of the home and how far it is
+    // scrolled. The places stand beside the reading when the page is wide enough, under it
+    // otherwise.
     mtd layout()->ViewerHomeLayout
     {
         if .isVacant()
@@ -497,88 +601,79 @@ impl ViewerHome
         let width   = Math.min(ColumnWidth, Math.max(client.width - 2 * ColumnMargin, 0))
         let left    = Math.round(client.horzCenter() - width * 0.5)
         let ceiling = client.y + .stripInset() + 24
-        let room    = client.bottom() - BottomReserve - ceiling
-        var places  = .places.isEmpty() ? 0 : SectionGap + LabelHeight + LabelGap + PlaceHeight
+        let places  = .placesHeight()
+        let split   = places > 0 and width >= SplitWidth
+        let body    = .theme().createDefaultFont(FontSize)
+        let hint    = Math.ceil(Painter.measureString(appStrings().home_Invite, body).width)
+        let side    = Math.max(PlacesWidth, .rows.isEmpty() ? 0 : hint + PlaceGlyph + PlaceTextGap)
+        let main    = split ? width - side - PlacesGap : width
 
-        // The folders are the first to give way when the window is too short for the whole page.
-        func fit(height: *f32, places: *f32, room: f32)->bool
+        // Beside a history, the direct actions open the column of the places as its first section,
+        // rows like the places under them, with the invitation to drop as their foot: all say
+        // where a file comes from, and the card keeps its own action alone.
+        result.sideActions = split and not .rows.isEmpty()
+        let head = result.sideActions ? LabelHeight + LabelGap + 2 * PlaceHeight + HintGap + body.height + PlaceSection : 0
+
+        // The reading: the card and the tiles, or the mark and the invitation of a first launch.
+        var reading = 0.0
+        if .rows.isEmpty()
         {
-            if deref height > room and deref places > 0
-            {
-                deref height -= deref places
-                deref places = 0
-            }
+            reading = MarkSize + MarkToLine + LineToActions + metrics.btnPush_Height
+        }
+        else
+        {
+            result.columns = Math.clamp(cast(u64, (main + TileGap) / (TileMinWidth + TileGap)), 1, MaxTiles)
+            let tileWidth = Math.floor((main - cast(f32, result.columns - 1) * TileGap) / cast(f32, result.columns))
+            result.tile = {tileWidth, Math.round(tileWidth * 0.75)}
+            let tiles     = .rows.count - 1
+            let tileRows  = (tiles + result.columns - 1) / result.columns
+            let tilesSpan = tiles ? cast(f32, tileRows) * (result.tile.y + FileTile.captionHeight(me)) + cast(f32, tileRows - 1) * TileGap : 0
+            let afterCard = result.sideActions ? SectionGap : metrics.btnPush_Height + 2 * ActionInset
+            reading = LabelHeight + LabelGap + HeroHeight + afterCard + (tiles ? LabelHeight + LabelGap + tilesSpan : 0)
+        }
 
-            return deref places > 0
+        result.height = split ? Math.max(reading, head + places) : reading + (places > 0 ? SectionGap + places : 0)
+        let resting = Math.round(Math.max(ceiling, client.y + (client.height - result.height) * 0.42))
+        result.scrollRange = Math.max(resting + result.height + BottomReserve - client.bottom(), 0)
+        let top = resting - Math.min(.scrollY, result.scrollRange)
+
+        // A first launch stands its mark and actions against the middle of the places beside it.
+        let readingTop = split and .rows.isEmpty() ? top + Math.round((result.height - reading) * 0.42) : top
+        if split
+        {
+            result.places = {left + main + PlacesGap, top + head, side, places}
+        }
+        else
+        {
+            let stacked = Math.min(width, PlacesStacked)
+            let x       = .rows.isEmpty() ? Math.round(client.horzCenter() - stacked * 0.5) : left
+            result.places = {x, readingTop + reading + SectionGap, stacked, places}
         }
 
         if .rows.isEmpty()
         {
-            var height = MarkSize + MarkToLine + LineToActions + metrics.btnPush_Height + places
-            result.showPlaces = fit(ref height, ref places, room)
-            let top = Math.round(Math.max(ceiling, client.y + (client.height - height) * 0.42))
-            result.column      = {left, top, width, height}
-            result.mark        = {Math.round(client.horzCenter() - MarkSize * 0.5), top, MarkSize, MarkSize}
-            result.line        = top + MarkSize + MarkToLine
-            result.actions     = result.line + LineToActions
-            result.placesLeft  = Math.round(client.horzCenter() - .placesWidth(width) * 0.5)
-            result.placesLabel = {result.placesLeft + PlaceInset, result.actions + metrics.btnPush_Height + SectionGap, width, LabelHeight}
-            result.placesTop   = result.placesLabel.bottom() + LabelGap
+            let centre = split ? left + main * 0.5 : client.horzCenter()
+            result.column  = {left, readingTop, main, reading}
+            result.mark    = {Math.round(centre - MarkSize * 0.5), readingTop, MarkSize, MarkSize}
+            result.line    = readingTop + MarkSize + MarkToLine
+            result.actions = result.line + LineToActions
             return result
         }
 
-        result.columns = Math.clamp(cast(u64, (width + TileGap) / (TileMinWidth + TileGap)), 1, MaxTiles)
-        let tileWidth = Math.floor((width - cast(f32, result.columns - 1) * TileGap) / cast(f32, result.columns))
-        result.tile = {tileWidth, Math.round(tileWidth * 0.75)}
-        let tiles      = .rows.count - 1
-        let tileRows   = (tiles + result.columns - 1) / result.columns
-        let tilesSpan  = tiles ? cast(f32, tileRows) * (result.tile.y + FileTile.captionHeight(me)) + cast(f32, tileRows - 1) * TileGap : 0
-        let actionSpan = metrics.btnPush_Height + 2 * ActionInset
-        let recent     = tiles ? LabelHeight + LabelGap + tilesSpan : 0
-        var height     = LabelHeight + LabelGap + HeroHeight + actionSpan + recent + places
-        result.showPlaces = fit(ref height, ref places, room)
-        let top = Math.round(Math.max(ceiling, client.y + (client.height - height) * 0.42))
-
-        result.column    = {left, top, width, height}
-        result.heroLabel = {left, top, width, LabelHeight}
+        let actionSpan = result.sideActions ? SectionGap : metrics.btnPush_Height + 2 * ActionInset
+        result.column    = {left, top, main, reading}
+        result.heroLabel = {left, top, main, LabelHeight}
         result.hero      = {left, top + LabelHeight + LabelGap, HeroWidth, HeroHeight}
-        result.heroText  = {result.hero.right() + HeroGap, result.hero.y, Math.max(width - HeroWidth - HeroGap, 0), HeroHeight}
-        result.actions   = result.hero.bottom() + ActionInset
-        result.line      = result.actions + metrics.btnPush_Height * 0.5
-        var bottom = result.hero.bottom() + actionSpan
-        if tiles
+        result.heroText  = {result.hero.right() + HeroGap, result.hero.y, Math.max(main - HeroWidth - HeroGap, 0), HeroHeight}
+        result.actions   = result.sideActions ? top + LabelHeight + LabelGap : result.hero.bottom() + ActionInset
+        result.line      = result.sideActions ?
+                           result.actions + 2 * PlaceHeight + HintGap + body.height * 0.5 :
+                           result.hero.bottom() + ActionInset + metrics.btnPush_Height * 0.5
+        let bottom = result.hero.bottom() + actionSpan
+        if .rows.count > 1
         {
-            result.recentLabel = {left, bottom, width, LabelHeight}
+            result.recentLabel = {left, bottom, main, LabelHeight}
             result.tilesTop    = result.recentLabel.bottom() + LabelGap
-            bottom = result.tilesTop + tilesSpan
-        }
-
-        result.placesLeft  = left - PlaceInset
-        result.placesLabel = {left, bottom + SectionGap, width, LabelHeight}
-        result.placesTop   = result.placesLabel.bottom() + LabelGap
-        return result
-    }
-
-    // Returns the ground of chip `index`, without asking where the line of chips starts.
-    private mtd placeWidth(index: u64)->f32
-    {
-        let pinAction = .places[index].pinned ? .themeMetrics().control_InspectorHeight + 2 : 0
-        return Math.round(PlaceInset * 2 + PlaceGlyph + 8 + Painter.measureString(.placeName(index), .theme().createDefaultFont(FontSize)).width + pinAction)
-    }
-
-    // Returns the width of the chips that fit in `room`, the gaps between them included.
-    private mtd placesWidth(room: f32)->f32
-    {
-        var result = 0.0
-        for i in .places.count
-        {
-            let next = result + (i ? PlaceGap : 0) + .placeWidth(i)
-            if next > room + PlaceInset * 2
-            {
-                break
-            }
-
-            result = next
         }
 
         return result
@@ -620,49 +715,118 @@ impl ViewerHome
         return {picture.right() - size - 4, picture.y + 4, size, size}
     }
 
-    // Returns the ground of the chip of folder `index`. The chips follow one another along one
-    // line, the glyph of the first one on the edge the labels share.
+    // Returns the ground of direct action `index`, opening a file then exploring a folder, when
+    // the actions head the column of the places; an empty rectangle otherwise.
+    mtd actionRect(index: u64)->Math.Rectangle
+    {
+        let place = .layout()
+        if not place.sideActions or index >= 2
+        {
+            return {}
+        }
+
+        return {place.places.x - PlaceInset, place.actions + cast(f32, index) * PlaceHeight, place.places.width + 2 * PlaceInset, PlaceHeight}
+    }
+
+    private mtd actionAt(pos: Math.Point)->u64
+    {
+        for i in 2 where .actionRect(i).contains(pos) and .clientRect().contains(pos)
+        {
+            return i
+        }
+
+        return Swag.U64.Max
+    }
+
+    // Returns the height of the list of places, its section labels included; zero without places.
+    mtd placesHeight()->f32
+    {
+        var result = 0.0
+        for ref place, index in .places
+        {
+            if index == 0 or place.group != .places[index - 1].group
+            {
+                result += (index ? PlaceSection : 0) + LabelHeight + LabelGap
+            }
+
+            result += PlaceHeight
+        }
+
+        return result
+    }
+
+    // Returns the section label that opens the section of place `index`, or an empty rectangle
+    // when the place is not the first of its section.
+    mtd placeLabelRect(index: u64, place: *const ViewerHomeLayout)->Math.Rectangle
+    {
+        if index > 0 and .places[index].group == .places[index - 1].group
+        {
+            return {}
+        }
+
+        let row = .placeRowRect(index, place)
+        return {place.places.x, row.y - LabelGap - LabelHeight, place.places.width, LabelHeight}
+    }
+
+    // Returns the ground of the row of place `index`, which reaches a little past its column so its
+    // glyph stands on the edge the section labels share.
+    private mtd placeRowRect(index: u64, place: *const ViewerHomeLayout)->Math.Rectangle
+    {
+        var y = place.places.y
+        for i in Math.min(index + 1, .places.count)
+        {
+            if i == 0 or .places[i].group != .places[i - 1].group
+            {
+                y += (i ? PlaceSection : 0) + LabelHeight + LabelGap
+            }
+
+            if i == index
+            {
+                break
+            }
+
+            y += PlaceHeight
+        }
+
+        return {place.places.x - PlaceInset, y, place.places.width + 2 * PlaceInset, PlaceHeight}
+    }
+
+    // Returns the ground of the row of place `index`.
     mtd placeRect(index: u64)->Math.Rectangle
     {
         let place = .layout()
-        var x     = place.placesLeft
-        for i in Math.min(index + 1, .places.count)
-        {
-            let width = .placeWidth(i)
-            if i == index
-            {
-                return {x, place.placesTop, width, PlaceHeight}
-            }
-
-            x += width + PlaceGap
-        }
-
-        return {}
+        return .placeRowRect(index, ref place)
     }
 
     private mtd placeRemoveRect(index: u64)->Math.Rectangle
     {
         let rect = .placeRect(index)
         let size = .themeMetrics().control_InspectorHeight
-        return {rect.right() - size - 2, rect.y + 2, size, size}
+        return {rect.right() - size - 2, Math.round(rect.vertCenter() - size * 0.5), size, size}
     }
 
-    // Reports whether folder `index` has room on the line of the chips, and the line on the page.
+    // Reports whether place `index` stands whole in the window, as the page is scrolled now.
     mtd placeShown(index: u64)->bool
     {
-        let place = .layout()
-        return place.showPlaces and
-               index < .places.count and
-               .placeRect(index).right() <= place.column.right() + PlaceInset
+        if index >= .places.count
+        {
+            return false
+        }
+
+        let rect   = .placeRect(index)
+        let client = .clientRect()
+        return rect.y >= client.y and rect.bottom() <= client.bottom()
     }
 
-    // Uses the same labels as the file chooser for known places, and path names for history.
+    // Uses the same labels as the file chooser for known places, the root of a drive for a drive,
+    // and path names for the other folders.
     mtd placeName(index: u64)->string
     {
         let place  = ref .places[index]
         let labels = Gui.strings()
         switch place.specialDirectory
         {
+        case .Desktop:       return labels.browser_Desktop
         case .UserPictures:  return labels.browser_Pictures
         case .UserVideos:    return labels.browser_Videos
         case .UserMusic:     return labels.browser_Music
@@ -672,8 +836,81 @@ impl ViewerHome
         }
 
         let folder = place.folder.toString()
-        let name   = Path.fileName(folder) orelse ""
+        if place.group == .Drives
+        {
+            var root = folder
+            while root.count > 1 and (root[root.count - 1] == '\\' or root[root.count - 1] == '/')
+            {
+                root = root[0 until root.count - 1]
+            }
+
+            let name = Path.fileName(root) orelse ""
+            return name.count and root.count > 2 ? name : root
+        }
+
+        let name = Path.fileName(folder) orelse ""
         return name.count ? name : folder
+    }
+
+    // Returns the faint words at the end of the row of place `index`: the room left on a drive,
+    // the folder a pinned or recent folder lives in, or that the place did not answer.
+    mtd placeDetail(index: u64)->String
+    {
+        let place = ref .places[index]
+        if not place.available
+        {
+            return String.from(appStrings().home_Unavailable)
+        }
+
+        switch place.group
+        {
+        case .Drives: return place.freeSpace ? Format.toString(appStrings().explore_FreeSpace, displaySize(place.freeSpace)) : String{}
+        case .Pinned, .Recent: return ViewerHome.folderText(place.folder, 1)
+        default:      return {}
+        }
+    }
+
+    // Names the section of `group`.
+    func groupName(group: ViewerHomePlaceGroup)->string
+    {
+        let texts = appStrings()
+        switch group
+        {
+        case .Pinned:  return texts.home_Pinned
+        case .Folders: return texts.home_Folders
+        case .Drives:  return texts.home_Drives
+        case .Recent:  return texts.home_RecentFolders
+        }
+    }
+
+    // Keeps the page within its range after a resize or a change of what it holds.
+    private mtd clampScroll()
+    {
+        // The home is resized while it is being created, before it knows its window.
+        if .exploreButton == null
+        {
+            return
+        }
+
+        .scrollY = Math.clamp(.scrollY, 0, .layout().scrollRange)
+    }
+
+    // Scrolls the page by `delta`, kept within its range.
+    mtd scrollBy(delta: f32)
+    {
+        let before = .scrollY
+        .scrollY = Math.clamp(.scrollY + delta, 0, .layout().scrollRange)
+        if .scrollY == before
+        {
+            return
+        }
+
+        .hovered       = Swag.U64.Max
+        .hoveredPlace  = Swag.U64.Max
+        .hoveredAction = Swag.U64.Max
+        .layoutChildren()
+        .layoutRemoveButton()
+        .invalidate()
     }
 
     private mtd layoutChildren()
@@ -703,12 +940,15 @@ impl ViewerHome
         if .rows.isEmpty()
         {
             let width = .openButton.position.width + ActionsGap + .exploreButton.position.width
-            let left  = Math.round(.clientRect().horzCenter() - width * 0.5)
+            let left  = Math.round(place.mark.horzCenter() - width * 0.5)
             .openButton.setPosition({left, place.actions, .openButton.position.width, height})
             .exploreButton.setPosition({left + .openButton.position.width + ActionsGap, place.actions, .exploreButton.position.width, height})
             return
         }
 
+        // Beside the places, the actions are rows of the list; the buttons stand for them elsewhere.
+        .openButton.show(not place.sideActions)
+        .exploreButton.show(not place.sideActions)
         let actionsWidth = .openButton.position.width + ActionsGap + .exploreButton.position.width
         let actionsLeft  = place.column.right() - actionsWidth
         .openButton.setPosition({actionsLeft, place.actions, .openButton.position.width, height})
@@ -968,9 +1208,15 @@ impl ViewerHome
 
     private mtd placeAt(pos: Math.Point)->u64
     {
-        for i in .places.count where .placeShown(i) and .placeRect(i).contains(pos)
+        let place  = .layout()
+        let client = .clientRect()
+        for i in .places.count
         {
-            return i
+            let rect = .placeRowRect(i, ref place)
+            if rect.contains(pos) and client.contains(pos)
+            {
+                return i
+            }
         }
 
         return Swag.U64.Max
@@ -1060,35 +1306,85 @@ impl ViewerHome
         FileTile.paint(me, painter, .pictureRect(index), ref content, options)
     }
 
-    // Paints the folders as quiet chips: the glyph of a folder and its name, raised under the hand.
+    // Paints the places as one list in sections: a glyph, the name, and faint at the end of the row
+    // the room left on a drive or the folder a folder lives in. The row under the hand is raised;
+    // a place that did not answer stays listed, faded, and reports its failure only when opened.
     private mtd paintPlaces(painter: *Painter, place: *const ViewerHomeLayout)
     {
-        if not place.showPlaces
-        {
-            return
-        }
-
         let colors  = .themeColors()
         let metrics = .themeMetrics()
         let font    = .theme().createDefaultFont(FontSize)
-        SectionLabel.paint(me, painter, place.placesLabel, .explored ? appStrings().home_Folders : appStrings().home_Places)
-        for i in .places.count where .placeShown(i)
+        let mono    = .theme().createDefaultFontFs(MonoSize)
+        let scale   = .deviceScale()
+        let client  = .clientRect()
+        for i in .places.count
         {
-            let rect = .placeRect(i)
+            let rect = .placeRowRect(i, place)
+            if rect.bottom() < client.y or rect.y > client.bottom()
+            {
+                continue
+            }
+
+            let label = .placeLabelRect(i, place)
+            if label.height > 0
+            {
+                SectionLabel.paint(me, painter, label, ViewerHome.groupName(.places[i].group))
+            }
+
+            let item = ref .places[i]
             let hot  = i == .hoveredPlace
             if hot
             {
                 painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, colors.raised)
             }
 
-            var glyph = .places[i].pinned ? .theme().icon(.StarFilled, PlaceGlyph) : .places[i].glyph
-            glyph.sizeX, glyph.sizeY = PlaceGlyph
-            glyph.paint(painter,
-                        rect.x + PlaceInset,
-                        Math.round(rect.vertCenter() - PlaceGlyph * 0.5),
-                        colors.faintText)
-            painter.drawString(rect.x + PlaceInset + PlaceGlyph + 8, font.opticalLineTop(rect.vertCenter()), .placeName(i), font, hot ? colors.text : colors.softText)
+            let ink    = not item.available ? colors.faintText : hot ? colors.text : colors.softText
+            let glyphX = rect.x + PlaceInset
+            let glyphY = Math.round(rect.vertCenter() - PlaceGlyph * 0.5)
+            if item.group == .Drives
+            {
+                paintDriveGlyph(painter, {glyphX, glyphY, PlaceGlyph, PlaceGlyph}, item.available ? colors.softText : colors.faintText)
+            }
+            else
+            {
+                var glyph = item.pinned ? .theme().icon(.StarFilled, PlaceGlyph) : item.glyph
+                glyph.sizeX, glyph.sizeY = PlaceGlyph
+                glyph.paint(painter, glyphX, glyphY, colors.faintText)
+            }
+
+            // The cross of a pinned row takes the place of its detail under the hand.
+            let textX  = glyphX + PlaceGlyph + PlaceTextGap
+            var right  = rect.right() - PlaceInset
+            let detail = hot and item.pinned ? String{} : .placeDetail(i)
+            if detail.count
+            {
+                let width = Painter.measureString(detail, mono).width
+                painter.drawString(right - width, mono.opticalLineTop(rect.vertCenter()), detail, mono, colors.faintText)
+                right -= width + PlaceTextGap
+            }
+            else if hot and item.pinned
+            {
+                right -= metrics.control_InspectorHeight
+            }
+
+            let name = Painter.elideString(.placeName(i), font, Math.max(right - textX, 0), scale)
+            painter.drawString(textX, font.opticalLineTop(rect.vertCenter()), name, font, ink)
         }
+    }
+
+    // Paints the thin thumb that says the page goes on below, or above, while it scrolls.
+    private mtd paintScrollThumb(painter: *Painter, place: *const ViewerHomeLayout)
+    {
+        if place.scrollRange <= 0
+        {
+            return
+        }
+
+        let client = .clientRect()
+        let track  = client.height - 2 * ActionInset
+        let thumb  = Math.max(track * client.height / (client.height + place.scrollRange), 24)
+        let y      = client.y + ActionInset + (track - thumb) * Math.min(.scrollY, place.scrollRange) / place.scrollRange
+        painter.fillRoundRect({client.right() - 7, y, 3, thumb}, 1.5, 1.5, .themeColors().scrollBar_Box)
     }
 
     // Paints the invitation of a vacant cell: one faint sentence, when the cell has room for it.
@@ -1118,14 +1414,47 @@ impl ViewerHome
 
         let line  = .message.isEmpty() ? appStrings().home_Invite : .message.toString()
         let width = Painter.measureString(line, body).width
-        painter.drawString(Math.round(.clientRect().horzCenter() - width * 0.5), body.opticalLineTop(place.line), line, body, colors.softText)
+        painter.drawString(Math.round(place.mark.horzCenter() - width * 0.5), body.opticalLineTop(place.line), line, body, colors.softText)
     }
 
     // Keeps the drop invitation visible beside the same opening controls when history exists.
     private mtd paintDropHint(painter: *Painter, place: *const ViewerHomeLayout)
     {
         let body = .theme().createDefaultFont(FontSize)
-        painter.drawString(place.column.x, body.opticalLineTop(place.line), appStrings().home_Invite, body, .themeColors().softText)
+        if not place.sideActions
+        {
+            painter.drawString(place.column.x, body.opticalLineTop(place.line), appStrings().home_Invite, body, .themeColors().softText)
+            return
+        }
+
+        // The section of the direct actions: two rows with their shortcuts where a place shows its
+        // detail, and the invitation to drop under them, faint, on the edge of their names.
+        let colors  = .themeColors()
+        let metrics = .themeMetrics()
+        let mono    = .theme().createDefaultFontFs(MonoSize)
+        let texts   = appStrings()
+        SectionLabel.paint(me, painter, {place.places.x, place.actions - LabelGap - LabelHeight, place.places.width, LabelHeight}, texts.home_OpenSection)
+        let names:  [2] string     = [texts.home_OpenFile, texts.cmd_Explore]
+        let glyphs: [2] ThemeIcons = [.OpenFile, .ExploreFolder]
+        let keys:   [2] Input.Key  = [.O, .E]
+        for i in 2
+        {
+            let rect = .actionRect(i)
+            let hot  = i == .hoveredAction
+            if hot
+            {
+                painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, colors.raised)
+            }
+
+            var glyph = .theme().icon(glyphs[i], PlaceGlyph)
+            glyph.paint(painter, rect.x + PlaceInset, Math.round(rect.vertCenter() - PlaceGlyph * 0.5), colors.softText)
+            painter.drawString(rect.x + PlaceInset + PlaceGlyph + PlaceTextGap, body.opticalLineTop(rect.vertCenter()), names[i], body, hot ? colors.text : colors.softText)
+            let shortcut = Input.formatKeyShortcut(.Control, keys[i])
+            let width    = Painter.measureString(shortcut, mono).width
+            painter.drawString(rect.right() - PlaceInset - width, mono.opticalLineTop(rect.vertCenter()), shortcut, mono, colors.faintText)
+        }
+
+        painter.drawString(place.places.x + PlaceGlyph + PlaceTextGap, body.opticalLineTop(place.line), texts.home_Invite, body, colors.faintText)
     }
 }
 
@@ -1138,6 +1467,7 @@ impl IWnd for ViewerHome
 
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
+        .clampScroll()
         .layoutChildren()
         .layoutRemoveButton()
     }
@@ -1219,6 +1549,7 @@ impl IWnd for ViewerHome
         {
             .paintInvitation(painter, ref place)
             .paintPlaces(painter, ref place)
+            .paintScrollThumb(painter, ref place)
             return
         }
 
@@ -1243,13 +1574,8 @@ impl IWnd for ViewerHome
             painter.fillRoundRect(.removeRect(.hovered), metrics.corner_Control, metrics.corner_Control, .themeColors().surface)
         }
 
-        if .hoveredPlace < .places.count and .places[.hoveredPlace].pinned
-        {
-            let metrics = .themeMetrics()
-            painter.fillRoundRect(.placeRemoveRect(.hoveredPlace), metrics.corner_Control, metrics.corner_Control, .themeColors().surface)
-        }
-
         .paintPlaces(painter, ref place)
+        .paintScrollThumb(painter, ref place)
     }
 
     mtd impl onMouseEvent(evt: *MouseEvent)
@@ -1260,11 +1586,16 @@ impl IWnd for ViewerHome
         case .Enter, .Move:
             let picture = .pictureAt(pos)
             let place   = .placeAt(pos)
-            if picture != .hovered or place != .hoveredPlace or not .pointerIn
+            let action  = .actionAt(pos)
+            if picture != .hovered or
+               place != .hoveredPlace or
+               action != .hoveredAction or
+               not .pointerIn
             {
-                .hovered      = picture
-                .hoveredPlace = place
-                .pointerIn    = true
+                .hovered       = picture
+                .hoveredPlace  = place
+                .hoveredAction = action
+                .pointerIn     = true
                 .layoutRemoveButton()
                 .invalidate()
             }
@@ -1273,14 +1604,32 @@ impl IWnd for ViewerHome
 
         case .Leave:
             let picture = .pictureAt(pos)
-            .hovered      = picture
-            .hoveredPlace = .placeAt(pos)
-            .pointerIn    = picture < .rows.count
+            .hovered       = picture
+            .hoveredPlace  = .placeAt(pos)
+            .hoveredAction = .actionAt(pos)
+            .pointerIn     = picture < .rows.count
             .layoutRemoveButton()
             .invalidate()
 
+        case .Wheel:
+            .scrollBy(-evt.delta.y * ScrollStep)
+
         case .Pressed where evt.button == .Left:
             .setFocus()
+            switch .actionAt(pos)
+            {
+            case 0:
+                .sendCommandEvent(ViewerCommands.Open)
+                return
+
+            case 1:
+                .sendCommandEvent(ViewerCommands.Explore)
+                return
+
+            default:
+                break
+            }
+
             let place = .placeAt(pos)
             if place < .places.count
             {
@@ -1315,6 +1664,33 @@ impl IWnd for ViewerHome
 
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
+        // The page scrolls by the keys of a page, with or without a history.
+        if evt.kind == .Pressed and evt.modifiers == .None
+        {
+            let page = Math.max(.clientRect().height - BottomReserve, ScrollStep)
+            switch evt.key
+            {
+            case .PageDown:
+                .scrollBy(page)
+                return
+
+            case .PageUp:
+                .scrollBy(-page)
+                return
+
+            case .End:
+                .scrollBy(.layout().scrollRange)
+                return
+
+            case .Home:
+                .scrollBy(-.scrollY)
+                return
+
+            default:
+                break
+            }
+        }
+
         if evt.kind != .Pressed or evt.modifiers != .None or .rows.isEmpty()
         {
             evt.accepted = false
@@ -1348,4 +1724,13 @@ impl IWnd for ViewerHome
         .invalidate()
         evt.accepted = false
     }
+}
+
+// Draws a drive as the line glyphs draw their objects: a flat case with a light at its end.
+private func paintDriveGlyph(painter: *Painter, box: Math.Rectangle, ink: Color)
+{
+    let unit  = box.width / 16
+    let shell = Math.Rectangle{box.x + 1.5 * unit, box.y + 4.5 * unit, 13 * unit, 7 * unit}
+    painter.drawRoundRect(shell, 1.5 * unit, 1.5 * unit, ink, 1.4 * unit)
+    painter.fillCircle(shell.right() - 3 * unit, shell.vertCenter(), 0.9 * unit, ink)
 }

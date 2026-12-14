@@ -39,6 +39,16 @@ const FillCompute = """
     void main() { prismBuffer(buffers, valuesIndex).values[gl_GlobalInvocationID.x] = base + gl_GlobalInvocationID.x; }
     """
 
+// Submits one side of an ownership transfer on its queue.
+func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits: [..] const SubmitTicket = [])->SubmitTicket
+{
+    var commands: CommandList
+    commands.declareExplicit()
+    commands.barrier(barrier)
+    let lists: [1] *const CommandList = [ref commands]
+    return expect gpu.submit(SubmitDesc{queue, lists, waits})
+}
+
 // The device reports Vulkan, its driver, and the features Prism relies on: compute, storage
 // buffers, indirect commands and timestamps, with the push constant block every backend offers.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -120,7 +130,7 @@ const FillCompute = """
 
 // A compute pass fills a storage buffer through its descriptor, directly and from indirect
 // arguments, a barrier makes the writes visible to a copy, and the copy reaches readback memory
-// the CPU reads once the ticket completes. Timestamps around the work increase.
+// the CPU reads once the ticket completes. Timestamps increase and the counters cover both dispatches.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -143,9 +153,25 @@ const FillCompute = """
     let timer           = expect gpu.createQueryPool(2)
     let fill            = expect gpu.createComputePipeline({shaders: {glslCompute: FillCompute}, pushConstantBytes: cast(u32, #sizeof(ExplicitConstants))})
 
+    with var handover = Barrier.ofBuffer(indirect, .AnyRead, .AnyRead)
+    {
+        .toQueue = .Compute
+    }
+
+    let uploaded = submitQueueBarrier(gpu, handover, .Graphics)
+
     // Sixteen values from 100, then the first eight again from 200 through the indirect grid.
     var commands: CommandList
     commands.declareExplicit()
+    commands.barrier(handover)
+    var counters: QueryPoolHandle
+    defer gpu.destroyQueryPool(counters)
+    if gpu is IPipelineStatistics as statistics where gpu.features().pipelineStatistics
+    {
+        counters = expect statistics.createPipelineStatisticsPool(.Compute, 1)
+        commands.setPipelineStatisticsQuery(counters, 0)
+    }
+
     commands.resetQueries(timer, 0, 2)
     commands.writeTimestamp(timer, 0)
     commands.barrier(Barrier.ofBuffer(values, .AnyRead, .ShaderWrite))
@@ -160,7 +186,7 @@ const FillCompute = """
     commands.barrier(Barrier.ofBuffer(values, .CopySource, .AnyRead))
     commands.writeTimestamp(timer, 1)
     let lists: [1] *const CommandList = [ref commands]
-    let ticket = expect gpu.submit(SubmitDesc{queue: .Compute, lists: lists})
+    let ticket = expect gpu.submit(SubmitDesc{queue: .Compute, lists, waits: [uploaded]})
     expect gpu.wait(ticket)
 
     expect gpu.invalidateBuffer(readback, 0, 64)
@@ -175,6 +201,14 @@ const FillCompute = """
     var times: [2] u64
     expect gpu.readTimestamps(timer, 0, times)
     Swag.require(times[1] >= times[0] and times[0] > 0)
+    if gpu is IPipelineStatistics as statistics where counters.isValid()
+    {
+        var counts: [1] PipelineStatistics
+        expect statistics.readPipelineStatistics(counters, 0, counts)
+        Swag.require(counts[0].measured and counts[0].computeInvocations == 24)
+        Swag.require(counts[0].inputPrimitives == 0 and counts[0].fragmentInvocations == 0)
+    }
+
     gpu.destroyQueryPool(timer)
     gpu.destroyDescriptor(entry)
 }
@@ -196,13 +230,30 @@ const FillCompute = """
     Memory.copy(staged.bytes.buffer, ref texels[0], 16)
     expect ring.flush()
 
+    var toCopy           = Barrier.ofTexture(texture, .ShaderRead, .CopyDest)
+    var toSample         = Barrier.ofTexture(texture, .CopyDest, .ShaderRead)
+    var waits: Array!{SubmitTicket}
+    let separateTransfer = gpu.features().transferQueue
+    if separateTransfer
+    {
+        toCopy.toQueue     = .Transfer
+        toSample.fromQueue = .Transfer
+        waits.add(submitQueueBarrier(gpu, toCopy, .Graphics))
+    }
+
     var commands: CommandList
     commands.declareExplicit()
-    commands.barrier(Barrier.ofTexture(texture, .ShaderRead, .CopyDest))
+    commands.barrier(toCopy)
     commands.copyBufferToTexture(staged.buffer, staged.offset, {texture})
-    commands.barrier(Barrier.ofTexture(texture, .CopyDest, .ShaderRead))
+    commands.barrier(toSample)
     let lists: [1] *const CommandList = [ref commands]
-    frames.track(expect gpu.submit(SubmitDesc{queue: .Transfer, lists: lists}))
+    let copied = expect gpu.submit(SubmitDesc{queue: .Transfer, lists, waits: waits.toSlice()})
+    frames.track(copied)
+    if separateTransfer
+    {
+        frames.track(submitQueueBarrier(gpu, toSample, .Graphics, waits: [copied]))
+    }
+
     expect frames.waitIdle(gpu)
 
     // Rows are staged first row first, as the texture keeps them.

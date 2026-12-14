@@ -38,6 +38,7 @@ func profiledCube()->Prism.Scene
 
     let scene    = profiledCube()
     var renderer = expect Prism.Renderer.create(gpu)
+    renderer.profiler().setPipelineStatistics(true)
     renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: Prism.RenderWorld
@@ -69,6 +70,35 @@ func profiledCube()->Prism.Scene
     Swag.require(sum == stats.passesMs and sum <= stats.gpuMs)
     Swag.require(stats.passMs("forward") > 0 and stats.passMs("output") > 0)
     Swag.require(stats.criticalPathMs >= stats.gpuMs and stats.frameMs > 0)
+    if gpu.features().calibratedTimestamps
+    {
+        Swag.require(stats.gpuStart.isValid())
+        Swag.require(stats.gpuStart.monotonicNs + stats.gpuStart.maxDeviationNs >= stats.startNs)
+        Swag.require(stats.gpuStart.monotonicNs <= renderer.profiler().now() + stats.gpuStart.maxDeviationNs)
+    }
+
+    if gpu.features().pipelineStatistics
+    {
+        var forward: Prism.PipelineStatistics
+        for pass in stats.passes where pass.name == "forward"
+        {
+            forward = pass.pipeline
+        }
+
+        Swag.require(forward.measured and forward.inputPrimitives == 12)
+        Swag.require(forward.vertexInvocations > 0 and forward.fragmentInvocations > 0)
+    }
+
+    renderer.profiler().setPipelineStatistics(false)
+    for 4
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    for pass in renderer.frameStats().passes
+    {
+        Swag.require(not pass.pipeline.measured)
+    }
 }
 
 // A view hands out a copy of the measures of its frames, with the jobs of its own thread, and
@@ -119,6 +149,7 @@ func profiledCube()->Prism.Scene
                                       }}
     var catalog: Commands.Catalog
     expect provider.register(ref catalog, "main", "Headless View")
+    expect catalog.run("main", Prism.ViewCommands.SetPipelineStatistics.name, ["--enabled=true"])
 
     var invalid: Swag.Error
     catch catalog.run("main", Prism.ViewCommands.Camera.name, ["--yaw-degrees=20", "--pitch-degrees=-90", "--distance=1", "--x=0", "--y=0", "--z=0"]) into invalid
@@ -155,7 +186,7 @@ func profiledCube()->Prism.Scene
     Swag.require(gotTimings)
 }
 
-// The view catalog reads live state and samples frame-specific picking without taking its buffer.
+// The view catalog reads live state and requests picks without asking for another display frame.
 #[Swag.TestTag("integration.renderer.vulkan.commands")]
 #test
 {
@@ -168,7 +199,7 @@ func profiledCube()->Prism.Scene
     let provider = Prism.ViewCommands{view: view, camera: ref camera,
                                       cameraChanged: func|view, ref camera|()->Prism.CameraChange
                                       {
-                                          return {frameRequest: view.request(camera, 64, 48, {0, 0, 0, 1}, picking: true)}
+                                          return {frameRequest: view.request(camera, 64, 48, {0, 0, 0, 1})}
                                       }}
     var catalog: Commands.Catalog
     var loading = provider
@@ -228,11 +259,28 @@ func profiledCube()->Prism.Scene
     Swag.require(Utf8.contains(statusJson, "drawnMeshRegions"))
     let pixel = expect Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.pick","arguments":["--x=32","--y=24"]}""")
     Swag.require(Utf8.contains(pixel, #raw """"hit":true"""))
-    let stale = view.pick(32, 24, moved.frameRequest + 1)
+    let stale = view.pickFrame(32, 24, moved.frameRequest + 1)
     Swag.require(not stale.available and stale.frameRequest == moved.frameRequest)
-    let outside = view.pick(64, 24)
+    let outside = view.pickFrame(64, 24)
     Swag.require(outside.available and not outside.inBounds and not outside.hit)
-    Swag.require(view.takePickingFrame(moved.frameRequest).hit(32, 24).isValid())
+    Swag.require(view.takePickingFrame(moved.frameRequest).size().width == 0)
+    let serial   = view.requestPick(32, 24, moved.frameRequest)
+    let canceled = view.requestPick(0, 0, moved.frameRequest)
+    view.cancelPick(canceled)
+    var demand: Prism.ViewPick
+    for 500
+    {
+        if view.takePick(serial, ref demand)
+        {
+            break
+        }
+
+        Threading.Thread.sleep(2_ms)
+    }
+
+    Swag.require(demand.hit and demand.frameRequest == moved.frameRequest)
+    Swag.require(not view.takePick(serial, ref demand) and not view.takePick(canceled, ref demand))
+    Swag.require(view.status().requestedFrame == moved.frameRequest)
 
     let pose = expect Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.camera.get"}""")
     Swag.require(Utf8.contains(pose, "verticalFovDegrees"))
@@ -244,4 +292,19 @@ func profiledCube()->Prism.Scene
     Swag.require(invalid.value() != null)
     catch catalog.run("main", Prism.ViewCommands.MoveCamera.name, ["--dolly-factor=0"]) into invalid
     Swag.require(invalid.value() != null and view.status().requestedFrame == moved.frameRequest)
+
+    view.setPresentedFrame(moved.frameRequest)
+    camera.target.x += 100
+    for 4
+    {
+        discard expect view.render(camera, 64, 48, {0, 0, 0, 1})
+    }
+
+    let older = view.pickFrame(32, 24, moved.frameRequest)
+    let newer = view.pickFrame(32, 24)
+    Swag.require(older.hit and older.frameRequest == moved.frameRequest)
+    Swag.require(newer.available and newer.inBounds and not newer.hit)
+    view.setPresentedFrame(0)
+    discard expect view.render(camera, 64, 48, {0, 0, 0, 1})
+    Swag.require(not view.pickFrame(32, 24, moved.frameRequest).available)
 }

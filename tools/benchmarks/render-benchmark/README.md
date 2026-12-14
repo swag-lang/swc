@@ -237,9 +237,9 @@ per-pixel order of surfaces from different objects.
 
 ## Build and run
 
-Run these commands from the repository root with a Release Linux compiler built from the
-checkout, Node.js, and Playwright with its Chromium. Keep the executable, the corpus, the
-reference cache and the reports in external directories.
+Run these commands from the repository root with the Release compiler, Python 3.12 with NumPy,
+Node.js, and Playwright with its Chromium. Keep the executable, the corpus, the reference cache
+and the reports in external directories.
 
 ```sh
 export SWAG_PATH="$PWD/bin"
@@ -253,6 +253,26 @@ python3 tools/benchmarks/render-benchmark/run.py run --corpus "$bench/corpus" --
   --driver "$bench/out/prismbench" --output "$bench/report"
 ```
 
+On Windows, use the checkout's Release compiler from PowerShell. Use absolute paths throughout
+and leave the reference render cache available for subsequent captures.
+
+```powershell
+$root = (Get-Location).Path
+$bench = Join-Path $env:TEMP ("prism-hardware-" + [guid]::NewGuid())
+New-Item $bench -ItemType Directory | Out-Null
+$env:SWAG_PATH = Join-Path $root 'bin'
+$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $bench 'chromium'
+npm.cmd install --prefix $bench playwright
+$env:NODE_PATH = Join-Path $bench 'node_modules'
+node (Join-Path $env:NODE_PATH 'playwright/cli.js') install chromium
+& "$root/bin/swc.exe" build -d "$root/tools/benchmarks/render-benchmark/src" `
+  --module-file "$root/tools/benchmarks/render-benchmark/module.swg" -n prismbench -bc release `
+  --out-dir "$bench/out" --work-dir "$bench/work"
+py -3.12 "$root/tools/benchmarks/render-benchmark/run.py" prepare --corpus "$bench/corpus"
+py -3.12 "$root/tools/benchmarks/render-benchmark/run.py" run --corpus "$bench/corpus" `
+  --cache "$bench/cache" --driver "$bench/out/prismbench.exe" --output "$bench/report" --frames 150
+```
+
 The checked-in Crytek Sponza also runs without an external corpus. From the repository
 root, render its first authored camera after 48 steady frames:
 
@@ -264,12 +284,22 @@ root, render its first authored camera after 48 steady frames:
 Use camera index 1 for the upper gallery. A zero environment intensity leaves the fixture's
 sun and point lights as the sources of both direct and indirect light.
 
+Use `-emissive-lights true` to run the ReSTIR pass on an emissive scene. Its timing appears as
+`emissive lighting` in the profile. On a device that supports Vulkan ray queries, the renderer
+builds the acceleration structures when it uploads the scene. The full rig capture includes
+emissive lighting when requested, and the direct rig capture excludes its contribution.
+
 For a quality sweep, repeat the same command with `-quality Low`, `-quality Medium`,
 `-quality High` and `-quality UltraHigh`. The preset applies after the individual quality options
 and controls the render budgets, including probe rays, shadows and screen-space work. Omit
 `-quality` (or use `-quality Custom`) to keep the individual options as written. Keep the camera,
 resolution, lighting and frame count fixed when comparing times; compare each preset's image with
 its own full-rate frame when evaluating a shading optimization.
+
+For authored-scene and loading runs, `-render-scale 0.67` lowers the render size at a fixed
+output size, subject to the preset's pixel budget. `-solar-hour 12` selects the procedural noon
+sky, `-fog true` enables the preset's volumetric fog, and `-local-strength 0` disables the local
+part of metered exposure. These controls apply after `-quality`.
 
 Repeat `--tier name` or `--scene name` to select scenes. `--width`, `--height` and `--frames`
 set the frame size and the number of steady frames measured after the first. `run` first renders
@@ -287,20 +317,32 @@ Each scene of `results.json` also carries the `profile` that `prismbench` prints
 GPU and critical path times, of each GPU pass timed by timestamp queries, and of each CPU job of
 the frame (a job of another is named `parent/job`), in milliseconds over the recent frames, and
 the totals of the last frame measured, whose passes add up to no more than its GPU time. The
-report shows the GPU and CPU medians with the three costliest passes and frame jobs.
+report shows the GPU and CPU median and p95, with an expandable list of all passes and jobs.
+Use at least 150 frames for steady comparisons so early shader compilation falls outside the
+120-frame profiling window.
+
+Use `-pipeline-statistics true` in `prismbench`, or
+`--prism-option=-pipeline-statistics --prism-option=true` in `run.py run`, to record primitive and
+shader invocation counts for each GPU pass of the last measured frame. The profile includes
+`pipeline_statistics` when the device supplies these counters. The HTML report lists the same
+counters by pass and queue for the last measured frame. The queries can affect pass times,
+so leave them off for timing comparisons. Where the driver exposes a calibrated clock, the profile
+also records `gpu_start_ns` on the CPU monotonic clock and `gpu_clock_deviation_ns`.
 
 To judge a change, keep the `results.json` of a run before it and compare:
 
 ```sh
-python3 tools/benchmarks/render-benchmark/run.py compare before/results.json after/results.json
+python3 tools/benchmarks/render-benchmark/run.py compare before/results.json after/results.json --passes
 ```
 
 `compare` prints each scene that stopped rendering, whose FLIP rose by more than `--flip`
 (0.01) or its covered FLIP by more than `--flip-covered` (0.02), whose SSIM, PSNR or IoU fell by more than `--ssim` (0.01), `--psnr` (0.5 dB) or `--iou`
 (0.005), or whose import, first-frame or median frame time rose by more than `--time` (15 %) and
 `--time-floor` (1 ms). It exits with 1 when any scene regressed; `--improvements` also lists the
-scenes that improved. Compare only results from the same machine, image size and manifest; it
-says so when the two runs gave Prism different options. Results without a metric, such as runs
+scenes that improved. `--passes` applies the same time thresholds to the median and p95 of total
+GPU time and each named pass present in both captures. For sub-millisecond passes, lower
+`--time-floor` to match the run-to-run noise. Compare only results from the same machine, image
+size and manifest. The comparison notes when the two runs gave Prism different options. Results without a metric, such as runs
 older than the covered FLIP, are compared on the metrics both have. The image metrics of a scene
 flagged with a reference defect (below) print as `flagged` lines, which neither regress nor improve;
 `--include-reference-defects` judges them as any other. Its times are compared as usual.

@@ -59,8 +59,8 @@ impl AnimationInstance
         return result
     }
 
-    // Adds to `world` one instance per placement of each mesh node of the rig, and one light per
-    // light its shown nodes place, posed by the players and `root`. `world` must draw the scene
+    // Adds to `world` one instance per placement of each shown mesh node of the rig, and one light
+    // per light its shown nodes place, posed by the players and `root`. `world` must draw the scene
     // the rig was built from.
     mtd attach(world: *RenderWorld)
     {
@@ -74,7 +74,7 @@ impl AnimationInstance
             case .Instance:
                 let mesh       = ref rig.meshes[item.source]
                 let jointCount = mesh.skin != NoSkin ? cast(u32, rig.skins[mesh.skin].joints.count) : 0
-                .items[index] = NodeItem.of(world.addDeformed(mesh.mesh, placed, jointCount, mesh.weightCount))
+                .items[index] = rig.shown[item.node] ? NodeItem.of(world.addDeformed(mesh.mesh, placed, jointCount, mesh.weightCount)) : NodeItem{}
 
             case .Light:
                 .items[index] = NodeItem.of(world.addLight(rig.lights[item.source], placed))
@@ -87,8 +87,8 @@ impl AnimationInstance
     // Takes over the instances and lights that [[Prism.RenderWorld.extract]] made for the rig's
     // scene in `world`, instead of adding new ones.
     //
-    // Bind again after a [[Prism.RenderWorld.refresh]] that showed a hidden node: the light it
-    // gets is a new one.
+    // Bind again after a [[Prism.RenderWorld.refresh]] that showed a hidden node: the instances
+    // and the light it gets are new ones.
     mtd bind(world: *RenderWorld)
     {
         for item, index in (unwrap .rig).items

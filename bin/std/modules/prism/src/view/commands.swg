@@ -24,8 +24,9 @@ struct FrameTimings
         {
             public
             {
-                name:  String     // Name of the render graph pass.
-                gpuMs: f64        // Duration in milliseconds.
+                name:     String     // Name of the render graph pass.
+                gpuMs:    f64        // Duration in milliseconds.
+                pipeline: PipelineStatistics     // Pipeline counters of the measured pass.
             }
         }
 
@@ -44,6 +45,8 @@ struct FrameTimings
         cpuMs:      f64              // Time from the first CPU job to the end of the last, in milliseconds.
         gpuMs:      f64              // Time across the GPU passes, in milliseconds.
         gpuTimed:   bool             // Whether the GPU supplied measurements.
+        gpuStartNs: u64              // First GPU pass on the CPU's monotonic clock, or zero without calibration.
+        gpuClockDeviationNs: u64     // Maximum deviation of the clock sample, or zero without calibration.
         measured:   bool             // Whether the profiler supplied a frame.
         passes:     Array!{Pass}     // GPU pass times in rendering order.
         jobs:       Array!{Job}      // CPU job times in start order.
@@ -77,7 +80,7 @@ struct ViewCommands
         late camera:          *OrbitCamera     // Host camera to read and update.
         late cameraChanged:   func||()->CameraChange     // Called after updating the camera to request or schedule a frame.
         cameraReady:          bool = true      // Whether the camera is usable when the target is registered.
-        samplePresentedFrame: maybe func||(x: u32, y: u32, expectedFrame: u64)->ViewPick     // Picks from the host's displayed snapshot. Defaults to [[Prism.View.pick]].
+        samplePresentedFrame: maybe func||(x: u32, y: u32, expectedFrame: u64)->ViewPick     // Picks from the host's presented frame. Defaults to [[Prism.View.pickFrame]].
     }
 }
 
@@ -129,7 +132,15 @@ impl ViewCommands
     const Timings = Commands.Spec{
         name: "prism.view.frameStats",
         title: "Frame Timings",
-        description: "Read the last measured frame's CPU jobs and GPU passes in milliseconds."}
+        description: "Read frame timings and any captured GPU pipeline statistics."}
+
+    // Changes whether the view captures per-pass pipeline counters on future frames.
+    const SetPipelineStatistics = Commands.Spec{
+        name: "prism.view.pipelineStatistics.set",
+        title: "Set Pipeline Statistics",
+        description: "Enable or disable GPU pipeline statistics for subsequent frames.",
+        argumentHelp: "Pass --enabled=true or --enabled=false.",
+        argumentRequired: true}
 
     // Registers the view's commands under the given target identifier and label.
     //
@@ -139,7 +150,7 @@ impl ViewCommands
     {
         let cameraDisabled = not .cameraReady
         let cameraReason   = cameraDisabled ? "The view's camera is unavailable" : ""
-        let bindings: [7] Commands.Binding = [
+        let bindings: [8] Commands.Binding = [
             {spec: Camera, disabled: cameraDisabled, reason: cameraReason,
              invoke: func|provider = me|(_, arguments, receive) fail
              {
@@ -185,7 +196,7 @@ impl ViewCommands
                     {
                         let sample = provider.samplePresentedFrame
                         let result = sample ? sample(input.x, input.y, input.frame) :
-             provider.view.pick(input.x, input.y, input.frame)
+             provider.view.pickFrame(input.x, input.y, input.frame)
                         try receive(result)
                     }
                 }},
@@ -205,6 +216,21 @@ impl ViewCommands
                         try receive(provider.view.cookStats())
                     }
                 }},
+            {spec: SetPipelineStatistics, invoke: func|provider = me|(_, arguments, receive) fail
+                {
+                    var input: PipelineStatisticsArguments
+                    let parsed = try CommandLine.parse(ref input, arguments)
+                    if not parsed.isSet.enabled
+                    {
+                        fail BadParameterError{"pipeline statistics need --enabled"}
+                    }
+
+                    provider.view.setPipelineStatistics(input.enabled)
+                    if receive
+                    {
+                        try receive(input.enabled)
+                    }
+                }},
             {spec: Timings, invoke: func|provider = me|(name, arguments, receive) fail
                 {
                     try requireNoArguments(name, arguments)
@@ -213,10 +239,12 @@ impl ViewCommands
                         let stats   = provider.view.frameStats()
                         var timings = FrameTimings{frameIndex: stats.frameIndex, frameMs: stats.frameMs,
                                                    cpuMs: stats.cpuMs, gpuMs: stats.gpuMs, gpuTimed: stats.gpuTimed,
+                                                   gpuStartNs: stats.gpuStart.monotonicNs,
+                                                   gpuClockDeviationNs: stats.gpuStart.maxDeviationNs,
                                                    measured: stats.submitNs != 0}
                         for pass in stats.passes
                         {
-                            timings.passes.add({name: pass.name, gpuMs: pass.gpuMs})
+                            timings.passes.add({name: pass.name, gpuMs: pass.gpuMs, pipeline: pass.pipeline})
                         }
 
                         for job in stats.jobs
@@ -229,6 +257,11 @@ impl ViewCommands
                 }}]
         try catalog.add(target, label, bindings)
     }
+}
+
+private struct PipelineStatisticsArguments
+{
+    enabled: bool
 }
 
 internal func requireNoArguments(name: string, arguments: [..] const string) fail

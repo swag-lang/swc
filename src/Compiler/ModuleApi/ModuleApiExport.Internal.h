@@ -131,6 +131,7 @@ namespace ModuleApiExport
 
     // ModuleApiExport.Generate.cpp
     Result validateWholeFileFunctionBodies(TaskContext& ctx, const SourceFile& file);
+    bool   exportsModuleApiOpaqueLayout(TaskContext& ctx, const SymbolStruct& symbolStruct);
     Result buildGeneratedRootSnippet(TaskContext& ctx, const ModuleApiGeneratedRoot& root, std::string_view eol, Utf8& outSnippet, ModuleApiValidationStack& validationStack);
     bool   tryBuildImplPrefix(TaskContext& ctx, const SourceFile& file, AstNodeRef implRef, std::string_view eol, Utf8& outPrefix);
     bool   tryFindSemanticImplRef(TaskContext& ctx, const ModuleApiGeneratedRoot& root, AstNodeRef& outImplRef, const SourceFile*& outImplFile);

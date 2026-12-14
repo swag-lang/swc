@@ -1522,6 +1522,18 @@ namespace
 
 namespace ModuleApiExport
 {
+    // An opaque struct travels as byte storage unless a body the interface carries as source can
+    // reach its fields: a generic root, or a method exported as source. The interface then lays it
+    // out from its declaration, and what its fields name has to travel with it.
+    bool exportsModuleApiOpaqueLayout(TaskContext& ctx, const SymbolStruct& symbolStruct)
+    {
+        if (!isModuleApiOpaqueType(symbolStruct))
+            return false;
+        if (symbolStruct.isGenericRoot() && !symbolStruct.isGenericInstance())
+            return false;
+        return !hasGeneratedModuleApiSourceMethod(ctx, symbolStruct);
+    }
+
     Result validateWholeFileFunctionBodies(TaskContext& ctx, const SourceFile& file)
     {
         Result result = Result::Continue;
@@ -1654,16 +1666,8 @@ namespace ModuleApiExport
             SWC_RESULT(validatePublicTypeSymbol(ctx, *root.symbol, validationStack));
         }
 
-        if (root.symbol && root.symbol->isStruct() && isModuleApiOpaqueType(*root.symbol))
-        {
-            if (const auto* symbolStruct = root.symbol->safeCast<SymbolStruct>(); symbolStruct && symbolStruct->isGenericRoot() && !symbolStruct->isGenericInstance())
-                return buildSanitizedRootSnippet(ctx, outSnippet, root, eol);
-
-            if (const auto* symbolStruct = root.symbol->safeCast<SymbolStruct>(); symbolStruct && hasGeneratedModuleApiSourceMethod(ctx, *symbolStruct))
-                return buildSanitizedRootSnippet(ctx, outSnippet, root, eol);
-
+        if (const auto* symbolStruct = root.symbol ? root.symbol->safeCast<SymbolStruct>() : nullptr; symbolStruct && exportsModuleApiOpaqueLayout(ctx, *symbolStruct))
             return buildOpaqueTypeSnippet(ctx, outSnippet, root, eol);
-        }
 
         return buildSanitizedRootSnippet(ctx, outSnippet, root, eol);
     }

@@ -265,6 +265,7 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     for index in 4
     {
         Swag.require(page.rows[index].kind == .Choice and page.rows[index].checked == (index == 0))
+        Swag.require(not page.rows[index].icon.isValid())
     }
 
     Swag.require(page.rows[4].kind == .Toggle and not page.rows[4].checked)

@@ -788,14 +788,16 @@ impl Explorer
 
     mtd describeSortOptions(page: *OptionSheet.Page)
     {
+        let window = .window
         for id in SortOptions
         {
-            page.addCommand(id, .window)
+            let column = sortColumnOf(id)
+            page.addChoice(sortCommandName(column), .sortColumn == column, func|window, id|() { window.sendCommandEvent(id) })
         }
 
         page.addToggle(appStrings().cmd_SortDescending,
                        .descending,
-                       func|window = .window|(descending)
+                       func|window|(descending)
                        {
                            window.sendCommandEvent(descending ? ViewerCommands.SortDescending : ViewerCommands.SortAscending)
                        },

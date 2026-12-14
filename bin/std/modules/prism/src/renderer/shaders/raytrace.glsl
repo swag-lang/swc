@@ -238,7 +238,7 @@ vec4 traceDiffuseTransmission(uint material, uint flags, vec2 uv)
 
 // BLEND describes surface coverage. Sample it independently at each triangle so that the
 // expected visibility is the product of the uncovered fractions along the ray.
-bool traceAlphaRejects(uint material, uint flags, vec2 uv, vec3 origin, vec3 direction, uint instance, uint triangle)
+bool traceAlphaRejects(uvec4 placement, uint material, uint flags, vec2 uv, vec3 origin, vec3 direction, uint triangle)
 {
     float alpha = traceMaterialBase(material).a;
     uint baseColorEntry = traceMaterialTextures(material).x;
@@ -262,12 +262,13 @@ bool traceAlphaRejects(uint material, uint flags, vec2 uv, vec3 origin, vec3 dir
     if (alpha <= 0.0)
         return true;
 
-    // Key the sample by ray and triangle so the two traversal paths do not depend on hit order.
+    // Key the sample by the ray and the placed triangle, independent of top-level leaf order.
     uvec3 o = floatBitsToUint(origin);
     uvec3 d = floatBitsToUint(direction);
     uint seed = tracePcg(o.x + tracePcg(o.y + tracePcg(o.z)));
     seed = tracePcg(seed + d.x + tracePcg(d.y + tracePcg(d.z)));
-    TraceRandom random = TraceRandom(seed + tracePcg(instance + tracePcg(triangle)));
+    uint face = tracePcg(placement.x + tracePcg(triangle));
+    TraceRandom random = TraceRandom(seed + tracePcg(placement.y + face));
     return traceNext(random) >= alpha;
 }
 
@@ -387,7 +388,7 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
             if (hasAlpha)
             {
                 vec2 uv = traceVertexUv(tri.x) * (1.0 - u - v) + traceVertexUv(tri.y) * u + traceVertexUv(tri.z) * v;
-                if (traceAlphaRejects(primitive.z, flags, uv, worldOrigin, worldDirection, instance, i))
+                if (traceAlphaRejects(info, primitive.z, flags, uv, worldOrigin, worldDirection, tri.w))
                     continue;
             }
 
@@ -502,7 +503,7 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     {
         uvec4 tri = traceTriangleRecord(triangle);
         vec2 uv   = traceVertexUv(tri.x) * (1.0 - w.x - w.y) + traceVertexUv(tri.y) * w.x + traceVertexUv(tri.z) * w.y;
-        if (traceAlphaRejects(primitive.z, flags, uv, origin, direction, instance, triangle))
+        if (traceAlphaRejects(info, primitive.z, flags, uv, origin, direction, tri.w))
             return true;
     }
 

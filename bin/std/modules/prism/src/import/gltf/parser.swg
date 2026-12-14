@@ -1625,6 +1625,7 @@ impl Parser
         let node = ref .document.nodes[index]
         with var result: #returntype
         {
+            .sourceIndex = index
             .name     = node.name
             .mesh     = node.mesh
             .camera   = node.camera

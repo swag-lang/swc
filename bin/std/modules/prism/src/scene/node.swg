@@ -17,6 +17,8 @@ const NoMesh = Swag.U32.Max
 // with forests of repeated objects need. A hidden node hides its whole subtree.
 struct Node
 {
+    internal sourceIndex: u32 = Swag.U32.Max // The index in the imported asset before scene traversal.
+
     public
     {
         name:        String                     // Name given by the source file, possibly empty.

@@ -64,12 +64,12 @@ struct TracedMaterial
 // One instance of a primitive in the world: 112 bytes.
 struct TracedInstance
 {
-    toWorld:   [3] Vector4     // Rows of the affine transform to the world, for column vectors.
-    toObject:  [3] Vector4     // Rows of its inverse.
-    primitive: u32
-    padding:   u32
-    offset:    f32     // How far the traced surface may lie from the drawn one, in world units: the error of a proxy level times the instance's largest scale.
-    deforming: u32     // The raster surface uses a skin or morph pose: probe traces skip it.
+    toWorld:      [3] Vector4  // Rows of the affine transform to the world, for column vectors.
+    toObject:     [3] Vector4  // Rows of its inverse.
+    primitive:    u32
+    coverageSeed: u32  // Identity of a blended placement before the hierarchy orders its leaves.
+    offset:       f32  // How far the traced surface may lie from the drawn one, in world units: the error of a proxy level times the instance's largest scale.
+    deforming:    u32  // The raster surface uses a skin or morph pose: probe traces skip it.
 }
 
 // Where the geometry of one primitive lies in the arrays of a [[RayScene]].
@@ -482,6 +482,7 @@ struct RayScene
     brdfTexture:        TextureHandle
     brdfDescriptor:     Descriptor
     uploaded:           bool     // Whether `upload` ran since the last release.
+    hasBlendedMaterials: bool
 }
 
 impl RayScene
@@ -570,6 +571,7 @@ impl RayScene
         .counters        = {}
         .pendingUpload   = false
         .uploaded        = false
+        .hasBlendedMaterials = false
     }
 
     // Builds the primitive hierarchies and the material table of `scene`, as `renderer` uploaded
@@ -581,7 +583,7 @@ impl RayScene
         for index in renderer.materials.count
         {
             let material = index < scene.materials.count ? scene.materials[index] : Material{}
-            .materials.add(.tracedMaterial(renderer, cast(u32, index), material))
+            .addTracedMaterial(renderer, cast(u32, index), material)
         }
 
         var boxes: Array!{Bounds}
@@ -833,7 +835,7 @@ internal impl RayScene
 
         for material, index in scene.materials
         {
-            .materials.add(.tracedMaterial(renderer, materialFirst + cast(u32, index), material))
+            .addTracedMaterial(renderer, materialFirst + cast(u32, index), material)
         }
 
         for primitive in primitiveFirst until renderer.primitives.count
@@ -1004,6 +1006,7 @@ private impl RayScene
         var count   = 0_u64
         .lights.clear()
         .lightWeights.clear()
+        var coverageSeeds: Array!{u32}
         for slot in world.slotCount()
         {
             let mesh = world.meshes[slot]
@@ -1024,6 +1027,16 @@ private impl RayScene
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
             {
                 var instance = TracedInstance{toWorld: toWorld, toObject: toObject, primitive: cast(u32, primitive)}
+                if .hasBlendedMaterials and .materials[.primitives[primitive].material].flags & BlendedFlag
+                {
+                    if coverageSeeds.isEmpty()
+                    {
+                        coverageSeeds = placementCoverageSeeds(world)
+                    }
+
+                    instance.coverageSeed = coverageSeeds[slot]
+                }
+
                 if .offsets and .errors[primitive] > 0
                 {
                     instance.offset = .errors[primitive] * largestScale(transform)
@@ -1091,6 +1104,49 @@ private impl RayScene
         try .lightTableArray.write(device, elementsOf(.lightTable.entries.toSlice()))
         .preparedPlacement = revision
         .preparedOffsets   = .offsets
+    }
+
+    // Authored nodes keep their identity when roots or siblings are submitted in another order.
+    // Use the handle for placements created directly, which have no authored node.
+    func placementCoverageSeeds(world: *const RenderWorld)->Array!{u32}
+    {
+        var result: #returntype
+        result.resize(world.slotCount())
+        for ref seed, slot in result
+        {
+            let identity: [3] u32 = [cast(u32, slot), world.generations[slot], 0]
+            deref seed = Hash.hash32(identity)
+        }
+
+        // A composed scene may reuse nodes copied from several imported assets. Those whose
+        // source indices collide use their scene node indices, like nodes built by a caller.
+        var seen, reused: HashSet!{u32}
+        for source, index in world.placementSources where source != Swag.U32.Max
+        {
+            if world.nodePlacements[world.placementNodes[index]] != index
+            {
+                continue
+            }
+
+            if seen.contains(source)
+            {
+                discard reused.add(source)
+            }
+
+            discard seen.add(source)
+        }
+
+        for placement, index in world.placements where world.contains(placement)
+        {
+            let node = world.placementNodes[index]
+            let ordinal = cast(u32, index) - world.nodePlacements[node]
+            let source = world.placementSources[index]
+            let authored = source != Swag.U32.Max and not reused.contains(source)
+            let identity: [3] u32 = [authored ? source : node, ordinal, authored ? 2 : 1]
+            result[placement.slot] = Hash.hash32(identity)
+        }
+
+        return result
     }
 
     // Forgets the staged proxy of `primitive`, if any.
@@ -1219,6 +1275,12 @@ private impl RayScene
         .vertices  = #move vertices
         .triangles = #move triangles
         .garbage   = 0
+    }
+
+    mtd addTracedMaterial(renderer: *const Renderer, index: u32, material: Material)
+    {
+        .hasBlendedMaterials = .hasBlendedMaterials or material.alphaMode == .Blend
+        .materials.add(.tracedMaterial(renderer, index, material))
     }
 
     mtd tracedMaterial(renderer: *const Renderer, index: u32, material: Material)->TracedMaterial

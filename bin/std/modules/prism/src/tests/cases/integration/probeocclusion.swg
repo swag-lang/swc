@@ -197,6 +197,98 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     Swag.require(device.stats().stateMismatches == 0)
 }
 
+// Reversing two lit films must preserve their indirect light, including the near-field shadows
+// beside the walls. The films intersect away from the center of the image.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu) or
+       not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: CorridorSize, height: CorridorSize})
+    defer gpu.destroyTarget(target)
+
+    var scene = glowingCorridor()
+    scene.materials.add(Material{baseColor: {0.72, 0.45, 0.22, 0.55}, metallic: 0, roughness: 1,
+                                 alphaMode: .Blend})
+    scene.materials.add(Material{baseColor: {0.22, 0.46, 0.72, 0.45}, metallic: 0, roughness: 1,
+                                 alphaMode: .Blend})
+    var amber, blue: Mesh
+    amber.primitives.add(corridorQuad({0, 0.86, 0.12}, {0, 0.42, 0}, {0.42, 0, 0.14}, 2))
+    blue.primitives.add(corridorQuad({0.025, 0.91, 0.081}, {0, 0.39, 0}, {0.4, 0, -0.19}, 3))
+    scene.meshes.add(#move amber)
+    scene.meshes.add(#move blue)
+    scene.nodes.add(Node{mesh: 1, sourceIndex: 9})
+    scene.nodes.add(Node{mesh: 2, sourceIndex: 4})
+    scene.roots.add([1_u32, 2])
+
+    var camera: OrbitCamera
+    camera.target      = {0, 0.89, 0}
+    camera.distance    = 1.24
+    camera.sceneRadius = 4
+    var world: RenderWorld
+    var frames: [2] Pixel.Image
+    for order in 2
+    {
+        if order == 1
+        {
+            // The importer can also renumber the nodes while preserving their source identity.
+            scene.nodes.swap(1, 2)
+        }
+
+        world.extract(ref scene)
+        var renderer = expect Renderer.create(gpu)
+        renderer.settings.samples              = 1
+        renderer.settings.toneMapper           = .Clamp
+        renderer.settings.environmentIntensity = 0
+        renderer.settings.headlight            = 0
+        with ref renderer.settings.globalIllumination
+        {
+            .enabled      = true
+            .probeCounts  = [4, 6, 14]
+            .probeSpacing = 0.5
+            .cascades     = 1
+            .raysPerProbe = 64
+            .rayBudget    = 4 * 6 * 14 * 64
+        }
+        with ref renderer.settings.screenSpace
+        {
+            .enabled             = true
+            .reflections.enabled = false
+            .diffuse.enabled     = false
+        }
+
+        renderer.settings.tracedReflections.enabled = true
+        expect renderer.upload(ref scene)
+        renderer.settings.tracedReflections.enabled = false
+        for 20
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        frames[order] = expect gpu.readTarget(target)
+    }
+
+    var changed = 0_u32
+    for y in CorridorSize
+    {
+        for x in CorridorSize where frames[0].pixelColor(x, y) != frames[1].pixelColor(x, y)
+        {
+            changed += 1
+        }
+    }
+
+    Console.printf("lit film pixels changed after reversing submission %\n", changed)
+    Swag.require(changed == 0, "the lighting of the alpha films depends on submission order")
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
 // The screen-space occlusion of probe light (std.prism.023). Probes half a meter apart light a
 // closed corridor narrower than the default occlusion radius; they already hold how its walls and
 // ceiling hide one another beyond their spacing. With the screen-space occlusion, alone or with

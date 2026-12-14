@@ -243,6 +243,7 @@ struct RenderWorld
     // and `placementNodes`: the instances of each node that places a mesh, one per placement.
     placements:     Array!{InstanceHandle}
     placementNodes: Array!{u32}     // Node of each entry of `placements`.
+    placementSources: Array!{u32}   // Authored node of each placement, when the importer preserves it.
     nodePlacements: Array!{u32}     // First entry of each node in `placements`, or `NoPlacement`.
     nodeParents:    Array!{u32}
     nodeWorlds:     Array!{Matrix4x4}
@@ -503,6 +504,7 @@ impl RenderWorld
         .primitiveBoxes.clear()
         .placements.clear()
         .placementNodes.clear()
+        .placementSources.clear()
         .nodePlacements.clear()
         .nodeParents.clear()
         .nodeWorlds.clear()
@@ -683,6 +685,7 @@ private impl RenderWorld
             {
                 .placements.add({})
                 .placementNodes.add(index)
+                .placementSources.add(node.sourceIndex)
             }
         }
 

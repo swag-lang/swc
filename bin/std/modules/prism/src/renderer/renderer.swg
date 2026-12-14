@@ -522,9 +522,9 @@ impl Renderer
 
     // Starts building the pipelines of every fixed pass the device runs on its shared task pool,
     // whatever the settings of the frames select: the passes of the renderer, of its environment
-    // baker, screen-space lighting, upscaling, post-processing, probe lighting and traces. A
-    // frame that creates one of them then takes it built, or waits for its job, and compiles
-    // nothing. Material permutations and debug views are not fixed passes.
+    // baker, screen-space lighting, upscaling, post-processing, probe lighting, traces and joint
+    // palettes. A frame that creates one of them then takes it built, or waits for its job, and
+    // compiles nothing. Material permutations and debug views are not fixed passes.
     internal func preparePipelines(device: *VulkanDevice)
     {
         func compute(device: *VulkanDevice, text: string)
@@ -555,6 +555,11 @@ impl Renderer
         if features.sampledDepth
         {
             compute(device, cast(string, StreamingOcclusion.Source))
+        }
+
+        if features.compute and features.storageBuffers
+        {
+            compute(device, cast(string, DeformationResources.PaletteSource))
         }
 
         if PostProcess.isSupported(device)

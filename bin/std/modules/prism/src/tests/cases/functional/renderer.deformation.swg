@@ -11,7 +11,7 @@ using Core, Core.Math
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
     renderer.settings.screenSpace.enabled = false
-    renderer.settings.solarSky.enabled = false
+    renderer.settings.solarSky.enabled    = false
 
     let scene = expect Scene.load(testFixturePath("khronos/rigged-figure.glb"))
     expect renderer.upload(ref scene)
@@ -84,10 +84,10 @@ using Core, Core.Math
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
-    renderer.settings.solarSky.enabled = false
+    renderer.settings.solarSky.enabled    = false
     var staticScene = texturedSquare({})
     staticScene.materials[0].setTexture(.BaseColor, {})
     expect renderer.upload(ref staticScene)
@@ -130,18 +130,22 @@ using Core, Core.Math
             {
             case .SetPipeline:
                 pipeline = command.pipeline.id
+
             case .SetVertexBuffer:
                 if command.slot == DeformationResources.SkinSlot
                 {
                     skin = command.buffer == renderer.deformation.primitives[0].skin
                 }
+
             case .SetUniforms:
                 range = range or command.slot == renderer.deformation.binding
+
             case .DrawIndexed:
                 Swag.require(skin and range, "the shadow draw did not bind the skinned caster")
                 discard shadowPipelines.add(pipeline)
                 skin  = false
                 range = false
+
             default:
                 break
             }
@@ -174,8 +178,8 @@ using Core, Core.Math
     primitive.positions.add(Vector3{})
     primitive.positions.add(Vector3{1, 0, 0})
     var first, second: SkinInfluences
-    let firstJoints:  [8] u16 = [1, 2, 3, 4, 9, 10, 11, 12]
-    let secondJoints: [8] u16 = [5, 6, 7, 8, 13, 14, 15, 16]
+    let firstJoints:   [8] u16 = [1, 2, 3, 4, 9, 10, 11, 12]
+    let secondJoints:  [8] u16 = [5, 6, 7, 8, 13, 14, 15, 16]
     first.joints.add(firstJoints)
     first.weights.add({0.3, 0.1, 0.2, 0.05})
     first.weights.add({0.5, 0, 0, 0})
@@ -220,7 +224,7 @@ using Core, Core.Math
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     let gpuDevice: IDevice = ref device
-    let target             = expect gpuDevice.createTarget({width: 16, height: 16})
+    let target = expect gpuDevice.createTarget({width: 16, height: 16})
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 
     var named = 0_u32
@@ -345,6 +349,7 @@ using Core, Core.Math
             {
             case .SetPipeline:
                 pipeline = command.pipeline.id
+
             case .Dispatch:
                 if pipeline == resources.palettePipeline.id
                 {
@@ -355,8 +360,10 @@ using Core, Core.Math
 
             case .SetUniforms:
                 deformed = deformed or command.slot == resources.binding
+
             case .DrawIndexed:
                 drawn = drawn or deformed
+
             default:
                 break
             }

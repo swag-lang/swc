@@ -193,7 +193,7 @@ struct GpuDeformation
 {
     skin:        BufferHandle     // `SkinVertex` per vertex, or none.
     influences:  ElementArray     // Joints, then weights, of each influence set past the first, set by set for each vertex.
-    extraSets:   s32              // Influence sets in `influences`.
+    extraSets:   s32     // Influence sets in `influences`.
     offsets:     ElementArray     // Morph offsets, target by target, vertex by vertex.
     targetCount: s32
     layout:      [4] s32     // As `DeformUniforms.layout`.
@@ -210,9 +210,11 @@ struct GpuDeformation
 //
 // GPU skinning reads the first four joints of a vertex as a vertex attribute, and the sets of four
 // past them (`JOINTS_1` to `JOINTS_3` in glTF) from a storage array of the primitive, so that a
-// vertex keeps every influence it was given. The previous frame's array is what the G-buffer pass deforms a vertex with a second time, for the motion of the
-// surface; it counts only when it has the layout of the current one, so a world whose instances
-// changed since shows no deformation motion for one frame.
+// vertex keeps every influence it was given.
+//
+// The previous frame's array is what the G-buffer pass deforms a vertex with a second time, for
+// the motion of the surface; it counts only when it has the layout of the current one, so a world
+// whose instances changed since shows no deformation motion for one frame.
 struct DeformationResources
 {
     primitives:       Array!{GpuDeformation}     // Indexed like `Renderer.primitives`.
@@ -223,14 +225,14 @@ struct DeformationResources
     binding:          u32              // Uniform block binding of `DeformUniforms`.
 
     // Joint poses the palette pass completes.
-    inverseBinds:     ElementArray              // Inverse bind matrices of every skin of the uploaded scene, three elements each.
-    bindColumns:      Array!{Vector4}           // The same on the CPU.
-    skinFirst:        Array!{u32}               // First element of each skin in `bindColumns`, then their count.
-    palettes:         Array!{PaletteRecord}     // Instances of the last upload whose joints hold poses.
-    paletteTable:     ElementArray              // `palettes` on the GPU.
-    completed:        Array!{Vector4}           // The frame array with its poses completed, without compute.
-    palettePipeline:  PipelineHandle            // `shaders/jointpalette.comp`, when the device runs compute.
-    pendingPalettes:  u32                       // Records the palette pass completes in `frame` after the last upload.
+    inverseBinds:    ElementArray              // Inverse bind matrices of every skin of the uploaded scene, three elements each.
+    bindColumns:     Array!{Vector4}           // The same on the CPU.
+    skinFirst:       Array!{u32}               // First element of each skin in `bindColumns`, then their count.
+    palettes:        Array!{PaletteRecord}     // Instances of the last upload whose joints hold poses.
+    paletteTable:    ElementArray              // `palettes` on the GPU.
+    completed:       Array!{Vector4}           // The frame array with its poses completed, without compute.
+    palettePipeline: PipelineHandle            // `shaders/jointpalette.comp`, when the device runs compute.
+    pendingPalettes: u32                       // Records the palette pass completes in `frame` after the last upload.
 }
 
 // Completes the joint poses of the frame array in place, before the passes that draw.
@@ -268,9 +270,8 @@ impl DeformationResources
     // Source of the palette pass.
     const PaletteSource = #include("shaders/jointpalette.comp")
 
-    // Joints of one instance the palette pass completes in parallel, and the most instances one
-    // row of its dispatch holds.
-    const PaletteGroup   = 64_u32
+    // Most workgroups, one per instance, in one row of the palette pass's dispatch, as
+    // `shaders/jointpalette.comp` counts them.
     const PaletteRowSize = 65535_u32
 
     // Returns the description of a deformed forward pipeline built from the plain one, whose
@@ -444,6 +445,11 @@ impl DeformationResources
     {
         .palettes.clear()
         let skinCount = .skinFirst.isEmpty() ? 0 : cast(u32, .skinFirst.count - 1)
+        if not skinCount
+        {
+            return
+        }
+
         for slot in world.slotCount()
         {
             let skin = world.jointSkins[slot]
@@ -467,11 +473,11 @@ impl DeformationResources
         {
             for joint in record.count
             {
-                let element = cast(u64, record.joints + joint * 3)
-                let bind    = cast(u64, record.inverseBind + joint * 3)
-                let pose: [3] Vector4    = [.completed[element], .completed[element + 1], .completed[element + 2]]
+                let element              = cast(u64, record.joints + joint * 3)
+                let bind                 = cast(u64, record.inverseBind + joint * 3)
+                let pose:    [3] Vector4 = [.completed[element], .completed[element + 1], .completed[element + 2]]
                 let inverse: [3] Vector4 = [.bindColumns[bind], .bindColumns[bind + 1], .bindColumns[bind + 2]]
-                let columns = jointMatrixColumns(pose, inverse)
+                let columns              = jointMatrixColumns(pose, inverse)
                 .completed[element]     = columns[0]
                 .completed[element + 1] = columns[1]
                 .completed[element + 2] = columns[2]

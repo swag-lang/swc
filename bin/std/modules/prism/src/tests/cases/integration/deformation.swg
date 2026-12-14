@@ -221,11 +221,11 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     {
         for joint in record.count
         {
-            let element = cast(u64, record.joints + joint * 3)
-            let bind    = cast(u64, record.inverseBind + joint * 3)
-            let pose: [3] Vector4    = [data[element], data[element + 1], data[element + 2]]
+            let element              = cast(u64, record.joints + joint * 3)
+            let bind                 = cast(u64, record.inverseBind + joint * 3)
+            let pose:    [3] Vector4 = [data[element], data[element + 1], data[element + 2]]
             let inverse: [3] Vector4 = [binds[bind], binds[bind + 1], binds[bind + 2]]
-            let columns = Prism.jointMatrixColumns(pose, inverse)
+            let columns              = Prism.jointMatrixColumns(pose, inverse)
             for column in 3
             {
                 let p = pose[column]
@@ -262,7 +262,7 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     for ref fox, index in foxes
     {
         deref fox = Prism.AnimationInstance.create(ref rig)
-        fox.root = Matrix4x4.createTranslation({cast(f32, index) * 120 - 120, 0, 0})
+        fox.root  = Matrix4x4.createTranslation({cast(f32, index) * 120 - 120, 0, 0})
         fox.players.add(Prism.AnimationPlayer{clip: cast(u32, index), time: 0.3 + cast(f32, index) * 0.25})
         fox.attach(ref world)
     }
@@ -305,7 +305,7 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
             let error    = (gpuValue - cpuValue).absolute()
             Swag.require(error.x <= bound.x and error.y <= bound.y and error.z <= bound.z and error.w <= bound.w,
                          "the palette pass differs from the CPU reference beyond rounding")
-            largest = Math.max(largest, Math.max(Math.max(error.x, error.y), Math.max(error.z, error.w)))
+            largest  = Math.max(largest, Math.max(Math.max(error.x, error.y), Math.max(error.z, error.w)))
             position += 1
         }
     }
@@ -327,4 +327,68 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     {
         Swag.require(elements[range.joints + element] == world.deformationData()[range.joints + element])
     }
+}
+
+// A picking frame and a picked pixel both see an animated fox where the palette pass puts it:
+// the frame's graph and the single-pixel submission both complete its joint poses first.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+
+    let scene    = expect Prism.Scene.load(testFixturePath("khronos/fox.glb"))
+    let rig      = Prism.AnimationRig.create(ref scene)
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.neutralLighting = true
+    renderer.settings.shadows.enabled = false
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var fox = Prism.AnimationInstance.create(ref rig)
+    fox.bind(ref world)
+    fox.players.add(Prism.AnimationPlayer{clip: 2, time: 0.4})
+    fox.evaluate(ref world)
+
+    var meshNode = Swag.U32.Max
+    for node, index in scene.nodes where node.mesh != Prism.NoMesh
+    {
+        meshNode = cast(u32, index)
+    }
+
+    let handle = world.instanceOf(meshNode)
+    Swag.require(world.jointSkin(handle) == 0)
+
+    var camera: Prism.OrbitCamera
+    camera.yaw = Angle.fromDegrees(90)
+    camera.fit(world.bounds())
+    let target = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(target)
+    let frame = expect renderer.renderPicking(ref world, camera, target, {})
+    Swag.require(renderer.deformation.palettes.count == 1)
+
+    var hits = 0_u32
+    for y in 32
+    {
+        for x in 32
+        {
+            let sample = frame.hit(x, y)
+            if not sample.isValid()
+            {
+                continue
+            }
+
+            Swag.require(sample.instance == handle)
+            if hits % 16 == 0
+            {
+                let pixel = expect renderer.pickPixel(ref world, camera, 32, 32, x, y)
+                Swag.require(pixel.instance == handle and (pixel.position - sample.position).length() < 0.01 * camera.distance)
+            }
+
+            hits += 1
+        }
+    }
+
+    Swag.require(hits > 20)
 }

@@ -3,12 +3,16 @@
 using Core, Core.Math, Core.Math.Geometry
 
 private var g_PlacementRevision: Swag.AtomicValue!{u64}
+private var g_ChangeOrigin:      Swag.AtomicValue!{u64}
 
 // A node index that names no node.
 private const NoNode = Swag.U32.Max
 
 // Marks a node without entries in the placements of a [[Prism.RenderWorld]].
 private const NoPlacement = Swag.U32.Max
+
+// A slot index that names no slot.
+private const NoSlot = Swag.U32.Max
 
 // Names an instance of a [[Prism.RenderWorld]]; the zero value names nothing.
 //
@@ -177,6 +181,14 @@ internal impl NodeItem
     mtd const light()->LightHandle => {.slot, .generation}
 }
 
+// Where a reader of the change log of a [[Prism.RenderWorld]] stands: the log it read, and the
+// serial of the first entry it has not read.
+internal struct ChangeCursor
+{
+    origin: u64     // Log the cursor reads; zero for none.
+    serial: u64
+}
+
 // One primitive placed by one instance, as culling keeps it for drawing.
 internal struct DrawItem
 {
@@ -203,9 +215,13 @@ internal impl DrawItem
 // Instances are named by stable [[Prism.InstanceHandle]] values. After a node moves,
 // [[Prism.RenderWorld.refresh]] updates only the instances of that node and its descendants;
 // [[Prism.RenderWorld.add]], [[Prism.RenderWorld.setTransform]] and [[Prism.RenderWorld.remove]]
-// change single instances, as simulation or streaming does. The world refers to meshes by their
-// index in the scene it was extracted from, and draws with the GPU copy a [[Prism.Renderer]]
-// uploaded from that same scene.
+// change single instances, as simulation or streaming does. The world records the slots each
+// change touches, so whatever mirrors the instances, the renderer's GPU copy or a world on
+// another thread, copies those slots and not the whole world.
+// A new instance takes the lowest free slot, and the free slots at the end are dropped, so a
+// world that many instances left walks no long run of empty slots; the handles of the other
+// instances stay valid. The world refers to meshes by their index in the scene it was extracted
+// from, and draws with the GPU copy a [[Prism.Renderer]] uploaded from that same scene.
 //
 // The world holds no GPU resource and no pointer into the scene, so it can be filled on one
 // thread while another renders a previous world.
@@ -253,6 +269,15 @@ struct RenderWorld
 
     lights: WorldLights     // Lights placed by nodes or added, see `lights.swg`.
     fogVolumes: WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
+
+    // Log of the instance slots placed, deformed, added or removed, numbered by serials that only
+    // grow and kept in a ring of a power of two entries, at least four per slot. Readers keep a
+    // [[ChangeCursor]] and read the slots changed since with `changedSlots`.
+    changeRing:   Array!{u32}
+    changeOrigin: u64      // Names this log among every world and copy; zero before the first slot.
+    changeStart:  u64      // First serial the log answers for, since a clear or a ring growth.
+    changeEnd:    u64      // Serial of the next entry, raised atomically by parallel writers.
+    extracting:   bool     // Whether `extract` fills the world, which logs nothing until done.
 }
 
 impl RenderWorld
@@ -264,6 +289,14 @@ impl RenderWorld
     mtd extract(scene: *const Scene)
     {
         .clear()
+
+        // Readers compare every slot of a new world anyway: the log starts once it is filled.
+        .extracting = true
+        defer
+        {
+            .extracting = false
+            .reserveChanges()
+        }
 
         .appendMeshCatalog(scene)
 
@@ -367,8 +400,8 @@ impl RenderWorld
     private mtd appendInstance(mesh: u32, transform: Matrix4x4, jointCount, weightCount: u32)->InstanceHandle
     {
         Swag.assert(mesh < .meshBoxes.count, "the world does not know this mesh")
-        var slot: u32
-        if .freeSlots.isEmpty()
+        var slot = .popFreeSlot()
+        if slot == NoSlot
         {
             slot = cast(u32, .meshes.count)
             .transforms.add(transform)
@@ -376,16 +409,25 @@ impl RenderWorld
             .boxes.add({})
             .meshes.add(mesh)
             .mirrored.add(false)
-            .generations.add(0)
             .localBoxes.add({})
             .deformFirst.add(0)
             .deformCapacity.add(0)
             .jointCounts.add(0)
             .weightCounts.add(0)
+
+            // A dropped slot keeps its generation, so its old handles never name the new instance.
+            if slot == .generations.count
+            {
+                .generations.add(0)
+            }
+
+            if not .extracting
+            {
+                .reserveChanges()
+            }
         }
         else
         {
-            slot = .freeSlots.popBack()
             .meshes[slot] = mesh
         }
 
@@ -412,10 +454,13 @@ impl RenderWorld
     mtd remove(instance: InstanceHandle)
     {
         Swag.assert(.contains(instance), "the instance was removed")
-        .meshes[instance.slot] = NoMesh
-        .boxes[instance.slot]  = WorldBox.from({})
-        .freeSlots.add(instance.slot)
+        let slot = instance.slot
+        .meshes[slot] = NoMesh
+        .boxes[slot]  = WorldBox.from({})
+        .logChange(slot)
+        .pushFreeSlot(slot)
         .liveCount -= 1
+        .dropFreeTail()
         .notePlacementChange()
         .depthRevision += 1
     }
@@ -424,7 +469,7 @@ impl RenderWorld
     mtd const contains(instance: InstanceHandle)->bool
     {
         return instance.isValid() and
-               instance.slot < .generations.count and
+               instance.slot < .meshes.count and
                .generations[instance.slot] == instance.generation and
                .meshes[instance.slot] != NoMesh
     }
@@ -516,6 +561,14 @@ impl RenderWorld
         .fogVolumes.generations.clear()
         .fogVolumes.freeSlots.clear()
         .fogVolumes.liveCount = 0
+        .changeRing.clear()
+        .restartChanges()
+    }
+
+    // Gives a copy its own change log, so that a reader of the original reads the copy from scratch.
+    mtd opPostCopy()
+    {
+        .restartChanges()
     }
 }
 
@@ -528,9 +581,172 @@ internal impl RenderWorld
         Swag.atomicStore(ref .placementRevision, g_PlacementRevision.add(1) + 1)
     }
 
+    // Returns where a reader that has read every change so far stands.
+    mtd const changeCursor()->ChangeCursor => {.changeOrigin, .changeEnd}
+
+    // Appends to `slots` the slots changed since `cursor`, in the order of the changes and maybe
+    // several times, and returns true; or returns false when the log no longer answers for them:
+    // the cursor reads another world or a copy, the world was cleared or its catalog grew since,
+    // or more changes happened than the ring keeps. A reader then compares every slot. A world
+    // that never had a slot answers every cursor that names no log.
+    //
+    // Call it while nothing changes the world; readers may call it together.
+    mtd const changedSlots(cursor: ChangeCursor, slots: *Array!{u32})->bool
+    {
+        if cursor.origin != .changeOrigin or
+           cursor.serial < .changeStart or
+           cursor.serial > .changeEnd or
+           .changeEnd - cursor.serial > .changeRing.count
+        {
+            return false
+        }
+
+        let mask = .changeRing.count - 1
+        for serial in cursor.serial until .changeEnd
+        {
+            slots.add(.changeRing[serial & mask])
+        }
+
+        return true
+    }
+
+    // Records that slot `slot` changed. Writers of disjoint slots may record at the same time.
+    // A world without a ring, being extracted, records nothing.
+    #[Swag.Inline]
+    mtd logChange(slot: u32)
+    {
+        if not .changeRing.count
+        {
+            return
+        }
+
+        let serial = Swag.atomicAdd(ref .changeEnd, 1)
+        .changeRing[serial & (.changeRing.count - 1)] = slot
+    }
+
+    // Starts a new log: readers of the previous one compare every slot once.
+    mtd restartChanges()
+    {
+        .changeOrigin = g_ChangeOrigin.add(1) + 1
+        .changeStart  = .changeEnd
+    }
+
+    // Grows the ring to at least four entries per slot. A grown ring starts a new log.
+    mtd reserveChanges()
+    {
+        let needed = Math.max(.meshes.count * 4, 1024)
+        if .changeRing.count >= needed
+        {
+            return
+        }
+
+        var size = Math.max(.changeRing.count, 1024)
+        while size < needed
+        {
+            size *= 2
+        }
+
+        .changeRing.resize(size)
+        .restartChanges()
+    }
+
+    // Adds `slot` to the free slots, a binary heap whose first entry is the lowest, so that new
+    // instances fill the lowest free slots and the free ones gather at the end of the arrays.
+    mtd pushFreeSlot(slot: u32)
+    {
+        var index = .freeSlots.count
+        .freeSlots.add(slot)
+        while index
+        {
+            let parent = (index - 1) / 2
+            if .freeSlots[parent] <= slot
+            {
+                break
+            }
+
+            .freeSlots[index] = .freeSlots[parent]
+            index = parent
+        }
+
+        .freeSlots[index] = slot
+    }
+
+    // Removes and returns the lowest free slot, or `NoSlot` when there is none. Entries past the
+    // end of the arrays name dropped slots: when the lowest is one, they all are, and go.
+    mtd popFreeSlot()->u32
+    {
+        if .freeSlots.isEmpty() or .freeSlots[0] >= .meshes.count
+        {
+            .freeSlots.clear()
+            return NoSlot
+        }
+
+        let result = .freeSlots[0]
+        let last   = .freeSlots.popBack()
+        let count  = .freeSlots.count
+        if count
+        {
+            var index = 0_u64
+            while true
+            {
+                var child = index * 2 + 1
+                if child >= count
+                {
+                    break
+                }
+
+                if child + 1 < count and .freeSlots[child + 1] < .freeSlots[child]
+                {
+                    child += 1
+                }
+
+                if .freeSlots[child] >= last
+                {
+                    break
+                }
+
+                .freeSlots[index] = .freeSlots[child]
+                index = child
+            }
+
+            .freeSlots[index] = last
+        }
+
+        return result
+    }
+
+    // Drops the free slots at the end of the per-slot arrays. Generations stay, so that a later
+    // instance in a dropped slot gets a generation its old handles do not have. The deformation
+    // ranges of dropped slots stay unused until the world is cleared.
+    mtd dropFreeTail()
+    {
+        var count = .meshes.count
+        while count and .meshes[count - 1] == NoMesh
+        {
+            count -= 1
+        }
+
+        if count == .meshes.count
+        {
+            return
+        }
+
+        .transforms.resize(count)
+        .normalMatrices.resize(count)
+        .boxes.resize(count)
+        .meshes.resize(count)
+        .mirrored.resize(count)
+        .localBoxes.resize(count)
+        .deformFirst.resize(count)
+        .deformCapacity.resize(count)
+        .jointCounts.resize(count)
+        .weightCounts.resize(count)
+    }
+
     // Adds only asset bounds, keeping existing instance slots and authored node placements.
     mtd appendMeshCatalog(scene: *const Scene)
     {
+        .restartChanges()
         if .meshFirst.count
         {
             discard .meshFirst.popBack()
@@ -737,5 +953,6 @@ private impl RenderWorld
         .normalMatrices[slot] = transform.inverted().transposed()
         .mirrored[slot]       = transform.determinant() < 0
         .boxes[slot]          = .localBoxes[slot].transformed(transform)
+        .logChange(slot)
     }
 }

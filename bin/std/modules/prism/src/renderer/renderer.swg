@@ -1219,11 +1219,29 @@ impl Renderer
     // when the picking attachment or its readback fails. The device must implement
     // [[Prism.ITargetTexelReadback]].
     mtd renderPicking(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = [])->PickingBuffer fail
+        => try .renderPickingPrepared(world, null, camera, target, background, overlays)
+
+    // Renders as [[Prism.Renderer.render]] does, after `prepareWorld` brought `world` up to date
+    // as the first job of the frame's graph.
+    //
+    // `prepareWorld` runs before every job that reads `world`, while the jobs that do not, such as
+    // the camera's, run beside it: on a worker of the pool for a large world, on the calling
+    // thread otherwise. It may change the instances, the lights and their counts, but not the
+    // meshes the world places.
+    internal mtd renderPrepared(world: *const RenderWorld, prepareWorld: func||(Threading.TaskJob) fail, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay) fail
+    {
+        let desc = try .device.targetDesc(target)
+        try .renderFrame(world, camera, target, desc, background, overlays, prepareWorld: prepareWorld)
+    }
+
+    // Renders as [[Prism.Renderer.renderPicking]] does, after `prepareWorld`, when given, brought
+    // `world` up to date as the first job of the frame's graph.
+    internal mtd renderPickingPrepared(world: *const RenderWorld, prepareWorld: maybe func||(Threading.TaskJob) fail, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay)->PickingBuffer fail
     {
         if .device is ITargetTexelReadback as readback
         {
             let desc = try .device.targetDesc(target)
-            try .renderFrame(world, camera, target, desc, background, overlays, true)
+            try .renderFrame(world, camera, target, desc, background, overlays, true, prepareWorld)
             let reading = .frameProfiler.beginWait("picking readback")
             defer .frameProfiler.endJob(reading)
             let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, desc.width) / desc.height))
@@ -1281,13 +1299,24 @@ impl Renderer
         fail Errors.BadParameterError{"picking needs a device with target texel readback"}
     }
 
-    private mtd renderFrame(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, desc: TargetDesc, background: Vector4, overlays: [..] const IRenderOverlay, picking: bool = false) fail
+    // Builds and runs the frame's graph. With `prepareWorld`, the graph opens with it, and every job
+    // that reads `world` waits for it: those jobs read the counts of the world when they run,
+    // not when the graph is built.
+    private mtd renderFrame(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, desc: TargetDesc, background: Vector4, overlays: [..] const IRenderOverlay,
+                            picking = false, prepareWorld: maybe func||(Threading.TaskJob) fail = null) fail
     {
         var frame    = CameraFrame{outputWidth: desc.width, outputHeight: desc.height}
         let request  = RenderView{camera: camera, target: target, settings: .settings, background: background, overlays: overlays}
         let renderer = me
         let input    = ref request
         let features = .device.features()
+        // A small world is prepared on the calling thread, which would wait for a worker anyway.
+        var worldReady: Threading.TaskNode
+        if prepareWorld
+        {
+            worldReady = world.slotCount() >= RenderWorld.CullBatch ? .frameJobs.add(prepareWorld) : .frameJobs.addCaller(prepareWorld)
+        }
+
         let prepare  = .frameJobs.addCaller(func|renderer, ref frame, picking|(_) fail
         {
             if picking
@@ -1306,9 +1335,9 @@ impl Renderer
 
         var bounds: Bounds
         var lightingBounds: Threading.TaskNode
-        if world.instanceCount() and .needsLightingBounds(ref request.settings, world.lightCount() != 0)
+        if .needsLightingBounds(ref request.settings, true)
         {
-            lightingBounds = .scheduleLightingBounds(world, ref bounds, ref .frameProfiler)
+            lightingBounds = .scheduleLightingBounds(world, ref request.settings, ref bounds, ref .frameProfiler)
         }
 
         let draw = .frameJobs.addCaller(func|renderer, world, input, ref frame, ref bounds, picking|(_) fail
@@ -1323,6 +1352,18 @@ impl Renderer
         if lightingBounds.isValid()
         {
             .frameJobs.precede(lightingBounds, draw)
+        }
+
+        if worldReady.isValid()
+        {
+            .frameJobs.precede(worldReady, upload)
+            .frameJobs.precede(worldReady, cull)
+            .frameJobs.precede(worldReady, streaming)
+            .frameJobs.precede(worldReady, draw)
+            if lightingBounds.isValid()
+            {
+                .frameJobs.precede(worldReady, lightingBounds)
+            }
         }
 
         defer .frameJobs.reset()
@@ -1374,11 +1415,18 @@ impl Renderer
                (settings.globalIllumination.enabled or (settings.shadows.enabled and (hasLights or settings.solarSky.enabled)))
     }
 
-    // Probes and shadows enclose the live instances, including moved and deformed meshes.
-    private mtd scheduleLightingBounds(world: *const RenderWorld, bounds: *Bounds, profiler: *FrameProfiler)->Threading.TaskNode
+    // Probes and shadows enclose the live instances, including moved and deformed meshes. An
+    // empty world, or one whose lights the settings do not shadow, leaves `bounds` empty.
+    private mtd scheduleLightingBounds(world: *const RenderWorld, settings: *const RenderSettings, bounds: *Bounds, profiler: *FrameProfiler)->Threading.TaskNode
     {
-        let work = func|world, bounds, profiler|(_: Threading.TaskJob) fail
+        let renderer = me
+        let work     = func|renderer, world, settings, bounds, profiler|(_: Threading.TaskJob) fail
         {
+            if not world.instanceCount() or not renderer.needsLightingBounds(settings, world.lightCount() != 0)
+            {
+                return
+            }
+
             let mark = profiler.beginJob("lighting bounds")
             deref bounds = world.bounds()
             profiler.endJob(mark)
@@ -2588,7 +2636,7 @@ impl Renderer
             {
                 if not lightingBounds.isValid()
                 {
-                    lightingBounds = .scheduleLightingBounds(world, ref bounds, ref state.frameProfiler)
+                    lightingBounds = .scheduleLightingBounds(world, ref input.settings, ref bounds, ref state.frameProfiler)
                 }
 
                 region = ref bounds

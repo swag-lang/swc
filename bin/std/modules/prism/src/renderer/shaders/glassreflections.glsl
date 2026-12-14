@@ -1,3 +1,20 @@
+bool filteredGlassReflection(vec2 cell, ivec2 origin, ivec2 size, vec2 slope, out vec4 result)
+{
+    if (transparentLayers.z == 0u || transmissionDepth.y == 0u)
+        return false;
+
+    vec2 uv = (cell - vec2(origin) + 0.5) / vec2(size);
+    vec4 inverseDepth = textureGather(prismTexture2D(none, transparentLayers.w, transmissionDepth.y), uv).wzxy;
+    vec2 fraction = fract(cell);
+    vec4 expected = vec4(gl_FragCoord.w - dot(slope, fraction)) +
+                    slope.x * vec4(0.0, 1.0, 0.0, 1.0) + slope.y * vec4(0.0, 0.0, 1.0, 1.0);
+    if (!all(lessThanEqual(abs(inverseDepth - expected), vec4(0.0015 * gl_FragCoord.w))))
+        return false;
+
+    result = textureLod(prismTexture2D(none, transparentLayers.z, screenTextures.w), uv, 0.0);
+    return true;
+}
+
 // Resolves the low-resolution samples at the depth of this layer of glass.
 // A sample with no traced hit leaves its share to the forward probe or environment fallback.
 vec4 glassReflection(float roughness)
@@ -23,6 +40,11 @@ vec4 glassReflection(float roughness)
         if (roughness >= limit)
             return vec4(0.0);
 
+        float tracedShare = 1.0 - smoothstep(max(0.1, limit - 0.05), limit, roughness);
+        vec4 filtered;
+        if (filteredGlassReflection(cell, origin, size, inverseDepthSlope, filtered))
+            return filtered * tracedShare;
+
         // A two-cell tent reuses nearby samples along the current pane, preserving the share
         // of rays that miss. Predict inverse depth along the pane before rejecting other layers.
         for (int y = -1; y <= 2; y++)
@@ -46,7 +68,7 @@ vec4 glassReflection(float roughness)
                 result += vec4(tap.rgb, -1.0 - guide.y) * (0.25 * weight.x * weight.y * compatible);
             }
         }
-        return result * (1.0 - smoothstep(max(0.1, limit - 0.05), limit, roughness));
+        return result * tracedShare;
     }
 
     for (uint corner = 0u; corner < 4u; corner++)

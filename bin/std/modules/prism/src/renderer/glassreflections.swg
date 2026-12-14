@@ -24,6 +24,20 @@ struct GlassHistoryConstants
     cut:                u32
 }
 
+struct GlassSpatialConstants
+{
+    samples:     u32
+    placements:  u32
+    destination: u32
+    depth:       u32
+}
+
+struct GlassReflectionFilter
+{
+    color: GraphResource
+    depth: GraphResource
+}
+
 // A world-space hierarchy of point and spot lights for the positions reached by glass rays.
 // The view light grid only covers the current frustum. Light indices here address the existing
 // traced light table, whose directional prefix is added in the shader.
@@ -130,19 +144,23 @@ impl GlassReflectionPass
 {
     private const ScreenSource  = #include("shaders/screenspace.glsl")
     private const HistorySource = #include("shaders/glassreflections.temporal.comp")
+    private const SpatialSource = #include("shaders/glassreflections.spatial.comp")
 
     // Narrower lobes trace a mirror ray. Wider lobes use probes and the environment.
     const GlossyThreshold = 0.1_f32
     const MaxRoughness    = 0.3_f32
 
-    func createHistoryPipeline(device: IDevice)->PipelineHandle fail
+    private func createFilterPipeline(device: IDevice, sourceCode: string)->PipelineHandle fail
     {
         var source = String.from("#version 450\n")
         source += cast(string, ScreenSource)
-        source += cast(string, HistorySource)
+        source += sourceCode
         return try device.createComputePipeline({shaders: {glslCompute: source},
                                                  pushConstantBytes: ScreenDispatch.PushConstantBytes})
     }
+
+    func createHistoryPipeline(device: IDevice)->PipelineHandle fail => try createFilterPipeline(device, HistorySource)
+    func createSpatialPipeline(device: IDevice)->PipelineHandle fail => try createFilterPipeline(device, SpatialSource)
 
     // Projects a conservative box of the glass into a grid of at most 320 by 180 cells.
     // Keep an extra cell for the forward pass's filter and use the whole view at the eye plane.
@@ -218,7 +236,7 @@ impl GlassReflectionPass
     }
 
     mtd const resolveHistory(graph: *RenderGraph, pipeline: PipelineHandle, cut: GraphResource, previousOrigin: u32,
-                             previous: bool, dispatch: *ScreenDispatch)->GraphResource
+                             previous: bool, dispatch: *ScreenDispatch)->{radiance, placements: GraphResource}
     {
         let width  = .extent[0]
         let height = .extent[1]
@@ -248,7 +266,27 @@ impl GlassReflectionPass
             }
         }
 
-        return history.current
+        return {history.current, placements.current}
+    }
+
+    mtd const resolveSpatial(graph: *RenderGraph, pipeline: PipelineHandle, samples, placements: GraphResource,
+                             dispatch: *ScreenDispatch)->GlassReflectionFilter
+    {
+        let width  = .extent[0]
+        let height = .extent[1]
+        let color = graph.createTexture("filtered glass radiance", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let depth = graph.createTexture("filtered glass depth", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
+        deref dispatch = ScreenDispatch.of(pipeline, GlassSpatialConstants{}, width, height)
+        dispatch.bind(#offsetof(GlassSpatialConstants.samples), samples, .Texture)
+        dispatch.bind(#offsetof(GlassSpatialConstants.placements), placements, .Texture)
+        dispatch.bind(#offsetof(GlassSpatialConstants.destination), color, .Storage)
+        dispatch.bind(#offsetof(GlassSpatialConstants.depth), depth, .Storage)
+        let pass = graph.addPass("glass reflection filter", .Compute)
+        graph.read(pass, samples)
+        graph.read(pass, placements)
+        graph.write(pass, color)
+        graph.write(pass, depth)
+        return {color, depth}
     }
 }
 

@@ -218,6 +218,7 @@ struct Renderer
     transparentVisibilityFilterPipeline: PipelineHandle
     glassReflectionPipeline: PipelineHandle
     glassHistoryPipeline:    PipelineHandle
+    glassSpatialPipeline:    PipelineHandle
     glassReflectionLights:    GlassReflectionLights
     glassRefractionPipeline: PipelineHandle
     alphaClearPipeline:   PipelineHandle
@@ -513,6 +514,7 @@ impl Renderer
         .device.destroyPipeline(.transparentVisibilityFilterPipeline)
         .device.destroyPipeline(.glassReflectionPipeline)
         .device.destroyPipeline(.glassHistoryPipeline)
+        .device.destroyPipeline(.glassSpatialPipeline)
         .glassReflectionLights.data.release(.device)
         .device.destroyPipeline(.glassRefractionPipeline)
         .device.destroyPipeline(.alphaClearPipeline)
@@ -1520,6 +1522,7 @@ impl Renderer
         var blendOcclusionFilter: ScreenDispatch
         var glassReflections: GlassReflectionPass
         var glassHistory: ScreenDispatch
+        var glassSpatial: ScreenDispatch
         var glassRefraction: GlassRefractionPass
         var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
         outputPass.uniforms.background = background
@@ -1842,16 +1845,24 @@ impl Renderer
                         me.glassHistoryPipeline = try GlassReflectionPass.createHistoryPipeline(me.device)
                     }
 
+                    if not me.glassSpatialPipeline.isValid()
+                    {
+                        me.glassSpatialPipeline = try GlassReflectionPass.createSpatialPipeline(me.device)
+                    }
+
                     // Camera reprojection alone cannot follow a moved reflected placement.
                     let hasPrevious = me.temporal.valid and me.glassHistoryFrame + 1 == me.temporal.frameIndex and
                                       world.placementRevision == me.temporal.previousRevision
-                    transparentPass.reflections = glassReflections.resolveHistory(graph, me.glassHistoryPipeline,
-                                                                                 me.screenSpace.cut, me.glassHistoryOrigin,
-                                                                                 hasPrevious, ref glassHistory)
+                    let history = glassReflections.resolveHistory(graph, me.glassHistoryPipeline, me.screenSpace.cut,
+                                                                  me.glassHistoryOrigin, hasPrevious, ref glassHistory)
+                    transparentPass.reflections = history.radiance
+                    transparentPass.filteredGlass = glassReflections.resolveSpatial(graph, me.glassSpatialPipeline,
+                                                                                   history.radiance, history.placements, ref glassSpatial)
                     transparentPass.frame.glassTextures[1] |= 0x80000000
                     me.glassHistoryFrame = me.temporal.frameIndex
                     me.glassHistoryOrigin = glassReflections.grid[0]
                     recorders.add(ref glassHistory)
+                    recorders.add(ref glassSpatial)
                 }
 
             }
@@ -1967,6 +1978,7 @@ impl Renderer
             behindGlass = transparentPass
             behindGlass.keys = transparent[0 until transmission.backgroundDraws]
             behindGlass.reflections = {}
+            behindGlass.filteredGlass = {}
             transparentPass.keys = transparent[transmission.backgroundDraws until transparent.count]
 
             let orderedAlpha = not me.settings.neutralLighting and me.settings.samples == 1 and
@@ -2051,6 +2063,7 @@ impl Renderer
                 rearPane = transparentPass
                 // The reflection grid belongs to the nearest pane.
                 rearPane.reflections = {}
+                rearPane.filteredGlass = {}
                 rearPane.paneDepth = paneDepth
                 rearPane.paneClip = .RearGlass
                 rearPane.rearDepth = rearDepth
@@ -2229,6 +2242,12 @@ impl Renderer
                 if stage.reflections.isValid()
                 {
                     .read(blended, stage.reflections)
+                }
+
+                if stage.filteredGlass.color.isValid()
+                {
+                    .read(blended, stage.filteredGlass.color)
+                    .read(blended, stage.filteredGlass.depth)
                 }
 
                 // The alpha pass clears the tail attachments when it begins. Record it whole.

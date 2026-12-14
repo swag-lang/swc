@@ -825,6 +825,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
 
     let reflected = (expect gpu.readTarget(target)).pixelColor(64, 64)
     Swag.require(reflected.r > 20 and livePasses(ref renderer, "glass reflection history") == 1)
+    Swag.require(livePasses(ref renderer, "glass reflection filter") == 1)
 
     let panel = world.instanceOf(1)
     var transform = world.transform(panel)
@@ -833,6 +834,83 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let moved = (expect gpu.readTarget(target)).pixelColor(64, 64)
     Swag.require(moved.r < reflected.r / 3, "the rough glass retains the reflection of a departed panel")
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
+// A filtered cell combines radiance and coverage on a single plane. A different placement or
+// a discontinuity inside the same placement leaves the cell for the forward depth test.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().storageTextures
+    {
+        return
+    }
+
+    const Width  = 9_u32
+    const Height = 3_u32
+    // The lower half holds depth and the upper half holds -1 minus coverage.
+    let miss     = cast #bit (f32, 0xbc00_3c00_u32)
+    let full     = cast #bit (f32, 0xc000_3c00_u32)
+    let partial  = cast #bit (f32, 0xbe00_3c00_u32)
+    let far      = cast #bit (f32, 0xc000_4000_u32)
+    var radiance: [Width * Height * 4] f32
+    var placements: [Width * Height] f32
+    for cell in Width * Height
+    {
+        radiance[cell * 4 + 3] = miss
+        placements[cell] = 1
+    }
+
+    radiance[(Width + 1) * 4]     = 8
+    radiance[(Width + 1) * 4 + 3] = full
+    radiance[(Width + 2) * 4 + 2] = 4
+    radiance[(Width + 2) * 4 + 3] = partial
+    placements[Width + 5]        = 2
+    radiance[(Width + 5) * 4 + 1] = 8
+    radiance[(Width + 5) * 4 + 3] = full
+    radiance[(Width + 8) * 4 + 1] = 8
+    radiance[(Width + 8) * 4 + 3] = far
+
+    let samples = expect gpu.createTexture({width: Width, height: Height, format: .Rgba32Float, mipmaps: false}, bytesOf(radiance))
+    defer gpu.destroyTexture(samples)
+    let identities = expect gpu.createTexture({width: Width, height: Height, format: .R32Float, mipmaps: false}, bytesOf(placements))
+    defer gpu.destroyTexture(identities)
+    let filtered = expect gpu.createTexture({width: Width, height: Height, format: .Rgba16Float, mipmaps: false, storage: true}, [])
+    defer gpu.destroyTexture(filtered)
+    let depth = expect gpu.createTexture({width: Width, height: Height, format: .R32Float, mipmaps: false, storage: true}, [])
+    defer gpu.destroyTexture(depth)
+    let sampleEntry = expect gpu.createTextureDescriptor(samples)
+    defer gpu.destroyDescriptor(sampleEntry)
+    let identityEntry = expect gpu.createTextureDescriptor(identities)
+    defer gpu.destroyDescriptor(identityEntry)
+    let filteredEntry = expect gpu.createStorageTextureDescriptor(filtered, 0)
+    defer gpu.destroyDescriptor(filteredEntry)
+    let depthEntry = expect gpu.createStorageTextureDescriptor(depth, 0)
+    defer gpu.destroyDescriptor(depthEntry)
+    let pipeline = expect Prism.GlassReflectionPass.createSpatialPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+
+    var commands: Prism.CommandList
+    commands.declareExplicit()
+    commands.barrier(Prism.Barrier.ofTexture(filtered, .ShaderRead, .ShaderWrite))
+    commands.barrier(Prism.Barrier.ofTexture(depth, .ShaderRead, .ShaderWrite))
+    commands.setPipeline(pipeline)
+    commands.setPushConstants(Prism.GlassSpatialConstants{sampleEntry.index, identityEntry.index, filteredEntry.index, depthEntry.index})
+    commands.dispatch(2)
+    commands.barrier(Prism.Barrier.ofTexture(filtered, .ShaderWrite, .ShaderRead))
+    commands.barrier(Prism.Barrier.ofTexture(depth, .ShaderWrite, .ShaderRead))
+    expect gpu.submit(ref commands)
+
+    let color = expect gpu.readTexture({filtered})
+    let guides = expect gpu.readTexture({depth})
+    requireTexel(color, 1, 1, {2, 0, 0.5, 0.3125})
+    Swag.require(texelAt(guides, 1, 1).x == 1)
+    Swag.require(texelAt(guides, 4, 1).x == 0 and texelAt(guides, 7, 1).x == 0)
+    Swag.require(texelAt(guides, 0, 1).x == 0, "the filter must leave cropped footprints to the forward pass")
     Swag.require(device.stats().stateMismatches == 0)
 }
 

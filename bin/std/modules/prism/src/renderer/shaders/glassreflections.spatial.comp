@@ -1,0 +1,65 @@
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint samples;
+    uint placements;
+    uint destination;
+    uint depth;
+} pc;
+
+vec4 filterPane(ivec2 cell, ivec2 size, out float inverseDepth)
+{
+    inverseDepth = 0.0;
+    float placement = fetchTexel(pc.placements, cell, 0).x;
+    if (placement <= 0.0 || any(lessThanEqual(cell, ivec2(0))) ||
+        any(greaterThanEqual(cell + 1, size)))
+        return vec4(0.0);
+
+    vec4 taps[9];
+    float depths[9];
+    for (int i = 0; i < 9; i++)
+    {
+        ivec2 texel = cell + ivec2(i % 3, i / 3) - 1;
+        if (fetchTexel(pc.placements, texel, 0).x != placement)
+            return vec4(0.0);
+        vec4 tap = fetchTexel(pc.samples, texel, 0);
+        if (tap.w >= 0.0)
+            return vec4(0.0);
+        vec2 guide = unpackHalf2x16(floatBitsToUint(tap.w));
+        depths[i] = guide.x;
+        taps[i] = vec4(tap.rgb, -1.0 - guide.y);
+    }
+
+    // On one plane, interpolating the [1 2 1] / 4 convolution reproduces the forward tent.
+    // Check inverse depth as well as identity so curved or self-overlapping panes keep their
+    // fragment-level depth test. Filter radiance and covered fraction with the same weights.
+    float center = 1.0 / depths[4];
+    vec2 slope = 0.5 * (1.0 / vec2(depths[5], depths[7]) - 1.0 / vec2(depths[3], depths[1]));
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 9; i++)
+    {
+        vec2 offset = vec2(i % 3, i / 3) - 1.0;
+        float error = abs(depths[i] * (center + dot(offset, slope)) - 1.0);
+        if (!(error <= 0.002))
+            return vec4(0.0);
+        vec2 weight = 2.0 - abs(offset);
+        sum += taps[i] * (weight.x * weight.y * (1.0 - error / 0.02) / 16.0);
+    }
+
+    inverseDepth = center;
+    return sum;
+}
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = textureSize(prismTextures2D[nonuniformEXT(pc.samples)], 0);
+    if (any(greaterThanEqual(cell, size)))
+        return;
+
+    float inverseDepth;
+    vec4 result = filterPane(cell, size, inverseDepth);
+    imageStore(IMAGE_RGBA16F(pc.destination), cell, result);
+    imageStore(IMAGE_R32F(pc.depth), cell, vec4(inverseDepth));
+}

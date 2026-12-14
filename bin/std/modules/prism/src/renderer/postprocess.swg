@@ -116,16 +116,14 @@ impl PostProcess
     // Reports whether `create` made the passes.
     mtd const isCreated()->bool => .sourcePipeline.isValid()
 
-    private const SourceSamplers: [1] string = ["sceneColor"]
-
     // Returns the description of the pass that halves the scene color into the source.
     private func sourceDesc()->PipelineDesc
     {
         return {shaders: {cast(string, FullScreenShader), cast(string, SourceShader)},
-                samplers: SourceSamplers,
                 cullMode: .None,
                 depthTest: false,
-                attachments: {color: .Rgba16Float, samples: 1}}
+                attachments: {color: .Rgba16Float, samples: 1},
+                pushConstantBytes: cast(u32, #sizeof(ColorSource))}
     }
 
     // Starts building the pipelines of the passes on the shared task pool of `device`.
@@ -238,7 +236,7 @@ impl PostProcess
         if auto.enabled
         {
             output.exposure = graph.importBuffer("exposure", .exposure)
-            output.uniforms.resources[2] = .exposureEntry.index
+            output.constants.resources[2] = .exposureEntry.index
         }
         else
         {
@@ -253,7 +251,7 @@ impl PostProcess
         let level  = .levels[0]
         let source = graph.createTexture("post source", {width: level.width, height: level.height,
                                                          format: .Rgba16Float, mipmaps: false, renderable: true})
-        .sourcePass = {pipeline: .sourcePipeline, sceneColor: sceneColor, source: source}
+        .sourcePass = {pipeline: .sourcePipeline, sceneColor: sceneColor, source: source, sampler: .samplerEntry.index}
         let halved = graph.addPass("post source")
         graph.read(halved, sceneColor)
         graph.write(halved, source)
@@ -274,9 +272,9 @@ impl PostProcess
             recorders.add(ref .bloomPass)
 
             output.bloom                 = chain
-            output.uniforms.bloomLevels  = cast(s32, .levels.count)
-            output.uniforms.resources[1] = .bloomOffset
-            output.uniforms.post         = {settings.bloom.intensity, cast(f32, .levels[0].width), cast(f32, .levels[0].height), 0}
+            output.constants.bloomLevels  = cast(s32, .levels.count)
+            output.constants.resources[1] = .bloomOffset
+            output.constants.post         = {settings.bloom.intensity, cast(f32, .levels[0].width), cast(f32, .levels[0].height), 0}
         }
 
         if metering
@@ -310,8 +308,8 @@ impl PostProcess
                 recorders.add(ref .localPass)
 
                 output.localExposure      = local
-                output.uniforms.localGrid = [cast(s32, width), cast(s32, height)]
-                output.uniforms.local     = {Math.clamp(auto.localStrength, 0, 1), cast(f32, level.width), cast(f32, level.height), cast(f32, LocalMapStep)}
+                output.constants.localGrid = [cast(s32, width), cast(s32, height)]
+                output.constants.local     = {Math.clamp(auto.localStrength, 0, 1), cast(f32, level.width), cast(f32, level.height), cast(f32, LocalMapStep)}
             }
         }
     }
@@ -431,6 +429,7 @@ struct PostSourcePass
     pipeline:   PipelineHandle
     sceneColor: GraphResource
     source:     GraphResource
+    sampler:    u32     // Linear clamped sampler the scene color is read with, in the sampler table.
 }
 
 impl IRenderPass for PostSourcePass
@@ -439,7 +438,7 @@ impl IRenderPass for PostSourcePass
     {
         commands.beginTexturePass({graph.texture(.source)}, {})
         commands.setPipeline(.pipeline)
-        bindColor(graph, commands, 0, .sceneColor)
+        commands.setPushConstants(ColorSource.of(graph, .sceneColor, .sampler))
         commands.draw(3)
         commands.endPass()
     }

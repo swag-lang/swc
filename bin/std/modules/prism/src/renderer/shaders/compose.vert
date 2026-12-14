@@ -1,8 +1,10 @@
 #version 450
 
-layout(std140) uniform Composition
+// The push constants of the pass, as Prism.CompositionConstants packs them.
+PRISM_PUSH_CONSTANTS
 {
-    vec4 region;
+    vec4  region;               // Destination rectangle in clip space: corner, then size.
+    uvec2 viewColorEntries;     // Texture and sampler table entries of the view output.
 };
 
 out vec2 uv;

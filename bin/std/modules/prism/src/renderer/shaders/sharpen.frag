@@ -10,13 +10,15 @@
 // scene color is linear radiance of any range: the filter works on it mapped into the unit range
 // by a reversible curve and maps the result back. Coverage, in alpha, is kept as it is.
 
-layout(std140) uniform Sharpen
+// The push constants of the pass, as Prism.SharpenConstants packs them.
+PRISM_PUSH_CONSTANTS
 {
-    vec4 settings;     // Sharpening strength in X, from 0 for none to 1.
+    vec4  settings;              // Sharpening strength in X, from 0 for none to 1.
+    uvec2 sceneColorEntries;     // Texture and sampler table entries of the scene color.
 };
 
 // Upscaled scene color: pre-exposed linear radiance, premultiplied by the coverage in alpha.
-uniform sampler2D sceneColor;
+#define sceneColor prismTexture2D(none, sceneColorEntries.x, sceneColorEntries.y)
 
 out vec4 fragment;
 

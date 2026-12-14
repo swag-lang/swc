@@ -6,7 +6,7 @@ using Core, Core.Math
 // Paints `inside` over the pixels of `rect` (left, top, right, bottom) and `outside` elsewhere.
 const PaintFragment = """
     #version 450
-    layout(std140) uniform Paint { vec4 inside; vec4 outside; vec4 rect; };
+    PRISM_PUSH_CONSTANTS { vec4 inside; vec4 outside; vec4 rect; };
     out vec4 fragment;
     void main()
     {
@@ -16,8 +16,8 @@ const PaintFragment = """
     }
     """
 
-// Constants of `PaintFragment`, in std140 layout.
-struct PaintUniforms
+// Push constants of `PaintFragment`.
+struct PaintConstants
 {
     inside:  Vector4
     outside: Vector4
@@ -27,9 +27,9 @@ struct PaintUniforms
 // Draws a known scene color with `PaintFragment`.
 struct PaintPass
 {
-    pipeline: PipelineHandle
-    color:    GraphResource
-    uniforms: PaintUniforms
+    pipeline:  PipelineHandle
+    color:     GraphResource
+    constants: PaintConstants
 }
 
 impl IRenderPass for PaintPass
@@ -38,7 +38,7 @@ impl IRenderPass for PaintPass
     {
         commands.beginPass(graph.target(.color), {})
         commands.setPipeline(.pipeline)
-        commands.setUniforms(0, .uniforms)
+        commands.setPushConstants(.constants)
         commands.draw(3)
         commands.endPass()
     }
@@ -47,12 +47,11 @@ impl IRenderPass for PaintPass
 // Creates the pipeline of `PaintFragment`, drawing into a 16-bit float target.
 func paintPipeline(gpu: IDevice)->PipelineHandle
 {
-    let blocks: [1] string = ["Paint"]
     return expect gpu.createPipeline({shaders: {cast(string, PostProcess.FullScreenShader), PaintFragment},
-                                      uniformBlocks: blocks,
                                       cullMode: .None,
                                       depthTest: false,
-                                      attachments: {color: .Rgba16Float, samples: 1}})
+                                      attachments: {color: .Rgba16Float, samples: 1},
+                                      pushConstantBytes: cast(u32, #sizeof(PaintConstants))})
 }
 
 // Paints a square scene color, runs the post-processing `settings` asks for and the output
@@ -70,7 +69,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     var output:    ToneMapPass
     var recorders: Array!{IRenderPass}
     graph.begin()
-    let scene = graph.createTarget("scene", {width: size, height: size, format: .Rgba16Float, sampled: true})
+    let scene = graph.createTarget("scene", {width: size, height: size, format: .Rgba16Float, sampled: true}, descriptors: true)
     let shown = graph.importTarget("display", display)
     painter.color = scene
     graph.write(graph.addPass("paint"), scene)
@@ -80,12 +79,12 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     if settings.resolution.sharpness > 0
     {
         expect renderer.upscaler.prepareSharpen(gpu, cast(string, PostProcess.FullScreenShader))
-        lit = renderer.upscaler.declareSharpen(graph, scene, size, size, settings.resolution.sharpness)
+        lit = renderer.upscaler.declareSharpen(graph, scene, size, size, settings.resolution.sharpness, renderer.clampEntry.index)
         recorders.add(ref renderer.upscaler.sharpen)
     }
 
-    output = {pipeline: renderer.toneMapPipeline, sceneColor: lit, display: shown}
-    output.uniforms.toneMapper = cast(s32, ToneMapper.Clamp)
+    output = {pipeline: renderer.toneMapPipeline, sceneColor: lit, display: shown, sampler: renderer.clampEntry.index}
+    output.constants.toneMapper = cast(s32, ToneMapper.Clamp)
     renderer.post.declare(graph, lit, settings, ref output, ref recorders)
 
     let mapped = graph.addPass("output")
@@ -133,7 +132,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     // An 8 by 8 square of 0.8 in the middle of black: a sum of 51.2, an average of 0.0125.
     var settings: RenderSettings
     settings.bloom = {intensity: 1, levels: 4}
-    let paint = PaintPass{pipeline: pipeline, uniforms: {inside: {0.8, 0.8, 0.8, 1}, outside: {0, 0, 0, 1}, rect: {28, 28, 36, 36}}}
+    let paint = PaintPass{pipeline: pipeline, constants: {inside: {0.8, 0.8, 0.8, 1}, outside: {0, 0, 0, 1}, rect: {28, 28, 36, 36}}}
     showPainted(gpu, ref renderer, ref graph, display, paint, settings)
 
     let post = ref renderer.post
@@ -225,14 +224,14 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     }
 
     // A uniform frame meters to the EV100 of its luminance, within half a bin.
-    let uniform = PaintPass{pipeline: pipeline, uniforms: {inside: {0.5, 0.5, 0.5, 1}, outside: {0.5, 0.5, 0.5, 1}}}
+    let uniform = PaintPass{pipeline: pipeline, constants: {inside: {0.5, 0.5, 0.5, 1}, outside: {0.5, 0.5, 0.5, 1}}}
     showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
     let scale = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
     Swag.require(Math.abs(Exposure{scale}.ev100() - Math.log2(4_f32)) < 0.26)
     Swag.require(Math.abs(cast(s32, (expect gpu.readTarget(display)).pixelColor(10, 10).r) - srgbCode(0.5 * scale)) <= 2)
 
     // Half the frame a hundred times brighter: the average of the middle percentiles lies between.
-    let split = PaintPass{pipeline: pipeline, uniforms: {inside: {2, 2, 2, 1}, outside: {0.02, 0.02, 0.02, 1}, rect: {66, 0, Size, Size}}}
+    let split = PaintPass{pipeline: pipeline, constants: {inside: {2, 2, 2, 1}, outside: {0.02, 0.02, 0.02, 1}, rect: {66, 0, Size, Size}}}
     showPainted(gpu, ref renderer, ref graph, display, split, settings, Size)
     let splitScale = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
     let ev         = Exposure{splitScale}.ev100()
@@ -278,7 +277,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     // A flat field must also survive sharpening at radiances above 1000.
     settings.resolution.sharpness = 1
-    let paint = PaintPass{pipeline: pipeline, uniforms: {outside: {4096, 0.25, 0.5, 1}}}
+    let paint = PaintPass{pipeline: pipeline, constants: {outside: {4096, 0.25, 0.5, 1}}}
     showPainted(gpu, ref renderer, ref graph, display, paint, settings, 67)
 
     let post = ref renderer.post

@@ -234,6 +234,7 @@ struct Renderer
     transmissionRefreshPipeline: PipelineHandle
     defaultSampler:     SamplerHandle      // Trilinear and repeating, for textures without a glTF sampler.
     clampSampler:       SamplerHandle      // Trilinear and clamped, for the transmission copy.
+    clampEntry:         Descriptor         // Sampler table entry of `clampSampler`, for the full-screen passes and thin shadow maps.
     baker:              EnvironmentBaker
     environment:        maybe *Environment     // Environment of following frames, one of `environments`; the studio when the first frame finds none.
     environments:       Array!{CachedEnvironment}
@@ -253,7 +254,6 @@ struct Renderer
     packFiles:           maybe *Streaming.FileSource
     defaultMaterial:    u32
     streamingProxyBound: f32 = -1
-    filterSamplerEntry: Descriptor                  // Linear clamped reads of thin shadow maps.
     defaultEntry:       Descriptor                  // Sampler table entry of `defaultSampler`.
     materialBuffer:     ElementArray                // `materialTable` on the GPU, read by the forward shaders.
     materialsDirty:     DirtyRecords                // Records of `materialTable` that `materialBuffer` does not hold yet.
@@ -430,6 +430,7 @@ impl Renderer
         result.defaultSampler = try device.createSampler({maxAnisotropy: 16})
         result.defaultEntry   = try device.createSamplerDescriptor(result.defaultSampler)
         result.clampSampler   = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge})
+        result.clampEntry     = try device.createSamplerDescriptor(result.clampSampler)
         if result.lighting
         {
             try result.lightGrid.prepare(device)
@@ -450,29 +451,22 @@ impl Renderer
         return result
     }
 
-    private const CopyBlocks:          [1] string = ["Copy"]
-    private const CopySamplers:        [1] string = ["sceneColor"]
-    private const CompositionBlocks:   [1] string = ["Composition"]
-    private const CompositionSamplers: [1] string = ["viewColor"]
-
     // Returns the description of the output pass, which tone maps the scene color.
     private func toneMapDesc()->PipelineDesc
     {
         return {shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
-                uniformBlocks: ToneMapPass.UniformBlocks,
-                samplers: ToneMapPass.Samplers,
                 cullMode: .None,
-                depthTest: false}
+                depthTest: false,
+                pushConstantBytes: cast(u32, #sizeof(OutputConstants))}
     }
 
     // Returns the description of the pass that copies the opaque scene for transmission.
     private func copyDesc()->PipelineDesc
     {
         return {shaders: {cast(string, FullScreenShader), cast(string, CopyShader)},
-                uniformBlocks: CopyBlocks,
-                samplers: CopySamplers,
                 cullMode: .None,
-                depthTest: false}
+                depthTest: false,
+                pushConstantBytes: cast(u32, #sizeof(CopyConstants))}
     }
 
     // Returns the description of the environment drawn behind the scene, of fragment stage
@@ -491,7 +485,7 @@ impl Renderer
     private func compositionDesc()->PipelineDesc
     {
         return {shaders: {cast(string, ComposeVertex), cast(string, ComposeShader)},
-                uniformBlocks: CompositionBlocks, samplers: CompositionSamplers, cullMode: .None, depthTest: false, depthWrite: false}
+                cullMode: .None, depthTest: false, depthWrite: false, pushConstantBytes: cast(u32, #sizeof(CompositionConstants))}
     }
 
     // Returns the description of the resolve of the exact alpha layers.
@@ -681,7 +675,7 @@ impl Renderer
         .device.destroyPipeline(.streamDepth)
         .materialBuffer.release(.device)
         .drawTable.release(.device)
-        .device.destroyDescriptor(.filterSamplerEntry)
+        .device.destroyDescriptor(.clampEntry)
         .device.destroySampler(.clampSampler)
         .deformation.destroy(.device)
         .lightGrid.release(.device)
@@ -1776,7 +1770,7 @@ impl Renderer
         var gbufferPass     = GBufferPass{renderer: me, world: world, frame: frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
         var forwardPass     = ForwardPass{renderer: me, world: world, frame: frame}
         var overlayContext: OverlayContext
-        var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline}
+        var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
         var transparentPass = TransparentPass{renderer: me, world: world, frame: frame}
         var behindGlass: TransparentPass
         var overlappingBack  = transparentPass
@@ -1795,10 +1789,10 @@ impl Renderer
         var glassHistory: ScreenDispatch
         var glassSpatial: ScreenDispatch
         var glassRefraction: GlassRefractionPass
-        var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
-        outputPass.uniforms.background = background
-        outputPass.uniforms.toneMapper = cast(s32, .settings.toneMapper)
-        copyPass.uniforms.background   = backgroundRadiance(background, .settings.background == .Environment)
+        var outputPass      = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
+        outputPass.constants.background = background
+        outputPass.constants.toneMapper = cast(s32, .settings.toneMapper)
+        copyPass.constants.background   = backgroundRadiance(background, .settings.background == .Environment)
         if overlays.count
         {
             let range = camera.depthRange()
@@ -1862,9 +1856,7 @@ impl Renderer
             .itemsPerList = me.settings.drawsPerList
             .balancing    = me.settings.balanceLists
             .aliasing     = me.settings.aliasTransients
-            let sceneColor = .createTarget("scene color", sceneColorDesc,
-                                           antiAliasing or upscaling or sceneColorDesc.sampledDepth or
-                                           (transmits and me.transparentKeys.count > 1 and me.transmissionRefreshPipeline.isValid()))
+            let sceneColor = .createTarget("scene color", sceneColorDesc, descriptors: true)
             let display    = .importTarget("display", target)
             var inputs:       Array!{GraphResource}
             var inputTargets: Array!{TargetHandle}
@@ -2608,7 +2600,8 @@ impl Renderer
             if screenSpace and me.screenSpace.lit.isValid()
             {
                 let litCopy = me.screenSpace.declareLitCopy(ref me.graph, me.copyPipeline, sceneColor)
-                litCopy.uniforms = copyPass.uniforms
+                litCopy.constants = copyPass.constants
+                litCopy.sampler   = copyPass.sampler
                 recorders.add(litCopy)
             }
 
@@ -2649,7 +2642,7 @@ impl Renderer
             if sharpness > 0 or me.overlayOutput.draws.count
             {
                 try me.upscaler.prepareSharpen(me.device, cast(string, FullScreenShader))
-                lit = me.upscaler.declareSharpen(graph, lit, outputWidth, outputHeight, sharpness)
+                lit = me.upscaler.declareSharpen(graph, lit, outputWidth, outputHeight, sharpness, me.clampEntry.index)
                 recorders.add(ref me.upscaler.sharpen)
                 me.overlayOutput.declare(graph, lit, ref recorders)
             }
@@ -2894,18 +2887,36 @@ impl Renderer
         defer swap(ref .graph.history, ref history)
         .graph.beginView()
 
+        // Each source is read through a texture table entry of its own, released once the
+        // composition no longer reads it.
+        let device  = .device
         let display = .graph.importTarget("composed display", target)
         let pass    = .graph.addPass("compose views")
-        var sources: HashSet!{u32}
-        for view in views where not sources.contains(view.source.id)
+        var sources: HashTable!{u32, Descriptor}
+        defer
         {
-            discard sources.add(view.source.id)
-            .graph.read(pass, .graph.importTarget("view output", view.source))
+            for _, descriptor in sources
+            {
+                device.destroyDescriptor(descriptor)
+            }
+        }
+
+        var entries: Array!{u32}
+        for view in views
+        {
+            var found = sources.tryFind(view.source.id)
+            if not found
+            {
+                found = sources.add(view.source.id, try device.createTargetDescriptor(view.source))
+                .graph.read(pass, .graph.importTarget("view output", view.source))
+            }
+
+            entries.add(found.value.index)
         }
 
         .graph.write(pass, display)
-        var composition = ComposeViewsPass{display: display, desc: desc, background: background,
-                                           pipeline: .compositionPipeline, views: views}
+        var composition = ComposeViewsPass{display: display, desc: desc, background: background, pipeline: .compositionPipeline,
+                                           sampler: .clampEntry.index, views: views, entries: entries.toSlice()}
         let recorders: [1] IRenderPass = [ref composition]
         try .executeViewGraph(recorders, null)
     }
@@ -3318,11 +3329,6 @@ private impl Renderer
             }
         }
 
-        if request.textures.count and not .filterSamplerEntry.isValid()
-        {
-            .filterSamplerEntry = try .device.createSamplerDescriptor(.clampSampler)
-        }
-
         for input in request.textures
         {
             var found = .viewDescriptors.tryFind(input.target.id)
@@ -3336,7 +3342,7 @@ private impl Renderer
             bound += 1
             .materials[material].viewTextures   |= 1_u64 << slot
             .materialTable[material].emissive.w = cast(f32, .materials[material].viewTextures)
-            .materialTable[material].maps[slot] = {found.value.index, .filterSamplerEntry.index}
+            .materialTable[material].maps[slot] = {found.value.index, .clampEntry.index}
             .materialsDirty.mark(material)
         }
 
@@ -4048,16 +4054,11 @@ private impl Renderer
             {
                 if not shadow.retained
                 {
-                    if not .filterSamplerEntry.isValid()
-                    {
-                        .filterSamplerEntry = try .device.createSamplerDescriptor(.clampSampler)
-                    }
-
                     try shadow.prepareFilter(.device)
                 }
 
                 .lightGrid.shadowViews[index].words[26] = shadow.filterEntry.index
-                .lightGrid.shadowViews[index].words[27] = .filterSamplerEntry.index
+                .lightGrid.shadowViews[index].words[27] = .clampEntry.index
             }
         }
 

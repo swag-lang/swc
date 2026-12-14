@@ -2,10 +2,11 @@
 
 using Core, Core.Math
 
-// Constants of the transmission copy, in std140 layout.
-struct CopyUniforms
+// Push constants of the transmission copy.
+struct CopyConstants
 {
-    background: Vector4     // Linear background radiance under the uncovered samples, pre-exposed.
+    background: Vector4         // Linear background radiance under the uncovered samples, pre-exposed.
+    sceneColor: ColorSource     // Table entries of the resolved scene color.
 }
 
 // Exclusive pixel bounds of the transmission area that one copy or downsample writes.
@@ -85,12 +86,12 @@ struct TransmissionCopyPass
     downsample: PipelineHandle     // Builds each level from the one above; none to use blits.
     refresh:    PipelineHandle     // Updates a region of an existing copy through a storage image.
     region:     TransmissionRegion
-    sampler:    Descriptor
+    sampler:    Descriptor     // Sampler table entry the scene color is read with.
     width:      u32     // Size of the first level of the copy.
     height:     u32
     sceneColor: GraphResource     // Resolved scene color behind the glass.
     copy:       GraphResource     // Mip-chained texture it fills.
-    uniforms:   CopyUniforms
+    constants:  CopyConstants
 }
 
 impl IRenderPass for TransmissionCopyPass
@@ -105,7 +106,7 @@ impl IRenderPass for TransmissionCopyPass
             let source      = graph.textureDescriptor(.sceneColor)
             let destination = graph.storageDescriptor(.copy)
             commands.setPipeline(.refresh)
-            commands.setPushConstants(TransmissionRefreshConstants{source.index, destination.index, .sampler.index, 0, region, .uniforms.background})
+            commands.setPushConstants(TransmissionRefreshConstants{source.index, destination.index, .sampler.index, 0, region, .constants.background})
             commands.dispatch((region.right - region.left + 7) / 8, (region.bottom - region.top + 7) / 8)
             commands.barrier({resource: .Texture, texture: copy, before: .ShaderWrite, after: .ShaderWrite, levelCount: 1})
         }
@@ -113,8 +114,9 @@ impl IRenderPass for TransmissionCopyPass
         {
             commands.beginTexturePass({copy}, {})
             commands.setPipeline(.pipeline)
-            commands.setUniforms(0, .uniforms)
-            bindColor(graph, commands, 0, .sceneColor)
+            var constants = .constants
+            constants.sceneColor = ColorSource.of(graph, .sceneColor, .sampler.index)
+            commands.setPushConstants(constants)
             commands.draw(3)
             commands.endPass()
 

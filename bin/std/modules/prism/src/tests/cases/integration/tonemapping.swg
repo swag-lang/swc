@@ -117,15 +117,15 @@ impl IRenderPass for FillPass
     defer graph.release(gpu)
 
     // Draws the scene color `color` through the output pass and returns the displayed pixel.
-    func show(graph: *RenderGraph, gpu: IDevice, pipeline: PipelineHandle, display: TargetHandle, color: Vector4, mapper: ToneMapper)->Pixel.Color
+    func show(graph: *RenderGraph, gpu: IDevice, renderer: *const Renderer, display: TargetHandle, color: Vector4, mapper: ToneMapper)->Pixel.Color
     {
         graph.begin()
-        let scene  = graph.createTarget("scene", {width: 4, height: 4, format: .Rgba16Float, sampled: true})
+        let scene  = graph.createTarget("scene", {width: 4, height: 4, format: .Rgba16Float, sampled: true}, descriptors: true)
         let shown  = graph.importTarget("display", display)
         var fill   = FillPass{scene, color}
-        var output = ToneMapPass{pipeline: pipeline, sceneColor: scene, display: shown}
-        output.uniforms.background = {0.25, 0.5, 0.75, 1}
-        output.uniforms.toneMapper = cast(s32, mapper)
+        var output = ToneMapPass{pipeline: renderer.toneMapPipeline, sceneColor: scene, display: shown, sampler: renderer.clampEntry.index}
+        output.constants.background = {0.25, 0.5, 0.75, 1}
+        output.constants.toneMapper = cast(s32, mapper)
         graph.write(graph.addPass("fill"), scene)
         let mapped = graph.addPass("output")
         graph.read(mapped, scene)
@@ -149,19 +149,19 @@ impl IRenderPass for FillPass
     for color in colors
     {
         let hdr = Vector4{color.x, color.y, color.z, 1}
-        requireShown(show(ref graph, gpu, renderer.toneMapPipeline, display, hdr, .PbrNeutral), pbrNeutral(color))
-        requireShown(show(ref graph, gpu, renderer.toneMapPipeline, display, hdr, .Aces), aces(color))
-        requireShown(show(ref graph, gpu, renderer.toneMapPipeline, display, hdr, .Clamp), color)
-        requireShown(show(ref graph, gpu, renderer.toneMapPipeline, display, hdr, .Agx), agx(color))
-        requireShown(show(ref graph, gpu, renderer.toneMapPipeline, display, hdr, .AgxPunchy), agx(color, true))
+        requireShown(show(ref graph, gpu, ref renderer, display, hdr, .PbrNeutral), pbrNeutral(color))
+        requireShown(show(ref graph, gpu, ref renderer, display, hdr, .Aces), aces(color))
+        requireShown(show(ref graph, gpu, ref renderer, display, hdr, .Clamp), color)
+        requireShown(show(ref graph, gpu, ref renderer, display, hdr, .Agx), agx(color))
+        requireShown(show(ref graph, gpu, ref renderer, display, hdr, .AgxPunchy), agx(color, true))
     }
 
     // The Punchy look deepens a dark gray and strengthens the hue of a colored pixel.
     let dark = Vector4{0.05, 0.05, 0.05, 1}
-    Swag.require(show(ref graph, gpu, renderer.toneMapPipeline, display, dark, .AgxPunchy).r < show(ref graph, gpu, renderer.toneMapPipeline, display, dark, .Agx).r)
+    Swag.require(show(ref graph, gpu, ref renderer, display, dark, .AgxPunchy).r < show(ref graph, gpu, ref renderer, display, dark, .Agx).r)
     let red    = Vector4{0.4, 0.08, 0.04, 1}
-    let plain  = show(ref graph, gpu, renderer.toneMapPipeline, display, red, .Agx)
-    let punchy = show(ref graph, gpu, renderer.toneMapPipeline, display, red, .AgxPunchy)
+    let plain  = show(ref graph, gpu, ref renderer, display, red, .Agx)
+    let punchy = show(ref graph, gpu, ref renderer, display, red, .AgxPunchy)
     Swag.require(cast(s32, punchy.r) - cast(s32, punchy.g) > cast(s32, plain.r) - cast(s32, plain.g))
 
     // A gray ramp of one stop per step, from far below middle gray to well above white, maps
@@ -171,7 +171,7 @@ impl IRenderPass for FillPass
     for stop in -8 to 3
     {
         let gray  = Math.exp2(cast(f32, stop))
-        let shown = show(ref graph, gpu, renderer.toneMapPipeline, display, {gray, gray, gray, 1}, .Agx)
+        let shown = show(ref graph, gpu, ref renderer, display, {gray, gray, gray, 1}, .Agx)
         requireShown(shown, agx({gray, gray, gray}))
         Swag.require(cast(s32, shown.r) >= previous)
         previous = shown.r
@@ -180,6 +180,6 @@ impl IRenderPass for FillPass
     Swag.require(previous < 255)
 
     // Nothing covers the scene color: the background shows as given.
-    let empty = show(ref graph, gpu, renderer.toneMapPipeline, display, {0, 0, 0, 0}, .PbrNeutral)
+    let empty = show(ref graph, gpu, ref renderer, display, {0, 0, 0, 0}, .PbrNeutral)
     Swag.require(empty.r == 64 and empty.g == 128 and empty.b == 191)
 }

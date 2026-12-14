@@ -60,13 +60,22 @@ struct ViewComposition
     }
 }
 
+// Push constants of the composition of one view.
+internal struct CompositionConstants
+{
+    region: Vector4         // Destination rectangle in clip space: corner, then size.
+    source: ColorSource     // Table entries of the view output.
+}
+
 internal struct ComposeViewsPass
 {
     display:    GraphResource
     desc:       TargetDesc
     background: Vector4
     pipeline:   PipelineHandle
+    sampler:    u32                               // Sampler table entry the view outputs are read with.
     views:      [..] const ViewComposition = []
+    entries:    [..] const u32 = []               // Texture table entry of the source of each view.
 }
 
 internal impl IRenderPass for ComposeViewsPass
@@ -79,13 +88,12 @@ internal impl IRenderPass for ComposeViewsPass
             commands.setPipeline(.pipeline)
             let xScale = 2 / cast(f32, .desc.width)
             let yScale = 2 / cast(f32, .desc.height)
-            for view in .views
+            for view, index in .views
             {
                 let region = view.region
                 let bounds = Vector4{cast(f32, region.x) * xScale - 1, cast(f32, region.y) * yScale - 1,
                                      cast(f32, region.width) * xScale, cast(f32, region.height) * yScale}
-                commands.setUniforms(0, bounds)
-                commands.setTexture(0, view.source)
+                commands.setPushConstants(CompositionConstants{bounds, {.entries[index], .sampler}})
                 commands.draw(6)
             }
         }

@@ -1,12 +1,14 @@
 #version 450
 
-layout(std140) uniform Output
+// The push constants of the pass, as Prism.OutputConstants packs them.
+PRISM_PUSH_CONSTANTS
 {
     vec4  background;     // Display color shown where nothing was drawn.
     ivec4 options;        // Tone mapper in X: 0 PBR Neutral, 1 ACES, 2 clamp, 3 AgX, 4 AgX Punchy; bloom levels in Y.
     uvec4 resources;      // Bloom chain, first bloom texel, exposure state and local map entries.
     vec4  post;           // Bloom intensity, then the width and height of bloom level zero.
     vec4  local;          // Local strength, source width and height, then local map spacing.
+    uvec2 sceneColorEntries;     // Texture and sampler table entries of the scene color.
 };
 
 PRISM_BUFFER(BloomChain) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(bloomChains);
@@ -14,7 +16,7 @@ PRISM_BUFFER(ExposureState) { vec4 state; } PRISM_BUFFER_INSTANCE(exposureStates
 PRISM_BUFFER(LocalExposure) { vec4 cells[]; } PRISM_BUFFER_INSTANCE(localExposureMaps);
 
 // Resolved scene color: pre-exposed linear radiance, premultiplied by the coverage in alpha.
-uniform sampler2D sceneColor;
+#define sceneColor prismTexture2D(none, sceneColorEntries.x, sceneColorEntries.y)
 
 out vec4 fragment;
 

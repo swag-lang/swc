@@ -3,12 +3,14 @@
 // Copies the resolved scene behind the glass into the source of transmission, the uncovered samples
 // filled with the background radiance.
 
-layout(std140) uniform Copy
+// The push constants of the pass, as Prism.CopyConstants packs them.
+PRISM_PUSH_CONSTANTS
 {
-    vec4 background;     // Linear, pre-exposed radiance under uncovered samples.
+    vec4  background;            // Linear, pre-exposed radiance under uncovered samples.
+    uvec2 sceneColorEntries;     // Texture and sampler table entries of the resolved scene.
 };
 
-uniform sampler2D sceneColor;
+#define sceneColor prismTexture2D(none, sceneColorEntries.x, sceneColorEntries.y)
 
 out vec4 fragment;
 

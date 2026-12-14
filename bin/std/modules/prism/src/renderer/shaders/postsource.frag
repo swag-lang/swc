@@ -5,8 +5,14 @@
 // weights add up to one, so the average of the frame is kept and a single bright pixel does not
 // flicker as the frame moves.
 
+// The push constants of the pass: the texture and sampler table entries of the scene color.
+PRISM_PUSH_CONSTANTS
+{
+    uvec2 sceneColorEntries;
+};
+
 // Resolved scene color: pre-exposed linear radiance, premultiplied by the coverage in alpha.
-uniform sampler2D sceneColor;
+#define sceneColor prismTexture2D(none, sceneColorEntries.x, sceneColorEntries.y)
 
 out vec4 fragment;
 

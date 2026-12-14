@@ -64,7 +64,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
 // A scene records a depth prepass that clears an HDR target, a forward pass that resumes it, sets
 // the frame uniforms once and draws each placed primitive after binding its buffers and pushing
 // the indices of its records, then an output pass that clears the target to the background and
-// maps the HDR target into it.
+// maps the HDR target into it, read through the bindless tables.
 #test
 {
     var device: RecordingDevice
@@ -75,8 +75,11 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
 
     let output = passes[2].commands
     Swag.require(output[0].kind == .BeginPass and output[0].clearColor.z == 0.3)
-    Swag.require(output[3].kind == .SetTargetTexture and output[3].target.id == passes[0].commands[0].target.id)
-    Swag.require(output[4].kind == .Draw and output[4].count == 3)
+    Swag.require(output[2].kind == .SetPushConstants)
+    var mapped: Prism.OutputConstants
+    Memory.copy(ref mapped, (unwrap passes[2].uniforms.buffer) + output[2].dataOffset, #sizeof(Prism.OutputConstants))
+    Swag.require(mapped.sceneColor.texture != 0 and mapped.sceneColor.sampler != 0)
+    Swag.require(output[3].kind == .Draw and output[3].count == 3)
 
     let prepass = passes[0].commands
     Swag.require(prepass[0].kind == .BeginPass and not prepass[0].keep and prepass[0].clearColor.w == 0)

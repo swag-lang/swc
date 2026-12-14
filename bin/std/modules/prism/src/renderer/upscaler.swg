@@ -27,19 +27,21 @@ struct TemporalUpscaleConstants
     response:          f32
 }
 
-// Constants of `shaders/sharpen.frag`, in std140 layout.
-struct SharpenUniforms
+// Push constants of `shaders/sharpen.frag`.
+struct SharpenConstants
 {
-    settings: Vector4     // Strength in X.
+    settings:   Vector4         // Strength in X.
+    sceneColor: ColorSource     // Table entries of the scene color it sharpens.
 }
 
 // Draws the sharpened scene color, texel for texel, into the output color.
 struct SharpenPass
 {
-    pipeline: PipelineHandle
-    source:   GraphResource     // Upscaled or anti-aliased scene color: a texture, or a target.
-    target:   GraphResource     // Output color it draws into.
-    uniforms: SharpenUniforms
+    pipeline:  PipelineHandle
+    source:    GraphResource     // Upscaled or anti-aliased scene color: a texture, or a target.
+    target:    GraphResource     // Output color it draws into.
+    sampler:   u32               // Sampler table entry the source is read with.
+    constants: SharpenConstants
 }
 
 impl IRenderPass for SharpenPass
@@ -48,8 +50,9 @@ impl IRenderPass for SharpenPass
     {
         commands.beginPass(graph.target(.target), {})
         commands.setPipeline(.pipeline)
-        commands.setUniforms(0, .uniforms)
-        bindColor(graph, commands, 0, .source)
+        var constants = .constants
+        constants.sceneColor = ColorSource.of(graph, .source, .sampler)
+        commands.setPushConstants(constants)
         commands.draw(3)
         commands.endPass()
     }
@@ -102,18 +105,14 @@ impl Upscaler
     // Returns the description of the output color of a frame of `width` by `height` pixels.
     func outputDesc(width, height: u32)->TargetDesc => {width: width, height: height, samples: 1, format: OutputFormat, sampled: true}
 
-    private const SharpenBlocks:   [1] string = ["Sharpen"]
-    private const SharpenSamplers: [1] string = ["sceneColor"]
-
     // Returns the description of the sharpening pass.
     private func sharpenDesc(fullScreenVertex: string)->PipelineDesc
     {
         return {shaders: {fullScreenVertex, cast(string, SharpenSource)},
-                uniformBlocks: SharpenBlocks,
-                samplers: SharpenSamplers,
                 cullMode: .None,
                 depthTest: false,
-                attachments: {color: OutputFormat, samples: 1}}
+                attachments: {color: OutputFormat, samples: 1},
+                pushConstantBytes: cast(u32, #sizeof(SharpenConstants))}
     }
 
     // Starts building the pipelines of both upscalers and of the sharpening pass on the shared
@@ -249,12 +248,13 @@ impl Upscaler
     }
 
     // Declares the sharpening of `source`, the scene color at the output size, by `sharpness`
-    // into a new output color of `width` by `height`, and returns it; its recorder is `.sharpen`.
-    // A sharpness of zero copies the scene color.
-    mtd declareSharpen(graph: *RenderGraph, source: GraphResource, width, height: u32, sharpness: f32)->GraphResource
+    // into a new output color of `width` by `height`, read with sampler table entry `sampler`, and
+    // returns it; its recorder is `.sharpen`. A sharpness of zero copies the scene color.
+    mtd declareSharpen(graph: *RenderGraph, source: GraphResource, width, height: u32, sharpness: f32, sampler: u32)->GraphResource
     {
-        let target = graph.createTarget("output color", outputDesc(width, height))
-        .sharpen = SharpenPass{pipeline: .sharpenPipeline, source: source, target: target, uniforms: {settings: {Math.clamp(sharpness, 0, 1), 0, 0, 0}}}
+        let target = graph.createTarget("output color", outputDesc(width, height), descriptors: true)
+        .sharpen = SharpenPass{pipeline: .sharpenPipeline, source: source, target: target, sampler: sampler,
+                               constants: {settings: {Math.clamp(sharpness, 0, 1), 0, 0, 0}}}
         let pass = graph.addPass("sharpen")
         graph.read(pass, source)
         graph.write(pass, target)

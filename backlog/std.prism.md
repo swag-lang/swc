@@ -27,7 +27,8 @@ follows these rules even while the engine is small:
 - Rendering never reads the authored `Prism.Scene` while it changes. An extract step copies what
   a frame needs into a render world laid out for iteration (arrays of transforms, bounds, draw
   keys), so simulation of frame N can run while frame N - 1 is recorded and frame N - 2 is on the
-  GPU (std.prism.015).
+  GPU. The thread that changes the scene hands the slots it changed to the renderer's copy
+  through a `Prism.WorldHandoff`, without a lock.
 - Commands are recorded in parallel into independent `Prism.CommandList` values, one per job, and
   only submission is serialized, on the thread that owns the device (std.prism.014). The command
   list is backend-neutral data, translated by the device at submission.
@@ -135,15 +136,33 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   in parallel through `Core.Threading.TaskGraph`. Large frames also sort the opaque, transparent
   and shadow keys independently once the device thread has resolved pipelines and assigned draw
   indices. Pass declaration, resource compilation and submission still run in order.
-- Next: put CPU preparation and GPU recording in one task graph with submission pinned to the
-  device thread. `Prism.View` still runs on a `Threading.Thread`.
+- Evidence: a `Prism.View` frame is one `Core.Threading.TaskGraph` (`Renderer.renderPrepared`).
+  Its first job brings the world up to date: it applies what an attached `Prism.WorldHandoff`
+  carried, or poses the extracted world with the players. Culling, the draw table, streaming
+  demand and lighting bounds wait for it and read the world's counts when they run, not when the
+  graph is built, so the job may add or remove instances. It runs on the pool for a world of at
+  least `RenderWorld.CullBatch` slots and on the view's thread otherwise. On lavapipe (4 shared
+  cores, loaded, one run each, medians of 280 frames at 64x64), the animated fox measured a
+  frame CPU time of 4.8 ms before, 8.3 ms with the job always on the pool, where waking a worker
+  costs more than the 0.01 ms of posing, and 5.7 ms on the view's thread. A 16 384-instance grid
+  with 64 instances moved per frame by another thread publishes and receives in 0.005 ms each,
+  where extracting it takes 6 to 9 ms. Recording and submission are caller jobs on the view's
+  thread.
+- Next: the draw job of that graph still starts and waits for graphs of its own on the view's
+  thread: `prepareViewJobs` (draw preparation, light grid, shadow planning and culling, sort,
+  traced scene) and the `parallel for` that records the passes of `RenderGraph.execute`. The
+  scene's extraction and upload and the environment bake run on the view's thread before the
+  graph, and the view's loop waits for each frame, so the preparation of frame N + 1 cannot
+  overlap the recording of frame N. Make the view's device thread a `Swag.Executor`, pin the
+  device jobs to it with `TaskGraph.pin`, spawn those stages as jobs of the frame's graph instead
+  of nested runs, then let the next frame's preparation start while the current one records.
 - The built-in passes use the graphics queue. The pool reuses lifetimes in declaration order,
   and the first use of a resource assumes the queue of that pass. Moving compute to a separate
   queue requires dependencies for pool reuse, histories across frames and graphics uploads.
   Compare the resulting overlap on a device with independent queues.
 - Done when: the forward renderer and a shadow pass run as such a graph, adding a pass needs no
   manual barrier or lifetime code, and CPU recording time falls as workers are added.
-- Related: std.prism.014, std.prism.015, std.prism.022, std.prism.027, std.core.064
+- Related: std.prism.014, std.prism.022, std.prism.027, std.core.064
 
 ### std.prism.010 — Share the Vulkan frames of Prism with the OpenGL GUI (done)
 
@@ -201,6 +220,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   compute. Extend page selection to shadow views. Measure the visibility-buffer resolve, mesh
   shaders where available, and compute rasterization for subpixel triangles against the
   current forward passes (std.prism.028).
+- Next: keep a GPU-resident copy of the instance arrays of `Prism.RenderWorld`, fed from its
+  change log as the draw table already is, and cull it in a compute pass there.
+  `RayScene.preparePlacements` still walks every slot when ray tracing is on. Store normal
+  matrices as 3 by 4 and boxes in their own cache lines once the GPU copy exists; the forward
+  shaders read two 4 by 4 matrices per draw record today, so changing the CPU layout alone gains
+  nothing. Lights and fog volumes travel whole with each `Prism.WorldHandoff`; log them as
+  instances are logged when their counts grow. Freed slots in the middle of the arrays stay
+  until reused: moving instances would need a handle-to-slot indirection, worth it only if a
+  measured scene keeps many holes.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
 - Related: std.prism.009, std.prism.010
@@ -331,48 +359,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Next: run the same comparison on a GPU driver whose recording scales (Intel Arc, Windows),
   where the tuner should settle on more parts than one per pass; then cut the cost per translated
   command (about 1 us on lavapipe).
-- Related: std.prism.009, std.prism.012, std.prism.015
-
-### std.prism.015 — Render from an extracted render world
-
-- Evidence: `Prism.RenderWorld` (`src/renderer/renderworld.swg`) holds one slot per instance in
-  separate arrays (world transform, normal matrix, world box as center and half extents, mesh,
-  mirroring, generation), plus the local boxes of every mesh and primitive. `extract` fills it
-  from a `Prism.Scene` in root and child order; `refresh(scene, nodes)` recomputes only the moved
-  nodes and their descendants; `add`, `setTransform` and `remove` change single instances under
-  stable `Prism.InstanceHandle` values (slot and generation). A node with `EXT_mesh_gpu_instancing`
-  instances places one slot per instance (`instancesOf`); the passes draw the instances of one
-  primitive in one instanced call (std.prism.012). The renderer draws only the world
-  and its own uploaded resources, never the scene. Culling tests instance boxes against the
-  frustum planes, then the primitive boxes of an instance that crosses a plane, so a single-node
-  building such as Sponza draws only its parts in view.
-- Evidence: the world logs every slot it places, deforms, adds or removes in a ring of serials
-  (`ChangeCursor`, `changedSlots`), written with one atomic add so parallel animation jobs can
-  log disjoint slots; a copy, a clear or a grown catalog starts a new log and its readers compare
-  every slot once. The draw table writes the records of the logged slots only (`DirtyRecords`
-  runs) and the temporal snapshot copies only those slots. New instances take the lowest free
-  slot and the free slots at the end are dropped, generations kept, so handles stay valid.
-  `Prism.WorldHandoff` carries the logged slots of a source world to a mirror on another thread
-  through three packets and atomic states, without a lock; a lagging reader makes the writer
-  accumulate, never drop. On the sandbox (4 shared cores, loaded; alternated runs), the
-  262 144-instance grid with 64 moved nodes per frame (`stress/renderworld.swg`) extracts in
-  60 ms and refreshes in 0.06 ms, both unchanged; the draw table went from 7.2 ms and 33 MB per
-  frame to 0.014 ms and 8 KB, the previous transforms from 2.9 ms to 0.002 ms. The animation of
-  1000 foxes stays within noise.
-- Next: let `Prism.View` render a world received through a `WorldHandoff` instead of the one it
-  extracts and animates on its own thread, with a safe detach while its worker runs. Feed a
-  GPU-resident copy of the instance arrays from the change log (std.prism.012) and cull it in a
-  compute pass there; `RayScene.preparePlacements` still walks every slot when ray tracing is
-  on. Lights and fog volumes travel whole with each hand-off; log them when their counts grow.
-  Holes in the middle of the slot arrays stay until reused: moving instances would need a
-  handle-to-slot indirection, worth it only if a measured scene keeps many holes. Store normal
-  matrices as 3 by 4 and boxes in their own cache lines once the GPU copy exists; the forward
-  shaders read two 4 by 4 matrices per draw record today, so changing the CPU layout alone gains
-  nothing. Let streaming (std.prism.024) fill the world through `add` and `remove` as cells load.
-- Done when: a scene whose transforms change every frame renders without a lock between the
-  thread that changes it and the renderer, and the extract cost grows with the number of changed
-  objects, not the scene size.
-- Related: std.prism.009, std.prism.012, std.prism.014, std.prism.024
+- Related: std.prism.009, std.prism.012
 
 ### std.prism.016 — Honor glTF samplers (done)
 
@@ -2912,7 +2899,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
       The current packs stream deferred geometry and images from a self-contained GLB resource.
       Give the catalog independent resource identities so cook outputs can be shared across
       mounts. Supply a camera-route policy that queries a spatial index by the current and
-      predicted position, using hysteresis at cell boundaries.
+      predicted position, using hysteresis at cell boundaries. Let a loaded cell place its
+      instances in the render world through `RenderWorld.add` and `remove`, so a cell costs its
+      own instances and reaches a view through its `Prism.WorldHandoff`, not a new extraction.
   11. Bound the work of individual uploads within the Vulkan memory ceiling. Stream bounded
       chunks through `UploadRing` on the transfer queue where available, including assets larger
       than one frame's upload budget. Measure p95 and p99 streaming CPU time, frame time, time
@@ -2996,7 +2985,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   frames with the glTF Sample Viewer at fixed times in the benchmark.
 - Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
   skinned characters animate within frame budget.
-- Related: std.prism.009, std.prism.015
+- Related: std.prism.009
 
 ### std.prism.026 — Report the cost of every pass and job
 

@@ -251,14 +251,23 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     Swag.require(explorer.sortColumn == column and explorer.descending == descending)
 }
 
-// A choice made in the sort page of the view options takes effect once, whatever the order
-// already was: choosing the descending order really reverses the listing.
+// The sort sheet uses radio choices for the criterion and one switch for the direction.
 #test
 {
     var host: Testing.HeadlessHost
     let window   = openMenuExplorer(ref host)
     let explorer = unwrap window.explorer
     requireSortOrder(explorer, 0, false)
+
+    var page: OptionSheet.Page
+    explorer.describeSortOptions(ref page)
+    Swag.require(page.rows.count == 5)
+    for index in 4
+    {
+        Swag.require(page.rows[index].kind == .Choice and page.rows[index].checked == (index == 0))
+    }
+
+    Swag.require(page.rows[4].kind == .Toggle and not page.rows[4].checked)
 
     chooseInViewSheet(explorer, [appStrings().explore_Sort, appStrings().cmd_SortDescending])
     waitMenuExplorer(ref host, window)
@@ -280,7 +289,7 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     waitMenuExplorer(ref host, window)
     requireSortOrder(explorer, 2, true)
 
-    chooseInViewSheet(explorer, [appStrings().explore_Sort, appStrings().cmd_SortAscending])
+    chooseInViewSheet(explorer, [appStrings().explore_Sort, appStrings().cmd_SortDescending])
     waitMenuExplorer(ref host, window)
     requireSortOrder(explorer, 2, false)
 }
@@ -305,7 +314,7 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     Swag.require(explorer.kindFilter == .All and not explorer.kindChip.isLocallyVisible())
 }
 
-// The view menu changes the view once, and its icon follows the mode without taking header width.
+// View commands change the listing while the options button stays fixed.
 #test
 {
     var host: Testing.HeadlessHost
@@ -313,52 +322,12 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     let explorer = unwrap window.explorer
     window.sendCommandEvent(ViewerCommands.Modes[1])
     Swag.require(explorer.mode == .Details)
-    Swag.require(explorer.modeMenu.text().count == 0 and explorer.modeMenu.icon == window.explorerModeIcon(.Details))
+    Swag.require(explorer.modeMenu.text().count == 0 and explorer.modeMenu.icon.index == cast(s32, ThemeIcons.Options))
     window.sendCommandEvent(ViewerCommands.Modes[3])
     Swag.require(explorer.mode == .Medium)
     window.sendCommandEvent(ViewerCommands.Boards[1])
     Swag.require(explorer.forced and explorer.forcedBoard == .Grid and explorer.grid.board == .Grid)
-    Swag.require(explorer.modeMenu.text().count == 0 and explorer.modeMenu.icon == window.explorerModeIcon(.Medium))
-
-    Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.ThumbnailCrops[0]).checked)
-    let settings    = explorer.previewSettings
-    var glyphs: Array!{s32}
-    let otherGroups = [cast([..] const string, ViewerCommands.Modes),
-                       cast([..] const string, ViewerCommands.Boards),
-                       cast([..] const string, ViewerCommands.Artwork)]
-    for commands in otherGroups
-    {
-        for command in commands
-        {
-            let state = window.sendComputeCommandStateEvent(command)
-            if not state.hidden and state.icon.isValid()
-            {
-                glyphs.add(state.icon.index)
-            }
-        }
-    }
-
-    for command, index in ViewerCommands.ThumbnailCrops
-    {
-        window.sendCommandEvent(command)
-        let state = window.sendComputeCommandStateEvent(command)
-        Swag.require(state.checked and not state.hidden and state.name == thumbnailCropNames()[index])
-        Swag.require(state.icon.isValid() and not glyphs.contains(state.icon.index))
-        glyphs.add(state.icon.index)
-        Swag.require(explorer.thumbnailCrop == ThumbnailCropModes[index] and explorer.previewSettings == settings)
-        window.lens.open(state.name)
-        var found = false
-        for section in window.lens.results.sections
-        {
-            for entry in section!.entries where entry.id == command
-            {
-                found = true
-            }
-        }
-
-        Swag.require(found)
-        window.lens.close()
-    }
+    Swag.require(explorer.modeMenu.text().count == 0 and explorer.modeMenu.icon.index == cast(s32, ThemeIcons.Options))
 }
 
 // A folder of films keeps its choice of online artwork or local previews in the view menu when

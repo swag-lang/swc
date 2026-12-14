@@ -366,11 +366,6 @@ board_Automatic Automatique
 board_Grid Grille
 board_Covers Pochettes
 board_Posters Affiches
-explore_ThumbnailFraming Cadrage
-crop_Attention Selon le contenu
-crop_Entropy Recadrer par entropie
-crop_Center Centrer le recadrage
-crop_None Afficher l’image entière
 explore_ArtworkSection Illustrations
 artwork_Online Illustrations en ligne
 artwork_Local Aperçus locaux
@@ -462,7 +457,6 @@ scene_LoadingComparison Comparaison en cours…
 scene_Links         Liens de lecture
 scene_Linked        Liées
 scene_LinkExplorer  Relier l’explorateur au contenu
-scene_LinkExplorerSingleClick Afficher le fichier d’un simple clic
 scene_LinkTime      Temps
 scene_LinkPlayback  Lecture
 scene_LinkFraming   Cadrage

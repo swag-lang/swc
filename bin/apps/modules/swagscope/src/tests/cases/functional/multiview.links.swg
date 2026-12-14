@@ -347,7 +347,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(scene.layout == .SideBySide and scene.views.count == 2)
     Swag.require(scene.views[scene.viewInCell(1)].document == reader and reader.currentView == content)
     Swag.require(Path.equals(reader.currentFile, first) and reader.pendingFile.isEmpty())
-    Swag.require(scene.linked and scene.links.explorer and scene.links.explorerSingleClick)
+    Swag.require(scene.linked and scene.links.explorer)
     let folderName  = unwrap Path.fileName(folder)
     let openedTitle = Format.toString("% ↔ Alpha.txt", folderName)
     Swag.require(workspace.tabs.label(workspace.active) == openedTitle and host.surfaceWnd.name == openedTitle)
@@ -361,7 +361,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     explorer.setMode(.Names)
     var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 1.5})
     host.surface.surfaceToScreen(ref point)
-    clickLinkedExplorerFile(ref host, point)
+    host.doubleClick(point)
     completeQueuedViewerFile(ref host, reader)
     Swag.require(Path.equals(reader.currentFile, second) and workspace.activeDocument() == left)
     Swag.require(scene.views[scene.viewInCell(1)].document == reader and workspace.scenes.count == 1)
@@ -413,7 +413,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(workspace.viewRect(scene, 0).width < workspace.clientRect().width)
 
     Swag.require(workspace.primary.runCommand(MediaCommands.Explorer))
-    Swag.require(scene.linked and scene.links.explorer and not scene.links.explorerSingleClick)
+    Swag.require(scene.linked and scene.links.explorer)
     explorer.setMode(.Names)
     var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 0.5})
     host.surface.surfaceToScreen(ref point)
@@ -425,18 +425,18 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(content.currentFile == first and workspace.activeDocument() == workspace.primary)
     Swag.require(workspace.scenes.count == 1 and workspace.primary.isExploring())
 
-    let singleClick = workspace.primary.runCommand(MediaCommands.ExplorerSingleClick)
-    Swag.require(singleClick)
     point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 1.5})
     host.surface.surfaceToScreen(ref point)
-    clickLinkedExplorerFile(ref host, point)
+    host.doubleClick(point)
     completeQueuedViewerFile(ref host, content)
     Swag.require(content.currentFile == second)
 
     explorer.setMode(.Medium)
     point = explorer.grid.localToSurface(explorer.grid.tileRect(0).center())
     host.surface.surfaceToScreen(ref point)
-    clickLinkedExplorerFile(ref host, point)
+    host.click(point)
+    Swag.require(content.currentFile == second and content.pendingFile.isEmpty())
+    host.doubleClick(point)
     completeQueuedViewerFile(ref host, content)
     Swag.require(content.currentFile == first and scene.views[1].document == content)
     Swag.require(scene.views.count == 2 and
@@ -481,10 +481,8 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(scene.layout == .SideBySide and scene.dimensions() == {3, 1} and scene.views.count == 3)
     Swag.require(scene.views[scene.viewInCell(0)].document == left and scene.views[scene.viewInCell(1)].document == middle)
     workspace.setSceneLink(MediaCommands.Explorer, true)
-    workspace.setSceneLink(MediaCommands.ExplorerSingleClick, true)
     Swag.require(scene.linked and
                  scene.links.explorer and
-                 scene.links.explorerSingleClick and
                  workspace.canLinkExplorer())
 
     let leftExplorer   = left.explorer
@@ -492,7 +490,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     leftExplorer.setMode(.Names)
     middleExplorer.setMode(.Names)
 
-    func clickEntry(host: *Testing.HeadlessHost, explorer: *Explorer, path: string, double = false)
+    func entryPoint(host: *Testing.HeadlessHost, explorer: *Explorer, path: string)->Math.Point
     {
         var row = Swag.U64.Max
         for slot, index in explorer.shown where Path.equals(explorer.entries[slot].path, path)
@@ -503,76 +501,54 @@ func scopedAlignmentWave(path: string, delay: u32)
         Swag.require(row != Swag.U64.Max)
         var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * (cast(f32, row) + 0.5)})
         host.surface.surfaceToScreen(ref point)
-        clickLinkedExplorerFile(host, point)
-        if double
-        {
-            host.doubleClick(point)
-        }
+        return point
     }
 
-    // A folder selected in the first Explorer takes the middle one there and leaves the content alone.
+    // Selecting a folder leaves both views in place. Opening it takes the middle Explorer there.
     Swag.require(Path.equals(middleExplorer.listing.path, folder))
-    clickEntry(ref host, leftExplorer, nested)
+    let nestedPoint = entryPoint(ref host, leftExplorer, nested)
+    host.click(nestedPoint)
+    Swag.require(not middleExplorer.load.started and Path.equals(middleExplorer.listing.path, folder))
+    host.doubleClick(nestedPoint)
     completeExplorer(ref host, middleExplorer)
     Swag.require(Path.equals(middleExplorer.listing.path, nested) and Path.equals(leftExplorer.listing.path, folder))
     Swag.require(Path.equals(content.currentFile, first) and
                  scene.views.count == 3 and
                  workspace.activeDocument() == left)
 
-    // A file selected in the middle Explorer opens in the third cell.
-    clickEntry(ref host, middleExplorer, inner)
+    // Activating a file in the middle Explorer opens it in the third cell.
+    host.doubleClick(entryPoint(ref host, middleExplorer, inner))
     completeQueuedViewerFile(ref host, content)
     Swag.require(Path.equals(content.currentFile, inner) and scene.views.count == 3)
     Swag.require(Path.equals(middleExplorer.listing.path, nested) and workspace.activeDocument() == middle)
 
-    // A file selected in the first Explorer skips the middle one and reaches the same content.
-    clickEntry(ref host, leftExplorer, first)
+    // Activating a file in the first Explorer skips the middle one and reaches the same content.
+    host.doubleClick(entryPoint(ref host, leftExplorer, first))
     completeQueuedViewerFile(ref host, content)
     Swag.require(Path.equals(content.currentFile, first) and Path.equals(middleExplorer.listing.path, nested))
 
     // The last Explorer has no Explorer after it, so a folder there stays in its own cell.
     middleExplorer.navigate(folder)
     completeExplorer(ref host, middleExplorer)
-    clickEntry(ref host, middleExplorer, nested)
-    Swag.require(Path.equals(middleExplorer.listing.path, folder) and Path.equals(content.currentFile, first))
-
-    // A double click enters the folder in its own cell, after the first click moved the next Explorer.
-    clickEntry(ref host, leftExplorer, nested, double: true)
-    completeExplorer(ref host, leftExplorer)
+    host.doubleClick(entryPoint(ref host, middleExplorer, nested))
     completeExplorer(ref host, middleExplorer)
-    Swag.require(Path.equals(leftExplorer.listing.path, nested) and Path.equals(middleExplorer.listing.path, nested))
-    leftExplorer.navigate(folder)
-    completeExplorer(ref host, leftExplorer)
-
-    // Without the single click option, only activation follows.
-    workspace.setSceneLink(MediaCommands.ExplorerSingleClick, false)
+    Swag.require(Path.equals(middleExplorer.listing.path, nested) and Path.equals(content.currentFile, first))
     middleExplorer.navigate(folder)
     completeExplorer(ref host, middleExplorer)
-    clickEntry(ref host, leftExplorer, nested)
-    Swag.require(Path.equals(middleExplorer.listing.path, folder))
-    workspace.setSceneLink(MediaCommands.ExplorerSingleClick, true)
 
     // The scene keeps its links on disk.
     let saved = saveViewerState(workspace.primary)
     loadViewerState(workspace.primary, saved.toSlice())
     let state = ref workspace.restored[0]
     Swag.require(state.layout == .SideBySide and state.views.count == 3)
-    Swag.require(state.linked and state.links.explorer and state.links.explorerSingleClick)
+    Swag.require(state.linked and state.links.explorer)
 
     // Unlinking stops the Explorer that follows.
     workspace.setSceneLink(MediaCommands.Explorer, false)
     Swag.require(not scene.links.explorer)
-    clickEntry(ref host, leftExplorer, nested)
-    Swag.require(Path.equals(middleExplorer.listing.path, folder))
-}
-
-// Polled pointer input sends a move with the new button state before it sends the release.
-func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
-{
-    host.mouseDown(point)
-    host.app.mouse.setCurrentButtonState(.Left, false)
-    host.moveMouse(point)
-    host.mouseUp(point)
+    host.doubleClick(entryPoint(ref host, leftExplorer, nested))
+    completeExplorer(ref host, leftExplorer)
+    Swag.require(Path.equals(leftExplorer.listing.path, nested) and Path.equals(middleExplorer.listing.path, folder))
 }
 
 // Three columns keep their grid whatever the number of views, and refuse a fourth view.
@@ -661,7 +637,7 @@ func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
     Swag.require(not workspace.primary.sendComputeCommandStateEvent(action).hidden)
     Swag.require(workspace.primary.runCommand(action))
     Swag.require(scene.layout == .Columns3 and scene.views.count == 3 and scene.dimensions() == {3, 1})
-    Swag.require(scene.linked and scene.links.explorer and scene.links.explorerSingleClick)
+    Swag.require(scene.linked and scene.links.explorer)
     Swag.require(scene.views[scene.viewInCell(2)].document == reader)
     let left   = unwrap scene.views[scene.viewInCell(0)].document
     let middle = unwrap scene.views[scene.viewInCell(1)].document
@@ -682,10 +658,10 @@ func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
     Swag.require(Path.equals(workspace.linkedFollowingFolder(left), nested))
 
     // A file chosen in either Explorer opens in the third cell, skipping the second Explorer.
-    Swag.require(workspace.openLinkedExplorerFile(left, second, singleClick: true))
+    Swag.require(workspace.openLinkedExplorerFile(left, second))
     completeQueuedViewerFile(ref host, reader)
     Swag.require(Path.equals(reader.currentFile, second) and scene.views.count == 3)
-    Swag.require(workspace.openLinkedExplorerFile(middle, inner, singleClick: true))
+    Swag.require(workspace.openLinkedExplorerFile(middle, inner))
     completeQueuedViewerFile(ref host, reader)
     Swag.require(Path.equals(reader.currentFile, inner) and scene.views[scene.viewInCell(2)].document == reader)
     Swag.require(workspace.scenes.count == 1)
@@ -716,10 +692,7 @@ func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
 
     Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerPane))
     let scene = unwrap workspace.scene()
-    Swag.require(scene.cellCount() == 2 and
-                 scene.linked and
-                 scene.links.explorer and
-                 scene.links.explorerSingleClick)
+    Swag.require(scene.cellCount() == 2 and scene.linked and scene.links.explorer)
     Swag.require(workspace.explorerPaneOpen(workspace.primary))
     explorer.layoutTools()
     Swag.require(explorer.paneButton.isChecked)
@@ -728,7 +701,7 @@ func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
     explorer.setMode(.Names)
     var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 0.5})
     host.surface.surfaceToScreen(ref point)
-    clickLinkedExplorerFile(ref host, point)
+    host.doubleClick(point)
     let content = unwrap scene.views[1].document
     completeQueuedViewerFile(ref host, content)
     Swag.require(content.currentFile == first)

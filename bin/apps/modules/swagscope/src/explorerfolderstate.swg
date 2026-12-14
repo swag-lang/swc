@@ -1,20 +1,19 @@
-using Core, Gui, Pixel
+using Core, Gui
 
 // One location's presentation, including an archive's internal folder.
 struct ExplorerFolderState
 {
     path:            String
     folder:          String
-    mode:            ExplorerMode          = .Medium
+    mode:            ExplorerMode = .Medium
     forced:          bool
     board:           ExplorerBoard
     artwork:         ExplorerArtworkSource = .Online
-    crop:            Image.SmartCropMode   = .Attention
     kind:            ExplorerKindFilter
     additionalKinds: u32
     sortColumn:      u32
     descending:      bool
-    showTileCaption: bool                  = true
+    showTileCaption: bool         = true
     query:           String
     selected:        String
     scroll:          Math.Point
@@ -35,7 +34,6 @@ impl ExplorerFolderState
             .forced          = explorer.forced
             .board           = explorer.forcedBoard
             .artwork         = explorer.artworkSource
-            .crop            = explorer.thumbnailCrop
             .kind            = explorer.kindFilter
             .additionalKinds = explorer.additionalKindFilters
             .sortColumn      = explorer.sortColumn
@@ -60,7 +58,6 @@ impl ExplorerFolderState
         explorer.forced                = .forced
         explorer.forcedBoard           = cast(u32, .board) < ExplorerBoardValues.count ? .board : .Grid
         explorer.artworkSource         = cast(u32, .artwork) < ExplorerArtworkSourceValues.count ? .artwork : .Online
-        explorer.thumbnailCrop         = cast(u32, .crop) < ThumbnailCropModes.count ? .crop : .Attention
         explorer.kindFilter            = cast(u32, .kind) < ExplorerKindFilterValues.count ? .kind : .All
         explorer.additionalKindFilters = .additionalKinds
         if explorer.kindFilter != .All

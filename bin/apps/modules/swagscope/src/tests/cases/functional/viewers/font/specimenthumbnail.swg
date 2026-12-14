@@ -75,7 +75,6 @@ using Core, Pixel, Gui
                               texture: host.app.renderer.addImage(ref cached)})
         explorer.forceBoard(true, .Grid)
         showBoard(ref host, window, "Fonts", "Specimens")
-        window.sendCommandEvent(ViewerCommands.ThumbnailCrops[3])
 
         let grid   = explorer.grid
         let tile   = grid.tileRect(0)

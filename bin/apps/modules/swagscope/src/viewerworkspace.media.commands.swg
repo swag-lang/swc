@@ -15,7 +15,6 @@ namespace MediaCommands
     const Framing    = "scope.scene.link.framing"
     const Scroll     = "scope.scene.link.scroll"
     const Explorer   = "scope.scene.link.explorer"
-    const ExplorerSingleClick = "scope.scene.link.explorerSingleClick"
     const AlignHere  = "scope.scene.alignHere"
     const AlignSound = "scope.scene.alignSound"
     const Solo       = "scope.scene.solo"
@@ -24,7 +23,7 @@ namespace MediaCommands
     const TimeValues = [SceneTimeMode.Absolute, .Relative, .Leader]
     const EndValues  = [SceneEndMode.Shortest, .Independent, .LoopLeader]
     const PlayModes  = ["scope.scene.playOnce", "scope.scene.repeat", "scope.scene.playFolder", "scope.scene.shuffle"]
-    const Axes       = [Linked, Time, Playback, Framing, Scroll, Explorer, ExplorerSingleClick]
+    const Axes       = [Linked, Time, Playback, Framing, Scroll, Explorer]
 }
 
 func sceneTimeTitle(mode: SceneTimeMode)->string
@@ -91,9 +90,6 @@ impl ViewerWorkspace
             {
                 scene.linked = true
             }
-
-        case MediaCommands.ExplorerSingleClick:
-            scene.links.explorerSingleClick = on
 
         default:
             return
@@ -323,11 +319,6 @@ impl ViewerWindow
             checked = scene and scene.links.explorer
             hidden  = not workspace.canLinkExplorer()
 
-        case MediaCommands.ExplorerSingleClick:
-            name    = text.scene_LinkExplorerSingleClick
-            checked = scene and scene.links.explorerSingleClick
-            hidden  = not scene or not workspace.canLinkExplorer() or not scene.links.explorer
-
         case MediaCommands.AlignHere:
             icon      = .GoTo
             name      = text.scene_AlignHere
@@ -450,9 +441,6 @@ impl ViewerWindow
 
         case MediaCommands.Explorer:
             workspace.setSceneLink(id, not scene.links.explorer)
-
-        case MediaCommands.ExplorerSingleClick:
-            workspace.setSceneLink(id, not scene.links.explorerSingleClick)
 
         case MediaCommands.AlignHere:
             workspace.alignSceneHere()

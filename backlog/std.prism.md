@@ -3132,9 +3132,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   is one indirect draw entry {shape vertices, shapes in the block, first shape vertex, first
   shape}, so one `drawIndirect` still draws a whole group; wire shapes reuse the line expansion of
   the line records, and solid shapes take a flat light from their face normal toward the camera,
-  both sides alike. Faces draw first, under the lines. A change of the registered shapes uploads
-  the buffer again; the one it replaces is destroyed once no frame in flight reads it. Draws use
-  `firstInstance`, which Vulkan exposes as the `drawIndirectFirstInstance` feature.
+  both sides alike. Faces draw first, under the lines. Each part of the buffer keeps room past
+  what it holds: shapes registered later are written after the others in place, and a released
+  shape's range is emptied; only shapes that do not fit go to a new buffer of the live shapes,
+  with half as much room again, and the one it replaces is destroyed once no frame in flight
+  reads it. Draws use `firstInstance`, which Vulkan exposes as the `drawIndirectFirstInstance`
+  feature.
 - Progress: step 2, shapes. `DebugDraw.Shape`, `ShapeMode` (wire, solid, both), `Writer.shape`,
   `box`, `sphere`, `cylinder`, `cone`, `capsule` (a tube and two half spheres) and `disc`, and
   `Overlay.registerShape` and `releaseShape`; `Stats` counts wire and solid shapes. Tests cover
@@ -3151,7 +3154,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   frame or a batch; the draws go kind by kind and depth mode by depth mode, the frame then each
   batch, so a batch adds one indirect draw a group it fills and no pipeline order. A removed
   batch's buffer is destroyed once no frame in flight reads it; releasing the overlay forgets
-  its batches.
+  its batches. `Overlay.placeBatch` gives a batch a transform: its rows follow the block styles
+  in its buffer, a move writes those 48 bytes, and the draws and the culling pass place the
+  batch's scene positions and bounds through them.
 - Progress: step 3, retained batches. `DebugDraw.Batch`, `Overlay.addBatch`, `removeBatch` and
   `showBatch`; `Stats` counts the batches drawn with their records. Tests cover the layout of a
   batch, its single upload, its draws and arguments after the frame's, hiding, removal and its
@@ -3189,16 +3194,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   for the cull pass. In the same report a fractional glyph layout offset varied the integrated
   luminance of the 5 px text by 35%, with the anchor fixed. A snapped-anchor control kept luminance
   stable. [Measurements and workloads](../docs/reports/prism/intel-arc-pixel-cost.md#debug-draw-culling-and-glyph-sampling)
-- Next: add a Vulkan pixel test for line coverage, depth, front and x-ray modes, and text; give
-  pipelines the scene color's attachment layout, which `OverlayContext` does not carry yet.
-  Compare the atlas with mipmaps and measure glyph stability under camera motion. A registered
-  mesh uploads the whole shape buffer again; past a few large meshes, append them in place
-  instead. A batch has no transform of its own yet, so geometry that moves as one is written
-  again. Cull per shape instance when blocks of shapes spread wide. Icons (screen-space images
-  from an atlas) are not done yet.
-  `Overlay.addBatch` adds a batch shown, so Swag Scope hides its views with `showBatch` right
-  after; a visibility argument would close that gap. The per-record write cost and the
-  single-threaded upload copy are the first things to measure again at scale.
+- Evidence: on lavapipe, 5, 7 and 9 px text anchored in the scene keeps exactly the same coverage
+  while the camera moves by quarter pixels over three pixels: the snapped anchor moves the glyphs
+  by whole pixels, so the atlas needs no mipmaps for camera motion (`integration/debug.swg`).
+- Next: add a Vulkan pixel test for line coverage, depth, front and x-ray modes, and text. Cull
+  per shape instance when blocks of shapes spread wide: the cull pass would write a list of the
+  visible instances of each block and the shape vertex shaders read their instance through it,
+  but `DrawPush` already fills the 128 bytes of push constants, so measure the GPU time of
+  off-screen instances first. Icons (screen-space images from an atlas) are not done yet. The
+  per-record write cost and the single-threaded upload copy are the first things to measure again
+  at scale.
 - Done when: Swag Scope shows the grid and its debug views through Vulkan, a test renders debug
   lines over a model and checks coverage and depth, and the renderer has no debug-specific code.
 - Related: std.prism.009, std.prism.026, std.prism.029, std.prism.030, app.scope.model.008

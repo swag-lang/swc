@@ -174,6 +174,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   triangles, against 47.6–47.7 ms with the prepass. Fixed and moving camera captures matched byte
   for byte under Vulkan validation.
   [Terrain experiments](../docs/reports/prism/intel-arc-scale.md#terrain-geometry-experiments)
+- Evidence: two overlapping opaque layers drawn far to near made single pass slower on Arc.
+  A rule for skipping the prepass needs to identify views with little shaded overdraw.
+  [Overdraw crossover](../docs/reports/prism/intel-arc-scale.md#opaque-overdraw-crossover)
 - Outcome: opaque draw keys sort by pipeline, then primitive. `recordDraws` draws a run of keys
   that differ only by their instance (same primitive, level, crossfade and caster offset) as one
   instanced draw; the vertex stage reads each instance from a per-view, per-frame-slot upload

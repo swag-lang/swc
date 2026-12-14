@@ -55,6 +55,13 @@ and `triangle.tri` were written for the importer tests: a cube as JSON and as GL
 a three-level node hierarchy, two malformed documents, and the four-byte `TRI!` file of the
 test importer registered by `cases/functional/importer.swg`.
 
+`skin-eight-influences.gltf` is a unit cube skinned by eight root joints, each vertex taking
+weight 1/8 from joints 0 to 3 in `JOINTS_0` and `WEIGHTS_0` and from joints 4 to 7 in `JOINTS_1`
+and `WEIGHTS_1`. Joints 0 to 3 stand at the origin and 4 to 7 at `(3, 1, 0)`, so the skinned cube
+sits at `(1.5, 0.5, 0)` only when every set counts. There are no inverse bind matrices (identity)
+and one red material. A Python 3 script kept outside the repository writes it with the standard
+`json`, `struct` and `base64` modules, its buffer as a base64 data URI.
+
 `materialmaps.gltf` is one 2x2 quad in the XY plane facing +Z, with positions, normals,
 tangents `(1, 0, 0, 1)`, texture coordinates whose rows run down the image, and one material
 that uses every map the renderer reads. Its buffer and its five 2x2 PNG images are embedded as

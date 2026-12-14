@@ -2945,10 +2945,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   node transforms, joint palettes, morph weights and bounds into the `RenderWorld`; an `Animator`
   runs instances in batches of task-graph jobs without steady-state allocation. Deformation data
   lives in one array of the render world, one range per instance (three columns per joint, then
-  the weights), uploaded once per frame; the forward pass selects a `Deformed` pipeline variant
-  whose vertex shader (`forward.deformed.vert`) skins with four influences and adds morph
-  deltas. The array and the morph deltas are storage buffers of the buffer table behind
-  `ElementArray`, indexed through the `Deform` block. Bounds are
+  the weights), uploaded once per frame. An animated instance writes joint poses (joint to node
+  space, `RenderWorld.setJointPoses`); the renderer's palette pass (`shaders/jointpalette.comp`),
+  a compute pass declared before any draw, multiplies each by its inverse bind matrix in place,
+  one workgroup per instance, and a device without compute completes them on the CPU with the
+  same arithmetic (`jointMatrixColumns`). On lavapipe the pass matches that reference within
+  the rounding of its four-term sums (largest difference 9.5e-7 on three foxes). The forward pass
+  selects a `Deformed` pipeline variant whose vertex shader (`forward.deformed.vert`) skins with
+  every influence set (the first four joints as a vertex attribute, `JOINTS_1` to `JOINTS_3`
+  from a storage array of the primitive; `skin-eight-influences.gltf` covers it) and adds morph
+  deltas. The arrays are storage buffers of the buffer table behind `ElementArray`, indexed
+  through the `Deform` block. Bounds are
   conservative: per-joint boxes of the skinned vertices under the posed joints, grown by the
   morph deltas at the current weights. `RenderWorld.extract` poses skinned scenes at rest, so a
   scene without players draws as the importer saw it. A node placed several times
@@ -2959,8 +2966,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   hand-computed keyframes, GPU skinning and morphing equal to the same cube moved by its node,
   and posed frames that differ. AnimatedMorphCube, BrainStem, CesiumMan, Fox, RiggedFigure,
   RecursiveSkeletons, InterpolationTest and MorphStressTest import and render posed at a quarter,
-  half and three quarters of their first clip. The `stress` test animates 1000 Fox instances in
-  about 7.2 ms per frame on a loaded four-core sandbox, with no parallel gain measurable there.
+  half and three quarters of their first clip.
+- Evidence: the `stress` test animates 1000 Fox instances (Release, four shared cores, load
+  average 11 to 14). Three alternating runs before and after the palette pass: 7.57, 5.28 and
+  6.05 ms per frame in jobs (9.11, 7.14, 9.02 on one thread) against 5.71, 6.90 and 6.38 (7.53,
+  8.92, 9.14): the inverse bind product it moves off the CPU, 24 000 matrix products a frame,
+  is below the noise there. One instrumented single-thread run split 9.2 ms into sampling 3.0,
+  blending and the node hierarchy 3.1, placing items 0.2, and joint poses with culling boxes
+  2.8. Sampling stays on the CPU: the boxes culling reads and the items the nodes place need the
+  posed hierarchy on the CPU in the same frame, so sampling on the GPU would add a readback, or
+  GPU culling of deformed instances, to save at most a third of the work.
 - Evidence: the Release scale benchmark on Intel Arc animates and draws 1,000 Fox instances at
   1280x720 in 6.54 ms median and 7.94 ms p95. Pose evaluation takes 1.40 ms and palette upload
   1.02 ms at the median. [Scale report](../docs/reports/prism/intel-arc-scale.md)
@@ -2988,12 +3003,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   scenes and DamagedHelmet kept their image scores exactly.
 - Next: give the render world cameras and reflection probes placed by nodes, as new `NodeItem`
   kinds, so animated cameras and probes follow their nodes (the view takes its camera from the
-  caller today); measure the Animator on an idle machine and against the frame budget; move pose and
-  palette evaluation to a compute pass once the explicit device has storage buffers, keeping the
-  per-instance ranges; skin with more than four influences; read `KHR_animation_pointer` (until
-  then it stays listed in `Scene.ignoredExtensions` and its channels, animated visibility among
-  them, are dropped); compare
-  frames with the glTF Sample Viewer at fixed times in the benchmark.
+  caller today); measure the Animator on an idle machine and against the frame budget, then
+  cut the CPU work the measurement shows (the hierarchy and the joint poses use full 4x4
+  products of affine matrices); read `KHR_animation_pointer` (until then it stays listed in
+  `Scene.ignoredExtensions` and its channels, animated visibility among them, are dropped);
+  compare frames with the glTF Sample Viewer at fixed times in the benchmark.
 - Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
   skinned characters animate within frame budget.
 - Related: std.prism.009, std.prism.015

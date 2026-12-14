@@ -1049,7 +1049,11 @@ internal impl VulkanDevice
         {
             .vkd.vkDestroyBuffer(.device, .readback.buffer, null)
             .memory.free(.readback.allocation)
-            .readback = try .createChunk(Math.max(bytes, 1024 * 1024))
+            .readback = {}
+
+            let size = Math.max(bytes, 1024 * 1024)
+            let raw  = try .createRawBuffer(size, .VK_BUFFER_USAGE_TRANSFER_DST_BIT, .Readback)
+            .readback = {buffer: raw.buffer, allocation: raw.allocation, size: size}
         }
 
         let commands = try .beginCommands(ref .queues[0])

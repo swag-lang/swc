@@ -3640,8 +3640,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   buffer written once per frame from the render world; the shaders read the `MaterialRecord`
   from the material table, written when the materials change, and sample each map through the
   texture and sampler table entries the record holds (`materialMap` in `material.glsl`). The
-  `Material` and `Draw` uniform blocks and the 19 material samplers are gone; set 1 keeps only
-  what a pass binds once (frame, environment, transmission source, light textures). The guard
+  `Material` and `Draw` uniform blocks and the 19 material samplers are gone; set 1 then kept only
+  what a pass binds once (frame, environment, transmission source, light textures), which the
+  outcome below moved to records and the tables as well. The guard
   in `tests/cases/integration/encoding.swg` now requires four times the draws of one material to
   add only draws and pushes: no set written or bound. On NodePerformanceTest `submit` went from
   132 ms to 67 ms median, frame from 1.92 s to 1.11 s (lavapipe pass times also drop: shadow 760
@@ -3650,14 +3651,39 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Remaining encoding cost: about 1 us per recorded Vulkan command on lavapipe (a push, a draw and,
   per mesh, a vertex and an index bind), on one thread: parallel translation (std.prism.014). The
   draw table uploads only the range of records that changed since the last frame; an open world
-  later builds the draw list on the GPU (std.prism.012). Every pipeline switch still writes a
-  set-1 set for the per-pass bindings, since each pipeline has its own set layout: sharing one
-  layout between pipelines with the same bindings removes those writes.
-- Next: write the lighting passes against this contract (std.prism.023). Move the forward,
-  background, tone mapping and environment passes from `setUniforms` and `setTexture` to push
-  constants and the tables, then remove the name-bound blocks and samplers,
-  the old `createBuffer(usage, data)` and `submit(commands)` in their own commits. Stream textures
-  and meshes through `UploadRing` on the transfer queue (std.prism.024).
+  later builds the draw list on the GPU (std.prism.012). The renderer's pipelines no longer
+  have a set 1, so a pipeline switch writes no set.
+- Outcome (renderer off the name-bound path, 2026-12-14): no pipeline of the renderer lists a
+  uniform block or a sampler, and no pass calls `setUniforms` or `setTexture`. The full-screen
+  passes (tone mapping, copy, sharpen, post source, composition) push their sources as table
+  entries (`ColorSource`); the environment filters push `FilterConstants`; the forward family
+  (depth prepass, G-buffer, forward and background, shadows, transparency, transmission depth,
+  picking) writes a `FrameRecord` per pass into a record of the render graph
+  (`RenderGraph.writeRecord`, `GraphRecords`: per-part slots of an upload buffer, one buffer
+  table entry each, reused once the submissions that read them complete) and pushes its entry
+  with every draw. The environment reaches `ibl.glsl` as an `EnvironmentRecord`
+  (`EnvironmentBaker.record` replaces `bind`), the light textures through header texel 14 of the
+  light data (`prismTexture2DShadow` joins the prelude), deformation as push constants after the
+  forward constants, and the previous transforms of G-buffer draws from a table written per
+  frame. The debug grid reads its constants from a buffer per frame slot. `createBuffer(usage,
+  data)` and `submit(commands)` are gone from `IDevice`. Evidence: prismbench renders its eleven
+  reference scenes (gallery, lighting, layering, car paint with screen-space and sharpening,
+  attenuation, fox, fog, morph, points, vitrine with traced reflections and GI, panorama)
+  bit-identical before and after on lavapipe, fog within its known one-code noise; the Prism
+  functional suite passes. The migration exposed a race in the Vulkan device's prepared pipelines
+  (a job visible to the pool before its stages were set, and jobs deleted while still listed),
+  fixed with it.
+- Remaining name-bound path: `PipelineDesc.uniformBlocks` and `samplers`,
+  `CommandList.setUniforms` and `setTexture` and the device's set-1 machinery
+  (`shadercook.swg` binding assignment, `VulkanLegacyBlocks` and `VulkanLegacyUnits`, the
+  `SetUniforms`, `SetTexture` and `SetTargetTexture` translation) now serve only tests that
+  drive the device directly with their own shaders: `integration/encoding.swg` (whose guards
+  still count set-1 writes), `shaders.swg`, `textures.swg`, `compressedtextures.swg`,
+  `drawing.swg`, `lights.swg`, and `functional/device.states.swg` and
+  `environment.swg`. They move to push constants and the tables, then the machinery goes.
+- Next: write the lighting passes against this contract (std.prism.023). Migrate the device
+  tests above, then remove the name-bound blocks and samplers in their own commit. Stream
+  textures and meshes through `UploadRing` on the transfer queue (std.prism.024).
 - Done when: the renderer runs through this contract with push constants and the tables only,
   and the tracked-list path is gone.
 - Related: std.prism.009, std.prism.010, std.prism.012, std.prism.014, std.prism.021,

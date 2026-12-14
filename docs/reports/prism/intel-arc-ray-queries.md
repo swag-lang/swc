@@ -121,6 +121,35 @@ control, variant, variant, control with 119 samples per run.
 All four PNGs matched byte for byte. The mean of the two trace medians moved by under 0.5%,
 and both ends of the p95 range rose. The packed axis remained in the isolated benchmark.
 
+## Empty blocks in the probe schedule
+
+During the fresh and changed sweeps, candidates set a workgroup flag before the first scan
+barrier. The probe scheduler scans a 256-probe block in those sweeps only when the flag is
+set. The regular sweep scans each block it reaches.
+
+A scratch Release benchmark from `f5e3a5b94e` ran Sponza at 640 × 360 with the software GI
+settings above. Steady measurements used warmed shaders and ran control, variant, variant,
+control with 119 samples per run. Fresh startup ran that sequence twice with five samples
+per launch while the first sweep was still spending the budget on fresh probes. Each table
+cell gives the range across runs of that mode.
+
+| Profile | Probe schedule median / p95, control (ms) | Probe schedule median / p95, variant (ms) |
+| --- | ---: | ---: |
+| Camera 1, 65,536 rays, steady | 0.162–0.188 / 0.176–0.400 | 0.131–0.138 / 0.164–0.330 |
+| Camera 0, 131,072 rays, steady | 0.197–0.199 / 0.501–2.236 | 0.158–0.164 / 0.178–2.117 |
+| Camera 1, 65,536 rays, fresh startup | 0.023–0.026 / 0.027–0.038 | 0.024–0.029 / 0.027–0.031 |
+
+The mean of the per-run schedule medians fell 23% and 19% in the steady profiles. The p95
+varied more widely and total GPU frame medians showed no consistent gain. In the dense
+startup profile the mean schedule median rose by 0.0016 ms. All PNGs matched byte for byte
+within each camera 1 profile. Both camera 0 variant PNGs matched one control, while the
+other control differed by one pixel with a maximum channel difference of four RGB codes.
+
+The production shader passed the Release Vulkan scheduler test and the probe cost test under
+Khronos synchronization validation. The scheduler case checks ordered lists and cursors
+against the CPU rule on a 576-probe volume across startup, camera motion, a lighting edit,
+two empty priority sweeps, and a single changed probe in the partial block.
+
 ## Streamed GI proxy batch size
 
 Sponza ran at 640 × 360 from camera 0 with `-load Streamed -defer-meshes true -samples 1

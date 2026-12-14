@@ -1003,10 +1003,12 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     let target = expect gpu.createTarget({width: GiSize, height: GiSize})
     defer gpu.destroyTarget(target)
 
-    // 512 probes, and a budget of 64 that trace every ray.
-    const Slots = 64_u32
+    // 576 probes give the scheduler a partial block. The budget traces 64 whole probes.
+    const Counts = [9_u32, 8, 8]
+    const Probes = Counts[0] * Counts[1] * Counts[2]
+    const Slots  = 64_u32
     let scene    = redWallYard()
-    var renderer = expect giRenderer(gpu, [8, 8, 8], 1)
+    var renderer = expect giRenderer(gpu, Counts, 1)
     renderer.settings.globalIllumination.rayBudget = Slots * 64
     expect renderer.upload(scene)
     var world: RenderWorld
@@ -1016,8 +1018,8 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
 
     // The first round: every probe is fresh.
     var served: Array!{u32}
-    served.resize(512)
-    for 512 / Slots
+    served.resize(Probes)
+    for Probes / Slots
     {
         let schedule = scheduledFrame(gpu, ref renderer, ref world, camera, target)
         Swag.require(schedule.full.count == Slots and schedule.partial.isEmpty(), "fresh probes do not fill the budget")
@@ -1065,7 +1067,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     var fresh  = 0
     for index in volume.probeCount()
     {
-        if volume.gridOf(index)[0] == volume.origins[0][0] + 7
+        if volume.gridOf(index)[0] == volume.origins[0][0] + cast(s32, Counts[0] - 1)
         {
             fresh += 1
             Swag.require(not moved.status[index].current and moved.full.contains(index), "a probe entering the volume is not served first")
@@ -1073,6 +1075,30 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     }
 
     Swag.require(fresh == 64)
+
+    discard world.addLight(Light{kind: .Directional, intensity: 3}, Matrix4x4.createLookAt({}, {-0.3, -1, 0.2}, {0, 0, 1}).inverted())
+    for 8
+    {
+        discard scheduledFrame(gpu, ref renderer, ref world, camera, target)
+    }
+
+    // Current inactive probes leave the two priority sweeps empty.
+    fillProbes(gpu, ref renderer, .Inactive, 0)
+    let dormant = scheduledFrame(gpu, ref renderer, ref world, camera, target)
+    Swag.require(dormant.full.isEmpty() and not dormant.partial.isEmpty())
+    for status in dormant.status
+    {
+        Swag.require(status.sweep().sweep == 2)
+    }
+
+    // A single changed probe in the tail still takes precedence over the rest of the volume.
+    fillProbes(gpu, ref renderer, .Active)
+    const LastProbe = Probes - 1
+    var words = probeWords(gpu, ref renderer)
+    words[LastProbe * 12 + 10] = cast #bit (u32, 3.0_f32)
+    expect gpu.writeBuffer(renderer.globalIllumination.data, 0, Swag.makeSlice(cast([*] const u8, words.toSlice().buffer), words.count * 4))
+    let changed = scheduledFrame(gpu, ref renderer, ref world, camera, target)
+    Swag.require(changed.full.count and changed.full[0] == LastProbe and changed.status[LastProbe].sweep().sweep == 1)
 }
 
 // A probe layout of the timed room: probes along each axis, their spacing, rays per probe.

@@ -1056,9 +1056,26 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   first frame and retains any opening failure until the workers have retired. In a cold Bistro
   comparison, the asynchronous call returned in 0.3 ms and import finished at 119 ms. The
   waiting call returned in 1.37 s, before starting import.
-- Next: prepare the fixed device and renderer shaders ahead of loading the first scene. The
-  Sponza run compiled 39 stages while preparing the first image. Describe shaders once in a
-  backend-neutral form and generate GLSL, SPIR-V and DXIL from it.
+- Progress: `Renderer.create` prepares the pipeline of every fixed pass the device runs, whatever
+  the settings select (`RendererOptions.preparePipelines`): `VulkanDevice.preparePipeline` and
+  `prepareComputePipeline` cook the stages and build the native pipeline as jobs of the shared
+  task pool, and `createPipeline` or `createComputePipeline` of the same stages and state takes
+  the built pipeline, or waits for its job instead of compiling twice. `Vulkan.Shader.Compiler`
+  keeps one shaderc compiler per concurrent compilation, so the jobs compile in parallel. On
+  lavapipe, the cold Sponza first frame compiled 24 fixed stages and created their native
+  pipelines on the render thread (one probe trace pipeline alone took 279 ms); with the
+  preparation it compiles none (`blockingCompiles`), waits for 4 to 7 jobs still running
+  (`awaitedPipelines`) and adopts 35 of 58 prepared pipelines. The first-frame time stayed within
+  the noise of the shared machine (cold, alternated, three runs each: 2.74 to 3.14 s before, 2.79
+  to 3.33 s after; warm: 2.16 to 3.01 s before, 1.71 to 2.83 s after): at 960×540 in High the
+  frame itself dominates. An integration test checks that frames after the preparation compile
+  nothing on their thread and wait for nothing, and that a second run compiles nothing.
+- Next: state the attachments of the fixed graphics passes (output, copy, background, the
+  environment filters), which still specialize their variant at the first draw: 7 variant misses
+  on the Sponza first frame. Material permutations that depend on the frame's state (fog,
+  ambient occlusion, probes) still compile on the frame path when material pipelines are not
+  deferred. Describe shaders once in a backend-neutral form and generate GLSL, SPIR-V and DXIL
+  from it.
 - Done when: opening every showcase scene compiles nothing on the frame path, and a second run
   loads every pipeline from the cache.
 - Related: std.prism.010, std.prism.011, std.prism.020, std.prism.028
@@ -3616,9 +3633,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `tools/std/prism/shaders/bake-shaders.swgs` produces; a material permutation the set lacks
   draws with the neutral permutation of its pass. This replaced the offline route through
   `SWAG_PRISM_SHADER_SOURCES`, glslangValidator and `tools/shaders.py`, removed with it.
-- Next: package the baked set with Swag Scope; encode the lists of one submission as parallel
-  jobs; reversed depth; one `Loader` per process; HLSL or Slang input and DXIL output for
-  Direct3D 12; MoltenVK through the portability enumeration extension already generated.
+- Decision: every device of a process resolves its tables through `Vulkan.Loader.process`, the one
+  loader of the process.
+- Next: package the baked set with Swag Scope. It needs, first, a name that fits the publication
+  rule of `AGENTS.md` (shipped executables directly in `bin/`, app sidecars prefixed with the
+  stem): the device looks for `prism-shaders` beside the executable, which every Prism
+  application in `bin/` would share, so either the set is one shared Prism sidecar or Swag Scope
+  names `swagscope-prism-shaders` through `VulkanDeviceOptions.bakedShaders`. Second, coverage:
+  the cook key holds the device features of the prelude (storage textures, ray queries), so a
+  set baked on one device misses the stages of a device with other features; the bake must run
+  once per feature combination, or the prelude must stop varying the key. Third, a publication
+  step: bake on each host from the committed sources, and list the set's files with their sizes
+  and SHA-256 in `bin/release-manifest.json`. Then: encode the lists of one submission as
+  parallel jobs; reversed depth; HLSL or Slang input and DXIL output for Direct3D 12; MoltenVK
+  through the portability enumeration extension already generated.
 - Done when: Prism renders the showcase scenes through Vulkan on lavapipe and a GPU with zero
   validation messages, and a shipped Swag Scope draws them with no shaderc installed.
 - Related: std.prism.010, std.prism.021, std.prism.029

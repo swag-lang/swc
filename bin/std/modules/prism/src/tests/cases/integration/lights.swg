@@ -98,6 +98,7 @@ func renderLinear(gpu: IDevice, scene: *const Scene, camera: OrbitCamera, shadow
     renderer.settings.screenSpace.enabled  = false
     renderer.settings.toneMapper           = .Clamp
     renderer.settings.environmentIntensity = 0
+    renderer.settings.solarSky.enabled     = false
     renderer.settings.shadows              = maps
     renderer.settings.shadows.enabled      = shadows
     try renderer.upload(scene)
@@ -395,6 +396,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     renderer.retainShadowAtlas = true
     renderer.settings.screenSpace.enabled  = false
     renderer.settings.environmentIntensity = 0
+    renderer.settings.solarSky.enabled     = false
     with ref renderer.settings.shadows
     {
         .atlasSize       = 1024
@@ -990,6 +992,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     renderer.settings.screenSpace.enabled  = false
     renderer.settings.toneMapper           = .Clamp
     renderer.settings.environmentIntensity = 0
+    renderer.settings.solarSky.enabled     = false
     renderer.settings.shadows.enabled      = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -1068,6 +1071,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     renderer.settings.samples                         = 1
     renderer.settings.shadows.enabled                 = false
     renderer.settings.environmentIntensity            = 0
+    renderer.settings.solarSky.enabled                = false
     renderer.settings.toneMapper                      = .Clamp
     renderer.settings.screenSpace.enabled             = true
     renderer.settings.screenSpace.occlusion.enabled   = false

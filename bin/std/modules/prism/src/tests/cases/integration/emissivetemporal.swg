@@ -67,6 +67,7 @@ func emissiveReceiver(image: *const Pixel.Image, left: s32)->f32
     renderer.settings.setQuality(.High)
     renderer.settings.autoExposure.enabled = false
     renderer.settings.environmentIntensity = 0
+    renderer.settings.solarSky.enabled     = false
     expect renderer.upload(ref scene)
 
     var camera: OrbitCamera
@@ -147,6 +148,7 @@ func emissiveReceiver(image: *const Pixel.Image, left: s32)->f32
     renderer.settings.setQuality(.High)
     renderer.settings.autoExposure.enabled = false
     renderer.settings.environmentIntensity = 0
+    renderer.settings.solarSky.enabled     = false
     renderer.settings.screenSpace.enabled  = false
     renderer.settings.bloom.intensity      = 0
     expect renderer.upload(ref scene)
@@ -217,6 +219,7 @@ func emissiveWorldPatch(image: *const Pixel.Image, camera: OrbitCamera, point: V
     renderer.settings.setQuality(.High)
     renderer.settings.autoExposure.enabled = false
     renderer.settings.environmentIntensity = 0
+    renderer.settings.solarSky.enabled     = false
     renderer.settings.bloom.intensity      = 0
     expect renderer.upload(ref scene)
 
@@ -285,6 +288,7 @@ func emissiveWorldPatch(image: *const Pixel.Image, camera: OrbitCamera, point: V
     renderer.settings.setQuality(.High)
     renderer.settings.autoExposure.enabled = false
     renderer.settings.environmentIntensity = 0
+    renderer.settings.solarSky.enabled     = false
     renderer.settings.screenSpace.enabled  = false
     renderer.settings.bloom.intensity      = 0
     expect renderer.upload(ref scene)

@@ -64,6 +64,25 @@ The four fog pass medians add to 1.565 ms. The GPU span varied by much more betw
 
 Local strength 0.25 changed the image (mean FLIP 0.16219 against local strength 0). That difference measures the operator's strength, and does not determine whether its changes improve highlights and shadows. The strength 0.5 process reached the 40-second limit without a completed frame report. Afternoon views and halo assessment remain open.
 
+### Reusing column reach at 128 fog slices
+
+At 128 slices, injection and integration share a 2D image of the farthest visible depth in each column and its neighbours. The maximum over four of these entries gives the same extent as the depth halo around a two-by-two probe block. The exploratory comparison at 64 slices was mixed, and the extra dispatch outweighed the injection gain in the smaller no-probe case.
+
+The final Release comparison used `161e7cc291` and the guarded change. Render Crytek Sponza camera 1 at 960 × 540 and UltraHigh with fog, procedural noon sky, an environment background, environment intensity zero and local exposure strength 0.25. Both bench builds set wind to zero and metered exposure adaptation to immediate. Warm each build and run before, after, after, before at 125 steady frames, giving 120 samples per timed pass.
+
+| Workload | Injection | Column reach | Sum of all fog pass medians | GPU span |
+|---|---:|---:|---:|---:|
+| Before A | 0.972 / 1.113 | — | 1.549 | 18.226 / 19.791 |
+| After A | 0.601 / 0.759 | 0.015 / 0.017 | 1.201 | 18.422 / 22.017 |
+| After B | 0.566 / 0.759 | 0.015 / 0.017 | 1.153 | 18.190 / 20.664 |
+| Before B | 0.951 / 1.276 | — | 1.525 | 18.429 / 22.966 |
+
+Pass and GPU spans give median / p95 in milliseconds. The new column pass took 0.015 ms at the median. Combined fog medians fell 22–24% and whole-frame medians stayed near 18.2–18.4 ms. In the complete temporal scene, repeated renders of the same executable varied by 0.245–0.343 RGB codes on average. Cross-executable pairs varied by 0.102 and 0.487 codes.
+
+The deterministic comparison used the first 1009 × 557 frame at UltraHigh with shadows configured by the preset, fixed exposure 0.25, the Clamp tone mapper, a 100-unit headlight, density noise and wind off, and sky, bloom, screen-space effects and jitter off. Baseline and candidate PNGs matched byte for byte with probes disabled and again with probes enabled. Vulkan validation reported no messages. The native point-light test ran both 64 and 128 slices on a 65 × 49 target and checked that only 128 slices scheduled the shared reach pass.
+
+Fresh Release native builds of the baseline and change each passed all six fog integration cases with Vulkan validation. Two earlier main-checkout runs stopped at `vkQueueSubmit2` in the Medium sky test. The failure did not recur in the isolated native runs or after rebuilding the main-checkout module.
+
 ## Debug draw culling and glyph sampling
 
 The DebugDraw probe used a Release Vulkan renderer on `f9fef785e1061ea18cc7bb8e52290a98d50eab8c` with the profiling changes under validation in the same campaign. Render a 320 × 180 single-sample black view with a triangle out of sight, no sky or screen lighting, and the `Clamp` tone mapper. Place the camera eight units in front of the origin with scene radius ten. Add one retained debug batch containing a visible two-pixel white line from `(-1, 0, 0)` to `(1, 0, 0)`, then 262,144 two-pixel red lines. For line index `i`, the red line starts at `(40 + (i % 128) × 0.01, ((i / 128) % 64) × 0.01, 0)` using integer division, and ends 0.1 units farther along X and Y. Render the same batch for 125 frames with `Overlay.setCulling` off, on, on and off.

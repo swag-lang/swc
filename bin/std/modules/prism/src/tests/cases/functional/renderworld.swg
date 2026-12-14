@@ -308,3 +308,181 @@ func frontPlanes()->CullPlanes
     Swag.require(world.fogVolumeCount() == 0)
     Swag.require(not world.containsFogVolume(second) and not world.containsFogVolume(third))
 }
+
+// Returns the slots `world` changed since `cursor`, sorted, each once, or fails the test when the
+// log no longer answers for them.
+func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
+{
+    var result: #returntype
+    Swag.require(world.changedSlots(cursor, ref result))
+    Slice.sort(result.toSlice())
+    var unique: Array!{u32}
+    for slot in result where unique.isEmpty() or unique[unique.count - 1] != slot
+    {
+        unique.add(slot)
+    }
+
+    return unique
+}
+
+// The change log names the slots each edit touches, and only those: a moved instance, the
+// instances under a refreshed node, an added and a removed one. A copy, a cleared world, or more
+// changes than the log keeps, make readers compare every slot.
+#test
+{
+    var scene = hierarchy()
+    scene.nodes[2].instances.add(Transform3.Identity)
+    scene.nodes[2].instances.add(Transform3.Identity)
+    var world: RenderWorld
+    world.extract(ref scene)
+    Swag.require(world.slotCount() == 3)
+
+    var cursor = world.changeCursor()
+    Swag.require(changedSince(ref world, cursor).isEmpty())
+    world.setTransform(world.instanceOf(1), Matrix4x4.createTranslation({1, 0, 0}))
+    let moved = changedSince(ref world, cursor)
+    Swag.require(moved.count == 1 and moved[0] == world.instanceOf(1).slot)
+
+    cursor = world.changeCursor()
+    scene.nodes[2].translation = {0, 1, 0}
+    world.refresh(ref scene, [2_u32])
+    let refreshed = changedSince(ref world, cursor)
+    Swag.require(refreshed.count == 2 and
+                 refreshed[0] == world.instancesOf(2)[0].slot and
+                 refreshed[1] == world.instancesOf(2)[1].slot)
+
+    cursor = world.changeCursor()
+    let added = world.add(0, Matrix4x4.createIdentity())
+    world.remove(world.instanceOf(1))
+    let edited = changedSince(ref world, cursor)
+    Swag.require(edited.count == 2 and edited[0] == 0 and edited[1] == added.slot)
+
+    // A copy has its own log; the original's cursor reads it from scratch.
+    cursor = world.changeCursor()
+    var copy = world
+    var slots: Array!{u32}
+    Swag.require(not copy.changedSlots(cursor, ref slots))
+    Swag.require(world.changedSlots(cursor, ref slots) and slots.isEmpty())
+
+    // The log keeps at least four changes per slot; past that, readers compare every slot.
+    for 1024
+    {
+        world.setTransform(added, Matrix4x4.createIdentity())
+    }
+
+    Swag.require(world.changedSlots(cursor, ref slots) and slots.count == 1024)
+    for 1
+    {
+        world.setTransform(added, Matrix4x4.createIdentity())
+    }
+
+    Swag.require(not world.changedSlots(cursor, ref slots))
+    cursor = world.changeCursor()
+    world.clear()
+    Swag.require(not world.changedSlots(cursor, ref slots))
+}
+
+// Instances leaving from the end of the world shrink its slot arrays, new instances fill the
+// lowest free slots first, and every handle keeps naming its instance or nothing: a dropped
+// slot keeps its generation, so its old handle never names the instance that takes it later.
+#test
+{
+    let scene = hierarchy()
+    var world: RenderWorld
+    world.extract(ref scene)
+    var handles: Array!{InstanceHandle}
+    for index in 8
+    {
+        handles.add(world.add(0, Matrix4x4.createTranslation({cast(f32, index), 0, 0})))
+    }
+
+    Swag.require(world.slotCount() == 10)
+
+    // Removing from the middle leaves holes; removing the last ones drops them and the holes
+    // before them.
+    world.remove(handles[2])
+    world.remove(handles[3])
+    Swag.require(world.slotCount() == 10)
+    for index in 4 until 8
+    {
+        world.remove(handles[index])
+    }
+
+    Swag.require(world.slotCount() == 4 and world.instanceCount() == 4)
+    for handle, index in handles
+    {
+        Swag.require(world.contains(handle) == (index < 2))
+    }
+
+    for index in 2
+    {
+        requireVector(world.transform(handles[index]).transformPoint({0, 0, 0}), {cast(f32, index), 0, 0})
+    }
+
+    // A hole in the middle is filled before the arrays grow again.
+    world.remove(handles[0])
+    let first = world.add(0, Matrix4x4.createIdentity())
+    Swag.require(first.slot == handles[0].slot and first.generation != handles[0].generation)
+    let second = world.add(0, Matrix4x4.createIdentity())
+    Swag.require(second.slot == handles[2].slot and second.generation != handles[2].generation)
+    Swag.require(world.contains(second) and not world.contains(handles[2]))
+    Swag.require(world.slotCount() == 5 and world.instanceCount() == 5)
+
+    // Culling walks the live slots only.
+    var items: Array!{DrawItem}
+    let all:   CullPlanes
+    world.cull(all, 0, world.slotCount(), ref items)
+    Swag.require(items.count == 5)
+}
+
+// The draw table writes the records of the instances that moved, not the range between them,
+// and a copy of the world, which has its own change log, is compared slot by slot.
+#test
+{
+    var scene:  Scene
+    let origin: [1] Vector3 = [{0, 0, 0}]
+    scene.meshes.add(triangles(origin))
+    for index in 64
+    {
+        scene.nodes.add(Node{mesh: 0, translation: {cast(f32, index), 0, 0}})
+        scene.roots.add(cast(u32, index))
+    }
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    expect renderer.uploadDrawTable(ref world)
+
+    let first  = world.instanceOf(3)
+    let second = world.instanceOf(60)
+    let moved  = Matrix4x4.createTranslation({0, 9, 0})
+    world.setTransform(first, moved)
+    world.setTransform(second, moved)
+    var writes = device.bufferWrites.count
+    expect renderer.uploadDrawTable(ref world)
+    Swag.require(device.bufferWrites.count == writes + 2)
+    for write in device.bufferWrites[writes until device.bufferWrites.count]
+    {
+        Swag.require(write.size == #sizeof(DrawRecord))
+    }
+
+    requireMatrix(renderer.drawRecords[first.slot].model, moved, 0)
+    requireMatrix(renderer.drawRecords[second.slot].model, moved, 0)
+
+    // Placing an instance where it already is writes nothing.
+    world.setTransform(first, moved)
+    writes = device.bufferWrites.count
+    expect renderer.uploadDrawTable(ref world)
+    Swag.require(device.bufferWrites.count == writes)
+
+    var copy = world
+    copy.setTransform(first, Matrix4x4.createIdentity())
+    expect renderer.uploadDrawTable(ref copy)
+    requireMatrix(renderer.drawRecords[first.slot].model, Matrix4x4.createIdentity(), 0)
+    requireMatrix(renderer.drawRecords[second.slot].model, moved, 0)
+    expect renderer.uploadDrawTable(ref world)
+    requireMatrix(renderer.drawRecords[first.slot].model, moved, 0)
+}

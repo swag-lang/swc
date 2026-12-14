@@ -1582,10 +1582,18 @@ impl VulkanEncoder
                 // The color images of a target change state together.
                 let target = try device.target(barrier.target)
                 let count  = barrier.aspect == .Color ? target.desc.colorCount : 1
+                // A placed multisample image starts undefined too. Its layout stays in
+                // ColorTarget after the first drawing pass, even when the resolve is sampled.
+                let discardMsaa = target.desc.samples > 1 and barrier.aspect == .Color and
+                                  barrier.after == .ColorTarget and barrier.discardContent and not transfer
                 for index in count
                 {
                     let image = barrier.aspect == .Color ? ref target.colors[index] : ref target.depth
                     device.transitionImage(ref images, image, 0, 1, 0, 1, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore, not .explicit, transfer, barrier.aliased)
+                    if discardMsaa
+                    {
+                        device.transitionImage(ref images, ref target.msaa[index], 0, 1, 0, 1, .ColorTarget, .All, true, .ColorTarget, useBefore: true, record: false, aliased: barrier.aliased)
+                    }
                 }
 
             case .AccelerationStructure:

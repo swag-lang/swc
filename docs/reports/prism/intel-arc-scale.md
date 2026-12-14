@@ -65,6 +65,23 @@ The focused Release light-grid selection passed ten tests, including the switch 
 sizes. The Vulkan `lights.swg` suite stopped at the KHR_lights_punctual point-light assertion
 at line 268. The isolated `9d5e403e5d` source reproduced the same failure.
 
+### Per-fragment light range rejection
+
+An isolated variant rejected local lights outside their authored range after loading only the
+position and range texel. The original loop loaded the record before computing attenuation. Both
+arms used the adaptive grid on `6ff48713da` with the placed MSAA transition fix, at 1280 × 720
+with shader fallbacks disabled. Each timing run rendered 150 frames and retained 120 samples.
+
+| Lights | Measure | Control A | Range check A | Range check B | Control B |
+|---:|---|---:|---:|---:|---:|
+| 1,000 | Forward median / p95 (ms) | 1.65 / 1.91 | 1.84 / 2.55 | 1.81 / 2.10 | 1.70 / 2.09 |
+| 10,000 | Forward median / p95 (ms) | 11.93 / 16.90 | 13.25 / 15.12 | 13.53 / 16.45 | 12.50 / 14.69 |
+
+All timing captures matched byte for byte within each light count. The lower-exposure validation
+captures also matched at 100, 1,000 and 10,000 lights and with a mix of punctual, area and
+directional lights. The forward median rose in both series, and p95 showed no consistent gain.
+The shader experiment stayed in the benchmark.
+
 ## Reproduce
 
 From the checkout on Windows, build the scale driver under an external directory. The terrain
@@ -122,3 +139,45 @@ variants recorded 2,903,836 forward fragment invocations at the end of that swee
 This establishes a single-pass opportunity for the opaque terrain fixture. A production path
 still needs an eligibility rule for views with depth consumers, masked or fading geometry, and
 workloads that benefit from rejecting overdraw before material shading.
+
+### Opaque overdraw crossover
+
+Repeat `terrain 150 10 1000` and add a fixed-camera scene with 1, 2, 4 and 8 overlapping opaque
+planes. Use one mesh per plane with a 48 × 48 grid of quads over `[0, 100]` in X and Z. Space the
+planes by 0.25 units below the nearest plane at Y = 0. Fit the camera to the fixed box from
+`(0, −4, 0)` to `(100, 0, 100)`, with 82° pitch and zero yaw. Assign increasing material indices
+from far to near and assert that the sorted forward draws retain that order. Cycle through base
+colors `(0.25, 0.30, 0.32)`, `(0.33, 0.10, 0.07)`, `(0.08, 0.12, 0.30)` and `(0.12, 0.29, 0.14)`
+from the nearest plane back. For depth index `d` (0 nearest), use bits 0, 1 and 2 of `7 - d` to
+enable clearcoat (factor 0.35, roughness 0.28), sheen (color `(0.24, 0.12, 0.08)`, roughness 0.5)
+and IOR 1.65 respectively. Use metallic 0.2 and roughness 0.5 for all planes, with the headlight as
+the only light and shader fallbacks disabled.
+
+The two Release binaries used the original control and single-pass prototype at 1280 × 720
+with 4× MSAA. Each run rendered 150 frames and retained 120 timing samples. The table gives
+median / p95 in milliseconds. Vulkan validation and pipeline counters ran separately for eight
+frames per case. Every final PNG matched byte for byte, and validation reported zero messages.
+The timer logs confirmed that only the control ran a depth prepass.
+
+| Workload | Timing | Control A | Single pass A | Single pass B | Control B |
+|---|---|---:|---:|---:|---:|
+| 50M terrain | GPU span | 46.2363 / 48.4942 | 24.6568 / 26.6072 | 24.7398 / 26.5623 | 48.5235 / 51.0272 |
+| 50M terrain | Forward | 24.3780 / 25.9131 | 24.5822 / 26.5243 | 24.6642 / 26.4873 | 26.1579 / 28.0177 |
+| 50M terrain | Frame | 47.7189 / 49.8271 | 25.9095 / 27.9077 | 26.1225 / 27.7837 | 50.4823 / 53.0145 |
+| 1 plane | GPU span | 0.9135 / 1.1384 | 0.7411 / 1.0180 | 0.7483 / 1.0626 | 0.8657 / 1.1533 |
+| 1 plane | Forward | 0.6862 / 0.8328 | 0.6699 / 0.8372 | 0.6755 / 0.9342 | 0.6445 / 0.9220 |
+| 1 plane | Frame | 2.1037 / 2.4206 | 1.8842 / 2.3339 | 1.7526 / 2.1654 | 1.9105 / 2.3176 |
+| 2 planes | GPU span | 0.8744 / 1.1706 | 1.1511 / 1.4799 | 1.1060 / 1.4486 | 0.8691 / 1.0883 |
+| 2 planes | Forward | 0.6478 / 0.8746 | 1.0762 / 1.3791 | 1.0314 / 1.3443 | 0.6458 / 0.7107 |
+| 2 planes | Frame | 1.8940 / 2.3036 | 2.1419 / 2.8617 | 2.0708 / 2.4906 | 1.8236 / 2.3002 |
+| 4 planes | GPU span | 0.9688 / 1.2722 | 1.8084 / 2.2052 | 1.7841 / 2.0856 | 0.9164 / 1.2025 |
+| 4 planes | Forward | 0.7089 / 0.9439 | 1.7327 / 2.1037 | 1.7079 / 1.9677 | 0.6670 / 0.7435 |
+| 4 planes | Frame | 1.7559 / 2.3018 | 2.7921 / 3.4150 | 2.7037 / 3.2816 | 1.8891 / 2.2423 |
+| 8 planes | GPU span | 0.9804 / 1.0608 | 3.6734 / 4.1869 | 3.6782 / 4.0824 | 1.0136 / 1.3703 |
+| 8 planes | Forward | 0.6865 / 0.7370 | 3.5920 / 4.0670 | 3.5968 / 3.9414 | 0.7124 / 1.0284 |
+| 8 planes | Frame | 1.9807 / 2.3805 | 4.7197 / 5.4069 | 4.7197 / 5.4869 | 2.1206 / 2.9000 |
+
+The control ran 327,548 forward fragment invocations at every stack depth. Single pass ran
+327,548, 650,116, 1,296,064 and 2,589,304 respectively. The GPU span crossed over between
+one and two planes in this fixture. A single-pass policy for opaque views needs to limit shaded
+overdraw or retain the prepass when it cannot.

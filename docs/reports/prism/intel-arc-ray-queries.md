@@ -87,6 +87,24 @@ reported 120 sampled probe-trace frames and zero validation messages. The specia
 preserves the known behavior of the mixed pipeline while the ray-query correctness issue
 remains open.
 
+## Probe grid wrapping
+
+An isolated A/B build from `6ff48713da` used a bitmask to wrap signed probe coordinates on
+power-of-two grids such as the default 16 × 8 × 16. The variant retained the existing
+floor-based calculation for other grid sizes. Sponza ran with the software GI settings
+above, with 119 samples per run after warming both shader variants and alternating them
+in control, variant, variant, control order. Each table cell gives the range across two runs.
+
+| Authored camera | Rays per frame | Probe trace median / p95, control (ms) | Probe trace median / p95, variant (ms) | GPU frame median, control / variant (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 65,536 | 2.82–2.92 / 4.88–5.02 | 2.77–2.80 / 4.41–4.83 | 7.47–7.50 / 7.21–7.46 |
+| 0 | 131,072 | 3.60–3.76 / 5.17–5.37 | 3.76–4.23 / 5.29–9.24 | 8.61–8.89 / 8.97–9.76 |
+
+All four camera 1 PNGs matched byte for byte. Camera 0 produced the same two PNGs in each
+mode, with one pixel differing by at most four RGB codes. The trace improved at 65,536 rays.
+Both variant runs at 131,072 rays took longer than either control, and forward timings varied
+between runs. The bitmask path remained in the isolated benchmark.
+
 ## Streamed GI proxy batch size
 
 Sponza ran at 640 × 360 from camera 0 with `-load Streamed -defer-meshes true -samples 1

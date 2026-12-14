@@ -11,7 +11,7 @@ enum BakeKind: u32
 struct EnvironmentCacheStats
 {
     reads:  u32     // Files read back and accepted.
-    writes: u32     // Files written.
+    writes: u32     // Files handed to a worker to write.
 }
 
 // Results of an [[Prism.EnvironmentBaker]] kept in the cook cache of the renderer
@@ -23,14 +23,72 @@ struct EnvironmentCacheStats
 // everything the result depends on, the device and the filter shaders included, so a result
 // computed by another driver or shader is never read. A pack the cache finds but that does not
 // hold the resource is removed and computed again.
+//
+// A write packs, compresses and publishes the payload on a worker of the shared pool, so the
+// thread that baked it does not wait for the disk. The cook cache writes each file to a temporary
+// name renamed over the final one, so a reader never sees a file partly written, and bounds its
+// local tier by [[Assets.Cook.CacheOptions.localBudget]], evicting the least recently written or
+// read files first, those of keys no longer computed included; the first write also removes the
+// files of the format before the cook cache, which nothing reads. A read of a result still being
+// written waits for its write; [[Prism.EnvironmentCache.wait]] and dropping the cache wait for
+// every write.
+#[Swag.NoCopy]
 struct EnvironmentCache
 {
-    cook:  maybe *Cook.Cache     // Null for a cache that keeps nothing. Borrowed from the renderer.
-    stats: EnvironmentCacheStats
+    cook:    maybe *Cook.Cache     // Null for a cache that keeps nothing. Borrowed from the renderer.
+    stats:   EnvironmentCacheStats
+    pending: Array!{*EnvironmentWrite}     // Writes handed to workers, finished or not.
+    swept:   bool     // Whether a write has removed the files of the earlier format.
+}
+
+// One write of an [[EnvironmentCache]], owned by the cache, run on a worker.
+#[Swag.NoCopy]
+struct EnvironmentWrite
+{
+    kind:    BakeKind
+    key:     Cook.Key
+    payload: Array!{u8}
+    legacy:  String     // Directory to remove the files of the earlier format from; empty for none.
+    work:    Swag.Work
+}
+
+impl EnvironmentWrite
+{
+    // Packs the payload and publishes it to `cook`.
+    mtd run(cook: *Cook.Cache)
+    {
+        let cooker = EnvironmentCache.cookerFor(.kind)
+        var writer = Streaming.Pack.Writer.create(cooker.producer(), .key.value64())
+        let parts: [1] [..] const u8 = [.payload.toSlice()]
+        writer.add(cast(u32, EnvironmentCache.sectionOf(.kind)), EnvironmentCache.resourceOf(.kind), parts)
+        let bytes = writer.finish()
+        cook.publish(cooker, .key, bytes.toSlice())
+        if .legacy.count
+        {
+            removeLegacyFiles(.legacy)
+        }
+    }
+
+    // Removes the files the cache wrote before it used the cook cache, `.prismibl` files named by
+    // kind and key, from `directory`: no key finds them, and the cook cache evicts only its own.
+    func removeLegacyFiles(directory: string)
+    {
+        let files = catch Directory.enumerateFiles(directory) orelse Array!{File.FileInfo}{}
+        for file in files where (Path.extension(file.fullName) orelse "") == ".prismibl"
+        {
+            catch File.delete(file.fullName)
+        }
+    }
 }
 
 impl EnvironmentCache
 {
+    // Waits for the writes in flight before the cook cache they borrow can go.
+    mtd opDrop()
+    {
+        .wait()
+    }
+
     // Returns whether the cache keeps anything.
     mtd const enabled()->bool => .cook != null
 
@@ -51,12 +109,19 @@ impl EnvironmentCache
 
     // Returns the payload of the result of `kind` and `key`, empty when the cache holds none or
     // holds one without the resource.
+    //
+    // Waits for a write of that result still in flight.
     mtd read(kind: BakeKind, key: Cook.Key)->Array!{u8}
     {
         let cook = .cook
         if not cook
         {
             return {}
+        }
+
+        for job in .pending where job.kind == kind and job.key == key
+        {
+            job.work.wait()
         }
 
         let cooker = cookerFor(kind)
@@ -79,10 +144,11 @@ impl EnvironmentCache
         return result
     }
 
-    // Publishes `payload` as the result of `kind` and `key`.
+    // Publishes `payload` as the result of `kind` and `key`, on a worker.
     //
-    // Failures are ignored: the cache only saves time, and the next run computes the result again.
-    mtd write(kind: BakeKind, key: Cook.Key, payload: [..] const u8)
+    // It returns at once. Failures are ignored: the cache only saves time, and the next run
+    // computes the result again.
+    mtd write(kind: BakeKind, key: Cook.Key, payload: #move Array!{u8})
     {
         let cook = .cook
         if not cook
@@ -90,13 +156,52 @@ impl EnvironmentCache
             return
         }
 
-        let cooker = cookerFor(kind)
-        var writer = Streaming.Pack.Writer.create(cooker.producer(), key.value64())
-        let parts: [1] [..] const u8 = [payload]
-        writer.add(cast(u32, sectionOf(kind)), resourceOf(kind), parts)
-        let bytes = writer.finish()
-        cook.publish(cooker, key, bytes.toSlice())
+        .reap()
+        let job = Memory.new!{EnvironmentWrite}()
+        job.kind    = kind
+        job.key     = key
+        job.payload = #move payload
+        if not .swept
+        {
+            job.legacy = Path.directoryName(cook.localPath(cookerFor(kind), key)) orelse ""
+            .swept     = true
+        }
+
+        .pending.add(job)
         .stats.writes += 1
+
+        // A capture keeps the declared type of what it captures, not the narrowed one.
+        job.work.submit(func|job, cook|() { job.run(unwrap cook) }, .Background)
+    }
+
+    // Waits until every write handed to a worker is on disk, or has failed.
+    mtd wait()
+    {
+        for job in .pending
+        {
+            job.work.wait()
+            Memory.delete(job)
+        }
+
+        .pending.clear()
+    }
+
+    // Releases the writes that have finished.
+    mtd reap()
+    {
+        var index = 0_u64
+        while index < .pending.count
+        {
+            let job = .pending[index]
+            if job.work.isPending()
+            {
+                index += 1
+                continue
+            }
+
+            Memory.delete(job)
+            .pending.removeAt(index)
+        }
     }
 
     // Returns the section of the pack of `kind`.
@@ -110,22 +215,4 @@ impl EnvironmentCache
 func appendValue!{T}(bytes: *Array!{u8}, value: T)
 {
     bytes.add(Swag.makeSlice(cast([*] const u8, ref value), #sizeof(T)))
-}
-
-// Appends the texels of one level of one face of `view`, first row first, in the layout of
-// `format`, which must be `Rgba16Float` or `Rgba32Float`. Waits for the GPU.
-func appendTexels(bytes: *Array!{u8}, device: IDevice, view: TextureView, format: TextureFormat) fail
-{
-    // The device reads back 32-bit floats, which hold every 16-bit float exactly.
-    var image = try device.readTexture(view)
-    image.flip()
-    if format == .Rgba16Float
-    {
-        let halves = image.convertedTo(.RGBAF16)
-        bytes.add(halves.pixels.toSlice())
-    }
-    else
-    {
-        bytes.add(image.pixels.toSlice())
-    }
 }

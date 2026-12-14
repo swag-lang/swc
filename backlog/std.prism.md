@@ -632,11 +632,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   so nothing goes back to the CPU. Off by default: manual exposure stays the reference. A Vulkan
   test checks the stored EV100 against a CPU meter of the same histogram for a uniform and a
   split image, within 0.001 EV.
-- Next: bound the environment cache on disk (each Cannon_Exterior file is 9.4 MB, the studio
-  2.4 MB; files of an older key stay until removed): evict the least recently used files past a
-  size budget. Read the cubes back without converting them to 32-bit images (a raw readback in the
-  device contract) and write the file off the renderer's thread, so that a cold bake costs no more
-  than before. Raise the sheen samples, or spend them by level as the specular filter does, once
+- Progress: the environment cache is bounded and its write leaves the renderer's thread. Its
+  files live in the local tier of the cook cache, which keeps `CookOptions.localBudget` (4 GiB by
+  default) by evicting the least recently written or read files, those of keys no longer
+  computed included; the first write of a process also removes the `.prismibl` files of the
+  format before the cook cache, which no key reads and the cook cache never evicted.
+  `IDevice.readTextureBytes` reads a level back as the texture stores it, so the cubes reach the
+  payload without a round trip through 32-bit images, and `EnvironmentCache.write` hands the
+  payload to a `Swag.Work` of the shared pool, which packs, compresses and publishes it through a
+  temporary file renamed over the final one. A read of a result still being written waits for
+  it; the renderer, the baker and the cache wait for pending writes before the cook cache goes.
+  Headless tests cover eviction order, the budget at open and after a write, recency on read,
+  old keys, the legacy files, a reader polling a file while it is written, and a drop with a
+  write in flight. The bake still waits for the GPU to read the cubes back.
+- Next: raise the sheen samples, or spend them by level as the specular filter does, once
   measured on fabric scenes (64 samples still err by a quarter on a small sun). Resolve the scene color with
   tone-mapped weights (or a custom resolve) so bright edges do not alias, which a box resolve of HDR
   values does. Extract the sun of an HDR environment into a directional light instead of clamping

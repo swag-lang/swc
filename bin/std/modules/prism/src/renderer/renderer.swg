@@ -550,7 +550,9 @@ impl Renderer
             Memory.delete(.meshStreaming)
         }
 
-        // The streaming states waited for the decodes that publish to the cache.
+        // The streaming states waited for the decodes that publish to the cache; the baker waits
+        // for its writes here, since it drops after the cache.
+        .baker.cache.wait()
         if .cookCache
         {
             Memory.delete(.cookCache)

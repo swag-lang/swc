@@ -3446,6 +3446,11 @@ private impl Renderer
             key.bits |= ShaderKey.FilteredLightBit
         }
 
+        if .lighting and shades and not .settings.shadows.enabled
+        {
+            key.bits |= ShaderKey.NoShadowMapsBit
+        }
+
         if let device = .deferredPipelines where pass != .Picking
         {
             let samples = pass == .Shadow or pass == .ShadowFilter or pass == .GBuffer ? 1 : device.supportedSamples(.settings.samples)
@@ -3493,6 +3498,11 @@ private impl Renderer
         if lights and key.has(ShaderKey.PunctualOnlyBit)
         {
             defines += "#define PRISM_PUNCTUAL_ONLY\n"
+        }
+
+        if lights and key.has(ShaderKey.NoShadowMapsBit)
+        {
+            defines += "#define PRISM_NO_SHADOW_MAPS\n"
         }
 
         if lights and (key.has(ShaderKey.FilteredLightBit) or key.bits == key.fallback().bits)

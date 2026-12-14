@@ -860,7 +860,11 @@ vec3 lightCasterVisibility(SceneLight light, vec3 worldPosition, vec3 normal, ma
 vec3 lightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
 {
     float medium = light.kind == LightDirectional ? lightMediumTransmittance(worldPosition, -light.direction) : 1.0;
+#ifdef PRISM_NO_SHADOW_MAPS
+    return vec3(medium);
+#else
     return lightCasterVisibility(light, worldPosition, normal, footprint, viewDepth) * medium;
+#endif
 }
 
 float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)

@@ -102,6 +102,27 @@ validation frame, and the second control timing varied sharply. The capped fit u
 entries and saved about 0.7 ms in forward while increasing the CPU light-grid median by about
 0.16 ms. The fits stayed in the benchmark pending evidence across other layouts and resolutions.
 
+### Specializing forward shaders for views without shadow maps
+
+When a view disables shadow maps, its forward shaders can omit shadow-map sampling. The
+specialized shader evaluates directional-light attenuation through fog and contact shadow
+visibility. The Release benchmark alternated shader variants in a single build from
+`f5e3a5b94e`. Each run rendered 150 frames at 1280 × 720 and retained 120 timing samples.
+
+| Lights | Span | Control A | Specialized A | Specialized B | Control B |
+|---:|---|---:|---:|---:|---:|
+| 1,000 | Forward | 1.73 / 7.00 | 0.83 / 3.35 | 0.83 / 2.85 | 1.70 / 5.11 |
+| | Frame | 3.32 / 9.33 | 2.31 / 6.16 | 2.32 / 6.75 | 3.18 / 9.05 |
+| 10,000 | Forward | 17.44 / 26.31 | 8.38 / 15.19 | 14.24 / 29.92 | 17.49 / 34.18 |
+| | Frame | 23.33 / 31.40 | 12.63 / 18.54 | 18.63 / 33.76 | 23.88 / 38.16 |
+
+The table gives median / p95 in milliseconds. Forward medians fell by about half at 1,000
+lights. The median fell in both 10,000-light pairs, with wider variation between repeats. All
+timed PNGs matched within each light count. The low-exposure Vulkan comparisons also matched
+at 1,000 and 10,000 lights and with 100 mixed point, spot, area and directional lights.
+The production Release build passed 27 focused functional tests and all 15 Vulkan lighting
+tests, including rendered comparisons with shadow maps on and off.
+
 ## Reproduce
 
 From the checkout on Windows, build the scale driver under an external directory. The terrain

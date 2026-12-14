@@ -793,6 +793,18 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
 
     render(ref device, ref renderer, ref scene)
     Swag.require(device.liveCount() == created)
+
+    // Toggling shadow maps selects a shader per view, even after the pipelines are cached.
+    const NoShadowMaps = "#define PRISM_NO_SHADOW_MAPS\n"
+    Swag.require(not plain.fragment.contains(NoShadowMaps))
+    renderer.settings.shadows.enabled = false
+    render(ref device, ref renderer, ref scene)
+    let unshadowed = device.pipeline(recordedDraws(device)[0].pipeline)
+    Swag.require(unshadowed.fragment.contains(NoShadowMaps))
+
+    renderer.settings.shadows.enabled = true
+    render(ref device, ref renderer, ref scene)
+    Swag.require(recordedDraws(device)[0].pipeline == plain.id)
 }
 
 // With the solar sky disabled, the first frame without an environment bakes the studio once;

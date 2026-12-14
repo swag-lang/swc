@@ -104,19 +104,22 @@ Execution order
    validated Windows commit. Start Linux validation only after all required Windows checks
    pass in both release and devmode.
 6. On native Linux, run shared steps A and B, resolve failures and run Linux integrations.
-   Publish the current Release Linux compiler as `bin/swc`. For each shipped application, copy its
+   Stage the current Release Linux compiler as `bin/swc`. For each shipped application, copy its
    Release executable output directory to `bin/apps/release/linux/<technical-stem>/`, including
    required published sibling libraries and resources, but excluding `.swc-artifacts`, caches and
-   test outputs. The Windows builds from step 4 are published in the matching `windows` directory.
+   test outputs. Do not publish this partial platform set yet.
 7. Verify the final revision. For a late correction, commit the fix on master and sync it
    to Linux. Repeat only affected maintenance and validation checks on each host. If Swag
    Capture changed, finish with python tools/tool.py apps build swagcapture -bc release in the main
-   checkout. Publish `bin/swc.exe` from the final Windows Release compiler, and publish every
-   shipped Windows application by copying its Release executable output directory to
+   checkout. Stage `bin/swc.exe` from the final Windows Release compiler, and stage every shipped
+   Windows application by copying its Release executable output directory to
    `bin/apps/release/windows/<technical-stem>/`. Include required runtime sidecars, but exclude
    `.swc-artifacts`, caches, test outputs, PDB files and installer archives. Publish artifacts only
-   after the source revision they represent is committed and validated. Run git diff --check and
-   git status --short --branch. Finish when all required
+   after the source revision they represent is committed and validated. Verify that both hosts used
+   that same source revision, then commit and push the complete Windows/Linux compiler-and-app set
+   together as one artifact commit. Never publish a partial platform set. After a later source fix,
+   rebuild affected compiler/app outputs on both hosts and replace the complete artifact set in one
+   commit. Run git diff --check and git status --short --branch. Finish when all required
    checks apply to the final committed tree, all discovered defects are resolved, and
    master is clean.
 

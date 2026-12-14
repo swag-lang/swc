@@ -702,9 +702,11 @@ publishes them on every run: the Windows and Linux compilers are `bin/swc.exe` a
 each shipped application's runnable Release output is copied under
 `bin/apps/release/<windows|linux>/<technical-stem>/`. Preserve required runtime sidecars. Do not
 copy build metadata, caches, test executables, PDB files or installer archives. Build both hosts
-from the same committed source revision, then commit the verified current artifacts with the
-source changes they represent. These are repository working artifacts, not official application
-release archives.
+from the same committed source revision, then commit the complete compiler-and-app artifact set in
+one commit after both platforms are ready. Never publish only one platform. If a later source fix
+changes compiler or app outputs, rebuild the affected outputs on both hosts before publishing the
+replacement set together. These are repository working artifacts, not official application release
+archives.
 
 On Linux, `python3 tools/tool.py setup --status` reports whether the current Bash or Zsh profile has a setup
 block. Build the compiler first, then run `python3 tools/tool.py setup --install --compiler /absolute/path/to/swc`

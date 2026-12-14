@@ -79,7 +79,10 @@ current Release Windows and Linux compilers as `bin/swc.exe` and `bin/swc`, and 
 application's current Release output under `bin/apps/release/<windows|linux>/<technical-stem>/`.
 Include files required to run an application, such as published sibling libraries; exclude build
 metadata, test executables, caches, and installer archives. Build both hosts from the same committed
-sources and verify each artifact before committing it.
+sources and verify every artifact before publication. Publish the complete compiler-and-app artifact
+set in one commit after both hosts are ready; never push a partial platform set. If a later source
+fix changes compiler or app outputs, rebuild the affected outputs on both hosts before publishing
+the replacement set together.
 
 Before changing code, tests, examples, or build files, read and follow
 [modify-swag-codebase](.agents/skills/modify-swag-codebase/SKILL.md).

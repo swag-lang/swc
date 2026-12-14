@@ -129,12 +129,50 @@ const ViewersAnsweringPositions: [11] string = ["table", "xlsx", "ods", "pdf", "
 
 impl ViewerWindow
 {
+    // Registers the commands of the views on screen: this document first, so that a name runs on
+    // its own view, then the other documents of the workspace, each under its file.
+    mtd registerViewCommands(catalog: *Commands.Catalog) fail
+    {
+        try .registerDocumentCommands(catalog)
+        let workspace = .workspace
+        if not workspace
+        {
+            return
+        }
+
+        for scene in workspace.scenes where scene
+        {
+            for ref view in scene.views
+            {
+                if let document = view.document where document != me
+                {
+                    try document.registerDocumentCommands(catalog)
+                }
+            }
+        }
+    }
+
+    // Registers the commands of the view this document shows, once its file is loaded, under the
+    // name of the file: the lens heads them with it.
+    private mtd registerDocumentCommands(catalog: *Commands.Catalog) fail
+    {
+        if .pendingFile.isEmpty() and .activeChoiceIndex < .instances.count
+        {
+            let session = ref .instances[.activeChoiceIndex]
+            if let source = session.commandSource where session.view and session.view == .currentView
+            {
+                try source(catalog, Path.fileName(.currentFile) orelse .currentFile.toString())
+            }
+        }
+    }
+
     // Creates the lens, registers every command of the window under its family, and the sources
     // that answer with the viewer choices, the basic file and view actions, and viewer controls.
     private mtd createLens()
     {
         with .lens = Lens.View.create(me)
         {
+            .addCatalogSource(func|window = me|(catalog) fail { try window.registerViewCommands(catalog) })
             if me.workspace
             {
                 .wndFlags.add(.TopMost)

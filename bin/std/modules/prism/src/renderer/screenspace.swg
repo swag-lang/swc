@@ -323,10 +323,10 @@ struct ScreenSpaceLighting
     cutPipeline:          PipelineHandle
     opaqueCopyPipeline:   PipelineHandle
     guidePipeline:        PipelineHandle
-    volumetricPipeline:   PipelineHandle
-    fogCompositePipeline: PipelineHandle
-    volumetricDispatch:   ScreenDispatch
-    fogCompositeDispatch: ScreenDispatch
+    fogPipelines:         [3] PipelineHandle     // Volumetric fog injection, integration and composite.
+    fogDispatches:        [3] ScreenDispatch
+    fogIrradiance:        TextureHandle          // Environment irradiance the fog reads its sky light from.
+    fogIrradianceEntry:   Descriptor             // Its descriptor in the texture table.
     tracePipelines:       [2] PipelineHandle     // Reflections, then diffuse light.
     resolvePipelines:     [2] PipelineHandle
     debugPipeline:        PipelineHandle
@@ -452,8 +452,10 @@ impl ScreenSpaceLighting
         let settings = ref frame.screenSpace
         if frame.volumetricFog.enabled
         {
-            try ensure(device, ref .volumetricPipeline, cast(string, VolumetricFogSource))
-            try ensure(device, ref .fogCompositePipeline, cast(string, FogCompositeSource))
+            for define, i in FogVariants
+            {
+                try ensure(device, ref .fogPipelines[i], cast(string, VolumetricFogSource), define)
+            }
         }
 
         if settings.debugView != .None and not .debugPipeline.id
@@ -544,8 +546,11 @@ impl ScreenSpaceLighting
 
         device.destroyPipeline(.hzbPipeline)
         device.destroyPipeline(.cutPipeline)
-        device.destroyPipeline(.volumetricPipeline)
-        device.destroyPipeline(.fogCompositePipeline)
+        for ref pipeline in .fogPipelines
+        {
+            releaseOptional(device, pipeline)
+        }
+
         releaseOptional(device, ref .guidePipeline)
         releaseOptional(device, ref .gtaoPipeline)
         releaseOptional(device, ref .opaqueCopyPipeline)
@@ -566,6 +571,9 @@ impl ScreenSpaceLighting
         device.destroyDescriptor(.nearest)
         device.destroyDescriptor(.linear)
         device.destroyDescriptor(.viewDescriptor)
+        device.destroyDescriptor(.fogIrradianceEntry)
+        .fogIrradiance      = {}
+        .fogIrradianceEntry = {}
         device.destroySampler(.nearestSampler)
         device.destroySampler(.linearSampler)
         device.destroyBuffer(.views)

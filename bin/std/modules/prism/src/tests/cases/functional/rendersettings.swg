@@ -21,10 +21,10 @@
 // the temporal upscaler and diagnostic views use when native effects are off.
 #test
 {
-    let presets = [RenderQuality.Low, .Medium, .High, .UltraHigh]
-    let widths  = [960_u32, 1280, 1920, 2560]
-    let fogSteps = [12_u32, 20, 40, 72]
-    let fogResolutions = [VolumetricResolution.Quarter, .Quarter, .Half, .Half]
+    let presets   = [RenderQuality.Low, .Medium, .High, .UltraHigh]
+    let widths    = [960_u32, 1280, 1920, 2560]
+    let fogTiles  = [16_u32, 16, 16, 8]
+    let fogSlices = [32_u32, 48, 64, 96]
     for previous in presets
     {
         for quality, index in presets
@@ -47,8 +47,8 @@
             Swag.require(settings.shadows.enabled == (quality != .Low))
             Swag.require(settings.shadows.softShadows == (index >= 2))
             Swag.require(not settings.volumetricFog.enabled)
-            Swag.require(settings.volumetricFog.steps == fogSteps[index])
-            Swag.require(settings.volumetricFog.resolution == fogResolutions[index])
+            Swag.require(settings.volumetricFog.tileSize == fogTiles[index])
+            Swag.require(settings.volumetricFog.slices == fogSlices[index])
         }
     }
 }

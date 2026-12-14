@@ -213,3 +213,40 @@ using Swag, Core, Pixel
     var image = host.renderSettled(ref host.root)
     Pixel.Testing.assertImageGolden(ref image, "lens.commandline.ink")
 }
+
+// The commands of a module target, found by a search under the label of their target, in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var zoom: s32
+    var host: Testing.HeadlessHost
+    host.setup(800, 420)
+    host.theme.setLight()
+    host.notify(.ThemeChanged)
+
+    let lens = Lens.View.create(ref host.root)
+    lensCatalogSource(lens, ref zoom)
+    lens.open(">view")
+
+    var image = host.renderSettled(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, "lens.modulecommands.paper")
+}
+
+// The toast that answers a command of a module target run from the lens, in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var zoom: s32
+    var host: Testing.HeadlessHost
+    host.setup(800, 300)
+    host.theme.setLight()
+    host.notify(.ThemeChanged)
+
+    let lens = Lens.View.create(ref host.root)
+    lensCatalogSource(lens, ref zoom)
+    lens.open(">test.view.zoom --zoom 150")
+    lens.runChosen()
+
+    var image = host.renderSettled(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, "lens.moduleresult.paper")
+}

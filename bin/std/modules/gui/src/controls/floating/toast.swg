@@ -402,9 +402,9 @@ impl Toast
     }
 
     // Allows a neutral notice with essential text to grow vertically in a narrow parent.
-    internal mtd showWrapped(message, detail: string)
+    internal mtd showWrapped(message, detail: string, tone = ToastTone.None)
     {
-        .present(message, detail, .None, "", true)
+        .present(message, detail, tone, "", true)
     }
 
     private mtd present(message, detail: string, tone: ToastTone, action: string, wrapText: bool)

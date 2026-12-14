@@ -110,48 +110,14 @@ private func scopeMcpLens()->*Lens.View fail
 
 private func listScopeCommands(args: string)->String fail
 {
-    let lens    = try scopeMcpLens()
-    let catalog = try scopeCommandCatalog()
-    return try lens.listMcpCommands(args, modules: ref catalog)
+    let lens = try scopeMcpLens()
+    return try lens.listMcpCommands(args)
 }
 
 private func runScopeCommand(args: string)->String fail
 {
-    let lens    = try scopeMcpLens()
-    let catalog = try scopeCommandCatalog()
-    return try lens.runMcpCommand(args, modules: ref catalog)
-}
-
-private func scopeCommandCatalog()->Commands.Catalog fail
-{
-    var catalog: #returntype
-    if let workspace = g_McpWorkspace
-    {
-        for scene in workspace.scenes where scene
-        {
-            for ref view in scene.views
-            {
-                if let document = view.document
-                {
-                    try registerDocumentCommands(ref catalog, document)
-                }
-            }
-        }
-    }
-
-    return catalog
-}
-
-private func registerDocumentCommands(catalog: *Commands.Catalog, document: *ViewerWindow) fail
-{
-    if document.pendingFile.isEmpty() and document.activeChoiceIndex < document.instances.count
-    {
-        let session = ref document.instances[document.activeChoiceIndex]
-        if let source = session.commandSource where session.view and session.view == document.currentView
-        {
-            try source(catalog, document.currentFile)
-        }
-    }
+    let lens = try scopeMcpLens()
+    return try lens.runMcpCommand(args)
 }
 
 private func inspectMcpFile(arguments: string)->String fail

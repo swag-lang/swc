@@ -1,7 +1,44 @@
-// Height-shaped participating media integrated along a jittered camera ray. The reduced grid is
-// reprojected in world space and accumulated before the full-resolution composite.
+// Volumetric fog in a volume aligned with the camera frustum, compiled three times:
+// - FOG_INJECT lights each cell at a jittered point and blends it with its reprojected history;
+// - FOG_INTEGRATE accumulates each column front to back into scattered light and transmittance;
+// - FOG_COMPOSE applies the integrated volume to the linear scene color at each pixel's depth.
+//
+// A cell column covers the same share of the screen at every depth. Slice `s` of `S` starts at
+// view depth `near * (far / near)^(s / S)`, so cells keep a constant aspect from the camera to
+// `far`. An injected cell holds the light scattered toward the camera per unit length in RGB and
+// the extinction in alpha. An integrated cell holds the light gathered and the transmittance from
+// the camera to the far end of its slice.
 
-layout(local_size_x = 8, local_size_y = 8) in;
+// Returns the view depth where the volume starts: the near plane, kept far enough from the
+// camera that the slices do not crowd within a few units of it.
+float fogNear(ScreenView view, float far)
+{
+    return max(linearDepth(view, 0.0), far * 1e-3);
+}
+
+// Returns the view depth at slice coordinate `s` of `slices`.
+float fogSliceDepth(float s, float slices, float near, float far)
+{
+    return near * exp(s / slices * log(far / near));
+}
+
+// Returns the slice coordinate of view depth `depth`.
+float fogSliceOf(float depth, float slices, float near, float far)
+{
+    return slices * log(max(depth, near) / near) / log(far / near);
+}
+
+// Returns the view-space ray toward texture coordinates `uv`, of unit depth.
+vec3 fogViewRay(ScreenView view, vec2 uv)
+{
+    return vec3((uv * 2.0 - 1.0) / view.projection.xy, -1.0);
+}
+
+#ifdef FOG_INJECT
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+PRISM_IMAGE(rgba16f, image3D, prismVolumesRgba16f);
 
 PRISM_PUSH_CONSTANTS
 {
@@ -10,19 +47,22 @@ PRISM_PUSH_CONSTANTS
     uint destination;
     uint history;
     uvec2 size;
+    uint slices;
     uint historyValid;
-    uint steps;
-    float density;
-    float baseHeight;
-    float heightFalloff;
-    float anisotropy;
-    float maxDistance;
-    float noiseStrength;
-    float temporalBlend;
-    uint padding;
-    vec4 sunDirection;
-    vec4 sunRadiance;
+    vec4 medium;       // Density, base height, height falloff, anisotropy.
+    vec4 sun;          // Unit direction toward the sun, then the far depth of the volume.
+    vec4 sunRadiance;  // Scattered share of the sun's illuminance, then the noise strength.
+    vec4 ambient;      // Irradiance texture entry as bits, scattered share of its average radiance, unused, temporal blend.
+    uvec4 shadow;      // Light data entry, first cascade view, cascades then directional slot in the high half, atlas entry.
 } pc;
+
+// The light data of Prism.LightGrid, whose shadow views place the sun's cascades in the atlas.
+PRISM_BUFFER(FogLightData) { uvec4 texels[]; } PRISM_BUFFER_INSTANCE(prismFogLightBuffers);
+
+uvec4 lightTexel(uint index)
+{
+    return prismBuffer(prismFogLightBuffers, pc.shadow.x).texels[index];
+}
 
 float hashNoise(vec3 p)
 {
@@ -50,109 +90,230 @@ float phaseHenyeyGreenstein(float cosine, float anisotropy)
     return (1.0 - g2) / (4.0 * Pi * denominator * sqrt(denominator));
 }
 
-float sunVisibility(ScreenView view, vec3 position, vec3 towardSun)
+// Returns the extinction of the medium at `position`.
+float extinctionAt(vec3 position)
 {
-    float visibility = 1.0;
-    for (int i = 1; i <= 4; ++i)
+    float heightDensity = pc.medium.z > 0.0
+        ? exp(-max(position.y - pc.medium.y, 0.0) * pc.medium.z)
+        : 1.0;
+    vec3 noisePosition = position * 0.19;
+    float coarse = densityNoise(noisePosition);
+    float detail = hashNoise(noisePosition * 3.7 + 19.17);
+    float material = mix(1.0, mix(0.45, 1.55, coarse * 0.7 + detail * 0.3), pc.sunRadiance.w);
+    return pc.medium.x * heightDensity * material;
+}
+
+// Returns whether the sun reaches `position`, from the visible depth along four jittered probes
+// toward it, as far as half the depth of the point.
+float sunVisibility(ScreenView view, vec3 position, float depth, vec3 towardSun, float jitter)
+{
+    for (int i = 0; i < 4; ++i)
     {
-        vec3 probe = position + towardSun * (float(i) * 3.0);
+        float t = (float(i) + jitter) * 0.25;
+        vec3 probe = position + towardSun * (depth * 0.5 * t * t);
         vec3 projected = projectWorld(view, probe);
         if (any(lessThan(projected.xy, vec2(0.0))) || any(greaterThan(projected.xy, vec2(1.0))))
+            continue;
+
+        float probeDistance = -(view.view * vec4(probe, 1.0)).z;
+        if (probeDistance <= 0.0)
             continue;
 
         float blockerDepth = textureLod(prismTexture2D(d0, pc.depth, view.samplers.x), projected.xy, 0.0).x;
         if (blockerDepth >= 1.0)
             continue;
 
-        float blockerDistance = linearDepth(view, blockerDepth);
-        float probeDistance = -(view.view * vec4(probe, 1.0)).z;
-        if (blockerDistance + max(probeDistance * 0.025, 0.1) < probeDistance)
-            visibility = 0.0;
+        if (linearDepth(view, blockerDepth) + max(probeDistance * 0.025, 1e-3) < probeDistance)
+            return 0.0;
     }
 
-    return visibility;
+    return 1.0;
+}
+
+// Returns the share of the sun that reaches `position`, `depth` in front of the camera, from the
+// finest cascade of its shadow that covers the point, with a bilinear comparison of the atlas
+// depths; one beyond the last cascade.
+float sunShadow(ScreenView view, vec3 position, float depth)
+{
+    uint cascades = pc.shadow.z & 0xFFFFu;
+    vec4 splits = uintBitsToFloat(lightTexel(8u + (pc.shadow.z >> 16)));
+    if (depth > splits[cascades - 1u])
+        return 1.0;
+
+    uint views = lightTexel(3u).y;
+    for (uint cascade = 0u; cascade < cascades; ++cascade)
+    {
+        uint base = views + (pc.shadow.y + cascade) * 7u;
+        mat4 toView = mat4(uintBitsToFloat(lightTexel(base)),
+                           uintBitsToFloat(lightTexel(base + 1u)),
+                           uintBitsToFloat(lightTexel(base + 2u)),
+                           uintBitsToFloat(lightTexel(base + 3u)));
+        vec4 rect = uintBitsToFloat(lightTexel(base + 4u));
+        vec4 clip = toView * vec4(position, 1.0);
+        if (clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w)
+            continue;
+
+        vec3 p = clip.xyz / clip.w;
+        if (any(lessThan(p.xy, rect.xy)) || any(greaterThan(p.xy, rect.zw)))
+            continue;
+
+        vec2 size = vec2(textureSize(prismTextures2D[nonuniformEXT(pc.shadow.w)], 0));
+        vec2 f = fract(p.xy * size - 0.5);
+        vec4 depths = textureGather(prismTexture2D(none, pc.shadow.w, view.samplers.x), p.xy);
+        vec4 weights = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+        return dot(step(vec4(p.z - 1e-4), depths), weights);
+    }
+
+    return 1.0;
+}
+
+// Returns the world position of slice coordinate `s` seen at cell coordinates `p` of the grid.
+vec3 cellPosition(ScreenView view, vec2 p, float s, float near, float far)
+{
+    vec3 viewRay = fogViewRay(view, p / vec2(pc.size));
+    float depth = fogSliceDepth(s, float(pc.slices), near, far);
+    return (view.inverseView * vec4(viewRay * depth, 1.0)).xyz;
 }
 
 void main()
 {
-    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(uvec2(cell), pc.size)))
+    uvec3 cell = gl_GlobalInvocationID;
+    if (any(greaterThanEqual(cell.xy, pc.size)) || cell.z >= pc.slices)
         return;
 
     ScreenView view = SCREEN_VIEW(pc.view);
-    vec2 fullSize = view.viewport.xy;
-    vec2 uv = texelCenter(cell, vec2(pc.size));
-    ivec2 pixel = clamp(ivec2(uv * fullSize), ivec2(0), ivec2(fullSize) - 1);
-    float depth = fetchTexel(pc.depth, pixel, 0).x;
+    float far = pc.sun.w;
+    float near = fogNear(view, far);
+    uint frame = uint(view.camera.w);
 
-    vec3 camera = view.camera.xyz;
-    vec3 endpoint;
-    float rayLength = pc.maxDistance;
-    if (depth < 1.0)
+    // A point that moves through the cell from frame to frame: the R2 sequence across the column,
+    // decorrelated in depth between neighbors.
+    vec2 across = fract(vec2(0.7548777, 0.5698403) * float(frame % 1024u) + 0.5);
+    float along = interleavedGradientNoise(vec2(cell.xy) + float(cell.z) * vec2(7.13, 3.71), frame);
+    vec3 position = cellPosition(view, vec2(cell.xy) + across, float(cell.z) + along, near, far);
+    float depth = fogSliceDepth(float(cell.z) + along, float(pc.slices), near, far);
+    float extinction = extinctionAt(position);
+
+    vec3 light = vec3(0.0);
+    if (dot(pc.sunRadiance.rgb, vec3(1.0)) > 0.0)
     {
-        endpoint = worldPosition(view, texelCenter(pixel, fullSize), depth);
-        rayLength = min(length(endpoint - camera), pc.maxDistance);
-    }
-    else
-    {
-        vec2 ndc = uv * 2.0 - 1.0 - view.jitter.xy;
-        vec3 viewRay = normalize(vec3(ndc / view.projection.xy, -1.0));
-        endpoint = camera + mat3(view.inverseView) * viewRay * pc.maxDistance;
-    }
-
-    vec3 ray = normalize(endpoint - camera);
-    float stepLength = rayLength / float(max(pc.steps, 1u));
-    float jitter = interleavedGradientNoise(vec2(cell), uint(view.camera.w));
-    float transmittance = 1.0;
-    vec3 scattering = vec3(0.0);
-    vec3 towardSun = normalize(pc.sunDirection.xyz);
-    float phase = phaseHenyeyGreenstein(dot(ray, towardSun), clamp(pc.anisotropy, -0.95, 0.95));
-    float visibility = 1.0;
-
-    for (uint i = 0u; i < pc.steps; ++i)
-    {
-        float distanceAlongRay = (float(i) + jitter) * stepLength;
-        vec3 position = camera + ray * distanceAlongRay;
-        float heightDensity = pc.heightFalloff > 0.0
-            ? exp(-max(position.y - pc.baseHeight, 0.0) * pc.heightFalloff)
-            : 1.0;
-        vec3 noisePosition = position * 0.19;
-        float coarse = densityNoise(noisePosition);
-        float detail = hashNoise(noisePosition * 3.7 + 19.17);
-        float material = mix(1.0, mix(0.45, 1.55, coarse * 0.7 + detail * 0.3), pc.noiseStrength);
-        float extinction = pc.density * heightDensity * material;
-        float segmentTransmittance = exp(-extinction * stepLength);
-
-        if (pc.sunRadiance.w > 0.0)
-        {
-            if ((i & 3u) == 0u)
-                visibility = sunVisibility(view, position, towardSun);
-
-            float scatteringWeight = (1.0 - segmentTransmittance) / max(extinction, 1e-4);
-            scattering += transmittance * pc.sunRadiance.rgb * (phase * visibility * scatteringWeight * 0.0001);
-        }
-
-        transmittance *= segmentTransmittance;
-        if (transmittance < 0.015)
-            break;
+        vec3 towardSun = normalize(pc.sun.xyz);
+        vec3 ray = normalize(position - view.camera.xyz);
+        float phase = phaseHenyeyGreenstein(dot(ray, towardSun), clamp(pc.medium.w, -0.95, 0.95));
+        float visibility = pc.shadow.x != 0u
+            ? sunShadow(view, position, depth)
+            : sunVisibility(view, position, depth, towardSun, along);
+        light += pc.sunRadiance.rgb * (phase * visibility);
     }
 
-    vec4 current = vec4(scattering, transmittance);
+    // The sky lights the medium from every side: an isotropic share of its average radiance,
+    // the first spherical-harmonic coefficient of the environment's irradiance.
+    if (pc.ambient.y > 0.0)
+        light += fetchTexel(floatBitsToUint(pc.ambient.x), ivec2(0), 0).rgb * (0.282095 * pc.ambient.y);
+
+    vec4 current = vec4(light * extinction, extinction);
     if (pc.historyValid != 0u)
     {
-        vec2 reprojection = previousCoordinates(view, camera + ray * max(rayLength * 0.6, 0.1));
-        bool insideHistory = all(greaterThanEqual(reprojection, vec2(0.0))) &&
-                             all(lessThan(reprojection, vec2(1.0)));
-        if (insideHistory)
+        vec3 center = cellPosition(view, vec2(cell.xy) + 0.5, float(cell.z) + 0.5, near, far);
+        vec2 uv = previousCoordinates(view, center);
+        float previous = fogSliceOf(previousDepth(view, center), float(pc.slices), near, far) / float(pc.slices);
+        if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))) && previous < 1.0)
         {
-            vec4 old = textureLod(prismTexture2D(d0, pc.history, view.samplers.y), reprojection.xy, 0.0);
-            vec3 low = current.rgb * 0.65;
-            vec3 high = current.rgb * 1.35 + vec3(0.002);
-            old.rgb = clamp(old.rgb, low, high);
-            float currentWeight = max(pc.temporalBlend, 1.0 / 24.0);
-            current = mix(old, current, currentWeight);
+            vec4 old = textureLod(prismTexture3D(pc.history, view.samplers.y), vec3(uv, previous), 0.0);
+            current = mix(old, current, max(pc.ambient.w, 1.0 / 32.0));
         }
     }
 
-    imageStore(IMAGE_RGBA16F(pc.destination), cell, current);
+    imageStore(prismImage(prismVolumesRgba16f, pc.destination), ivec3(cell), current);
 }
+
+#endif
+
+#ifdef FOG_INTEGRATE
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_IMAGE(rgba16f, image3D, prismVolumesRgba16f);
+
+PRISM_PUSH_CONSTANTS
+{
+    uint view;
+    uint source;
+    uint destination;
+    uint slices;
+    uvec2 size;
+    float far;
+    uint padding;
+} pc;
+
+void main()
+{
+    uvec2 column = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(column, pc.size)))
+        return;
+
+    ScreenView view = SCREEN_VIEW(pc.view);
+    float near = fogNear(view, pc.far);
+    float slices = float(pc.slices);
+    float rayLength = length(fogViewRay(view, (vec2(column) + 0.5) / vec2(pc.size)));
+    vec3 light = vec3(0.0);
+    float transmittance = 1.0;
+    float start = near;
+    for (uint z = 0u; z < pc.slices; ++z)
+    {
+        vec4 cell = texelFetch(prismTextures3D[nonuniformEXT(pc.source)], ivec3(column, z), 0);
+        float end = fogSliceDepth(float(z + 1u), slices, near, pc.far);
+        float extinction = max(cell.a, 1e-7);
+        float segment = exp(-extinction * (end - start) * rayLength);
+
+        // The light scattered along the slice, attenuated within it, after Hillaire (2015).
+        light += transmittance * cell.rgb * ((1.0 - segment) / extinction);
+        transmittance *= segment;
+        start = end;
+        imageStore(prismImage(prismVolumesRgba16f, pc.destination), ivec3(column, z), vec4(light, transmittance));
+    }
+}
+
+#endif
+
+#ifdef FOG_COMPOSE
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint sceneColor;
+    uint fog;
+    uint destination;
+    uint depth;
+    uint view;
+    uint slices;
+    uvec2 size;
+    float far;
+} pc;
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(pixel), pc.size)))
+        return;
+
+    ScreenView view = SCREEN_VIEW(pc.view);
+    float near = fogNear(view, pc.far);
+    float slices = float(pc.slices);
+    float surface = fetchTexel(pc.depth, pixel, 0).x;
+    float depth = surface < 1.0 ? linearDepth(view, surface) : pc.far;
+    float s = min(fogSliceOf(depth, slices, near, pc.far), slices);
+    vec2 uv = texelCenter(pixel, vec2(pc.size));
+
+    // Slice z holds the medium up to its far end, slice coordinate z + 1. Within the first slice,
+    // the medium fades in from the camera.
+    vec4 medium = textureLod(prismTexture3D(pc.fog, view.samplers.y), vec3(uv, (max(s, 1.0) - 0.5) / slices), 0.0);
+    if (s < 1.0)
+        medium = mix(vec4(0.0, 0.0, 0.0, 1.0), medium, s);
+
+    vec3 scene = fetchTexel(pc.sceneColor, pixel, 0).rgb;
+    imageStore(IMAGE_RGBA16F(pc.destination), pixel, vec4(scene * medium.a + medium.rgb, 1.0));
+}
+
+#endif

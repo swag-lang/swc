@@ -869,3 +869,84 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     host.pumpPostedEvents()
     Swag.require(received.count == 1 and received[0] == "/tmp/a.txt")
 }
+
+// The commands of a catalog source are listed, completed and run by the lens as its own, and
+// MCP reaches them by name without naming their target.
+#test
+{
+    var zoom: s32
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    let lens = Lens.View.create(ref host.root)
+    lensCatalogSource(lens, ref zoom)
+
+    // A search finds them under the label of their target, a declined one with its reason.
+    lens.open(">view zoom")
+    let section = unwrap lens.results.sections[0]
+    Swag.require(section.label == "Model View" and section.invocation)
+    Swag.require(section.entries[0].bindId == "test.view.zoom" and section.entries[0].catalogTarget == "view.1")
+    lens.setQuery(">reset view")
+    let reset = ref lens.results.sections[0]!.entries[0]
+    Swag.require(reset.disabled and reset.detail == "The zoom is already reset.")
+
+    // Chosen without the arguments it needs, a command is written after `>` instead of run.
+    lens.setQuery("zoom")
+    Swag.require(lens.chosenEntry()!.bindId == "test.view.zoom")
+    lens.runChosen()
+    Swag.require(lens.isOpen() and lens.query() == ">test.view.zoom " and zoom == 0)
+
+    // Typed by name, the command becomes a command line with its argument help.
+    lens.setQuery(">test.view.zoom --zoom 150")
+    let line = unwrap lens.results.sections[0]
+    Swag.require(line.label == strings().lens_CommandLine and Utf8.startsWith(line.note, "Use --zoom"))
+    Swag.require(not line.entries[0].disabled and line.entries[0].arguments.count == 2)
+    lens.runChosen()
+    Swag.require(zoom == 150 and not lens.isOpen())
+    Swag.require(lens.resultToast != null and lens.resultToast.isLocallyVisible())
+    Swag.require(lens.resultToast.message == "test.view.zoom --zoom 150" and lens.resultToast.detail == "zoom: 150")
+
+    // A refusal of its target shows in the toast, which says why.
+    lens.open(">test.view.zoom --zoom nine")
+    lens.runChosen()
+    Swag.require(lens.resultToast.tone == .Failure and not lens.resultToast.detail.isEmpty() and zoom == 150)
+
+    // The history offers both lines again on their target, the refused one first, to be corrected.
+    lens.open(">")
+    let history = unwrap lens.results.sections[0]
+    Swag.require(history.entries[0].title == "test.view.zoom --zoom nine")
+    Swag.require(history.entries[1].title == "test.view.zoom --zoom 150")
+    Swag.require(history.entries[1].catalogTarget == "view.1")
+    lens.close()
+
+    // By name, the command runs at once and hands its record to the receiver.
+    var answered: s32
+    let outcome = expect lens.runCommand("test.view.status", [], func|ref answered|(value) fail
+    {
+        if value is LensZoomRecord as record
+        {
+            answered = record.zoom
+        }
+    })
+    Swag.require(outcome.status == .Completed and outcome.target == "view.1" and answered == 150)
+    Swag.require((expect lens.runCommand("test.view.zoom", [])).status == .ArgumentRequired)
+
+    // MCP lists them and runs them without their target, answering with their record.
+    let listing = expect lens.listMcpCommands(#raw """{"query":"zoom"}""")
+    Swag.require(Utf8.contains(listing, "test.view.zoom") and Utf8.contains(listing, "view.1"))
+    let status = expect lens.runMcpCommand(#raw """{"name":"test.view.status"}""")
+    Swag.require(Utf8.contains(status, "150"))
+    let named = expect lens.runMcpCommand(#raw """{"name":"test.view.zoom","target":"view.1","arguments":["--zoom","75"]}""")
+    Swag.require(zoom == 75 and Utf8.contains(named, "75"))
+    let missing = expect lens.runMcpCommand(#raw """{"name":"test.view.zoom","target":"view.1"}""")
+    Swag.require(Utf8.contains(missing, "argument_required"))
+    let gone = expect lens.runMcpCommand(#raw """{"name":"test.view.zoom","target":"view.2","arguments":["--zoom","5"]}""")
+    Swag.require(Utf8.contains(gone, "unavailable") and zoom == 75)
+}
+
+// A record a command answers reads as its fields, nested records kept whole.
+#test
+{
+    Swag.require(Lens.readableRecord("{}").isEmpty())
+    Swag.require(Lens.readableRecord(#raw """{"zoom":150,"status":"ready"}""") == "zoom: 150, status: ready")
+    Swag.require(Lens.readableRecord(#raw """{"at":{"x":1,"y":2},"tags":["a b","c\"d"]}""") == #raw """at: {x: 1, y: 2}, tags: [a b, c"d]""")
+}

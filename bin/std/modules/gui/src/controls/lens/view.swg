@@ -88,11 +88,13 @@ struct View
     late input:        *EditBox
     commands:          Array!{Command}
     sources:           Array!{Source}
-    restSources:       Array!{Provider}     // What the lens offers before anything is typed.
+    restSources:       Array!{Provider}              // What the lens offers before anything is typed.
     menuFamilies:      Array!{MenuLabelResolver}     // Root families of the command menu placed ahead of the others.
-    recent:            Array!{String}       // Commands chosen last, the latest first.
-    history:           Array!{String}       // Command lines run last, without their `>`, the latest first.
-    sectionOrder:      Array!{u64}          // Sections in the order they show, by index into the results.
+    recent:            Array!{String}                // Commands chosen last, the latest first.
+    history:           Array!{String}                // Command lines run last, without their `>`, the latest first.
+    catalogSources:    Array!{CatalogSource}         // Live command targets the lens lists and runs with its own commands.
+    resultToast:       maybe *Toast                  // Shows what a command of a catalog target answered, created when first needed.
+    sectionOrder:      Array!{u64}                   // Sections in the order they show, by index into the results.
     scroll:            f32
     returnFocus:       maybe *Wnd
     hotPicture:        PictureHit
@@ -877,6 +879,7 @@ impl View
             if not commandLine and (split.prefix == .None or split.prefix == .Action)
             {
                 .addCommandSections()
+                .addCatalogSections()
             }
 
             if .commands.count and
@@ -901,7 +904,7 @@ impl View
         let overrides = .app().shortcutOverrides.toSlice()
         for section in .results.sections
         {
-            for ref entry in section!.entries where not entry.bindId.isEmpty()
+            for ref entry in section!.entries where not entry.bindId.isEmpty() and entry.catalogTarget.isEmpty()
             {
                 if let binding = shortcutOverride(overrides, entry.bindId)
                 {
@@ -2300,6 +2303,11 @@ private impl View
 
         if prefix == .Action
         {
+            if not .catalogSources.isEmpty()
+            {
+                return true
+            }
+
             for command in .commands where command.inLens
             {
                 return true

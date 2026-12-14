@@ -116,6 +116,50 @@ vec4 glassReprojection(TraceSurface receiver, vec4 virtualHit, float identity)
     return vec4(motion * 0.5 * vec2(passParams.xy), oldReceiver.w, identity);
 }
 
+vec4 glassVirtualPoint(TraceSurface receiver, vec3 position)
+{
+    vec3 fromPane = position - receiver.position;
+    return vec4(position - 2.0 * dot(fromPane, receiver.normal) * receiver.normal, 1.0);
+}
+
+bool glassFilmVisible(TraceGlassFilm film, TraceHit target, bool sampledTail)
+{
+    return film.hit.instance != TraceNone && (film.hit.t < target.t || (sampledTail && film.hit.t == target.t));
+}
+
+// Each film sees the tint of the sheets in front of it. The background passes through every
+// sheet and through the uncovered fraction of every retained film.
+vec3 compositeGlassFilms(TraceHit target, bool sampledTail, vec3 direction, out vec3 transmission)
+{
+    if (!glassFilmVisible(traceGlassFirstFilm, target, sampledTail))
+    {
+        transmission = traceThinGlassTransmission(target.t, direction);
+        return vec3(0.0);
+    }
+
+    vec3 firstTint = vec3(1.0);
+    vec3 secondTint = vec3(1.0);
+    if (traceGlassSheet.instance != TraceNone && traceGlassSheet.t < target.t)
+        firstTint = traceThinSheetTransmission(traceGlassSheet, direction);
+    if (traceSecondGlassSheet.instance != TraceNone && traceSecondGlassSheet.t < target.t)
+        secondTint = traceThinSheetTransmission(traceSecondGlassSheet, direction);
+
+    float uncovered = 1.0;
+    vec3 radiance = vec3(0.0);
+    for (int layer = 0; layer < 2; layer++)
+    {
+        TraceGlassFilm film = layer == 0 ? traceGlassFirstFilm : traceGlassSecondFilm;
+        if (!glassFilmVisible(film, target, sampledTail))
+            break;
+        vec3 tint = (traceGlassSheet.t < film.hit.t ? firstTint : vec3(1.0)) *
+                    (traceSecondGlassSheet.t < film.hit.t ? secondTint : vec3(1.0));
+        radiance += uncovered * film.opacity * tint * traceSurface(film.hit, direction).baseColor;
+        uncovered *= 1.0 - film.opacity;
+    }
+    transmission = uncovered * firstTint * secondTint;
+    return radiance;
+}
+
 vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
 {
     motion = vec4(0.0);
@@ -161,36 +205,47 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
     vec3 start = traceOffset(receiver.position, receiver.geometric, reflected);
     float reach = uintBitsToFloat(passTables.y);
     traceBeginThinGlass(reach);
+    traceBeginGlassFilms(reach);
     TraceHit target = traceHardware(start, reflected, reach, false);
     traceThroughGlass = false;
+    bool sampledTail = traceGlassFilmTail.t < target.t;
+    if (sampledTail)
+        target = traceGlassFilmTail;
+
     bool sky = target.instance == TraceNone;
+    bool hasFilm = glassFilmVisible(traceGlassFirstFilm, target, sampledTail);
     if (traceThirdGlassDistance < target.t ||
-        (sky ? traceGlassSheet.instance == TraceNone : (glassHitFlags(target) & TraceSpecularTransmission) != 0u))
+        (sky ? traceGlassSheet.instance == TraceNone && !hasFilm : (glassHitFlags(target) & TraceSpecularTransmission) != 0u))
     {
         if (temporal)
             motion = glassReprojection(receiver, vec4(receiver.position, 1.0), identity);
         return miss;
     }
 
-    // The light visibility rays reuse the sheet records after this reflected-leg transmission.
-    vec3 reflectionTransmission = traceThinGlassTransmission(target.t, reflected);
+    // The light visibility rays reuse the sheet records after the reflected layers are composed.
+    vec3 reflectionTransmission;
+    vec3 filmRadiance = compositeGlassFilms(target, sampledTail, reflected, reflectionTransmission);
+    if (temporal && hasFilm && floatBitsToUint(traceInstance(traceGlassFirstFilm.hit.instance * 7u + 6u).w) == 0u)
+    {
+        vec3 position = start + traceGlassFirstFilm.hit.t * reflected;
+        motion = glassReprojection(receiver, glassVirtualPoint(receiver, position), identity);
+    }
+
     vec3 radiance = vec3(0.0);
     if (sky)
     {
-        if (temporal)
+        if (temporal && !hasFilm)
             motion = glassReprojection(receiver, vec4(reflect(reflected, receiver.normal), 0.0), identity);
         radiance = traceEnvironmentRadiance(reflected);
     }
     else
     {
         TraceSurface surface = traceSurface(target, reflected);
-        if (temporal && floatBitsToUint(traceInstance(target.instance * 7u + 6u).w) == 0u)
+        if (temporal && !hasFilm && floatBitsToUint(traceInstance(target.instance * 7u + 6u).w) == 0u)
         {
             // Project the virtual image behind the glass. Its motion differs from the pane's,
             // even when the camera and both placements see no change at the center of the pane.
-            vec3 fromPane = surface.position - receiver.position;
-            vec3 virtualHit = surface.position - 2.0 * dot(fromPane, receiver.normal) * receiver.normal;
-            motion = glassReprojection(receiver, vec4(virtualHit, 1.0), identity);
+            motion = glassReprojection(receiver, glassVirtualPoint(receiver, surface.position), identity);
         }
         if (surface.unlit)
             radiance = surface.baseColor;
@@ -201,7 +256,7 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
         }
     }
 
-    radiance *= reflectionTransmission;
+    radiance = filmRadiance + radiance * reflectionTransmission;
 
     if (glossy)
         return vec4(clamp(radiance, vec3(0.0), vec3(60000.0)), -depth);

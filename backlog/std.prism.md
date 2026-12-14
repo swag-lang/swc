@@ -497,7 +497,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   published environments (Intel's Sponza with its curtains and ivy, Amazon Lumberyard Bistro,
   other NVIDIA ORCA scenes, McGuire's San Miguel). The benchmark README lists
   [external sources and Cloud import steps](../tools/render-benchmark/README.md#external-scenes).
-  Run the benchmark on Windows on a real GPU and keep its reports.
+  Add a repeatable forward-transparency campaign for Vitrine, Bistro, Commercial Refrigerator,
+  A Beautiful Game, Stained Glass Lamp and ChronographWatch. Pin the original assets, camera
+  paths, daylight or punctual-light rigs, exposure and reference settings beside each scene
+  in the [benchmark documentation](../tools/render-benchmark/README.md#forward-transparency).
+  Score the affected regions as well as the whole image. Check reversed submission, motion
+  and disocclusion. Use Cycles for transport and a real-time reference that supports the
+  effect being scored, including off-screen reflections for the glass tests. Record importer
+  and reference limitations with the captures. Keep the large assets in the external cache.
+  Run the benchmark on Windows on a real GPU and keep median and p95 timings for the opaque
+  and transparent passes, the glass ray passes, and total GPU time.
 - Done when: one command produces, on a GPU machine, a report with an image score and frame
   times for every scene of every tier, and a change to Prism is judged by the score and the
   times it moves.
@@ -879,7 +888,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   signal in Prism and Cycles with 32 transparent bounces. With a green pane plus a 50 percent
   opacity film, Prism retains 44 percent of the green-pane signal and Cycles retains 21 percent.
   Isolate the film's effect on Cycles shadow caustics before using the mixed result to tune
-  Prism's transmission. Films on the reflected path still use sampled coverage.
+  Prism's transmission.
+- The reflected ray composites the nearest two unlit blend films in depth order. A thin
+  sheet filters the film radiance behind it. Lit films and the tail beyond the two retained
+  films still sample coverage. Blender's glTF importer exposes unlit materials only to camera
+  rays. The mirror comparison also exposes those films to singular reflection rays while
+  keeping the authored colors and opacity.
 - On Mesa lavapipe 25.0.7 the watch clasp's anisotropic base-color fetch returns a non-finite
   value over 1,078 pixels. Those pixels render white even with the environment intensity at zero.
   The same executable and GLB on lavapipe 26.1.6 give black at zero intensity and a finite silver
@@ -948,6 +962,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   under its sampling; the tangent frame already matches. Add
   `KHR_materials_variants` switching from the viewer; volume thickness from the scene's depth
   instead of the authored factor alone.
+  For mixed reflections, extend the ordered path to lit alpha layers using the existing
+  material, probe and light evaluation. Measure how to share the shadow-ray budget between
+  layers. Test colored lighting and film composition with a moving camera, a moving film and
+  a moving reflected object. Reduce the remaining noise beyond the two retained films.
+  Compare the mixed film and tinted-glass shadow with and without Cycles shadow caustics.
+  Measure reflected detail and history rejection on the watch's dial, hands, numerals and clasp,
+  and at the edges of glossy panes. Use the intact Commercial Refrigerator to check rough
+  refraction at several depths and the rejection of foreground samples. Use the closed glass
+  in A Beautiful Game to check exit distance and chromatic attenuation. On the Stained Glass
+  Lamp, separate radiance after the exit from the contribution of subsequent internal paths,
+  then test the missing bead energy under the existing ray budget. Measure the effect of more
+  than two thin sheets, rough sheets and closed volumes in reflection and light paths before
+  changing the current fallbacks.
 - Done when: every scene of the materials tier passes the image score of std.prism.018.
 - Related: std.prism.013, std.prism.019, std.prism.021, std.prism.028
 
@@ -2024,6 +2051,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The original GLB's black material occlusion maps expose gaps in traced coverage wherever the
   renderer falls back to the environment.
   [Bistro fixture and public renders](../tools/render-benchmark/README.md#external-scenes)
+  Keep the Vitrine floor under the tabletop as a near-field visibility control in the same
+  campaign. Run the existing probe-lit recipe at all three angles and check the same patches
+  with probes disabled and after a camera cut. Compare the occluded floor and exposed floor
+  under the same sky when adjusting probe visibility or screen-space contact shading.
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
   traced reference.
@@ -3320,8 +3351,21 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   scenes keep their previous pixels. On software Vulkan, the median second copy in Vitrine
   at 768x480 goes from 2.29 to 1.51 ms from the front. The 257x259 crossing control goes
   from 1.29 to 0.70 ms and matches with reversed submission.
-- Next: measure on a hardware GPU and limit the extra depth and rear shading to overlap.
-  The Stained Glass Lamp reference still shows more light in the amber beads.
+- Next: measure the current compositor on a hardware GPU. Use the Vitrine overlap and the
+  dense Bistro views to limit depth, shading and storage to occupied tiles where useful.
+  Check the existing limits at large resolutions and under MSAA. Exercise more than two
+  refractive depths, alpha crossing and sitting between refractive layers, near-coplanar
+  layers, opaque blockers and occlusion at the glass silhouette. Check what happens when
+  the compositor exceeds its layer, triangle or memory budget. Keep stable depth ordering
+  for independent objects and verify rendered pixels after reversing submission.
+  Compare fixed and adaptive layer budgets on dense foliage and layered cards before
+  increasing capacity. Track the cost of the glass reflection pass with many nearly clear
+  films, including cases where accumulated opacity leaves most rays alive. Track opaque
+  forward and G-buffer costs in the same runs with an opaque-only scene.
+  Keep camera orbits, moving casters and disocclusions in the regression suite. Measure
+  temporal stability of contact shading on blended surfaces and of small reflected highlights,
+  including layers with different motion. Coordinate motion and history changes with
+  std.prism.034 and reserve a bounded path for the effects in std.prism.047.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Related: std.prism.009, std.prism.020, std.prism.022
@@ -3628,7 +3672,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   frame's radiance, and interpolated per pixel with ReSTIR GI resampling of their hits. Measure
   the response in `color-bleed`, leakage in `thin-divider`, daylight in `sky-aperture`, and
   foliage visibility in the oblique Bistro view, then score it against probes plus screen on
-  Sponza.
+  Sponza. Separate shaded masonry, the cypress and the hedge on the intact Bistro, then repeat
+  on the front and overview cameras. Measure what reaches the deeper blended leaves after
+  the front layers occlude the light. Check both leaked energy and loss of valid bounce light
+  when changing probe visibility or coverage limits.
 - Done when: Sponza's indirect light is closer to the path-traced reference than probes plus
   screen in every view, without the arcades' dark bias, at a cost a mid-range GPU affords.
 - Related: std.prism.023, std.prism.031, std.prism.038
@@ -3817,9 +3864,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Next: GPU-simulated particle buffers drawn as soft particles (depth-faded billboards and
   meshes), lit per vertex or per tile from the light clusters, the probes and the fog volume
   (std.prism.032), sorted or drawn through the order-independent transparency of
-  std.prism.028, with flipbook motion vectors for the temporal passes.
-- Done when: a smoke and fire test scene renders lit by the scene's lights and probes, casts no
-  temporal ghosting, and costs in proportion to its particles.
+  std.prism.028, with flipbook motion vectors for the temporal passes. Add a scene with
+  interpenetrating smoke, sparks and independent glass panes. Check attenuation and lighting
+  in front of, behind and between the panes, then compare reversed submissions and moving
+  emitters. Set a memory and work budget for high overlap before increasing particle counts.
+- Done when: the scene's lights and probes illuminate the effects, the glass and opaque
+  surfaces occlude them at the correct depths, and the dense moving view meets its GPU budget
+  with stable color and coverage.
 - Related: std.prism.028, std.prism.032
 
 ### std.prism.048 — Hide the meshes of invisible nodes

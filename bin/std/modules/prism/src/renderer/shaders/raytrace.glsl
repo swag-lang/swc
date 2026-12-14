@@ -129,6 +129,16 @@ float traceThirdGlassDistance;
 #ifdef TRACE_GLASS_REFLECTION
 bool traceGlassReceiver = false;
 float traceGlassLightTransmittance;
+
+struct TraceGlassFilm
+{
+    TraceHit hit;
+    float opacity;
+};
+
+TraceGlassFilm traceGlassFirstFilm;
+TraceGlassFilm traceGlassSecondFilm;
+TraceHit traceGlassFilmTail;
 #endif
 
 // ---- Random numbers -----------------------------------------------------------------------
@@ -419,6 +429,56 @@ bool traceRememberGlass(TraceHit candidate)
 }
 #endif
 
+#ifdef TRACE_GLASS_REFLECTION
+void traceBeginGlassFilms(float distance)
+{
+    traceGlassFilmTail = TraceHit(distance, TraceNone, 0u, vec2(0.0));
+    traceGlassFirstFilm = TraceGlassFilm(traceGlassFilmTail, 0.0);
+    traceGlassSecondFilm = traceGlassFirstFilm;
+}
+
+bool traceGlassFilmBefore(TraceHit candidate, TraceHit other)
+{
+    if (candidate.t != other.t)
+        return candidate.t < other.t;
+    if (other.instance == TraceNone)
+        return false;
+    float key = tracePlacementIdentity(candidate.instance, false);
+    float otherKey = tracePlacementIdentity(other.instance, false);
+    return key < otherKey || (key == otherKey && traceEarlier(candidate.instance, candidate.triangle, other));
+}
+
+void traceKeepNearerGlassFilm(inout TraceGlassFilm nearest, inout TraceGlassFilm candidate)
+{
+    if (candidate.hit.instance != TraceNone && traceGlassFilmBefore(candidate.hit, nearest.hit))
+    {
+        TraceGlassFilm previous = nearest;
+        nearest = candidate;
+        candidate = previous;
+    }
+}
+
+void traceRememberGlassFilm(TraceGlassFilm candidate, vec3 origin, vec3 direction)
+{
+    TraceHit hit = candidate.hit;
+    if ((hit.instance == traceGlassFirstFilm.hit.instance && hit.t == traceGlassFirstFilm.hit.t) ||
+        (hit.instance == traceGlassSecondFilm.hit.instance && hit.t == traceGlassSecondFilm.hit.t))
+        return;
+
+    traceKeepNearerGlassFilm(traceGlassFirstFilm, candidate);
+    traceKeepNearerGlassFilm(traceGlassSecondFilm, candidate);
+    hit = candidate.hit;
+    if (hit.instance == TraceNone || !traceGlassFilmBefore(hit, traceGlassFilmTail))
+        return;
+
+    // A displaced film can never return to the exact layers. Keep the existing coverage
+    // sampling for these deeper hits, without tracing a second ray.
+    uvec4 info = floatBitsToUint(traceInstance(hit.instance * 7u + 6u));
+    if (!traceBlendRejects(info, candidate.opacity, origin, direction, traceTriangleRecord(hit.triangle).w))
+        traceGlassFilmTail = hit;
+}
+#endif
+
 // Intersects the triangles of the primitive of `instance`, in its object space; returns whether
 // it found a hit closer than `hit.t`, which it updates.
 bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection, bool anyHit, inout TraceHit hit)
@@ -619,6 +679,21 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
 
     uint triangle   = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
     vec2  w         = rayQueryGetIntersectionBarycentricsEXT(query, false);
+#ifdef TRACE_GLASS_REFLECTION
+    const uint filmFlags = TraceMaterialAlpha | TraceMaterialUnlit | TraceSpecularTransmission;
+    if (!anyHit && traceThroughGlass && (flags & filmFlags) == (TraceMaterialBlended | TraceMaterialUnlit))
+    {
+        float opacity = traceAlphaCoverage(primitive.z, flags, traceTriangleRecord(triangle).xyz, w).x;
+        if (opacity >= 1.0)
+            return false;
+        if (opacity > 0.0)
+        {
+            float t = rayQueryGetIntersectionTEXT(query, false);
+            traceRememberGlassFilm(TraceGlassFilm(TraceHit(t, instance, triangle, w), opacity), origin, direction);
+        }
+        return true;
+    }
+#endif
     if (hasAlpha && traceAlphaRejects(info, primitive.z, flags, traceTriangleRecord(triangle), w, origin, direction, anyHit))
         return true;
 

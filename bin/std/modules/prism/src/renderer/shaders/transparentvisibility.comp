@@ -3,6 +3,25 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 PRISM_IMAGE(rgba32f, image2D, transparentVisibilityOutput);
 
+float visibilityReceiverKey(uint instance, bool backFace)
+{
+    uint record = instance * 7u;
+    uvec4 info = floatBitsToUint(traceInstance(record + 6u));
+    // Coverage identities survive submission order changes. Include the transform so a
+    // moving placement cannot accumulate history using camera reprojection alone.
+    const uvec4 factors = uvec4(0x9e3779b1u, 0x85ebca77u, 0xc2b2ae3du, 0x27d4eb2fu);
+    uint key = tracePcg(info.x ^ tracePcg(info.y));
+    for (uint row = 0u; row < 3u; row++)
+    {
+        uvec4 words = floatBitsToUint(traceInstance(record + row)) * factors;
+        key = tracePcg(key ^ tracePcg(words.x + words.y + words.z + words.w));
+    }
+    // A double-sided placement has separate visibility on each side.
+    uint side = backFace ? 0x00800000u : 0u;
+    float identity = float(max(1u, key & 0x007fffffu) | side);
+    return info.w == 0u ? identity : -identity;
+}
+
 vec4 measureVisibility(TraceHit hit, vec3 origin, vec3 direction, vec2 sampleDirection,
                        uint samples, inout TraceRandom random)
 {
@@ -11,9 +30,7 @@ vec4 measureVisibility(TraceHit hit, vec3 origin, vec3 direction, vec2 sampleDir
 
     vec3 position = origin + direction * hit.t;
     float depth = (traceFrame.viewProjection * vec4(position, 1.0)).w;
-    // Keep unsampled receivers in the depth guide. The custom instance index has 24 bits.
-    if (samples == 0u)
-        return vec4(1.0, depth, float(hit.instance), 0.0);
+    bool temporal = (passParams.w & 2u) != 0u;
 
     uvec3 tri = traceTriangleRecord(hit.triangle).xyz;
     vec3 a = traceVertex(tri.x * 3u).xyz;
@@ -22,22 +39,34 @@ vec4 measureVisibility(TraceHit hit, vec3 origin, vec3 direction, vec2 sampleDir
     vec3 normal = normalize(traceInstance(inverse).xyz * objectNormal.x +
                             traceInstance(inverse + 1u).xyz * objectNormal.y +
                             traceInstance(inverse + 2u).xyz * objectNormal.z);
-    if (dot(normal, direction) > 0.0)
+    bool backFace = dot(normal, direction) > 0.0;
+    float identity = temporal ? visibilityReceiverKey(hit.instance, backFace) : float(hit.instance);
+    // Keep unsampled receivers in the depth and placement guides.
+    if (samples == 0u)
+        return vec4(1.0, depth, identity, 0.0);
+
+    if (backFace)
         normal = -normal;
     float reach = uintBitsToFloat(passTables.y);
     vec3 start = traceOffset(position, normal, normal);
-    traceGuard = vec4(normal, float(passParams.w));
+    traceGuard = vec4(normal, float(passParams.w & 1u));
 
     float radial = samples == 2u ? 0.5 * sampleDirection.x : sampleDirection.x;
     vec3 first = traceCosineDirection(normal, radial, sampleDirection.y);
     float visibility = traceTransparentVisibility(start, first, reach, traceNext(random));
+    vec3 blockedMoment = temporal ? (1.0 - visibility) * first : vec3(0.0);
     if (samples == 2u)
     {
         vec3 second = traceCosineDirection(normal, radial + 0.5, sampleDirection.y + TracePi);
-        visibility = 0.5 * (visibility + traceTransparentVisibility(start, second, reach, traceNext(random)));
+        float secondVisibility = traceTransparentVisibility(start, second, reach, traceNext(random));
+        if (temporal)
+            blockedMoment = 0.5 * (blockedMoment + (1.0 - secondVisibility) * second);
+        visibility = 0.5 * (visibility + secondVisibility);
     }
 
-    return vec4(visibility, depth, float(hit.instance), float(samples));
+    // The sample count occupies the high byte and keeps this bit pattern a finite normal float.
+    float guide = uintBitsToFloat(packSnorm4x8(vec4(blockedMoment, float(samples) / 127.0)));
+    return vec4(visibility, depth, identity, guide);
 }
 
 void main()

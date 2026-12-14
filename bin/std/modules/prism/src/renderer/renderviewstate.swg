@@ -33,6 +33,7 @@ struct RenderViewState
     emissiveLighting:   EmissiveLighting         // Light of the emissive triangles in the raster frame, created by its first frame.
     frameProfiler:      FrameProfiler            // Measures the jobs and passes of each frame.
     temporal:           TemporalState            // The previous frame, for the screen-space passes.
+    transparentVisibilityFrame: u64              // Last temporal frame that wrote transparent visibility.
     screenSpace:        ScreenSpaceLighting      // Screen-space lighting, where the device runs it.
     contactShadows:     ScreenContactShadows     // Screen-space contact shadows of one scene directional light.
     tracedReflections:  TracedReflections        // Reflections traced through `rayStructures`, beside the screen-space ones.

@@ -215,8 +215,17 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     Swag.require(device.stats().stateMismatches == 0)
 }
 
-// The filter uses the number of rays to combine both slots of one placement. It reconstructs
-// receivers with no rays from matching neighbors and falls back to open when none match.
+func unpackFilteredAmbient(packed: f32)->Vector4
+{
+    let bits = cast #bit (u32, packed)
+    let x = cast #bit (s8, cast(u8, bits & 255))
+    let y = cast #bit (s8, cast(u8, (bits >> 8) & 255))
+    let z = cast #bit (s8, cast(u8, (bits >> 16) & 255))
+    return {cast(f32, x) / 127, cast(f32, y) / 127, cast(f32, z) / 127, (cast(f32, bits >> 24) - 1) / 125}
+}
+
+// The filter combines samples and history across both slots of a placement. It rejects
+// unrelated receivers and clamps old shadows to visibility in the current footprint.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -228,14 +237,17 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
         return
     }
 
-    let samples: [48] f32 = [0,    1,   11, 1,
+    let twoRays = cast #bit (f32, 0x0200_0000_u32)
+    let blockedX = cast #bit (f32, 0x0100_007f_u32)
+    let blockedY = cast #bit (f32, 0x0100_a100_u32)
+    let samples: [48] f32 = [0,    1,   11, blockedX,
                              1,    0.5, 21, 0,
                              1,    1,   12, 0,
-                             0.25, 1,   12, 1,
-                             1,    2,   12, 2,
+                             0.25, 1,   12, blockedY,
+                             1,    2,   12, twoRays,
                              1,    0,    0, 0,
                              1,    0,    0, 0,
-                             1,    1,   11, 2,
+                             1,    1,   11, twoRays,
                              1,    0,    0, 0,
                              1,    0,    0, 0,
                              1,    0,    0, 0,
@@ -243,32 +255,64 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     let source = expect gpu.createTexture({width: 12, height: 1, format: .Rgba32Float, mipmaps: false},
                                            bytesOf(samples))
     defer gpu.destroyTexture(source)
-    let filtered = expect gpu.createTexture({width: 6, height: 1, format: .Rgba16Float, mipmaps: false,
+    let filtered = expect gpu.createTexture({width: 6, height: 1, format: .Rgba32Float, mipmaps: false,
                                              storage: true}, [])
     defer gpu.destroyTexture(filtered)
+    let placements = expect gpu.createTexture({width: 6, height: 1, format: .Rg32Float, mipmaps: false,
+                                               storage: true}, [])
+    defer gpu.destroyTexture(placements)
+    let priorSample = cast #bit (f32, 0x6500_0020_u32)
+    let priorSamples: [24] f32 = [0, 0, priorSample, 1,
+                                  0, 0, priorSample, 1,
+                                  priorSample, 2, 0, 0,
+                                  0, 0, 0, 0,
+                                  priorSample, 2, 0, 0,
+                                  0, 0, 0, 0]
+    let priorKeys: [12] f32 = [0, 11, 0, 12, 12, 0, 0, 0, 12, 0, 0, 0]
+    let prior = expect gpu.createTexture({width: 6, height: 1, format: .Rgba32Float, mipmaps: false}, bytesOf(priorSamples))
+    defer gpu.destroyTexture(prior)
+    let priorPlacements = expect gpu.createTexture({width: 6, height: 1, format: .Rg32Float, mipmaps: false}, bytesOf(priorKeys))
+    defer gpu.destroyTexture(priorPlacements)
     let sourceEntry = expect gpu.createTextureDescriptor(source)
     defer gpu.destroyDescriptor(sourceEntry)
     let filteredEntry = expect gpu.createStorageTextureDescriptor(filtered, 0)
     defer gpu.destroyDescriptor(filteredEntry)
+    let placementsEntry = expect gpu.createStorageTextureDescriptor(placements, 0)
+    defer gpu.destroyDescriptor(placementsEntry)
+    let priorEntry = expect gpu.createTextureDescriptor(prior)
+    defer gpu.destroyDescriptor(priorEntry)
+    let priorPlacementsEntry = expect gpu.createTextureDescriptor(priorPlacements)
+    defer gpu.destroyDescriptor(priorPlacementsEntry)
     let pipeline = expect TransparentVisibilityPass.createFilterPipeline(gpu)
     defer gpu.destroyPipeline(pipeline)
 
     var commands: CommandList
     commands.declareExplicit()
     commands.barrier(Barrier.ofTexture(filtered, .ShaderRead, .ShaderWrite))
+    commands.barrier(Barrier.ofTexture(placements, .ShaderRead, .ShaderWrite))
     commands.setPipeline(pipeline)
-    commands.setPushConstants(TransparentVisibilityFilterConstants{sourceEntry.index, filteredEntry.index, 0.3})
+    commands.setPushConstants(TransparentVisibilityFilterConstants{clipToPrevious: Matrix4x4.createIdentity(),
+                                                                   source: sourceEntry.index, destination: filteredEntry.index,
+                                                                   previous: priorEntry.index, previousPlacements: priorPlacementsEntry.index,
+                                                                   placements: placementsEntry.index, reach: 0.3})
     commands.dispatch(1)
     commands.barrier(Barrier.ofTexture(filtered, .ShaderWrite, .ShaderRead))
     expect gpu.submit(ref commands)
 
     let result = expect gpu.readTexture({filtered})
-    requireTexel(result, 0, 0, {0.5, 1, 1, 0})
-    requireTexel(result, 1, 0, {1, 0.5, 0.8, 1}, 0.001)
-    requireTexel(result, 2, 0, {0.25, 1, 1, 0})
-    requireTexel(result, 3, 0, {0.25, 1, 1, 0})
-    requireTexel(result, 4, 0, {1, 2, 1, 0})
-    requireTexel(result, 5, 0, {1, 0, 1, 0})
+    let contact = texelAt(result, 0, 0)
+    let swapped = texelAt(result, 1, 0)
+    let reconstructed = texelAt(result, 2, 0)
+    let blocked = unpackFilteredAmbient(contact.x)
+    let rear = unpackFilteredAmbient(swapped.z)
+    let neighbor = unpackFilteredAmbient(reconstructed.x)
+    Swag.require(contact.y == 1 and swapped.y == 0.5 and swapped.w == 1 and reconstructed.y == 1)
+    Swag.require(Math.abs(blocked.x - 0.28125) < 0.008 and Math.abs(blocked.w - 0.7625) < 0.008)
+    Swag.require(Math.abs(rear.x - 0.025) < 0.008 and Math.abs(rear.w - 0.8) < 0.008)
+    Swag.require(Math.abs(neighbor.y + 0.09375) < 0.008 and Math.abs(neighbor.w - 0.25) < 0.008)
+    Swag.require(unpackFilteredAmbient(swapped.x).w == 1)
+    Swag.require(unpackFilteredAmbient(texelAt(result, 4, 0).x).w == 1)
+    Swag.require(texelAt(result, 5, 0).y == 0)
     Swag.require(device.stats().stateMismatches == 0)
 }
 

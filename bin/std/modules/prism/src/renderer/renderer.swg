@@ -1670,15 +1670,35 @@ impl Renderer
 
                 let spacing = me.globalIllumination.volume.spacing[0]
                 let occlusion = nearFieldSettings(me.settings.screenSpace, spacing).occlusion
-                let sampleFrame = antiAliasing or temporalUpscaling ? me.globalIllumination.volume.frame : 0
+                let temporalVisibility = antiAliasing or temporalUpscaling
+                let sampleFrame = temporalVisibility ? me.globalIllumination.volume.frame : 0
                 blendOcclusion = TransparentVisibilityPass{pipeline: me.transparentVisibilityPipeline,
                                                             constants: me.rayScene.constants()}
                 blendOcclusion.declare(graph, top, width, height, blendVisibility,
-                                       occlusion.resolution, occlusion.radius, sampleFrame, streamingMeshes)
+                                       occlusion.resolution, occlusion.radius, sampleFrame, streamingMeshes,
+                                       temporalVisibility)
                 transparentPass.frame.indirectOcclusion[2] = cast #bit (u32, occlusion.radius)
                 recorders.add(ref blendOcclusion)
+
+                let hasPrevious = temporalVisibility and me.temporal.valid and
+                                  me.transparentVisibilityFrame + 1 == me.temporal.frameIndex
+                var filterConstants = TransparentVisibilityFilterConstants{reach: occlusion.radius}
+                if hasPrevious
+                {
+                    let previous = TemporalState.jittered(me.temporal.previousViewProjection, me.temporal.previousJitter)
+                    filterConstants.clipToPrevious = frame.inverseViewProjection.multiplied(previous)
+                    filterConstants.depthScale    = -cameraFrame.projection.m[2, 2]
+                    filterConstants.depthOffset   = cameraFrame.projection.m[3, 2]
+                }
+
+                if temporalVisibility
+                {
+                    me.transparentVisibilityFrame = me.temporal.frameIndex
+                }
+
                 transparentPass.visibility = blendOcclusion.filter(graph, me.transparentVisibilityFilterPipeline,
-                                                                   occlusion.radius, ref blendOcclusionFilter)
+                                                                   filterConstants, temporalVisibility, hasPrevious,
+                                                                   ref blendOcclusionFilter)
                 recorders.add(ref blendOcclusionFilter)
             }
 

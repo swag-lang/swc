@@ -944,6 +944,19 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     vec3  baseColor = m.baseColor.rgb;
 
     ScreenLighting screen = screenLighting();
+    vec3 diffuseNormal = m.bentNormal;
+#ifdef PRISM_TRANSPARENT_OCCLUSION
+    float visibility = 1.0;
+    if (m.metallic < 1.0 && m.transmissionFactor < 1.0 && m.diffuseTransmissionFactor < 1.0)
+    {
+        vec4 ambient = transparentVisibility();
+        visibility = ambient.w;
+        // The unblocked cosine hemisphere has a first moment of two thirds along its normal.
+        vec3 unblocked = (2.0 / 3.0) * diffuseNormal - ambient.xyz;
+        if (visibility < 1.0 && dot(unblocked, diffuseNormal) > 0.0)
+            diffuseNormal = normalize(unblocked);
+    }
+#endif
     vec3 specularNormal = n;
 #ifdef MATERIAL_ANISOTROPY
     specularNormal = iblAnisotropicNormal(n, v, m.perceptualRoughness, m.anisotropyStrength, m.anisotropicB);
@@ -953,12 +966,12 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     bool needsSpecular = screen.reflection.a < 1.0;
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
-        probes = sampleProbeLobes(position, m.ng, m.bentNormal, reflect(-v, specularNormal), needsSpecular, reflected);
+        probes = sampleProbeLobes(position, m.ng, diffuseNormal, reflect(-v, specularNormal), needsSpecular, reflected);
 #endif
-    vec3 diffuse = probeDiffuseLight(m.bentNormal, probes, m.occlusion) * baseColor;
+    vec3 diffuse = probeDiffuseLight(diffuseNormal, probes, m.occlusion) * baseColor;
 #ifdef PRISM_TRANSPARENT_OCCLUSION
-    if (m.metallic < 1.0 && m.transmissionFactor < 1.0 && m.diffuseTransmissionFactor < 1.0)
-        diffuse *= multiBounceVisibility(transparentVisibility(), baseColor);
+    if (visibility < 1.0)
+        diffuse *= multiBounceVisibility(visibility, baseColor);
 #endif
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
     vec4 back = vec4(0.0);

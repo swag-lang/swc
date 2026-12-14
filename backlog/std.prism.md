@@ -3066,10 +3066,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   two rays, but raises the mean 18-frame luminance step at the contact from 3.73 to 8.04
   display codes with TAA. Fixed spatial sample directions recover the motion stability and
   give a ratio of 0.84, with more visible spatial noise in the contact.
-- Next: test accumulating the directional moment before forward shading. Reproject the
-  receiving surface and reject history on depth and placement changes, including when a film
-  moves between the two coverage slots. Check static contrast and motion in both skies at the
-  existing two-ray budget.
+- Accumulating the directional moment before forward shading gives a contact ratio of 0.78
+  with uniform light and 0.71 under the HDR. After 48 settling frames, the mean frame-to-frame
+  luminance step at the rear contact in the HDR orbit drops from 4.15 to 2.48 display codes.
+  The two coverage slots share history by placement, transform, side and reprojected depth.
+  Clamping accumulated visibility to the current footprint brings the vacated contact up
+  from 0.70 to 0.93 of its open-side luminance on the first frame after moving the blocker.
+  The ray budget remains two short samples per active cell. Its history textures use at most
+  2.64 MiB per view at the capped grid size.
+- At 800x500 with TAA, three paired runs on software Vulkan put the summed median visibility
+  pass times at 2.38 to 2.68 ms on the crossed films. The 128-film control gives 21.19 to
+  20.69 ms and retains its previous mean within one sRGB code.
+- Next: check the response to small, bright occluders and emitters that move across separate
+  transparent objects. Track how much of the remaining contact error is diffuse lighting and
+  how much comes from the specular lobe.
 - The two alpha films in Vitrine cover 31,963 pixels at 640x400. Of those, 5,528 see both
   films and none see a third alpha fragment. In Bistro, more than two alpha fragments reach
   13,100 of 20,901 covered pixels from the front and 7,864 of 16,546 from the oblique view.

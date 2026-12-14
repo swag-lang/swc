@@ -6,7 +6,7 @@
 - Release `prismbench` built with the checkout's Release `swc.exe`. The preset sweep used source revision `123f6a6eec928769c68e42d143129dd38f6e9172`. The resolution, sky, fog and exposure runs used the same revision plus the benchmark controls and the local Vulkan profiler changes under validation in the same campaign.
 - Crytek Sponza is the checked-in `crytek-sponza.glb` (262,267 triangles, 381 meshes, 3 lights, SHA-256 `f899d1eb9ff0694f8912534a3ded9555431c9d63d3a53ff9b3ff5d2412c8016`). Cameras 0 and 1 are the atrium and upper gallery.
 - Pass times come from Vulkan timestamps. Each steady-state case requests 125 frames so shader setup and scene upload at startup fall outside the 120-frame profiler window. Each table cell gives median / p95 in milliseconds. Profiling ran without the Vulkan validation layer.
-- [Per-pass and per-job measurements](intel-arc-pixel-cost.csv) include the complete steady-state profiles for these runs. The driver used for the preset sweep does not emit per-series sample counts, so the CSV leaves those cells blank.
+- [Per-pass and per-job measurements](intel-arc-pixel-cost.csv) include the complete steady-state Sponza profiles. The driver used for the preset sweep does not emit per-series sample counts, so the CSV leaves those cells blank.
 
 ## Forward and depth at each preset
 
@@ -64,8 +64,32 @@ The four fog pass medians add to 1.565 ms. The GPU span varied by much more betw
 
 Local strength 0.25 changed the image (mean FLIP 0.16219 against local strength 0). That difference measures the operator's strength, and does not determine whether its changes improve highlights and shadows. The strength 0.5 process reached the 40-second limit without a completed frame report. Afternoon views and halo assessment remain open.
 
+## Debug draw culling and glyph sampling
+
+The DebugDraw probe used a Release Vulkan renderer on `f9fef785e1061ea18cc7bb8e52290a98d50eab8c` with the profiling changes under validation in the same campaign. Render a 320 × 180 single-sample black view with a triangle out of sight, no sky or screen lighting, and the `Clamp` tone mapper. Place the camera eight units in front of the origin with scene radius ten. Add one retained debug batch containing a visible two-pixel white line from `(-1, 0, 0)` to `(1, 0, 0)`, then 262,144 two-pixel red lines. For line index `i`, the red line starts at `(40 + (i % 128) × 0.01, ((i / 128) % 64) × 0.01, 0)` using integer division, and ends 0.1 units farther along X and Y. Render the same batch for 125 frames with `Overlay.setCulling` off, on, on and off.
+
+| Culling | GPU span | Cull blocks | Debug draw | CPU upload per frame |
+|---|---:|---:|---:|---:|
+| Off A | 0.425 / 1.149 | — | 0.382 / 1.082 | 16,400 B |
+| On A | 0.096 / 0.116 | 0.016 / 0.018 | 0.020 / 0.027 | 0 B |
+| On B | 0.093 / 0.096 | 0.016 / 0.017 | 0.020 / 0.021 | 0 B |
+| Off B | 0.433 / 0.523 | — | 0.400 / 0.490 | 16,400 B |
+
+Each series has 120 GPU samples. The four images matched pixel for pixel and contained the white line. The workload places nearly every block outside the view. A view with more visible blocks may save less.
+
+For glyphs, draw `Measurement 0123456789` in the embedded regular face in white at 5, 7, 9 and 14 px with no padding or background. Use `Writer.screenText` with anchor `(32, 24 + row × 32)`. Capture eight frames at horizontal offsets from 0 to 7/8 px. First vary the anchor as a control. Then keep the anchor fixed and vary `TextStyle.offset.x` to move the glyph quads after the shader snaps the anchor. Sum linear luminance within the corresponding 32-pixel-high output band of each image. Variation is the range of those eight sums divided by their mean.
+
+| Font size | Peak-to-peak luminance with fractional layout offset |
+|---|---:|
+| 5 px | 35.30% |
+| 7 px | 8.16% |
+| 9 px | 2.55% |
+| 14 px | 3.81% |
+
+Moving the anchor alone changed the displayed position by one pixel at the half-pixel boundary. That control kept peak-to-peak luminance below 0.015% at every size. The fractional layout offset exposed sampling sensitivity, strongest at 5 px for this string. The probe uses Prism's existing atlas without mipmaps and leaves a mipmapped comparison and moving-camera evaluation open.
+
 ## Remaining measurements
 
 - The Intel adapter exposes fragment shading rate (pipeline, primitive and attachment), `shaderFloat16`, subgroups with widths from 8 to 32, and mesh shaders. The forward paths in this campaign retain full-rate shading. Variant occupancy, visibility-buffer resolve, mesh shader rasterization and compute rasterization for micro-triangles remain unmeasured.
 - Both Vitrine commands using the pinned Cannon panorama were stopped before they produced a profile, including a retry with GI and traced reflections disabled. Large targets, MSAA, dense Bistro overlap and adaptive layer-budget comparisons still need measurements.
-- LOD transition cost, debug draw culling and subpixel glyph shimmer are outside the completed runs above.
+- LOD transition cost still needs hardware timing.

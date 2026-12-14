@@ -3098,14 +3098,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   text at the bottom left of the view. Tests cover the records, the budget of the normals, the
   batches replaced and released, and the statistics text; the pictures are not checked on a
   GPU yet.
-- Next: run the debug shaders on the Vulkan backend and add a pixel test (line coverage, depth
-  test, front and x-ray modes, text); give pipelines the attachment layout of the scene color,
-  which `OverlayContext` does not carry yet. The glyph shader samples the atlas without mipmaps,
-  so text far below 9 pixels may shimmer; measure it on the GPU first. A registered mesh uploads
-  the whole shape buffer again; past a few large meshes, append them in place instead. A batch
-  has no transform of its own yet, so geometry that moves as one is written again. Measure what
-  culling saves on a GPU with blocks wholly out of view; cull per shape instance as well when
-  blocks of shapes spread wide. Icons (screen-space images from an atlas) are not done yet.
+- Evidence: on Intel Arc, culling wholly off-screen blocks removed 16,400 bytes of indirect
+  arguments per frame and reduced the debug draw median from 0.38–0.40 to 0.02 ms, plus 0.016 ms
+  for the cull pass. In the same report a fractional glyph layout offset varied the integrated
+  luminance of the 5 px text by 35%, with the anchor fixed. A snapped-anchor control kept luminance
+  stable. [Measurements and workloads](../docs/reports/prism/intel-arc-pixel-cost.md#debug-draw-culling-and-glyph-sampling)
+- Next: add a Vulkan pixel test for line coverage, depth, front and x-ray modes, and text; give
+  pipelines the scene color's attachment layout, which `OverlayContext` does not carry yet.
+  Compare the atlas with mipmaps and measure glyph stability under camera motion. A registered
+  mesh uploads the whole shape buffer again; past a few large meshes, append them in place
+  instead. A batch has no transform of its own yet, so geometry that moves as one is written
+  again. Cull per shape instance when blocks of shapes spread wide. Icons (screen-space images
+  from an atlas) are not done yet.
   `Overlay.addBatch` adds a batch shown, so Swag Scope hides its views with `showBatch` right
   after; a visibility argument would close that gap. The per-record write cost and the
   single-threaded upload copy are the first things to measure again at scale.

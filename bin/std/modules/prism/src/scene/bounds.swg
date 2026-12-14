@@ -45,6 +45,13 @@ impl Bounds
     // Returns the radius of the sphere centered on the box that passes through its corners.
     mtd const radius()->f32 => .isEmpty() ? 0 : .size().length() * 0.5
 
+    internal mtd const corner(index: u64)->Vector3
+    {
+        return {(index & 1) ? .max.x : .min.x,
+                (index & 2) ? .max.y : .min.y,
+                (index & 4) ? .max.z : .min.z}
+    }
+
     // Returns the box that contains this one after `transform` maps its eight corners.
     mtd const transformed(transform: Matrix4x4)->Bounds
     {
@@ -54,12 +61,9 @@ impl Bounds
             return result
         }
 
-        for corner in 8
+        for index in 8
         {
-            let point = Vector3{(corner & 1) ? .max.x : .min.x,
-                                (corner & 2) ? .max.y : .min.y,
-                                (corner & 4) ? .max.z : .min.z}
-            result.add(transform.transformPoint(point))
+            result.add(transform.transformPoint(.corner(index)))
         }
 
         return result

@@ -90,6 +90,47 @@ func project(camera: OrbitCamera, aspect: f32, point: Vector3)->Vector3
     return viewProjection.transformPoint(point)
 }
 
+// Tight framing fits all eight corners, including the near face, in portrait and landscape.
+#test
+{
+    let bounds = Bounds{min: {10, -3, 5}, max: {26, 1, 14}}
+    var camera = OrbitCamera{yaw: Angle.fromDegrees(30), pitch: Angle.fromDegrees(20)}
+    for aspect in [0.5_f32, 1, 2]
+    {
+        const Fill = 0.9_f32
+        let fitted = camera.tryFit(bounds, aspect, Fill)
+        Swag.require(fitted)
+        requireVector(camera.target, bounds.center())
+        Swag.require(camera.yaw.toDegrees() > 29.99 and camera.pitch.toDegrees() > 19.99)
+
+        var reach: f32
+        for index in 8
+        {
+            let point = project(camera, aspect, bounds.corner(index))
+            Swag.require(point.z > -1 and point.z < 1)
+            reach = Math.max(reach, Math.max(Math.abs(point.x), Math.abs(point.y)))
+        }
+
+        Swag.require(Math.isEqualEpsilon(reach, Fill, Tolerance))
+    }
+
+    let distance = camera.distance
+    let fitted   = camera.tryFit(bounds, 0)
+    Swag.require(not fitted and camera.distance == distance)
+    requireVector(camera.target, bounds.center())
+}
+
+// A line along the viewing direction still leaves its front point past the near clip plane.
+#test
+{
+    let bounds = Bounds{min: {0, 0, -2}, max: {0, 0, 2}}
+    var camera: OrbitCamera
+    let fitted = camera.tryFit(bounds, 1)
+    Swag.require(fitted)
+    Swag.require(project(camera, 1, bounds.max).z > -1)
+    Swag.require(project(camera, 1, bounds.min).z < 1)
+}
+
 // The target projects to the center, the near and far sides of the scene stay in the depth
 // range, and the aspect only narrows the horizontal axis.
 #test

@@ -41,6 +41,67 @@ impl OrbitCamera
         .distance = .sceneRadius / Math.sin(.verticalFov.radians * 0.5) * 1.1
     }
 
+    // Fits the entire box into a perspective viewport at the current yaw, pitch and field of view.
+    //
+    // `aspect` is the viewport width divided by its height. `fill` is the fraction of each
+    // viewport dimension available to the box, in (0, 1]. The camera looks at the box center and
+    // moves in until a corner reaches the allowed frame or the box needs clearance in depth.
+    // Returns false and leaves the camera unchanged if a valid frame cannot be computed.
+    mtd tryFit(bounds: Bounds, aspect: f32, fill = 1_f32)->bool
+    {
+        let halfFov = .verticalFov.radians * 0.5
+        if bounds.isEmpty() or
+           not bounds.min.isFinite() or
+           not bounds.max.isFinite() or
+           not Math.isFinite(aspect) or
+           not (aspect > 0 and fill > 0 and fill <= 1) or
+           not (halfFov > 0 and halfFov < ConstF32.Pi * 0.5) or
+           not (Math.abs(.pitch.toDegrees()) <= MaxPitch) or
+           not Math.isFinite(.yaw.radians)
+        {
+            return false
+        }
+
+        let target     = bounds.center()
+        let radius     = Math.max(bounds.radius(), 1e-4)
+        let vertical   = Math.tan(halfFov) * fill
+        let horizontal = vertical * aspect
+        if not (horizontal > 0) or not Math.isFinite(horizontal) or not Math.isFinite(radius)
+        {
+            return false
+        }
+
+        let axes     = .axes()
+        var distance = 0_f32
+        var front    = 0_f32
+
+        // Each corner has depth `distance - back`. At that depth both screen axes must fit.
+        for index in 8
+        {
+            let offset = bounds.corner(index) - target
+            let back   = offset.dot(axes.back)
+            let width  = Math.abs(offset.dot(axes.right)) / horizontal
+            let height = Math.abs(offset.dot(axes.up)) / vertical
+            front    = Math.max(front, back)
+            distance = Math.max(distance, back + Math.max(width, height))
+        }
+
+        // Leave room for the near clip plane even when the box is a line along the view axis.
+        distance = Math.max(distance, front + radius * 0.02)
+        let eyeDistance = (target + axes.back * distance - target).length()
+        if not Math.isFinite(eyeDistance) or
+           Math.isZeroEpsilon(eyeDistance) or
+           distance + radius == distance
+        {
+            return false
+        }
+
+        .target      = target
+        .distance    = distance
+        .sceneRadius = radius
+        return true
+    }
+
     // Frames the scene from its first visible perspective camera, or from the bounds.
     //
     // Pass a camera index to select a different authored view. The orbit keeps the authored

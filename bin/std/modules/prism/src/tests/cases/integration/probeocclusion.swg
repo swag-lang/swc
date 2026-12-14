@@ -83,6 +83,55 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     return total / 9
 }
 
+// The filter shares visibility between nearby samples of one placement. Another placement,
+// a discontinuity on the same placement and an empty cell all delimit its support.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().storageTextures
+    {
+        return
+    }
+
+    let samples: [20] f32 = [0, 1, 11, 0,
+                             1, 1, 11, 0,
+                             0, 1, 12, 0,
+                             1, 2, 12, 0,
+                             1, 0,  0, 0]
+    let source = expect gpu.createTexture({width: 5, height: 1, format: .Rgba32Float, mipmaps: false},
+                                           bytesOf(samples))
+    defer gpu.destroyTexture(source)
+    let filtered = expect gpu.createTexture({width: 5, height: 1, format: .Rg16Float, mipmaps: false,
+                                             storage: true}, [])
+    defer gpu.destroyTexture(filtered)
+    let sourceEntry = expect gpu.createTextureDescriptor(source)
+    defer gpu.destroyDescriptor(sourceEntry)
+    let filteredEntry = expect gpu.createStorageTextureDescriptor(filtered, 0)
+    defer gpu.destroyDescriptor(filteredEntry)
+    let pipeline = expect TransparentVisibilityPass.createFilterPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+
+    var commands: CommandList
+    commands.declareExplicit()
+    commands.barrier(Barrier.ofTexture(filtered, .ShaderRead, .ShaderWrite))
+    commands.setPipeline(pipeline)
+    commands.setPushConstants(TransparentVisibilityFilterConstants{sourceEntry.index, filteredEntry.index, 0.3})
+    commands.dispatch(1)
+    commands.barrier(Barrier.ofTexture(filtered, .ShaderWrite, .ShaderRead))
+    expect gpu.submit(ref commands)
+
+    let result = expect gpu.readTexture({filtered})
+    requireTexel(result, 0, 0, {1 / 3_f32, 1, 0, 1}, 0.001)
+    requireTexel(result, 1, 0, {2 / 3_f32, 1, 0, 1}, 0.001)
+    requireTexel(result, 2, 0, {0, 1, 0, 1})
+    requireTexel(result, 3, 0, {1, 2, 0, 1})
+    requireTexel(result, 4, 0, {1, 0, 0, 1})
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
 // A raised tabletop blocks most of the sky seen by the floor underneath it. Preserve that
 // world-space shadow through a pane as well as in the direct view of the floor.
 #[Swag.TestTag("integration.renderer.vulkan")]

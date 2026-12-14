@@ -1036,6 +1036,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.023 — Light scenes with real-time global illumination
 
+- Next: page the traced geometry tables under the device's storage descriptor range. The
+  original Bistro exterior with ray-query probes writes a 140,154,192-byte storage descriptor
+  on Vulkan with a 134,217,728-byte limit. Test reads on both sides of a page boundary and keep
+  the single-descriptor path for tables that fit.
+
 - Ray materials use the same affine texture mappings as the forward passes. Each mapped slot
   applies its transform before sampling the ray hit's first UV set. The material table grows
   by 224 bytes per material, with no change to traced vertices or the ray budget. A Vulkan
@@ -3034,11 +3039,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   refractive fragments at 640x400. A bounded compositor needs an overflow strategy for the dense
   cases. In a separate two-plane alpha test, reversing the roots changes 14,020 pixels at
   256x256 in the center-sorted path. The physical front surface switches at the crossing.
-- Next: stabilize the near-field visibility of lit films during small camera movements. The
-  grid still selects a receiver through stochastic coverage and estimates local shadows with
-  two rays per cell. The coverage seed follows the authored placement, primitive and original
-  face through import and hierarchy packing. Compare stable receiver selection and motion-aware
-  filtering in the crossed films under probe lighting and keep the sample count bounded.
+- Next: stabilize receiver selection for near-field visibility. The grid selects its receiver
+  through stochastic coverage and estimates local shadows with two rays per cell. The spatial
+  filter uses neighboring samples of the same placement at compatible depths and leaves gaps
+  where the primary ray missed the film. The coverage seed follows the authored placement,
+  primitive and original face. Compare deterministic reception and separately test contacted
+  rear films when the foremost film is almost clear. Keep the sample count bounded.
 - The two alpha films in Vitrine cover 31,963 pixels at 640x400. Of those, 5,528 see both
   films and none see a third alpha fragment. In Bistro, more than two alpha fragments reach
   13,100 of 20,901 covered pixels from the front and 7,864 of 16,546 from the oblique view.

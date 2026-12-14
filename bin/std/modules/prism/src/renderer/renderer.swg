@@ -215,6 +215,7 @@ struct Renderer
     toneMapPipeline:    PipelineHandle
     backgroundPipeline: PipelineHandle
     transparentVisibilityPipeline: PipelineHandle
+    transparentVisibilityFilterPipeline: PipelineHandle
     glassReflectionPipeline: PipelineHandle
     glassRefractionPipeline: PipelineHandle
     alphaClearPipeline:   PipelineHandle
@@ -507,6 +508,7 @@ impl Renderer
         .device.destroyPipeline(.transmissionRefreshPipeline)
         .device.destroyPipeline(.compositionPipeline)
         .device.destroyPipeline(.transparentVisibilityPipeline)
+        .device.destroyPipeline(.transparentVisibilityFilterPipeline)
         .device.destroyPipeline(.glassReflectionPipeline)
         .device.destroyPipeline(.glassRefractionPipeline)
         .device.destroyPipeline(.alphaClearPipeline)
@@ -1511,6 +1513,7 @@ impl Renderer
         var alphaResolvePasses: [6] AlphaResolvePass
         var paneKeys, blendKeys: Array!{u64}
         var blendOcclusion: TransparentVisibilityPass
+        var blendOcclusionFilter: ScreenDispatch
         var glassReflections: GlassReflectionPass
         var glassRefraction: GlassRefractionPass
         var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
@@ -1660,16 +1663,23 @@ impl Renderer
                     me.transparentVisibilityPipeline = try TransparentVisibilityPass.createPipeline(me.device)
                 }
 
+                if not me.transparentVisibilityFilterPipeline.isValid()
+                {
+                    me.transparentVisibilityFilterPipeline = try TransparentVisibilityPass.createFilterPipeline(me.device)
+                }
+
                 let spacing = me.globalIllumination.volume.spacing[0]
                 let occlusion = nearFieldSettings(me.settings.screenSpace, spacing).occlusion
                 let sampleFrame = antiAliasing or temporalUpscaling ? me.globalIllumination.volume.frame : 0
                 blendOcclusion = TransparentVisibilityPass{pipeline: me.transparentVisibilityPipeline,
                                                             constants: me.rayScene.constants()}
-                transparentPass.visibility = blendOcclusion.declare(graph, top, width, height, blendVisibility,
-                                                                   occlusion.resolution, occlusion.radius,
-                                                                   sampleFrame, streamingMeshes)
+                blendOcclusion.declare(graph, top, width, height, blendVisibility,
+                                       occlusion.resolution, occlusion.radius, sampleFrame, streamingMeshes)
                 transparentPass.frame.indirectOcclusion[2] = cast #bit (u32, occlusion.radius)
                 recorders.add(ref blendOcclusion)
+                transparentPass.visibility = blendOcclusion.filter(graph, me.transparentVisibilityFilterPipeline,
+                                                                   occlusion.radius, ref blendOcclusionFilter)
+                recorders.add(ref blendOcclusionFilter)
             }
 
             // Global illumination (std.prism.023): the probes the frame updates are traced,

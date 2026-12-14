@@ -2,20 +2,20 @@
 // receivers need the short cosine rays that measure visibility inside the probe's near field.
 // A zero depth tells the forward pass there was no transparent receiver at this sample.
 layout(local_size_x = 8, local_size_y = 8) in;
-PRISM_IMAGE(rg16f, image2D, transparentVisibilityOutput);
+PRISM_IMAGE(rgba32f, image2D, transparentVisibilityOutput);
 
-vec2 measureVisibility(uvec2 cell)
+vec4 measureVisibility(uvec2 cell)
 {
     vec3 origin, direction;
     traceCameraRay(vec2(cell) + 0.5, origin, direction);
     TraceHit hit = traceHardware(origin, direction, 1e27, false);
     if (hit.instance == TraceNone)
-        return vec2(1.0, 0.0);
+        return vec4(1.0, 0.0, 0.0, 0.0);
 
     uint primitive = floatBitsToUint(traceInstance(hit.instance * 7u + 6u)).x;
     uint flags = traceMaterialFlags(tracePrimitive(primitive).z);
     if ((flags & (TraceMaterialBlended | TraceMaterialUnlit)) != TraceMaterialBlended)
-        return vec2(1.0, 0.0);
+        return vec4(1.0, 0.0, 0.0, 0.0);
 
     uvec3 tri = traceTriangleRecord(hit.triangle).xyz;
     vec3 a = traceVertex(tri.x * 3u).xyz;
@@ -39,7 +39,8 @@ vec2 measureVisibility(uvec2 cell)
     bool openFirst = !traceAny(start, first, reach);
     bool openSecond = !traceAny(start, second, reach);
     float depth = (traceFrame.viewProjection * vec4(position, 1.0)).w;
-    return vec2(0.5 * (float(openFirst) + float(openSecond)), depth);
+    // The acceleration structure's custom instance index has 24 bits, exact in a float.
+    return vec4(0.5 * (float(openFirst) + float(openSecond)), depth, float(hit.instance), 0.0);
 }
 
 void main()
@@ -50,8 +51,8 @@ void main()
 
     uvec2 low = uvec2(passTables.z & 0xffffu, passTables.z >> 16u);
     uvec2 high = uvec2(passTables.w & 0xffffu, passTables.w >> 16u);
-    vec2 visibility = vec2(1.0, 0.0);
+    vec4 visibility = vec4(1.0, 0.0, 0.0, 0.0);
     if (all(greaterThanEqual(cell, low)) && all(lessThan(cell, high)))
         visibility = measureVisibility(cell);
-    imageStore(prismImage(transparentVisibilityOutput, passTables.x), ivec2(cell), vec4(visibility, 0.0, 0.0));
+    imageStore(prismImage(transparentVisibilityOutput, passTables.x), ivec2(cell), visibility);
 }

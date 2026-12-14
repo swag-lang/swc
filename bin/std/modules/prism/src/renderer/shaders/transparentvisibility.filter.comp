@@ -1,0 +1,59 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+PRISM_IMAGE(rg16f, image2D, transparentVisibilityFiltered);
+
+PRISM_PUSH_CONSTANTS
+{
+    uint source;
+    uint destination;
+    float reach;
+} pc;
+
+vec3 visibilitySample(ivec2 cell)
+{
+    return texelFetch(prismTextures2D[nonuniformEXT(pc.source)], cell, 0).rgb;
+}
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = textureSize(prismTextures2D[nonuniformEXT(pc.source)], 0);
+    if (any(greaterThanEqual(cell, size)))
+        return;
+
+    vec3 center = visibilitySample(cell);
+    float visibility = center.x;
+    if (center.y > 0.0)
+    {
+        // Only traces on the same placement can contribute. Reject depth discontinuities
+        // inside that placement as well, and keep the original depth for the forward pass.
+        float weighted = 4.0 * center.x;
+        float weights = 4.0;
+        for (int y = -1; y <= 1; ++y)
+        {
+            for (int x = -1; x <= 1; ++x)
+            {
+                if (x == 0 && y == 0)
+                    continue;
+
+                ivec2 neighbor = cell + ivec2(x, y);
+                if (any(lessThan(neighbor, ivec2(0))) || any(greaterThanEqual(neighbor, size)))
+                    continue;
+
+                vec3 tap = visibilitySample(neighbor);
+                if (tap.y <= 0.0 || tap.z != center.z)
+                    continue;
+
+                float depthWeight = clamp(1.0 - abs(tap.y - center.y) / pc.reach, 0.0, 1.0);
+                float weight = ((x == 0 || y == 0) ? 2.0 : 1.0) * depthWeight;
+                weighted += tap.x * weight;
+                weights += weight;
+            }
+        }
+
+        visibility = weighted / weights;
+    }
+
+    imageStore(prismImage(transparentVisibilityFiltered, pc.destination), cell, vec4(visibility, center.y, 0.0, 0.0));
+}

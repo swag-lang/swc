@@ -2,6 +2,13 @@
 
 using Core.Math
 
+struct TransparentVisibilityFilterConstants
+{
+    source:      u32
+    destination: u32
+    reach:       f32
+}
+
 // Shares a bounded grid of indirect visibility samples among the alpha-blended draws.
 struct TransparentVisibilityPass
 {
@@ -13,6 +20,7 @@ struct TransparentVisibilityPass
 impl TransparentVisibilityPass
 {
     private const Source = #include("shaders/transparentvisibility.comp")
+    private const FilterSource = #include("shaders/transparentvisibility.filter.comp")
 
     func createPipeline(device: IDevice)->PipelineHandle fail
     {
@@ -23,8 +31,14 @@ impl TransparentVisibilityPass
                                                  pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     }
 
+    func createFilterPipeline(device: IDevice)->PipelineHandle fail
+    {
+        return try device.createComputePipeline({shaders: {glslCompute: cast(string, FilterSource)},
+                                                 pushConstantBytes: ScreenDispatch.PushConstantBytes})
+    }
+
     mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32, region: TransmissionRegion,
-                resolution: ScreenSpaceResolution, reach: f32, frame: u32, proxyGuard: bool)->GraphResource
+                resolution: ScreenSpaceResolution, reach: f32, frame: u32, proxyGuard: bool)
     {
         // Full screen-space AO uses half resolution here; the reduced presets use quarter
         // resolution. The cap keeps the ray budget independent of transparent overdraw.
@@ -32,8 +46,8 @@ impl TransparentVisibilityPass
         let scale     = Math.max(requested, Math.max((width + 319) / 320, (height + 179) / 180))
         let columns   = (width + scale - 1) / scale
         let rows      = (height + scale - 1) / scale
-        .output = graph.createTexture("transparent indirect visibility",
-                                      {width: columns, height: rows, format: .Rg16Float, storage: true})
+        .output = graph.createTexture("transparent visibility samples",
+                                      {width: columns, height: rows, format: .Rgba32Float, storage: true})
         // Keep the grid aligned to the full view. The extra texel in the scaled region
         // includes the neighboring samples read by the forward pass at each edge.
         let cells = region.downsampled(width, height, columns, rows)
@@ -44,7 +58,21 @@ impl TransparentVisibilityPass
         let pass = graph.addPass("transparent indirect visibility", .Compute)
         graph.read(pass, top)
         graph.write(pass, .output)
-        return .output
+    }
+
+    mtd filter(graph: *RenderGraph, pipeline: PipelineHandle, reach: f32, dispatch: *ScreenDispatch)->GraphResource
+    {
+        let width  = .constants.passParams[0]
+        let height = .constants.passParams[1]
+        let output = graph.createTexture("transparent visibility filtered",
+                                         {width, height, format: .Rg16Float, storage: true})
+        deref dispatch = ScreenDispatch.of(pipeline, TransparentVisibilityFilterConstants{reach: reach}, width, height)
+        dispatch.bind(#offsetof(TransparentVisibilityFilterConstants.source), .output, .Texture)
+        dispatch.bind(#offsetof(TransparentVisibilityFilterConstants.destination), output, .Storage)
+        let pass = graph.addPass("transparent visibility filter", .Compute)
+        graph.read(pass, .output)
+        graph.write(pass, output)
+        return output
     }
 }
 

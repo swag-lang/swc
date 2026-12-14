@@ -46,13 +46,30 @@ struct EnvironmentOptions
     }
 }
 
-// Constants of the `Environment` uniform block of [[Prism.Environment.glslSource]], in std140 layout.
+// Orientation and intensity of an environment, as [[Prism.Environment.uniforms]] returns them.
 struct EnvironmentUniforms
 {
     public
     {
         rotation: Matrix4x4     // Turns world directions into environment directions.
         params:   Vector4       // Intensity, levels of the specular cube, levels of the sheen cube, zero.
+    }
+}
+
+// What the code of [[Prism.Environment.glslSource]] reads of an environment, as
+// [[Prism.EnvironmentBaker.record]] returns it: its constants, then the table entries of its maps.
+//
+// A shader declares its fields as `environmentRotation`, `environmentParams`,
+// `environmentMaps` and `environmentSamplers`, from a buffer or from push constants. In a
+// storage buffer, its layout is the same in std140 and std430.
+struct EnvironmentRecord
+{
+    public
+    {
+        rotation: Matrix4x4     // Turns world directions into environment directions.
+        params:   Vector4       // Intensity, levels of the specular cube, levels of the sheen cube, zero.
+        maps:     [4] u32       // Texture table entries of the specular cube, the irradiance, the BRDF table and the sheen cube.
+        samplers: [4] u32       // Sampler table entries of the cube sampler and of the table sampler, then zeros.
     }
 }
 
@@ -97,16 +114,11 @@ impl Environment
 {
     private const IblSource = #include("shaders/ibl.glsl")
 
-    // Names of the samplers [[Prism.Environment.glslSource]] declares, in the unit order of [[Prism.EnvironmentBaker.bind]].
-    const SamplerNames: [4] string = ["environmentSpecularMap", "environmentIrradianceMap", "environmentBrdfTable", "environmentSheenMap"]
-
-    // Name of the uniform block [[Prism.Environment.glslSource]] declares, filled with [[Prism.EnvironmentUniforms]].
-    const UniformBlockName = "Environment"
-
     // Returns the GLSL 4.50 functions that light a surface from an environment.
     //
-    // The source declares the uniform block [[Prism.Environment.UniformBlockName]] and the
-    // samplers [[Prism.Environment.SamplerNames]], and follows the formulas of the Khronos glTF
+    // The source reads the fields of an [[Prism.EnvironmentRecord]], which the stage declares
+    // before it as `environmentRotation`, `environmentParams`, `environmentMaps` and
+    // `environmentSamplers`, and follows the formulas of the Khronos glTF
     // Sample Viewer:
     // - `iblDiffuseLight(n)` is the radiance a white Lambertian surface of normal `n` reflects;
     // - `iblSpecularLight(n, v, roughness)` is the prefiltered radiance reflected toward `v`;
@@ -117,10 +129,10 @@ impl Environment
     // - `iblMetallicRoughness(n, v, baseColor, metallic, roughness, f0Dielectric, specularWeight)`
     //   composes them for the glTF metallic-roughness material, before occlusion.
     //
-    // Insert it after the `#version` line of a fragment stage.
+    // Insert it after the `#version` line of a fragment stage and those declarations.
     func glslSource()->string => cast(string, IblSource)
 
-    // Returns the constants of the `Environment` uniform block.
+    // Returns the orientation and the intensity of the environment.
     mtd const uniforms()->EnvironmentUniforms
     {
         // The inverse of a rotation is its transpose.
@@ -253,6 +265,7 @@ struct EnvironmentBaker
     equirectEntry:      Descriptor        // Sampler table entries of the samplers above.
     cubeEntry:          Descriptor
     tableEntry:         Descriptor
+    brdfEntry:          Descriptor        // Texture table entry of `brdfTable`.
     commands:           CommandList
 
     public readonly
@@ -278,9 +291,6 @@ impl EnvironmentBaker
     // default argument is compiled where the method is called.
     const HalfMax = 65504.0
 
-    // The environment block and samplers the environment code declares, unbound in a filter pass.
-    private const PassBlocks: [1] string = [Environment.UniformBlockName]
-
     // Starts building the pipelines of the passes of a baker on the shared task pool of `device`.
     internal func preparePipelines(device: *VulkanDevice)
     {
@@ -289,16 +299,14 @@ impl EnvironmentBaker
         {
             let withIbl = index == 2
             let source  = passSource(passes[index], withIbl)
-            device.preparePipeline(passDesc(source, withIbl))
+            device.preparePipeline(passDesc(source))
         }
     }
 
     // Returns the description of a filter pass of fragment stage `source`.
-    func passDesc(source: string, withIbl: bool)->PipelineDesc
+    func passDesc(source: string)->PipelineDesc
     {
         return {shaders: {cast(string, VertexShader), source},
-                uniformBlocks: withIbl ? PassBlocks : [],
-                samplers: withIbl ? Environment.SamplerNames : [],
                 cullMode: .None,
                 depthTest: false,
                 pushConstantBytes: cast(u32, #sizeof(FilterConstants))}
@@ -343,6 +351,7 @@ impl EnvironmentBaker
         let build = buildIdentity()
         table.add("build", build.toSlice())
         try result.createBrdfTable(options.brdfTableSize, options.brdfTableSamples, table.finish())
+        result.brdfEntry = try device.createTextureDescriptor(result.brdfTable)
         return result
     }
 
@@ -355,6 +364,7 @@ impl EnvironmentBaker
         .device.destroyDescriptor(.equirectEntry)
         .device.destroyDescriptor(.cubeEntry)
         .device.destroyDescriptor(.tableEntry)
+        .device.destroyDescriptor(.brdfEntry)
         .device.destroySampler(.equirectSampler)
         .device.destroySampler(.cubeSampler)
         .device.destroySampler(.tableSampler)
@@ -451,19 +461,15 @@ internal impl EnvironmentBaker
 
 impl EnvironmentBaker
 {
-    // Binds `environment` to following draws: its specular cube, its irradiance, the BRDF table and
-    // its sheen cube to texture units `firstUnit` to `firstUnit + 3`, and its uniforms to block
-    // `binding`.
-    //
-    // The pipeline lists [[Prism.Environment.SamplerNames]] at those units and
-    // [[Prism.Environment.UniformBlockName]] at that binding.
-    mtd const bind(commands: *CommandList, environment: *const Environment, firstUnit, binding: u32)
+    // Returns what the code of [[Prism.Environment.glslSource]] reads of `environment`: its
+    // orientation and intensity, then the table entries of its maps and of the samplers of this
+    // baker, which outlive neither of them.
+    mtd const record(environment: *const Environment)->EnvironmentRecord
     {
-        commands.setTexture(firstUnit, environment.specular.texture, .cubeSampler)
-        commands.setTexture(firstUnit + 1, environment.irradiance, .tableSampler)
-        commands.setTexture(firstUnit + 2, .brdfTable, .tableSampler)
-        commands.setTexture(firstUnit + 3, environment.sheen.texture, .cubeSampler)
-        commands.setUniforms(binding, environment.uniforms())
+        let uniforms = environment.uniforms()
+        return {uniforms.rotation, uniforms.params,
+                [environment.specular.entry.index, environment.irradianceEntry.index, .brdfEntry.index, environment.sheen.entry.index],
+                [.cubeEntry.index, .tableEntry.index, 0, 0]}
     }
 
     // Records the passes that draw the first level of `cube` from an equirectangular texture, read
@@ -807,7 +813,7 @@ private impl EnvironmentBaker
     }
 
     // Returns the fragment stage of a filter pass: the BRDF and filter code, the environment
-    // code with `withIbl`, then `fragment`.
+    // functions that need no environment with `withIbl`, then `fragment`.
     func passSource(fragment: string, withIbl: bool)->String
     {
         var result = String.from("#version 450\n")
@@ -815,6 +821,7 @@ private impl EnvironmentBaker
         result += cast(string, FilterSource)
         if withIbl
         {
+            result += "#define PRISM_IBL_REFLECTANCE_ONLY\n"
             result += Environment.glslSource()
         }
 
@@ -826,6 +833,6 @@ private impl EnvironmentBaker
     mtd createPass(fragment: string, withIbl: bool)->PipelineHandle fail
     {
         let source = passSource(fragment, withIbl)
-        return try .device.createPipeline(passDesc(source, withIbl))
+        return try .device.createPipeline(passDesc(source))
     }
 }

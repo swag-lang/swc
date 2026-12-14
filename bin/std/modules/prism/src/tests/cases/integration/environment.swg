@@ -3,6 +3,18 @@
 
 using Core, Core.Math
 
+// The fields of an EnvironmentRecord, in the push constants of the probe shaders.
+const EnvironmentPush = """
+                        PRISM_PUSH_CONSTANTS
+                        {
+                            mat4  environmentRotation;
+                            vec4  environmentParams;
+                            uvec4 environmentMaps;
+                            uvec4 environmentSamplers;
+                        };
+
+                        """
+
 // Evaluates the image-based lighting chunk once per column of a 4 by 1 texture.
 const ProbeFragment = """
     out vec4 fragment;
@@ -224,14 +236,13 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
     // The shader functions, with the intensity doubled.
     environment.intensity = 2
     var source = String.from("#version 450\n")
+    source += EnvironmentPush
     source += Environment.glslSource()
     source += ProbeFragment
-    let blocks: [1] string = [Environment.UniformBlockName]
     let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source},
-                                              uniformBlocks: blocks,
-                                              samplers: Environment.SamplerNames,
                                               cullMode: .None,
-                                              depthTest: false})
+                                              depthTest: false,
+                                              pushConstantBytes: cast(u32, #sizeof(EnvironmentRecord))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)
@@ -239,7 +250,7 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
     var commands: CommandList
     commands.beginTexturePass({output}, {})
     commands.setPipeline(pipeline)
-    baker.bind(ref commands, ref environment, 0, 0)
+    commands.setPushConstants(baker.record(ref environment))
     commands.draw(3)
     commands.endPass()
     expect gpu.submit(ref commands)
@@ -649,14 +660,13 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     var environment = expect baker.bake(decoded, options)
 
     var source = String.from("#version 450\n")
+    source += EnvironmentPush
     source += Environment.glslSource()
     source += SheenFurnaceFragment
-    let blocks: [1] string = [Environment.UniformBlockName]
     let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source},
-                                              uniformBlocks: blocks,
-                                              samplers: Environment.SamplerNames,
                                               cullMode: .None,
-                                              depthTest: false})
+                                              depthTest: false,
+                                              pushConstantBytes: cast(u32, #sizeof(EnvironmentRecord))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)
@@ -664,7 +674,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     var commands: CommandList
     commands.beginTexturePass({output}, {})
     commands.setPipeline(pipeline)
-    baker.bind(ref commands, ref environment, 0, 0)
+    commands.setPushConstants(baker.record(ref environment))
     commands.draw(3)
     commands.endPass()
     expect gpu.submit(ref commands)

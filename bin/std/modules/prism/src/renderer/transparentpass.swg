@@ -179,7 +179,7 @@ struct TransparentPass
 {
     renderer:     *const Renderer
     world:        *const RenderWorld
-    frame:        FrameUniforms
+    frame:        FrameRecord
     keys:         [..] const u64 = []  // A slice of the sorted transparent draws.
     color:        GraphResource     // Scene color it draws into.
     transmission: GraphResource     // Copy of the opaque scene, when a draw refracts.
@@ -207,7 +207,7 @@ impl IRenderPass for TransparentPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
         let renderer = .renderer
-        var frame = .frame
+        var frame = ForwardPass.shadingRecord(renderer, .frame)
         if .visibility.isValid()
         {
             frame.indirectOcclusion[0] = graph.textureDescriptor(.visibility).index
@@ -270,19 +270,18 @@ impl IRenderPass for TransparentPass
             commands.resumePass(target)
         }
 
-        ForwardPass.bindFrame(renderer, frame, commands)
         if .transmission.isValid()
         {
-            commands.setTexture(ForwardPass.TransmissionUnit, graph.texture(.transmission), renderer.clampSampler)
+            frame.transmissionSource = [graph.textureDescriptor(.transmission).index, renderer.clampEntry.index, 0, 0]
         }
 
-        let keys = .capture.layers.isValid() ? .keys : .keys[items.first until items.first + items.count]
-        recordDraws(renderer, .world, keys, .Transparent, commands)
+        let record = graph.writeRecord(commands, frame)
+        let keys   = .capture.layers.isValid() ? .keys : .keys[items.first until items.first + items.count]
+        recordDraws(renderer, .world, keys, .Transparent, commands, record)
         if .unclipped.count
         {
             frame.transmissionDepth[2] = 0
-            commands.setUniforms(ForwardPass.FrameBinding, frame)
-            recordDraws(renderer, .world, .unclipped, .Transparent, commands)
+            recordDraws(renderer, .world, .unclipped, .Transparent, commands, graph.writeRecord(commands, frame))
         }
         commands.endPass()
     }
@@ -293,7 +292,7 @@ struct TransmissionDepthPass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
-    frame:    FrameUniforms
+    frame:    FrameRecord
     keys:     [..] const u64 = []
     depth:    GraphResource
     nearest:  GraphResource     // Read when peeling the next pane behind this depth.
@@ -311,8 +310,7 @@ impl IRenderPass for TransmissionDepthPass
             frame.transmissionDepth[2] = graph.textureDescriptor(.nearest).index
         }
 
-        commands.setUniforms(ForwardPass.FrameBinding, frame)
-        recordDraws(.renderer, .world, .keys, .TransmissionDepth, commands)
+        recordDraws(.renderer, .world, .keys, .TransmissionDepth, commands, graph.writeRecord(commands, frame))
         commands.endPass()
     }
 }

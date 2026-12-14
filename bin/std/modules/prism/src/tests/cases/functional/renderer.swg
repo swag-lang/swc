@@ -92,11 +92,8 @@ func materialRecord(device: RecordingDevice, draw: RecordedDraw)->MaterialRecord
 // Returns the texture unit of `slot`.
 func unit(slot: TextureSlot)->u32 => cast(u32, slot)
 
-// Returns the uniform data of the last forward pass of `device`.
-func forwardUniforms(device: RecordingDevice)->Array!{u8}
-{
-    return device.lastPassInto(.Rgba16Float).uniforms
-}
+// Returns the frame record of the last forward pass of `device`.
+func forwardUniforms(device: RecordingDevice)->Array!{u8} => device.frameRecordOf(device.lastPassInto(.Rgba16Float))
 
 // Reads a float at `offset` in `bytes`.
 func readF32(bytes: [..] const u8, offset: u64)->f32
@@ -494,8 +491,9 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(device.liveCount() == created - 4)
 
     // The scene the renderer no longer holds is not drawn, even though its world places meshes.
-    // The frame still uploads its light data, its material table and its draw table.
-    device.bufferQuota = 3
+    // The frame still uploads its light data, its material table, its draw table and the records
+    // its passes write.
+    device.bufferQuota = 4
     let gpu: IDevice = ref device
     let target       = expect gpu.createTarget({width: 8, height: 8})
     defer gpu.destroyTarget(target)
@@ -554,7 +552,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     renderer.settings.toneMapper = .Aces
     render(ref device, ref renderer, ref scene)
 
-    let exposure = readF32(forwardUniforms(device).toSlice(), #offsetof(FrameUniforms.exposure))
+    let exposure = readF32(forwardUniforms(device).toSlice(), #offsetof(FrameRecord.exposure))
     Swag.require(Math.abs(exposure - 1 / (1.2 * 4)) < Tolerance)
     Swag.require(Math.abs(Exposure.fromCamera(16, 1 / 100.0, 100).ev100() - Math.log2(cast(f32, 25600))) < 0.001)
 
@@ -710,7 +708,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
 }
 
 // A transmissive surface reads the opaque scene behind it: a copy pass fills a mip-chained
-// texture from the scene color after the opaque passes, and the transparent pass binds it. Each
+// texture from the scene color after the opaque passes, and the transparent pass reads it. Each
 // level below the first is averaged from the one above by a dispatch, or by the device's blits on
 // a device without storage textures.
 #test
@@ -737,11 +735,12 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     Swag.require(copy[0].kind == .BeginTexturePass and device.texture(copy[0].texture.id).mipmaps)
     Swag.require(countOf(copy, .Dispatch) == 3 and countOf(copy, .GenerateMipmaps) == 0)
 
-    var bound = false
-    for command in passes[3].commands where command.kind == .SetTexture and command.texture.id == copy[0].texture.id
-    {
-        bound = true
-    }
+    // The frame record of the transparent pass names the copy and a sampler in the tables.
+    var record: FrameRecord
+    let recordBytes = device.frameRecordOf(passes[3])
+    Memory.copy(ref record, unwrap recordBytes.buffer, #sizeof(FrameRecord))
+    let source = device.tables[cast(u32, DescriptorKind.Texture)][record.transmissionSource[0]]
+    let bound  = source.id == copy[0].texture.id and record.transmissionSource[1] != 0
 
     let refracted = drawsOf(passes[3])
     Swag.require(bound and refracted.count == 1)

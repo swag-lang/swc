@@ -45,7 +45,7 @@ impl GridSettings
     }
 }
 
-// Per-frame data consumed by the grid shaders, in std140 field order.
+// Per-frame data consumed by the grid shaders, from a storage buffer of the buffer table.
 private struct GridUniforms
 {
     camera:     Vector4
@@ -65,17 +65,26 @@ private struct GridUniforms
 private struct GridRecorder
 {
     pipeline: PipelineHandle
-    uniforms: GridUniforms
+    entry:    u32     // Buffer table entry of the frame's [[GridUniforms]].
 }
 
 internal impl IOverlayRecorder for GridRecorder
 {
     mtd impl record(commands: *CommandList)
     {
+        let constants: [4] u32 = [.entry, 0, 0, 0]
         commands.setPipeline(.pipeline)
-        commands.setUniforms(0, .uniforms)
+        commands.setPushConstants(constants)
         commands.draw(18)
     }
+}
+
+// The buffer of the grid constants of one frame slot.
+private struct GridSlot
+{
+    buffer: BufferHandle
+    bytes:  [..] u8 = []
+    entry:  Descriptor
 }
 
 /*
@@ -91,6 +100,7 @@ struct Grid
     pipeline: PipelineHandle
     uniforms: GridUniforms
     drawer:   GridRecorder
+    slots:    [FrameRing.MaxFramesInFlight] GridSlot     // Constants of each frame slot, which the GPU is done with when the slot comes back.
 }
 
 impl Grid
@@ -128,9 +138,8 @@ impl IRenderOverlay for Grid
                                                    depthWrite: false,
                                                    depthCompare: .LessEqual,
                                                    blend: .Alpha,
-                                                   uniformBlocks: ["Grid"],
                                                    attachments: context.sceneAttachments,
-                                                   pushConstantBytes: 0})
+                                                   pushConstantBytes: 16})
         }
 
         let valid       = settings.sanitized()
@@ -171,8 +180,18 @@ impl IRenderOverlay for Grid
         .uniforms.majorColor = valid.majorColor
         .uniforms.axisXColor = valid.axisXColor
         .uniforms.axisZColor = valid.axisZColor
-        .drawer.pipeline     = .pipeline
-        .drawer.uniforms     = .uniforms
+        let slot = ref .slots[context.frameSlot]
+        if not slot.buffer.isValid()
+        {
+            slot.buffer = try device.createBuffer(BufferDesc{size: #sizeof(GridUniforms), usage: .Storage, memory: .Upload}, [])
+            slot.bytes  = try device.mapBuffer(slot.buffer)
+            slot.entry  = try device.createBufferDescriptor(slot.buffer, 0, #sizeof(GridUniforms))
+        }
+
+        Memory.copy(slot.bytes.buffer, ref .uniforms, #sizeof(GridUniforms))
+        try device.flushBuffer(slot.buffer, 0, #sizeof(GridUniforms))
+        .drawer.pipeline = .pipeline
+        .drawer.entry    = slot.entry.index
         discard graph.addDraw("infinite grid", ref .drawer)
     }
 
@@ -182,6 +201,13 @@ impl IRenderOverlay for Grid
         {
             device.destroyPipeline(.pipeline)
             .pipeline = {}
+        }
+
+        for ref slot in .slots where slot.buffer.isValid()
+        {
+            device.destroyDescriptor(slot.entry)
+            device.destroyBuffer(slot.buffer)
+            deref slot = {}
         }
     }
 }

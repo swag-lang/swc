@@ -61,9 +61,9 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     gpu.destroyTarget(target)
 }
 
-// A scene records a depth prepass that clears an HDR target, a forward pass that resumes it, sets
-// the frame uniforms once and draws each placed primitive after binding its buffers and pushing
-// the indices of its records, then an output pass that clears the target to the background and
+// A scene records a depth prepass that clears an HDR target, a forward pass that resumes it and
+// draws each placed primitive after binding its buffers and pushing the indices of its records,
+// its frame record among them, then an output pass that clears the target to the background and
 // maps the HDR target into it, read through the bindless tables.
 #test
 {
@@ -95,8 +95,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     var pipeline:      u32
     var vertices:      bool
     var indices:       bool
-    var texture:       bool
-    var frameUniforms: u32
+    var frameRecord:   u32
     var constants:     bool
     var drawPipelines: Array!{u32}
     for i in 1 until commands.count - 1
@@ -113,20 +112,15 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
         case .SetIndexBuffer:
             indices = true
 
-        case .SetTexture:
-            texture = true
-
-        case .SetUniforms:
-            if command.slot == ForwardPass.FrameBinding
-            {
-                frameUniforms += 1
-            }
-
         case .SetPushConstants:
-            constants = true
+            var pushed: ForwardConstants
+            Memory.copy(ref pushed, (unwrap passes[1].uniforms.buffer) + command.dataOffset, #sizeof(ForwardConstants))
+            Swag.require(pushed.frameRecord != 0 and (frameRecord == 0 or pushed.frameRecord == frameRecord))
+            frameRecord = pushed.frameRecord
+            constants   = true
 
         case .DrawIndexed:
-            Swag.require(pipeline != 0 and vertices and indices and texture and constants)
+            Swag.require(pipeline != 0 and vertices and indices and constants)
             Swag.require(command.count == 36)
             drawPipelines.add(pipeline)
             constants = false
@@ -136,7 +130,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
         }
     }
 
-    Swag.require(frameUniforms == 1)
+    Swag.require(frameRecord != 0)
     Swag.require(drawPipelines.count == 2 and drawPipelines[0] != drawPipelines[1])
 }
 

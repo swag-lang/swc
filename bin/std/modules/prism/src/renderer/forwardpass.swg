@@ -2,8 +2,12 @@
 
 using Core, Core.Math
 
-// Per-frame constants of the forward shaders, in std140 layout.
-struct FrameUniforms
+// The constants of a forward pass, as `shaders/prelude.glsl` reads them.
+//
+// A pass writes one into the graph's records as it records ([[RenderGraph.writeRecord]]) and
+// pushes its buffer table entry with every draw ([[ForwardConstants.frameRecord]]), so the shaders
+// bind nothing by name. Its layout is the same in std140 and std430.
+struct FrameRecord
 {
     viewProjection:        Matrix4x4
     inverseViewProjection: Matrix4x4
@@ -22,7 +26,16 @@ struct FrameUniforms
     transparentLayers:     [4] u32     // Alpha storage, second pane depth, filtered glass radiance and filtered glass depth.
     fogVolume:             [4] u32     // Integrated volumetric fog texture, linear sampler, slices, then the far depth in float bits.
     fogView:               Vector4     // Unit forward direction of the camera, then the near depth of the fog volume; zero without fog.
+    unjitteredViewProjection: Matrix4x4     // World to clip of this frame, without jitter, for the motion the G-buffer pass writes.
+    previousViewProjection:   Matrix4x4     // World to clip of the previous frame, without jitter.
+    environment:              EnvironmentRecord     // The environment the shading passes read.
+    sun:                      Vector4     // Direction toward the sun and its disk, for the background.
+    sunDisk:                  Vector4
+    transmissionSource:       [4] u32     // Opaque scene color that transmission refracts, and its sampler; zero for none.
+    previousDraws:            [4] u32     // Buffer table entry of the previous model transform of each G-buffer draw, by position.
 }
+
+#assert(#sizeof(FrameRecord) <= GraphRecords.RecordBytes)
 
 // Where one texture of a material reads: its coordinate set and its `KHR_texture_transform`, as
 // the two rows of an affine map, in std140 layout.
@@ -142,7 +155,19 @@ struct ForwardConstants
     levelFade:     f32     // Crossfade of a level of detail: positive, the share of pixels the incoming level draws; negative, that the outgoing one leaves; zero, every pixel.
     casterOffset:  f32     // World distance a shadow caster moves away from the light: the error of the level it draws.
     drawSlots:     u32     // Buffer table entry of the instances of an instanced draw ([[DrawSlotTable]]), zero for one instance.
+    frameRecord:   u32     // Buffer table entry of the pass's [[FrameRecord]].
+    drawPosition:  u32     // Position of the draw in its pass, where a G-buffer draw finds its previous transform.
 }
+
+// The push constants of a deformed forward draw: its forward constants, then those of its
+// deformation, as `shaders/forward.deformed.vert` reads them.
+struct DeformedConstants
+{
+    forward: ForwardConstants
+    deform:  DeformUniforms
+}
+
+#assert(#sizeof(DeformedConstants) <= 128)
 
 // The first vertex stream: what every primitive has.
 struct Vertex
@@ -161,9 +186,10 @@ struct Vertex
 //
 // `slots` is the position of `keys[0]` in the frame's [[DrawSlotTable]], or `DrawSlotTable.None`.
 // With a position, consecutive draws that differ only by their instance become one instanced
-// draw that reads its instances from the table. A deformed draw, and a G-buffer draw, which binds
-// the previous transform of its instance, stay single.
-func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, slots: u32 = DrawSlotTable.None)
+// draw that reads its instances from the table. A deformed draw, and a G-buffer draw, which reads
+// the previous transform of its instance at its position, stay single. Every draw pushes
+// `frameRecord`, the buffer table entry of the pass's [[FrameRecord]].
+func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, frameRecord: u32, slots: u32 = DrawSlotTable.None)
 {
     let merges     = slots != DrawSlotTable.None and renderer.drawSlots.entry and pass != .GBuffer
     var skipped    = 0_u64
@@ -172,6 +198,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
     var primitive  = Swag.U32.Max
     var boundLevel = NoLevel
     var constants  = renderer.forwardConstants()
+    constants.frameRecord = frameRecord
     for key, position in keys
     {
         if skipped
@@ -227,23 +254,23 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         }
 
         let deformed = pipelines.key(drawn).has(ShaderKey.DeformedBit)
-        if deformed
-        {
-            renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices)
-        }
-
-        if pass == .GBuffer
-        {
-            commands.setUniforms(ScreenSpaceLighting.PreviousDrawBinding, renderer.temporal.previousTransform(world, item.instance))
-        }
-
-        let run = merges and not deformed ? sameDraws(renderer, keys, position, item.primitive, state) : 1
+        let run      = merges and not deformed ? sameDraws(renderer, keys, position, item.primitive, state) : 1
         constants.drawIndex     = run > 1 ? slots + cast(u32, position) : item.instance
         constants.drawSlots     = run > 1 ? renderer.drawSlots.entry : 0
         constants.materialIndex = gpu.material
         constants.levelFade     = state.fade
         constants.casterOffset  = state.casterOffset
-        commands.setPushConstants(constants)
+        constants.drawPosition  = slots != DrawSlotTable.None ? slots + cast(u32, position) : 0
+        if deformed
+        {
+            let deform = renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices)
+            commands.setPushConstants(DeformedConstants{constants, deform})
+        }
+        else
+        {
+            commands.setPushConstants(constants)
+        }
+
         commands.drawIndexed(indexCount, instances: run)
         skipped = run - 1
     }
@@ -285,7 +312,7 @@ struct DepthPrepass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
-    frame:    FrameUniforms
+    frame:    FrameRecord
     color:    GraphResource     // Scene color whose depth it writes.
 }
 
@@ -300,8 +327,8 @@ impl IRenderPass for DepthPrepass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
         commands.beginPass(graph.target(.color), {0, 0, 0, 0})
-        commands.setUniforms(ForwardPass.FrameBinding, .frame)
-        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice()[items.first until items.first + items.count], .Depth, commands, items.first)
+        let record = graph.writeRecord(commands, .frame)
+        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice()[items.first until items.first + items.count], .Depth, commands, record, items.first)
         commands.endPass()
     }
 }
@@ -319,53 +346,30 @@ impl IRenderPass for DepthPrepass
 // The surface is evaluated by the functions of `shaders/material.glsl`, which take the
 // interpolated surface attributes and return radiance and do not depend on the pass: the
 // transparent pass calls them too, and a future visibility-buffer resolve will. Lighting is the
-// prefiltered environment, bound once for the pass with the light textures, the
+// prefiltered environment, which the frame record of the pass names with the light data, the
 // headlight of the settings, and the punctual lights of the scene from the clustered light lists
 // of [[Prism.LightGrid]], with their shadows (std.prism.022).
 struct ForwardPass
 {
     renderer:       *const Renderer
     world:          *const RenderWorld
-    frame:          FrameUniforms
+    frame:          FrameRecord
     color:          GraphResource            // Scene color it draws into.
     screenLighting: ScreenLightingInputs     // What the screen-space passes computed, when the frame has them.
 }
 
 impl ForwardPass
 {
-    // Uniform block bindings of the forward pipelines: what a pass binds once.
-    const FrameBinding       = 0_u32
-    const EnvironmentBinding = 1_u32
-    const SolarDiskBinding   = 2_u32
-
-    // Texture units of what a pass binds once: the environment, then the copy of the opaque
-    // scene that transmission refracts, then the textures of the light grid: the shadow atlas,
-    // the table of linearly transformed cosines and the atlas depths. Material maps are read
-    // through the bindless tables.
-    const EnvironmentUnit  = 0_u32
-    const TransmissionUnit = 4_u32
-    const ShadowAtlasUnit  = 5_u32
-
-    // Names of the uniform blocks, by binding.
-    const UniformBlocks: [2] string = ["Frame", Environment.UniformBlockName]
-    const BackgroundUniformBlocks: [3] string = [UniformBlocks[0], UniformBlocks[1], "SolarDisk"]
-
-    // Names of the samplers, by texture unit.
-    const Samplers: [8] string = ["environmentSpecularMap", "environmentIrradianceMap", "environmentBrdfTable", "environmentSheenMap",
-                                  "transmissionSource",
-                                  LightGrid.SamplerNames[0], LightGrid.SamplerNames[1], LightGrid.SamplerNames[2]]
-
-    // Binds what every shading draw of a pass reads: frame constants, the environment and the
-    // light textures. Each draw pushes the indices of the light data and of the probes in its
-    // [[ForwardConstants]].
-    func bindFrame(renderer: *const Renderer, frame: FrameUniforms, commands: *CommandList)
+    // Returns `frame` with what every shading pass reads besides: the environment, and the solar
+    // disk of the background.
+    func shadingRecord(renderer: *const Renderer, frame: FrameRecord)->FrameRecord
     {
-        commands.setUniforms(FrameBinding, frame)
-        renderer.baker.bind(commands, unwrap renderer.frameEnvironment, EnvironmentUnit, EnvironmentBinding)
-        if renderer.lighting
-        {
-            renderer.lightGrid.bindTextures(commands, ShadowAtlasUnit)
-        }
+        let environment = unwrap renderer.frameEnvironment
+        var result      = frame
+        result.environment = renderer.baker.record(environment)
+        result.sun         = environment.sun
+        result.sunDisk     = environment.sunDisk
+        return result
     }
 }
 
@@ -384,25 +388,25 @@ impl IRenderPass for ForwardPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
         let renderer = .renderer
-        var frame    = .frame
+        var frame    = ForwardPass.shadingRecord(renderer, .frame)
         frame.screenTextures = .screenLighting.textures(graph)
         frame.contactShadows = .screenLighting.contactTexture(graph)
         commands.resumePass(graph.target(.color))
-        ForwardPass.bindFrame(renderer, frame, commands)
+        let record = graph.writeRecord(commands, frame)
 
         let keys  = renderer.drawKeys.toSlice()
         let end   = items.first + items.count
         let draws = cast(u32, keys.count)
-        recordDraws(renderer, .world, keys[Math.min(items.first, draws) until Math.min(end, draws)], .Opaque, commands, Math.min(items.first, draws))
+        recordDraws(renderer, .world, keys[Math.min(items.first, draws) until Math.min(end, draws)], .Opaque, commands, record, Math.min(items.first, draws))
 
         // The environment fills the samples no surface covers, at the far plane: the item after
         // the draws.
         if end > draws
         {
-            let environment       = unwrap renderer.frameEnvironment
-            let disk: [2] Vector4 = [environment.sun, environment.sunDisk]
-            commands.setUniforms(SolarDiskBinding, disk)
+            var constants = renderer.forwardConstants()
+            constants.frameRecord = record
             commands.setPipeline(renderer.backgroundPipeline)
+            commands.setPushConstants(constants)
             commands.draw(3)
         }
 

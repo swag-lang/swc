@@ -16,7 +16,7 @@ struct ShadowPass
     renderer: *const Renderer
     world:    *const RenderWorld
     view:     *const ShadowView
-    frame:    FrameUniforms     // Constants of the frame, the view's transform in place of the camera's.
+    frame:    FrameRecord     // Constants of the frame, the view's transform in place of the camera's.
     atlas:    GraphResource     // Shadow atlas it draws into.
 }
 
@@ -32,8 +32,8 @@ impl IRenderPass for ShadowPass
     {
         let tile = .view.tile
         commands.beginDepthPass({graph.texture(.atlas)}, {tile.x, tile.y, tile.size, tile.size})
-        commands.setUniforms(ForwardPass.FrameBinding, .frame)
-        recordDraws(.renderer, .world, .view.keys.toSlice()[items.first until items.first + items.count], .Shadow, commands, .view.keySlots + items.first)
+        let record = graph.writeRecord(commands, .frame)
+        recordDraws(.renderer, .world, .view.keys.toSlice()[items.first until items.first + items.count], .Shadow, commands, record, .view.keySlots + items.first)
         commands.endPass()
     }
 }
@@ -45,7 +45,7 @@ struct ShadowFilterPass
     renderer: *const Renderer
     world:    *const RenderWorld
     view:     *const ShadowView
-    frame:    FrameUniforms
+    frame:    FrameRecord
     target:   GraphResource
 }
 
@@ -54,8 +54,8 @@ impl IRenderPass for ShadowFilterPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
         commands.beginPass(graph.target(.target), {})
-        commands.setUniforms(ForwardPass.FrameBinding, .frame)
-        recordDraws(.renderer, .world, .view.filterKeys.toSlice()[items.first until items.first + items.count], .ShadowFilter, commands, .view.filterSlots + items.first)
+        let record = graph.writeRecord(commands, .frame)
+        recordDraws(.renderer, .world, .view.filterKeys.toSlice()[items.first until items.first + items.count], .ShadowFilter, commands, record, .view.filterSlots + items.first)
         commands.endPass()
     }
 }

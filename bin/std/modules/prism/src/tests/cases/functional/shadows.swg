@@ -302,8 +302,8 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
         {
             switch command.kind
             {
-            case .SetUniforms:
-                frame = frame or command.slot == ForwardPass.FrameBinding
+            case .SetPushConstants:
+                frame = frame or cast(*const ForwardConstants, ref submission.uniforms[command.dataOffset]).frameRecord != 0
 
             case .SetPipeline:
                 let pipeline = device.pipeline(command.pipeline.id)
@@ -326,28 +326,18 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     Swag.require(views > 0 and views <= 4 and casters > 0 and casters <= views * 2)
     Swag.require(forwardAt != Swag.U64.Max)
 
-    // The shading pass reads the lights and the atlas through its comparison sampler.
+    // The shading pass reads the lights, whose header names the atlas and its comparison sampler.
     var lit = false
-    for command in device.submissions[forwardAt].commands
+    for command in device.submissions[forwardAt].commands where command.kind == .SetPipeline
     {
-        switch command.kind
-        {
-        case .SetTexture:
-            if command.slot == ForwardPass.ShadowAtlasUnit
-            {
-                Swag.require(command.texture.id == atlas and device.sampler(command.sampler.id).compare)
-                lit = true
-            }
-
-        case .SetPipeline:
-            Swag.require(device.pipeline(command.pipeline.id).fragment.contains("#define PRISM_LIGHTS\n"))
-
-        default:
-            break
-        }
+        Swag.require(device.pipeline(command.pipeline.id).fragment.contains("#define PRISM_LIGHTS\n"))
+        lit = true
     }
 
     Swag.require(lit)
+    let textures = renderer.lightGrid.header.textures
+    Swag.require(device.tables[cast(u32, DescriptorKind.Texture)][textures[0]].id == atlas)
+    Swag.require(device.sampler(device.tables[cast(u32, DescriptorKind.Sampler)][textures[2]].id).compare)
 
     // Changing raster bias must replace the cached pipeline and redraw the
     // retained tiles once, without growing the permutation cache.

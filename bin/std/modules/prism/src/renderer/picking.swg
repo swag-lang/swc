@@ -106,7 +106,7 @@ internal struct PickingPass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
-    frame:    FrameUniforms
+    frame:    FrameRecord
     target:   GraphResource
 }
 
@@ -114,18 +114,19 @@ internal impl IRenderPass for PickingPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
-        .recordTarget(graph.target(.target), commands)
+        .recordTarget(graph.target(.target), commands, graph.writeRecord(commands, .frame))
     }
 }
 
 internal impl PickingPass
 {
-    mtd const recordTarget(target: TargetHandle, commands: *CommandList)
+    // Records the draws into `target`, reading the pass's frame record at buffer table entry
+    // `frameRecord`.
+    mtd const recordTarget(target: TargetHandle, commands: *CommandList, frameRecord: u32)
     {
         commands.beginPass(target, {})
-        commands.setUniforms(ForwardPass.FrameBinding, .frame)
-        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice(), .Picking, commands)
-        recordDraws(.renderer, .world, .renderer.transparentKeys.toSlice(), .Picking, commands)
+        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice(), .Picking, commands, frameRecord)
+        recordDraws(.renderer, .world, .renderer.transparentKeys.toSlice(), .Picking, commands, frameRecord)
         commands.endPass()
     }
 }

@@ -264,6 +264,8 @@ struct Renderer
     drawChanges:        Array!{u32}                 // Slots the world changed since `drawCursor`.
     drawDirty:          DirtyRecords                // Records of `drawRecords` to write to `drawTable`.
     drawTableRanges:    Array!{DrawTableRange}       // Changed records reported by each update job.
+    previousDraws:      ElementArray                // Previous model transform of each draw of the frame, by position, for the G-buffer pass.
+    previousModels:     Array!{Matrix4x4}           // Staging of `previousDraws`.
     multisample:        bool                        // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:        DeformationResources        // Skinning and morphing data of the primitives and of the frame.
     frames:             FrameRing                   // Frames the GPU may still run, whose slot the overlays index.
@@ -474,8 +476,7 @@ impl Renderer
     private func backgroundDesc(fragment: string)->PipelineDesc
     {
         return {shaders: {cast(string, BackgroundVertex), fragment},
-                uniformBlocks: ForwardPass.BackgroundUniformBlocks,
-                samplers: ForwardPass.Samplers,
+                pushConstantBytes: cast(u32, #sizeof(ForwardConstants)),
                 cullMode: .None,
                 depthCompare: .LessEqual,
                 depthWrite: false}
@@ -675,6 +676,7 @@ impl Renderer
         .device.destroyPipeline(.streamDepth)
         .materialBuffer.release(.device)
         .drawTable.release(.device)
+        .previousDraws.release(.device)
         .device.destroyDescriptor(.clampEntry)
         .device.destroySampler(.clampSampler)
         .deformation.destroy(.device)
@@ -1425,9 +1427,16 @@ impl Renderer
         try .deformation.uploadFrame(.device, world)
         try .uploadMaterialTable()
 
-        let frame = FrameUniforms{viewProjection: tileProjection, cameraPosition: {eye.x, eye.y, eye.z, 1},
+        let frame = FrameRecord{viewProjection: tileProjection, cameraPosition: {eye.x, eye.y, eye.z, 1},
                                   viewport: {width, height, 0, 0}}
         let pass = PickingPass{renderer: me, world: world, frame: frame}
+
+        // The draws read the frame record through the buffer table, as in a graph's records.
+        let recordBytes = Swag.makeSlice(cast([*] const u8, ref frame), #sizeof(FrameRecord))
+        let record      = try .device.createBuffer(BufferDesc{size: #sizeof(FrameRecord), usage: .Storage, memory: .Upload}, recordBytes)
+        defer .device.destroyBuffer(record)
+        let recordEntry = try .device.createBufferDescriptor(record, 0, #sizeof(FrameRecord))
+        defer .device.destroyDescriptor(recordEntry)
         var commands: CommandList
         if .deformation.pendingPalettes
         {
@@ -1437,7 +1446,7 @@ impl Renderer
             commands.barrier(Barrier.ofBuffer(palettes, .ShaderWrite, .AnyRead))
         }
 
-        pass.recordTarget(.pickingTarget, ref commands)
+        pass.recordTarget(.pickingTarget, ref commands, recordEntry.index)
         try .device.submit(ref commands)
         if .device is ITargetTexelReadback as readback
         {
@@ -1616,7 +1625,7 @@ impl Renderer
         let up      = right.cross(forward)
         let toLight = (up * 0.7 - right * 0.4 - forward * 0.6).normalized()
 
-        var frame: FrameUniforms
+        var frame: FrameRecord
         frame.viewProjection        = cameraFrame.viewProjection
         frame.inverseViewProjection = frame.viewProjection.inverted()
         let outputViewProjection = cameraFrame.outputProjection
@@ -1761,6 +1770,11 @@ impl Renderer
             profiler.endJob(writing)
         }
 
+        if screenSpace
+        {
+            try .writePreviousDraws(world)
+        }
+
         let declaring = profiler.beginJob("declare passes")
 
         var pickingPass:    PickingPass
@@ -1853,6 +1867,7 @@ impl Renderer
         .beginViewGraph()
         with let graph = ref .graph
         {
+            .reserveRecords()
             .itemsPerList = me.settings.drawsPerList
             .balancing    = me.settings.balanceLists
             .aliasing     = me.settings.aliasTransients
@@ -3176,6 +3191,20 @@ internal impl Renderer
     mtd const supportsUpscaling()->bool => Upscaler.supports(.device.features())
 
     // Returns what does not change between the forward draws of a frame.
+    // Writes the transform the previous frame drew each draw of the frame with, by position in
+    // `drawKeys`, where the G-buffer pass reads it.
+    mtd writePreviousDraws(world: *const RenderWorld) fail
+    {
+        .previousModels.clear()
+        for key in .drawKeys
+        {
+            .previousModels.add(.temporal.previousTransform(world, .drawItems[key & DrawIndexMask].instance))
+        }
+
+        let elements = Swag.makeSlice(cast([*] const Vector4, cast(*void, .previousModels.toSlice().buffer)), .previousModels.count * 4)
+        try .previousDraws.write(.device, elements)
+    }
+
     mtd const forwardConstants()->ForwardConstants
     {
         var result: #returntype
@@ -3693,6 +3722,11 @@ private impl Renderer
         var result: #returntype
         result.vertex = String.from(header)
         result.vertex += "#define PRISM_FORWARD_VERTEX\n"
+        if key.has(ShaderKey.DeformedBit)
+        {
+            result.vertex += "#define PRISM_DEFORMED_PUSH\n"
+        }
+
         result.vertex += defines
         if key.has(ShaderKey.MirroredBit)
         {
@@ -3793,8 +3827,6 @@ private impl Renderer
         var desc     = PipelineDesc{shaders: {shaders.vertex, shaders.fragment},
                                    fallback: {neutral.vertex, neutral.fragment},
                                    attributes: attributes[0 until attributeCount],
-                                   uniformBlocks: ForwardPass.UniformBlocks,
-                                   samplers: ForwardPass.Samplers,
                                    cullMode: shadow or key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
                                    frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
                                    depthCompare: pass == .Opaque ? .Equal : .Less,
@@ -3843,8 +3875,7 @@ private impl Renderer
         if gbuffer
         {
             let target = ScreenSpaceLighting.gbufferDesc(0, 0, .device.features().maxColorImages >= 3)
-            desc.attachments   = {color: target.format, samples: target.samples, colorCount: target.colorCount, extraColors: target.extraFormats}
-            desc.uniformBlocks = ScreenSpaceLighting.UniformBlocks
+            desc.attachments = {color: target.format, samples: target.samples, colorCount: target.colorCount, extraColors: target.extraFormats}
         }
 
         if deferredSamples and not desc.attachments.samples
@@ -3855,15 +3886,7 @@ private impl Renderer
         if key.has(ShaderKey.DeformedBit)
         {
             var storage: DeformedPipelineDesc
-            desc.uniformBlocks = ForwardPass.UniformBlocks
-            var prepared = .deformation.preparePipeline(desc, ref storage)
-            if gbuffer
-            {
-                storage.uniformBlocks.add(ScreenSpaceLighting.UniformBlocks[ScreenSpaceLighting.TemporalBinding])
-                storage.uniformBlocks.add(ScreenSpaceLighting.UniformBlocks[ScreenSpaceLighting.PreviousDrawBinding])
-                prepared.uniformBlocks = storage.uniformBlocks.toSlice()
-            }
-
+            let prepared = .deformation.preparePipeline(desc, ref storage)
             return deferredSamples ? try .deferredPipelines!.queueMaterialPipeline(prepared) : try .device.createPipeline(prepared)
         }
 
@@ -3906,7 +3929,7 @@ private impl Renderer
     // Camera draw preparation and light-grid construction can run together. Shadow casters
     // are culled after their frusta are known and appended once the camera draw indices are set.
     // Sorting the finished lists can overlap preparation of the traced scene.
-    mtd prepareViewJobs(world: *const RenderWorld, request: *const RenderView, frame: *const CameraFrame, uniforms: *FrameUniforms, bounds: Bounds, picking: bool)
+    mtd prepareViewJobs(world: *const RenderWorld, request: *const RenderView, frame: *const CameraFrame, uniforms: *FrameRecord, bounds: Bounds, picking: bool)
         -> {shadowViews: u64, emissive: bool, traces: bool, reflects: bool} fail
     {
         let renderer = me
@@ -4243,7 +4266,7 @@ private impl Renderer
     // traced scene for its trace unless the emissive lighting, when `prepared`, already did.
     // Returns whether the probes are traced: when the volume is on and the scene was uploaded for
     // tracing, which needs the settings to ask for the volume before the upload.
-    mtd prepareProbeTracing(world: *const RenderWorld, frame: FrameUniforms, toLight: Vector3, prepared: bool)->bool fail
+    mtd prepareProbeTracing(world: *const RenderWorld, frame: FrameRecord, toLight: Vector3, prepared: bool)->bool fail
     {
         if not .globalIllumination.active
         {
@@ -4275,7 +4298,7 @@ private impl Renderer
     // `frame`, and the traced scene for their trace unless the emissive lighting or the probes,
     // when `prepared`, already did. Returns whether the frame traces them: when the settings ask
     // for them, the device can, and the scene was uploaded for tracing with ray queries.
-    mtd prepareReflectionTracing(world: *const RenderWorld, frame: FrameUniforms, toLight: Vector3, prepared: bool, width, height: u32)->bool fail
+    mtd prepareReflectionTracing(world: *const RenderWorld, frame: FrameRecord, toLight: Vector3, prepared: bool, width, height: u32)->bool fail
     {
         let settings = .settings.tracedReflections
         if not settings.enabled or
@@ -4303,7 +4326,7 @@ private impl Renderer
     // Prepares the emissive lighting of a frame seen through `frame`, whose headlight shines
     // toward -`toLight`. Returns whether the frame runs it: when the settings ask for it and the
     // traced scene holds emissive triangles.
-    mtd prepareEmissiveLighting(world: *const RenderWorld, frame: FrameUniforms, toLight: Vector3, width, height: u32)->bool fail
+    mtd prepareEmissiveLighting(world: *const RenderWorld, frame: FrameRecord, toLight: Vector3, width, height: u32)->bool fail
     {
         if not .settings.emissiveLights or not .rayScene.uploaded or not .rayScene.hasLights()
         {

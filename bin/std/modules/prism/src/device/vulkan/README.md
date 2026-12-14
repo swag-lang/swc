@@ -43,8 +43,9 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
 
 - Prism shaders are GLSL 4.50. The device replaces the `#version` line with `#version 450`, or
   `#version 460` with ray queries, and the prelude of `pipelines.swg`: `PRISM_PUSH_CONSTANTS`,
-  `prismTexture2D`, `prismTextureCube`, `prismTexture3D`, `prismTextureArray`, `prismUTexture2D`,
-  `PRISM_BUFFER`, `PRISM_BUFFER_INSTANCE` and `prismBuffer` reach the bindless tables. With
+  `prismTexture2D`, `prismTexture2DShadow`, `prismTextureCube`, `prismTexture3D`,
+  `prismTextureArray`, `prismUTexture2D`, `PRISM_BUFFER`, `PRISM_BUFFER_INSTANCE` and
+  `prismBuffer` reach the bindless tables. With
   storage textures the prelude adds `PRISM_STORAGE_TEXTURES`, `PRISM_IMAGE` and `prismImage`;
   with ray queries, `GL_EXT_ray_query`, `PRISM_RAY_QUERY` and `PRISM_ACCELERATION_STRUCTURES`. The
   prelude, and so every cache key, depends on these features.

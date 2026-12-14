@@ -48,10 +48,10 @@ using Core, Core.Math
                 skinBuffers += 1
                 Swag.require(command.buffer.id == renderer.deformation.primitives[0].skin.id)
             }
-            else if command.kind == .SetUniforms and command.slot == renderer.deformation.binding
+            else if command.kind == .SetPushConstants and command.dataSize == #sizeof(DeformedConstants)
             {
                 deformUniforms += 1
-                let uniforms = cast(*const DeformUniforms, ref submission.uniforms[command.dataOffset])
+                let uniforms = ref cast(*const DeformedConstants, ref submission.uniforms[command.dataOffset]).deform
                 Swag.require(uniforms.range[1] == 19 and uniforms.range[3] == 0)
                 Swag.require(uniforms.buffers[0] == frame.descriptor.index and uniforms.buffers[1] == 0)
             }
@@ -137,8 +137,8 @@ using Core, Core.Math
                     skin = command.buffer == renderer.deformation.primitives[0].skin
                 }
 
-            case .SetUniforms:
-                range = range or command.slot == renderer.deformation.binding
+            case .SetPushConstants:
+                range = range or command.dataSize == #sizeof(DeformedConstants)
 
             case .DrawIndexed:
                 Swag.require(skin and range, "the shadow draw did not bind the skinned caster")
@@ -230,9 +230,9 @@ using Core, Core.Math
     var named = 0_u32
     for submission in device.framePasses()
     {
-        for command in submission.commands where command.kind == .SetUniforms and command.slot == renderer.deformation.binding
+        for command in submission.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(DeformedConstants)
         {
-            let uniforms = cast(*const DeformUniforms, ref submission.uniforms[command.dataOffset])
+            let uniforms = ref cast(*const DeformedConstants, ref submission.uniforms[command.dataOffset]).deform
             Swag.require(uniforms.skin[0] == 1 and uniforms.buffers[3] == gpu.influences.descriptor.index)
             named += 1
         }
@@ -359,8 +359,8 @@ using Core, Core.Math
                     dispatched = true
                 }
 
-            case .SetUniforms:
-                deformed = deformed or command.slot == resources.binding
+            case .SetPushConstants:
+                deformed = deformed or command.dataSize == #sizeof(DeformedConstants)
 
             case .DrawIndexed:
                 drawn = drawn or deformed

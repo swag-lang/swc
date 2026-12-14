@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-// Per-frame constants of the G-buffer pass that only it reads, in std140 layout.
+// Per-frame constants of the G-buffer pass that only it reads, which it copies into its frame record.
 struct GBufferTemporal
 {
     unjitteredViewProjection: Matrix4x4     // World to clip of this frame, without jitter.
@@ -22,7 +22,7 @@ struct GBufferPass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
-    frame:    FrameUniforms
+    frame:    FrameRecord
     temporal: GBufferTemporal
     gbuffer:  GraphResource
 }
@@ -37,10 +37,13 @@ impl IRenderPass for GBufferPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
+        var frame = .frame
+        frame.unjitteredViewProjection = .temporal.unjitteredViewProjection
+        frame.previousViewProjection   = .temporal.previousViewProjection
+        frame.previousDraws            = [.renderer.previousDraws.descriptor.index, 0, 0, 0]
         commands.beginPass(graph.target(.gbuffer), {0, 0, 0, 0})
-        commands.setUniforms(ForwardPass.FrameBinding, .frame)
-        commands.setUniforms(ScreenSpaceLighting.TemporalBinding, .temporal)
-        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice()[items.first until items.first + items.count], .GBuffer, commands)
+        let record = graph.writeRecord(commands, frame)
+        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice()[items.first until items.first + items.count], .GBuffer, commands, record, items.first)
         commands.endPass()
     }
 }

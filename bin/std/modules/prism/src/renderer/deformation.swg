@@ -163,7 +163,7 @@ struct SkinVertex
     weights: Vector4     // Weights; with those of the other sets they add up to one.
 }
 
-// The per-draw constants of the deformed pipeline, in std140 layout.
+// The per-draw constants of the deformed pipeline, pushed after the forward constants ([[DeformedConstants]]).
 struct DeformUniforms
 {
     range:   [4] s32     // First joint element, joint count, first weight element, morph target count.
@@ -222,7 +222,6 @@ struct DeformationResources
     previous:         ElementArray     // The same, as the previous frame uploaded them.
     frameElements:    u64              // Elements of `frame` the last upload wrote.
     previousElements: u64              // Elements of `previous` the upload before wrote.
-    binding:          u32              // Uniform block binding of `DeformUniforms`.
 
     // Joint poses the palette pass completes.
     inverseBinds:    ElementArray              // Inverse bind matrices of every skin of the uploaded scene, three elements each.
@@ -253,9 +252,7 @@ impl IRenderPass for JointPalettePass
 // is created.
 struct DeformedPipelineDesc
 {
-    attributes:    Array!{VertexAttribute}
-    uniformBlocks: Array!{string}
-    samplers:      Array!{string}
+    attributes: Array!{VertexAttribute}
 }
 
 impl DeformationResources
@@ -275,22 +272,16 @@ impl DeformationResources
     const PaletteRowSize = 65535_u32
 
     // Returns the description of a deformed forward pipeline built from the plain one, whose
-    // vertex inputs and blocks it extends; `storage` must outlive the returned
+    // vertex inputs and push constants it extends; `storage` must outlive the returned
     // description. The vertex shader is the plain one with `VertexSource` inserted.
     mtd preparePipeline(desc: PipelineDesc, storage: *DeformedPipelineDesc)->PipelineDesc
     {
         storage.attributes.add(desc.attributes)
         storage.attributes.add(VertexAttribute{location: 8, format: .Float4, slot: SkinSlot, offset: cast(u32, #offsetof(SkinVertex.joints))})
         storage.attributes.add(VertexAttribute{location: 9, format: .Float4, slot: SkinSlot, offset: cast(u32, #offsetof(SkinVertex.weights))})
-        storage.uniformBlocks.add(desc.uniformBlocks)
-        storage.samplers.add(desc.samplers)
-        .binding = cast(u32, storage.uniformBlocks.count)
-        storage.uniformBlocks.add("Deform")
-
         var result = desc
-        result.attributes    = storage.attributes.toSlice()
-        result.uniformBlocks = storage.uniformBlocks.toSlice()
-        result.samplers      = storage.samplers.toSlice()
+        result.attributes        = storage.attributes.toSlice()
+        result.pushConstantBytes = cast(u32, #sizeof(DeformedConstants))
         return result
     }
 
@@ -509,9 +500,9 @@ impl DeformationResources
         return .previousElements == .frameElements and .previous.descriptor.isValid() ? .previous.descriptor.index : .frame.descriptor.index
     }
 
-    // Records the bindings of a deformed draw of primitive `primitive` by instance `slot` of
-    // `world`, whose plain vertex buffer is `vertices`.
-    mtd const bind(commands: *CommandList, world: *const RenderWorld, slot: u32, primitive: u32, vertices: BufferHandle)
+    // Records the vertex buffer of a deformed draw of primitive `primitive` by instance `slot` of
+    // `world`, whose plain vertex buffer is `vertices`, and returns the constants the draw pushes.
+    mtd const bind(commands: *CommandList, world: *const RenderWorld, slot: u32, primitive: u32, vertices: BufferHandle)->DeformUniforms
     {
         let gpu   = ref .primitives[primitive]
         let range = world.deformationOf(slot)
@@ -525,7 +516,7 @@ impl DeformationResources
         uniforms.layout  = gpu.layout
         uniforms.buffers = [.frame.descriptor.index, gpu.offsets.descriptor.index, .previousDescriptor(), gpu.influences.descriptor.index]
         uniforms.skin    = [skinned ? gpu.extraSets : 0, 0, 0, 0]
-        commands.setUniforms(.binding, uniforms)
+        return uniforms
     }
 
     // Releases the GPU copy of the uploaded scene, keeping the frame array.

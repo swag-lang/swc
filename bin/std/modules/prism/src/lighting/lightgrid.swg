@@ -32,9 +32,10 @@ internal struct LightHeader
     cascadeSplits: [16] f32     // Per directional light, four by four: the far view depth of each cascade.
     shadowAtlas:   Vector4      // One over the atlas size, the atlas size, the PCF radius in texels, the widest soft shadow filter in texels.
     medium:        Vector4      // Fog that dims directional light: density at the base height, base height, height falloff, reach; zero density for none.
+    textures:      [4] u32      // Table entries of the shadow atlas and of the table of linearly transformed cosines, then of the comparison sampler and of the nearest sampler.
 }
 
-// Push constants of a pipeline that reads the light data, as [[Prism.LightGrid.bind]] sets them.
+// Push constants of a pipeline that reads the light data, as [[Prism.LightGrid.bind]] pushes them.
 internal struct LightConstants
 {
     lightData:   u32     // Index of the light data in the buffer table.
@@ -199,6 +200,8 @@ struct LightGrid
     ltcTable:    TextureHandle     // The table of linearly transformed cosines of area lights.
     ltcSampler:  SamplerHandle     // Bilinear sampler of `ltcTable`.
     shadowAtlas: TextureHandle     // Atlas the shadow views point into, or none.
+    atlasEntry:  u32               // Texture table entry of `shadowAtlas`.
+    entries:     [5] Descriptor    // Table entries of `emptyAtlas`, `ltcTable`, `compare`, `nearest` and `ltcSampler`.
 }
 
 impl LightGrid
@@ -230,7 +233,7 @@ impl LightGrid
     // Texels of the header that starts the light data.
     internal const HeaderTexels = cast(u32, #sizeof(LightHeader) / 16)
 
-    // Bytes of the push constants [[Prism.LightGrid.bind]] sets: the index of the light data,
+    // Bytes of the push constants [[Prism.LightGrid.bind]] pushes: the index of the light data,
     // padded to a texel.
     const PushConstantBytes = 16_u32
 
@@ -245,11 +248,6 @@ impl LightGrid
 
     // Invocations of a work group of the passes that count and list the lights of each cluster.
     internal const ClusterGroup = 64_u32
-
-    // Names of the samplers [[Prism.LightGrid.glslSource]] declares, in the order of the texture
-    // units [[Prism.LightGrid.bind]] binds them to: the shadow atlas through its comparison
-    // sampler, the table of linearly transformed cosines, and the shadow atlas depths.
-    const SamplerNames: [3] string = ["lightShadowAtlas", "lightLtcTable", "lightShadowDepth"]
 
     private const LightsSource   = #include("shaders/lights.glsl")
     private const ClustersSource = #include("shaders/lightclusters.comp")
@@ -275,7 +273,7 @@ impl LightGrid
     //
     // Insert it after the prelude of a stage that defines `PRISM_LIGHTS`. It reads the light data
     // from the bindless buffer table, at the index the push constants of [[Prism.LightGrid.bind]]
-    // carry, and its textures through the samplers [[Prism.LightGrid.SamplerNames]].
+    // carry, and its textures through the table entries the header of the data names.
     func glslSource()->string => cast(string, LightsSource)
 
     mtd opDrop()
@@ -433,6 +431,7 @@ impl LightGrid
         let words        = indexWord + ((indexWords + 3) & ~3_u64) + .buildWords.count
         .buildFirst = words - .buildWords.count
 
+        .header.textures = [.shadowAtlas.isValid() ? .atlasEntry : .entries[0].index, .entries[1].index, .entries[2].index, .entries[3].index]
         let target = try .takeBuffer(device, slot, frame, words)
         let cpu: [3] [..] const u32 = [
             Swag.makeSlice(cast([*] const u32, ref .header), cast(u64, HeaderTexels) * 4),
@@ -476,30 +475,19 @@ impl LightGrid
         .nearest    = try device.createSampler({minFilter: .Nearest, magFilter: .Nearest, addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None})
         .ltcTable   = try LtcTable.createTexture(device)
         .ltcSampler = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None})
+        .entries    = [try device.createTextureDescriptor(.emptyAtlas), try device.createTextureDescriptor(.ltcTable),
+                       try device.createSamplerDescriptor(.compare), try device.createSamplerDescriptor(.nearest),
+                       try device.createSamplerDescriptor(.ltcSampler)]
     }
 
-    // Binds the uploaded grid to the following draws: the light data through the push constants,
-    // and its textures to the units from `firstUnit`, in the order of
-    // [[Prism.LightGrid.SamplerNames]]. The push constants also carry the buffer table indices of
-    // the probe volume the draws read, zero for none.
+    // Pushes the index of the uploaded grid's data to the following draws, and the buffer table
+    // indices of the probe volume they read, zero for none. The header of the data names its
+    // textures in the tables.
     //
-    // A pipeline that reads them declares [[Prism.LightGrid.PushConstantBytes]] of push constants
-    // and the [[Prism.LightGrid.SamplerNames]] at the units from `firstUnit`.
-    mtd const bind(commands: *CommandList, firstUnit: u32, probeVolume: u32 = 0, probeData: u32 = 0)
+    // A pipeline that reads them declares [[Prism.LightGrid.PushConstantBytes]] of push constants.
+    mtd const bind(commands: *CommandList, probeVolume: u32 = 0, probeData: u32 = 0)
     {
         commands.setPushConstants(LightConstants{lightData: .descriptor.index, probeVolume: probeVolume, probeData: probeData})
-        .bindTextures(commands, firstUnit)
-    }
-
-    // Binds the textures of the uploaded grid to the units from `firstUnit`, in the order of
-    // [[Prism.LightGrid.SamplerNames]], and no push constant: for draws that push the index of
-    // the light data themselves, among their own constants.
-    mtd const bindTextures(commands: *CommandList, firstUnit: u32)
-    {
-        let atlas = .shadowAtlas.isValid() ? .shadowAtlas : .emptyAtlas
-        commands.setTexture(firstUnit, atlas, .compare)
-        commands.setTexture(firstUnit + 1, .ltcTable, .ltcSampler)
-        commands.setTexture(firstUnit + 2, atlas, .nearest)
     }
 
     // Releases what the grid created on `device`.
@@ -523,6 +511,12 @@ impl LightGrid
         .slots.clear()
         .buffer           = {}
         .descriptor       = {}
+        for entry in .entries
+        {
+            device.destroyDescriptor(entry)
+        }
+
+        .entries = [{}, {}, {}, {}, {}]
         device.destroyTexture(.emptyAtlas)
         device.destroyTexture(.ltcTable)
         device.destroySampler(.compare)

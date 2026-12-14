@@ -45,10 +45,10 @@ func passIndex(renderer: *const Renderer, name: string)->u64
 // Returns the viewport of the frame constants of the last forward pass of `device`.
 func frameViewport(device: RecordingDevice)->Vector4
 {
-    let uniforms = device.lastPassInto(.Rgba16Float).uniforms
-    Swag.require(uniforms.count >= #sizeof(FrameUniforms))
+    let uniforms = device.frameRecordOf(device.lastPassInto(.Rgba16Float))
+    Swag.require(uniforms.count >= #sizeof(FrameRecord))
     var result: Vector4
-    Memory.copy(ref result, (unwrap uniforms.buffer) + #offsetof(FrameUniforms.viewport), #sizeof(Vector4))
+    Memory.copy(ref result, (unwrap uniforms.buffer) + #offsetof(FrameRecord.viewport), #sizeof(Vector4))
     return result
 }
 

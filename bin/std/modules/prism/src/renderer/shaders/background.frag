@@ -1,14 +1,8 @@
 // Draws the environment where no surface covers the scene color: the mirror level of the
 // prefiltered specular cube, seen through each pixel, pre-exposed. Inserted after the prelude and
-// the image-based lighting chunk.
+// the image-based lighting chunk; the frame record holds the solar disk.
 
 out vec4 fragment;
-
-layout(std140) uniform SolarDisk
-{
-    vec4 environmentSun;
-    vec4 environmentSunDisk;
-};
 
 void main()
 {

@@ -116,16 +116,14 @@ func constantImage(radiance: Vector3)->Pixel.Image
         Swag.require(countCommands(ref device, .GenerateMipmaps) == 1)
         Swag.require(countCommands(ref device, .Draw) == 6 + 6 * 3 + 6 * 3 + 1)
 
-        // Binding reads the environment's textures and the baker's table.
-        var commands: Prism.CommandList
+        // The record names the environment's maps and the baker's table and samplers in the tables.
         environment.intensity = 2
-        baker.bind(ref commands, ref environment, 5, 1)
-        Swag.require(commands.commands.count == 5)
-        Swag.require(commands.commands[0].slot == 5 and commands.commands[0].texture.id == environment.specular.texture.id)
-        Swag.require(commands.commands[1].slot == 6 and commands.commands[1].texture.id == environment.irradiance.id)
-        Swag.require(commands.commands[2].slot == 7 and commands.commands[2].texture.id == baker.brdfTable.id)
-        Swag.require(commands.commands[3].slot == 8 and commands.commands[3].texture.id == environment.sheen.texture.id)
-        Swag.require(commands.commands[4].kind == .SetUniforms and commands.commands[4].slot == 1)
+        let record = baker.record(ref environment)
+        Swag.require(record.maps[0] == environment.specular.entry.index and record.maps[1] == environment.irradianceEntry.index)
+        Swag.require(record.maps[2] != 0 and record.maps[3] == environment.sheen.entry.index)
+        Swag.require(record.maps[0] != 0 and record.maps[1] != 0 and record.maps[3] != 0)
+        Swag.require(record.samplers[0] != 0 and record.samplers[1] != 0)
+        Swag.require(record.params.x == 2 and record.params.y == 3 and record.params.z == 3)
         let uniforms = environment.uniforms()
         Swag.require(uniforms.params.x == 2 and uniforms.params.y == 3 and uniforms.params.z == 3)
         Swag.require(uniforms.rotation.transformDirection({1, 0, 0}).isEqualEpsilon({1, 0, 0}, Tolerance))

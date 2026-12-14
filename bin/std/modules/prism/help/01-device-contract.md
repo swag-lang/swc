@@ -93,7 +93,9 @@ Shaders are GLSL 4.50 written against the Prism prelude, which the device insert
 
 - `PRISM_PUSH_CONSTANTS { ... };` declares the push constant block;
 - `prismTexture2D(name, texture, sampler)` and `prismTextureCube(name, texture, sampler)` combine
-  a texture index and a sampler index into a sampler of that shape;
+  a texture index and a sampler index into a sampler of that shape, and
+  `prismTexture2DShadow(texture, sampler)` a depth texture and a comparison sampler into a
+  `sampler2DShadow`;
 - `PRISM_BUFFER(Block) { ... } PRISM_BUFFER_INSTANCE(name);` declares the storage buffer table,
   and `prismBuffer(name, index)` selects one entry;
 - `prismTexture3D(texture, sampler)` and `prismTextureArray(texture, sampler)` sample a 3D

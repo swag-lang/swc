@@ -125,8 +125,8 @@ struct FogLighting
 struct IntegratedFog
 {
     volume: GraphResource     // The integrated volume; invalid without fog.
-    words:  [4] u32           // [[FrameUniforms.fogVolume]], without the volume's entry, which the pass records.
-    view:   Vector4           // [[FrameUniforms.fogView]].
+    words:  [4] u32           // [[FrameRecord.fogVolume]], without the volume's entry, which the pass records.
+    view:   Vector4           // [[FrameRecord.fogView]].
 }
 
 impl IntegratedFog

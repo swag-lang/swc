@@ -303,6 +303,7 @@ internal impl ShadowMaps
         .viewCount = 0
         .allocator.reset(.atlasSize)
         grid.shadowAtlas = .atlas
+        grid.atlasEntry  = .atlasEntry.index
         let soft = settings.softShadows ? Math.max(settings.maxPenumbra, 1) : 0
         grid.header.shadowAtlas = {1.0 / .atlasSize, cast(f32, .atlasSize), settings.filterRadius, soft}
 

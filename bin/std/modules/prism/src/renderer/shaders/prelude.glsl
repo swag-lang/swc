@@ -1,18 +1,14 @@
 // Declarations shared by the forward shaders, inserted right after the `#version` line.
 //
-// What a pass binds once is spelled through macros that name a set and a binding: the frame
-// constants, the environment, the transmission source and the light textures. The device gives
-// the blocks and samplers a pipeline lists the bindings of its own layout, by name; the numbers
-// here keep the stages of one pipeline in agreement.
-//
-// What changes from draw to draw reaches the shaders through the bindless tables, named by the
-// push constants of the draw: its transforms, in the frame's draw table, and its material record
-// and maps, in the renderer's material table (std.prism.029). A draw binds no descriptor set.
-#define BLOCK(set_, binding_) layout(std140, set = set_, binding = binding_)
-#define SAMPLER(set_, binding_) layout(set = set_, binding = binding_)
+// Nothing is bound by name. What a pass reads once, its frame record, sits in a storage buffer of
+// the bindless buffer table that the pass writes as it records (Prism.FrameRecord), and its maps
+// are table entries; what changes from draw to draw is named by the push constants of the draw:
+// its transforms, in the frame's draw table, and its material record and maps, in the renderer's
+// material table (std.prism.029). A draw binds no descriptor set.
 #define VARYING(location_) layout(location = location_)
 
-BLOCK(0, 0) uniform Frame
+// The constants of a forward pass, as Prism.FrameRecord packs them.
+struct FrameRecord
 {
     mat4 viewProjection;
     mat4 inverseViewProjection;
@@ -31,10 +27,23 @@ BLOCK(0, 0) uniform Frame
     uvec4 transparentLayers; // Alpha storage buffer and second pane depth descriptors.
     uvec4 fogVolume;         // Integrated volumetric fog texture, linear sampler, slices, far depth in float bits.
     vec4  fogView;           // Unit forward direction of the camera, then the near depth of the fog volume; zero without fog.
+    mat4  unjitteredViewProjection; // World to clip of this frame, without jitter (G-buffer pass).
+    mat4  previousViewProjection;   // World to clip of the previous frame, without jitter.
+    mat4  environmentRotation;      // The Prism.EnvironmentRecord of the environment (ibl.glsl).
+    vec4  environmentParams;
+    uvec4 environmentMaps;
+    uvec4 environmentSamplers;
+    vec4  environmentSun;           // Direction toward the sun and its disk (sundisk.glsl).
+    vec4  environmentSunDisk;
+    uvec4 transmissionSource;       // Opaque scene color, mip-chained, and its sampler; zero for none.
+    uvec4 previousDraws;            // Previous model transform of each G-buffer draw, by position.
 };
 
+PRISM_BUFFER(FrameRecords) { FrameRecord frameRecord; } PRISM_BUFFER_INSTANCE(prismFrameRecords);
+
 // The push constants of a forward draw, as Prism.ForwardConstants packs them. The light data
-// index comes first, where the light functions read it.
+// index comes first, where the light functions read it. A deformed draw pushes the constants of
+// its deformation after them (Prism.DeformedConstants).
 PRISM_PUSH_CONSTANTS
 {
     uint lightDataIndex;     // Buffer table entry of the light data.
@@ -47,8 +56,44 @@ PRISM_PUSH_CONSTANTS
     float levelFade;         // Crossfade of a level of detail: share of pixels drawn, negative for the complement, zero for all (forward.frag).
     float casterOffset;      // World distance a shadow caster moves away from the light (forward.vert).
     uint drawSlots;          // Instances of an instanced draw, zero for one instance: drawIndex is then the position of the first.
+    uint frameRecordIndex;   // Buffer table entry of the pass's frame record.
+    uint drawPosition;       // Position of the draw in its pass, for the previous transform of a G-buffer draw.
+#ifdef PRISM_DEFORMED_PUSH
+    ivec4 deformRange;       // First joint element, joint count, first weight element, morph target count.
+    ivec4 morphLayout;       // Vertex count, elements per vertex and target, then the element of the normal and of the tangent offsets, -1 when absent; position offsets come first when present.
+    uvec4 deformBuffers;     // Buffer table entries of the frame's joint matrices and morph weights, of the offsets, of the previous frame's joint matrices and weights, and of the further influences.
+    ivec4 skinLayout;        // Influence sets past the first.
+#endif
 } prismPush;
 #define PRISM_PUSH_DECLARED 1
+
+// The fields of the frame record, read where they are named.
+#define prismFrame prismBuffer(prismFrameRecords, prismPush.frameRecordIndex).frameRecord
+#define viewProjection prismFrame.viewProjection
+#define inverseViewProjection prismFrame.inverseViewProjection
+#define cameraPosition prismFrame.cameraPosition
+#define lightDirection prismFrame.lightDirection
+#define lightColor prismFrame.lightColor
+#define exposure prismFrame.exposure
+#define viewport prismFrame.viewport
+#define screenTextures prismFrame.screenTextures
+#define contactShadows prismFrame.contactShadows
+#define emissiveLighting prismFrame.emissiveLighting
+#define indirectOcclusion prismFrame.indirectOcclusion
+#define glassTextures prismFrame.glassTextures
+#define glassExit prismFrame.glassExit
+#define transmissionDepth prismFrame.transmissionDepth
+#define transparentLayers prismFrame.transparentLayers
+#define fogVolume prismFrame.fogVolume
+#define fogView prismFrame.fogView
+#define unjitteredViewProjection prismFrame.unjitteredViewProjection
+#define previousViewProjection prismFrame.previousViewProjection
+#define environmentRotation prismFrame.environmentRotation
+#define environmentParams prismFrame.environmentParams
+#define environmentMaps prismFrame.environmentMaps
+#define environmentSamplers prismFrame.environmentSamplers
+#define environmentSun prismFrame.environmentSun
+#define environmentSunDisk prismFrame.environmentSunDisk
 
 // The transforms of one draw, as Prism.DrawRecord packs them.
 struct DrawRecord

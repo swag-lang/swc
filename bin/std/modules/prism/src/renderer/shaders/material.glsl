@@ -82,7 +82,7 @@ PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANC
 #define opacityMap                  materialMap(SlotOpacity)
 
 #ifdef MATERIAL_TRANSMISSION
-SAMPLER(0, 6) uniform sampler2D transmissionSource;     // Opaque scene color, mip-chained.
+#define transmissionSource prismTexture2D(none, prismFrame.transmissionSource.x, prismFrame.transmissionSource.y)     // Opaque scene color, mip-chained.
 #endif
 
 // Texture slots, as Prism.TextureSlot numbers them.

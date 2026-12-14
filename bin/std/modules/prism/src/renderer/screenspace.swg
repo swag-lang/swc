@@ -366,15 +366,6 @@ struct ScreenSpaceLighting
 
 impl ScreenSpaceLighting
 {
-    // Binding of the `Temporal` block of the G-buffer pipelines, after the forward blocks and the
-    // deformation block.
-    const TemporalBinding     = 3_u32
-    const PreviousDrawBinding = 4_u32
-
-    // Uniform blocks of the G-buffer pipelines, by binding: those of the forward pass, the
-    // deformation block, then the G-buffer's own.
-    const UniformBlocks: [5] string = ["Frame", Environment.UniformBlockName, "Deform", "Temporal", "PreviousDraw"]
-
     // Formats of the G-buffer: octahedral normal, roughness and metallicity, then motion, previous
     // view depth and the reactive mask of the surface.
     const NormalFormat      = TextureFormat.Rgb10A2

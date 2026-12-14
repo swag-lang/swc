@@ -33,6 +33,7 @@ struct RecordedEntry
     target: bool
     depth:  bool     // Whether a texture entry names the depth image of a target.
     level:  u32      // Level of a storage texture entry, or color image of a target entry.
+    offset: u64      // First byte of a buffer entry.
 }
 
 // A device that runs nothing: it hands out handles, checks every handle it is given, and keeps the
@@ -714,6 +715,23 @@ impl RecordingDevice
         .queueDone = .queueValues
     }
 
+    // Returns the bytes of the frame record that the first forward draw of `pass` reads.
+    mtd const frameRecordOf(pass: RecordedSubmission)->Array!{u8}
+    {
+        var result: #returntype
+        for command in pass.commands where command.kind == .SetPushConstants and command.dataSize >= #sizeof(Prism.ForwardConstants)
+        {
+            let pushed = cast(*const Prism.ForwardConstants, ref pass.uniforms[command.dataOffset])
+            let entry  = .tables[cast(u32, Prism.DescriptorKind.Buffer)][pushed.frameRecord]
+            let bytes  = .contents[entry.id - 1].toSlice()
+            result.add(bytes[entry.offset until entry.offset + #sizeof(Prism.FrameRecord)])
+            return result
+        }
+
+        Swag.require(false, "the pass pushes no frame record")
+        return result
+    }
+
     // Returns the last submission whose pass draws into a target of `format`.
     mtd const lastPassInto(format: Prism.TextureFormat)->RecordedSubmission
     {
@@ -1045,7 +1063,7 @@ impl Prism.IDevice for RecordingDevice
             fail Swag.SystemError{"the recording device has no storage buffers"}
         }
 
-        return .addEntry(.Buffer, {id: buffer.id})
+        return .addEntry(.Buffer, {id: buffer.id, offset: offset})
     }
 
     mtd impl destroyDescriptor(descriptor: Prism.Descriptor)

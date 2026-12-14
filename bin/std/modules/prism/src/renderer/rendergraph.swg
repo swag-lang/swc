@@ -165,6 +165,7 @@ struct GraphPassEntry
     items:        u32      // Items of the pass.
     firstList:    u32      // First command list of the pass, in `lists`.
     listCount:    u32      // Command lists of the pass: its parts.
+    firstPart:    u32      // Number of the first part of the pass among the parts of the execution, for its records.
     firstBound:   u32      // First item bound of its parts, in `bounds`: `listCount + 1` positions.
     cost:         u32      // One more than the index of the measured cost of the pass in `balance`, zero when unmeasured.
 }
@@ -460,6 +461,8 @@ struct RenderGraph
     bounds:        Array!{u32}                    // Item bounds of the parts of each live pass.
     listTicks:     Array!{u64}                    // Ticks spent recording each list of the execution.
     listTimings:   Array!{ListTiming}             // Ticks the device spent translating each list of the execution.
+    records:       GraphRecords                   // Constants the passes write as they record ([[RenderGraph.writeRecord]]).
+    writesRecords: bool                           // Whether a pass of the declarations writes records.
     balance:       GraphBalance                   // Costs of the passes, measured over the frames before.
     balanced:      bool                           // Whether a pass of the execution was cut by the balance.
     pool:          Array!{PooledResource}
@@ -522,6 +525,7 @@ impl RenderGraph
         .heaps.clear()
         .memoryCache.clear()
         .history.release(device)
+        .records.release(device)
     }
 
     // Starts the declarations of a new frame, forgetting those of the previous one.
@@ -538,6 +542,7 @@ impl RenderGraph
 
     internal mtd beginView()
     {
+        .writesRecords = false
         for ref history in .histories
         {
             history.resources = [0, 0]
@@ -788,6 +793,29 @@ impl RenderGraph
     // pooled one or the image of its history.
     mtd const texture(resource: GraphResource)->TextureHandle => .resources[resource.id - 1].texture
 
+    // Declares that passes of the frame write records, so that the execution gives each list
+    // its record slots.
+    mtd reserveRecords()
+    {
+        .writesRecords = true
+    }
+
+    // Writes `value` into a record of `commands`, the list a pass records into during
+    // [[RenderGraph.execute]], and returns the buffer table entry through which its shaders read
+    // the record: a storage buffer that holds it at offset zero.
+    //
+    // A record carries the constants that every draw of a pass reads and push constants cannot
+    // hold, at most [[GraphRecords.RecordBytes]] bytes; each part of a pass writes at most
+    // [[GraphRecords.RecordsPerPart]] of them, once the declarations called
+    // [[RenderGraph.reserveRecords]]. The record stays valid until the submissions of the
+    // execution are complete.
+    mtd const writeRecord!{T}(commands: *const CommandList, value: T)->u32
+    {
+        let list = (cast(u64, commands) - cast(u64, .lists.buffer)) / #sizeof(CommandList)
+        Swag.assert(list < .lists.count and ref .lists[list] == commands, "a record is written into a list the graph records")
+        return .records.write(list, value)
+    }
+
     // Returns the acceleration structure of `resource`.
     mtd const accelerationStructure(resource: GraphResource)->AccelerationStructureHandle => .resources[resource.id - 1].structure
 
@@ -863,6 +891,17 @@ impl RenderGraph
         let started   = Time.monotonicTicks()
         let listCount = .layoutLists()
         try .reserveProfileQueries(device)
+        var parts = 0_u32
+        if .writesRecords
+        {
+            for ref passEntry in .passes where passEntry.live
+            {
+                passEntry.firstPart = parts
+                parts += Math.max(passEntry.listCount, 1)
+            }
+        }
+
+        try .records.begin(device, parts, listCount)
         .endJob(compiling)
 
         // Record every live pass into its own lists, one per part, from parallel jobs when there
@@ -897,7 +936,9 @@ impl RenderGraph
         .endJob(recording)
 
         let submitting = .beginJob("submit")
+        try .records.flush(device)
         try .submit(device)
+        .records.finish(.tickets.toSlice())
         .endJob(submitting)
         .learnCosts(Time.monotonicTicks() - started)
         .swapHistories()
@@ -1445,6 +1486,7 @@ private impl RenderGraph
     {
         let entry = .passes[index]
         let list  = ref .lists[entry.firstList + part]
+        .records.startPart(entry.firstList + part, entry.firstPart + part)
         let first = part == 0
         let last  = part + 1 == entry.listCount
         let job   = .beginJob(entry.name, parent)

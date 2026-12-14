@@ -47,9 +47,11 @@ uvec4 lightTexel(uint index)
     return prismBuffer(prismLightBuffers, prismPush.lightDataIndex).texels[index];
 }
 
-SAMPLER(0, 8) uniform sampler2DShadow lightShadowAtlas;   // Shadow atlas, compared with a depth.
-SAMPLER(0, 9) uniform sampler2D lightLtcTable;            // Inverse LTC matrices of Prism.LtcTable.
-SAMPLER(0, 10) uniform sampler2D lightShadowDepth;        // Shadow atlas depths, for the caster search.
+// The textures, through the table entries of header texel 14.
+uvec4 lightTextures() { return lightTexel(14u); }
+#define lightShadowAtlas prismTexture2DShadow(lightTextures().x, lightTextures().z)   // Shadow atlas, compared with a depth.
+#define lightLtcTable    prismTexture2D(none, lightTextures().y, lightTextures().w)   // Inverse LTC matrices of Prism.LtcTable.
+#define lightShadowDepth prismTexture2D(none, lightTextures().x, lightTextures().w)   // Shadow atlas depths, for the caster search.
 
 const uint  LightDirectional = 0u;
 const uint  LightPoint       = 1u;
@@ -60,7 +62,7 @@ const uint  LightDisk        = 5u;
 const uint  LightNoShadow    = 0xFFFFFFFFu;
 const float LightPi          = 3.14159265358979;
 
-// The header: the first fourteen texels.
+// The header: the first fifteen texels.
 vec4  lightViewDepthRow()  { return uintBitsToFloat(lightTexel(0u)); }   // dot(vec4(p, 1), row) is the depth of p in front of the camera.
 vec4  lightClusterScale()  { return uintBitsToFloat(lightTexel(1u)); }   // Tiles per pixel in X and Y, then the scale and bias of the slice of a log depth.
 uvec4 lightClusterCounts() { return lightTexel(2u); }                    // Tiles across, tiles down, slices, directional lights.

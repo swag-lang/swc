@@ -39,16 +39,9 @@ VARYING(6) out vec2 texCoord3;
 VARYING(7) out vec4 vertexColor;
 #endif
 #ifdef PASS_GBUFFER
-BLOCK(0, 8) uniform Temporal
-{
-    mat4 unjitteredViewProjection;     // World to clip of this frame, without jitter.
-    mat4 previousViewProjection;       // World to clip of the previous frame, without jitter.
-};
-
-BLOCK(2, 2) uniform PreviousDraw
-{
-    mat4 previousModel;                // Model transform the previous frame drew the instance with.
-};
+// The model transform the previous frame drew each draw of the pass with, by position.
+PRISM_BUFFER(PreviousDraws) { mat4 models[]; } PRISM_BUFFER_INSTANCE(prismPreviousDraws);
+#define previousModel prismBuffer(prismPreviousDraws, prismFrame.previousDraws.x).models[prismPush.drawPosition]
 
 VARYING(8) out vec4 currentClip;
 VARYING(9) out vec4 previousClip;

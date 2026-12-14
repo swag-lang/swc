@@ -7,15 +7,21 @@
 // deformation (every instance's joint matrices, three elements each, then its morph weights, four
 // per element), the primitive's morph offsets, and the primitive's joint influences past the first
 // four. All are storage buffers of the bindless buffer table, named by the entries in
-// `deformBuffers`.
-
-BLOCK(2, 1) uniform Deform
-{
-    ivec4 deformRange;     // First joint element, joint count, first weight element, morph target count.
-    ivec4 morphLayout;     // Vertex count, elements per vertex and target, then the element of the normal and of the tangent offsets, -1 when absent; position offsets come first when present.
-    uvec4 deformBuffers;   // Buffer table entries of the frame's joint matrices and morph weights, then of the position, normal and tangent offsets, per target, then vertex, then of the previous frame's joint matrices and morph weights, then of the further influences.
-    ivec4 skinLayout;      // Influence sets past the first: four joints, then their four weights, set by set for each vertex.
-};
+// `deformBuffers`. The draw pushes them after its forward constants: the prelude declares them
+// when the stage defines PRISM_DEFORMED_PUSH.
+//
+// - `deformRange`: first joint element, joint count, first weight element, morph target count.
+// - `morphLayout`: vertex count, elements per vertex and target, then the element of the normal
+//   and of the tangent offsets, -1 when absent; position offsets come first when present.
+// - `deformBuffers`: buffer table entries of the frame's joint matrices and morph weights, then
+//   of the position, normal and tangent offsets, per target, then vertex, then of the previous
+//   frame's joint matrices and morph weights, then of the further influences.
+// - `skinLayout`: influence sets past the first: four joints, then their four weights, set by
+//   set for each vertex.
+#define deformRange prismPush.deformRange
+#define morphLayout prismPush.morphLayout
+#define deformBuffers prismPush.deformBuffers
+#define skinLayout prismPush.skinLayout
 
 PRISM_BUFFER(DeformationElements) { vec4 elements[]; } PRISM_BUFFER_INSTANCE(prismDeformationBuffers);
 

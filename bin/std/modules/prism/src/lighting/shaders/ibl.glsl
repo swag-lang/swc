@@ -1,7 +1,10 @@
 // Image-based lighting from a Prism.Environment, after the Khronos glTF Sample Viewer
-// (source/shaders/ibl.glsl and pbr.frag). Insert after the #version line of a GLSL 4.50 stage,
-// list the `Environment` block and the three samplers in the pipeline, and bind them with
-// Prism.EnvironmentBaker.bind.
+// (source/shaders/ibl.glsl and pbr.frag). Insert after the #version line and the Prism prelude
+// of a GLSL 4.50 stage that declares, as values or macros, the fields of a
+// Prism.EnvironmentRecord that Prism.EnvironmentBaker.record returns: `environmentRotation`,
+// `environmentParams`, `environmentMaps` and `environmentSamplers`. The maps are read through
+// the bindless tables at those entries. A stage that defines PRISM_IBL_REFLECTANCE_ONLY gets only
+// the reflectance and the spherical-harmonic basis, and declares nothing.
 
 // Fdez-Aguera multiple scattering with a shared table sample.
 vec3 iblGgxReflectance(float nv, float perceptualRoughness, vec2 fab, vec3 f0, float specularWeight)
@@ -17,25 +20,6 @@ vec3 iblGgxReflectance(float nv, float perceptualRoughness, vec2 fab, vec3 f0, f
     vec3  fmsEms = ems * fssEss * fAvg / (1.0 - fAvg * ems);
     return fssEss + fmsEms;
 }
-
-#ifndef PRISM_IBL_REFLECTANCE_ONLY
-layout(std140) uniform Environment
-{
-    mat4 environmentRotation;     // Turns world directions into environment directions.
-    vec4 environmentParams;       // Intensity, levels of the specular cube, levels of the sheen cube.
-};
-
-uniform samplerCube environmentSpecularMap;       // GGX-prefiltered radiance, roughness growing with the level.
-uniform sampler2D   environmentIrradianceMap;     // Nine spherical-harmonic coefficients in one row.
-uniform sampler2D   environmentBrdfTable;         // Split-sum scale and bias of F0 in red and green, sheen albedo in alpha.
-uniform samplerCube environmentSheenMap;          // Charlie-prefiltered radiance, sheen roughness growing with the level.
-
-// Only scene lights contribute when the environment has zero intensity.
-#ifdef PRISM_PUNCTUAL_ONLY
-#define iblIntensity 0.0
-#else
-#define iblIntensity environmentParams.x
-#endif
 
 // Returns real spherical harmonic `index`, in band order, at unit direction `d`.
 float iblShBasis(int index, vec3 d)
@@ -58,6 +42,19 @@ float iblShBasis(int index, vec3 d)
         return 1.092548 * d.x * d.z;
     return 0.546274 * (d.x * d.x - d.y * d.y);
 }
+
+#ifndef PRISM_IBL_REFLECTANCE_ONLY
+#define environmentSpecularMap   prismTextureCube(none, environmentMaps.x, environmentSamplers.x)   // GGX-prefiltered radiance, roughness growing with the level.
+#define environmentIrradianceMap prismTexture2D(none, environmentMaps.y, environmentSamplers.y)     // Nine spherical-harmonic coefficients in one row.
+#define environmentBrdfTable     prismTexture2D(none, environmentMaps.z, environmentSamplers.y)     // Split-sum scale and bias of F0 in red and green, sheen albedo in alpha.
+#define environmentSheenMap      prismTextureCube(none, environmentMaps.w, environmentSamplers.x)   // Charlie-prefiltered radiance, sheen roughness growing with the level.
+
+// Only scene lights contribute when the environment has zero intensity.
+#ifdef PRISM_PUNCTUAL_ONLY
+#define iblIntensity 0.0
+#else
+#define iblIntensity environmentParams.x
+#endif
 
 vec3 iblEnvironmentDirection(vec3 direction)
 {

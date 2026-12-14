@@ -55,6 +55,8 @@ struct BreadcrumbCtrl
 
         sigItemPressed:  SigArray!{func||(*Wnd, u64)}                // Emitted after a level body is activated.
         sigFillMenu:     SigArray!{func||(*Wnd, u64, *MenuCtrl)}     // Emitted when a level's child menu needs content.
+        // Adds host-specific entries to the overflow menu before it opens.
+        sigFillOverflowMenu: SigArray!{func||(*Wnd, *MenuCtrl)}
         sigMenuSelected: SigArray!{func||(*Wnd, u64, String)}        // Emitted after a command is selected from a child menu.
 
         // Emitted after a click on the part of the control no level covers, which is where an
@@ -353,6 +355,8 @@ private impl BreadcrumbCtrl
 
             menu.addItem(command)
         }
+
+        .sigFillOverflowMenu.call(me, menu)
 
         var rect     = .overflowRect
         let selected = .showLevelMenu(menu, rect, "…", overflow: true)

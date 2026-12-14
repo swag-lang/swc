@@ -62,6 +62,7 @@ namespace ViewerCommands
     const PinFolder         = "scope.explore.pinFolder"
     const EditLocation      = "scope.explore.location"
     const ChooseFolder      = "scope.explore.chooseFolder"
+    const OpenPlace         = "scope.explore.openPlace"
     const CopyLocation      = "scope.explore.location.copy"
     const OpenSystemFolder  = "scope.explore.location.openSystem"
     const RevealArchive     = "scope.explore.location.revealArchive"
@@ -206,6 +207,7 @@ impl ViewerWindow
                          [ViewerCommands.EditLocation, ViewerCommands.ChooseFolder, ViewerCommands.CopyLocation,
                           ViewerCommands.OpenSystemFolder, ViewerCommands.RevealArchive],
                          menuSection: 1)
+            .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.OpenPlace, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.PinFolder, menuSection: 1)
 
             // The explorer's own sort, kind and view menus, and the actions of what it holds,
@@ -1349,6 +1351,13 @@ impl ViewerWindow
             icon   = .commandGlyph(.Folder)
             hidden = not exploring
 
+        case ViewerCommands.OpenPlace:
+            name                 = texts.home_Places
+            icon                 = .commandGlyph(.Folder)
+            hidden               = not exploring
+            evt.argumentHelp     = "Use --path with an existing folder."
+            evt.argumentRequired = true
+
         case ViewerCommands.CopyLocation:
             name   = texts.explore_CopyLocation
             icon   = .commandGlyph(pathActionGlyph(evt.id))
@@ -1718,6 +1727,12 @@ impl ViewerWindow
                 {
                     .workspace!.openDocument(folder)
                 }
+            }
+
+        case ViewerCommands.OpenPlace:
+            if .explorer and argument.count != 0 and Directory.exists(argument)
+            {
+                .explorer.navigate(argument)
             }
 
         case ViewerCommands.ReturnToExplorer:
@@ -2203,6 +2218,17 @@ impl ViewerWindow
             var options: PathOptions
             discard catch CommandLine.parse(ref options, arguments) { return true; }
             .runFileAction(id, options.path)
+            return true
+        }
+
+        if id == ViewerCommands.OpenPlace
+        {
+            var options: PathOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            if not options.path.isEmpty() and Directory.exists(options.path)
+            {
+                discard .runCommand(id, options.path)
+            }
             return true
         }
 

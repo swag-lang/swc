@@ -1,7 +1,7 @@
 #version 450
 
 layout(local_size_x = 8, local_size_y = 8) in;
-PRISM_IMAGE(rg16f, image2D, transparentVisibilityFiltered);
+PRISM_IMAGE(rgba16f, image2D, transparentVisibilityFiltered);
 
 PRISM_PUSH_CONSTANTS
 {
@@ -15,21 +15,31 @@ vec3 visibilitySample(ivec2 cell)
     return texelFetch(prismTextures2D[nonuniformEXT(pc.source)], cell, 0).rgb;
 }
 
+// A receiver can cross from the first slot to the second between neighboring cells.
+// Match by placement and then choose the closest depth on that placement.
+vec2 filterTap(vec3 center, vec3 first, vec3 second)
+{
+    float firstDelta = first.y > 0.0 && first.z == center.z ? abs(first.y - center.y) : pc.reach;
+    float secondDelta = second.y > 0.0 && second.z == center.z ? abs(second.y - center.y) : pc.reach;
+    float weight = clamp(1.0 - min(firstDelta, secondDelta) / pc.reach, 0.0, 1.0);
+    return vec2((firstDelta <= secondDelta ? first.x : second.x) * weight, weight);
+}
+
 void main()
 {
     ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
     ivec2 size = textureSize(prismTextures2D[nonuniformEXT(pc.source)], 0);
+    size.x /= 2;
     if (any(greaterThanEqual(cell, size)))
         return;
 
-    vec3 center = visibilitySample(cell);
-    float visibility = center.x;
-    if (center.y > 0.0)
+    ivec2 layer = ivec2(size.x, 0);
+    vec3 front = visibilitySample(cell);
+    vec3 rear = visibilitySample(cell + layer);
+    vec2 frontSum = vec2(front.x, 1.0) * 4.0;
+    vec2 rearSum = vec2(rear.x, 1.0) * 4.0;
+    if (front.y > 0.0)
     {
-        // Only traces on the same placement can contribute. Reject depth discontinuities
-        // inside that placement as well, and keep the original depth for the forward pass.
-        float weighted = 4.0 * center.x;
-        float weights = 4.0;
         for (int y = -1; y <= 1; ++y)
         {
             for (int x = -1; x <= 1; ++x)
@@ -41,19 +51,16 @@ void main()
                 if (any(lessThan(neighbor, ivec2(0))) || any(greaterThanEqual(neighbor, size)))
                     continue;
 
-                vec3 tap = visibilitySample(neighbor);
-                if (tap.y <= 0.0 || tap.z != center.z)
-                    continue;
-
-                float depthWeight = clamp(1.0 - abs(tap.y - center.y) / pc.reach, 0.0, 1.0);
-                float weight = ((x == 0 || y == 0) ? 2.0 : 1.0) * depthWeight;
-                weighted += tap.x * weight;
-                weights += weight;
+                vec3 first = visibilitySample(neighbor);
+                vec3 second = visibilitySample(neighbor + layer);
+                float weight = x == 0 || y == 0 ? 2.0 : 1.0;
+                frontSum += filterTap(front, first, second) * weight;
+                if (rear.y > 0.0)
+                    rearSum += filterTap(rear, first, second) * weight;
             }
         }
-
-        visibility = weighted / weights;
     }
 
-    imageStore(prismImage(transparentVisibilityFiltered, pc.destination), cell, vec4(visibility, center.y, 0.0, 0.0));
+    imageStore(prismImage(transparentVisibilityFiltered, pc.destination), cell,
+               vec4(frontSum.x / frontSum.y, front.y, rearSum.x / rearSum.y, rear.y));
 }

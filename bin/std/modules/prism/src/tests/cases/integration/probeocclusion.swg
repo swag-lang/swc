@@ -85,6 +85,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
 
 // A near-field ray passes the product of up to four films' uncovered fractions. The fifth
 // uses the ray threshold. A clear mask lets the ray pass, and opaque geometry stops it.
+// The primary query keeps two receivers before a solid blocker and samples a deeper stack.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -110,6 +111,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     mesh.primitives.add(corridorQuad({0, 0, -0.08}, {1, 0, 0}, {0, 1, 0}, 0))
     mesh.primitives.add(corridorQuad({0, 0, -0.12}, {1, 0, 0}, {0, 1, 0}, 0))
     mesh.primitives.add(corridorQuad({0, 0, -0.3}, {1, 0, 0}, {0, 1, 0}, 2))
+    mesh.primitives.add(corridorQuad({0.75, 0, -0.02}, {0.25, 0, 0}, {0, 1, 0}, 2))
     scene.meshes.add(#move mesh)
     scene.nodes.add(Node{mesh: 0})
     scene.roots.add(0)
@@ -135,11 +137,32 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     code += cast(string, RayScene.ShaderSource)
     code += cast(string, TransparentVisibilityPass.RaySource)
     code += """
-        layout(local_size_x = 7) in;
+        layout(local_size_x = 9) in;
         PRISM_IMAGE(rgba32f, image2D, outputImage);
         void main()
         {
             uint item = gl_LocalInvocationID.x;
+            if (item == 7u)
+            {
+                TraceHit front, rear;
+                traceVisibilityReceivers(vec3(0.77, 0.19, 1), vec3(0, 0, -1), 1.18, front, rear);
+                imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
+                           vec4(front.t, rear.t, front.instance != TraceNone, rear.instance != TraceNone));
+                return;
+            }
+            if (item == 8u)
+            {
+                vec3 origin = vec3(0.27, 0.19, 1);
+                vec3 direction = vec3(0, 0, -1);
+                TraceHit front, rear;
+                traceVisibilityReceivers(origin, direction, 1.18, front, rear);
+                TraceHit sampled = traceHardware(origin, direction, 1.18, false);
+                imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
+                           vec4(front.instance == sampled.instance, abs(front.t - sampled.t) < 1e-5,
+                                rear.instance == TraceNone, 1));
+                return;
+            }
+
             const float reach[] = float[](0.85, 0.95, 1.02, 1.1, 1.15, 1.15, 2.0);
             float threshold = item == 5u ? 0.0625 : 0.015625;
             float visibility = traceTransparentVisibility(vec3(0.27, 0.19, 1), vec3(0, 0, -1), reach[item], threshold);
@@ -149,7 +172,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code},
                                                       pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     defer gpu.destroyPipeline(pipeline)
-    let output = expect gpu.createTexture({width: 7, height: 1, format: .Rgba32Float, storage: true}, [])
+    let output = expect gpu.createTexture({width: 9, height: 1, format: .Rgba32Float, storage: true}, [])
     defer gpu.destroyTexture(output)
     let destination = expect gpu.createStorageTextureDescriptor(output, 0)
     defer gpu.destroyDescriptor(destination)
@@ -173,11 +196,13 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     requireTexel(result, 4, 0, {1, 0, 0, 1})
     requireTexel(result, 5, 0, {0, 0, 0, 1})
     requireTexel(result, 6, 0, {0, 0, 0, 1})
+    requireTexel(result, 7, 0, {0.9, 1, 1, 1})
+    requireTexel(result, 8, 0, {1, 1, 1, 1})
     Swag.require(device.stats().stateMismatches == 0)
 }
 
-// The filter shares visibility between nearby samples of one placement. Another placement,
-// a discontinuity on the same placement and an empty cell all delimit its support.
+// The filter shares visibility between both slots of one placement across nearby cells.
+// Another placement, a depth discontinuity and an empty cell delimit its support.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -189,15 +214,20 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
         return
     }
 
-    let samples: [20] f32 = [0, 1, 11, 0,
-                             1, 1, 11, 0,
-                             0, 1, 12, 0,
-                             1, 2, 12, 0,
-                             1, 0,  0, 0]
-    let source = expect gpu.createTexture({width: 5, height: 1, format: .Rgba32Float, mipmaps: false},
+    let samples: [40] f32 = [0, 1,   11, 0,
+                             1, 0.5, 21, 0,
+                             0, 1,   12, 0,
+                             1, 2,   12, 0,
+                             1, 0,    0, 0,
+                             1, 0,    0, 0,
+                             1, 1,   11, 0,
+                             1, 0,    0, 0,
+                             1, 0,    0, 0,
+                             1, 0,    0, 0]
+    let source = expect gpu.createTexture({width: 10, height: 1, format: .Rgba32Float, mipmaps: false},
                                            bytesOf(samples))
     defer gpu.destroyTexture(source)
-    let filtered = expect gpu.createTexture({width: 5, height: 1, format: .Rg16Float, mipmaps: false,
+    let filtered = expect gpu.createTexture({width: 5, height: 1, format: .Rgba16Float, mipmaps: false,
                                              storage: true}, [])
     defer gpu.destroyTexture(filtered)
     let sourceEntry = expect gpu.createTextureDescriptor(source)
@@ -217,11 +247,11 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     expect gpu.submit(ref commands)
 
     let result = expect gpu.readTexture({filtered})
-    requireTexel(result, 0, 0, {1 / 3_f32, 1, 0, 1}, 0.001)
-    requireTexel(result, 1, 0, {2 / 3_f32, 1, 0, 1}, 0.001)
-    requireTexel(result, 2, 0, {0, 1, 0, 1})
-    requireTexel(result, 3, 0, {1, 2, 0, 1})
-    requireTexel(result, 4, 0, {1, 0, 0, 1})
+    requireTexel(result, 0, 0, {1 / 3_f32, 1, 1, 0}, 0.001)
+    requireTexel(result, 1, 0, {1, 0.5, 2 / 3_f32, 1}, 0.001)
+    requireTexel(result, 2, 0, {0, 1, 1, 0})
+    requireTexel(result, 3, 0, {1, 2, 1, 0})
+    requireTexel(result, 4, 0, {1, 0, 1, 0})
     Swag.require(device.stats().stateMismatches == 0)
 }
 

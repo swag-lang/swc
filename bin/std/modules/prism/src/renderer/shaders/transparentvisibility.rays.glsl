@@ -61,3 +61,117 @@ float traceTransparentVisibility(vec3 origin, vec3 direction, float reach, float
         return 0.0;
     return partialHits <= exactHits ? visibility : 1.0;
 }
+// Select two geometric receivers with one traversal. Coverage still controls whether a
+// fragment exists, but partial coverage does not randomly exchange two receiving layers.
+bool visibilityReceiverBefore(TraceHit candidate, TraceHit other, uvec4 candidateInfo)
+{
+    if (other.instance == TraceNone)
+        return true;
+    if (candidate.t != other.t)
+        return candidate.t < other.t;
+
+    uvec4 otherInfo = floatBitsToUint(traceInstance(other.instance * 7u + 6u));
+    if (candidateInfo.y != otherInfo.y)
+        return candidateInfo.y < otherInfo.y;
+    return candidate.triangle < other.triangle;
+}
+
+bool sameVisibilityReceiver(TraceHit a, TraceHit b)
+{
+    return a.instance == b.instance && a.t == b.t;
+}
+
+void traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, out TraceHit front, out TraceHit rear)
+{
+    front = TraceHit(farDistance, TraceNone, 0u, vec2(0.0));
+    rear = front;
+    float thirdDistance = farDistance;
+    TraceHit sampled = front;
+    bool sampledLit = false;
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, traceStructures[traceFrame.structures.x], gl_RayFlagsNoneEXT, 3u,
+                          origin, 1e-6, direction, front.t);
+    while (rayQueryProceedEXT(query))
+    {
+        float distance = rayQueryGetIntersectionTEXT(query, false);
+        // A hit beyond both decisions can bound traversal, including when it is a clear film.
+        if (distance > max(thirdDistance, sampled.t))
+        {
+            rayQueryConfirmIntersectionEXT(query);
+            continue;
+        }
+
+        uint instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
+        uvec4 info = floatBitsToUint(traceInstance(instance * 7u + 6u));
+        uvec4 primitive = tracePrimitive(info.x);
+        uint flags = traceMaterialFlags(primitive.z);
+        if ((flags & TraceMaterialAlpha) == 0u)
+        {
+            rayQueryConfirmIntersectionEXT(query);
+            continue;
+        }
+
+        uint triangle = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
+        vec2 w = rayQueryGetIntersectionBarycentricsEXT(query, false);
+        uvec4 tri = traceTriangleRecord(triangle);
+        vec2 uv = traceVertexUv(tri.x) * (1.0 - w.x - w.y) + traceVertexUv(tri.y) * w.x + traceVertexUv(tri.z) * w.y;
+        vec2 coverage = traceAlphaCoverage(primitive.z, flags, uv);
+        if ((flags & TraceMaterialMasked) != 0u)
+        {
+            if (coverage.x >= coverage.y)
+                rayQueryConfirmIntersectionEXT(query);
+            continue;
+        }
+        if (coverage.x <= 0.0)
+            continue;
+
+        TraceHit hit = TraceHit(distance, instance, triangle, w);
+        bool lit = (flags & TraceMaterialUnlit) == 0u;
+        if (visibilityReceiverBefore(hit, sampled, info) &&
+            !traceBlendRejects(info, coverage.x, origin, direction, tri.w))
+        {
+            sampled = hit;
+            sampledLit = lit;
+        }
+
+        if (lit && !sameVisibilityReceiver(hit, front) && !sameVisibilityReceiver(hit, rear))
+        {
+            if (visibilityReceiverBefore(hit, front, info))
+            {
+                thirdDistance = rear.t;
+                rear = front;
+                front = hit;
+            }
+            else if (visibilityReceiverBefore(hit, rear, info))
+            {
+                thirdDistance = rear.t;
+                rear = hit;
+            }
+            else
+                thirdDistance = min(thirdDistance, distance);
+        }
+
+        if (coverage.x >= 1.0 || distance == max(thirdDistance, sampled.t))
+            rayQueryConfirmIntersectionEXT(query);
+    }
+
+    float limit = farDistance;
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionTriangleEXT)
+        limit = rayQueryGetIntersectionTEXT(query, true);
+
+    // The first two may account for very little light in a thick stack of faint films.
+    // Sample a receiver by coverage there, so layers beyond the exact slots still contribute.
+    if (thirdDistance < farDistance && thirdDistance <= limit)
+    {
+        front = sampled;
+        if (!sampledLit || front.t > limit)
+            front.instance = TraceNone;
+        rear.instance = TraceNone;
+        return;
+    }
+
+    if (front.t > limit)
+        front.instance = TraceNone;
+    if (rear.t > limit)
+        rear.instance = TraceNone;
+}

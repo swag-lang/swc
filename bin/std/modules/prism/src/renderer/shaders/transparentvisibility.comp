@@ -1,20 +1,12 @@
-// A primary ray selects the foremost alpha-blended receiver at each grid sample. Only such
-// receivers need the short cosine rays that measure visibility inside the probe's near field.
-// A zero depth tells the forward pass there was no transparent receiver at this sample.
+// One primary ray selects two alpha-blended receivers. The two short cosine rays measure
+// the probe's near field at both receivers, or both sample the sole receiver.
 layout(local_size_x = 8, local_size_y = 8) in;
 PRISM_IMAGE(rgba32f, image2D, transparentVisibilityOutput);
 
-vec4 measureVisibility(uvec2 cell)
+vec4 measureVisibility(TraceHit hit, vec3 origin, vec3 direction, vec2 sampleDirection,
+                       bool singleReceiver, inout TraceRandom random)
 {
-    vec3 origin, direction;
-    traceCameraRay(vec2(cell) + 0.5, origin, direction);
-    TraceHit hit = traceHardware(origin, direction, 1e27, false);
     if (hit.instance == TraceNone)
-        return vec4(1.0, 0.0, 0.0, 0.0);
-
-    uint primitive = floatBitsToUint(traceInstance(hit.instance * 7u + 6u)).x;
-    uint flags = traceMaterialFlags(tracePrimitive(primitive).z);
-    if ((flags & (TraceMaterialBlended | TraceMaterialUnlit)) != TraceMaterialBlended)
         return vec4(1.0, 0.0, 0.0, 0.0);
 
     uvec3 tri = traceTriangleRecord(hit.triangle).xyz;
@@ -31,16 +23,17 @@ vec4 measureVisibility(uvec2 cell)
     vec3 start = traceOffset(position, normal, normal);
     traceGuard = vec4(normal, float(passParams.w));
 
-    TraceRandom random = traceRandom(cell, passParams.z, 53u);
-    float azimuth = 2.0 * TracePi * traceNext(random);
-    float radial = 0.5 * traceNext(random);
-    vec3 first = traceCosineDirection(normal, radial, azimuth);
-    vec3 second = traceCosineDirection(normal, radial + 0.5, azimuth + TracePi);
-    float openFirst = traceTransparentVisibility(start, first, reach, traceNext(random));
-    float openSecond = traceTransparentVisibility(start, second, reach, traceNext(random));
+    vec3 first = traceCosineDirection(normal, sampleDirection.x, sampleDirection.y);
+    float visibility = traceTransparentVisibility(start, first, reach, traceNext(random));
+    if (singleReceiver)
+    {
+        vec3 second = traceCosineDirection(normal, sampleDirection.x + 0.5, sampleDirection.y + TracePi);
+        visibility = 0.5 * (visibility + traceTransparentVisibility(start, second, reach, traceNext(random)));
+    }
+
     float depth = (traceFrame.viewProjection * vec4(position, 1.0)).w;
     // The acceleration structure's custom instance index has 24 bits, exact in a float.
-    return vec4(0.5 * (openFirst + openSecond), depth, float(hit.instance), 0.0);
+    return vec4(visibility, depth, float(hit.instance), 0.0);
 }
 
 void main()
@@ -51,8 +44,23 @@ void main()
 
     uvec2 low = uvec2(passTables.z & 0xffffu, passTables.z >> 16u);
     uvec2 high = uvec2(passTables.w & 0xffffu, passTables.w >> 16u);
-    vec4 visibility = vec4(1.0, 0.0, 0.0, 0.0);
+    vec4 first = vec4(1.0, 0.0, 0.0, 0.0);
+    vec4 second = first;
     if (all(greaterThanEqual(cell, low)) && all(lessThan(cell, high)))
-        visibility = measureVisibility(cell);
-    imageStore(prismImage(transparentVisibilityOutput, passTables.x), ivec2(cell), visibility);
+    {
+        vec3 origin, direction;
+        traceCameraRay(vec2(cell) + 0.5, origin, direction);
+        TraceHit front, rear;
+        traceVisibilityReceivers(origin, direction, 1e27, front, rear);
+        TraceRandom random = traceRandom(cell, passParams.z, 53u);
+        float azimuth = 2.0 * TracePi * traceNext(random);
+        float radial = traceNext(random);
+        bool singleReceiver = rear.instance == TraceNone;
+        first = measureVisibility(front, origin, direction, vec2(singleReceiver ? 0.5 * radial : radial, azimuth),
+                                  singleReceiver, random);
+        second = measureVisibility(rear, origin, direction, vec2(fract(radial + 0.5), azimuth + TracePi),
+                                   false, random);
+    }
+    imageStore(prismImage(transparentVisibilityOutput, passTables.x), ivec2(cell), first);
+    imageStore(prismImage(transparentVisibilityOutput, passTables.x), ivec2(cell.x + passParams.x, cell.y), second);
 }

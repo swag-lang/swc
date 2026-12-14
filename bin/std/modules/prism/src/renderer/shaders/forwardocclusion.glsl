@@ -17,12 +17,15 @@ float transparentVisibility()
     {
         ivec2 offset = ivec2(corner & 1u, corner >> 1u);
         ivec2 texel = clamp(base + offset, ivec2(0), size - 1);
-        vec2 tap = texelFetch(prismTexture2D(none, indirectOcclusion.x, indirectOcclusion.y), texel, 0).rg;
+        vec4 receivers = texelFetch(prismTexture2D(none, indirectOcclusion.x, indirectOcclusion.y), texel, 0);
+        float frontDelta = receivers.y > 0.0 ? abs(receivers.y - depth) : 1e27;
+        float rearDelta = receivers.w > 0.0 ? abs(receivers.w - depth) : 1e27;
+        vec2 tap = frontDelta <= rearDelta ? receivers.xy : receivers.zw;
         if (tap.y <= 0.0)
             continue;
 
         vec2 weight = mix(1.0 - fraction, fraction, vec2(offset));
-        float compatible = clamp(1.0 - abs(tap.y - depth) / reach, 0.0, 1.0);
+        float compatible = clamp(1.0 - min(frontDelta, rearDelta) / reach, 0.0, 1.0);
         float contribution = weight.x * weight.y * compatible;
         occluded += (1.0 - tap.x) * contribution;
         total += contribution;

@@ -49,7 +49,7 @@ impl TransparentVisibilityPass
         let columns   = (width + scale - 1) / scale
         let rows      = (height + scale - 1) / scale
         .output = graph.createTexture("transparent visibility samples",
-                                      {width: columns, height: rows, format: .Rgba32Float, storage: true})
+                                      {width: 2 * columns, height: rows, format: .Rgba32Float, storage: true})
         // Keep the grid aligned to the full view. The extra texel in the scaled region
         // includes the neighboring samples read by the forward pass at each edge.
         let cells = region.downsampled(width, height, columns, rows)
@@ -67,7 +67,7 @@ impl TransparentVisibilityPass
         let width  = .constants.passParams[0]
         let height = .constants.passParams[1]
         let output = graph.createTexture("transparent visibility filtered",
-                                         {width, height, format: .Rg16Float, storage: true})
+                                         {width, height, format: .Rgba16Float, storage: true})
         deref dispatch = ScreenDispatch.of(pipeline, TransparentVisibilityFilterConstants{reach: reach}, width, height)
         dispatch.bind(#offsetof(TransparentVisibilityFilterConstants.source), .output, .Texture)
         dispatch.bind(#offsetof(TransparentVisibilityFilterConstants.destination), output, .Storage)

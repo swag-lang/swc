@@ -270,12 +270,8 @@ vec2 traceAlphaCoverage(uint material, uint flags, vec2 uv)
 
 // BLEND describes surface coverage. Sample it independently at each triangle so that the
 // expected visibility is the product of the uncovered fractions along the ray.
-bool traceAlphaRejects(uvec4 placement, uint material, uint flags, vec2 uv, vec3 origin, vec3 direction, uint triangle)
+bool traceBlendRejects(uvec4 placement, float alpha, vec3 origin, vec3 direction, uint triangle)
 {
-    vec2 coverage = traceAlphaCoverage(material, flags, uv);
-    float alpha = coverage.x;
-    if ((flags & TraceMaterialMasked) != 0u)
-        return alpha < coverage.y;
     if (alpha >= 1.0)
         return false;
     if (alpha <= 0.0)
@@ -289,6 +285,14 @@ bool traceAlphaRejects(uvec4 placement, uint material, uint flags, vec2 uv, vec3
     uint face = tracePcg(placement.x + tracePcg(triangle));
     TraceRandom random = TraceRandom(seed + tracePcg(placement.y + face));
     return traceNext(random) >= alpha;
+}
+
+bool traceAlphaRejects(uvec4 placement, uint material, uint flags, vec2 uv, vec3 origin, vec3 direction, uint triangle)
+{
+    vec2 coverage = traceAlphaCoverage(material, flags, uv);
+    if ((flags & TraceMaterialMasked) != 0u)
+        return coverage.x < coverage.y;
+    return traceBlendRejects(placement, coverage.x, origin, direction, triangle);
 }
 
 vec2 traceVertexUv(uint index)

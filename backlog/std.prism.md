@@ -3039,12 +3039,22 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   refractive fragments at 640x400. A bounded compositor needs an overflow strategy for the dense
   cases. In a separate two-plane alpha test, reversing the roots changes 14,020 pixels at
   256x256 in the center-sorted path. The physical front surface switches at the crossing.
-- Next: stabilize receiver selection for near-field visibility. The grid selects its receiver
-  through stochastic coverage. Each of its two short visibility rays accumulates up to four
-  partial hits exactly, then uses a single stochastic threshold in deeper stacks. The spatial
-  filter uses neighboring samples of the same placement at compatible depths and leaves
-  gaps where the primary ray missed the film. Compare deterministic reception and separately
-  test contacted rear films when the foremost film is almost clear. Keep the sample count bounded.
+- One primary query keeps up to two lit blend receivers in front of opaque geometry. A
+  single receiver gets two short visibility rays, and two receivers get one ray each. When
+  a third receiver is visible, the primary query retains coverage sampling for the stack.
+  The spatial filter follows a placement across slot changes. In the 128-film control,
+  keeping only the nearest films lifted the mean of the central patch from 94 to 122 sRGB
+  codes. Coverage sampling retains 94, compared with 89 in Cycles. The Prism pictures
+  match across reversed submission in both the dense control and the two-film orbit.
+- At 800x500, three paired runs on software Vulkan put the sum of the median pass times at
+  2.04 to 2.25 ms for the crossed films and 19.96 to 20.77 ms for the 128-film control.
+  The grid still caps dispatch at 320 by 180 with at most three
+  queries per active cell. Its extra sample and filtered result use at most 1.10 MiB.
+  In the 18-frame two-film orbit with TAA, the mean frame-to-frame luminance step near the
+  blocker drops from 6.73 to 3.30 display codes.
+- Next: distribute the two near-field samples more effectively when the receiving films have
+  very different opacities. The rear contact shadow is still noisy when a faint front film
+  takes half the samples. Use the upright blocker between the films to check the tradeoff.
 - The two alpha films in Vitrine cover 31,963 pixels at 640x400. Of those, 5,528 see both
   films and none see a third alpha fragment. In Bistro, more than two alpha fragments reach
   13,100 of 20,901 covered pixels from the front and 7,864 of 16,546 from the oblique view.
@@ -3156,6 +3166,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   A 2 m screen-space radius with four slices and ten steps gives 0.17 and adds about 12 ms
   to the horizon search on software Vulkan. The shared daylight recipe uses probe GI and
   the standard occlusion settings.
+- A separate check isolates the floor directly under the Vitrine tabletop. With the same
+  HDR and the front camera at 768x480, the ratio to open floor is 0.69 with Prism screen AO,
+  0.085 with Prism probe GI, 0.079 in Cycles and 0.78 with Babylon.js SSAO2. The two floor
+  patches have `(x, z)` ranges `[-0.11, 0.45] × [0.05, 0.38]` and
+  `[1.76, 1.98] × [0.12, 0.43]` in the fixture. The lateral views show the same loss of
+  skylight below the tabletop with probe GI.
 - A single-sample view of depth-writing panes can compose two refractive layers. The nearest
   pane depth clips the rear pass, where the scene depth keeps the nearest layer behind that
   pane. Prism refreshes the same transmission mip chain before shading the nearest pane.

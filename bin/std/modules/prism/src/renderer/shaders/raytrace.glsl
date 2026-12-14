@@ -24,7 +24,7 @@ PRISM_PUSH_CONSTANTS
     uvec4 lightTables;     // Emissive triangles, their alias table, punctual lights and vertex page shift.
     uvec4 passTables;      // Entries and values of the pass.
     uvec4 passParams;      // Width and height of the frame, frame or sample index, flags.
-#ifdef TRACE_GLASS_LIGHTS
+#ifdef TRACE_GLASS_REFLECTION
     uint glassLightIndex;
     uint glassSampleFrame;
 #endif
@@ -118,6 +118,10 @@ uint probeSourceSheet = TraceNone;
 // Keep the nearest clear pane separately from the opaque hit.
 bool traceThroughGlass = false;
 TraceHit traceGlassSheet;
+#endif
+
+#ifdef TRACE_GLASS_REFLECTION
+bool traceGlassReceiver = false;
 #endif
 
 // ---- Random numbers -----------------------------------------------------------------------
@@ -504,6 +508,12 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     uvec4 primitive = tracePrimitive(info.x);
     uint flags = traceMaterialFlags(primitive.z);
     bool hasAlpha = (flags & TraceMaterialAlpha) != 0u;
+#ifdef TRACE_GLASS_REFLECTION
+    // The alpha compositor already applies the coverage of films in front of the glass.
+    // A masked occluder or a transmitting surface still participates in receiver selection.
+    if (traceGlassReceiver && (flags & (TraceMaterialBlended | TraceSpecularTransmission)) == TraceMaterialBlended)
+        return true;
+#endif
 #ifdef TRACE_GLASS_REFRACTION
     // Keep blended surfaces in the hit set so their rays retain the layered screen result.
     if ((flags & TraceMaterialBlended) != 0u)

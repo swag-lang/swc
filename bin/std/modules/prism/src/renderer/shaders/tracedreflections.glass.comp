@@ -104,7 +104,9 @@ vec4 traceGlassReflection(uvec2 cell)
 {
     vec3 origin, direction;
     traceCameraRay(vec2(cell) + 0.5, origin, direction);
+    traceGlassReceiver = true;
     TraceHit hit = traceHardware(origin, direction, 1e27, false);
+    traceGlassReceiver = false;
     if (hit.instance == TraceNone || (glassHitFlags(hit) & TraceSpecularTransmission) == 0u)
         return vec4(0.0);
 

@@ -733,6 +733,34 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     Swag.require(dark.r < 3 and lit.r > 20 and lit.g < 3 and lit.b < 3,
                  "the glass misses the red panel in its reflection")
 
+    // Both films cross the camera rays to the glass, beyond the red panel on the reflected rays.
+    // They attenuate the reflection when composited in front, by their product in linear light.
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 0.5}, alphaMode: .Blend})
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 0.25}, alphaMode: .Blend})
+    let tilt = Angle.fromDegrees(15).radians
+    addSquare(ref scene, 0.2, 0, 2, tilt, translation: {0, 0, 1.65})
+    addSquare(ref scene, 0.25, 0, 3, -tilt, translation: {0, 0, 1.6})
+    let layered = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
+    swap(ref scene.roots[2], ref scene.roots[3])
+    let reversed = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
+    for y in 58_s32 until 70
+    {
+        for x in 58_s32 until 70
+        {
+            let reflected = withReflection.pixelColor(x, y).toLinear()
+            let expected  = Pixel.Color.fromLinear({reflected.x * 0.375, 0, 0, 1})
+            let actual    = layered.pixelColor(x, y)
+            Swag.require(Math.abs(cast(s32, actual.r) - cast(s32, expected.r)) <= 2,
+                         "the alpha films attenuate the glass reflection more than their combined coverage")
+            Swag.require(actual == reversed.pixelColor(x, y), "submission order changes the reflection through the films")
+        }
+    }
+
+    for 2
+    {
+        scene.roots.removeBack()
+    }
+
     scene.materials[0].roughness = 0.18
     let frosted = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
     Swag.require(frosted.r > 20 and frosted.g < 3 and frosted.b < 3,

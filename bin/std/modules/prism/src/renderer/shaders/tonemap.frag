@@ -171,11 +171,28 @@ void main()
 {
     vec4 scene    = texelFetch(sceneColor, ivec2(gl_FragCoord.xy), 0);
     float covered = clamp(scene.a, 0.0, 1.0);
-    vec3 color    = max(scene.rgb / max(scene.a, 1e-6), vec3(0.0));
+
+    float scale = resources.z != 0u ? prismBuffer(exposureStates, resources.z).state.y : 1.0;
+    vec3 glow   = vec3(0.0);
+    vec3 behind = background.rgb;
+    if (resources.x != 0u)
+    {
+        glow = bloomAt(gl_FragCoord.xy) / float(options.y) * post.x;
+        if (covered < 1.0)
+            behind = encodeSrgb(clamp(decodeSrgb(behind) + toneMap(glow * scale), 0.0, 1.0));
+    }
+
+    // Bloom still lights the background of pixels with no scene coverage.
+    if (covered == 0.0)
+    {
+        fragment = vec4(behind, background.a);
+        return;
+    }
+
+    vec3 color = max(scene.rgb / max(scene.a, 1e-6), vec3(0.0));
 
     // The global meter remains the reference for local corrections; the map only changes the
     // scene's exposure around it, before the tone curve.
-    float scale = resources.z != 0u ? prismBuffer(exposureStates, resources.z).state.y : 1.0;
     float localScale = 1.0;
     if (resources.w != 0u && local.x > 0.0)
     {
@@ -186,21 +203,11 @@ void main()
         localScale = exp2(clamp(globalLog - localLog, -2.0, 2.0) * local.x);
     }
 
-    // Bloom replaces a share of the frame by the average of its blurred levels, which keeps its
-    // energy. The glow is light over the whole pixel: over the covered share it mixes with the
-    // surface, over the rest it adds to the background.
-    vec3 glow = vec3(0.0);
+    // Bloom replaces a share of the frame by the average of its blurred levels.
     if (resources.x != 0u)
-    {
-        glow  = bloomAt(gl_FragCoord.xy) / float(options.y) * post.x;
         color = color * (1.0 - post.x) + glow;
-    }
 
     // Edges blend with the background in display space, as the background is a display color.
     vec3 display = encodeSrgb(clamp(toneMap(color * scale * localScale), 0.0, 1.0));
-    vec3 behind  = background.rgb;
-    if (resources.x != 0u && covered < 1.0)
-        behind = encodeSrgb(clamp(decodeSrgb(behind) + toneMap(glow * scale), 0.0, 1.0));
-
     fragment = vec4(mix(behind, display, covered), mix(background.a, 1.0, covered));
 }

@@ -61,6 +61,7 @@ struct VulkanDeviceStats
 
         // What the translation of command lists recorded, since the device opened.
         draws:              u64     // Draw commands.
+        drawnInstances:     u64     // Instances of the direct draws: one per draw, the count of an instanced one.
         pipelineBinds:      u64     // `vkCmdBindPipeline` calls.
         vertexBufferBinds:  u64     // `vkCmdBindVertexBuffers2` calls.
         indexBufferBinds:   u64     // `vkCmdBindIndexBuffer` calls.

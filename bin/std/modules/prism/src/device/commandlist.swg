@@ -64,6 +64,7 @@ struct Command
     region:         PassRegion
     layer:          u32
     structure:      AccelerationStructureHandle
+    instances:      u32     // Instances of an indexed draw; zero draws one.
 }
 
 // Records GPU work for [[Prism.IDevice.submit]], independently of any backend.
@@ -283,10 +284,12 @@ impl CommandList
         .commands.add(Command{kind: .Draw, count: vertexCount, first: first})
     }
 
-    // Draws `indexCount` indices as triangles, starting at index `first`.
-    mtd drawIndexed(indexCount: u32, first: u32 = 0, baseVertex: s32 = 0)
+    // Draws `indexCount` indices as triangles, starting at index `first`, `instances` times.
+    //
+    // The vertex stage tells the instances apart by `gl_InstanceIndex`, from zero.
+    mtd drawIndexed(indexCount: u32, first: u32 = 0, baseVertex: s32 = 0, instances: u32 = 1)
     {
-        .commands.add(Command{kind: .DrawIndexed, count: indexCount, first: first, baseVertex: baseVertex})
+        .commands.add(Command{kind: .DrawIndexed, count: indexCount, first: first, baseVertex: baseVertex, instances: instances})
     }
 }
 

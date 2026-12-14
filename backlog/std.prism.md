@@ -174,6 +174,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   triangles, against 47.6–47.7 ms with the prepass. Fixed and moving camera captures matched byte
   for byte under Vulkan validation.
   [Terrain experiments](../docs/reports/prism/intel-arc-scale.md#terrain-geometry-experiments)
+- Outcome: opaque draw keys sort by pipeline, then primitive. `recordDraws` draws a run of keys
+  that differ only by their instance (same primitive, level, crossfade and caster offset) as one
+  instanced draw; the vertex stage reads each instance from a per-view, per-frame-slot upload
+  table of the sorted lists (`DrawSlotTable`) and hands it to the fragment stage. On lavapipe
+  (4 shared cores), 16,000 nodes of 64 four-primitive meshes at 64x36 went from 630 to 218–252 ms
+  a frame, submission from 48–57 to 0.5 ms and recording from 8–9 to 0.8 ms; images are
+  bit-identical. The depth prepass, shading and shadow passes merge; transparent, picking and
+  transmission-depth draws stay single.
+- Next: the G-buffer pass still draws one instance per call, because it binds each instance's
+  previous transform as a uniform block: read previous transforms from a table indexed like the
+  draw table so it merges too. Deformed draws bind their own vertex streams and stay single.
 - Next: build parent clusters that simplify across internal region boundaries while retaining
   the group's outer edges. Prism can already choose between whole-primitive LODs and the
   visible pages of a dense static primitive. Its independent regional LOD chains lock shared
@@ -327,8 +338,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   from a `Prism.Scene` in root and child order; `refresh(scene, nodes)` recomputes only the moved
   nodes and their descendants; `add`, `setTransform` and `remove` change single instances under
   stable `Prism.InstanceHandle` values (slot and generation). A node with `EXT_mesh_gpu_instancing`
-  instances places one slot per instance (`instancesOf`), each drawn as its own instance until
-  std.prism.012 draws them in one call. The renderer draws only the world
+  instances places one slot per instance (`instancesOf`); the passes draw the instances of one
+  primitive in one instanced call (std.prism.012). The renderer draws only the world
   and its own uploaded resources, never the scene. Culling tests instance boxes against the
   frustum planes, then the primitive boxes of an instance that crosses a plane, so a single-node
   building such as Sponza draws only its parts in view. On the sandbox (4 shared cores, heavily

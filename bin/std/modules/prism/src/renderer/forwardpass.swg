@@ -135,12 +135,13 @@ struct ForwardConstants
     lightData:     u32     // Buffer table entry of the light data, first as the light functions read it.
     drawTable:     u32     // Buffer table entry of the frame's draw records.
     materialTable: u32     // Buffer table entry of the material records.
-    drawIndex:     u32     // Instance whose record the draw reads.
+    drawIndex:     u32     // Instance whose record the draw reads; with `drawSlots`, position of the draw's first instance in that table.
     materialIndex: u32     // Material whose record the draw reads.
     probeVolume:   u32     // Buffer table entry of the constants of the probe volume, zero when shading does not read it.
     probeData:     u32     // Buffer table entry of the data of its probes.
     levelFade:     f32     // Crossfade of a level of detail: positive, the share of pixels the incoming level draws; negative, that the outgoing one leaves; zero, every pixel.
     casterOffset:  f32     // World distance a shadow caster moves away from the light: the error of the level it draws.
+    drawSlots:     u32     // Buffer table entry of the instances of an instanced draw ([[DrawSlotTable]]), zero for one instance.
 }
 
 // The first vertex stream: what every primitive has.
@@ -157,15 +158,28 @@ struct Vertex
 // The draws arrive sorted so that the pass binds a pipeline and a vertex buffer only when it
 // changes. Each draw pushes the indices of its instance and of its material; the shaders read
 // their records and maps through the bindless tables.
-func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList)
+//
+// `slots` is the position of `keys[0]` in the frame's [[DrawSlotTable]], or `DrawSlotTable.None`.
+// With a position, consecutive draws that differ only by their instance become one instanced
+// draw that reads its instances from the table. A deformed draw, and a G-buffer draw, which binds
+// the previous transform of its instance, stay single.
+func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, slots: u32 = DrawSlotTable.None)
 {
+    let merges     = slots != DrawSlotTable.None and renderer.drawSlots.entry and pass != .GBuffer
+    var skipped    = 0_u64
     let pipelines  = pass == .Shadow and renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline   = Swag.U32.Max
     var primitive  = Swag.U32.Max
     var boundLevel = NoLevel
     var constants  = renderer.forwardConstants()
-    for key in keys
+    for key, position in keys
     {
+        if skipped
+        {
+            skipped -= 1
+            continue
+        }
+
         let index     = key & Renderer.DrawIndexMask
         let item      = renderer.drawItems[index]
         let gpu       = ref renderer.primitives[item.primitive]
@@ -212,7 +226,8 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
             boundLevel = state.level
         }
 
-        if pipelines.key(drawn).has(ShaderKey.DeformedBit)
+        let deformed = pipelines.key(drawn).has(ShaderKey.DeformedBit)
+        if deformed
         {
             renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices)
         }
@@ -222,13 +237,39 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
             commands.setUniforms(ScreenSpaceLighting.PreviousDrawBinding, renderer.temporal.previousTransform(world, item.instance))
         }
 
-        constants.drawIndex     = item.instance
+        let run = merges and not deformed ? sameDraws(renderer, keys, position, item.primitive, state) : 1
+        constants.drawIndex     = run > 1 ? slots + cast(u32, position) : item.instance
+        constants.drawSlots     = run > 1 ? renderer.drawSlots.entry : 0
         constants.materialIndex = gpu.material
         constants.levelFade     = state.fade
         constants.casterOffset  = state.casterOffset
         commands.setPushConstants(constants)
-        commands.drawIndexed(indexCount)
+        commands.drawIndexed(indexCount, instances: run)
+        skipped = run - 1
     }
+}
+
+// Returns how many draws from `keys[first]` on draw `primitive` with the same state, so that
+// they differ only by their instance. Every pipeline of the state must match: the pass reads one
+// of them.
+func sameDraws(renderer: *const Renderer, keys: [..] const u64, first: u64, primitive: u32, state: DrawPipelines)->u32
+{
+    var next = first + 1
+    while next < keys.count
+    {
+        let index = keys[next] & Renderer.DrawIndexMask
+        let other = renderer.drawPipelines[index]
+        if renderer.drawItems[index].primitive != primitive or other.level != state.level or
+           other.fade != state.fade or other.casterOffset != state.casterOffset or
+           other.depth != state.depth or other.shading != state.shading or other.picking != state.picking
+        {
+            break
+        }
+
+        next += 1
+    }
+
+    return cast(u32, next - first)
 }
 
 // Writes the depth of the opaque and masked draws into the scene color's depth, before any
@@ -260,7 +301,7 @@ impl IRenderPass for DepthPrepass
     {
         commands.beginPass(graph.target(.color), {0, 0, 0, 0})
         commands.setUniforms(ForwardPass.FrameBinding, .frame)
-        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice()[items.first until items.first + items.count], .Depth, commands)
+        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice()[items.first until items.first + items.count], .Depth, commands, items.first)
         commands.endPass()
     }
 }
@@ -352,7 +393,7 @@ impl IRenderPass for ForwardPass
         let keys  = renderer.drawKeys.toSlice()
         let end   = items.first + items.count
         let draws = cast(u32, keys.count)
-        recordDraws(renderer, .world, keys[Math.min(items.first, draws) until Math.min(end, draws)], .Opaque, commands)
+        recordDraws(renderer, .world, keys[Math.min(items.first, draws) until Math.min(end, draws)], .Opaque, commands, Math.min(items.first, draws))
 
         // The environment fills the samples no surface covers, at the far plane: the item after
         // the draws.

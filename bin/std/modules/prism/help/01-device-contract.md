@@ -251,6 +251,7 @@ and bake a shader set that a device without shaderc then draws from.
 | `beginDepthPass`, `PassRegion` | `vkCmdBeginRendering` with a depth attachment only, render area, viewport and scissor on the region | depth-only render pass, viewport and scissor on the region |
 | `SamplerDesc.compare` | `compareEnable`, `VK_COMPARE_OP_LESS_OR_EQUAL` | comparison filter, `D3D12_COMPARISON_FUNC_LESS_EQUAL` |
 | `dispatch`, `dispatchIndirect` | `vkCmdDispatch`, `vkCmdDispatchIndirect` | `Dispatch`, `ExecuteIndirect` |
+| `drawIndexed` with `instances` | `vkCmdDrawIndexed`, first instance zero | `DrawIndexedInstanced`, start instance zero |
 | `drawIndirect`, `drawIndexedIndirect` | `vkCmdDraw*Indirect` | `ExecuteIndirect` |
 | timestamps | timestamp query pool, `timestampPeriod` | timestamp query heap, queue frequency |
 | uploads | staging buffer, `vkCmdCopyBufferToImage` | upload heap, `CopyTextureRegion` |

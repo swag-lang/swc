@@ -279,7 +279,7 @@ void main()
         discard;
 #endif
     // Two exact 16-bit halves preserve the instance slot through float attachments.
-    uint slot = prismPush.drawIndex;
+    uint slot = drawInstance();
     fragment = vec4(gl_FragCoord.z, float(slot & 0xFFFFu), float(slot >> 16), 1.0);
 #elif defined(PASS_DEPTH)
 #if !defined(PASS_SHADOW) && !defined(PASS_TRANSMISSION_DEPTH)

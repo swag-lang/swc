@@ -24,6 +24,7 @@ struct RenderViewState
     culling:            ViewCulling            // Slot-ordered camera visibility for the current frame.
     occlusion:          StreamingOcclusion     // GPU depth feedback for streaming priority.
     drawItems:          Array!{DrawItem}       // Camera draws followed by the casters of each shadow view.
+    drawSlots:          DrawSlotTable          // Instance of each position of the sorted draw lists, per frame slot.
     shadowPipelines:    PipelineCache         // Shadow variants of a view with its own bias.
     shadowBias:         Vector2               // Constant and slope bias baked into shadow pipelines.
     shadowBiasValid:    bool
@@ -67,10 +68,12 @@ impl RenderViewState
         .shadows.release(device)
         .globalIllumination.release(device)
         .occlusion.release(device)
+        .drawSlots.release(device)
     }
 
     mtd resetGeometry(device: IDevice)
     {
+        .drawSlots.release(device)
         for ref view in .shadows.views where view.filterTarget.isValid()
         {
             view.releaseFilter(device)
@@ -94,5 +97,6 @@ impl RenderViewState
         .globalIllumination.release(device)
         .post.release(device)
         .emissiveLighting.release(device)
+        .drawSlots.release(device)
     }
 }

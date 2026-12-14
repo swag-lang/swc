@@ -247,9 +247,8 @@ vec4 traceDiffuseTransmission(uint material, uint flags, vec2 uv)
 }
 #endif
 
-// BLEND describes surface coverage. Sample it independently at each triangle so that the
-// expected visibility is the product of the uncovered fractions along the ray.
-bool traceAlphaRejects(uvec4 placement, uint material, uint flags, vec2 uv, vec3 origin, vec3 direction, uint triangle)
+// Coverage and the threshold of a masked material at a ray hit.
+vec2 traceAlphaCoverage(uint material, uint flags, vec2 uv)
 {
     float alpha = traceMaterialBase(material).a;
     uint baseColorEntry = traceMaterialTextures(material).x;
@@ -266,8 +265,17 @@ bool traceAlphaRejects(uvec4 placement, uint material, uint flags, vec2 uv, vec3
         alpha *= traceSampleTexture(map.x, map.y, sampleUv).r;
     }
 
+    return vec2(alpha, opacity.x);
+}
+
+// BLEND describes surface coverage. Sample it independently at each triangle so that the
+// expected visibility is the product of the uncovered fractions along the ray.
+bool traceAlphaRejects(uvec4 placement, uint material, uint flags, vec2 uv, vec3 origin, vec3 direction, uint triangle)
+{
+    vec2 coverage = traceAlphaCoverage(material, flags, uv);
+    float alpha = coverage.x;
     if ((flags & TraceMaterialMasked) != 0u)
-        return alpha < opacity.x;
+        return alpha < coverage.y;
     if (alpha >= 1.0)
         return false;
     if (alpha <= 0.0)

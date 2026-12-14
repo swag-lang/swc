@@ -83,6 +83,99 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     return total / 9
 }
 
+// A near-field ray passes the product of up to four films' uncovered fractions. The fifth
+// uses the ray threshold. A clear mask lets the ray pass, and opaque geometry stops it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu) or
+       not gpu.features().storageTextures
+    {
+        return
+    }
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {1, 1, 1, 0.5}, alphaMode: .Blend, doubleSided: true})
+    scene.materials.add(Material{baseColor: {1, 1, 1, 0.25}, alphaMode: .Mask, alphaCutoff: 0.5,
+                                 doubleSided: true})
+    scene.materials.add(Material{doubleSided: true})
+    var mesh: Mesh
+    mesh.primitives.add(corridorQuad({0, 0, 0.2}, {1, 0, 0}, {0, 1, 0}, 1))
+    mesh.primitives.add(corridorQuad({0, 0, 0.1}, {1, 0, 0}, {0, 1, 0}, 0))
+    mesh.primitives.add(corridorQuad({0, 0, 0}, {1, 0, 0}, {0, 1, 0}, 0))
+    mesh.primitives.add(corridorQuad({0, 0, -0.04}, {1, 0, 0}, {0, 1, 0}, 0))
+    mesh.primitives.add(corridorQuad({0, 0, -0.08}, {1, 0, 0}, {0, 1, 0}, 0))
+    mesh.primitives.add(corridorQuad({0, 0, -0.12}, {1, 0, 0}, {0, 1, 0}, 0))
+    mesh.primitives.add(corridorQuad({0, 0, -0.3}, {1, 0, 0}, {0, 1, 0}, 2))
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.globalIllumination.enabled = true
+    renderer.settings.globalIllumination.cascades = 1
+    renderer.settings.globalIllumination.rayBudget = 128
+    renderer.settings.tracedReflections.enabled = true
+    expect renderer.upload(ref scene)
+    renderer.settings.tracedReflections.enabled = false
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.rayScene.frame.structures[0] != 0)
+
+    var code = String.from("#version 450\n")
+    code += cast(string, RayScene.ShaderSource)
+    code += cast(string, TransparentVisibilityPass.RaySource)
+    code += """
+        layout(local_size_x = 7) in;
+        PRISM_IMAGE(rgba32f, image2D, outputImage);
+        void main()
+        {
+            uint item = gl_LocalInvocationID.x;
+            const float reach[] = float[](0.85, 0.95, 1.02, 1.1, 1.15, 1.15, 2.0);
+            float threshold = item == 5u ? 0.0625 : 0.015625;
+            float visibility = traceTransparentVisibility(vec3(0.27, 0.19, 1), vec3(0, 0, -1), reach[item], threshold);
+            imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), vec4(visibility, 0, 0, 1));
+        }
+        """
+    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code},
+                                                      pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 7, height: 1, format: .Rgba32Float, storage: true}, [])
+    defer gpu.destroyTexture(output)
+    let destination = expect gpu.createStorageTextureDescriptor(output, 0)
+    defer gpu.destroyDescriptor(destination)
+
+    var constants = renderer.rayScene.constants()
+    constants.passTables[0] = destination.index
+    var commands: CommandList
+    commands.declareExplicit()
+    commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ShaderWrite))
+    commands.setPipeline(pipeline)
+    commands.setPushConstants(constants)
+    commands.dispatch(1)
+    commands.barrier(Barrier.ofTexture(output, .ShaderWrite, .ShaderRead))
+    expect gpu.submit(ref commands)
+
+    let result = expect gpu.readTexture({output})
+    requireTexel(result, 0, 0, {1, 0, 0, 1})
+    requireTexel(result, 1, 0, {0.5, 0, 0, 1})
+    requireTexel(result, 2, 0, {0.25, 0, 0, 1})
+    requireTexel(result, 3, 0, {0.0625, 0, 0, 1})
+    requireTexel(result, 4, 0, {1, 0, 0, 1})
+    requireTexel(result, 5, 0, {0, 0, 0, 1})
+    requireTexel(result, 6, 0, {0, 0, 0, 1})
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
 // The filter shares visibility between nearby samples of one placement. Another placement,
 // a discontinuity on the same placement and an empty cell all delimit its support.
 #[Swag.TestTag("integration.renderer.vulkan")]

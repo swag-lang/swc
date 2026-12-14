@@ -3040,11 +3040,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   cases. In a separate two-plane alpha test, reversing the roots changes 14,020 pixels at
   256x256 in the center-sorted path. The physical front surface switches at the crossing.
 - Next: stabilize receiver selection for near-field visibility. The grid selects its receiver
-  through stochastic coverage and estimates local shadows with two rays per cell. The spatial
-  filter uses neighboring samples of the same placement at compatible depths and leaves gaps
-  where the primary ray missed the film. The coverage seed follows the authored placement,
-  primitive and original face. Compare deterministic reception and separately test contacted
-  rear films when the foremost film is almost clear. Keep the sample count bounded.
+  through stochastic coverage. Each of its two short visibility rays accumulates up to four
+  partial hits exactly, then uses a single stochastic threshold in deeper stacks. The spatial
+  filter uses neighboring samples of the same placement at compatible depths and leaves
+  gaps where the primary ray missed the film. Compare deterministic reception and separately
+  test contacted rear films when the foremost film is almost clear. Keep the sample count bounded.
 - The two alpha films in Vitrine cover 31,963 pixels at 640x400. Of those, 5,528 see both
   films and none see a third alpha fragment. In Bistro, more than two alpha fragments reach
   13,100 of 20,901 covered pixels from the front and 7,864 of 16,546 from the oblique view.

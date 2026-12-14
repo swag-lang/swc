@@ -36,11 +36,11 @@ vec4 measureVisibility(uvec2 cell)
     float radial = 0.5 * traceNext(random);
     vec3 first = traceCosineDirection(normal, radial, azimuth);
     vec3 second = traceCosineDirection(normal, radial + 0.5, azimuth + TracePi);
-    bool openFirst = !traceAny(start, first, reach);
-    bool openSecond = !traceAny(start, second, reach);
+    float openFirst = traceTransparentVisibility(start, first, reach, traceNext(random));
+    float openSecond = traceTransparentVisibility(start, second, reach, traceNext(random));
     float depth = (traceFrame.viewProjection * vec4(position, 1.0)).w;
     // The acceleration structure's custom instance index has 24 bits, exact in a float.
-    return vec4(0.5 * (float(openFirst) + float(openSecond)), depth, float(hit.instance), 0.0);
+    return vec4(0.5 * (openFirst + openSecond), depth, float(hit.instance), 0.0);
 }
 
 void main()

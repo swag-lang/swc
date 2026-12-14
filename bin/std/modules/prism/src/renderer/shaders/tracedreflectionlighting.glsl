@@ -3,9 +3,15 @@ void accumulateReflectedLight(TraceSurface s, vec3 wo, TraceLightSample light, i
     vec3 value = traceEvaluate(s, wo, light.direction) * light.radiance;
     if (all(equal(value, vec3(0.0))))
         return;
-    if (traceAny(traceOffset(s.position, s.geometric, light.direction), light.direction, light.distance * (1.0 - 1e-3)))
-        return;
-    result += value;
+
+    vec3 origin = traceOffset(s.position, s.geometric, light.direction);
+    float reach = light.distance * (1.0 - 1e-3);
+#ifdef TRACE_GLASS_REFLECTION
+    result += value * traceGlassLightVisibility(origin, light.direction, reach);
+#else
+    if (!traceAny(origin, light.direction, reach))
+        result += value;
+#endif
 }
 
 // Returns the light the punctual lights of the traced scene send from surface `s` toward `wo`,

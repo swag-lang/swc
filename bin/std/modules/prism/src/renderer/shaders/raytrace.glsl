@@ -358,6 +358,16 @@ bool traceEarlier(uint instance, uint triangle, TraceHit hit)
 }
 
 #ifdef TRACE_THIN_GLASS
+void traceBeginThinGlass(float distance)
+{
+    traceGlassSheet = TraceHit(distance, TraceNone, 0u, vec2(0.0));
+#ifdef TRACE_GLASS_REFLECTION
+    traceSecondGlassSheet = traceGlassSheet;
+    traceThirdGlassDistance = distance;
+#endif
+    traceThroughGlass = true;
+}
+
 void traceKeepNearerGlass(inout TraceHit nearest, inout TraceHit candidate)
 {
     if (candidate.t < nearest.t ||
@@ -369,20 +379,25 @@ void traceKeepNearerGlass(inout TraceHit nearest, inout TraceHit candidate)
     }
 }
 
-void traceRememberGlass(TraceHit candidate)
+bool traceRememberGlass(TraceHit candidate)
 {
     traceKeepNearerGlass(traceGlassSheet, candidate);
 #ifdef TRACE_GLASS_REFLECTION
-    // Keep the two nearest sheets and the distance of the first omitted one. The final opaque
-    // hit decides how many of these sheets are on the reflected leg.
+    // Keep the distance of the first omitted sheet for closest hits. Any-hit shadow rays can
+    // stop on a third sheet because every candidate is between the surface and its light.
     if (candidate.instance == TraceNone ||
         (candidate.instance == traceGlassSheet.instance && candidate.t == traceGlassSheet.t))
-        return;
+        return false;
 
     traceKeepNearerGlass(traceSecondGlassSheet, candidate);
-    if (candidate.instance != traceSecondGlassSheet.instance || candidate.t != traceSecondGlassSheet.t)
+    if (candidate.instance != TraceNone &&
+        (candidate.instance != traceSecondGlassSheet.instance || candidate.t != traceSecondGlassSheet.t))
+    {
         traceThirdGlassDistance = min(traceThirdGlassDistance, candidate.t);
+        return true;
+    }
 #endif
+    return false;
 }
 #endif
 
@@ -480,8 +495,9 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
 #ifdef TRACE_THIN_GLASS
             if (thinGlass)
             {
-                traceRememberGlass(TraceHit(t, instance, i, vec2(u, v)));
-                continue;
+                bool overflow = traceRememberGlass(TraceHit(t, instance, i, vec2(u, v)));
+                if (!anyHit || !overflow)
+                    continue;
             }
 #endif
 
@@ -601,8 +617,8 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     if (thinGlass)
     {
         float t = rayQueryGetIntersectionTEXT(query, false);
-        traceRememberGlass(TraceHit(t, instance, triangle, w));
-        return true;
+        bool overflow = traceRememberGlass(TraceHit(t, instance, triangle, w));
+        return !anyHit || !overflow;
     }
 #endif
 
@@ -859,6 +875,19 @@ vec3 traceThinGlassTransmission(float distance, vec3 direction)
     return traceThinSheetTransmission(traceGlassSheet, direction);
 #endif
 }
+
+#ifdef TRACE_GLASS_REFLECTION
+vec3 traceGlassLightVisibility(vec3 origin, vec3 direction, float distance)
+{
+    traceBeginThinGlass(distance);
+    bool blocked = traceAny(origin, direction, distance);
+    traceThroughGlass = false;
+    if (blocked)
+        return vec3(0.0);
+
+    return traceThinGlassTransmission(distance, direction);
+}
+#endif
 #endif
 
 float traceGgx(float alpha, float nh)

@@ -864,6 +864,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   against 60 percent in Cycles. Paths with three or more sheets before the hit and paths through
   rough or thick glass still use the forward fallback. Keep those cases distinct when comparing
   multiple panes with a fixed ray budget.
+- The shadow ray from a hit in a forward glass reflection to a punctual or directional light
+  transmits through up to two smooth thin sheets. It stops at an opaque hit or a third sheet,
+  using the same query. Transmission on the reflected and light paths multiplies independently.
+  The Vulkan control covers clear and blocked light, one and two light filters, overflow, and
+  a different sheet on each path. On the lit off-screen panel, the mean absolute linear RGB
+  error against Cycles goes from 0.076 to 0.021 for one light filter and from 0.043 to 0.016 for
+  two. The Babylon.js 9.39 OIT capture shows the punctual highlight without the off-screen
+  panel's reflection. At 800x500 on software Vulkan, the median glass reflection pass goes
+  from 3.00 to 3.13 ms with one filter and from 7.72 to 7.97 ms with 32 filters. The Sponza
+  control schedules no glass reflection pass and its images match.
 - On Mesa lavapipe 25.0.7 the watch clasp's anisotropic base-color fetch returns a non-finite
   value over 1,078 pixels. Those pixels render white even with the environment intensity at zero.
   The same executable and GLB on lavapipe 26.1.6 give black at zero intensity and a finite silver

@@ -61,8 +61,7 @@ void main()
     vec3 origin = traceOffset(position + v * (4.0 * positionError), n, l);
     bool  covered = surface.roughness <= parameters.screenRoughness;
     traceGuard    = vec4(n, 1.0);
-    traceGlassSheet = TraceHit(parameters.distance, TraceNone, 0u, vec2(0.0));
-    traceThroughGlass = true;
+    traceBeginThinGlass(parameters.distance);
     TraceHit hit  = traceClosest(origin, l, parameters.distance);
     traceThroughGlass = false;
     traceGuard    = vec4(0.0);

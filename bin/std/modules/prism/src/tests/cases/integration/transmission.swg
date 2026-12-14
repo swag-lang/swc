@@ -1002,7 +1002,9 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{metallic: 0, roughness: 0, transmission: 1})
     scene.materials.add(Prism.Material{metallic: 0, roughness: 1, baseColor: {1, 0, 0, 1}})
-    scene.materials.add(Prism.Material{metallic: 0, roughness: 1, baseColor: {0, 0, 0, 1}, doubleSided: true})
+    let blocker = Prism.Material{metallic: 0, roughness: 1, baseColor: {0, 0, 0, 1}, doubleSided: true}
+    let thin = Prism.Material{metallic: 0, roughness: 0, baseColor: {0.25, 0.7, 1, 1}, transmission: 1, doubleSided: true}
+    scene.materials.add(blocker)
     let side = Angle.fromDegrees(-90).radians
     addSquare(ref scene, 1, 0, 0, Angle.fromDegrees(35).radians)
     addSquare(ref scene, 0.5, 0, 1, side, translation: {2.1, 0, 0.76})
@@ -1022,12 +1024,44 @@ func glassPanelScene(roughness: f32)->Prism.Scene
                  "direct light on the off-screen panel is missing from the glass reflection")
     Swag.require(shadowed.r < lit.r / 3, "the glass reflection misses the shadow on the panel")
 
+    scene.materials[2] = thin
+    let sunThroughGlass = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
+    let sunOpen = lit.toLinear()
+    Swag.require(sunThroughGlass.x > 0.18 * sunOpen.x and sunThroughGlass.x < 0.30 * sunOpen.x,
+                 "a thin sheet on the sunlight path loses the reflected panel or its tint")
+
     scene.nodes[source + 1].translation.y = 2
     scene.nodes[source].translation = {0.85, 0, 0.76}
     scene.lights[0] = Prism.Light{kind: .Point, intensity: 25, range: 3.5}
     let point = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
     Swag.require(point.r > 30 and point.r > point.g * 3 and point.r > point.b * 3,
                  "the glass reflection misses the local light on the off-screen panel")
+
+    scene.nodes[source + 1].translation.y = 0
+    let pointThroughGlass = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
+    let pointOpen = point.toLinear()
+    Swag.require(pointThroughGlass.x > 0.18 * pointOpen.x and pointThroughGlass.x < 0.30 * pointOpen.x,
+                 "a thin sheet on the point-light path loses the reflected panel or its tint")
+
+    // This sheet crosses only the reflected ray. Its tint combines with the light's tint.
+    addSquare(ref scene, 0.20, 0, 2, side, translation: {1.05, 0, 0.38})
+    let twoPaths = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
+    Swag.require(twoPaths.x > 0.15 * pointThroughGlass.x and twoPaths.x < 0.34 * pointThroughGlass.x,
+                 "the thin glass on the light path replaces the tint on the reflected path")
+    scene.roots.removeBack()
+
+    addSquare(ref scene, 0.10, 0, 2, side, translation: {1.65, 0, 0.76})
+    let twoFilters = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
+    Console.printf("reflected red through light filters: clear %, one %, two %\n", pointOpen.x, pointThroughGlass.x, twoFilters.x)
+    Swag.require(twoFilters.x > 0.15 * pointThroughGlass.x and twoFilters.x < 0.32 * pointThroughGlass.x,
+                 "the point-light shadow ray loses one of the two thin sheets")
+    addSquare(ref scene, 0.09, 0, 2, side, translation: {1.51, 0, 0.76})
+    let beyondBudget = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    Swag.require(beyondBudget.r < 3, "the shadow ray leaks light past its thin-sheet budget")
+    scene.roots.removeBack()
+    scene.roots.removeBack()
+    scene.materials[2] = blocker
+    scene.nodes[source + 1].translation.y = 2
 
     // A range bound must keep an unlimited light even when the same leaf holds a finite light.
     let shortLight = cast(u32, scene.lights.count)

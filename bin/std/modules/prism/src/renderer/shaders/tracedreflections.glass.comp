@@ -160,10 +160,7 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
     traceGuard = vec4(receiver.geometric, 1.0);
     vec3 start = traceOffset(receiver.position, receiver.geometric, reflected);
     float reach = uintBitsToFloat(passTables.y);
-    traceGlassSheet = TraceHit(reach, TraceNone, 0u, vec2(0.0));
-    traceSecondGlassSheet = traceGlassSheet;
-    traceThirdGlassDistance = reach;
-    traceThroughGlass = true;
+    traceBeginThinGlass(reach);
     TraceHit target = traceHardware(start, reflected, reach, false);
     traceThroughGlass = false;
     bool sky = target.instance == TraceNone;
@@ -175,6 +172,8 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
         return miss;
     }
 
+    // The light visibility rays reuse the sheet records after this reflected-leg transmission.
+    vec3 reflectionTransmission = traceThinGlassTransmission(target.t, reflected);
     vec3 radiance = vec3(0.0);
     if (sky)
     {
@@ -202,7 +201,7 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
         }
     }
 
-    radiance *= traceThinGlassTransmission(target.t, reflected);
+    radiance *= reflectionTransmission;
 
     if (glossy)
         return vec4(clamp(radiance, vec3(0.0), vec3(60000.0)), -depth);

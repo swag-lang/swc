@@ -1642,6 +1642,7 @@ impl Renderer
         with let graph = ref .graph
         {
             .itemsPerList = me.settings.drawsPerList
+            .balancing    = me.settings.balanceLists
             let sceneColor = .createTarget("scene color", sceneColorDesc,
                                            antiAliasing or upscaling or sceneColorDesc.sampledDepth or
                                            (transmits and me.transparentKeys.count > 1 and me.transmissionRefreshPipeline.isValid()))

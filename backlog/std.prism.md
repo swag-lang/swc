@@ -293,8 +293,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the filter once the installed layer carries the fix.
 - Lead: a steady frame of the encoding test grid with a sun and blended cubes counts one
   `stateMismatches`, split or not; the plain grid counts none. Find the barrier.
-- Next: measure on an idle machine with more cores, where the largest list, not the core count,
-  bounds translation; then cut the cost per translated command (about 1 us on lavapipe).
+- Outcome (balanced parts): with `RenderSettings.balanceLists` (on by default), a measured split
+  pass is no longer cut every `drawsPerList` draws. `GraphBalance` (`src/renderer/graphbalance.swg`)
+  keeps, per pass name and ordinal, the commands recorded per item in sixteen slices of the item
+  range (exact, so the cuts stay put) and the time of a command: the recording time the graph
+  measures for each part plus the translation time the device writes into
+  `SubmitDesc.timings`, followed as a lower envelope because a list is only ever slowed down
+  (preemption, first-use pipeline compiles of up to 390 ms). Each pass is cut into parts of equal
+  predicted commands, as many as its share of the frame's predicted cost calls for at a number of
+  parts per worker that `GraphTuner` finds by trial: runs of twelve frames at the kept level and
+  at a probe one step away, the probe kept when the median of record plus submit time falls by
+  more than 5%. Parts record longest first, and the Vulkan device starts the translation jobs
+  of a submission longest first. Guards: `tests/cases/functional/graphbalance.swg`.
+- Evidence (balanced parts): lavapipe, 4 cores. Per-list translation times of identical lists
+  vary up to four times between frames, and `vkResetCommandBuffer` costs in proportion to the
+  previous content of the lane (up to 8 ms). On this driver, parallel translation barely scales:
+  64 000 cube draws at 64x36, medians of 60 frames, `submit` 102 and 116 ms with parts of 2048
+  draws, 78 and 86 ms balanced, 52 and 56 ms with whole passes; the tuner moves toward whole
+  passes but needs several hundred frames there. NodePerformanceTest at 640x360: 13.3 and 12.8
+  ms fixed, 12.5 and 12.1 balanced, 8.9 and 10.5 whole. Images are unchanged.
+- Next: run the same comparison on a GPU driver whose recording scales (Intel Arc, Windows),
+  where the tuner should settle on more parts than one per pass; then cut the cost per translated
+  command (about 1 us on lavapipe).
 - Related: std.prism.009, std.prism.012, std.prism.015
 
 ### std.prism.015 — Render from an extracted render world

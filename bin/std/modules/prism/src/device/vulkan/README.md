@@ -147,6 +147,9 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   commands, the record of states first follows their barriers in list order (`recordList`), then
   each list is translated by a job of the device task graph into a command buffer of its own
   lane: one command pool per list index of a queue, the job resetting and beginning its buffer.
+  Jobs start with the list of the most commands, so the runners that take the last, short lists
+  finish close together. When `desc.timings` is given, both paths write the start and end of the
+  translation of each list there, which the render graph uses to balance its parts.
   The transient chunks, the legacy descriptor pools, pipeline variants and pass views are shared
   under `encodeLock`. Only the last command buffer of a submission ends with the barrier that
   makes its writes visible to the host.

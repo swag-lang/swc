@@ -115,7 +115,7 @@ struct GpuMemoryBudgetError
 // parallel jobs, each into a command buffer of its own command pool.
 struct VulkanDevice
 {
-    loader:               Loader
+    loader:               *const Loader     // The loader of the process.
     instance:             VkInstance
     vki:                  InstanceTable
     messenger:            VkDebugUtilsMessengerEXT
@@ -312,7 +312,7 @@ internal impl VulkanDevice
     // Creates the instance, under the validation layer and its messenger when asked.
     mtd createInstance() fail
     {
-        .loader = try Loader.load()
+        .loader = try Loader.process()
         if .loader.instanceVersion() < VK_API_VERSION_1_3
         {
             fail Swag.SystemError{"the Vulkan loader is older than 1.3"}

@@ -375,7 +375,8 @@ impl ScreenSpaceLighting
     // deformation block, then the G-buffer's own.
     const UniformBlocks: [5] string = ["Frame", Environment.UniformBlockName, "Deform", "Temporal", "PreviousDraw"]
 
-    // Formats of the G-buffer: octahedral normal, roughness and metallicity, then motion.
+    // Formats of the G-buffer: octahedral normal, roughness and metallicity, then motion, previous
+    // view depth and the reactive mask of the surface.
     const NormalFormat      = TextureFormat.Rgb10A2
     const MotionFormat      = TextureFormat.Rgba16Float
     const ReflectanceFormat = TextureFormat.Rgba8Srgb

@@ -148,6 +148,7 @@ func requireRotation(actual, expected: Quaternion)
     let proxy  = nodeIndex(scene, "Proxy")
     let handle = world.instanceOf(proxy)
     Swag.require(world.jointCount(handle) == 19)
+    Swag.require(world.morphWeightCount(handle) == 0)
 
     let primitive = ref scene.meshes[scene.nodes[proxy].mesh].primitives[0]
 

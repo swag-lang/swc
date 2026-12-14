@@ -11,8 +11,9 @@
 // `far`. An injected cell holds the light scattered toward the camera per unit length in RGB and
 // the extinction in alpha. An integrated cell holds the light gathered and the transmittance from
 // the camera to the far end of its slice. Cells that start beyond the farthest visible depth of
-// their column are neither lit nor integrated: an injected one holds a negative extinction, which
-// the history of the next frame rejects, and an integrated one repeats the last lit cell.
+// their column and of its neighbors, which the filtering at a column's edge reads, are neither lit
+// nor integrated: an injected one holds a negative extinction, which the history of the next frame
+// rejects, and an integrated one repeats the last lit cell.
 
 // Returns the view depth where the volume starts: the near plane, kept far enough from the
 // camera that the slices do not crowd within a few units of it.
@@ -33,11 +34,23 @@ float fogSliceOf(float depth, float slices, float near, float far)
     return slices * log(max(depth, near) / near) / log(far / near);
 }
 
-// Returns the farthest visible view depth of the cell column `column`, from the tile image
-// `tiles`.
-float fogColumnDepth(uint tiles, uvec2 column)
+// Returns how deep the cells of the columns from `first` to `last` are read, from the tile image
+// `tiles` of the farthest visible view depth of each column: the farthest of those columns and of
+// their neighbors, since a pixel near the edge of a column filters
+// the cells of the next one.
+float fogColumnReach(uint tiles, ivec2 first, ivec2 last)
 {
-    return fetchTexel(tiles, ivec2(column), 0).x;
+    ivec2 size = textureSize(prismTextures2D[nonuniformEXT(tiles)], 0);
+    ivec2 low  = max(first - 1, ivec2(0));
+    ivec2 high = min(last + 1, size - 1);
+    float reach = 0.0;
+    for (int y = low.y; y <= high.y; ++y)
+    {
+        for (int x = low.x; x <= high.x; ++x)
+            reach = max(reach, fetchTexel(tiles, ivec2(x, y), 0).x);
+    }
+
+    return reach;
 }
 
 // Returns the view-space ray toward texture coordinates `uv`, of unit depth.
@@ -101,6 +114,24 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 // The probes' radiance of each two-by-two block of the group's cells.
 shared vec4 blockAmbient[16];
+
+// The farthest visible depth of the group's columns and of the ring of columns around them, rows
+// of ten, the edges of the grid repeated.
+shared float groupDepths[100];
+
+// Returns the reach of the group's columns from `first` to `last`, local coordinates within the
+// group: the farthest visible depth of those columns and of their neighbors, read in groupDepths.
+float groupReach(ivec2 first, ivec2 last)
+{
+    float reach = 0.0;
+    for (int y = first.y; y <= last.y + 2; ++y)
+    {
+        for (int x = first.x; x <= last.x + 2; ++x)
+            reach = max(reach, groupDepths[y * 10 + x]);
+    }
+
+    return reach;
+}
 
 PRISM_IMAGE(rgba16f, image3D, prismVolumesRgba16f);
 
@@ -544,6 +575,12 @@ void main()
     // of a slice, at a point that moves through the block, unless every column of the block stops
     // in front of the slice. The first sixteen invocations of the group take one block each, so
     // that they run together. The temporal blend averages the points.
+    ivec2 origin = ivec2(gl_WorkGroupID.xy * 8u) - 1;
+    ivec2 limit  = ivec2(gridSize()) - 1;
+    for (uint i = gl_LocalInvocationIndex; i < 100u; i += 64u)
+        groupDepths[i] = fetchTexel(pc.lights.w, clamp(origin + ivec2(i % 10u, i / 10u), ivec2(0), limit), 0).x;
+    barrier();
+
     bool probes = pc.probeVolume != 0u && pc.wind.w > 0.0;
     uvec2 block = gl_LocalInvocationID.xy >> 1;
     if (probes)
@@ -552,9 +589,8 @@ void main()
         if (slot < 16u)
         {
             uvec2 first = gl_WorkGroupID.xy * 8u + uvec2(slot & 3u, slot >> 2) * 2u;
-            uvec2 last  = min(first + 1u, gridSize() - 1u);
-            float reach = max(max(fogColumnDepth(pc.lights.w, min(first, last)), fogColumnDepth(pc.lights.w, uvec2(last.x, min(first.y, last.y)))),
-                              max(fogColumnDepth(pc.lights.w, uvec2(min(first.x, last.x), last.y)), fogColumnDepth(pc.lights.w, last)));
+            ivec2 local = ivec2(slot & 3u, slot >> 2) * 2;
+            float reach = groupReach(local, local + 1);
             vec4 radiance = vec4(0.0);
             if (all(lessThan(first, gridSize())) && cell.z < pc.slices &&
                 fogSliceDepth(float(cell.z), float(pc.slices), near, far) <= reach)
@@ -570,9 +606,9 @@ void main()
     if (any(greaterThanEqual(cell.xy, gridSize())) || cell.z >= pc.slices)
         return;
 
-    // No pixel of the column looks past its farthest visible depth: a cell that starts beyond it
-    // is left unlit, marked for the history to reject.
-    if (fogSliceDepth(float(cell.z), float(pc.slices), near, far) > fogColumnDepth(pc.lights.w, cell.xy))
+    // No pixel reads the cells of a column past their reach: a cell that starts beyond it is left
+    // unlit, marked for the history to reject.
+    if (fogSliceDepth(float(cell.z), float(pc.slices), near, far) > groupReach(ivec2(gl_LocalInvocationID.xy), ivec2(gl_LocalInvocationID.xy)))
     {
         imageStore(prismImage(prismVolumesRgba16f, pc.destination), ivec3(cell), vec4(0.0, 0.0, 0.0, -1.0));
         return;
@@ -583,12 +619,17 @@ void main()
     float extinction = extinctionAt(position);
     vec3 ray = normalize(position - view.camera.xyz);
 
+    // A cell whose medium is too thin to show, such as one high above the fog layer, needs no light.
+    float thickness = fogSliceDepth(float(cell.z + 1u), float(pc.slices), near, far) - fogSliceDepth(float(cell.z), float(pc.slices), near, far);
+    vec3 forward = -vec3(view.view[0][2], view.view[1][2], view.view[2][2]);
+    bool visible = extinction * thickness > 1e-5 * max(dot(ray, forward), 1e-3);
+
     vec3 light = vec3(0.0);
-    if ((pc.lights.z & FogLightData) != 0u && pc.ambient.z > 0.0)
+    if (visible && (pc.lights.z & FogLightData) != 0u && pc.ambient.z > 0.0)
         light += sceneLight(view, position, depth, ray, along) * pc.ambient.z;
 
     // A light the light data does not list, such as the headlight, against the visible depth.
-    if (dot(pc.extraRadiance.rgb, vec3(1.0)) > 0.0)
+    if (visible && dot(pc.extraRadiance.rgb, vec3(1.0)) > 0.0)
     {
         vec3 towardLight = normalize(pc.extra.xyz);
         float phase = phaseHenyeyGreenstein(dot(ray, towardLight), clamp(pc.medium.w, -0.95, 0.95));
@@ -643,7 +684,7 @@ void main()
     ScreenView view = SCREEN_VIEW(pc.view);
     float near = fogNear(view, pc.far);
     float slices = float(pc.slices);
-    float visible = fogColumnDepth(pc.tiles, column);
+    float visible = fogColumnReach(pc.tiles, ivec2(column), ivec2(column));
     float rayLength = length(fogViewRay(view, (vec2(column) + 0.5) / vec2(pc.size)));
     vec3 light = vec3(0.0);
     float transmittance = 1.0;

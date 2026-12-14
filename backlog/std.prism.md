@@ -1057,6 +1057,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on Intel Arc at 1280x720, 10,000 point lights over a 100 m square took 1.07 ms
   median for CPU clustering and 49.20 ms for forward shading. The cluster build is a smaller
   cost than shading at this density. [Scale report](../docs/reports/prism/intel-arc-scale.md)
+- Evidence: finer screen tiles for dense, compact lights cut the forward median by 60–65% at
+  1,000 lights and the 10,000-light forward p95 from 92–103 to about 54 ms on Intel Arc. The
+  two grids produce identical images at two exposures.
+  [Paired runs](../docs/reports/prism/intel-arc-scale.md#adaptive-tiles-for-dense-lighting)
+- Evidence: on Intel Arc the Vulkan point-light share assertion in `integration/lights.swg`
+  fails on both the clustered-light change and its `9d5e403e5d` baseline. Isolate the cause
+  before using that assertion as a hardware photometry reference.
 - Decision: the light data is one upload-memory storage buffer of 16-byte texels (header,
   lights, shadow views, cluster ranges, light indices) indexed through the push constants, the
   same for the opaque, transparent and a future compute resolve; the atlas is a Depth32Float

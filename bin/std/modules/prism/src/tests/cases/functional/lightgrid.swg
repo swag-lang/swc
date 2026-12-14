@@ -51,6 +51,51 @@ func scatteredLights(count: u32)->RenderWorld
     }
 }
 
+// Rebuilding a view can refine dense, compact lights and return to the coarse grid.
+#test
+{
+    var world: RenderWorld
+    let point = Light{kind: .Point, intensity: 10, range: 0.125}
+    for 300
+    {
+        discard world.addLight(point, Matrix4x4.createIdentity())
+        discard world.addLight(point, Matrix4x4.createTranslation({2, 0, 0}))
+    }
+
+    var view = gridView()
+    var grid: LightGrid
+    grid.parallelAt = 1
+    grid.buildWithSun(ref world, view, {}, refineTiles: true)
+    Swag.require(grid.tilesX == 64 and grid.tilesY == 36)
+    Swag.require(grid.header.clusterCounts[0] == 64 and grid.header.clusterCounts[1] == 36)
+    let depth  = -view.view.transformPoint(Vector3{}).z
+    let middle = grid.clusterLights(32, 18, grid.sliceOf(depth))
+    Swag.require(middle.count == 300)
+    for index in middle.count
+    {
+        Swag.require(middle[index] == index * 2)
+    }
+
+    let broad = world.addLight({kind: .Point, intensity: 10, range: 2}, Matrix4x4.createIdentity())
+    grid.buildWithSun(ref world, view, {}, refineTiles: true)
+    Swag.require(grid.tilesX == LightGrid.TilesX and grid.tilesY == LightGrid.TilesY)
+    world.removeLight(broad)
+
+    view.width  = 640
+    view.height = 360
+    grid.buildWithSun(ref world, view, {}, refineTiles: true)
+    Swag.require(grid.tilesX == 32 and grid.tilesY == 18)
+    Swag.require(grid.clusterLights(16, 9, grid.sliceOf(depth)).count == 300)
+
+    var empty: RenderWorld
+    grid.buildWithSun(ref empty, view, {}, refineTiles: true)
+    Swag.require(grid.tilesX == LightGrid.TilesX and grid.tilesY == LightGrid.TilesY and grid.indices.isEmpty())
+    for word in grid.clusters
+    {
+        Swag.require(word == 0)
+    }
+}
+
 // Changing the last local light to a directional light clears the previous cluster lists.
 #test
 {

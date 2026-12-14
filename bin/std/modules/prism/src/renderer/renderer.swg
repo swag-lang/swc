@@ -3657,7 +3657,7 @@ private impl Renderer
             {
                 lightsJob = profiler.beginJob("lights")
                 let mark  = profiler.beginJob("light grid", lightsJob)
-                renderer.lightGrid.buildWithSun(world, deref view, renderer.frameSun())
+                renderer.lightGrid.buildWithSun(world, deref view, renderer.frameSun(), refineTiles: true)
                 profiler.endJob(mark)
             })
 

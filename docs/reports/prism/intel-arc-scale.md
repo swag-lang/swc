@@ -32,6 +32,39 @@ palettes every frame. At 1,000 instances, pose evaluation took 1.40 / 1.79 ms an
 1.02 / 1.21 ms. The workload stayed within 16.7 ms at p95. This result covers the lightweight
 24-joint, 576-triangle Fox asset and leaves more complex characters and full scenes to std.prism.025.
 
+## Adaptive tiles for dense lighting
+
+The renderer subdivides the screen grid when many compact, range-bounded lights share a view.
+It uses the 64 × 36 grid at 1280 × 720 for both synthetic light loads. The same depth slices,
+falloff and light ordering are preserved. A broad light or a brightness-cutoff bound keeps the
+coarse grid, limiting list growth.
+
+The stock 16 × 9 grid from `9d5e403e5d` and the adaptive grid ran on the same Arc in baseline,
+adaptive, adaptive, baseline order. Each process drew 150 frames at 1280 × 720. The timing window
+contains 120 samples. Each cell gives median / p95 in milliseconds.
+
+| Lights | Grid | Forward | GPU span | Frame | CPU light grid |
+|---:|---|---:|---:|---:|---:|
+| 1,000 | Baseline A | 4.67 / 5.71 | 4.96 / 6.01 | 6.24 / 7.16 | 0.14 / 0.23 |
+| 1,000 | Adaptive A | 1.86 / 2.38 | 2.12 / 2.64 | 3.39 / 4.15 | 0.25 / 0.41 |
+| 1,000 | Adaptive B | 1.78 / 2.07 | 2.03 / 2.40 | 3.76 / 4.67 | 0.39 / 0.58 |
+| 1,000 | Baseline B | 5.03 / 5.85 | 5.32 / 6.18 | 6.85 / 7.66 | 0.21 / 0.28 |
+| 10,000 | Baseline A | 62.69 / 91.71 | 63.05 / 92.17 | 65.84 / 94.92 | 1.15 / 1.55 |
+| 10,000 | Adaptive A | 15.31 / 54.08 | 15.63 / 54.85 | 20.17 / 58.60 | 2.32 / 3.06 |
+| 10,000 | Adaptive B | 44.96 / 53.58 | 45.63 / 54.35 | 48.76 / 57.83 | 1.45 / 2.42 |
+| 10,000 | Baseline B | 66.00 / 103.44 | 66.39 / 103.97 | 69.19 / 107.20 | 1.24 / 1.60 |
+
+At 1,000 lights the forward median fell 60–65% between paired runs. The 10,000-light run had
+substantial median variation, while both adaptive forward p95s were about 54 ms against
+92–103 ms with the coarse grid. All final PNGs matched for each light count. The images also
+matched at exposure scale 0.005 with Vulkan validation enabled, revealing detail in regions
+that reach near-white at default exposure. The fixture still exceeds a 16.7 ms frame budget at
+10,000 lights.
+
+The focused Release light-grid selection passed ten tests, including the switch between grid
+sizes. The Vulkan `lights.swg` suite stopped at the KHR_lights_punctual point-light assertion
+at line 268. The isolated `9d5e403e5d` source reproduced the same failure.
+
 ## Reproduce
 
 From the checkout on Windows, build the scale driver under an external directory. The terrain

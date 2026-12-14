@@ -316,7 +316,7 @@ impl RenderSettings
         .screenSpace.reflections.resolution = ultra ? .Full : .Half
         .contactShadows.enabled             = not low
         .contactShadows.resolution          = ultra ? .Full : .Half
-        .volumetricFog.enabled              = true
+        // Volumetric fog stays off unless the caller enables it: the presets set only its budgets.
         .volumetricFog.temporalBlend        = ultra ? 0.04 : 0.08
         .volumetricFog.noiseStrength        = 0.35
         .shadows.enabled                    = not low

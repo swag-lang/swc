@@ -86,6 +86,13 @@ class LinuxCampaignTests(unittest.TestCase):
         self.assertGreater(stage.command.index('--test-jit'), stage.command.index('--no-test-jit'))
         self.assertNotIn('--no-test-native', stage.command)
 
+    def test_run_timeout_reaches_module_tests(self):
+        default, = self.plan('std', module='core')
+        self.assertEqual(default.command[default.command.index('--run-timeout') + 1], '1200')
+        stage, = self.plan('std', module='core', run_timeout=3600)
+        self.assertEqual(stage.command.count('--run-timeout'), 1)
+        self.assertEqual(stage.command[stage.command.index('--run-timeout') + 1], '3600')
+
     def run_stage(self, code, timeout=5, **options):
         stage = RUNNER['Stage']('probe', [sys.executable, '-c', code], **options)
         with redirect_stdout(io.StringIO()):

@@ -648,6 +648,50 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     Swag.require(Math.abs(linearRed(shaded, outX, outY) - linearRed(flat, outX, outY)) < 0.03)
 }
 
+// A one-sided rectangle facing the ground draws no view on its +Y face, which sees only what it
+// leaves dark, and still shadows the ground through its -Y face, whose view now comes third. The
+// light hangs 30 cm above a square caster of one meter: the ground at X = 0.9, seen beside the
+// caster, has the whole rectangle behind it and goes dark; the ground at X = 3.5 sees all of it
+// and stays lit as without shadows.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    let rect:  [1] Light     = [Light{kind: .Rect, intensity: 4, width: 0.5, height: 0.5}]
+    let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({0, 1.3, 0}, {0, 0, 0}, {0, 0, 1}).inverted()]
+    let scene                = litGround(rect, place, occluder: true)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled  = false
+    renderer.settings.solarSky.enabled     = false
+    renderer.settings.toneMapper           = .Clamp
+    renderer.settings.environmentIntensity = 0
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: LitSize, height: LitSize})
+    defer gpu.destroyTarget(target)
+    let camera = overhead({1.5, 0, 0})
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let shadowed = expect gpu.readTarget(target)
+    Swag.require(renderer.shadows.viewCount == 5 and renderer.lightGrid.gpuLights[0].words[15] == 0x3B)
+
+    renderer.settings.shadows.enabled = false
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let open             = expect gpu.readTarget(target)
+    let viewProjection   = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let (darkX, darkY)   = pixelOf(viewProjection, {0.9, 0, 0}, LitSize)
+    let (litX, litY)     = pixelOf(viewProjection, {3.5, 0, 0}, LitSize)
+    let under            = linearRed(open, darkX, darkY)
+    Swag.require(under > 0.05, "the rectangle does not light the ground beside the caster")
+    Swag.require(linearRed(shadowed, darkX, darkY) < 0.1 * under, "the -Y face does not shadow the ground")
+    Swag.require(linearRed(open, litX, litY) > 0.001, "the rectangle does not light the far ground")
+    Swag.require(Math.abs(linearRed(shadowed, litX, litY) - linearRed(open, litX, litY)) < 0.01 * linearRed(open, litX, litY) + 1e-4, "the open ground is darker with shadows")
+}
+
 // The raster shadow map should carry the tint of a thin pane onto the lit ground. Sample the
 // ground away from the screen projection of the pane itself.
 #[Swag.TestTag("integration.renderer.vulkan")]

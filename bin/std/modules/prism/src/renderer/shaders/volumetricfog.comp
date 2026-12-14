@@ -205,7 +205,7 @@ struct FogLight
     float spotScale;
     float spotOffset;
     uint  shadowViews;
-    uint  slot;          // Index among the directional lights.
+    uint  slot;          // Index among the directional lights; for other local lights, the cube faces with a view.
     float extentX;
     float extentY;
     bool  twoSided;
@@ -438,19 +438,24 @@ float cascadeVisibility(ScreenView view, FogLight light, vec3 position, float de
 }
 
 // Returns the share of the local `light` that reaches `position`, `fromLight` away from it: its
-// spot view, or the cube face of the major axis in the order +X, -X, +Y, -Y, +Z, -Z.
+// spot view, or the cube face of the major axis in the order +X, -X, +Y, -Y, +Z, -Z. A one-sided
+// light has no view on the faces wholly behind it, where it lights nothing.
 float localVisibility(ScreenView view, FogLight light, vec3 fromLight)
 {
     uint shadowView = light.shadowView;
     if (light.kind != FogLightSpot)
     {
         vec3 a = abs(fromLight);
+        uint face;
         if (a.x >= a.y && a.x >= a.z)
-            shadowView += fromLight.x > 0.0 ? 0u : 1u;
+            face = fromLight.x > 0.0 ? 0u : 1u;
         else if (a.y >= a.z)
-            shadowView += fromLight.y > 0.0 ? 2u : 3u;
+            face = fromLight.y > 0.0 ? 2u : 3u;
         else
-            shadowView += fromLight.z > 0.0 ? 4u : 5u;
+            face = fromLight.z > 0.0 ? 4u : 5u;
+        if ((light.slot & (1u << face)) == 0u)
+            return 1.0;
+        shadowView += uint(bitCount(light.slot & ((1u << face) - 1u)));
     }
 
     float lit = shadowViewVisibility(view, shadowView, light.position + fromLight);

@@ -217,6 +217,7 @@ struct Renderer
     transparentVisibilityPipeline: PipelineHandle
     transparentVisibilityFilterPipeline: PipelineHandle
     glassReflectionPipeline: PipelineHandle
+    glassReflectionLights:    GlassReflectionLights
     glassRefractionPipeline: PipelineHandle
     alphaClearPipeline:   PipelineHandle
     alphaResolvePipeline: PipelineHandle
@@ -510,6 +511,7 @@ impl Renderer
         .device.destroyPipeline(.transparentVisibilityPipeline)
         .device.destroyPipeline(.transparentVisibilityFilterPipeline)
         .device.destroyPipeline(.glassReflectionPipeline)
+        .glassReflectionLights.data.release(.device)
         .device.destroyPipeline(.glassRefractionPipeline)
         .device.destroyPipeline(.alphaClearPipeline)
         .device.destroyPipeline(.alphaResolvePipeline)
@@ -1725,7 +1727,9 @@ impl Renderer
                 }
 
                 let volume = probes.irradiance.isValid() ? me.globalIllumination.probeVolumeIndex() : 0
-                glassReflections = GlassReflectionPass{pipeline: me.glassReflectionPipeline, constants: me.rayScene.constants()}
+                let localLights = try me.glassReflectionLights.prepare(me.device, me.rayScene.frameLocalLights.toSlice())
+                glassReflections = GlassReflectionPass{pipeline: me.glassReflectionPipeline,
+                                                       constants: {me.rayScene.constants(), localLights}}
                 transparentPass.reflections = glassReflections.declare(graph, top, probes, volume, width, height,
                                                                        me.settings.tracedReflections, glassBounds, frame.viewProjection)
                 transparentPass.frame.glassTextures[2] = glassReflections.grid[0]

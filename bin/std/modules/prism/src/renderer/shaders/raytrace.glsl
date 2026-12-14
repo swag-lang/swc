@@ -24,6 +24,9 @@ PRISM_PUSH_CONSTANTS
     uvec4 lightTables;     // Emissive triangles, their alias table, punctual lights and vertex page shift.
     uvec4 passTables;      // Entries and values of the pass.
     uvec4 passParams;      // Width and height of the frame, frame or sample index, flags.
+#ifdef TRACE_GLASS_LIGHTS
+    uint glassLightIndex;
+#endif
 };
 
 struct TraceFrameData

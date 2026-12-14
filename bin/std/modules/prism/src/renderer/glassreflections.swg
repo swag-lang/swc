@@ -1,12 +1,104 @@
 #global internal
 
-using Core.Math
+using Core, Core.Math
+
+struct GlassReflectionConstants
+{
+    trace:       TraceConstants
+    localLights: u32
+}
+
+// A world-space hierarchy of point and spot lights for the positions reached by glass rays.
+// The view light grid only covers the current frustum. Light indices here address the existing
+// traced light table, whose directional prefix is added in the shader.
+struct GlassReflectionLights
+{
+    inputs: Array!{TracedLight}
+    data:   ElementArray
+    active: bool
+}
+
+impl GlassReflectionLights
+{
+    mtd prepare(device: IDevice, lights: [..] const TracedLight)->u32 fail
+    {
+        if not lights.count
+        {
+            return 0
+        }
+
+        if lights.count == .inputs.count and Memory.compare(lights.buffer, .inputs.toSlice().buffer, lights.count * #sizeof(TracedLight)) == 0
+        {
+            return .active ? .data.descriptor.index : 0
+        }
+
+        var boxes: Array!{Bounds}
+        var indices: Array!{u32}
+        for light, index in lights
+        {
+            if light.kind == cast(u32, LightKind.Point) or light.kind == cast(u32, LightKind.Spot)
+            {
+                boxes.add(Bounds{min: light.position, max: light.position})
+                indices.add(cast(u32, index))
+            }
+        }
+
+        if not boxes.isEmpty()
+        {
+            var nodes: Array!{BvhNode}
+            var order: Array!{u32}
+            discard buildBvh(boxes.toSlice(), 0, ref nodes, ref order)
+
+            // Header, three texels per node, then the original local light indices in leaf order.
+            let firstIndex = 1 + nodes.count * 3
+            var elements: Array!{Vector4}
+            elements.resize(firstIndex + indices.count)
+            elements[0].x = cast #bit (f32, cast(u32, firstIndex))
+            for item, index in order
+            {
+                elements[firstIndex + index].x = cast #bit (f32, indices[item])
+            }
+
+            // The children follow the parent. Fill their peak intensities before the parent's.
+            for index in reversed(nodes.count)
+            {
+                let node = nodes[index]
+                let at   = 1 + index * 3
+                var peak: f32
+                if node.count
+                {
+                    for offset in node.count
+                    {
+                        let radiance = lights[indices[order[node.first + offset]]].radiance
+                        peak = Math.max(peak, radiance.x + radiance.y + radiance.z)
+                    }
+                }
+                else
+                {
+                    let left = 1 + node.first * 3
+                    peak = Math.max(elements[left + 2].x, elements[left + 5].x)
+                }
+
+                elements[at]     = {node.lo.x, node.lo.y, node.lo.z, cast #bit (f32, node.first)}
+                elements[at + 1] = {node.hi.x, node.hi.y, node.hi.z, cast #bit (f32, node.count)}
+                elements[at + 2].x = peak
+            }
+
+            try .data.write(device, elements.toSlice())
+        }
+
+        .inputs.clear()
+        .inputs.add(lights)
+        .active = not boxes.isEmpty()
+        return .active ? .data.descriptor.index : 0
+    }
+}
 
 // Shares the mirror reflections of the foremost glass with the transparent forward pass.
 struct GlassReflectionPass
 {
     pipeline:  PipelineHandle
-    constants: TraceConstants
+    constants: GlassReflectionConstants
     output:    GraphResource
     extent:    [2] u32
     grid:      [2] u32
@@ -69,10 +161,10 @@ impl GlassReflectionPass
         .extent = [right - left, topRow - bottom]
         .grid = [left | (bottom << 16), columns | (rows << 16)]
         .output = graph.createTexture("glass reflections", {width: .extent[0], height: .extent[1], format: .Rgba16Float, storage: true})
-        .constants.passParams    = [columns, rows, volume, region[0]]
-        .constants.passTables[1] = cast #bit (u32, settings.distance)
-        .constants.passTables[2] = cast #bit (u32, Math.min(settings.maxRoughness, MirrorRoughness))
-        .constants.passTables[3] = region[1]
+        .constants.trace.passParams    = [columns, rows, volume, region[0]]
+        .constants.trace.passTables[1] = cast #bit (u32, settings.distance)
+        .constants.trace.passTables[2] = cast #bit (u32, Math.min(settings.maxRoughness, MirrorRoughness))
+        .constants.trace.passTables[3] = region[1]
         let pass = graph.addPass("glass reflections", .Compute)
         graph.read(pass, top)
         if probes.irradiance.isValid()
@@ -92,7 +184,7 @@ impl IRenderPass for GlassReflectionPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         var constants = .constants
-        constants.passTables[0] = graph.storageDescriptor(.output).index
+        constants.trace.passTables[0] = graph.storageDescriptor(.output).index
         commands.setPipeline(.pipeline)
         commands.setPushConstants(constants)
         commands.dispatch((.extent[0] + 7) / 8, (.extent[1] + 7) / 8)

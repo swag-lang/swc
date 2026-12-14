@@ -779,7 +779,8 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
 
     let dark = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
     scene.lights.add(Prism.Light{kind: .Directional, intensity: 8})
-    scene.roots.add(cast(u32, scene.nodes.count))
+    let source = cast(u32, scene.nodes.count)
+    scene.roots.add(source)
     scene.nodes.add(Prism.Node{light: 0, rotation: Quaternion.fromAxisAngle({0, 1, 0}, side)})
     let lit = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
 
@@ -790,6 +791,33 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     Swag.require(dark.r < 3 and lit.r > 30 and lit.r > lit.g * 3 and lit.r > lit.b * 3,
                  "direct light on the off-screen panel is missing from the glass reflection")
     Swag.require(shadowed.r < lit.r / 3, "the glass reflection misses the shadow on the panel")
+
+    scene.nodes[source + 1].translation.y = 2
+    scene.nodes[source].translation = {0.85, 0, 0.76}
+    scene.lights[0] = Prism.Light{kind: .Point, intensity: 25, range: 3.5}
+    let point = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    Swag.require(point.r > 30 and point.r > point.g * 3 and point.r > point.b * 3,
+                 "the glass reflection misses the local light on the off-screen panel")
+
+    // The local source is after the remote sources in submission order, beyond the search budget.
+    scene.roots.swap(1, 2)
+    for light in 24
+    {
+        let index = cast(u32, scene.lights.count)
+        scene.lights.add(Prism.Light{kind: .Point, intensity: 25, range: 2})
+        let node = cast(u32, scene.nodes.count)
+        scene.roots.insertAt(0, node)
+        scene.nodes.add(Prism.Node{light: index, translation: {10 + cast(f32, light) * 3, 0, -11}})
+    }
+
+    let crowded = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    Swag.require(point == crowded, "remote lights change the nearby point light in the glass reflection")
+
+    scene.lights[0].kind = .Spot
+    let spot = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    scene.nodes[source + 1].translation.y = 0
+    let spotShadow = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    Swag.require(spot.r > 30 and spotShadow.r < spot.r / 3, "the glass reflection misses the spot light or its shadow")
 }
 
 // A closed volume can see the lighting environment through its exit surface. The two

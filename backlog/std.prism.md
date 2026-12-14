@@ -801,7 +801,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Vulkan at 384x384 with one directional light, the median of three glass pass medians is
   0.70 ms before and 0.75 ms after. Vitrine, Commercial Refrigerator, A Beautiful Game and
   Stained Glass Lamp under the shared panorama keep their previous pixels at three angles.
-  Local lights need a spatial light lookup for off-screen reflection hits.
+- The glass reflection pass finds point and spot lights in a world-space hierarchy over their
+  positions. Bounding each branch's incident irradiance lets the traversal skip it once two
+  stronger candidates have been found. The pass visits up to 24 nodes and traces up to two local
+  shadows per reflected hit. It rebuilds the hierarchy when the local light records change.
+  In the off-screen panel control, the mean red channel rises from 0 to 114 display codes.
+  Cycles gives 126 and Babylon.js stays near zero in the same patch. A blocker darkens the
+  panel in both Prism and Cycles. The captures match with 128 remote lights added, and 18
+  orbit frames match after reversing submission. At 800x500 on software Vulkan, the median
+  glass pass goes from 1.11 to 1.17 ms with one light and from 1.14 to 1.99 ms with 128 remote
+  lights added. With 129 nearby lights the new pass takes 2.40–3.36 ms across three runs and
+  matches across reversed submission. A dense group of nearby lights still needs a way to
+  estimate contributions beyond the two selected lights.
 - Progress: with the G-buffer available, transmission reads its opaque depth at the projected
   exit. A sample in front of the glass falls back to the unobstructed view at the entry pixel.
   The Vulkan regression moves a red card from in front of a clear pane to behind its exit point.

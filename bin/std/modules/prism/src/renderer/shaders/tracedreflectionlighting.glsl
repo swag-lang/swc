@@ -1,3 +1,13 @@
+void accumulateReflectedLight(TraceSurface s, vec3 wo, TraceLightSample light, inout vec3 result)
+{
+    vec3 value = traceEvaluate(s, wo, light.direction) * light.radiance;
+    if (all(equal(value, vec3(0.0))))
+        return;
+    if (traceAny(traceOffset(s.position, s.geometric, light.direction), light.direction, light.distance * (1.0 - 1e-3)))
+        return;
+    result += value;
+}
+
 // Returns the light the punctual lights of the traced scene send from surface `s` toward `wo`,
 // each light's shadow traced.
 vec3 reflectedDirectLight(TraceSurface s, vec3 wo, uint lightCount)
@@ -5,13 +15,7 @@ vec3 reflectedDirectLight(TraceSurface s, vec3 wo, uint lightCount)
     vec3 result = vec3(0.0);
     for (uint i = 0u; i < lightCount; i++)
     {
-        TraceLightSample light = tracePunctual(i, s.position);
-        vec3 value = traceEvaluate(s, wo, light.direction) * light.radiance;
-        if (all(equal(value, vec3(0.0))))
-            continue;
-        if (traceAny(traceOffset(s.position, s.geometric, light.direction), light.direction, light.distance * (1.0 - 1e-3)))
-            continue;
-        result += value;
+        accumulateReflectedLight(s, wo, tracePunctual(i, s.position), result);
     }
 
     return result;

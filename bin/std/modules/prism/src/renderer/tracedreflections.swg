@@ -125,12 +125,16 @@ impl TracedReflections
     // screen-space passes whose G-buffer they read.
     func supports(features: DeviceFeatures)->bool => features.rayQuery and ScreenSpaceLighting.supports(features)
 
-    private func rayShaderSource(thinGlass: bool = false)->String
+    private func rayShaderSource(thinGlass: bool = false, glassLights: bool = false)->String
     {
         var source = String.from("#version 450\n#define TRACED_REFLECTION_TRACE\n")
         if thinGlass
         {
             source += "#define TRACE_THIN_GLASS\n"
+        }
+        if glassLights
+        {
+            source += "#define TRACE_GLASS_LIGHTS\n"
         }
 
         source += cast(string, RayScene.ShaderSource)
@@ -145,10 +149,10 @@ impl TracedReflections
 
     func createGlassPipeline(device: IDevice)->PipelineHandle fail
     {
-        var source = rayShaderSource()
+        var source = rayShaderSource(glassLights: true)
         source += cast(string, GlassSource)
         return try device.createComputePipeline({shaders: {glslCompute: source},
-                                                 pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+                                                 pushConstantBytes: cast(u32, #sizeof(GlassReflectionConstants))})
     }
 
     // Compiles the pipelines and creates the parameter buffer, once, then writes the parameters

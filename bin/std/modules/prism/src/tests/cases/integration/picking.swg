@@ -45,6 +45,8 @@ using Core, Core.Math
     Swag.require(sample.instance == front and Math.abs(sample.position.z - 1) < 1e-4)
     Swag.require(sample.position.y < 0 and sample.depth > 0 and sample.depth < 1)
     Swag.require(not first.hit(79, 0).isValid() and not first.hit(80, 0).isValid())
+    let pixel = expect renderer.pickPixel(ref world, camera, 80, 64, 32, 40)
+    Swag.require(pixel.instance == sample.instance and (pixel.position - sample.position).length() < 1e-4)
 
     world.setTransform(front, Matrix4x4.createTranslation({4, 0, 1}))
     let second   = expect renderer.renderPicking(ref world, camera, target, {})
@@ -52,4 +54,6 @@ using Core, Core.Math
     Swag.require(revealed.instance == back and Math.abs(revealed.position.z) < 1e-4)
     Swag.require(revealed.depth > sample.depth)
     Swag.require((first.hit(32, 40)).instance == front)
+    let revealedPixel = expect renderer.pickPixel(ref world, camera, 80, 64, 32, 40)
+    Swag.require(revealedPixel.instance == back and (revealedPixel.position - revealed.position).length() < 1e-4)
 }

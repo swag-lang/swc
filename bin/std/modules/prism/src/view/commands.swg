@@ -77,7 +77,7 @@ struct ViewCommands
         late camera:          *OrbitCamera     // Host camera to read and update.
         late cameraChanged:   func||()->CameraChange     // Called after updating the camera to request or schedule a frame.
         cameraReady:          bool = true      // Whether the camera is usable when the target is registered.
-        samplePresentedFrame: maybe func||(x: u32, y: u32, expectedFrame: u64)->ViewPick     // Picks from the host's displayed snapshot. Defaults to [[Prism.View.pick]].
+        samplePresentedFrame: maybe func||(x: u32, y: u32, expectedFrame: u64)->ViewPick     // Picks from the host's presented frame. Defaults to [[Prism.View.pickFrame]].
     }
 }
 
@@ -185,7 +185,7 @@ impl ViewCommands
                     {
                         let sample = provider.samplePresentedFrame
                         let result = sample ? sample(input.x, input.y, input.frame) :
-             provider.view.pick(input.x, input.y, input.frame)
+             provider.view.pickFrame(input.x, input.y, input.frame)
                         try receive(result)
                     }
                 }},

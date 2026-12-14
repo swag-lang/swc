@@ -179,13 +179,6 @@ impl VulkanDevice
         return {text: glsl, stage: stage, fileName: fileName, dialect: .Implicit, features: .shaderFeatures}
     }
 
-    // Returns the SPIR-V of one stage of Prism GLSL: found in a tier, else compiled now.
-    mtd compileStage(text: string, stage: Vulkan.Shader.Stage, fileName: string)->Array!{u32} fail
-    {
-        let glsl = try .stageText(text)
-        return try .loadStage(.stageSource(glsl, stage, fileName))
-    }
-
     // Returns the SPIR-V of `source`: found in a tier, else compiled on the calling thread, which
     // waits for it.
     mtd loadStage(source: Vulkan.Shader.Source)->Array!{u32} fail

@@ -44,6 +44,7 @@ struct ViewStatus
         startupFailed:    bool       // Whether the renderer failed to open.
         failure:          String     // Startup or frame failure, or an empty string.
         drawnMeshRegions: u32        // Regional geometry draws in the completed frame, zero before a frame or on failure.
+        worldHandoffs:    u64        // Hand-offs from attached [[Prism.WorldHandoff]] values applied up to the completed frame.
     }
 }
 
@@ -176,6 +177,12 @@ internal func resetViewCooks(log: *ViewActivityLog)
 // for the GPU. Only the latest request is drawn: a request made while a frame renders replaces
 // any earlier one still waiting. The device lives on the view's thread, so the view never
 // touches the graphics context of the caller. Call every method from one thread.
+//
+// A frame draws a [[Prism.RenderWorld]]. By default the view extracts it from its scene and
+// poses it with the players of [[Prism.View.setAnimation]]. A program whose own thread changes
+// the scene every frame keeps the world itself and hands its changes over through a
+// [[Prism.WorldHandoff]] attached with [[Prism.View.attachWorld]]. Either way, bringing the world
+// up to date is the first job of the frame's task graph, before culling, sorting and recording.
 #[Swag.Opaque, Swag.NoCopy]
 struct View
 {
@@ -185,6 +192,8 @@ struct View
     pickReady: Sync.Event     // Signaled when the worker answered a pick request.
     activity:  ViewActivityLog
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
+    handoffMutex: Swag.Mutex     // Guards `handoff`; the worker holds it while it receives.
+    handoff:   maybe *WorldHandoff     // Where frames take their world from; null to extract it from the scene.
     mutex:     Swag.Mutex     // Guards every field below.
 
     startupFailed:    bool             // Terminal failure before the view could process requests.
@@ -213,6 +222,7 @@ struct View
     frameSerial:      u64
     framePending:     bool
     drawnMeshRegions: u32
+    worldHandoffs:    u64            // Hand-offs applied up to the completed frame.
     failure:          String         // Why the device or the last frame failed.
     stats:            FrameStats     // Last frame the renderer measured.
 
@@ -388,6 +398,36 @@ impl View
         .players.clear()
         .players.add(players)
         .playersSet = true
+    }
+
+    // Draws the frames requested from now on from the world that `handoff` carries, instead of
+    // the one the view extracts from its scene and poses with its players.
+    //
+    // The thread that changes the scene keeps a [[Prism.RenderWorld]] extracted from the scene
+    // given to [[Prism.View.setScene]], changes it, and calls [[Prism.WorldHandoff.publish]] after
+    // each of its frames, at its own pace. Each frame of the view first applies what was published
+    // since the frame before, as the first job of its graph, so no lock stands between that thread
+    // and the renderer: a frame draws one published state as a whole, never an earlier one than
+    // the frame before. Players set with [[Prism.View.setAnimation]] wait until the hand-off is
+    // detached, and picks read the world of the latest frame.
+    //
+    // The view borrows `handoff` until [[Prism.View.detachWorld]] or [[Prism.View.close]]. A
+    // hand-off feeds one view; attaching another one starts from its next whole copy.
+    mtd attachWorld(handoff: *WorldHandoff)
+    {
+        Sync.scopedLock(ref .handoffMutex)
+        .handoff = handoff
+    }
+
+    // Goes back to the world the view extracts from its scene, for the frames requested from now
+    // on.
+    //
+    // Once this returns, the view no longer reads the hand-off it had, which may be released.
+    // Attaching the same hand-off again resumes from what the view had received.
+    mtd detachWorld()
+    {
+        Sync.scopedLock(ref .handoffMutex)
+        .handoff = null
     }
 
     // Lights the frames requested from now on with the equirectangular radiance panorama `image`,
@@ -580,9 +620,10 @@ impl View
     //
     // Callable from the thread that owns the view while frames render, for a user interface or a
     // benchmark. Besides the renderer's jobs, the view's thread marks `extract` and `upload` when
-    // a scene arrives, `animation` when it poses the scene, and `readback`, the copy of a frame
-    // for [[Prism.View.takeFrame]], which counts in the frame after it. Empty until a frame was
-    // measured; see [[Prism.FrameStats]].
+    // a scene arrives, `animation` when it poses the scene, `receive` when it applies an attached
+    // [[Prism.WorldHandoff]], and `readback`, the copy of a frame for [[Prism.View.takeFrame]],
+    // which counts in the frame after it. Empty until a frame was measured; see
+    // [[Prism.FrameStats]].
     mtd frameStats()->FrameStats
     {
         Sync.scopedLock(ref .mutex)
@@ -598,7 +639,7 @@ impl View
     {
         Sync.scopedLock(ref .mutex)
         return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
-                failure: .failure, drawnMeshRegions: .drawnMeshRegions}
+                failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs}
     }
 
     // Reads resource preparation counters without clearing [[Prism.View.takeActivity]].
@@ -747,13 +788,10 @@ private impl View
 
         view.ready.signal()
 
-        // The scene is kept for later updates; frames draw from the world extracted from it.
+        // The scene is kept for later updates; frames draw from the world extracted from it, or
+        // from the one an attached hand-off carries.
         var scene:         Scene
-        var world:         RenderWorld
-        var rig:           AnimationRig
-        var pose:          AnimationInstance
-        var players:       Array!{AnimationPlayer}
-        var posed:         bool     // Whether the world holds the pose of `players`.
+        var worlds:        ViewWorlds
         var recent:        [3] RenderedViewFrame
         var latest:        u32
         var pickRequests:  Array!{PickRequest}
@@ -801,6 +839,7 @@ private impl View
             var sharedSlot:     u32
             var uploadSettings: RenderSettings
             var pipelineStatistics = false
+            var mirrored = false
             scope
             {
                 Sync.scopedLock(ref view.mutex)
@@ -849,10 +888,10 @@ private impl View
 
                 if view.playersSet
                 {
-                    players.clear()
-                    players.add(view.players.toSlice())
+                    worlds.players.clear()
+                    worlds.players.add(view.players.toSlice())
                     view.playersSet = false
-                    posed = false
+                    worlds.posed    = false
                 }
 
                 if view.relight
@@ -870,6 +909,14 @@ private impl View
                 }
             }
 
+            // Read after the request, so a request made once the hand-off is detached never
+            // draws it.
+            scope
+            {
+                Sync.scopedLock(ref view.handoffMutex)
+                mirrored = view.handoff != null
+            }
+
             for pick in pickRequests
             {
                 var result = ViewPick{frameRequest: recent[latest].request.serial}
@@ -877,7 +924,7 @@ private impl View
                 {
                     for ref rendered in recent where rendered.request.serial == pick.frame
                     {
-                        result = pickRenderedFrame(ref renderer, ref world, ref pose, ref posed, not scene.animations.isEmpty(), rendered, pick)
+                        result = pickRenderedFrame(ref renderer, ref worlds, mirrored, not scene.animations.isEmpty(), rendered, pick)
                         break
                     }
                 }
@@ -932,7 +979,7 @@ private impl View
                 scene      = #move deref newScene
                 Memory.delete(newScene)
                 let extracting = profiler.beginJob("extract")
-                world.extract(ref scene)
+                worlds.extracted.extract(ref scene)
                 profiler.endJob(extracting)
 
                 let uploading = profiler.beginJob("upload")
@@ -944,10 +991,10 @@ private impl View
 
                 profiler.endJob(uploading)
 
-                rig  = AnimationRig.create(ref scene)
-                pose = AnimationInstance.create(ref rig)
-                pose.bind(ref world)
-                posed = false
+                worlds.rig  = AnimationRig.create(ref scene)
+                worlds.pose = AnimationInstance.create(ref worlds.rig)
+                worlds.pose.bind(ref worlds.extracted)
+                worlds.posed = false
             }
 
             // Bake the new environment, or go back to the studio.
@@ -966,24 +1013,12 @@ private impl View
                 }
             }
 
-            // Pose the scene when its players changed; without players it takes its rest pose.
-            if not posed
-            {
-                let animating = profiler.beginJob("animation")
-                pose.players.clear()
-                pose.players.add(players.toSlice())
-                pose.evaluate(ref world)
-                renderer.shadows.retainedViews = 0
-                profiler.endJob(animating)
-                posed = true
-            }
-
             if not requested
             {
                 continue
             }
 
-            hudState.updateModes(ref view.hud, request.settings, players.toSlice())
+            hudState.updateModes(ref view.hud, request.settings, worlds.players.toSlice())
 
             // A completed shader cook can replace a mask fallback between submissions.
             // Redraw its depth before trusting tiles produced by the previous pipeline.
@@ -1032,7 +1067,7 @@ private impl View
                 {
                     catch
                     {
-                        try renderViewRequest(ref renderer, ref world, slot.target, request, drawn.toSlice(), ref picking)
+                        try renderViewRequest(ref renderer, ref worlds, mirrored, view, slot.target, request, drawn.toSlice(), ref picking)
                         try vulkan.transferSharedTarget(slot, true)
                         sharedFrame = {sharedSlot, export}
                     } as error
@@ -1059,7 +1094,7 @@ private impl View
                         height = request.height
                     }
 
-                    try renderViewRequest(ref renderer, ref world, target, request, drawn.toSlice(), ref picking)
+                    try renderViewRequest(ref renderer, ref worlds, mirrored, view, target, request, drawn.toSlice(), ref picking)
                     let reading = profiler.beginWait("readback")
                     frame = try device.readTarget(target)
                     profiler.endJob(reading)
@@ -1087,7 +1122,7 @@ private impl View
                 let rendered = ref recent[latest]
                 rendered.request = request
                 rendered.players.clear()
-                rendered.players.add(players.toSlice())
+                rendered.players.add(worlds.players.toSlice())
             }
 
             if sharedFrame.slot
@@ -1109,6 +1144,7 @@ private impl View
             view.framePending     = true
             view.failure          = #move failure
             view.drawnMeshRegions = view.failure.isEmpty() ? renderer.drawnRegions : 0
+            view.worldHandoffs    = worlds.received
             if profiler.hasFrameStats()
             {
                 view.stats.copyFrom(renderer.frameStats())
@@ -1122,7 +1158,7 @@ private impl View
     }
 }
 
-private func pickRenderedFrame(renderer: *Renderer, world: *RenderWorld, pose: *AnimationInstance, posed: *bool, animated: bool, rendered: *const RenderedViewFrame, pick: PickRequest)->ViewPick
+private func pickRenderedFrame(renderer: *Renderer, worlds: *ViewWorlds, mirrored: bool, animated: bool, rendered: *const RenderedViewFrame, pick: PickRequest)->ViewPick
 {
     let request = ref rendered.request
     var result  = ViewPick{frameRequest: request.serial, width: request.width, height: request.height,
@@ -1132,16 +1168,17 @@ private func pickRenderedFrame(renderer: *Renderer, world: *RenderWorld, pose: *
         return result
     }
 
-    if animated
+    // The extracted world takes the pose of the picked frame again; a received one is not posed.
+    if animated and not mirrored
     {
-        pose.players.clear()
-        pose.players.add(rendered.players.toSlice())
-        pose.evaluate(world)
-        deref posed = false
+        worlds.pose.players.clear()
+        worlds.pose.players.add(rendered.players.toSlice())
+        worlds.pose.evaluate(ref worlds.extracted)
+        worlds.posed = false
     }
 
     renderer.settings = request.settings
-    result.surface    = catch renderer.pickPixel(world, request.camera, request.width, request.height, pick.x, pick.y)
+    result.surface    = catch renderer.pickPixel(worlds.world(mirrored), request.camera, request.width, request.height, pick.x, pick.y)
     {
         result.available = false
         result.inBounds  = false
@@ -1153,15 +1190,86 @@ private func pickRenderedFrame(renderer: *Renderer, world: *RenderWorld, pose: *
 }
 
 // Renders the same view to a shared or local target, publishing its optional editor snapshot.
-private func renderViewRequest(renderer: *Renderer, world: *const RenderWorld, target: TargetHandle, request: FrameRequest, overlays: [..] const IRenderOverlay, picking: *PickingBuffer) fail
+// The frame's graph first brings the world it draws up to date.
+private func renderViewRequest(renderer: *Renderer, worlds: *ViewWorlds, mirrored: bool, view: *View, target: TargetHandle, request: FrameRequest, overlays: [..] const IRenderOverlay, picking: *PickingBuffer) fail
 {
     renderer.settings = request.settings
+    let world   = worlds.world(mirrored)
+    let prepare = func|worlds, view, renderer, mirrored|(_: Threading.TaskJob) fail { worlds.prepare(view, renderer, mirrored) }
     if request.picking
     {
-        deref picking = try renderer.renderPicking(world, request.camera, target, request.background, overlays)
+        deref picking = try renderer.renderPickingPrepared(world, prepare, request.camera, target, request.background, overlays)
     }
     else
     {
-        try renderer.render(world, request.camera, target, request.background, overlays)
+        try renderer.renderPrepared(world, prepare, request.camera, target, request.background, overlays)
+    }
+}
+
+// The worlds the thread of a [[Prism.View]] draws, and what fills them.
+#[Swag.NoCopy]
+private struct ViewWorlds
+{
+    extracted: RenderWorld     // Extracted from the view's scene and posed by `players`.
+    mirror:    RenderWorld     // What the attached hand-off carried.
+    source:    maybe *WorldHandoff     // Hand-off `mirror` follows; only compared, never read.
+    rig:       AnimationRig
+    pose:      AnimationInstance
+    players:   Array!{AnimationPlayer}
+    posed:     bool     // Whether `extracted` holds the pose of `players`.
+    mirrored:  bool     // Whether the last frame drew `mirror`.
+    received:  u64      // Hand-offs applied to `mirror`.
+}
+
+private impl ViewWorlds
+{
+    // Returns the world a frame draws.
+    mtd world(mirrored: bool)->*RenderWorld => mirrored ? ref .mirror : ref .extracted
+
+    // Brings the world a frame draws up to date, as the first job of the frame's graph: applies
+    // to `mirror` what the hand-off attached to `view` carried since the frame before, or poses
+    // `extracted` with the players when they changed. A changed world, or a frame that draws the
+    // other world, drops the shadows the renderer retained.
+    mtd prepare(view: *View, renderer: *Renderer, mirrored: bool)
+    {
+        let profiler = renderer.profiler()
+        var changed  = mirrored != .mirrored
+        .mirrored = mirrored
+        if mirrored
+        {
+            let receiving = profiler.beginJob("receive")
+            defer profiler.endJob(receiving)
+            Sync.scopedLock(ref view.handoffMutex)
+            if let handoff = view.handoff
+            {
+                // Another hand-off starts from its next whole copy, not from what this one carried.
+                if handoff != .source
+                {
+                    .mirror.clear()
+                    .source = handoff
+                    changed = true
+                }
+
+                let count = handoff.receive(ref .mirror)
+                .received += count
+                changed = changed or count != 0
+            }
+        }
+        else if not .posed
+        {
+            // Without players the scene takes its rest pose.
+            let animating = profiler.beginJob("animation")
+            .pose.players.clear()
+            .pose.players.add(.players.toSlice())
+            .pose.evaluate(ref .extracted)
+            profiler.endJob(animating)
+            .posed  = true
+            changed = true
+        }
+
+        if changed
+        {
+            renderer.shadows.retainedViews = 0
+        }
     }
 }

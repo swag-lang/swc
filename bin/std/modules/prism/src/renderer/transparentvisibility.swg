@@ -31,23 +31,37 @@ impl TransparentVisibilityPass
     private const ScreenSource = #include("shaders/screenspace.glsl")
     private const FilterSource = #include("shaders/transparentvisibility.filter.comp")
 
+    // Returns the compute stage of the visibility trace.
+    func traceSource()->String
+    {
+        var result = String.from("#version 450\n")
+        result += cast(string, RayScene.ShaderSource)
+        result += cast(string, ScreenSource)
+        result += cast(string, RaySource)
+        result += cast(string, EmissionSource)
+        result += cast(string, Source)
+        return result
+    }
+
+    // Returns the compute stage of the visibility filter.
+    func filterSource()->String
+    {
+        var result = String.from("#version 450\n")
+        result += cast(string, EmissionSource)
+        result += cast(string, FilterSource)
+        return result
+    }
+
     func createPipeline(device: IDevice)->PipelineHandle fail
     {
-        var source = String.from("#version 450\n")
-        source += cast(string, RayScene.ShaderSource)
-        source += cast(string, ScreenSource)
-        source += cast(string, RaySource)
-        source += cast(string, EmissionSource)
-        source += cast(string, Source)
+        let source = TransparentVisibilityPass.traceSource()
         return try device.createComputePipeline({shaders: {glslCompute: source},
                                                  pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     }
 
     func createFilterPipeline(device: IDevice)->PipelineHandle fail
     {
-        var source = String.from("#version 450\n")
-        source += cast(string, EmissionSource)
-        source += cast(string, FilterSource)
+        let source = TransparentVisibilityPass.filterSource()
         return try device.createComputePipeline({shaders: {glslCompute: source},
                                                  pushConstantBytes: ScreenDispatch.PushConstantBytes})
     }

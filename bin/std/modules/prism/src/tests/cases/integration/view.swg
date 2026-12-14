@@ -253,6 +253,193 @@ func differentPixels(a, b: Pixel.Image)->u32
     }
 }
 
+// Returns a scene of `count` squares side by side along X, facing the default camera.
+func squareRow(count: u32)->Prism.Scene
+{
+    var result:    #returntype
+    var primitive: Prism.Primitive
+    let corners:   [4] Vector3 = [{-0.4, -0.4, 0}, {0.4, -0.4, 0}, {0.4, 0.4, 0}, {-0.4, 0.4, 0}]
+    let indices:   [6] u32     = [0, 1, 2, 0, 2, 3]
+    primitive.positions.add(corners)
+    primitive.indices.add(indices)
+    var mesh: Prism.Mesh
+    mesh.primitives.add(#move primitive)
+    result.meshes.add(#move mesh)
+    for index in count
+    {
+        result.nodes.add(Prism.Node{mesh: 0, translation: {cast(f32, index) - (count - 1) * 0.5, 0, 0}})
+        result.roots.add(index)
+    }
+
+    return result
+}
+
+// Squares the scene thread moves, and how far one of its frames moves them from the camera.
+const RowSquares = 4_u32
+const RowStep    = 0.02
+
+// What the thread that changes the scene shares with the test: nothing but the hand-off.
+struct MovingRow
+{
+    source:  RenderWorld
+    handoff: WorldHandoff
+    handles: Array!{InstanceHandle}
+    frames:  u32
+    done:    u32     // Raised atomically once the last frame was handed over.
+}
+
+// Moves every square to the depth of the frame, then publishes the frame without waiting for the
+// view, at a pace that lets frames of the view fall between publications.
+func moveRow(thread: *const Threading.Thread)
+{
+    let row = cast(*MovingRow, unwrap thread.userParam)
+    for frame in 1 to row.frames
+    {
+        let z = -cast(f32, frame) * RowStep
+        for handle, index in row.handles
+        {
+            row.source.setTransform(handle, Matrix4x4.createTranslation({cast(f32, index) - (RowSquares - 1) * 0.5, 0, z}))
+        }
+
+        discard row.handoff.publish(ref row.source)
+        if frame % 4 == 0
+        {
+            Threading.Thread.sleep(1_ms)
+        }
+    }
+
+    while not row.handoff.publish(ref row.source)
+    {
+        Threading.Thread.yield()
+    }
+
+    Swag.atomicStore(ref row.done, 1_u32)
+}
+
+// Requests a frame with its picking snapshot and returns the depth of the squares it shows
+// along the middle row, after requiring that every square shows and that they all stand at one
+// depth: the frame drew one state of the scene as a whole.
+func rowDepth(view: *View, camera: OrbitCamera)->f32
+{
+    const Width  = 64_u32
+    const Height = 16_u32
+    let serial = view.request(camera, Width, Height, {0, 0, 0, 1}, true)
+    var waiting: Time.Stopwatch
+    waiting.restart()
+    while view.status().completedFrame < serial
+    {
+        Swag.require(waiting.elapsedMilliseconds() < 30000)
+        Threading.Thread.sleep(1_ms)
+    }
+
+    let failure = view.frameFailure()
+    Swag.require(failure.isEmpty(), failure)
+    let picking = view.takePickingFrame(serial)
+    Swag.require(picking.size().width == Width)
+
+    var shown:  [RowSquares] bool
+    var result = 0_f32
+    var hits   = 0_u32
+    for x in Width
+    {
+        let pick = picking.sample(x, Height / 2, serial, serial)
+        if not pick.hit
+        {
+            continue
+        }
+
+        let depth = pick.surface.position.z
+        Swag.require(hits == 0 or Math.abs(depth - result) < 0.002, Format.toString("a frame shows squares at % and %", result, depth))
+        Swag.require(pick.surface.instance.slot < RowSquares)
+        shown[pick.surface.instance.slot] = true
+        result = depth
+        hits += 1
+    }
+
+    for square in shown
+    {
+        Swag.require(square)
+    }
+
+    return result
+}
+
+// A scene whose squares move every frame on a thread of the program reaches the view through a
+// hand-off, without a lock between that thread and the renderer: each frame shows one frame of
+// the scene as a whole, never an earlier one than the frame before, and the last frame shows the
+// last state handed over. Detaching goes back to the scene's own world and reattaching resumes;
+// once detached, the hand-off can be released while the view keeps rendering. Repeated, so that
+// the scene thread, the view's thread and the workers of its frame graph interleave every way.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Runs   = 6
+    const Frames = 100_u32
+
+    let view = expect View.open(shaderFallbacks: false)
+    defer View.close(view)
+    view.setRenderSettings(frameEqualitySettings())
+    var scene = squareRow(RowSquares)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var authored = squareRow(RowSquares)
+    view.setScene(#move scene)
+    Swag.require(Math.abs(rowDepth(view, camera)) < 0.002)
+
+    var received = 0_u64
+    for run in Runs
+    {
+        let row = Memory.new!{MovingRow}()
+        row.frames = Frames
+        row.source.extract(ref authored)
+        for node in authored.nodes.count
+        {
+            row.handles.add(row.source.instanceOf(cast(u32, node)))
+        }
+
+        // The rest pose goes first, so the first frame already has a world to draw.
+        Swag.require(row.handoff.publish(ref row.source))
+        view.attachWorld(ref row.handoff)
+        var thread: Threading.Thread
+        expect thread.init(ref moveRow, row)
+        expect thread.start()
+
+        var seen   = 1_f32
+        var frames = 0_u32
+        while true
+        {
+            let finished = Swag.atomicLoad(ref row.done) != 0
+            let depth    = rowDepth(view, camera)
+            Swag.require(depth <= seen + 0.002, Format.toString("a frame at % follows one at %", depth, seen))
+            seen = depth
+            frames += 1
+
+            // The scene's own world shows while the hand-off is detached; it resumes when attached.
+            if frames == 2
+            {
+                view.detachWorld()
+                Swag.require(Math.abs(rowDepth(view, camera)) < 0.002)
+                view.attachWorld(ref row.handoff)
+            }
+
+            if finished
+            {
+                break
+            }
+        }
+
+        thread.wait()
+        Swag.require(Math.abs(seen + cast(f32, Frames) * RowStep) < 0.002, Format.toString("run %: the last frame shows %", run, seen))
+        let status = view.status()
+        Swag.require(status.worldHandoffs > received)
+        received = status.worldHandoffs
+
+        view.detachWorld()
+        Memory.delete(row)
+        Swag.require(Math.abs(rowDepth(view, camera)) < 0.002)
+    }
+}
+
 // Exercises buffer reuse and resize through real Vulkan and OpenGL contexts. The readback is
 // an assertion on what OpenGL drew, after the frame has already crossed APIs on the GPU.
 #[Swag.TestTag("integration.renderer.vulkan.sharing")]

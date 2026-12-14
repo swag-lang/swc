@@ -80,6 +80,11 @@ func enumerate!{T}(query: func||(*u32, maybe [*] T)->VkResult)->Array!{T} fail
     return result
 }
 
+// The loader [[Vulkan.Loader.process]] returns, and whether it is loaded.
+private var g_ProcessLoader:      Loader
+private var g_ProcessLoaderReady: bool
+private var g_ProcessLoaderMutex: Swag.Mutex
+
 // Owns the system Vulkan loader and its entry points that need no instance.
 //
 // The loader library stays open while this value lives. Instance and device tables resolved
@@ -102,6 +107,25 @@ impl Loader
     //
     // Fails when the library is missing or does not export `vkGetInstanceProcAddr`.
     func load()->Loader fail => try loadFrom(LoaderLibraryName)
+
+    // Returns the system Vulkan loader of the process, loaded by the first call and kept until
+    // the process ends.
+    //
+    // Every device of the process resolves its tables through this one loader. Fails as
+    // [[Vulkan.Loader.load]] does, and the next call tries again. Safe to call from several
+    // threads.
+    func process()->*const Loader fail
+    {
+        g_ProcessLoaderMutex.lock()
+        defer g_ProcessLoaderMutex.unlock()
+        if not g_ProcessLoaderReady
+        {
+            g_ProcessLoader      = try load()
+            g_ProcessLoaderReady = true
+        }
+
+        return ref g_ProcessLoader
+    }
 
     // Loads a Vulkan loader from `path`, such as a loader shipped beside the application.
     func loadFrom(path: string)->Loader fail

@@ -147,10 +147,45 @@ impl TracedReflections
         return source
     }
 
+    // Returns the compute stage of the glass reflection trace.
+    private func glassSource()->String
+    {
+        var result = rayShaderSource(thinGlass: true, glassReflection: true)
+        result += cast(string, GlassSource)
+        return result
+    }
+
+    // Returns the compute stage of the reflection trace, which reads the probe volume.
+    private func traceSource()->String
+    {
+        var result = rayShaderSource(true)
+        result += cast(string, CacheSource)
+        result += cast(string, TraceSource)
+        return result
+    }
+
+    // Returns the compute stage of the screen-space pass `body`.
+    private func screenSource(body: string)->String
+    {
+        var text = String.from(cast(string, TracedReflections.CommonSource))
+        text += body
+        return ScreenSpaceLighting.source(text)
+    }
+
+    // Starts building the pipelines of the traces and of their screen-space passes on the shared
+    // task pool of `device`.
+    internal func preparePipelines(device: *VulkanDevice)
+    {
+        let texts: [4] String = [traceSource(), screenSource(cast(string, ResolveSource)), screenSource(cast(string, ComposeSource)), glassSource()]
+        for index in texts.count
+        {
+            device.prepareComputePipeline({shaders: {glslCompute: texts[index]}})
+        }
+    }
+
     func createGlassPipeline(device: IDevice)->PipelineHandle fail
     {
-        var source = rayShaderSource(thinGlass: true, glassReflection: true)
-        source += cast(string, GlassSource)
+        let source = glassSource()
         return try device.createComputePipeline({shaders: {glslCompute: source},
                                                  pushConstantBytes: cast(u32, #sizeof(GlassReflectionConstants))})
     }
@@ -165,16 +200,12 @@ impl TracedReflections
 
             // The trace starts with the traced scene, whose push constants it shares, and reads
             // the probe volume; the other passes are screen-space passes.
-            var trace = rayShaderSource(true)
-            trace += cast(string, CacheSource)
-            trace += cast(string, TraceSource)
+            let trace = traceSource()
             .tracePipeline = try device.createComputePipeline({shaders: {glslCompute: trace}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
 
             func compute(device: IDevice, body: string)->PipelineHandle fail
             {
-                var text = String.from(cast(string, TracedReflections.CommonSource))
-                text += body
-                let source = ScreenSpaceLighting.source(text)
+                let source = TracedReflections.screenSource(body)
                 return try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
             }
 

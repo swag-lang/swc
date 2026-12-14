@@ -2,7 +2,7 @@
 
 ## Host and workload
 
-The Release benchmark used the Prism renderer from `123f6a6eec` on Windows with the integrated
+The Release benchmark used the Prism renderer from `123f6a6eec` on Windows 11 build 26300 with the integrated
 Intel Arc Graphics of a Core Ultra 9 185H. The Vulkan adapter reports vendor `0x8086`, device
 `0x7d55`, driver `101.8860`, and Vulkan `1.4.348`. It exposes `VK_KHR_ray_query` and a separate
 compute queue family. The measured passes ran on the graphics queue.
@@ -24,6 +24,9 @@ yaw -20° and pitch 20°. The profiler retained 119 GPU samples for each run.
 | 8,192 emissive triangles | 1920 × 1080 | 9.61 / 11.37 | 10.29 / 12.10 |
 | 8,192 emissive triangles, run B | 640 × 360 | 0.81 / 1.10 | 0.96 / 1.27 |
 
+These are elapsed times for the ray-query configuration. Occlusion correctness still needs a
+scene with an opaque blocker, given the independent ray-query failures below.
+
 ## Sponza diffuse GI
 
 The checked-in Crytek Sponza fixture ran at 640 × 360 from authored camera 0, with
@@ -42,3 +45,72 @@ Software traversal changed the image by 9.60, 10.61, and 10.53 mean absolute RGB
 255 at the three budgets. The GI-off median GPU frame time was 3.54 ms. The ray-query times
 measure a path that supplied no visible diffuse GI in this scene. The image discrepancy must
 be resolved before using the times to compare traversal cost.
+
+The focused Release Vulkan integration for the Cornell room also failed at the luminance
+comparison. Earlier assertions confirmed that its software run used the software hierarchy and
+the ray-query run declared a read of the top-level acceleration structure. The separate
+one-triangle ray-query test read `{0, 0, 0, 0}` in place of its expected `{1, 7, 0.25, 0.25}` hit.
+Its first list writes through a bindless storage descriptor without declaring the write to the
+tracked encoder. The result stayed zero when an isolated replay added that write dependency
+before dispatch. The cause of the one-triangle failure remains open.
+
+## Streamed GI proxy batch size
+
+Sponza ran at 640 × 360 from camera 0 with `-load Streamed -defer-meshes true -samples 1
+-gi true -gi-proxy-error 0.000001 -environment-intensity 0` and a warm cook cache. The
+software BVH supplied the GPU probe trace in all arms. The fine proxy bound forces the
+same 262,268 traced triangles into 393 proxies, with 21.6 MB of fixed proxy levels.
+Only the triangle threshold and the maximum wait of a pending batch varied.
+
+| Batch thresholds (triangles / frames) | Updates | All proxies traced (ms) | CPU time in updates (ms) | Full detail (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 16,384 / 4 | 7 | 382–437 | 110–143 | 401–457 |
+| 65,536 / 8 | 4 | 387–446 | 107–125 | 405–467 |
+| 131,072 / 16 | 2 | 410–450 | 113–129 | 421–463 |
+
+The first default run after warming the cook cache took 1,359 ms to trace all proxies in
+eight updates, with 410 frames to full detail. The table shows the remaining three default
+runs and four runs for each alternative. Larger batches halve the number of updates in the
+repeats and postpone the last proxy, with no consistent reduction in CPU update time. The
+renderer keeps its 65,536 triangle and eight-frame thresholds.
+
+## Queue and Linux capability checks
+
+The Vulkan device reports a graphics family with one queue and a compute-only family with four
+queues. Both report 36 valid timestamp bits. The probe passes currently select the graphics queue.
+Moving them requires synchronizing the graphics uploads used by the trace and the previous
+frame's reads of the probe volume across queue families.
+
+An isolated prototype left the trace on graphics and moved relocation, irradiance, and distance
+blending to compute. It returned the probe data, constants, atlases, and temporary rays and
+schedule to graphics before the frame consumed them. Sponza camera 0 ran at 640 × 360, one
+sample per pixel and 65,536 rays per frame, with the screen-space passes and directional
+shadows enabled. Four runs in graphics, compute, compute, graphics order each rendered 16
+steady frames under Khronos synchronization validation with zero messages. The last GPU
+profile in each compute run showed 0.65–0.69 ms of overlap between the three probe passes
+and the G-buffer. The two graphics images matched byte for byte. The compute images differed
+from graphics by 0.352–0.369 mean absolute RGB codes out of 255 and from each other by 0.172.
+The candidate remains experimental. The early probe trace and the acceleration-structure
+builds stayed on graphics.
+
+The Vulkan encoder had been dropping queue-family transitions whose resource state stayed
+read-only. A command-capture regression checks that both the graphics release and the compute
+acquire reach `vkCmdPipelineBarrier2`. The bindless integration now waits for the graphics
+upload before reading its indirect arguments on compute and explicitly transfers staged mip
+texture ownership to the transfer family and back. All four bindless cases passed on the Arc
+under Khronos synchronization validation.
+
+The focused Windows checks used these commands with the checkout's Release compiler.
+
+```powershell
+python tools/tool.py std test prism -bc release --test-file device.queuefamilies.swg
+$env:VK_LAYER_PATH = (Get-Command glslc).Source | Split-Path
+$env:VK_LAYER_VALIDATE_SYNC = '1'
+python tools/tool.py std test prism -bc release --test-file bindless.swg --test-tag integration.renderer.vulkan
+```
+
+On Ubuntu 24.04 under WSL2, `GALLIUM_DRIVER=d3d12 glxinfo -B` reports hardware OpenGL on the same
+Intel Arc. It advertises `GL_EXT_memory_object_fd` and `GL_EXT_semaphore_fd`. The WSL Vulkan
+loader enumerates only llvmpipe, which lacks `VK_KHR_external_semaphore_fd`. WSL's virtual DRM
+node is `vgem`. This host cannot validate the opaque file descriptor sharing path used by Scope
+on Linux.

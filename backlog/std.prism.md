@@ -2870,6 +2870,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   largest 8 × 8 mean channel change from 60.73 to 8.55 codes. The seven active frames cost
   about 0.45 ms at the median, compared with 0.25–0.27 ms during immediate replacement.
   [LOD measurement](../docs/reports/prism/intel-arc-pixel-cost.md#geometry-lod-fade)
+- Evidence: on the same adapter with warm Crytek Sponza, a larger GI proxy batch cut the number
+  of updates from four to two. The default had the shorter median proxy load time in the warm
+  runs. [GPU measurements](../docs/reports/prism/intel-arc-ray-queries.md)
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
   the configured budget while the camera moves through Sponza and traverses the cell route.
@@ -3585,10 +3588,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Decision: probes, emissive lighting and traced reflections share `RayScene` and
   `shaders/raytrace.glsl`. They use a hierarchy per primitive and a hierarchy of the instances.
   The trace shader traverses either the GPU buffers or acceleration structures where supported.
-- Next: measure the emissive lighting pass with hardware ray queries on a GPU. Sample punctual,
-  sun and area lights through the same reservoirs where that wins. Evaluate the full forward
-  material shading on the kept sample, denoise the radiance and extend the pass to transparent
-  surfaces.
+- Evidence: on Intel Arc, the ray-query configuration with 8,192 emissive triangles took
+  0.81–0.93 ms at 640x360 and 9.61 ms at 1920x1080 for the emissive pass.
+  [Ray-query measurements](../docs/reports/prism/intel-arc-ray-queries.md#emissive-lighting)
+- Next: verify occlusion against an opaque blocker on hardware after isolating std.prism.037.
+  Sample punctual, sun and area lights through the same reservoirs where that wins. Evaluate the
+  full forward material shading on the kept sample, denoise the radiance and extend the pass to
+  transparent surfaces.
 - Done when: scenes with thousands of emissive triangles light opaque and transparent surfaces
   at interactive frame times on a mid-range GPU.
 - Related: std.prism.019, std.prism.020, std.prism.022, std.prism.023, std.prism.029
@@ -3759,9 +3765,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   frame time is 491 ms and 459 ms respectively. The Cornell integration comparison also passes.
   These runs exercise software traversal but do not measure it on a ray-query-free device. Traced
   reflections still require ray queries; there is no scene reflection capture or offline probe bake.
-- Next: measure the software path on a ray-query-free device, then compare lower probe-ray budgets
-  there with the ray-query path. Add parallax-corrected reflection captures and offline-baked probes
-  for static scenes.
+- Evidence: on Intel Arc, Sponza with hardware ray queries matched the GI-off image at all three
+  tested ray budgets. Software traversal produced diffuse bounce. The Cornell comparison failed
+  on the same adapter, and the isolated one-triangle query returned a zero result.
+  [Ray-query measurements](../docs/reports/prism/intel-arc-ray-queries.md#sponza-diffuse-gi)
+- Next: isolate the one-triangle failure on Intel before comparing traversal cost. Measure the
+  software path on a ray-query-free device. Add parallax-corrected reflection captures and
+  offline-baked probes for static scenes.
 - Done when: Sponza with ray queries turned off keeps the probes' bounce within an agreed error
   of the ray-query path, at a cost a device without ray tracing affords.
 - Related: std.prism.023, std.prism.031
@@ -3878,9 +3888,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Vulkan allocations remain separate even when resource lifetimes do not overlap. On first use
   of an imported resource the graph starts on the consuming queue. Its wait list covers only
   producers declared in the same frame; Vulkan uploads run outside that graph on graphics.
+- Evidence: an Intel Arc prototype overlapped the G-buffer with probe relocation and atlas blends
+  by 0.65–0.69 ms in the recorded frames, with clean synchronization validation. Its image varied
+  between compute runs while the graphics controls matched.
+  [Queue experiment](../docs/reports/prism/intel-arc-ray-queries.md#queue-and-linux-capability-checks)
 - Next: validate upload-to-build and previous-frame read-to-rebuild dependencies for the ray
-  scene on distinct queue families. Measure overlap between the probe update and the G-buffer
-  on a GPU with `asyncCompute`, including the previous frame's probe reads. Compare total frame time.
+  scene on distinct queue families. Isolate the blend mismatch, including the previous frame's
+  reads, before comparing total frame time on hardware.
   Measure peak transient memory and implement aliasing by lifetime without extending resource
   usage across frames.
 - Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on

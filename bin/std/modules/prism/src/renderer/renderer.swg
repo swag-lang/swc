@@ -1619,6 +1619,7 @@ impl Renderer
                                         format: .Rgba16Float,
                                         sampled: true,
                                         sampledDepth: depthSlot != null and not screenSpace}
+        overlayContext.sceneAttachments = {color: sceneColorDesc.format, samples: sceneColorDesc.samples}
 
         // One recorder per declared pass, in order: the shadow views first, as the shading passes
         // read the atlas they draw. The passes borrow this frame's locals, so their lists live in

@@ -332,7 +332,7 @@ impl IRenderOverlay for Overlay
 
         if not .created
         {
-            try .createPipelines(device)
+            try .createPipelines(device, context)
         }
 
         .retireBatches(device, context)
@@ -964,8 +964,9 @@ private impl Overlay
     const VertexShaders:   [KindCount] string = [#include("shaders/lines.vert"), #include("shaders/points.vert"), #include("shaders/rects.vert"), #include("shaders/glyphs.vert"), #include("shaders/wire.vert"), #include("shaders/solid.vert")]
     const FragmentShaders: [KindCount] string = [#include("shaders/lines.frag"), #include("shaders/points.frag"), #include("shaders/rects.frag"), #include("shaders/glyphs.frag"), #include("shaders/lines.frag"), #include("shaders/solid.frag")]
 
-    // Creates the pipelines once, when the device can draw them.
-    mtd createPipelines(device: IDevice) fail
+    // Creates the pipelines once, when the device can draw them, for the scene color of
+    // `context`; screen draws, and a scene color of other samples, specialize them when drawn.
+    mtd createPipelines(device: IDevice, context: *const OverlayContext) fail
     {
         .created = true
         let features = device.features()
@@ -995,6 +996,7 @@ private impl Overlay
                                         depthWrite: false,
                                         depthCompare: .LessEqual,
                                         blend: .Alpha,
+                                        attachments: context.sceneAttachments,
                                         pushConstantBytes: cast(u32, #sizeof(DrawPush))}
                 switch DepthPipelines[depth]
                 {

@@ -336,8 +336,12 @@ func gridOcclusionScene()->Scene
     writer.line({-2, -2, 0}, {0.25, -0.25, 7}, {0, 0, 1, 1}, 3)
     overlay.publish()
 
+    // The pipelines state the scene color they draw into, so that none is specialized when drawn.
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let misses = device.stats().variantMisses
     let overlays: [1] IRenderOverlay = [drawn]
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    Swag.require(device.stats().variantMisses == misses, "a debug pipeline is specialized at its first draw")
     let image = expect gpu.readTarget(target)
 
     let (boxX, boxY) = pixelOf(camera, {0, 0, 0})

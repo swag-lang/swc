@@ -63,6 +63,7 @@ namespace ViewerCommands
     const EditLocation      = "scope.explore.location"
     const ChooseFolder      = "scope.explore.chooseFolder"
     const OpenPlace         = "scope.explore.openPlace"
+    const Places            = "scope.places"
     const CopyLocation      = "scope.explore.location.copy"
     const OpenSystemFolder  = "scope.explore.location.openSystem"
     const RevealArchive     = "scope.explore.location.revealArchive"
@@ -246,6 +247,7 @@ impl ViewerWindow
                           ViewerCommands.OpenSystemFolder, ViewerCommands.RevealArchive],
                          menuSection: 1)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.OpenPlace, inMenu: false)
+            .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.Places, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.PinFolder, menuSection: 1)
 
             // The explorer's own sort, kind and view menus, and the actions of what it holds,
@@ -978,8 +980,8 @@ impl ViewerWindow
     {
         switch id
         {
-        case ViewerCommands.Open, ViewerCommands.OpenPlace, ViewerCommands.Explore,
-             ViewerCommands.Lens, ViewerCommands.About, ViewerCommands.Quit,
+        case ViewerCommands.Open, ViewerCommands.OpenPlace, ViewerCommands.Places,
+             ViewerCommands.Explore, ViewerCommands.Lens, ViewerCommands.About, ViewerCommands.Quit,
              ViewerCommands.FullScreen, ViewerCommands.Dismiss, ViewerCommands.GeneralOptions,
              ViewerCommands.ClearHistory, ViewerCommands.OnlineMovies, ViewerCommands.OnlineMusic:
             return false
@@ -1373,7 +1375,7 @@ impl ViewerWindow
             let eligible = exploring and not .explorer!.listing.isArchive and not .explorer!.listing.isFileStore
             let pinned   = eligible and .isFolderPinned(.explorer!.listing.path)
             name    = pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder
-            icon    = .commandGlyph(.Folder)
+            icon    = .commandGlyph(pinned ? .StarFilled : .Star)
             hidden  = not eligible
             checked = pinned
             toggle  = true
@@ -1389,10 +1391,14 @@ impl ViewerWindow
             icon   = .commandGlyph(.Folder)
             hidden = not exploring
 
+        case ViewerCommands.Places:
+            name   = texts.home_Places
+            icon   = .commandGlyph(.Folder)
+            hidden = .home.isLocallyVisible()
+
         case ViewerCommands.OpenPlace:
             name                 = texts.home_Places
             icon                 = .commandGlyph(.Folder)
-            hidden               = not exploring
             evt.argumentHelp     = "Use --path with an existing folder."
             evt.argumentRequired = true
 
@@ -1768,10 +1774,22 @@ impl ViewerWindow
             }
 
         case ViewerCommands.OpenPlace:
-            if .explorer and argument.count != 0 and Directory.exists(argument)
+            if argument.count != 0 and Directory.exists(argument)
             {
-                .explorer.navigate(argument)
+                if .isExploring()
+                {
+                    .explorer!.navigate(argument)
+                }
+                else
+                {
+                    .openExplorer(argument)
+                }
             }
+
+        // The home is the page of the places: leaving the file or the folder shows it.
+        case ViewerCommands.Places:
+            discard .endPdfPresentation()
+            .closeFile()
 
         case ViewerCommands.ReturnToExplorer:
             discard .endPdfPresentation()

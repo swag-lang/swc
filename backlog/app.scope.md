@@ -210,18 +210,6 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   changed folder is measured again.
 - Related: app.scope.024
 
-### app.scope.032 — Reach places from the crumb root and Home
-
-- Evidence: the breadcrumb starts at the first part of the path; Home lists recent folders but no
-  volumes. A viewer meant to stand in for the system's file explorer needs one place that lists
-  where files live.
-- Next: a Places menu opened from a mark before the first crumb, and a Places section on Home:
-  volumes with their free room (the foot already reads it with `Directory.freeSpace`), pinned
-  folders (app.scope.026) and the user's known folders. Unavailable volumes stay listed, faded.
-- Done when: every volume and pinned folder is one click from any Explorer and from Home, and an
-  unavailable place reports its failure only when opened.
-- Related: app.scope.026
-
 ### app.scope.033 — Let the linked Explorer fill several content cells
 
 - Evidence: the Linked Pane (Alt P), the linked mark, the pane's "follows" link and next/previous

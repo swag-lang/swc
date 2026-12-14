@@ -25,7 +25,11 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
     Swag.require(changed == 0)
 }
 
-// Folder pinning keeps its command identity and tooltip without drawing the command label.
+// Reports whether `button` measures its glyph and its air alone, without the command's words.
+func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x <= button.icon.sizeX + button.padding.x + button.padding.z
+
+// Folder pinning and the linked pane keep their command identity and tooltip without drawing the
+// command label, even once the command state has written its name on the button.
 #test
 {
     var host: Testing.HeadlessHost
@@ -37,10 +41,14 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
     window.applyLayout()
+    window.updateCommandState()
 
     Swag.require(explorer.pinFolder.isLocallyVisible())
-    Swag.require(explorer.pinFolder.name.text.isEmpty())
+    Swag.require(explorer.pinFolder.flags.has(.IconOnly))
+    Swag.require(iconOnlyWidth(explorer.pinFolder))
     Swag.require(explorer.pinFolder.toolTip == appStrings().explore_PinFolder)
+    Swag.require(explorer.paneButton.flags.has(.IconOnly))
+    Swag.require(iconOnlyWidth(explorer.paneButton))
 }
 
 // The caption action stays selected while the information sheet is open and closes it again.

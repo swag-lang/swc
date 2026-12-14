@@ -383,9 +383,13 @@ struct AppStrings
     home_ResumePage:                   string = "Resume at Page % of %"                                             // Action of the home card taking a paged document up again.
     home_ResumeShare:                  string = "Resume at % %%"                                                    // Action of the home card taking a document up again at a share read.
     home_PageShort:                    string = "p. % / %"                                                          // Page a document was left at, on a home tile.
-    home_Folders:                      string = "Folders"                                                           // Section label of the folders explored lately, on the home page.
-    home_Places:                       string = "Places"                                                            // Section label of the system's folders, on a first launch.
-    home_NoPlaces:                     string = "No known places are available."                                     // Note inside the Places menu when no system folder is available.
+    home_OpenSection:                  string = "Open"                                                              // Section label of the direct actions heading the home's places.
+    home_Pinned:                       string = "Pinned"                                                            // Section label of the folders the reader pinned, among the home's places.
+    home_Folders:                      string = "Folders"                                                           // Section label of the system's known folders, among the home's places.
+    home_Drives:                       string = "Drives"                                                            // Section label of the volumes of the machine, among the home's places.
+    home_RecentFolders:                string = "Recent Folders"                                                    // Section label of the folders explored lately, among the home's places.
+    home_Unavailable:                  string = "unavailable"                                                       // Faint end of a home place row whose location did not answer.
+    home_Places:                       string = "Places"                                                            // Command showing the home, the page of the places of the machine.
     home_Clear:                        string = "Clear"                                                             // Quiet menu button under the last files.
     home_RemoveRecent:                 string = "Remove from Recent Files"                                          // Tooltip for removing a home-page recent file.
     home_RemovePinnedFolder:           string = "Unpin this folder"                                                 // Tooltip for removing a pinned home-page folder.

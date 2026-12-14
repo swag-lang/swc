@@ -22,7 +22,60 @@ func homeFixture(name: string)->String => scopeTestFixturePath(name, #curlocatio
     window.home.refresh()
     completeHomeFolders(ref host, window.home)
     Swag.require(window.systemPlaces.count == ViewerHomeFolders.SystemPlaceKinds.count)
-    Swag.require(window.home.explored and window.home.places.count == 1)
+    let places = ref window.home.places
+    Swag.require(window.home.explored and places.back().folder == datas and places.back().group == .Recent)
+    for ref place in places
+    {
+        Swag.require(place.group == .Folders or place.group == .Recent)
+    }
+}
+
+// The places are one list in sections, each folder once: a pinned folder that is away stays
+// listed, faded and unavailable; the folders explored lately follow the drives.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = homeWindow(ref host, false)
+    let datas  = scopeTestFixtureDirectory()
+    let away   = Path.combine(datas, "no such folder")
+    window.pinnedFolders.clear()
+    window.pinnedFolders.add(away)
+    window.pinnedFolders.add(datas)
+    window.exploredFolders.clear()
+    window.exploredFolders.add(datas)
+    window.exploredFolders.add(Path.directoryName(datas) orelse "")
+    window.home.useDrives = true
+    window.home.refresh()
+    completeHomeFolders(ref host, window.home)
+
+    let home   = window.home
+    let places = ref home.places
+    Swag.require(places.count >= 4 and places[0].group == .Pinned and places[1].group == .Pinned)
+    Swag.require(not places[0].available and home.placeDetail(0) == appStrings().home_Unavailable)
+    Swag.require(places[1].available and home.placeName(1) == "fixtures")
+    Swag.require(places.back().group == .Recent and home.explored)
+
+    var drives = 0_u64
+    for ref place, index in places
+    {
+        Swag.require(index == 0 or cast(u32, place.group) >= cast(u32, places[index - 1].group))
+        if place.group == .Drives
+        {
+            drives += 1
+            Swag.require(home.placeName(index).count != 0)
+            Swag.require(not place.available or place.freeSpace == 0 or home.placeDetail(index).count != 0)
+        }
+
+        if place.group == .Recent
+        {
+            Swag.require(not Path.equals(place.folder, datas))
+        }
+    }
+
+    Swag.require(drives != 0)
+    let place = home.layout()
+    Swag.require(home.placeLabelRect(0, ref place).height == ViewerHome.LabelHeight)
+    Swag.require(home.placeLabelRect(1, ref place).height == 0)
 }
 
 // Builds a window whose history holds six fixtures opened over the last days and two explored
@@ -118,11 +171,14 @@ internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640,
     completeHomeFolders(ref host, window.home)
     Swag.require(not window.home.explored and window.home.places.count == 1)
 
+    // A folder is listed once: a known folder explored lately stays among the known ones.
     window.rememberExplored(datas)
     window.rememberRecent(cbz)
     window.home.refresh()
     completeHomeFolders(ref host, window.home)
-    Swag.require(window.home.explored and window.home.places.count == 1)
+    Swag.require(not window.home.explored and
+                 window.home.places.count == 1 and
+                 window.home.places[0].group == .Folders)
     Swag.require(window.home.placeName(0) == "fixtures" and window.home.rows[0].file == cbz)
 }
 
@@ -368,21 +424,41 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     Swag.require(window.home.message.isEmpty() and not window.recent.contains(missing))
 }
 
-// A short window lets the folders give way before the tiles, and a taller one gives them back.
+// The places stand beside the reading, under the direct actions that share its top. A short
+// window scrolls the page down to its last tile; a tall one does not scroll. A narrow one lists
+// the places under the reading and gives the direct actions back their buttons.
 #test
 {
     var host: Testing.HeadlessHost
     let home  = homeWindow(ref host, false).home
     let place = home.layout()
-    Swag.require(home.places.count == 2 and not place.showPlaces and not home.placeShown(0))
+    Swag.require(home.places.count == 2 and place.places.x == place.column.right() + ViewerHome.PlacesGap)
+    Swag.require(place.sideActions and place.line > home.actionRect(1).bottom() and place.places.y > place.line)
+    Swag.require(home.placeRect(0).x + ViewerHome.PlaceInset == place.places.x and home.actionRect(0).x == home.placeRect(0).x)
+    Swag.require(place.scrollRange > 0 and home.scrollY == 0)
+
+    host.mouseWheel(home.localToSurface(Math.Point{place.places.x + 20, place.places.bottom() + 8}), -100)
+    let scrolled = home.layout()
+    Swag.require(home.scrollY == scrolled.scrollRange and scrolled.column.y == place.column.y - home.scrollY)
+    Swag.require(home.actionRect(0).y == scrolled.actions and scrolled.actions == place.actions - home.scrollY)
     Swag.require(home.rowRect(5).bottom() <= home.clientRect().bottom() - ViewerHome.BottomReserve)
+    home.scrollBy(-10_000)
+    Swag.require(home.scrollY == 0)
 
     var tallHost: Testing.HeadlessHost
-    let tall      = homeWindow(ref tallHost, false, height: 760).home
+    let tall      = homeWindow(ref tallHost, false, height: 900).home
     let tallPlace = tall.layout()
-    Swag.require(tallPlace.showPlaces and tall.placeShown(1))
-    Swag.require(tall.placeRect(0).x + ViewerHome.PlaceInset == tallPlace.column.x)
+    Swag.require(tallPlace.scrollRange == 0 and tall.placeShown(1))
     Swag.require(tall.placeRect(1).bottom() <= tall.clientRect().bottom() - ViewerHome.BottomReserve)
+
+    // A narrow window lists the places under the reading, on the edge the reading keeps.
+    tall.window.resize(640, 900)
+    tall.window.applyLayout()
+    let narrow = tall.layout()
+    Swag.require(narrow.places.x == narrow.column.x and narrow.places.y > narrow.column.bottom())
+    Swag.require(not narrow.sideActions and
+                 tall.openButton.isLocallyVisible() and
+                 tall.exploreButton.isLocallyVisible())
 }
 
 // A recent row stays visible while classification runs, then gives way to the file when it opens.

@@ -806,8 +806,9 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/src/tests/
 
 ![Home](imgs/scope.home.paper.png) ![Home, a first launch](imgs/scope.home.png)
 
-- Home: a page of what was read lately, in one measured column (at most 880) whose parts share
-  its left edge, each under a section label. **Continue** (or **Last opened**) is the last file
+- Home: the page of what was read lately and of the places of the machine, in one measured page
+  (at most 880) of two columns whose parts share their edges, each under a section label. The
+  reading holds the main column. **Continue** (or **Last opened**) is the last file
   as a card: its preview at 16:10 with how far it was read as an Arc thread along its foot, its
   name 22/Bold, its folder and time in faint mono, and at the foot of the words the one primary
   action that names where it takes the file up again ("Resume at 1:12", "Resume at Page 3 of
@@ -818,13 +819,23 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/src/tests/
   ringed and offers a `×` on its own ground that removes it from the history (Delete does the
   same on the chosen tile). "Clear…" ends the label of the tiles and offers the partial clears —
   the entries whose file is gone, with their count, the entries older than a month — and, apart
-  and in critical ink, clearing everything, which asks first. **Folders** lists the folders and
-  archives explored lately as quiet chips that explore them; it is the first part to give way
-  when the window is too short. A line between the last file and the recent tiles invites a file
-  or folder drop and keeps the direct actions **Open File…** and **Explore Folder** available.
-  Without any history the page keeps the Scope mark, large and faint, that invitation, the same
-  two actions, and the system's **Places** to explore, centred together. Older entries are in the
-  lens under `/`.
+  and in critical ink, clearing everything, which asks first. Beside a history, **Open** is the
+  first section of the places, level with the card's label: **Open File…** and **Explore Folder**
+  as rows of the list, their glyph, their name and their shortcut in faint mono where a place shows
+  its detail, and under them, faint on the edge of their names, the line that invites a file or
+  folder drop. The card keeps its one action alone. In a narrow page the invitation and the two
+  actions, as buttons, share one line between the card and the recent tiles. Without any history the reading
+  column keeps the Scope mark, large and faint, that invitation and the same two actions, centred
+  together. The places stand in a column of 260 beside the reading, or under it when the page is
+  narrower than 720, as one list in sections: **Pinned** (a filled star, unpinned by the star that replaces
+  the detail under the hand), **Folders** (the system's desktop, documents, downloads, pictures,
+  videos and music), **Drives** (a line case glyph, and the room left in faint mono) and **Recent
+  Folders** (the folders explored lately, at most six). A row is a glyph, the name, and faint mono
+  at its end — the folder it lives in, or the room left; the row under the hand is raised. A place
+  that does not answer stays listed, faded and marked unavailable, and reports its failure only
+  when opened. A folder appears once on the page, in its first section. The page scrolls when it is
+  taller than the window, with a thin thumb at its edge. **Places**, at the end of the Explorer's
+  address menu and in the lens, shows this page. Older entries are in the lens under `/`.
 
 ![Archive](imgs/scope.archive.png) ![Archive on Papier](imgs/scope.archive.paper.png)
 

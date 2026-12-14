@@ -299,10 +299,13 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
     let home = window.home
     Swag.require(home.rows.isEmpty() and home.places.count == 2 and not home.explored)
     Swag.require(home.openButton.isLocallyVisible() and home.exploreButton.isLocallyVisible())
+
+    // The mark and its actions stand in the middle of the reading column, the places beside them.
+    let place   = home.layout()
     let actions = home.exploreButton.position.right() - home.openButton.position.x
-    Swag.require(Math.abs(home.openButton.position.x + actions * 0.5 - home.clientRect().horzCenter()) <= 1)
-    let chips = home.placeRect(1).right() - home.placeRect(0).x
-    Swag.require(Math.abs(home.placeRect(0).x + chips * 0.5 - home.clientRect().horzCenter()) <= 1)
+    Swag.require(Math.abs(home.openButton.position.x + actions * 0.5 - place.mark.horzCenter()) <= 1)
+    Swag.require(Math.abs(place.mark.horzCenter() - place.column.horzCenter()) <= 1)
+    Swag.require(home.placeRect(0).x + ViewerHome.PlaceInset == place.places.x and place.places.x > place.column.right())
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "surface")
 }

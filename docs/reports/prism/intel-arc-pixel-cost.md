@@ -74,6 +74,8 @@ The Release benchmark used `430d5b5e9c` and the shader change. Both builds used 
 - **Dense HDR chart** at 2560 × 1440 used UltraHigh, Agx, environment intensity `0`, exposure `1`, target `(0, 0, 0)`, distance `1.8`, radius `2.3`, yaw and pitch `0`, and bloom off. The scene had 35 emissive quads on a seven-by-five grid in the XY plane, spaced `0.68` and `0.49` units, with half-extents `(0.339, 0.244)`. Emissive strengths ranged from `0` to `59000`. Output was opaque on 99.1% of pixels.
 - **Sparse HDR chart** kept the dense chart settings, moved the camera to distance `7`, retained preset bloom and added two emissive quads with opacity `0.001` and `0.5`. The output alpha matched the clear background on 80.2% of pixels.
 
+Each cell gives the median and p95 in milliseconds.
+
 | Workload | Span | Before A | After A | After B | Before B |
 |---|---|---:|---:|---:|---:|
 | BoxInterleaved | Output | 0.2372 / 0.2694 | 0.1681 / 0.2923 | 0.1648 / 0.1960 | 0.2326 / 0.2772 |
@@ -119,6 +121,27 @@ The measured pass includes both the histogram and the exposure resolve. Its medi
 Every timed BoxInterleaved and HDR chart PNG matched byte for byte. Sponza kept the same alpha in all four captures. Mean absolute differences across RGBA were at most 0.000009 eight-bit codes, including the two candidate repeats. Separate two-frame captures with Vulkan validation enabled matched byte for byte within all three workloads.
 
 The native Vulkan regression reads all 64 histogram bins before the exposure resolve and compares each integer against the CPU-weighted reference. It checks both an all-black image and one that populates every bin at 35 × 21, clipping workgroups on both edges. All six Release Vulkan tone mapping and post-process cases passed after rebuilding the module on `ef53f135fa` with the change.
+
+### Experimental reuse of bloom downsample boxes
+
+On `4974a33ebc`, cache the 2 × 2 box averages of the 13-tap bloom downsample in workgroup memory. A full 8 × 8 output group uses 181 distinct boxes across its two source-corner grids, down from 832 evaluations. The prototype uses a separate pipeline from the same GLSL source for downsample levels at least 16 × 16, created on first use. Smaller downsamples and all upsamples use the original pipeline. Both paths use the same filter weights and edge clamping.
+
+Set UltraHigh, Agx, environment intensity `0`, exposure `1` and color background `(0.16, 0.21, 0.28, 0.5)`. In both scratch drivers, override the preset to use one sample and six bloom levels at intensity `0.125`. Disable GI, screen-space effects, shadows, contact shadows, exposure metering and sharpening. For BoxInterleaved at 61 × 57, use `-target 0 0 0 -distance 3.8 -radius 1 -yaw -30 -pitch 15 -headlight 2`. For the dense HDR chart at 2560 × 1440, use its camera above. For Crytek Sponza at 1601 × 901, use `-camera-index 1 -headlight 12`. Warm each executable with six frames, then capture 125 frames in the order before, after, after, before, with 120 GPU samples per run and Vulkan validation disabled for timing.
+
+| Workload | Span | Before A | After A | After B | Before B |
+|---|---|---:|---:|---:|---:|
+| BoxInterleaved | Bloom | 0.0476 / 0.0498 | 0.0463 / 0.0498 | 0.0465 / 0.0494 | 0.0468 / 0.0504 |
+| | Whole GPU | 0.1061 / 0.1096 | 0.1029 / 0.1092 | 0.1038 / 0.1098 | 0.1034 / 0.1320 |
+| Dense HDR chart | Bloom | 0.7583 / 3.0380 | 0.5429 / 0.7532 | 0.5470 / 0.7723 | 0.7499 / 1.0079 |
+| | Whole GPU | 2.0185 / 5.2117 | 1.7797 / 4.2941 | 1.8107 / 3.9135 | 1.9861 / 3.9968 |
+| Crytek Sponza | Bloom | 0.3418 / 0.5883 | 0.2765 / 2.3045 | 0.2775 / 0.3349 | 0.3557 / 0.3815 |
+| | Whole GPU | 2.7576 / 7.5570 | 2.7702 / 8.3233 | 2.7422 / 8.2627 | 2.8240 / 7.1157 |
+
+Median bloom time fell 27–28% on the dense HDR chart and 19–22% on Sponza. The tiny control had byte-identical PNGs and similar timings. Sponza’s two cross-build PNG comparisons averaged about 0.239 eight-bit codes across RGBA, against less than 0.001 within either build. Cross-build differences on the HDR chart averaged 1.87–2.20 codes, with repeat differences of 0.15 and 0.54. Alpha matched for all captures.
+
+The isolated Vulkan downsample agreed with an independent CPU kernel to `0.00001` on a 67 × 71 patterned source, for both sampled-texture and storage-buffer input, including partial workgroups. A same-executable comparison of the full bloom chain also matched exactly at 135 × 135. For that test, paint a 22 × 24 rectangle at the lower right with linear RGB `(4096, 0.125, 3.5)` over `(0.003, 0.25, 0.5)`, use six levels at intensity `1`, and compare the raw buffers for the legacy and tiled paths before interpreting the PNG.
+
+At 903 × 903, the same control failed full-chain parity. The final upsampled 14 × 14, 28 × 28 and 56 × 56 levels matched exactly. At 112 × 112, 8,808 of 50,176 components differed across paths and 864 differed between tiled repeats. At the final 451 × 451 level, 63,653 components differed between legacy repeats and 91,855 between tiled repeats. The experiment remains out of production pending isolation of the first divergent dispatch.
 
 ### Reusing column reach at 128 fog slices
 

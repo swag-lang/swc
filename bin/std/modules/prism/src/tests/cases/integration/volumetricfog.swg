@@ -23,6 +23,7 @@ using Core, Core.Math
     renderer.settings.setQuality(.Low)
     renderer.settings.screenSpace.diffuse.enabled = false
     renderer.settings.headlight = 30000
+    renderer.settings.volumetricFog.enabled = true
     renderer.settings.volumetricFog.density = 0.18
     renderer.settings.volumetricFog.maxDistance = 12
     renderer.settings.volumetricFog.noiseStrength = 0.4

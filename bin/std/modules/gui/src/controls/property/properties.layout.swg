@@ -201,7 +201,12 @@ internal impl Properties
                 continue
             }
 
-            let caption = .captionWidth(item.label) + .itemIndent(item) + .itemLabelGutter(item)
+            var caption = .captionWidth(item.label) + .itemIndent(item) + .itemLabelGutter(item)
+            if item.groupSwitch
+            {
+                caption += .groupSwitchWidth()
+            }
+
             width = Math.max(width, caption + markSpace)
         }
 
@@ -433,6 +438,11 @@ internal impl Properties
         {
             var textPadding = item.label.textPadding
             textPadding.x = .itemIndent(item) + .itemLabelGutter(item)
+            if item.groupSwitch
+            {
+                textPadding.x += .groupSwitchWidth()
+            }
+
             textPadding.z = .nameMarkSpace()
             item.label.setTextPadding(textPadding)
             item.label.position.width = .gridColumnSize

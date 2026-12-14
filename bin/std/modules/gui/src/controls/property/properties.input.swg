@@ -123,10 +123,7 @@ internal impl Properties
             }
 
             // Toggle/Expand
-            if prop.isGridLike() and
-               prop.selItem and
-               prop.selItem.numChilds and
-               pt.x < cast(f32, prop.leftMargin) + prop.itemIndent(prop.selItem)
+            if prop.selItem and prop.hitsDisclosure(prop.selItem, pt, mouseEvt.surfacePos)
             {
                 prop.selItem.flags.toggle(.Expanded)
                 prop.updateStates()
@@ -148,9 +145,9 @@ internal impl Properties
             }
 
             // Toggle/Expand
-            if prop.isGridLike() and
-               prop.selItem and
-               prop.selItem.numChilds
+            if prop.selItem and
+               prop.canCollapse(prop.selItem) and
+               not (prop.selItem.switchCheck != null and mouseEvt.target == cast(maybe *Wnd, prop.selItem.switchCheck))
             {
                 prop.selItem.flags.toggle(.Expanded)
                 prop.updateStates()

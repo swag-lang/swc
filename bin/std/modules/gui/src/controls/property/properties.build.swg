@@ -96,6 +96,8 @@ internal impl Properties
             .valueCellHeight = height != 0 ? height : me.gridLineHeight
         }
 
+        .indentListRow(item)
+
         line.hookOnEvent = func|prop = me, item|(wnd, evt) => prop.onItemEvent(item, wnd, evt)
 
         // Name
@@ -261,9 +263,11 @@ internal impl Properties
             // at the top of this method and never reach here.
             parentItem!.flags.add(.NoSeparator | .NoFocus)
             let item = .addItem(value, data, parentItem)
+            item.flags.add(.Group)
             let numItemsBefore = .items.count
             .addStructInternal(typeSubStruct, data, item)
             item.numChilds = cast(u32, (.items.count - numItemsBefore))
+            .finishGroup(item, numItemsBefore - 1)
         }
     }
 

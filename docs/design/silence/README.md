@@ -608,6 +608,20 @@ in all four layouts.
 - search highlights matched characters with the highlight colour and shows a result count;
   section navigation lists counts; the layout menu floats beside its `•••` button.
 
+A nested structure is a **group**, in all four layouts: a faint chevron and the structure's name,
+its fields one step in, and a pale guide under the chevron that stops at the last visible field.
+No ground or box marks the group; in Panel its name is followed by a hairline paler than a
+category's, and Condensed keeps its guide paler still. The first level is open and deeper
+levels start folded, and each group keeps its open state when the grid is built again. A group
+with an `enabled` flag carries the flag's check box in its header, after the chevron, and the
+flag's own row goes; switched off, the header says "Off" on the right and its fields' names fade
+while they stay editable. A folded group says on the right how many settings it holds, or how
+many of them changed, and the Arc dot of a change it hides sits on its header.
+[List](../../../bin/std/modules/gui/src/tests/goldens/properties.groups.list.open.ink.png)
+· [Grid](../../../bin/std/modules/gui/src/tests/goldens/properties.groups.grid.open.paper.png)
+· [Condensed](../../../bin/std/modules/gui/src/tests/goldens/properties.groups.condensed.folded.paper.png)
+· [Panel](../../../bin/std/modules/gui/src/tests/goldens/properties.groups.panel.folded.ink.png)
+
 ## Dialogs
 
 ![Dialogs in Encre](imgs/dialogs.ink.png)

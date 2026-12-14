@@ -155,9 +155,8 @@ internal impl Properties
                 .selItem.sliderBox.slider.setFocus()
                 .selItem.sliderBox.slider.stepBy(1)
             }
-            else if .isGridLike() and
-                    .selItem and
-                    .selItem.numChilds > 0 and
+            else if .selItem and
+                    .canCollapse(.selItem) and
                     not .selItem.flags.has(.Expanded)
             {
                 .selItem.flags.add(.Expanded)
@@ -174,7 +173,7 @@ internal impl Properties
                 .selItem.sliderBox.slider.setFocus()
                 .selItem.sliderBox.slider.stepBy(-1)
             }
-            else if .isGridLike() and .selItem and .selItem.numChilds > 0 and .selItem.flags.has(.Expanded)
+            else if .selItem and .canCollapse(.selItem) and .selItem.flags.has(.Expanded)
             {
                 .selItem.flags.remove(.Expanded)
                 .updateStates()
@@ -328,7 +327,7 @@ private impl Properties
             return true
         }
 
-        if .isGridLike() and item.numChilds > 0
+        if .canCollapse(item)
         {
             return true
         }
@@ -488,7 +487,7 @@ private impl Properties
             return
         }
 
-        if .isGridLike() and item.numChilds > 0
+        if .canCollapse(item)
         {
             item.flags.toggle(.Expanded)
             .updateStates()

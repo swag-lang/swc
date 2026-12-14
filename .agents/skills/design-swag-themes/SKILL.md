@@ -218,6 +218,9 @@ every kind:
 - notes are an information notice;
 - mixed values read "Mixed values" in faint italic;
 - the layout menu leaves a clear gap beside its `•••` button;
+- a nested structure is a group: chevron, name, fields one step in and a pale guide under the
+  chevron, never a ground or a box; an `enabled` flag becomes the header's check box, and a
+  folded or switched-off group sums itself up in faint on the right;
 - no border goes around an individual setting, and no box goes around a section.
 
 ## Theme Sheets

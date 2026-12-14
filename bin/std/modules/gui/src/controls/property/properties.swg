@@ -181,15 +181,16 @@ struct Properties
 
     // Per data-column depth: does any row at that depth show a disclosure triangle? Drives the
     // reclaimed triangle gutter for all-leaf depths (see computeLevelMarks / itemLabelGutter).
-    gridLevelHasMark:    Array!{bool}              // Whether any row at that depth shows a triangle.
-    hotItem:             maybe *PropertiesItem     // Row under the mouse.
-    currentSectionIndex: u32 = Swag.U32.Max        // Section the viewport is scrolled to.
-    stringFilter:        String                    // Active row filter.
-    stringFilterMatcher: Text.NameMatcher          // Prepared matcher reused while filtering and painting.
-    cursorSet:           bool                      // Whether the grid set the cursor this frame.
-    resizingColumn:      bool                      // Whether a column-resize drag is in progress.
-    aniBar:              BlendColor                // Animation of the live column-resize rule.
-    editPopup:           maybe *Wnd                // Popup owned by the row being edited.
+    gridLevelHasMark:    Array!{bool}                 // Whether any row at that depth shows a triangle.
+    groupExpansion:      HashTable!{String, bool}     // Open state of each group by its path, kept across rebuilds.
+    hotItem:             maybe *PropertiesItem        // Row under the mouse.
+    currentSectionIndex: u32 = Swag.U32.Max           // Section the viewport is scrolled to.
+    stringFilter:        String                       // Active row filter.
+    stringFilterMatcher: Text.NameMatcher             // Prepared matcher reused while filtering and painting.
+    cursorSet:           bool                         // Whether the grid set the cursor this frame.
+    resizingColumn:      bool                         // Whether a column-resize drag is in progress.
+    aniBar:              BlendColor                   // Animation of the live column-resize rule.
+    editPopup:           maybe *Wnd                   // Popup owned by the row being edited.
 
     // "Reset to default" feature (defaultstate.swg). defaultRoots owns one default-constructed
     // instance per added struct, freed on destroy; every row's defaultData points into it.
@@ -406,9 +407,8 @@ internal impl Properties
             // match. Keep its expansion bit untouched and reveal the matching branch only for
             // as long as the filter is active.
             if scan and
-               .isGridLike() and
                not .hasActiveFilter() and
-               scan.numChilds and
+               .canCollapse(scan) and
                not scan.flags.has(.Expanded)
             {
                 result.visible = false
@@ -770,6 +770,7 @@ impl Properties
         .hotItem, .selItem, .menuItem = null
         .lastCategory = null
 
+        .rememberGroups()
         .freeDefaultRoots()
 
         for it in .items
@@ -956,6 +957,7 @@ impl Properties
         // correct.
         var relayout        = .updateValidation()
         let defaultsChanged = .updateDefaults()
+        .updateGroups()
         if defaultsChanged
         {
             relayout = true
@@ -1084,15 +1086,11 @@ impl Properties
         .updateStates()
     }
 
-    // Expands every collapsible section and category in grid presentations.
+    // Expands every collapsible row: sections, categories and groups in grid presentations,
+    // the groups of nested structures in the others.
     mtd expandAll()
     {
-        if not .isGridLike()
-        {
-            return
-        }
-
-        for item in .items where item!.numChilds
+        for item in .items where .canCollapse(unwrap item)
         {
             item.flags.add(.Expanded)
         }
@@ -1100,19 +1098,15 @@ impl Properties
         .updateStates()
     }
 
-    // Collapses every visible section and category in grid presentations.
+    // Collapses every visible collapsible row: sections, categories and groups in grid
+    // presentations, the groups of nested structures in the others.
     //
     // The invisible root used when [[Gui.Properties.addStruct]] has no section label remains
     // expanded so collapsing the view never hides the complete editor behind a row the user
     // cannot reopen.
     mtd collapseAll()
     {
-        if not .isGridLike()
-        {
-            return
-        }
-
-        for item in .items where item!.numChilds and item.line.position.height > 0
+        for item in .items where .canCollapse(unwrap item) and item.line.position.height > 0
         {
             item.flags.remove(.Expanded)
         }
@@ -1126,12 +1120,7 @@ impl Properties
     // unchanged.
     mtd expandModified()
     {
-        if not .isGridLike()
-        {
-            return
-        }
-
-        for item in .items where item!.numChilds and item.line.position.height > 0
+        for item in .items where .canCollapse(unwrap item) and item.line.position.height > 0
         {
             item.flags.remove(.Expanded)
         }
@@ -1141,7 +1130,7 @@ impl Properties
             var parent = item.parent
             while parent
             {
-                if parent.numChilds
+                if .canCollapse(parent)
                 {
                     parent.flags.add(.Expanded)
                 }
@@ -1234,7 +1223,9 @@ impl Properties
         var mustShow   = false
         var mustEnable = false
 
-        if item.section == .currentSectionIndex or .currentSectionIndex >= .sections.count
+        // The `enabled` field of a group shows as the box of the group header, never as a row.
+        let inSection = item.section == .currentSectionIndex or .currentSectionIndex >= .sections.count
+        if inSection and not item.flags.has(.GroupSwitch)
         {
             mustShow = not .modifiedOnly or (item.data != null and item.isModified)
             if mustShow and not .stringFilter.isEmpty()
@@ -1333,6 +1324,7 @@ impl Properties
             .updateItemState(unwrap it)
         }
 
+        .updateGroups()
         .applyLayout()
         .scrollWnd.view.sendResizeEvent()
     }

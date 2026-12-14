@@ -50,14 +50,15 @@ internal impl IWnd for PropertiesView
             {
                 let item = unwrap itemIt
                 item.line.maxSize.x = cw
+                let rowW = Math.max(contentW - .ed.listIndent(item), 1.0)
                 if item.label != null
                 {
-                    item.label.position.width = contentW
+                    item.label.position.width = rowW
                 }
 
                 if item.labelDesc != null
                 {
-                    item.labelDesc.position.width = contentW
+                    item.labelDesc.position.width = rowW
                 }
             }
 

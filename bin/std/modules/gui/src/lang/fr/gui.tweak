@@ -206,6 +206,11 @@ prop_KindGrid         Grille
 prop_KindCondensed    Condensé
 prop_KindPanel        Panneau
 prop_MixedValues      Valeurs différentes
+prop_GroupOff         Désactivé
+prop_GroupSettingOne  % réglage
+prop_GroupSettingMany % réglages
+prop_GroupChangedOne  % modifié
+prop_GroupChangedMany % modifiés
 
 prop_CategoryDebug       Débogage
 prop_ShowClipRect        Afficher le rectangle de découpe

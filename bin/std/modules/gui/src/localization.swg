@@ -226,6 +226,11 @@ struct Strings
         prop_KindCondensed:    string = "Condensed"                         // Property view as a dense table of thin rows.
         prop_KindPanel:        string = "Panel"                             // Property view as full-width self-labelled controls.
         prop_MixedValues:      string = "Mixed values"                      // Placeholder of a field whose value differs across the selected objects.
+        prop_GroupOff:         string = "Off"                               // Summary of a group whose enabled switch is off.
+        prop_GroupSettingOne:  string = "% setting"                         // Summary of a folded group holding one setting.
+        prop_GroupSettingMany: string = "% settings"                        // Summary of a folded group holding several settings.
+        prop_GroupChangedOne:  string = "% changed"                         // Summary of a folded group with one setting changed from its default.
+        prop_GroupChangedMany: string = "% changed"                         // Summary of a folded group with several settings changed from their defaults.
 
         // Wording of the [[Gui.ApplicationOptions]] rows a property grid generates from
         // reflection. An attribute value is a compile-time constant, so the declared English is

@@ -2254,6 +2254,7 @@ impl Renderer
 
                 stage.color = sceneColor
                 let capturesAlpha = alphaStages[index]
+                var alphaRegion: TransmissionRegion
                 if capturesAlpha
                 {
                     if not capture.layers.isValid()
@@ -2263,7 +2264,8 @@ impl Renderer
 
                     let clear = .addPass(clearNames[index], .Compute)
                     .write(clear, capture.layers)
-                    alphaClearPasses[index] = {me.alphaClearPipeline, capture.layers, width * height}
+                    alphaRegion = me.alphaCaptureRegion(stage, cameraFrame)
+                    alphaClearPasses[index] = {me.alphaClearPipeline, capture.layers, width, alphaRegion}
                     recorders.add(ref alphaClearPasses[index])
                     stage.capture = capture
                 }
@@ -2360,7 +2362,7 @@ impl Renderer
                     .read(resolve, capture.opticalDepth)
                     .read(resolve, sceneColor)
                     .write(resolve, sceneColor)
-                    alphaResolvePasses[index] = {me.alphaResolvePipeline, me.defaultEntry, capture, sceneColor, width}
+                    alphaResolvePasses[index] = {me.alphaResolvePipeline, me.defaultEntry, capture, sceneColor, alphaRegion, width, height}
                     recorders.add(ref alphaResolvePasses[index])
                 }
             }
@@ -4027,9 +4029,13 @@ private impl Renderer
         let clear = try .device.createComputePipeline({shaders: {glslCompute: clearSource},
                                                        pushConstantBytes: cast(u32, #sizeof(AlphaClearConstants))})
         defer #fail .device.destroyPipeline(clear)
+        var resolveVertex = String.from("#version 450\n")
+        resolveVertex += AlphaResolveConstants.ShaderLayout
+        resolveVertex += cast(string, #include("shaders/alpharesolve.vert"))
         var resolveSource = #move header
+        resolveSource += AlphaResolveConstants.ShaderLayout
         resolveSource += cast(string, #include("shaders/alpharesolve.frag"))
-        .alphaResolvePipeline = try .device.createPipeline({shaders: {cast(string, FullScreenShader), resolveSource},
+        .alphaResolvePipeline = try .device.createPipeline({shaders: {resolveVertex, resolveSource},
                                                            cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
                                                            attachments: {color: .Rgba16Float, samples: 1},
                                                            pushConstantBytes: cast(u32, #sizeof(AlphaResolveConstants))})

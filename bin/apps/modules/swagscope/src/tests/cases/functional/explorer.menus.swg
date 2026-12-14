@@ -91,7 +91,8 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
             Swag.require(placesItem.name.text == appStrings().home_Places and placesItem.popup.items.count == 1)
             let place = unwrap placesItem.popup.items[0]
             Swag.require(place.id == ViewerCommands.OpenPlace)
-            Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.OpenPlace).argumentRequired)
+            let openPlace = window.sendComputeCommandStateEvent(ViewerCommands.OpenPlace)
+            Swag.require(openPlace.argumentRequired and not openPlace.disabled)
             checked = true
             Swag.require(host.dismissPopupMenu())
         }
@@ -102,9 +103,12 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
     }
 
     let parent = Path.directoryName(scopeTestFixtureDirectory()) orelse ""
+    var normalizedParent = String.from(parent)
+    Path.normalize(ref normalizedParent)
     Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", parent)]))
     waitMenuExplorer(ref host, window)
-    Swag.require(Path.equals(explorer.listing.path, parent))
+    Swag.require(Path.equals(explorer.listing.path, normalizedParent.toString()),
+                 Format.toString("listing %, requested %, expected %", explorer.listing.path, explorer.requested, normalizedParent))
 }
 
 func selectParentInFolderPicker(host: *Testing.HeadlessHost, window: *ViewerWindow, current, parent: string)

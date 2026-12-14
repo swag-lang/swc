@@ -183,9 +183,28 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
 
 #test
 {
+    var options: ArrayOptions
+    let path   = "C:\\Users\\Alice\\temp\\file.txt"
+    let result = expect CommandLine.parse(ref options, ["-labels", path, "Alice"])
+    Swag.require(assertStringValues(options.labels, [path, "Alice"]))
+    Swag.require(result.isSet.labels)
+}
+
+#test
+{
     var options: NameOptions
     let result = expect CommandLine.parse(ref options, ["-n:-Alice"])
     Swag.require(options.name == "-Alice")
+    Swag.require(result.isSet.name)
+}
+
+// Unquoted strings are literal command-line values, including Windows path separators.
+#test
+{
+    var options: NameOptions
+    let path   = "C:\\Users\\Alice\\temp\\file.txt"
+    let result = expect CommandLine.parse(ref options, [Format.toString("--name=%", path)])
+    Swag.require(options.name == path)
     Swag.require(result.isSet.name)
 }
 

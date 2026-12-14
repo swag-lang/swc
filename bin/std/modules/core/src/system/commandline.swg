@@ -358,7 +358,14 @@ func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Resul
             }
 
             catch {
-                remaining = try StrConv.parseValue(destination, typeField, value)
+                if typeField == #typeof(Core.String) and (not value.count or value[0] != '"'_u8)
+                {
+                    deref cast(*String, destination) = String.from(value)
+                }
+                else
+                {
+                    remaining = try StrConv.parseValue(destination, typeField, value)
+                }
             } into errOutcome
 
             let err = errOutcome.value()
@@ -377,7 +384,7 @@ func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Resul
 
             let isStringElement = elementType == Core.String
 
-            // Quote string elements so spaces remain inside their values.
+            // Quote and escape string elements so spaces and path separators remain literal.
             var collectedValues: String
             while argumentIndex + 1 != argumentCount
             {
@@ -387,14 +394,19 @@ func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Resul
                     break
                 }
 
-                var value = nextArg.value
+                let value = nextArg.value
                 if isStringElement
                 {
-                    value = Tokenize.eatQuotes(value)
+                    var escaped = String.from(Tokenize.eatQuotes(value))
+                    escaped.replace('\\'_rune, "\\\\")
+                    escaped.replace('"'_rune, "\\\"")
                     collectedValues.append("\"")
+                    collectedValues.append(escaped.toString())
                 }
-
-                collectedValues.append(value)
+                else
+                {
+                    collectedValues.append(value)
+                }
 
                 if isStringElement
                 {

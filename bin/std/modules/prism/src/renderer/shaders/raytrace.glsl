@@ -128,6 +128,7 @@ float traceThirdGlassDistance;
 
 #ifdef TRACE_GLASS_REFLECTION
 bool traceGlassReceiver = false;
+float traceGlassLightTransmittance;
 #endif
 
 // ---- Random numbers -----------------------------------------------------------------------
@@ -280,18 +281,28 @@ vec4 traceDiffuseTransmission(uint material, uint flags, vec2 uv)
 }
 #endif
 
+vec2 traceVertexUv(uint index)
+{
+    return vec2(traceVertex(index * 3u).w, traceVertex(index * 3u + 1u).w);
+}
+
 // Coverage and the threshold of a masked material at a ray hit.
-vec2 traceAlphaCoverage(uint material, uint flags, vec2 uv)
+vec2 traceAlphaCoverage(uint material, uint flags, uvec3 vertices, vec2 weights)
 {
     float alpha = traceMaterialBase(material).a;
     uint baseColorEntry = traceMaterialTextures(material).x;
+    vec4 opacity = traceMaterial(material * TraceMaterialStride + 5u);
+    uvec2 map = floatBitsToUint(opacity.yz);
+    if (baseColorEntry == 0u && map.x == 0u)
+        return vec2(alpha, opacity.x);
+
+    vec2 uv = traceVertexUv(vertices.x) * (1.0 - weights.x - weights.y) +
+              traceVertexUv(vertices.y) * weights.x + traceVertexUv(vertices.z) * weights.y;
     if (baseColorEntry != 0u)
     {
         vec2 sampleUv = traceMaterialUv(uv, material, flags, TraceMapBaseColor);
         alpha *= traceSampleTexture(baseColorEntry, traceMaterialSamplers(material).x, sampleUv).a;
     }
-    vec4 opacity = traceMaterial(material * TraceMaterialStride + 5u);
-    uvec2 map = floatBitsToUint(opacity.yz);
     if (map.x != 0u)
     {
         vec2 sampleUv = traceMaterialUv(uv, material, flags, TraceMapOpacity);
@@ -320,17 +331,24 @@ bool traceBlendRejects(uvec4 placement, float alpha, vec3 origin, vec3 direction
     return traceNext(random) >= alpha;
 }
 
-bool traceAlphaRejects(uvec4 placement, uint material, uint flags, vec2 uv, vec3 origin, vec3 direction, uint triangle)
+bool traceAlphaRejects(uvec4 placement, uint material, uint flags, uvec4 triangle, vec2 weights,
+                       vec3 origin, vec3 direction, bool anyHit)
 {
-    vec2 coverage = traceAlphaCoverage(material, flags, uv);
+    vec2 coverage = traceAlphaCoverage(material, flags, triangle.xyz, weights);
     if ((flags & TraceMaterialMasked) != 0u)
         return coverage.x < coverage.y;
-    return traceBlendRejects(placement, coverage.x, origin, direction, triangle);
-}
 
-vec2 traceVertexUv(uint index)
-{
-    return vec2(traceVertex(index * 3u).w, traceVertex(index * 3u + 1u).w);
+#ifdef TRACE_GLASS_REFLECTION
+    // On the light leg, evaluate the expected visibility directly. A binary sample on
+    // a smooth reflection turns changes in the shadow ray into changes in the surface color.
+    if (anyHit && traceThroughGlass)
+    {
+        traceGlassLightTransmittance *= 1.0 - clamp(coverage.x, 0.0, 1.0);
+        // Stop once the stack leaves less than one part in 65536 of the incident light.
+        return traceGlassLightTransmittance > 1.0 / 65536.0;
+    }
+#endif
+    return traceBlendRejects(placement, coverage.x, origin, direction, triangle.w);
 }
 
 // Returns how far the traced surface of `instance` may lie from the drawn one, in world units:
@@ -485,12 +503,8 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
             if (guarded > 0.0 && traceGuardSkips(w0, w1, w2, cross(e1, e2), t * dot(worldDirection, traceGuard.xyz), guarded))
                 continue;
 
-            if (hasAlpha)
-            {
-                vec2 uv = traceVertexUv(tri.x) * (1.0 - u - v) + traceVertexUv(tri.y) * u + traceVertexUv(tri.z) * v;
-                if (traceAlphaRejects(info, primitive.z, flags, uv, worldOrigin, worldDirection, tri.w))
-                    continue;
-            }
+            if (hasAlpha && traceAlphaRejects(info, primitive.z, flags, tri, vec2(u, v), worldOrigin, worldDirection, anyHit))
+                continue;
 
 #ifdef TRACE_THIN_GLASS
             if (thinGlass)
@@ -605,13 +619,8 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
 
     uint triangle   = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
     vec2  w         = rayQueryGetIntersectionBarycentricsEXT(query, false);
-    if (hasAlpha)
-    {
-        uvec4 tri = traceTriangleRecord(triangle);
-        vec2 uv   = traceVertexUv(tri.x) * (1.0 - w.x - w.y) + traceVertexUv(tri.y) * w.x + traceVertexUv(tri.z) * w.y;
-        if (traceAlphaRejects(info, primitive.z, flags, uv, origin, direction, tri.w))
-            return true;
-    }
+    if (hasAlpha && traceAlphaRejects(info, primitive.z, flags, traceTriangleRecord(triangle), w, origin, direction, anyHit))
+        return true;
 
 #ifdef TRACE_THIN_GLASS
     if (thinGlass)
@@ -880,12 +889,13 @@ vec3 traceThinGlassTransmission(float distance, vec3 direction)
 vec3 traceGlassLightVisibility(vec3 origin, vec3 direction, float distance)
 {
     traceBeginThinGlass(distance);
+    traceGlassLightTransmittance = 1.0;
     bool blocked = traceAny(origin, direction, distance);
     traceThroughGlass = false;
     if (blocked)
         return vec3(0.0);
 
-    return traceThinGlassTransmission(distance, direction);
+    return traceGlassLightTransmittance * traceThinGlassTransmission(distance, direction);
 }
 #endif
 #endif

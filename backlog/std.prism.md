@@ -874,6 +874,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   panel's reflection. At 800x500 on software Vulkan, the median glass reflection pass goes
   from 3.00 to 3.13 ms with one filter and from 7.72 to 7.97 ms with 32 filters. The Sponza
   control schedules no glass reflection pass and its images match.
+- Alpha blend films encountered on that shadow ray multiply their uncovered fractions. The
+  off-screen panel with 12 films at 16 percent opacity retains 9.5 percent of the unobstructed
+  signal in Prism and Cycles with 32 transparent bounces. With a green pane plus a 50 percent
+  opacity film, Prism retains 44 percent of the green-pane signal and Cycles retains 21 percent.
+  Isolate the film's effect on Cycles shadow caustics before using the mixed result to tune
+  Prism's transmission. Films on the reflected path still use sampled coverage.
 - On Mesa lavapipe 25.0.7 the watch clasp's anisotropic base-color fetch returns a non-finite
   value over 1,078 pixels. Those pixels render white even with the environment intensity at zero.
   The same executable and GLB on lavapipe 26.1.6 give black at zero intensity and a finite silver

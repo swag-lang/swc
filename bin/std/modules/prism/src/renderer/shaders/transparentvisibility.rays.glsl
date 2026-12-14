@@ -31,8 +31,7 @@ float traceTransparentVisibility(vec3 origin, vec3 direction, float reach, float
         uint triangle = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
         uvec3 tri = traceTriangleRecord(triangle).xyz;
         vec2 w = rayQueryGetIntersectionBarycentricsEXT(query, false);
-        vec2 uv = traceVertexUv(tri.x) * (1.0 - w.x - w.y) + traceVertexUv(tri.y) * w.x + traceVertexUv(tri.z) * w.y;
-        vec2 coverage = traceAlphaCoverage(primitive.z, flags, uv);
+        vec2 coverage = traceAlphaCoverage(primitive.z, flags, tri, w);
         if ((flags & TraceMaterialMasked) != 0u)
         {
             if (coverage.x >= coverage.y)
@@ -117,8 +116,7 @@ bool traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, ou
         uint triangle = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
         vec2 w = rayQueryGetIntersectionBarycentricsEXT(query, false);
         uvec4 tri = traceTriangleRecord(triangle);
-        vec2 uv = traceVertexUv(tri.x) * (1.0 - w.x - w.y) + traceVertexUv(tri.y) * w.x + traceVertexUv(tri.z) * w.y;
-        vec2 coverage = traceAlphaCoverage(primitive.z, flags, uv);
+        vec2 coverage = traceAlphaCoverage(primitive.z, flags, tri.xyz, w);
         if ((flags & TraceMaterialMasked) != 0u)
         {
             if (coverage.x >= coverage.y)

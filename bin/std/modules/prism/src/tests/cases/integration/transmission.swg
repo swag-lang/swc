@@ -799,6 +799,18 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     Swag.require(point.r > 30 and point.r > point.g * 3 and point.r > point.b * 3,
                  "the glass reflection misses the local light on the off-screen panel")
 
+    // A range bound must keep an unlimited light even when the same leaf holds a finite light.
+    let shortLight = cast(u32, scene.lights.count)
+    scene.lights.add(Prism.Light{kind: .Point, intensity: 25, range: 0.25})
+    scene.roots.add(cast(u32, scene.nodes.count))
+    scene.nodes.add(Prism.Node{light: shortLight, translation: scene.nodes[source].translation})
+    scene.lights[0].range = 0.25
+    let outside = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    scene.lights[0].range = 0
+    let unlimited = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    Swag.require(outside.r < 3 and unlimited.r >= point.r, "the glass reflection uses the wrong light range")
+    scene.lights[0].range = 3.5
+
     // The local source is after the remote sources in submission order, beyond the search budget.
     scene.roots.swap(1, 2)
     for light in 24

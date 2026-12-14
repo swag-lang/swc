@@ -59,29 +59,34 @@ impl GlassReflectionLights
                 elements[firstIndex + index].x = cast #bit (f32, indices[item])
             }
 
-            // The children follow the parent. Fill their peak intensities before the parent's.
+            // The children follow the parent. Fill their intensity and range bounds first.
             for index in reversed(nodes.count)
             {
                 let node = nodes[index]
                 let at   = 1 + index * 3
                 var peak: f32
+                var reachSquared: f32
                 if node.count
                 {
                     for offset in node.count
                     {
-                        let radiance = lights[indices[order[node.first + offset]]].radiance
+                        let light = lights[indices[order[node.first + offset]]]
+                        let radiance = light.radiance
                         peak = Math.max(peak, radiance.x + radiance.y + radiance.z)
+                        let rangeSquared = light.range > 0 ? light.range * light.range : Swag.F32.Max
+                        reachSquared = Math.max(reachSquared, rangeSquared)
                     }
                 }
                 else
                 {
                     let left = 1 + node.first * 3
                     peak = Math.max(elements[left + 2].x, elements[left + 5].x)
+                    reachSquared = Math.max(elements[left + 2].y, elements[left + 5].y)
                 }
 
                 elements[at]     = {node.lo.x, node.lo.y, node.lo.z, cast #bit (f32, node.first)}
                 elements[at + 1] = {node.hi.x, node.hi.y, node.hi.z, cast #bit (f32, node.count)}
-                elements[at + 2].x = peak
+                elements[at + 2] = {peak, reachSquared, 0, 0}
             }
 
             try .data.write(device, elements.toSlice())

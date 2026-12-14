@@ -813,6 +813,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   lights added. With 129 nearby lights the new pass takes 2.40–3.36 ms across three runs and
   matches across reversed submission. A dense group of nearby lights still needs a way to
   estimate contributions beyond the two selected lights.
+- The hierarchy also bounds the range of each branch. The traversal skips the branch when
+  every light center is farther from the hit than the longest light range. An unlimited
+  member keeps the branch eligible. At 800x500 on software Vulkan, the median glass pass
+  drops from 1.87 to 1.40 ms with 128 remote lights added. The single-light pass takes
+  1.25 ms in both versions, and a compact group of 129 off-screen lights goes from 2.23 to
+  2.27 ms. The two versions produce identical pixels in the four paired workloads.
 - Progress: with the G-buffer available, transmission reads its opaque depth at the projected
   exit. A sample in front of the glass falls back to the unobstructed view at the entry pixel.
   The Vulkan regression moves a red card from in front of a clear pane to behind its exit point.

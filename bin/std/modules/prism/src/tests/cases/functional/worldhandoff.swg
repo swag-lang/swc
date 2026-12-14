@@ -1,0 +1,227 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// Returns a scene placing one triangle on each of `count` root nodes along X.
+func rowScene(count: u32)->Scene
+{
+    var result:    #returntype
+    var primitive: Primitive
+    let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    let indices:   [3] u32     = [0, 1, 2]
+    primitive.positions.add(corners)
+    primitive.indices.add(indices)
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    result.meshes.add(#move mesh)
+    for index in count
+    {
+        result.nodes.add(Node{mesh: 0, translation: {cast(f32, index), 0, 0}})
+        result.roots.add(index)
+    }
+
+    return result
+}
+
+// Requires that `mirror` draws what `source` holds: the same slots, live instances and
+// transforms, and the same lights.
+func requireMirror(mirror, source: *const RenderWorld)
+{
+    Swag.require(mirror.slotCount() == source.slotCount() and mirror.instanceCount() == source.instanceCount())
+    for slot in source.slotCount()
+    {
+        Swag.require(mirror.meshes[slot] == source.meshes[slot])
+        if source.meshes[slot] != NoMesh
+        {
+            Swag.require(mirror.generations[slot] == source.generations[slot])
+            requireMatrix(mirror.transforms[slot], source.transforms[slot], 0)
+            requireMatrix(mirror.normalMatrices[slot], source.normalMatrices[slot], 0)
+            requireVector(mirror.boxes[slot].center, source.boxes[slot].center)
+        }
+    }
+
+    Swag.require(mirror.lightCount() == source.lightCount())
+}
+
+// The first hand-off carries the whole world; later ones carry the changed slots only, and the
+// mirror's own change log names them, so its renderer writes those records alone.
+#test
+{
+    var scene = rowScene(64)
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1)
+    requireMirror(ref mirror, ref source)
+    Swag.require(handoff.receive(ref mirror) == 0)
+
+    let cursor = mirror.changeCursor()
+    let moved  = source.instanceOf(5)
+    source.setTransform(moved, Matrix4x4.createTranslation({0, 7, 0}))
+    let light = source.addLight(Light{}, Matrix4x4.createIdentity())
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1)
+    requireMirror(ref mirror, ref source)
+    var slots: Array!{u32}
+    Swag.require(mirror.changedSlots(cursor, ref slots) and slots.count == 1 and slots[0] == moved.slot)
+
+    // Nothing changed: nothing is handed over.
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 0)
+
+    // A reader holding every packet makes the writer keep adding to its own, then hand it over.
+    source.setTransform(moved, Matrix4x4.createTranslation({0, 8, 0}))
+    Swag.require(handoff.publish(ref source))
+    source.remove(source.instanceOf(63))
+    source.remove(source.instanceOf(62))
+    Swag.require(handoff.publish(ref source))
+    source.setLightTransform(light, Matrix4x4.createTranslation({1, 0, 0}))
+    let added = source.add(0, Matrix4x4.createTranslation({0, 0, 9}))
+    Swag.require(not handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 2)
+    Swag.require(mirror.slotCount() == 62)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1)
+    requireMirror(ref mirror, ref source)
+    requireVector(mirror.lightPosition(light), {1, 0, 0})
+    Swag.require(mirror.contains(added) and mirror.contains(moved))
+
+    // A cleared and extracted source goes whole again.
+    source.extract(ref scene)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1)
+    requireMirror(ref mirror, ref source)
+}
+
+// What the thread that changes a world shares with the thread that renders its mirror.
+struct HandoffRun
+{
+    source:  RenderWorld
+    handoff: WorldHandoff
+    handles: Array!{InstanceHandle}
+    frames:  u32
+    done:    u32     // Raised atomically once the last frame was handed over.
+}
+
+// Slots every frame moves together, all to the frame's number.
+const BandSlots = 32_u32
+
+// Changes the source every frame and publishes it without waiting for the reader: the band of
+// slots moves to the frame's number, a few other instances move, and now and then the last
+// instances leave and come back.
+func changeWorld(thread: *const Threading.Thread)
+{
+    let run   = cast(*HandoffRun, unwrap thread.userParam)
+    var state = 12345_u32
+    for frame in 1 to run.frames
+    {
+        let x = cast(f32, frame)
+        for index in BandSlots
+        {
+            run.source.setTransform(run.handles[index], Matrix4x4.createTranslation({x, cast(f32, index), 0}))
+        }
+
+        for 4
+        {
+            state = state * 1664525 + 1013904223
+            let index = BandSlots + (state >> 8) % (cast(u32, run.handles.count) - BandSlots)
+            run.source.setTransform(run.handles[index], Matrix4x4.createTranslation({x, 0, 1}))
+        }
+
+        if frame % 8 == 0
+        {
+            let last = run.handles.count - 1
+            for index in last - 3 to last
+            {
+                run.source.remove(run.handles[index])
+            }
+
+            for index in last - 3 to last
+            {
+                run.handles[index] = run.source.add(0, Matrix4x4.createTranslation({x, 0, 2}))
+            }
+        }
+
+        discard run.handoff.publish(ref run.source)
+    }
+
+    while not run.handoff.publish(ref run.source)
+    {
+        Threading.Thread.yield()
+    }
+
+    Swag.atomicStore(ref run.done, 1_u32)
+}
+
+// A world changed every frame on one thread and rendered on another through the hand-off: the
+// renderer never waits for the writer, each mirror it draws is one frame of the source as a
+// whole, the frames it sees only go forward, and once the writer stops, the mirror and the
+// draw table are the source's last frame. Repeated, so that the threads interleave every way.
+#test
+{
+    const Runs   = 24
+    const Frames = 200_u32
+
+    var scene           = rowScene(512)
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    var applied, held: u64
+    for Runs
+    {
+        var run = Memory.new!{HandoffRun}()
+        defer Memory.delete(run)
+        run.frames = Frames
+        run.source.extract(ref scene)
+        for node in scene.nodes.count
+        {
+            run.handles.add(run.source.instanceOf(cast(u32, node)))
+        }
+
+        var mirror: RenderWorld
+        var thread: Threading.Thread
+        expect thread.init(ref changeWorld, run)
+        expect thread.start()
+        var seen = 0_f32
+        while true
+        {
+            let finished = Swag.atomicLoad(ref run.done) != 0
+            let count    = run.handoff.receive(ref mirror)
+            applied += count
+            if count
+            {
+                // The band moved together: one frame, never an earlier one.
+                let frame = mirror.transforms[0].m[3, 0]
+                Swag.require(frame >= seen)
+                for index in BandSlots
+                {
+                    Swag.require(mirror.transforms[index].m[3, 0] == frame and mirror.transforms[index].m[3, 1] == cast(f32, index))
+                }
+
+                seen = frame
+                expect renderer.uploadDrawTable(ref mirror)
+            }
+
+            if finished
+            {
+                break
+            }
+
+            Threading.Thread.yield()
+        }
+
+        thread.wait()
+        held += run.handoff.published
+        Swag.require(seen == cast(f32, Frames))
+        requireMirror(ref mirror, ref run.source)
+        for slot in mirror.slotCount()
+        {
+            requireMatrix(renderer.drawRecords[slot].model, mirror.transforms[slot], 0)
+        }
+    }
+
+    Swag.require(applied == held)
+}

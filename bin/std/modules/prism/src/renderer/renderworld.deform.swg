@@ -36,6 +36,8 @@ impl RenderWorld
             .deformation[element + 2] = {m[0, 2], m[1, 2], m[2, 2], m[3, 2]}
             element += 3
         }
+
+        .logChange(instance.slot)
     }
 
     // Sets the morph target weights of the instance `instance`.
@@ -53,6 +55,8 @@ impl RenderWorld
         {
             values[index] = index < weights.count ? weights[index] : 0
         }
+
+        .logChange(instance.slot)
     }
 
     // Sets the box that holds the instance `instance` in its own space, before its transform.
@@ -65,6 +69,7 @@ impl RenderWorld
         let slot = instance.slot
         .localBoxes[slot] = WorldBox.from(bounds)
         .boxes[slot]      = .localBoxes[slot].transformed(.transforms[slot])
+        .logChange(slot)
     }
 
     // Returns the number of joint matrices of the instance `instance`.

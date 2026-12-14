@@ -1036,10 +1036,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.023 — Light scenes with real-time global illumination
 
-- Next: page the traced geometry tables under the device's storage descriptor range. The
-  original Bistro exterior with ray-query probes writes a 140,154,192-byte storage descriptor
-  on Vulkan with a 134,217,728-byte limit. Test reads on both sides of a page boundary and keep
-  the single-descriptor path for tables that fit.
+- Next: check the BVH and triangle tables against the same storage descriptor limit as the
+  vertex table when importing larger scenes. The original Bistro exterior requires a
+  140,154,192-byte vertex buffer, split into descriptor ranges where the Vulkan limit is
+  134,217,728 bytes. Add a scale control that reaches the next table limit independently.
 
 - Ray materials use the same affine texture mappings as the forward passes. Each mapped slot
   applies its transform before sampling the ray hit's first UV set. The material table grows

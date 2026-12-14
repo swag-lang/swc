@@ -3,6 +3,86 @@
 
 using Core, Core.Math
 
+// Reads the same vertex table while growing it across two descriptor boundaries.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().storageTextures or not RayScene.isSupported(gpu)
+    {
+        return
+    }
+
+    var code = String.from("#version 450\n")
+    code += cast(string, RayScene.ShaderSource)
+    code += """
+        layout(local_size_x = 4) in;
+        PRISM_IMAGE(rgba32f, image2D, outputImage);
+        void main()
+        {
+            uint item = gl_LocalInvocationID.x;
+            uvec4 indices = lightTables.w == 0u ? uvec4(0, 3, 7, 14) : uvec4(15, 16, 31, 34);
+            imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), traceVertex(indices[item]));
+        }
+        """
+    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code},
+                                                      pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, storage: true}, [])
+    defer gpu.destroyTexture(output)
+    let destination = expect gpu.createStorageTextureDescriptor(output, 0)
+    defer gpu.destroyDescriptor(destination)
+
+    func checkReads(gpu: Prism.IDevice, pipeline: PipelineHandle, output: TextureHandle, destination: Descriptor,
+                    vertices: *const RayVertexStorage, indices: [4] u32, values: [..] const Vector4)
+    {
+        var constants: TraceConstants
+        constants.sceneTables[1] = vertices.binding()
+        constants.lightTables[3] = vertices.pageShift
+        constants.passTables[0]  = destination.index
+
+        var commands: CommandList
+        commands.declareExplicit()
+        commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ShaderWrite))
+        commands.setPipeline(pipeline)
+        commands.setPushConstants(constants)
+        commands.dispatch(1)
+        commands.barrier(Barrier.ofTexture(output, .ShaderWrite, .ShaderRead))
+        expect gpu.submit(ref commands)
+
+        let result = expect gpu.readTexture({output})
+        for index, pixel in indices
+        {
+            requireTexel(result, cast(s32, pixel), 0, values[index])
+        }
+    }
+
+    var values: [35] Vector4
+    for ref value, index in values
+    {
+        let number = cast(f32, index)
+        deref value = {number, -number, 0.25, 1}
+    }
+
+    const RangeBytes = 256_u64
+    var vertices: RayVertexStorage
+    defer vertices.release(gpu)
+    expect vertices.write(gpu, values[0 until 15], RangeBytes)
+    Swag.require(vertices.pageShift == 0)
+    checkReads(gpu, pipeline, output, destination, ref vertices, [0, 3, 7, 14], values)
+
+    expect vertices.write(gpu, values, RangeBytes, kept: 15, growing: true)
+    Swag.require(vertices.pageShift == 4 and vertices.descriptors.count == 3)
+    checkReads(gpu, pipeline, output, destination, ref vertices, [15, 16, 31, 34], values)
+
+    values[34] = {23, 24, 25, 1}
+    expect vertices.write(gpu, values, RangeBytes, kept: 32, growing: true)
+    checkReads(gpu, pipeline, output, destination, ref vertices, [15, 16, 31, 34], values)
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
 // Adds a mesh of one axis-aligned box from `low` to `high`, with flat normals, with material
 // `material`, and a node placing it.
 func addTracedBox(scene: *Prism.Scene, low, high: Vector3, material: u32)

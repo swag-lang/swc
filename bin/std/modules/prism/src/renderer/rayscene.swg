@@ -153,7 +153,7 @@ struct TraceConstants
 {
     sceneTables: [4] u32     // Primitive nodes, vertices, triangles, primitives.
     worldTables: [4] u32     // Instance nodes, instances, materials, frame constants.
-    lightTables: [4] u32     // Emissive triangles, their alias table and punctual lights.
+    lightTables: [4] u32     // Emissive triangles, their alias table, punctual lights and vertex page shift.
     passTables:  [4] u32
     passParams:  [4] u32     // Width and height of the frame, frame or sample index, flags.
 }
@@ -465,7 +465,7 @@ struct RayScene
 
     // GPU copies.
     blasNodeArray:      ElementArray
-    vertexArray:        ElementArray
+    vertexArray:        RayVertexStorage
     triangleArray:      ElementArray
     primitiveArray:     ElementArray
     materialArray:      ElementArray
@@ -656,7 +656,7 @@ impl RayScene
         .baseNodes     = .blasNodes.count
         .baseTriangles = .triangles.count
         try .blasNodeArray.write(device, elementsOf(.blasNodes.toSlice()))
-        try .vertexArray.write(device, elementsOf(.vertices.toSlice()))
+        try .vertexArray.write(device, elementsOf(.vertices.toSlice()), device.features().maxStorageBufferBytes)
         try .triangleArray.write(device, elementsOf(.triangles.toSlice()))
         try .primitiveArray.write(device, elementsOf(.primitives.toSlice()))
         try .materialArray.write(device, elementsOf(.materials.toSlice()))
@@ -774,9 +774,10 @@ impl RayScene
     mtd const constants()->TraceConstants
     {
         var result: #returntype
-        result.sceneTables = [.blasNodeArray.descriptor.index, .vertexArray.descriptor.index, .triangleArray.descriptor.index, .primitiveArray.descriptor.index]
+        result.sceneTables = [.blasNodeArray.descriptor.index, .vertexArray.binding(), .triangleArray.descriptor.index, .primitiveArray.descriptor.index]
         result.worldTables = [.tlasNodeArray.descriptor.index, .instanceArray.descriptor.index, .materialArray.descriptor.index, .frameArray.descriptor.index]
-        result.lightTables = [.lightArray.descriptor.index, .lightTableArray.descriptor.index, .punctualArray.descriptor.index, 0]
+        result.lightTables = [.lightArray.descriptor.index, .lightTableArray.descriptor.index,
+                              .punctualArray.descriptor.index, .vertexArray.pageShift]
         return result
     }
 }
@@ -952,13 +953,14 @@ internal impl RayScene
         if .compacted
         {
             try .blasNodeArray.write(device, elementsOf(.blasNodes.toSlice()))
-            try .vertexArray.write(device, elementsOf(.vertices.toSlice()))
+            try .vertexArray.write(device, elementsOf(.vertices.toSlice()), device.features().maxStorageBufferBytes)
             try .triangleArray.write(device, elementsOf(.triangles.toSlice()))
         }
         else
         {
             try .blasNodeArray.writeGrowing(device, elementsOf(.blasNodes.toSlice()), .keptNodes * 2)
-            try .vertexArray.writeGrowing(device, elementsOf(.vertices.toSlice()), .keptVertices * 3)
+            try .vertexArray.write(device, elementsOf(.vertices.toSlice()), device.features().maxStorageBufferBytes,
+                                   kept: .keptVertices * 3, growing: true)
             try .triangleArray.writeGrowing(device, elementsOf(.triangles.toSlice()), .keptTriangles)
         }
 

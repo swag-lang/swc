@@ -21,7 +21,7 @@ PRISM_PUSH_CONSTANTS
 {
     uvec4 sceneTables;     // Primitive nodes, vertices, triangles, primitives.
     uvec4 worldTables;     // Instance nodes, instances, materials, frame constants.
-    uvec4 lightTables;     // Emissive triangles, their alias table and punctual lights.
+    uvec4 lightTables;     // Emissive triangles, their alias table, punctual lights and vertex page shift.
     uvec4 passTables;      // Entries and values of the pass.
     uvec4 passParams;      // Width and height of the frame, frame or sample index, flags.
 };
@@ -40,6 +40,7 @@ struct TraceFrameData
 
 PRISM_BUFFER(TraceNodes) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceNodeBuffers);
 PRISM_BUFFER(TraceVertices) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceVertexBuffers);
+PRISM_BUFFER(TraceVertexPages) { uvec4 data[]; } PRISM_BUFFER_INSTANCE(traceVertexPageTables);
 PRISM_BUFFER(TraceTriangles) { uvec4 data[]; } PRISM_BUFFER_INSTANCE(traceTriangleBuffers);
 PRISM_BUFFER(TracePrimitives) { uvec4 data[]; } PRISM_BUFFER_INSTANCE(tracePrimitiveBuffers);
 PRISM_BUFFER(TraceInstances) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceInstanceBuffers);
@@ -49,7 +50,6 @@ PRISM_BUFFER(TraceLights) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceLightBuffe
 PRISM_BUFFER(TraceAlias) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceAliasBuffers);
 
 #define traceBlasNode(i) prismBuffer(traceNodeBuffers, sceneTables.x).data[i]
-#define traceVertex(i) prismBuffer(traceVertexBuffers, sceneTables.y).data[i]
 #define traceTriangleRecord(i) prismBuffer(traceTriangleBuffers, sceneTables.z).data[i]
 #define tracePrimitive(i) prismBuffer(tracePrimitiveBuffers, sceneTables.w).data[i]
 #define traceTlasNode(i) prismBuffer(traceNodeBuffers, worldTables.x).data[i]
@@ -59,6 +59,17 @@ PRISM_BUFFER(TraceAlias) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceAliasBuffer
 #define traceEmissive(i) prismBuffer(traceLightBuffers, lightTables.x).data[i]
 #define traceEmissiveAlias(i) prismBuffer(traceAliasBuffers, lightTables.y).data[i]
 #define tracePunctualTexel(i) prismBuffer(traceLightBuffers, lightTables.z).data[i]
+
+vec4 traceVertex(uint index)
+{
+    uint shift = lightTables.w;
+    if (shift == 0u)
+        return prismBuffer(traceVertexBuffers, sceneTables.y).data[index];
+
+    uint page = index >> shift;
+    uint descriptor = prismBuffer(traceVertexPageTables, sceneTables.y).data[page].x;
+    return prismBuffer(traceVertexBuffers, descriptor).data[index & ((1u << shift) - 1u)];
+}
 
 const float TracePi      = 3.14159265358979;
 const uint  TraceNone    = 0xFFFFFFFFu;

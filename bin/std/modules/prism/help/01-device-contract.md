@@ -68,6 +68,13 @@ acquisition before the next pass. The second submission also waits for the first
 resources leave the frame in the state they entered it in. Pooled targets keep their state from
 frame to frame, and their first barrier of a frame discards their content.
 
+When the graph aliases transients (`RenderSettings.aliasTransients`), a transient used on one
+queue is placed in a heap ([[Prism.IDevice.createHeap]], `placeBuffer`, `placeTexture`,
+`placeTarget`) at an offset that resources whose passes overlap do not use. A placed resource
+starts `Undefined`; its first barrier of each frame discards its content and, when another
+resource used the same memory before, sets [[Prism.Barrier.aliased]], which waits for every
+earlier access to that memory.
+
 ## Binding model
 
 Shaders reach resources through up to five bindless tables ([[Prism.DescriptorKind]]): sampled

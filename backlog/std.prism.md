@@ -3826,17 +3826,26 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the G-buffer run on graphics. In a multi-view batch, ray builds read uploads and reuse
   acceleration structures read by earlier views on that queue. On Sponza's atrium at 640x360 High, lavapipe spends
   about 60 ms tracing probes and 51 ms drawing the G-buffer. It exposes one queue.
-  Reuse of transient handles requires matching descriptions and the same queue at handover.
-  Vulkan allocations remain separate even when resource lifetimes do not overlap. On first use
-  of an imported resource the graph starts on the consuming queue. Its wait list covers only
-  producers declared in the same frame; Vulkan uploads run outside that graph on graphics.
+  On first use of an imported resource the graph starts on the consuming queue. Its wait list
+  covers only producers declared in the same frame; Vulkan uploads run outside that graph on graphics.
+- Transient memory is aliased by lifetime: `RenderSettings.aliasTransients` (on by default) places
+  each transient used on one queue in a device heap per queue and kind, at the lowest offset free
+  of resources whose passes overlap. The first barrier of a placed resource discards its content
+  and, where earlier resources shared its memory, waits for every earlier access. Heaps grow by
+  replacement and the replaced heap is destroyed once no pooled resource uses it.
+  `Renderer.transientMemoryStats` reports the bytes of the frame's transients, the bytes live at
+  its busiest pass, the bytes its transients occupy and the heap bytes. At 640x360 on lavapipe,
+  transient bytes fell from 17.1 to 12.9 MB on the vitrine at Medium (busiest pass 11.6 MB), from
+  31.5 to 23.1 MB on the vitrine at High, from 13.7 to 12.5 MB on Sponza at Medium and from 26.6 to
+  22.7 MB on Sponza at High (busiest pass 21.4 MB), with no state mismatch, no validation or
+  synchronization message and no allocation in a steady frame.
 - Next: validate upload-to-build and previous-frame read-to-rebuild dependencies for the ray
   scene on distinct queue families. Measure overlap between the probe update and the G-buffer
   on a GPU with `asyncCompute`, including the previous frame's probe reads. Compare total frame time.
-  Measure peak transient memory and implement aliasing by lifetime without extending resource
-  usage across frames.
+  Heaps only grow, so a resize keeps the largest heap; resources used on several queues are not
+  placed, and the aliasing wait covers all earlier commands rather than the passes that used the memory.
 - Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on
-  Sponza with all lighting on, and the peak transient memory of a frame is reported and lower.
+  Sponza with all lighting on.
 - Related: std.prism.009, std.prism.026, std.prism.029
 
 ### std.prism.045 — Cut the cost of shading each pixel

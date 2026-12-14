@@ -506,3 +506,71 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
     Swag.require(whole.stats.validationMessages == 0 and split.stats.validationMessages == 0)
     Swag.require(sameImage(split.image, whole.image))
 }
+
+// Returns the transient memory, the device counters, the pooled resources and the image of one
+// steady frame of `scene`, with the transient resources of a frame aliased by lifetime or not.
+func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, aliasing: bool)->{memory: Prism.TransientMemoryStats, stats: Prism.VulkanDeviceStats, pooled: u64, image: Pixel.Image}
+{
+    let gpu: Prism.IDevice = device
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.background      = .Environment
+    renderer.settings.aliasTransients = aliasing
+    expect renderer.upload(scene)
+    var world: Prism.RenderWorld
+    world.extract(scene)
+
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 96, height: 64, samples: 4})
+    defer gpu.destroyTarget(target)
+    for 3
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let pooled = renderer.graph.pooledCount()
+
+    let before = device.stats()
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let after = device.stats()
+    var result: #returntype
+    result.memory                   = renderer.transientMemoryStats()
+    result.stats.stateMismatches    = after.stateMismatches - before.stateMismatches
+    result.stats.validationMessages = after.validationMessages - before.validationMessages
+    result.stats.allocatedBytes     = after.allocatedBytes - before.allocatedBytes
+    result.pooled                   = renderer.graph.pooledCount() - pooled
+    result.image                    = expect gpu.readTarget(target)
+    return result
+}
+
+// Transient resources whose lifetimes within a frame do not overlap share the memory of a heap:
+// a lit frame with blended surfaces, multisampling and the screen-space passes takes less
+// transient memory than with a resource of its own memory for each description, at least the
+// memory alive during its busiest pass, and gives the same image. Placed resources start each
+// frame with barriers that leave the device's record of states exact and the validation layer
+// silent, and a steady frame creates no resource and allocates no memory.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+
+    var scene = cubeGrid(16)
+    litAndBlended(ref scene, 4)
+    let separate = transientFrame(device, ref scene, false)
+    let aliased  = transientFrame(device, ref scene, true)
+    Console.printf("transient memory: % resources, % placed, % bytes alone, % bytes at the busiest pass, % bytes unaliased, % bytes aliased, % bytes of heaps\n",
+                   aliased.memory.resources, aliased.memory.placed, aliased.memory.resourceBytes, aliased.memory.peakBytes,
+                   separate.memory.transientBytes, aliased.memory.transientBytes, aliased.memory.heapBytes)
+
+    Swag.require(separate.memory.placed == 0 and aliased.memory.placed > 1)
+    Swag.require(aliased.memory.resources == separate.memory.resources and aliased.memory.resourceBytes == separate.memory.resourceBytes)
+    Swag.require(aliased.memory.transientBytes < separate.memory.transientBytes)
+    Swag.require(aliased.memory.transientBytes >= aliased.memory.peakBytes and aliased.memory.heapBytes >= aliased.memory.transientBytes)
+    Swag.require(separate.stats.stateMismatches == 0 and separate.stats.validationMessages == 0)
+    Swag.require(aliased.stats.stateMismatches == 0 and aliased.stats.validationMessages == 0)
+    Swag.require(separate.stats.allocatedBytes == 0 and separate.pooled == 0)
+    Swag.require(aliased.stats.allocatedBytes == 0 and aliased.pooled == 0)
+
+    Swag.require(sameImage(aliased.image, separate.image))
+}

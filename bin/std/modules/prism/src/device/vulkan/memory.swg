@@ -8,7 +8,8 @@ const VulkanBlockSize = 64_u64 * 1024 * 1024
 // One range of device memory given to a resource.
 //
 // `block` is the index of the block plus one, or zero for a dedicated allocation that owns its
-// memory. `mapped` points at the first byte of the range when the memory is host visible.
+// memory. `mapped` points at the first byte of the range when the memory is host visible. A
+// `placed` range belongs to a heap: the resource does not own it, and freeing it does nothing.
 struct VulkanAllocation
 {
     memory:   VkDeviceMemory
@@ -17,6 +18,7 @@ struct VulkanAllocation
     mapped:   maybe [*] u8
     block:    u32
     coherent: bool
+    placed:   bool
 }
 
 // A free range inside a block.
@@ -186,6 +188,22 @@ impl VulkanMemory
         return allocation
     }
 
+    // Returns the memory type of heaps: device local, the first the driver lists.
+    mtd const heapType()->u32 fail
+    {
+        var required, preferred: VkMemoryPropertyFlags
+        preferred = .VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+        return try .findType(Swag.U32.Max, required, preferred)
+    }
+
+    // Allocates the dedicated memory of a heap of `size` bytes, in the memory type of heaps.
+    mtd allocateHeap(size: u64)->VulkanAllocation fail
+    {
+        var result = try .allocateMemory(size, try .heapType())
+        .usedBytes += size
+        return result
+    }
+
     // Checks a new driver commitment, including allocations pending GPU retirement.
     mtd checkBudget(size: u64) fail
     {
@@ -216,7 +234,7 @@ impl VulkanMemory
     // Returns a range to its block, or frees a dedicated allocation.
     mtd free(allocation: VulkanAllocation)
     {
-        if allocation.memory == cast(VkDeviceMemory, 0)
+        if allocation.memory == cast(VkDeviceMemory, 0) or allocation.placed
         {
             return
         }

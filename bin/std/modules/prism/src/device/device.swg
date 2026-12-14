@@ -44,6 +44,12 @@ struct AccelerationStructureHandle
     id: u32
 }
 
+// Names a heap of memory created by an [[Prism.IDevice]], which placed resources share; the zero value names nothing.
+struct HeapHandle
+{
+    id: u32
+}
+
 impl BufferHandle { mtd const isValid()->bool => .id != 0 }
 impl TextureHandle { mtd const isValid()->bool => .id != 0 }
 impl TargetHandle { mtd const isValid()->bool => .id != 0 }
@@ -51,6 +57,29 @@ impl PipelineHandle { mtd const isValid()->bool => .id != 0 }
 impl SamplerHandle { mtd const isValid()->bool => .id != 0 }
 impl QueryPoolHandle { mtd const isValid()->bool => .id != 0 }
 impl AccelerationStructureHandle { mtd const isValid()->bool => .id != 0 }
+impl HeapHandle { mtd const isValid()->bool => .id != 0 }
+
+// Resources a heap holds.
+//
+// Buffers and images never share a heap, so that a driver's granularity between linear and
+// optimal resources never makes two neighbors overlap.
+enum HeapKind
+{
+    Buffers     // Buffers of device memory, placed by [[Prism.IDevice.placeBuffer]].
+    Images      // Textures and targets, placed by [[Prism.IDevice.placeTexture]] and [[Prism.IDevice.placeTarget]].
+}
+
+// Memory a resource takes in a heap, returned by [[Prism.IDevice.bufferMemory]],
+// [[Prism.IDevice.textureMemory]] and [[Prism.IDevice.targetMemory]].
+struct MemoryRequirements
+{
+    public
+    {
+        size:      u64      // Bytes the resource covers from its offset.
+        alignment: u64      // Power of two its offset in the heap is a multiple of.
+        placeable: bool     // Whether the resource can be placed in a heap at all; when false, create it on its own.
+    }
+}
 
 // Says how a buffer is used; one buffer may serve several uses.
 #[Swag.EnumFlags]
@@ -684,6 +713,59 @@ interface IDevice
     //
     // Fails when the device does not own `target`.
     mtd targetDesc(target: TargetHandle)->TargetDesc fail
+
+    // Returns the memory a buffer of `desc` takes when placed in a heap of buffers.
+    //
+    // Only buffers of device memory are placeable. Fails when `desc` does not describe a buffer
+    // the device creates.
+    mtd bufferMemory(desc: BufferDesc)->MemoryRequirements fail
+
+    // Returns the memory a texture of `desc` takes when placed in a heap of images.
+    //
+    // Fails as [[Prism.IDevice.createTexture]] does for `desc`.
+    mtd textureMemory(desc: TextureDesc)->MemoryRequirements fail
+
+    // Returns the memory a target of `desc` takes when placed in a heap of images: every one of its
+    // images, one after the other.
+    //
+    // Fails as [[Prism.IDevice.createTarget]] does for `desc`.
+    mtd targetMemory(desc: TargetDesc)->MemoryRequirements fail
+
+    // Creates a heap of `size` bytes of device memory that resources of `kind` are placed in.
+    //
+    // Placed resources whose ranges overlap share the memory: the caller uses at most one of them
+    // at a time. The first barrier of a resource whose range another resource used before it sets
+    // [[Prism.Barrier.aliased]]. Fails when the device has no memory for the heap.
+    mtd createHeap(kind: HeapKind, size: u64)->HeapHandle fail
+
+    // Releases a heap once the work submitted so far is complete.
+    //
+    // Destroy the resources placed in it first; the heap keeps no record of them.
+    mtd destroyHeap(heap: HeapHandle)
+
+    // Creates a buffer of `desc` in the bytes of a heap of buffers from `offset`, with no content.
+    //
+    // A placed buffer starts in the `Undefined` state, owns no memory, and leaves the heap's memory
+    // when destroyed. Fails when `desc` is not placeable ([[Prism.IDevice.bufferMemory]]), when
+    // `offset` is not a multiple of its alignment, or when its range does not fit the heap.
+    mtd placeBuffer(desc: BufferDesc, heap: HeapHandle, offset: u64)->BufferHandle fail
+
+    // Creates a texture of `desc` in the bytes of a heap of images from `offset`, with undefined
+    // content.
+    //
+    // A placed texture starts with every level and face in the `Undefined` state: its first
+    // barrier discards its content. It owns no memory and leaves the heap's memory when destroyed.
+    // Fails as [[Prism.IDevice.placeBuffer]] does, and as [[Prism.IDevice.createTexture]] does for
+    // `desc`.
+    mtd placeTexture(desc: TextureDesc, heap: HeapHandle, offset: u64)->TextureHandle fail
+
+    // Creates a target of `desc` in the bytes of a heap of images from `offset`, its images one
+    // after the other, with undefined content.
+    //
+    // Its color and depth images start in the `Undefined` state: their first barriers discard
+    // their content. It owns no memory and leaves the heap's memory when destroyed. Fails as
+    // [[Prism.IDevice.placeBuffer]] does, and as [[Prism.IDevice.createTarget]] does for `desc`.
+    mtd placeTarget(desc: TargetDesc, heap: HeapHandle, offset: u64)->TargetHandle fail
 
     // Compiles a pipeline state.
     //

@@ -55,6 +55,26 @@ struct JobTiming
     }
 }
 
+// Device memory the transient resources of one frame take, returned by
+// [[Prism.Renderer.transientMemoryStats]].
+//
+// The render graph gives each transient target, texture and buffer of a frame a physical
+// resource. With [[Prism.RenderSettings.aliasTransients]], resources whose lifetimes within the
+// frame do not overlap share the memory of a heap, so `transientBytes` falls toward `peakBytes`;
+// without it, only resources of the same description share one.
+struct TransientMemoryStats
+{
+    public
+    {
+        resources:      u32     // Transient resources the frame used.
+        placed:         u32     // Of them, those placed in a heap the graph shares among them.
+        resourceBytes:  u64     // Sum of the memory of every transient resource, each counted alone.
+        peakBytes:      u64     // Largest sum of the memory of the transient resources one pass sees alive: the least aliasing can reach.
+        transientBytes: u64     // Memory the transient resources took: the ranges of heaps they spanned, and each resource of its own memory once.
+        heapBytes:      u64     // Memory of every heap the graph keeps for transient resources, frames and views together.
+    }
+}
+
 // What one frame cost, job by job on the CPU and pass by pass on the GPU.
 //
 // A [[Prism.FrameProfiler]] fills it when the GPU results of the frame have come back, a few

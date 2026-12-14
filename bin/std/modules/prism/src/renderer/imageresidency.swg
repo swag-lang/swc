@@ -104,7 +104,7 @@ internal impl ImageStreaming
                 {
                 case .Ready: .readHeader(image)
                 case .Failed, .Released: .headerFailed(image)
-                default: break
+                default:     break
                 }
 
             case .Whole:
@@ -140,7 +140,7 @@ internal impl ImageStreaming
         switch image.stage
         {
         case .Complete, .Failed, .Dormant: return true
-        case .Levels, .Paused:   return image.resident <= image.target
+        case .Levels, .Paused: return image.resident <= image.target
         default: return false
         }
     }
@@ -249,8 +249,8 @@ internal impl ImageStreaming
         while w > 1 or h > 1
         {
             bytes += streamedLevelBytes(format, w, h, normalZ)
-            w = Math.max(w >> 1, 1)
-            h = Math.max(h >> 1, 1)
+            w     = Math.max(w >> 1, 1)
+            h     = Math.max(h >> 1, 1)
         }
 
         return bytes * copiesOf(image)
@@ -516,6 +516,7 @@ internal impl ImageStreaming
             .ready.push(ImageDelivery{.levelPriority(image, first, end - first), index, first, end, raise})
 
         case .Failed, .Released:
+
             // A ready prefix can still be published. Retry the failure on the next frame.
             if raise == Swag.U32.Max
             {
@@ -581,7 +582,7 @@ internal impl ImageStreaming
         {
             for index in .useFirst[material] until .useFirst[material + 1]
             {
-                let use = .uses[index]
+                let use   = .uses[index]
                 let local = use.image - imageFirst
                 .bindings[next[local]] = {cast(u32, material), use.slot}
                 next[local] += 1
@@ -796,7 +797,7 @@ internal impl Renderer
 
             for i in first until end
             {
-                let use = streaming.uses[i]
+                let use   = streaming.uses[i]
                 let image = ref streaming.images[use.image]
                 if image.stage == .Dormant or .viewSlots.contains((cast(u64, material) << 32) | use.slot)
                 {

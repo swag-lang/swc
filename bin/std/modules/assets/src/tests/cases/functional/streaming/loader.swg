@@ -18,11 +18,11 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     var source: FakeSource
     source.add("fine", "f")
     source.add("coarse", "c")
-    var loader = Streaming.Loader.create({maxReadsInFlight: 2})
+    var loader  = Streaming.Loader.create({maxReadsInFlight: 2})
     var requests: [2] Streaming.Request
-    let io        = ref source
-    let loads     = ref loader
-    let tickets   = ref requests
+    let io      = ref source
+    let loads   = ref loader
+    let tickets = ref requests
     loader.batch(func|io, loads, tickets|()
     {
         (deref tickets)[0] = loads.request({source: io, resource: "fine", size: 1, priority: 1})

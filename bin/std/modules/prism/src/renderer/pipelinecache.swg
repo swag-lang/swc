@@ -5,15 +5,15 @@ using Core
 // Pass a forward shader permutation is compiled for.
 enum ShadingPass: u64
 {
-    Depth            // Depth prepass of opaque and masked draws: no color, alpha-tested coverage.
-    Opaque           // Shading of opaque and masked draws over the prepass depth, tested for equality.
-    Transparent      // Shading of blended and transmissive draws, blended over the scene color.
-    Shadow           // Depth of shadow casters into a view of the shadow atlas: no color, alpha-tested.
-    GBuffer          // Depth, normals, roughness and motion of opaque and masked draws, for the screen-space passes.
-    ShadowFilter     // Nearest thin caster and the light it transmits.
-    Picking          // Depth and instance of the nearest visible surface.
-    TransmissionDepth // Depth of the nearest pane that participates in the transmission copy.
-    AlphaCapture      // Exact nearest alpha layers and weighted color behind them.
+    Depth                 // Depth prepass of opaque and masked draws: no color, alpha-tested coverage.
+    Opaque                // Shading of opaque and masked draws over the prepass depth, tested for equality.
+    Transparent           // Shading of blended and transmissive draws, blended over the scene color.
+    Shadow                // Depth of shadow casters into a view of the shadow atlas: no color, alpha-tested.
+    GBuffer               // Depth, normals, roughness and motion of opaque and masked draws, for the screen-space passes.
+    ShadowFilter          // Nearest thin caster and the light it transmits.
+    Picking               // Depth and instance of the nearest visible surface.
+    TransmissionDepth     // Depth of the nearest pane that participates in the transmission copy.
+    AlphaCapture          // Exact nearest alpha layers and weighted color behind them.
 }
 
 // Selects one permutation of the forward shaders and the pipeline state it is drawn with.
@@ -52,12 +52,12 @@ impl ShaderKey
 
     const PunctualOnlyBit = 1_u64 << 51     // Only punctual lights, with zero environment intensity.
 
-    const ViewTexturesBit = 1_u64 << 52     // A color map reads the display-encoded output of a view.
-    const SamplesShift    = 53_u64          // Attachment sample count of a pipeline built off-thread, or zero.
-    const SamplesMask     = 127_u64 << SamplesShift
-    const AlphaCaptureBit = 1_u64 << 60      // Extends the pass field for the alpha capture.
-    const NoShadowMapsBit = 1_u64 << 61      // Shading with shadow maps disabled for the view.
-    const PointLightsOnlyBit = 1_u64 << 62   // Every light in the unshadowed view is a punctual point light.
+    const ViewTexturesBit    = 1_u64 << 52     // A color map reads the display-encoded output of a view.
+    const SamplesShift       = 53_u64          // Attachment sample count of a pipeline built off-thread, or zero.
+    const SamplesMask        = 127_u64 << SamplesShift
+    const AlphaCaptureBit    = 1_u64 << 60     // Extends the pass field for the alpha capture.
+    const NoShadowMapsBit    = 1_u64 << 61     // Shading with shadow maps disabled for the view.
+    const PointLightsOnlyBit = 1_u64 << 62     // Every light in the unshadowed view is a punctual point light.
 
     // Bits that come from the primitive's vertex streams.
     const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)
@@ -168,12 +168,12 @@ impl ShaderKey
 
         switch (.bits >> PassShift) & 7
         {
-        case cast(u64, ShadingPass.Depth):        return .Depth
-        case cast(u64, ShadingPass.Opaque):       return .Opaque
-        case cast(u64, ShadingPass.Shadow):       return .Shadow
-        case cast(u64, ShadingPass.ShadowFilter): return .ShadowFilter
-        case cast(u64, ShadingPass.GBuffer):      return .GBuffer
-        case cast(u64, ShadingPass.Picking):      return .Picking
+        case cast(u64, ShadingPass.Depth):             return .Depth
+        case cast(u64, ShadingPass.Opaque):            return .Opaque
+        case cast(u64, ShadingPass.Shadow):            return .Shadow
+        case cast(u64, ShadingPass.ShadowFilter):      return .ShadowFilter
+        case cast(u64, ShadingPass.GBuffer):           return .GBuffer
+        case cast(u64, ShadingPass.Picking):           return .Picking
         case cast(u64, ShadingPass.TransmissionDepth): return .TransmissionDepth
         default: return .Transparent
         }

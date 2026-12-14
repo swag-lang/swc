@@ -141,8 +141,8 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     var result = try Prism.Renderer.create(gpu)
     result.settings.screenSpace.enabled = false
     result.settings.solarSky.enabled    = false
-    result.settings.toneMapper = .Clamp
-    result.settings.exposure   = {exposure}
+    result.settings.toneMapper          = .Clamp
+    result.settings.exposure            = {exposure}
 
     const Width  = 16
     const Height = 8
@@ -212,7 +212,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
         slab.volume.thickness = thickness
         var scene = refractingScene(slab, Angle.fromDegrees(35).radians, scale)
         scene.nodes[1].scale.z *= depthScale
-        let row   = expect middleRow(gpu, renderer, ref scene, Size)
+        let row = expect middleRow(gpu, renderer, ref scene, Size)
         return edgePosition(normalized(row, Size / 4, Size * 3 / 4))
     }
 
@@ -241,11 +241,11 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     // Compress the slab along its rotated local Z axis. The refraction direction stays in
     // world space and only the distance traveled along it shrinks.
     const DepthScale = 0.25_f32
-    let localX = refracted.x * Math.cos(angle) - refracted.z * Math.sin(angle)
-    let localZ = normal.dot(refracted) / DepthScale
-    let compressedExit = exit / Math.sqrt(localX * localX + localZ * localZ)
+    let localX          = refracted.x * Math.cos(angle) - refracted.z * Math.sin(angle)
+    let localZ          = normal.dot(refracted) / DepthScale
+    let compressedExit  = exit / Math.sqrt(localX * localX + localZ * localZ)
     let compressedShift = compressedExit.x / ((camera.distance - compressedExit.z) * Math.tan(camera.verticalFov.radians * 0.5)) * Size / 2
-    let compressed = edge(gpu, ref renderer, Thickness, 1, DepthScale)
+    let compressed      = edge(gpu, ref renderer, Thickness, 1, DepthScale)
     Swag.require(Math.abs(compressed - (Size / 2 - compressedShift)) <= 1.5,
                  "a nonuniform node scale changes the direction of the refracted ray")
 }
@@ -256,7 +256,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: Prism.IDevice = device
+    let gpu:   Prism.IDevice = device
     var renderer = expect refractionRenderer(gpu, sky: 0)
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})
@@ -270,11 +270,12 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
 
     addSquare(ref scene, 1, 0, 3)
     let throughPane = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
-    let behind = throughPane.pixelColor(43, 64)
-    let front  = throughPane.pixelColor(84, 64)
-    let red    = noPane.pixelColor(43, 64).r
-    let green  = noPane.pixelColor(84, 64).g
+    let behind      = throughPane.pixelColor(43, 64)
+    let front       = throughPane.pixelColor(84, 64)
+    let red         = noPane.pixelColor(43, 64).r
+    let green       = noPane.pixelColor(84, 64).g
     Console.printf("alpha through glass: rear red % of %, front green % of %\n", behind.r, red, front.g, green)
+
     // The rear card has 0.5 opacity, the pane transmits 0.5 red, and exposure is 0.5.
     // sRGB maps the resulting linear value of 0.125 to about 99.
     Swag.require(red >= 135 and Math.abs(cast(s32, behind.r) - 99) <= 2 and behind.g < 3 and behind.b < 3)
@@ -309,7 +310,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     let reordered = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
     Swag.require(reordered.pixelColor(45, 64).r == left and reordered.pixelColor(83, 64).r == right)
 
-    scene.materials[2].alphaMode = .Mask
+    scene.materials[2].alphaMode   = .Mask
     scene.materials[2].baseColor.w = 0
     let cutout = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
     Swag.require(cutout.pixelColor(45, 64).r == right and cutout.pixelColor(83, 64).r == right)
@@ -329,7 +330,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     }
 
     var renderer = expect refractionRenderer(gpu, sky: 0)
-    renderer.settings.samples = 1
+    renderer.settings.samples      = 1
     renderer.settings.drawsPerList = 1
     renderer.settings.balanceLists = false
 
@@ -439,7 +440,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     let reordered = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
     Swag.require(reordered.pixelColor(45, 64) == left and reordered.pixelColor(83, 64) == right)
 
-    scene.materials[5].alphaMode = .Mask
+    scene.materials[5].alphaMode   = .Mask
     scene.materials[5].baseColor.w = 0
     let cutout = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
     scene.roots.removeAtOrdered(1)
@@ -506,8 +507,8 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     addSquare(ref scene, 0.64, 0.22, 2, translation: {0.33, 0, 0})
 
     let image = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
-    let rear = image.pixelColor(37, 64).r
-    let both = image.pixelColor(64, 64).r
+    let rear  = image.pixelColor(37, 64).r
+    let both  = image.pixelColor(64, 64).r
     let front = image.pixelColor(91, 64).r
     Swag.require(Math.abs(cast(s32, rear) - 137) <= 2)
     Swag.require(Math.abs(cast(s32, both) - 124) <= 2)
@@ -515,7 +516,9 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
 
     swap(ref scene.roots[1], ref scene.roots[2])
     let reversed = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
-    Swag.require(reversed.pixelColor(37, 64).r == rear and reversed.pixelColor(64, 64).r == both and reversed.pixelColor(91, 64).r == front)
+    Swag.require(reversed.pixelColor(37, 64).r == rear and
+                 reversed.pixelColor(64, 64).r == both and
+                 reversed.pixelColor(91, 64).r == front)
 
     addSquare(ref scene, 0.09, 0, 0)
     let occluded = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
@@ -530,7 +533,9 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
-    if not gpu.features().sampledDepth or not gpu.features().fragmentInt64Atomics or not gpu.features().r16FloatBlend
+    if not gpu.features().sampledDepth or
+       not gpu.features().fragmentInt64Atomics or
+       not gpu.features().r16FloatBlend
     {
         return
     }
@@ -552,10 +557,10 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     addSquare(ref scene, 0.13, -0.05, 4, translation: {0.89, 0, 0})
 
     let image = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
-    let samples: [4] s32 = [48, 64, 85, 109]
-    let expectedRed: [4] s32 = [71, 152, 152, 137]
+    let samples:       [4] s32 = [48, 64, 85, 109]
+    let expectedRed:   [4] s32 = [71, 152, 152, 137]
     let expectedGreen: [4] s32 = [71, 99, 152, 71]
-    let expectedBlue: [4] s32 = [137, 188, 188, 137]
+    let expectedBlue:  [4] s32 = [137, 188, 188, 137]
     for x, index in samples
     {
         let color = image.pixelColor(x, 64)
@@ -620,7 +625,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: Prism.IDevice = device
+    let gpu:   Prism.IDevice = device
     var renderer = expect refractionRenderer(gpu, sky: 0)
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{unlit: true})
@@ -644,7 +649,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: Prism.IDevice = device
+    let gpu:   Prism.IDevice = device
     var renderer = expect refractionRenderer(gpu, sky: 0)
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{unlit: true})
@@ -654,7 +659,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     addSquare(ref scene, 4, -1.5, 0)
     addSquare(ref scene, 1.5, 0, 1, Angle.fromDegrees(65).radians)
 
-    let image = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+    let image   = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
     let outside = image.pixelColor(20, 64)
     let inside  = image.pixelColor(69, 64)
     Swag.require(outside.r < 5 and inside.r > 100,
@@ -670,11 +675,11 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
     var renderer = expect refractionRenderer(gpu, sky: 0)
-    var scene = refractingScene(Prism.Material{metallic: 0, roughness: 0, transmission: 1})
+    var scene    = refractingScene(Prism.Material{metallic: 0, roughness: 0, transmission: 1})
 
-    const Size = 128_u32
+    const Size   = 128_u32
     const Sample = Size * 3 / 4
-    let clear = expect middleRow(gpu, ref renderer, ref scene, Size)
+    let clear         = expect middleRow(gpu, ref renderer, ref scene, Size)
     let texel: [4] u8 = [0, 0, 0, 255]
     scene.images.add(Pixel.Image.create(1, 1, .RGBA8, texel))
     scene.textures.add(Prism.Texture{image: 1, sampler: 0})
@@ -696,7 +701,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     var renderer = expect refractionRenderer(gpu, 1, 0)
     with ref renderer.settings.screenSpace
     {
-        .enabled             = true
+        .enabled = true
         .occlusion.enabled   = false
         .reflections.enabled = false
     }
@@ -712,14 +717,14 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     let wall = expect drawnFromFront(gpu, ref renderer, ref scene, Size, Size)
     addSquare(ref scene, 0.10, 0, 2, translation: {-0.28, 0, 1.2})
     let withCard = expect drawnFromFront(gpu, ref renderer, ref scene, Size, Size)
-    let card = withCard.pixelColor(40, 64)
+    let card     = withCard.pixelColor(40, 64)
     Swag.require(card.r > 200 and card.g < 5 and wall.pixelColor(64, 64).g > 100)
     var fringe: s32
     for x in 54 until 92
     {
         let expected = cast(s32, wall.pixelColor(x, 64).g)
         let actual   = cast(s32, withCard.pixelColor(x, 64).g)
-        fringe       = Math.max(fringe, Math.abs(actual - expected))
+        fringe = Math.max(fringe, Math.abs(actual - expected))
     }
 
     Console.printf("foreground refraction fringe: %\n", fringe)
@@ -757,12 +762,12 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     var renderer = expect refractionRenderer(gpu, sky: 0)
     with ref renderer.settings.screenSpace
     {
-        .enabled             = true
+        .enabled = true
         .occlusion.enabled   = false
         .reflections.enabled = false
     }
 
-    var scene = glassPanelScene(0)
+    var scene   = glassPanelScene(0)
     let without = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
     renderer.settings.tracedReflections.enabled = true
     let withReflection = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
@@ -809,12 +814,12 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     const Width  = 127
     const Height = 129
     scene.nodes[0].translation = {1.15, 0.22, 0}
-    scene.nodes[0].scale = {0.18, 0.18, 0.18}
+    scene.nodes[0].scale       = {0.18, 0.18, 0.18}
     scene.nodes[1].translation = {2.8, 0.33, -0.03}
-    let camera = frontCamera()
-    let extent = camera.distance * Math.tan(camera.verticalFov.radians * 0.5)
-    let x = cast(s32, (1 + scene.nodes[0].translation.x / (extent * Width / Height)) * 0.5 * Width)
-    let y = cast(s32, (1 - scene.nodes[0].translation.y / extent) * 0.5 * Height)
+    let camera  = frontCamera()
+    let extent  = camera.distance * Math.tan(camera.verticalFov.radians * 0.5)
+    let x       = cast(s32, (1 + scene.nodes[0].translation.x / (extent * Width / Height)) * 0.5 * Width)
+    let y       = cast(s32, (1 - scene.nodes[0].translation.y / extent) * 0.5 * Height)
     let cropped = (expect drawnFromFront(gpu, ref renderer, ref scene, Width, Height)).pixelColor(x, y)
     Swag.require(cropped.r > 20 and cropped.g < 3 and cropped.b < 3,
                  "the cropped reflection grid loses the panel at the edge of the view")
@@ -843,7 +848,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
         .diffuse.enabled     = false
     }
 
-    var scene = glassPanelScene(0)
+    var scene  = glassPanelScene(0)
     let direct = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
     scene.materials.add(Prism.Material{baseColor: {0.25, 0.7, 1, 1}, metallic: 0, roughness: 0, transmission: 1})
     addSquare(ref scene, 0.28, 0, 2, Angle.fromDegrees(-90).radians, translation: {1.05, 0, 0.38})
@@ -853,7 +858,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
 
     scene.materials.add(Prism.Material{baseColor: {0.75, 0.4, 0.8, 1}, metallic: 0, roughness: 0, transmission: 1})
     addSquare(ref scene, 0.28, 0, 3, Angle.fromDegrees(-90).radians, translation: {1.4, 0, 0.51})
-    let stacked = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    let stacked       = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
     let stackedLinear = stacked.toLinear()
     Swag.require(stackedLinear.x > 0.60 * tinted.x and stackedLinear.x < 0.82 * tinted.x,
                  "the reflection loses the panel or its combined tint through two thin sheets")
@@ -877,7 +882,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     Swag.require(blocked.r < 3, "the glass reflection sees the panel through an opaque surface")
 
     scene.materials[2].transmission = 1
-    scene.nodes[2].translation = {2.6, 0, 0.95}
+    scene.nodes[2].translation      = {2.6, 0, 0.95}
     let beyond = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
     Swag.require(Math.abs(direct.x - beyond.x) < 0.003,
                  "a pane behind the reflected panel changes its radiance")
@@ -910,9 +915,9 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     var scene = glassPanelScene(0)
     scene.materials[1].baseColor = {1, 1, 1, 1}
     let white = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
-    let side = Angle.fromDegrees(-90).radians
-    let near = Vector3{1.05, 0, 0.38}
-    let far = Vector3{1.4, 0, 0.51}
+    let side  = Angle.fromDegrees(-90).radians
+    let near  = Vector3{1.05, 0, 0.38}
+    let far   = Vector3{1.4, 0, 0.51}
     scene.materials.add(Prism.Material{unlit: true, baseColor: {1, 0, 0, 0.5}, alphaMode: .Blend})
     scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 1, 0.25}, alphaMode: .Blend})
     addSquare(ref scene, 0.20, 0, 2, side, translation: near)
@@ -922,10 +927,12 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     {
         for x in 62_s32 until 67
         {
-            let open = white.pixelColor(x, y).toLinear().x
+            let open    = white.pixelColor(x, y).toLinear().x
             let layered = redFirst.pixelColor(x, y).toLinear()
-            Swag.require(open > 0.01 and Math.abs(layered.x - 0.875 * open) < 0.002 and
-                         Math.abs(layered.y - 0.375 * open) < 0.002 and Math.abs(layered.z - 0.5 * open) < 0.002,
+            Swag.require(open > 0.01 and
+                         Math.abs(layered.x - 0.875 * open) < 0.002 and
+                         Math.abs(layered.y - 0.375 * open) < 0.002 and
+                         Math.abs(layered.z - 0.5 * open) < 0.002,
                          "the reflection must blend both films without binary coverage noise")
         }
     }
@@ -937,9 +944,10 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     scene.nodes[2].translation = far
     scene.nodes[3].translation = near
     let blueFirst = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
-    let open = white.pixelColor(64, 64).toLinear().x
+    let open      = white.pixelColor(64, 64).toLinear().x
     Swag.require(Math.abs(blueFirst.x - 0.75 * open) < 0.002 and
-                 Math.abs(blueFirst.y - 0.375 * open) < 0.002 and Math.abs(blueFirst.z - 0.625 * open) < 0.002,
+                 Math.abs(blueFirst.y - 0.375 * open) < 0.002 and
+                 Math.abs(blueFirst.z - 0.625 * open) < 0.002,
                  "the reflection ignores a change in the films' physical depth order")
 
     scene.materials[3] = {baseColor: {0.25, 0.6, 0.8, 1}, metallic: 0, roughness: 0, transmission: 1}
@@ -947,8 +955,10 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     scene.nodes[2].translation = near
     scene.nodes[3].translation = far
     let filmFirst = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
-    Swag.require(glassFirst.x > 0.18 * open and filmFirst.x > glassFirst.x + 0.30 * open and
-                 Math.abs(filmFirst.y - glassFirst.y) < 0.002 and Math.abs(filmFirst.z - glassFirst.z) < 0.002,
+    Swag.require(glassFirst.x > 0.18 * open and
+                 filmFirst.x > glassFirst.x + 0.30 * open and
+                 Math.abs(filmFirst.y - glassFirst.y) < 0.002 and
+                 Math.abs(filmFirst.z - glassFirst.z) < 0.002,
                  "glass must tint the films behind it on the reflected path")
 }
 
@@ -969,10 +979,10 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     renderer.settings.tracedReflections.enabled = true
     with ref renderer.settings.screenSpace
     {
-        .enabled             = true
-        .occlusion.enabled   = false
-        .reflections.enabled = false
-        .diffuse.enabled     = false
+        .enabled              = true
+        .occlusion.enabled    = false
+        .reflections.enabled  = false
+        .diffuse.enabled      = false
         .antiAliasing.enabled = true
     }
 
@@ -992,7 +1002,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     Swag.require(reflected.r > 20 and livePasses(ref renderer, "glass reflection history") == 1)
     Swag.require(livePasses(ref renderer, "glass reflection filter") == 1)
 
-    let panel = world.instanceOf(1)
+    let panel     = world.instanceOf(1)
     var transform = world.transform(panel)
     transform.m[3, 0] += 20
     world.setTransform(panel, transform)
@@ -1017,24 +1027,25 @@ func glassPanelScene(roughness: f32)->Prism.Scene
 
     const Width  = 9_u32
     const Height = 3_u32
+
     // The lower half holds depth and the upper half holds -1 minus coverage.
-    let miss     = cast #bit (f32, 0xbc00_3c00_u32)
-    let full     = cast #bit (f32, 0xc000_3c00_u32)
-    let partial  = cast #bit (f32, 0xbe00_3c00_u32)
-    let far      = cast #bit (f32, 0xc000_4000_u32)
-    var radiance: [Width * Height * 4] f32
+    let miss    = cast #bit (f32, 0xBC00_3C00_u32)
+    let full    = cast #bit (f32, 0xC000_3C00_u32)
+    let partial = cast #bit (f32, 0xBE00_3C00_u32)
+    let far     = cast #bit (f32, 0xC000_4000_u32)
+    var radiance:   [Width * Height * 4] f32
     var placements: [Width * Height] f32
     for cell in Width * Height
     {
         radiance[cell * 4 + 3] = miss
-        placements[cell] = 1
+        placements[cell]       = 1
     }
 
     radiance[(Width + 1) * 4]     = 8
     radiance[(Width + 1) * 4 + 3] = full
     radiance[(Width + 2) * 4 + 2] = 4
     radiance[(Width + 2) * 4 + 3] = partial
-    placements[Width + 5]        = 2
+    placements[Width + 5]         = 2
     radiance[(Width + 5) * 4 + 1] = 8
     radiance[(Width + 5) * 4 + 3] = full
     radiance[(Width + 8) * 4 + 1] = 8
@@ -1070,7 +1081,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     commands.barrier(Prism.Barrier.ofTexture(depth, .ShaderWrite, .ShaderRead))
     expect gpu.submit(ref commands)
 
-    let color = expect gpu.readTexture({filtered})
+    let color  = expect gpu.readTexture({filtered})
     let guides = expect gpu.readTexture({depth})
     requireTexel(color, 1, 1, {2, 0, 0.5, 0.3125})
     Swag.require(texelAt(guides, 1, 1).x == 1)
@@ -1096,15 +1107,16 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     renderer.settings.tracedReflections.enabled = true
     with ref renderer.settings.screenSpace
     {
-        .enabled             = true
+        .enabled = true
         .occlusion.enabled   = false
         .reflections.enabled = false
     }
+
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{metallic: 0, roughness: 0, transmission: 1})
     scene.materials.add(Prism.Material{metallic: 0, roughness: 1, baseColor: {1, 0, 0, 1}})
     let blocker = Prism.Material{metallic: 0, roughness: 1, baseColor: {0, 0, 0, 1}, doubleSided: true}
-    let thin = Prism.Material{metallic: 0, roughness: 0, baseColor: {0.25, 0.7, 1, 1}, transmission: 1, doubleSided: true}
+    let thin    = Prism.Material{metallic: 0, roughness: 0, baseColor: {0.25, 0.7, 1, 1}, transmission: 1, doubleSided: true}
     scene.materials.add(blocker)
     let side = Angle.fromDegrees(-90).radians
     addSquare(ref scene, 1, 0, 0, Angle.fromDegrees(35).radians)
@@ -1127,21 +1139,21 @@ func glassPanelScene(roughness: f32)->Prism.Scene
 
     scene.materials[2] = thin
     let sunThroughGlass = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
-    let sunOpen = lit.toLinear()
+    let sunOpen         = lit.toLinear()
     Swag.require(sunThroughGlass.x > 0.18 * sunOpen.x and sunThroughGlass.x < 0.30 * sunOpen.x,
                  "a thin sheet on the sunlight path loses the reflected panel or its tint")
 
     scene.nodes[source + 1].translation.y = 2
-    scene.nodes[source].translation = {0.85, 0, 0.76}
+    scene.nodes[source].translation       = {0.85, 0, 0.76}
     scene.lights[0] = Prism.Light{kind: .Point, intensity: 25, range: 3.5}
     let pointImage = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
-    let point = pointImage.pixelColor(64, 64)
+    let point      = pointImage.pixelColor(64, 64)
     Swag.require(point.r > 30 and point.r > point.g * 3 and point.r > point.b * 3,
                  "the glass reflection misses the local light on the off-screen panel")
 
     scene.nodes[source + 1].translation.y = 0
     let pointThroughGlass = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
-    let pointOpen = point.toLinear()
+    let pointOpen         = point.toLinear()
     Swag.require(pointThroughGlass.x > 0.18 * pointOpen.x and pointThroughGlass.x < 0.30 * pointOpen.x,
                  "a thin sheet on the point-light path loses the reflected panel or its tint")
 
@@ -1171,7 +1183,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     {
         for x in 62 until 67
         {
-            let clear = pointImage.pixelColor(x, y).toLinear().x
+            let clear    = pointImage.pixelColor(x, y).toLinear().x
             let filtered = halfShadow.pixelColor(x, y).toLinear().x
             Swag.require(clear > 0.01 and filtered > 0.44 * clear and filtered < 0.56 * clear,
                          "the alpha film must shade the reflection without binary coverage noise")
@@ -1182,7 +1194,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     scene.materials[3].baseColor.w = 0.25
     addSquare(ref scene, 0.10, 0, 3, side, translation: {1.65, 0, 0.76})
     let layeredShadow = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
-    let layers = layeredShadow.pixelColor(64, 64).toLinear().x
+    let layers        = layeredShadow.pixelColor(64, 64).toLinear().x
     Swag.require(layers > 0.32 * pointOpen.x and layers < 0.43 * pointOpen.x,
                  "independent alpha films must multiply the uncovered fractions")
     scene.roots.swap(source + 1, source + 2)
@@ -1241,7 +1253,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
     var renderer = expect refractionRenderer(gpu, sky: 0)
-    renderer.settings.headlight = 0
+    renderer.settings.headlight       = 0
     renderer.settings.shadows.enabled = false
 
     var scene: Prism.Scene
@@ -1273,17 +1285,17 @@ func glassPanelScene(roughness: f32)->Prism.Scene
 
     var renderer = expect refractionRenderer(gpu, 1, 0.6)
     renderer.settings.headlight = 0
-    renderer.settings.samples = 1
+    renderer.settings.samples   = 1
     with ref renderer.settings.screenSpace
     {
-        .enabled             = true
+        .enabled = true
         .occlusion.enabled   = false
         .reflections.enabled = false
     }
 
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{metallic: 0, roughness: 0, transmission: 1,
-                                        volume: {thickness: 0.8, attenuationDistance: 0.8, attenuationColor: {0.25, 1, 1}}})
+                                       volume: {thickness: 0.8, attenuationDistance: 0.8, attenuationColor: {0.25, 1, 1}}})
     scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})
     var sphere = primitiveOf(0)
     addSphere(ref sphere, 0.4, 24)

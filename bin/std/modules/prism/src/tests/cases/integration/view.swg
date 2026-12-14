@@ -178,8 +178,8 @@ func differentPixels(a, b: Pixel.Image)->u32
     let view = expect Prism.View.open(shaderFallbacks: false)
     defer Prism.View.close(view)
     var settings = frameEqualitySettings()
-    settings.background = .Environment
-    settings.toneMapper = .Clamp
+    settings.background       = .Environment
+    settings.toneMapper       = .Clamp
     settings.solarSky.enabled = false
     view.setRenderSettings(settings)
 
@@ -337,7 +337,7 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
     let picking = view.takePickingFrame(serial)
     Swag.require(picking.size().width == Width)
 
-    var shown:  [RowSquares] bool
+    var shown: [RowSquares] bool
     var result = 0_f32
     var hits   = 0_u32
     for x in Width
@@ -353,7 +353,7 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
         Swag.require(pick.surface.instance.slot < RowSquares)
         shown[pick.surface.instance.slot] = true
         result = depth
-        hits += 1
+        hits   += 1
     }
 
     for square in shown
@@ -411,7 +411,7 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
             let finished = Swag.atomicLoad(ref row.done) != 0
             let depth    = rowDepth(view, camera)
             Swag.require(depth <= seen + 0.002, Format.toString("a frame at % follows one at %", depth, seen))
-            seen = depth
+            seen   = depth
             frames += 1
 
             // The scene's own world shows while the hand-off is detached; it resumes when attached.

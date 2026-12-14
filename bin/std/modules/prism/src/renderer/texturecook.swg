@@ -14,12 +14,12 @@ using Core, Core.Math, Assets
 // belongs to the renderer, which outlives the decodes.
 struct TextureCook
 {
-    enabled:     bool         // Whether the image is cooked into a pack.
-    key:         Cook.Key     // Key of the pack, once the lookup computed it.
-    cpuKey:      Cook.Key     // CPU pack key when the lookup also tried the Vulkan encoder.
+    enabled:     bool              // Whether the image is cooked into a pack.
+    key:         Cook.Key          // Key of the pack, once the lookup computed it.
+    cpuKey:      Cook.Key          // CPU pack key when the lookup also tried the Vulkan encoder.
     format:      TextureFormat     // Fallback when no candidate fits.
     candidate:   TextureFormat     // BC1 or BC5 to try first, RGBA8 when there is no candidate.
-    linearLight: bool     // Whether finer levels average color in linear light: images only read as color.
+    linearLight: bool              // Whether finer levels average color in linear light: images only read as color.
 }
 
 // The descriptor of a cooked texture in its pack.
@@ -140,11 +140,11 @@ impl TextureCook
     mtd const cook(image: Pixel.Image, encoder: maybe *VulkanBc7Encoder = null)->CookedLevels fail
     {
         var converted: Pixel.Image
-        var level: *const Pixel.Image = ref image
+        var level:     *const Pixel.Image = ref image
         if image.pixelFormat != .RGBA8
         {
             converted = image.convertedTo(.RGBA8)
-            level = ref converted
+            level     = ref converted
         }
 
         if .candidate == .Bc1 and opaqueRgba(level) and (try previewBc1(level))
@@ -216,7 +216,7 @@ impl TextureCook
             if index + 1 < count
             {
                 filtered = halve(level, .linearLight ? ref curve : null)
-                level = ref filtered
+                level    = ref filtered
             }
         }
 
@@ -269,7 +269,7 @@ private func encodeCookedBlocks(level: *const Pixel.Image, format: TextureFormat
 // bilinear and mip filtering preserve the mean direction and its length across both planes.
 private func encodeNormalZ(level: *const Pixel.Image)->Pixel.CompressedTextureSource fail
 {
-    var blue = Pixel.Image.create(level.width, level.height, .RGBA8)
+    var blue   = Pixel.Image.create(level.width, level.height, .RGBA8)
     let target = blue.pixels.storage()
     let source = level.pixels.toSlice()
     for y in cast(u64, level.height)
@@ -298,11 +298,11 @@ private func previewBc1(source: *const Pixel.Image)->bool fail
         return true
     }
 
-    var sample = Pixel.Image.create(cast(s32, Side), cast(s32, Side), .RGBA8)
+    var sample       = Pixel.Image.create(cast(s32, Side), cast(s32, Side), .RGBA8)
     let sourcePixels = source.pixels.toSlice().buffer
     let samplePixels = sample.pixels.storage()
-    let lastX = width / 4 - 1
-    let lastY = height / 4 - 1
+    let lastX        = width / 4 - 1
+    let lastY        = height / 4 - 1
     for blockY in Samples
     {
         let first = blockY * lastY / (Samples - 1) * 4
@@ -327,9 +327,9 @@ private func previewBc1(source: *const Pixel.Image)->bool fail
 private func withinBc1Error(source: *const Pixel.Image, encoded: Pixel.CompressedTextureSource, checkMean = true)->bool fail
 {
     let decoded = try encoded.decode()
-    let a = source.pixels.toSlice()
-    let b = decoded.pixels.toSlice()
-    let count = cast(u64, source.width) * cast(u64, source.height)
+    let a       = source.pixels.toSlice()
+    let b       = decoded.pixels.toSlice()
+    let count   = cast(u64, source.width) * cast(u64, source.height)
     var squared = 0_u64
     for pixel in count
     {
@@ -396,7 +396,7 @@ func halve(image: *const Pixel.Image, curve: maybe *const SrgbCurve)->Pixel.Imag
     let nextCol = width > 1 ? 1_u64 : 0
     for top in targetH
     {
-        let row0 = source + (height - 1 - top * 2) * stride
+        let row0   = source + (height - 1 - top * 2) * stride
         let first  = cast([*] const u32, row0)
         let second = cast([*] const u32, row0 - nextRow)
         let out    = target + (targetH - 1 - top) * targetW
@@ -414,8 +414,8 @@ func halve(image: *const Pixel.Image, curve: maybe *const SrgbCurve)->Pixel.Imag
                 for channel in 3
                 {
                     let shift = channel * 8
-                    let sum = curve.toLinear[(a >> shift) & 255] + curve.toLinear[(b >> shift) & 255] +
-                              curve.toLinear[(c >> shift) & 255] + curve.toLinear[(d >> shift) & 255]
+                    let sum   = curve.toLinear[(a >> shift) & 255] + curve.toLinear[(b >> shift) & 255] +
+                                curve.toLinear[(c >> shift) & 255] + curve.toLinear[(d >> shift) & 255]
                     pixel |= cast(u32, curve.toCode[cast(u64, Math.round(sum * 1024))]) << shift
                 }
 
@@ -673,7 +673,7 @@ internal impl ImageStreaming
         }
 
         image.packFormat = format
-        image.pack = Memory.new!{Streaming.Pack.Source}()
+        image.pack       = Memory.new!{Streaming.Pack.Source}()
         image.pack.open(index, image.cookPath, ref .source)
         .startLevels(image, levels)
         .loader.release(image.head)

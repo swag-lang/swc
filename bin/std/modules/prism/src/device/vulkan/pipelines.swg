@@ -538,7 +538,7 @@ impl VulkanDevice
         probe += VulkanProbe
         var reflections: [3] Vulkan.Shader.Reflection
         let stages:      [3] Vulkan.Shader.Stage = [.Vertex, .Fragment, .Compute]
-        let mains:       [3] string       = [VulkanProbeVertex, VulkanProbeFragment, VulkanProbeCompute]
+        let mains:       [3] string = [VulkanProbeVertex, VulkanProbeFragment, VulkanProbeCompute]
         for index in 3
         {
             var text = probe

@@ -429,6 +429,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     var settings: ShadowSettings
     settings.localViews = 40
     maps.plan(ref grid, settings, Bounds{min: {-30, -1, -30}, max: {30, 8, 30}})
+
     // The one-sided rectangle faces -Z: its +Z face sees nothing it lights.
     Swag.require(maps.viewCount == 3 * 6 + 5 + 1)
     for light, index in grid.gpuLights

@@ -62,7 +62,7 @@ impl GlassReflectionLights
             return .active ? .data.descriptor.index : 0
         }
 
-        var boxes: Array!{Bounds}
+        var boxes:   Array!{Bounds}
         var indices: Array!{u32}
         for light, index in lights
         {
@@ -94,13 +94,13 @@ impl GlassReflectionLights
             {
                 let node = nodes[index]
                 let at   = 1 + index * 3
-                var peak: f32
+                var peak:         f32
                 var reachSquared: f32
                 if node.count
                 {
                     for offset in node.count
                     {
-                        let light = lights[indices[order[node.first + offset]]]
+                        let light    = lights[indices[order[node.first + offset]]]
                         let radiance = light.radiance
                         peak = Math.max(peak, radiance.x + radiance.y + radiance.z)
                         let rangeSquared = light.range > 0 ? light.range * light.range : Swag.F32.Max
@@ -110,7 +110,7 @@ impl GlassReflectionLights
                 else
                 {
                     let left = 1 + node.first * 3
-                    peak = Math.max(elements[left + 2].x, elements[left + 5].x)
+                    peak         = Math.max(elements[left + 2].x, elements[left + 5].x)
                     reachSquared = Math.max(elements[left + 2].y, elements[left + 5].y)
                 }
 
@@ -202,8 +202,8 @@ impl GlassReflectionPass
 
             let x = Math.clamp(clip.x / clip.w, -1, 1)
             let y = Math.clamp(clip.y / clip.w, -1, 1)
-            low   = {Math.min(low.x, x), Math.min(low.y, y)}
-            high  = {Math.max(high.x, x), Math.max(high.y, y)}
+            low  = {Math.min(low.x, x), Math.min(low.y, y)}
+            high = {Math.max(high.x, x), Math.max(high.y, y)}
         }
 
         let left   = cast(u32, Math.max(Math.floor((low.x * 0.5 + 0.5) * columns) - 1, 0))
@@ -213,8 +213,7 @@ impl GlassReflectionPass
         return [left | (bottom << 16), right | (top << 16)]
     }
 
-    mtd declare(graph: *RenderGraph, top: GraphResource, probes: ProbeResources, volume: u32,
-                width, height: u32, settings: TracedReflectionSettings, bounds: Bounds, projection: Matrix4x4)
+    mtd declare(graph: *RenderGraph, top: GraphResource, probes: ProbeResources, volume: u32, width, height: u32, settings: TracedReflectionSettings, bounds: Bounds, projection: Matrix4x4)
     {
         let requested = settings.resolution == .Full ? 2_u32 : 4_u32
         let scale     = Math.max(requested, Math.max((width + 319) / 320, (height + 179) / 180))
@@ -223,13 +222,13 @@ impl GlassReflectionPass
         let region    = coveredCells(bounds, projection, columns, rows)
 
         // Align the storage to workgroups so the pool can reuse it as the glass moves.
-        let left   = (region[0] & 0xffff) / 8 * 8
+        let left   = (region[0] & 0xFFFF) / 8 * 8
         let bottom = (region[0] >> 16) / 8 * 8
-        let right  = Math.min(((region[1] & 0xffff) + 7) / 8 * 8, columns)
+        let right  = Math.min(((region[1] & 0xFFFF) + 7) / 8 * 8, columns)
         let topRow = Math.min(((region[1] >> 16) + 7) / 8 * 8, rows)
-        .extent = [right - left, topRow - bottom]
-        .grid = [left | (bottom << 16), columns | (rows << 16)]
-        .output = graph.createTexture("glass reflections", {width: .extent[0], height: .extent[1], format: .Rgba16Float, mipmaps: false, storage: true})
+        .extent                        = [right - left, topRow - bottom]
+        .grid                          = [left | (bottom << 16), columns | (rows << 16)]
+        .output                        = graph.createTexture("glass reflections", {width: .extent[0], height: .extent[1], format: .Rgba16Float, mipmaps: false, storage: true})
         .constants.trace.passParams    = [columns, rows, volume, region[0]]
         .constants.trace.passTables[1] = cast #bit (u32, settings.distance)
         .constants.trace.passTables[2] = cast #bit (u32, Math.min(settings.maxRoughness, MaxRoughness))
@@ -251,14 +250,13 @@ impl GlassReflectionPass
         }
     }
 
-    mtd const resolveHistory(graph: *RenderGraph, pipeline: PipelineHandle, cut: GraphResource, previousOrigin: u32,
-                             previous: bool, dispatch: *ScreenDispatch)->{radiance, placements: GraphResource}
+    mtd const resolveHistory(graph: *RenderGraph, pipeline: PipelineHandle, cut: GraphResource, previousOrigin: u32, previous: bool, dispatch: *ScreenDispatch)->{radiance, placements: GraphResource}
     {
-        let width  = .extent[0]
-        let height = .extent[1]
-        let history = graph.createHistory("glass reflection history", {width: width, height: height, format: .Rgba32Float, mipmaps: false, storage: true})
+        let width      = .extent[0]
+        let height     = .extent[1]
+        let history    = graph.createHistory("glass reflection history", {width: width, height: height, format: .Rgba32Float, mipmaps: false, storage: true})
         let placements = graph.createHistory("glass reflection placements", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
-        let constants = GlassHistoryConstants{origin: .grid[0], previousOrigin: previousOrigin}
+        let constants  = GlassHistoryConstants{origin: .grid[0], previousOrigin: previousOrigin}
         deref dispatch = ScreenDispatch.of(pipeline, constants, width, height)
         dispatch.bind(#offsetof(GlassHistoryConstants.samples), .output, .Texture)
         dispatch.bind(#offsetof(GlassHistoryConstants.motion), .motion, .Texture)
@@ -269,7 +267,9 @@ impl GlassReflectionPass
         graph.read(pass, .motion)
         graph.write(pass, history.current)
         graph.write(pass, placements.current)
-        if previous and graph.isHistoryValid(history.previous) and graph.isHistoryValid(placements.previous)
+        if previous and
+           graph.isHistoryValid(history.previous) and
+           graph.isHistoryValid(placements.previous)
         {
             graph.read(pass, history.previous)
             graph.read(pass, placements.previous)
@@ -285,13 +285,12 @@ impl GlassReflectionPass
         return {history.current, placements.current}
     }
 
-    mtd const resolveSpatial(graph: *RenderGraph, pipeline: PipelineHandle, samples, placements: GraphResource,
-                             dispatch: *ScreenDispatch)->GlassReflectionFilter
+    mtd const resolveSpatial(graph: *RenderGraph, pipeline: PipelineHandle, samples, placements: GraphResource, dispatch: *ScreenDispatch)->GlassReflectionFilter
     {
         let width  = .extent[0]
         let height = .extent[1]
-        let color = graph.createTexture("filtered glass radiance", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let depth = graph.createTexture("filtered glass depth", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
+        let color  = graph.createTexture("filtered glass radiance", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let depth  = graph.createTexture("filtered glass depth", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
         deref dispatch = ScreenDispatch.of(pipeline, GlassSpatialConstants{}, width, height)
         dispatch.bind(#offsetof(GlassSpatialConstants.samples), samples, .Texture)
         dispatch.bind(#offsetof(GlassSpatialConstants.placements), placements, .Texture)

@@ -19,11 +19,11 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a buffer has no size, or less than its initial data"}
         }
 
-        let usage      = try .bufferUsage(desc)
-        let raw        = try .createRawBuffer(desc.size, usage, desc.memory)
-        let buffer     = raw.buffer
-        let allocation = raw.allocation
-        let id         = .addBuffer(buffer, allocation, desc, usage, false)
+        let usage           = try .bufferUsage(desc)
+        let raw             = try .createRawBuffer(desc.size, usage, desc.memory)
+        let buffer          = raw.buffer
+        let allocation      = raw.allocation
+        let id              = .addBuffer(buffer, allocation, desc, usage, false)
         let device: IDevice = me
         defer #fail device.destroyBuffer({id})
 
@@ -364,8 +364,8 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a buffer has no size"}
         }
 
-        var info   = VkBufferCreateInfo{size: desc.size, usage: try .bufferUsage(desc), sharingMode: .VK_SHARING_MODE_EXCLUSIVE}
-        var query  = VkDeviceBufferMemoryRequirements{pCreateInfo: ref info}
+        var info  = VkBufferCreateInfo{size: desc.size, usage: try .bufferUsage(desc), sharingMode: .VK_SHARING_MODE_EXCLUSIVE}
+        var query = VkDeviceBufferMemoryRequirements{pCreateInfo: ref info}
         var result: VkMemoryRequirements2
         .vkd.vkGetDeviceBufferMemoryRequirements(.device, ref query, ref result)
         let requirements = result.memoryRequirements
@@ -410,7 +410,7 @@ impl IDevice for VulkanDevice
             return
         }
 
-        let owned   = ref .heaps[heap.id - 1]
+        let owned = ref .heaps[heap.id - 1]
         var garbage: VulkanGarbage
         garbage.allocations.add(owned.allocation)
         .discardLater(#move garbage)
@@ -1231,7 +1231,7 @@ internal impl VulkanDevice
     // resting state, or `Undefined` when `placed`, and returns its handle id.
     mtd addBuffer(buffer: VkBuffer, allocation: VulkanAllocation, desc: BufferDesc, usage: VkBufferUsageFlags, placed: bool)->u32
     {
-        let id = allocate(ref .buffers, func(b: *const VulkanBuffer)->bool => not b.live)
+        let id         = allocate(ref .buffers, func(b: *const VulkanBuffer)->bool => not b.live)
         with let owned = ref .buffers[id - 1]
         {
             .buffer     = buffer
@@ -1377,10 +1377,10 @@ internal impl VulkanDevice
     // Registers `image` as a texture of `desc` and returns its handle.
     mtd addTexture(image: #move VulkanImage, desc: TextureDesc)->TextureHandle
     {
-        var owned  = image
-        let levels = owned.levels
-        let faces  = owned.faces
-        let id     = allocate(ref .textures, func(t: *const VulkanTexture)->bool => not t.live)
+        var owned        = image
+        let levels       = owned.levels
+        let faces        = owned.faces
+        let id           = allocate(ref .textures, func(t: *const VulkanTexture)->bool => not t.live)
         with let texture = ref .textures[id - 1]
         {
             .image      = #move owned

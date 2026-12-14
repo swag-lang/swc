@@ -49,18 +49,18 @@ struct VulkanMemoryBlock
 // blocks are mapped once for their whole life, so mapping a buffer costs nothing.
 struct VulkanMemory
 {
-    vkd:            *const DeviceTable
-    device:         VkDevice
-    properties:     VkPhysicalDeviceMemoryProperties
-    atomSize:       u64      // `nonCoherentAtomSize`, the granularity of flushes.
-    deviceAddress:  bool     // Whether memory is allocated with device addresses.
-    blocks:         Array!{VulkanMemoryBlock}     // Blocks by index; a released block has no memory.
-    allocatedBytes: u64      // Bytes of every live `VkDeviceMemory`.
-    allocations:    u64      // Allocations made through `vkAllocateMemory`, including those since freed.
-    usedBytes:      u64      // Bytes handed out to resources.
-    budget:         u64
-    renderReserve:  u64
-    streaming:      bool
+    vkd:                *const DeviceTable
+    device:             VkDevice
+    properties:         VkPhysicalDeviceMemoryProperties
+    atomSize:           u64      // `nonCoherentAtomSize`, the granularity of flushes.
+    deviceAddress:      bool     // Whether memory is allocated with device addresses.
+    blocks:             Array!{VulkanMemoryBlock}     // Blocks by index; a released block has no memory.
+    allocatedBytes:     u64      // Bytes of every live `VkDeviceMemory`.
+    allocations:        u64      // Allocations made through `vkAllocateMemory`, including those since freed.
+    usedBytes:          u64      // Bytes handed out to resources.
+    budget:             u64
+    renderReserve:      u64
+    streaming:          bool
     peakAllocatedBytes: u64
     budgetDenials:      u64
 }
@@ -165,8 +165,8 @@ impl VulkanMemory
             break
         }
 
-        let size      = Math.max(requirements.size, Math.min(blockSize, .available()))
-        let fresh     = try .allocateMemory(size, typeIndex)
+        let size  = Math.max(requirements.size, Math.min(blockSize, .available()))
+        let fresh = try .allocateMemory(size, typeIndex)
         if slot == .blocks.count
         {
             .blocks.add(VulkanMemoryBlock{})
@@ -324,7 +324,7 @@ private impl VulkanMemory
         var result: VulkanAllocation
         try check(.vkd.vkAllocateMemory(.device, ref info, null, ref result.memory), "vkAllocateMemory")
         defer #fail .vkd.vkFreeMemory(.device, result.memory, null)
-        result.size     = size
+        result.size = size
         if .properties.memoryTypes[typeIndex].propertyFlags & .VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
         {
             var mapped: maybe *void

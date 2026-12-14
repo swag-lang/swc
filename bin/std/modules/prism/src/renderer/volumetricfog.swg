@@ -83,16 +83,16 @@ const VolumetricFogSource = #include("shaders/volumetricfog.comp")
 const FogVariants: [6] string = ["#define FOG_TILES\n", "#define FOG_INJECT\n", "#define FOG_INTEGRATE\n",
                                  "#define FOG_REACH\n", "#define FOG_INJECT\n#define FOG_CACHED_REACH\n",
                                  "#define FOG_INTEGRATE\n#define FOG_CACHED_REACH\n"]
-const FogTilePipeline = 0
-const FogInjectPipeline = 1
-const FogIntegratePipeline = 2
-const FogReachPipeline = 3
-const FogCachedInjectPipeline = 4
+const FogTilePipeline            = 0
+const FogInjectPipeline          = 1
+const FogIntegratePipeline       = 2
+const FogReachPipeline           = 3
+const FogCachedInjectPipeline    = 4
 const FogCachedIntegratePipeline = 5
 
 // A separate 2D dilation pays off at the 128-slice budget, where every column reuses it most.
 const FogSharedReachSlices = 128_u32
-const FogComposeDefine        = "#define FOG_COMPOSE\n"
+const FogComposeDefine     = "#define FOG_COMPOSE\n"
 
 // Flags of the injection, in the low byte of its third light word.
 const FogLightData    = 1_u32     // The light data lists the scene's lights.
@@ -237,7 +237,7 @@ impl ScreenSpaceLighting
         recorders.add(ref .fogDispatches[0])
 
         let sharesReach = slices >= FogSharedReachSlices
-        var reach = depths
+        var reach       = depths
         if sharesReach
         {
             // The edge of a visible column filters its neighbours. Dilate the depths once for all slices.
@@ -268,7 +268,7 @@ impl ScreenSpaceLighting
                                         lights: [lighting.lightData, lighting.atlasEntry, flags | (valid ? FogHistory : 0) | (localLights << 8), 0],
                                         wind: {.fogDrift.x, .fogDrift.y, .fogDrift.z, albedo * Math.max(settings.ambient, 0)}}
 
-        let injectPipeline        = .fogPipelines[sharesReach ? FogCachedInjectPipeline : FogInjectPipeline]
+        let injectPipeline = .fogPipelines[sharesReach ? FogCachedInjectPipeline : FogInjectPipeline]
         .fogDispatches[2]         = ScreenDispatch.of(injectPipeline, inject, columns, rows)
         .fogDispatches[2].groupsZ = slices
         .fogDispatches[2].bind(#offsetof(FogInjectConstants.depth), gbuffer, .Depth)
@@ -303,8 +303,8 @@ impl ScreenSpaceLighting
         graph.write(injecting, history.current)
         recorders.add(ref .fogDispatches[2])
 
-        let integrated  = graph.createTexture("volumetric fog integration", volume)
-        let integration = FogIntegrateConstants{view: .viewDescriptor.index, slices: slices, size: [columns, rows], far: far}
+        let integrated        = graph.createTexture("volumetric fog integration", volume)
+        let integration       = FogIntegrateConstants{view: .viewDescriptor.index, slices: slices, size: [columns, rows], far: far}
         let integratePipeline = .fogPipelines[sharesReach ? FogCachedIntegratePipeline : FogIntegratePipeline]
         .fogDispatches[3] = ScreenDispatch.of(integratePipeline, integration, columns, rows)
         .fogDispatches[3].bind(#offsetof(FogIntegrateConstants.source), history.current, .Texture)

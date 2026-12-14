@@ -183,22 +183,22 @@ struct LightGrid
     parallelAt:  u64 = ParallelLights     // Local lights from which the build runs as jobs.
 
     // Cluster lists built on the GPU.
-    clustersOnGpu:    bool                 // The last build left the cluster table and the index list to [[LightGrid.recordClusters]].
-    indexCapacity:    u64                  // Most light indices the GPU lists of the last build can hold.
-    buildWords:       Array!{u32}          // Inputs of the GPU build, as `shaders/lightclusters.comp` reads them.
-    buildFirst:       u64                  // Word of the uploaded light data where they start.
-    clusterPipelines: [3] PipelineHandle   // The passes that count, place and list the lights of each cluster.
+    clustersOnGpu:    bool                   // The last build left the cluster table and the index list to [[LightGrid.recordClusters]].
+    indexCapacity:    u64                    // Most light indices the GPU lists of the last build can hold.
+    buildWords:       Array!{u32}            // Inputs of the GPU build, as `shaders/lightclusters.comp` reads them.
+    buildFirst:       u64                    // Word of the uploaded light data where they start.
+    clusterPipelines: [3] PipelineHandle     // The passes that count, place and list the lights of each cluster.
 
     // Device copy.
     slots:       Array!{LightSlot}     // Buffers of each frame slot.
     buffer:      BufferHandle          // Buffer of the last upload, read by the shaders.
     descriptor:  Descriptor            // Entry of `buffer` in the buffer table.
-    emptyAtlas:  TextureHandle     // One texel at the far depth, bound when no atlas is given.
-    compare:     SamplerHandle     // Comparison sampler of the shadow atlas.
-    nearest:     SamplerHandle     // Plain sampler of the shadow atlas depths, for the soft shadow caster search.
-    ltcTable:    TextureHandle     // The table of linearly transformed cosines of area lights.
-    ltcSampler:  SamplerHandle     // Bilinear sampler of `ltcTable`.
-    shadowAtlas: TextureHandle     // Atlas the shadow views point into, or none.
+    emptyAtlas:  TextureHandle         // One texel at the far depth, bound when no atlas is given.
+    compare:     SamplerHandle         // Comparison sampler of the shadow atlas.
+    nearest:     SamplerHandle         // Plain sampler of the shadow atlas depths, for the soft shadow caster search.
+    ltcTable:    TextureHandle         // The table of linearly transformed cosines of area lights.
+    ltcSampler:  SamplerHandle         // Bilinear sampler of `ltcTable`.
+    shadowAtlas: TextureHandle         // Atlas the shadow views point into, or none.
 }
 
 impl LightGrid
@@ -294,10 +294,10 @@ impl LightGrid
     {
         .clustersOnGpu = false
         .view          = view
-        .tanX        = 1 / Math.max(Math.abs(view.projection.m[0, 0]), 1e-6)
-        .tanY        = 1 / Math.max(Math.abs(view.projection.m[1, 1]), 1e-6)
-        .cutoff      = ExposedCutoff / Math.max(view.exposure, 1e-30)
-        .shadowAtlas = {}
+        .tanX          = 1 / Math.max(Math.abs(view.projection.m[0, 0]), 1e-6)
+        .tanY          = 1 / Math.max(Math.abs(view.projection.m[1, 1]), 1e-6)
+        .cutoff        = ExposedCutoff / Math.max(view.exposure, 1e-30)
+        .shadowAtlas   = {}
         .gatherLights(world, sun)
 
         let grid       = me
@@ -427,10 +427,10 @@ impl LightGrid
         // Sections, each a whole number of texels: header, lights, shadow views, clusters, indices,
         // then the inputs of a GPU build.
         .fillSections()
-        let indexWords   = .clustersOnGpu ? .indexCapacity : .indices.count
-        let clusterWord  = cast(u64, .header.sections[2]) * 4
-        let indexWord    = cast(u64, .header.sections[3]) * 4
-        let words        = indexWord + ((indexWords + 3) & ~3_u64) + .buildWords.count
+        let indexWords  = .clustersOnGpu ? .indexCapacity : .indices.count
+        let clusterWord = cast(u64, .header.sections[2]) * 4
+        let indexWord   = cast(u64, .header.sections[3]) * 4
+        let words       = indexWord + ((indexWords + 3) & ~3_u64) + .buildWords.count
         .buildFirst = words - .buildWords.count
 
         let target = try .takeBuffer(device, slot, frame, words)
@@ -521,8 +521,8 @@ impl LightGrid
         }
 
         .slots.clear()
-        .buffer           = {}
-        .descriptor       = {}
+        .buffer     = {}
+        .descriptor = {}
         device.destroyTexture(.emptyAtlas)
         device.destroyTexture(.ltcTable)
         device.destroySampler(.compare)

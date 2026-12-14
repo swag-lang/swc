@@ -173,8 +173,8 @@ func writeWorldPack(files: *DocumentFiles, name: string, side: u32, tint: u8)->S
 
     let positions: [12] f32 = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]
     let texCoords: [8] f32  = [0, 1, 1, 1, 1, 0, 0, 0]
-    let indices: [6] u32    = [0, 1, 2, 0, 2, 3]
-    var binary: Array!{u8}
+    let indices:   [6] u32  = [0, 1, 2, 0, 2, 3]
+    var binary:    Array!{u8}
     binary.add(Swag.makeSlice(cast([*] const u8, ref positions[0]), #sizeof(positions)))
     binary.add(Swag.makeSlice(cast([*] const u8, ref texCoords[0]), #sizeof(texCoords)))
     binary.add(Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
@@ -185,7 +185,7 @@ func writeWorldPack(files: *DocumentFiles, name: string, side: u32, tint: u8)->S
         binary.add(0)
     }
 
-    let json = Format.toString(#raw """
+    let json      = Format.toString(#raw """
         {"asset":{"version":"2.0"},"buffers":[{"byteLength":%}],
         "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48},
                        {"buffer":0,"byteOffset":48,"byteLength":32},

@@ -60,11 +60,11 @@ func gridScene()->Scene
     world.cull(planes, 0, world.slotCount(), ref sequential)
     Swag.require(sequential.count > 0 and sequential.count < world.instanceCount())
 
-    var jobs: Threading.TaskGraph
+    var jobs:                 Threading.TaskGraph
     var cameraCull, fullCull: ViewCulling
-    var cameraDraws, full: Array!{DrawItem}
-    var profiler: FrameProfiler
-    let all: CullPlanes
+    var cameraDraws, full:    Array!{DrawItem}
+    var profiler:             FrameProfiler
+    let all:                  CullPlanes
     let cameraJob = cameraCull.schedule(ref jobs, ref world, ref planes, ref cameraDraws, ref profiler, 2)
     let fullJob   = fullCull.schedule(ref jobs, ref world, ref all, ref full, ref profiler, 2)
     let consume   = jobs.addCaller(func|ref cameraDraws, ref full, ref sequential, ref world|(_)
@@ -97,6 +97,7 @@ func gridScene()->Scene
     {
         shadows.cull(ref world, job, ref profiler)
     }
+
     jobs.reset()
     discard jobs.add(cullShadows)
     expect jobs.run()
@@ -150,6 +151,7 @@ func classifyClipCorners(box: WorldBox, viewProjection: Matrix4x4)->Containment
         let y = corner & 2 ? box.extent.y : -box.extent.y
         let z = corner & 4 ? box.extent.z : -box.extent.z
         let p = box.center + Vector3{x, y, z}
+
         // Keep the far-plane subtraction precise even when clip Z is almost equal to W.
         let m = viewProjection.m
         var clip: [4] f64
@@ -187,8 +189,8 @@ func classifyClipCorners(box: WorldBox, viewProjection: Matrix4x4)->Containment
 {
     const Placements = 16385
     let offsets: [3] Vector3 = [{-5, 0, 0}, {0, 0, 0}, {5, 0, 0}]
-    let indices: [3] u32 = [0, 1, 2]
-    var parts: Mesh
+    let indices: [3] u32     = [0, 1, 2]
+    var parts:   Mesh
     for offset in offsets
     {
         var primitive: Primitive
@@ -216,14 +218,14 @@ func classifyClipCorners(box: WorldBox, viewProjection: Matrix4x4)->Containment
 
     var world: RenderWorld
     world.extract(ref scene)
-    var jobs: Threading.TaskGraph
+    var jobs:     Threading.TaskGraph
     var profiler: FrameProfiler
-    var culling: [2] ViewCulling
+    var culling:  [2] ViewCulling
     var draws, references: [2] Array!{DrawItem}
-    var cameras: [2] OrbitCamera = [{distance: 9, sceneRadius: 22}, {distance: 11, sceneRadius: 34}]
-    let aspects: [2] f32 = [16_f32 / 9, 0.75]
-    var planes: [2] CullPlanes
-    var rejectedParts = 0_u64
+    var cameras:  [2] OrbitCamera = [{distance: 9, sceneRadius: 22}, {distance: 11, sceneRadius: 34}]
+    let aspects:  [2] f32         = [16_f32 / 9, 0.75]
+    var planes:   [2] CullPlanes
+    var rejectedParts             = 0_u64
     for step in 4
     {
         cameras[0].target.x += 0.1875
@@ -240,7 +242,7 @@ func classifyClipCorners(box: WorldBox, viewProjection: Matrix4x4)->Containment
             for box, slot in world.boxes
             {
                 let containment = classifyClipCorners(box, matrix)
-                let actual = planes[view].classify(box)
+                let actual      = planes[view].classify(box)
                 Swag.require(actual == containment,
                              Format.toString("step %, view %, slot %, expected %, got %", step, view, slot, containment, actual))
                 if containment == .Outside
@@ -277,5 +279,6 @@ func classifyClipCorners(box: WorldBox, viewProjection: Matrix4x4)->Containment
 
     Swag.require(rejectedParts > Placements / 4)
     Console.printf("frustum: % tested placements across two views, % parts rejected inside intersecting instances\n",
-                   Placements * 8, rejectedParts)
+                   Placements * 8,
+                   rejectedParts)
 }

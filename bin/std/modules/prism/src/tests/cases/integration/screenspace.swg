@@ -329,7 +329,7 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     let floor: [1] ScreenTestBox = [{{-4, -0.2, -4}, {4, 0, 4}}]
     addBoxes(ref scene, floor, 0)
 
-    var panel: Prism.Primitive
+    var panel:   Prism.Primitive
     let corners: [4] Vector3 = [{-0.7, 0, 0.7}, {0.7, 0, 0.7}, {0.7, 0, -0.7}, {-0.7, 0, -0.7}]
     panel.positions.add(corners)
     for 4
@@ -347,7 +347,7 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     scene.roots.add(1)
 
     var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.enabled   = true
     renderer.settings.screenSpace.reflections.resolution = .Full
     renderer.settings.screenSpace.debugView = .Reflections
     expect renderer.upload(ref scene)
@@ -359,16 +359,16 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     camera.distance    = 4
     camera.pitch       = Angle.fromDegrees(25)
     camera.sceneRadius = 5
-    let eye = camera.position()
+    let eye        = camera.position()
     let panelImage = Vector3{0, -0.85, 0}
-    let receiver = eye + (panelImage - eye) * (eye.y / (eye.y - panelImage.y))
-    let sample = pixelOf(camera, receiver, 120, 80)
-    let back = renderFrames(gpu, ref renderer, ref world, camera, 120, 80, 5)
-    let backRed = meanRed(back, sample)
+    let receiver   = eye + (panelImage - eye) * (eye.y / (eye.y - panelImage.y))
+    let sample     = pixelOf(camera, receiver, 120, 80)
+    let back       = renderFrames(gpu, ref renderer, ref world, camera, 120, 80, 5)
+    let backRed    = meanRed(back, sample)
 
     scene.nodes[1].rotation = Quaternion.fromAxisAngle({1, 0, 0}, Angle.fromDegrees(65).radians)
     world.extract(ref scene)
-    let front = renderFrames(gpu, ref renderer, ref world, camera, 120, 80, 5)
+    let front    = renderFrames(gpu, ref renderer, ref world, camera, 120, 80, 5)
     let frontRed = meanRed(front, sample)
     Swag.require(frontRed > 50 and backRed < 5, "the floor mirror shows a panel from its back")
 
@@ -389,7 +389,7 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     let lit     = pixelOf(camera, panelPoint, 120, 80)
     let seenRed = meanRed(seen, lit)
     renderer.settings.screenSpace.debugView = .Reflections
-    let reflection = renderFrames(gpu, ref renderer, ref world, camera, 120, 80, 5)
+    let reflection   = renderFrames(gpu, ref renderer, ref world, camera, 120, 80, 5)
     let reflectedRed = meanRed(reflection, sample)
     Console.printf("metallic panel red from the camera %, from the mirror %\n", seenRed, reflectedRed)
     Swag.require(seenRed > 120 and reflectedRed < seenRed * 0.2,
@@ -590,7 +590,7 @@ func antiAliasingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, antiAliasing:
     with ref result.settings
     {
         .samples = samples
-        .screenSpace.enabled = true
+        .screenSpace.enabled              = true
         .screenSpace.occlusion.enabled    = false
         .screenSpace.reflections.enabled  = false
         .screenSpace.antiAliasing.enabled = antiAliasing

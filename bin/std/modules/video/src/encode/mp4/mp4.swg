@@ -18,7 +18,7 @@ const Mp41BrandId              = fourCc('m'_u32, 'p'_u32, '4'_u32, '1'_u32)
 const EncodePixelAspectRatioId = fourCc('p'_u32, 'a'_u32, 's'_u32, 'p'_u32)
 
 private const MaxFrameSide = 65_535_s32
-internal const UndLanguage  = 0x55C4_u16
+internal const UndLanguage = 0x55C4_u16
 
 // One sample recorded while its payload is streamed into `mdat`.
 private struct EncodedFrame

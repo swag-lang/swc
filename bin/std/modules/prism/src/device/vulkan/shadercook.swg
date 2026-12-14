@@ -205,10 +205,16 @@ impl VulkanPipelineState
             return false
         }
 
-        if .cullMode != other.cullMode or .frontFace != other.frontFace or
-           .depthTest != other.depthTest or .depthWrite != other.depthWrite or .depthCompare != other.depthCompare or
-           .colorWrite != other.colorWrite or .alphaToCoverage != other.alphaToCoverage or .blend != other.blend or
-           .depthBias != other.depthBias or .slopeBias != other.slopeBias
+        if .cullMode != other.cullMode or
+           .frontFace != other.frontFace or
+           .depthTest != other.depthTest or
+           .depthWrite != other.depthWrite or
+           .depthCompare != other.depthCompare or
+           .colorWrite != other.colorWrite or
+           .alphaToCoverage != other.alphaToCoverage or
+           .blend != other.blend or
+           .depthBias != other.depthBias or
+           .slopeBias != other.slopeBias
         {
             return false
         }
@@ -217,7 +223,10 @@ impl VulkanPipelineState
         {
             let a = .attributes[index]
             let b = other.attributes[index]
-            if a.location != b.location or a.format != b.format or a.slot != b.slot or a.offset != b.offset
+            if a.location != b.location or
+               a.format != b.format or
+               a.slot != b.slot or
+               a.offset != b.offset
             {
                 return false
             }
@@ -317,6 +326,7 @@ public impl VulkanDevice
         {
             return
         }
+
         var vertex   = vulkanSource(desc.shaders.glslVertex, .prelude)
         var fragment = vulkanSource(desc.shaders.glslFragment, .prelude)
         let key      = preparedKey(vertex, fragment)
@@ -434,7 +444,7 @@ impl VulkanDevice
                 break
             }
 
-            job.started = true
+            job.started     = true
             .preparedOnPool += 1
             job.work.submit(func|job|() { job.runOnPool() }, .Background)
         }

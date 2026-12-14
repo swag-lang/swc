@@ -8,7 +8,7 @@
 using Swag, Core, Core.Errors
 
 internal const ElementOffset = 780_u64
-const ElementSize   = 72_u64
+const ElementSize            = 72_u64
 internal const Undefined     = 0xFFFF_FFFF_u32
 
 struct Layout

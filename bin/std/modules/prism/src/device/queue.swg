@@ -64,9 +64,9 @@ struct SubmitDesc
 {
     public
     {
-        queue:   QueueKind = .Graphics            // Queue that runs the lists.
-        lists:   [..] *const CommandList          // Lists to run, in order.
-        waits:   [..] const SubmitTicket = []     // Work of other queues that must complete first.
-        timings: [..] ListTiming = []             // Translation time of each list, filled by the device when not empty.
+        queue:   QueueKind               = .Graphics     // Queue that runs the lists.
+        lists:   [..] *const CommandList                 // Lists to run, in order.
+        waits:   [..] const SubmitTicket = []            // Work of other queues that must complete first.
+        timings: [..] ListTiming         = []            // Translation time of each list, filled by the device when not empty.
     }
 }

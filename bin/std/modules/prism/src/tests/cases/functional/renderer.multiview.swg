@@ -51,7 +51,7 @@ using Core, Core.Math
     Swag.require(device.pipeline(a.shadowPipelines.handle(0).id).depthBias == 1)
     Swag.require(device.pipeline(b.shadowPipelines.handle(0).id).depthBias == 3)
     Swag.require(a.temporal.width == 48 and b.temporal.width == 24)
-    var boundsJobs      = 0_u32
+    var boundsJobs = 0_u32
     for job in a.frameProfiler.frameStats().jobs where job.name == "lighting bounds"
     {
         boundsJobs += 1
@@ -280,7 +280,7 @@ using Core, Core.Math
 
 struct SlotOverlay
 {
-    slot: u32
+    slot:     u32
     threadId: u64
     failDraw: bool
 }
@@ -335,8 +335,8 @@ impl IRenderOverlay for SlotOverlay
     // A caller job can fail while other cameras are prepared. The next batch starts fresh.
     views[1].overlays = rightOverlays
     let submissions = device.submissions.count
-    right.threadId  = 0
-    left.failDraw   = true
+    right.threadId = 0
+    left.failDraw  = true
     var error: Swag.Error
     catch renderer.renderViews(ref world, views) into error
     Swag.require(error.value() is Errors.BadParameterError and right.threadId == 0)

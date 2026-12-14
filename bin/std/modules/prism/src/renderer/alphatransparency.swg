@@ -21,15 +21,18 @@ impl AlphaResources
     {
         // Cap the exact layers of a view at 32 MiB, even on devices with larger storage descriptors.
         let budget = Math.min(features.maxStorageBufferBytes, 32_u64 * 1024 * 1024)
-        return features.fragmentInt64Atomics and features.compute and features.maxColorImages >= 2 and
-               features.r16FloatBlend and cast(u64, width) * height <= budget / BytesPerPixel
+        return features.fragmentInt64Atomics and
+               features.compute and
+               features.maxColorImages >= 2 and
+               features.r16FloatBlend and
+               cast(u64, width) * height <= budget / BytesPerPixel
     }
 
     func declare(graph: *RenderGraph, width, height: u32)->AlphaResources
     {
-        let bytes = cast(u64, width) * height * BytesPerPixel
-        let layers = graph.createBuffer("alpha layers", {size: bytes, usage: .Storage})
-        let weights = graph.createTexture("alpha tail weights", {width, height, format: .Rgba16Float, renderable: true, mipmaps: false})
+        let bytes        = cast(u64, width) * height * BytesPerPixel
+        let layers       = graph.createBuffer("alpha layers", {size: bytes, usage: .Storage})
+        let weights      = graph.createTexture("alpha tail weights", {width, height, format: .Rgba16Float, renderable: true, mipmaps: false})
         let opticalDepth = graph.createTexture("alpha tail optical depth", {width, height, format: .R16Float, renderable: true, mipmaps: false})
         return {layers, weights, opticalDepth}
     }
@@ -89,8 +92,8 @@ impl IRenderPass for AlphaResolvePass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
-        let layers = graph.bufferDescriptor(.capture.layers)
-        let weights = graph.textureDescriptor(.capture.weights)
+        let layers       = graph.bufferDescriptor(.capture.layers)
+        let weights      = graph.textureDescriptor(.capture.weights)
         let opticalDepth = graph.textureDescriptor(.capture.opticalDepth)
         commands.resumePass(graph.target(.target))
         commands.setPipeline(.pipeline)

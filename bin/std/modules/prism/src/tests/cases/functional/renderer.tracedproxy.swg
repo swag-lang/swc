@@ -217,15 +217,15 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
 // level likewise stays pending without undoing entries that were already published.
 #test
 {
-    var files  = documentFiles()
-    let path   = writeSpheresDocument(ref files, 2, 1)
-    let scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var files           = documentFiles()
+    let path            = writeSpheresDocument(ref files, 2, 1)
+    let scene           = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {streamOnUpload: false})
     renderer.settings.emissiveLights = true
     expect renderer.upload(ref scene)
-    let traced = ref renderer.rayScene
+    let traced   = ref renderer.rayScene
     let hardware = ref renderer.rayStructures
     Swag.require(hardware.isBuilt())
 

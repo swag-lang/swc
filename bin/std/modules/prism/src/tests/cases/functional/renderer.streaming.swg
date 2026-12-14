@@ -38,8 +38,8 @@ const LevelBytes = 262_144_u64
                            32, 96, 192, 254, 32, 96, 192, 255, 255, 255, 255, 0]
     Memory.copy(image.pixels.storage(), pixels.buffer, pixels.count)
 
-    let cook   = TextureCook.create(true, .Rgba8, linearLight: true)
-    let cooked = expect cook.cook(image)
+    let cook           = TextureCook.create(true, .Rgba8, linearLight: true)
+    let cooked         = expect cook.cook(image)
     let middle: [8] u8 = [188, 188, 188, 1, 32, 96, 192, 255]
     Swag.require(cooked.levels.count == 3)
     Swag.require(cooked.levels[0].toSlice() == pixels)
@@ -105,7 +105,7 @@ const LevelBytes = 262_144_u64
     var scene = texturedSquares(6, {})
     for index in 6
     {
-        var image = Pixel.Image.create(137, 133, .RGBA8)
+        var image  = Pixel.Image.create(137, 133, .RGBA8)
         let pixels = image.pixels.storage()
         for texel in 137 * 133
         {
@@ -138,6 +138,7 @@ const LevelBytes = 262_144_u64
         scene.materials[index].setTexture(.BaseColor, {})
         scene.materials[index].setTexture(.Normal, {texture: cast(u32, index)})
     }
+
     scene.materials[3].setTexture(.MetallicRoughness, {texture: 3})
     scene.materials[4].alphaMode = .Mask
     scene.materials[5].setTexture(.BaseColor, {})
@@ -187,7 +188,7 @@ const LevelBytes = 262_144_u64
         Swag.require(renderer.materialTable[3].textures[Normal].row1.w == 0)
         if pass
         {
-            let normal = streamed(ref renderer, 2)
+            let normal   = streamed(ref renderer, 2)
             let previous = normal.normalZ.texture
             normal.dropTo = normal.tailFirst
             expect renderer.lowerResidency(unwrap renderer.imageStreaming, 2, normal)
@@ -197,7 +198,7 @@ const LevelBytes = 262_144_u64
             drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 6)
             Swag.require(device.texture(normal.normalZ.texture.id).width == 137)
 
-            let resident = renderer.imageStreamingStats().resident
+            let resident    = renderer.imageStreamingStats().resident
             let normalBytes = normal.residentBytes
             renderer.setImageStreamingActive(2, false)
             Swag.require(not normal.normalZ.texture.isValid())
@@ -543,7 +544,7 @@ const LevelBytes = 262_144_u64
 {
     let whole = StreamedLevels{.Rgba8, 1, 1, 0}
     let mip   = StreamedLevels{.Rgba8, 1, 1, 1}
-    let pixel: [4] u8 = [255, 255, 255, 255]
+    let pixel:  [4] u8 = [255, 255, 255, 255]
     var source: Streaming.MemorySource
     var bytes:  Array!{u8}
     bytes.add(Swag.makeSlice(cast([*] const u8, cast(*const void, ref whole)), #sizeof(StreamedLevels)))
@@ -578,6 +579,7 @@ const LevelBytes = 262_144_u64
     image.requests[0] = streaming.loader.request({source: ref source, resource: "tail", size: bytes.count})
     discard streaming.planRaises(8, 24)
     Swag.require(streaming.raises.count == 2 and
-                 streaming.raises[0].image == 1 and streaming.raises[0].first == 1 and
+                 streaming.raises[0].image == 1 and
+                 streaming.raises[0].first == 1 and
                  streaming.raises[1].image == 0)
 }

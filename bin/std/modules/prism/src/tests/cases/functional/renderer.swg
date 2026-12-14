@@ -158,8 +158,8 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
     renderer.settings.neutralLighting = true
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
@@ -516,15 +516,15 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     world.extract(ref scene)
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = studioRenderer(gpu)
+    let gpu:    IDevice = ref device
+    var renderer        = studioRenderer(gpu)
     renderer.settings.screenSpace.enabled = false
     let target = expect gpu.createTarget({width: 8, height: 8})
     defer gpu.destroyTarget(target)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let previous = renderer.drawTable.buffer
+    let previous      = renderer.drawTable.buffer
     let previousCount = renderer.drawTable.count
     Swag.require(previous.isValid())
 

@@ -105,17 +105,19 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">277</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">279</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Core_CommandLine_FieldResult">CommandLine.FieldResult</a></li>
 <li><a href="#Core_CommandLine_IsSet">CommandLine.IsSet</a></li>
+<li><a href="#Core_CommandLine_Option">CommandLine.Option</a></li>
 <li><a href="#Core_CommandLine_ParseOptions">CommandLine.ParseOptions</a></li>
 <li><a href="#Core_CommandLine_Result">CommandLine.Result</a></li>
 <li><a href="#Core_Commands_Binding">Commands.Binding</a></li>
 <li><a href="#Core_Commands_Catalog">Commands.Catalog</a></li>
 <li><a href="#Core_Commands_Description">Commands.Description</a></li>
 <li><a href="#Core_Commands_Entry">Commands.Entry</a></li>
+<li><a href="#Core_Commands_IAdoptSettings">Commands.IAdoptSettings</a></li>
 <li><a href="#Core_Commands_Invoke">Commands.Invoke</a></li>
 <li><a href="#Core_Commands_Receive">Commands.Receive</a></li>
 <li><a href="#Core_Commands_Spec">Commands.Spec</a></li>
@@ -588,7 +590,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">2193</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">2204</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Core_Hash_Adler32_compute">Adler32.compute</a></li>
@@ -856,6 +858,7 @@
 <li><a href="#Core_FileStore_Catalog_find">Catalog.find</a></li>
 <li><a href="#Core_FileStore_Catalog_incomingReferences">Catalog.incomingReferences</a></li>
 <li><a href="#Core_FileStore_Catalog_initialize">Catalog.initialize</a></li>
+<li><a href="#Core_Commands_Catalog_join">Catalog.join</a></li>
 <li><a href="#Core_FileStore_Catalog_listFolder">Catalog.listFolder</a></li>
 <li><a href="#Core_FileStore_Catalog_missingParents">Catalog.missingParents</a></li>
 <li><a href="#Core_FileStore_Catalog_missingTargets">Catalog.missingTargets</a></li>
@@ -878,10 +881,17 @@
 <li><a href="#Core_CommandLine_argumentViews">CommandLine.argumentViews</a></li>
 <li><a href="#Core_CommandLine_getField">CommandLine.getField</a></li>
 <li><a href="#Core_CommandLine_isOption">CommandLine.isOption</a></li>
+<li><a href="#Core_CommandLine_isOptionType">CommandLine.isOptionType</a></li>
 <li><a href="#Core_CommandLine_isSameName">CommandLine.isSameName</a></li>
 <li><a href="#Core_CommandLine_isValue">CommandLine.isValue</a></li>
+<li><a href="#Core_CommandLine_join">CommandLine.join</a></li>
+<li><a href="#Core_CommandLine_optionHelp">CommandLine.optionHelp</a></li>
+<li><a href="#Core_CommandLine_options">CommandLine.options</a></li>
 <li><a href="#Core_CommandLine_parse">CommandLine.parse</a></li>
 <li><a href="#Core_CommandLine_splitArguments">CommandLine.splitArguments</a></li>
+<li><a href="#Core_CommandLine_tokenize">CommandLine.tokenize</a></li>
+<li><a href="#Core_CommandLine_valueHelp">CommandLine.valueHelp</a></li>
+<li><a href="#Core_Commands_addSettings">Commands.addSettings</a></li>
 <li><a href="#Core_Random_ComplementaryMultiplyWithCarry4096_nextU32">ComplementaryMultiplyWithCarry4096.nextU32</a></li>
 <li><a href="#Core_Random_ComplementaryMultiplyWithCarry4096_seedU32">ComplementaryMultiplyWithCarry4096.seedU32</a></li>
 <li><a href="#Core_ConcatBuffer_addBytes">ConcatBuffer.addBytes</a></li>
@@ -1351,6 +1361,7 @@
 <li><a href="#Core_Crypto_HmacSha512_opDrop">HmacSha512.opDrop</a></li>
 <li><a href="#Core_Crypto_HmacSha512_reset">HmacSha512.reset</a></li>
 <li><a href="#Core_Crypto_HmacSha512_update">HmacSha512.update</a></li>
+<li><a href="#Core_Commands_IAdoptSettings_adoptSettings">IAdoptSettings.adoptSettings</a></li>
 <li><a href="#Core_Scc_ICodec_decode">ICodec.decode</a></li>
 <li><a href="#Core_Scc_ICodec_encode">ICodec.encode</a></li>
 <li><a href="#Core_Scc_ICodec_id">ICodec.id</a></li>
@@ -1664,6 +1675,7 @@
 <li><a href="#Core_Math_Matrix4x4_transposed">Matrix4x4.transposed</a></li>
 <li><a href="#Core_Mcp_decode">Mcp.decode</a></li>
 <li><a href="#Core_Mcp_encode">Mcp.encode</a></li>
+<li><a href="#Core_Mcp_encodeResult">Mcp.encodeResult</a></li>
 <li><a href="#Core_Mcp_listTargetCommands">Mcp.listTargetCommands</a></li>
 <li><a href="#Core_Mcp_runTargetCommand">Mcp.runTargetCommand</a></li>
 <li><a href="#Core_Mcp_serve">Mcp.serve</a></li>
@@ -2352,6 +2364,7 @@
 <li><a href="#Core_Serialization_TagBin_encodeTyped">TagBin.encodeTyped</a></li>
 <li><a href="#Core_Serialization_TagBin_hasSignature">TagBin.hasSignature</a></li>
 <li><a href="#Core_Threading_TaskGraph_add">TaskGraph.add</a></li>
+<li><a href="#Core_Threading_TaskGraph_addCaller">TaskGraph.addCaller</a></li>
 <li><a href="#Core_Threading_TaskGraph_cancel">TaskGraph.cancel</a></li>
 <li><a href="#Core_Threading_TaskGraph_count">TaskGraph.count</a></li>
 <li><a href="#Core_Threading_TaskGraph_isDone">TaskGraph.isDone</a></li>
@@ -3277,6 +3290,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_IsSet">CommandLine.IsSet</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Mirrors the fields of <span class="code-inline">T</span> as <span class="code-inline">bool</span> values that record which options a parse set.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_CommandLine_Option">CommandLine.Option</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An option a struct offers on the command line, found by <a href="#Core_CommandLine_options">Core.CommandLine.options</a>.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_ParseOptions">CommandLine.ParseOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Selects how <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a> treats the tokens that designate no field.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_Result">CommandLine.Result</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes what <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a> found besides the values it stored.</p>
@@ -3288,6 +3303,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_Commands_Description">Commands.Description</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a snapshot of a command's description.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Commands_Entry">Commands.Entry</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes an operation exposed by a particular target.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Commands_IAdoptSettings">Commands.IAdoptSettings</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Adopts a settings record that a command of <a href="#Core_Commands_addSettings">Core.Commands.addSettings</a> changed.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Commands_Invoke">Commands.Invoke</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Runs an operation with borrowed argument tokens and an optional result receiver.</p>
 </td></tr>
@@ -4747,6 +4764,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_FileStore_Catalog_initialize">Catalog.initialize</a></td><td><p>Loads the catalogue from <span class="code-inline">root</span>, rebuilding it when absent, corrupt, or outdated.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Commands_Catalog_join">Catalog.join</a></td><td><p>Registers <span class="code-inline">bindings</span> on <span class="code-inline">target</span>, after the operations it already has, or adds the target</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_FileStore_Catalog_listFolder">Catalog.listFolder</a></td><td><p>Returns indexed items directly inside a folder, using a null parent ID for the virtual root.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_FileStore_Catalog_missingParents">Catalog.missingParents</a></td><td><p>Returns parent GUIDs referenced by items but missing or occupied by a non-folder item.</p>
@@ -4783,7 +4802,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Hash_City32_compute">City32.compute</a></td><td><p>Computes CityHash32 for <span class="code-inline">buffer</span>, optionally mixed with <span class="code-inline">seed</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_CommandLine_ArgParams">CommandLine.ArgParams</a></td><td><p>Overrides the command-line name associated with a reflected field.</p>
+<tr><td class="code-type"><a href="#Core_CommandLine_ArgParams">CommandLine.ArgParams</a></td><td><p>Overrides the command-line name of a reflected field, or hides the field.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_argumentViews">CommandLine.argumentViews</a></td><td><p>Returns argument tokens borrowing the strings in <span class="code-inline">arguments</span>.</p>
 </td></tr>
@@ -4791,13 +4810,27 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_isOption">CommandLine.isOption</a></td><td><p>Returns whether <span class="code-inline">oneArg</span> is an option, that is, whether it starts with <span class="code-inline">-</span>.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_CommandLine_isOptionType">CommandLine.isOptionType</a></td><td><p>Returns whether <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a> can store an option value of type <span class="code-inline">type</span>.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_isSameName">CommandLine.isSameName</a></td><td><p>Returns whether the option name <span class="code-inline">name</span> designates the declared name <span class="code-inline">candidate</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_isValue">CommandLine.isValue</a></td><td><p>Returns whether <span class="code-inline">oneArg</span> can be the value of a field of type <span class="code-inline">typeField</span> rather than an option.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_CommandLine_join">CommandLine.join</a></td><td><p>Writes <span class="code-inline">tokens</span> as one command line that <a href="#Core_CommandLine_tokenize">Core.CommandLine.tokenize</a> splits into the same tokens.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_CommandLine_optionHelp">CommandLine.optionHelp</a></td><td><p>Writes one line per option of <span class="code-inline">type</span>: <span class="code-inline">--name</span> followed by what it takes.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_CommandLine_options">CommandLine.options</a></td><td><p>Lists the options that <span class="code-inline">type</span> offers, in declaration order, the fields of a nested struct in</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_parse">CommandLine.parse</a></td><td><p>Parses <span class="code-inline">args</span> into the fields of <span class="code-inline">st</span> and returns which fields were set.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_splitArguments">CommandLine.splitArguments</a></td><td><p>Returns <span class="code-inline">args</span> trimmed, without empty tokens, and with every <span class="code-inline">-option:value</span> or <span class="code-inline">-option=value</span> token split in two.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_CommandLine_tokenize">CommandLine.tokenize</a></td><td><p>Splits a typed command line into its argument tokens.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_CommandLine_valueHelp">CommandLine.valueHelp</a></td><td><p>Writes what an option of type <span class="code-inline">type</span> takes.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Commands_addSettings">Commands.addSettings</a></td><td><p>Registers the commands that read and change the settings record <span class="code-inline">record</span> on <span class="code-inline">target</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Random_ComplementaryMultiplyWithCarry4096_nextU32">ComplementaryMultiplyWithCarry4096.nextU32</a></td><td><p>Returns the next pseudorandom 32-bit value.</p>
 </td></tr>
@@ -5737,6 +5770,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Crypto_HmacSha512_update">HmacSha512.update</a></td><td><p>Includes <span class="code-inline">data</span> in the running authentication code.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Commands_IAdoptSettings_adoptSettings">IAdoptSettings.adoptSettings</a></td><td><p>Validates and adopts <span class="code-inline">changed</span>, a changed copy of the registered record.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_Scc_ICodec_decode">ICodec.decode</a></td><td><p>Decodes one complete payload and returns exactly <span class="code-inline">decodedSize</span> bytes.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Scc_ICodec_encode">ICodec.encode</a></td><td><p>Encodes one complete payload into owned stored bytes.</p>
@@ -6362,6 +6397,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_Mcp_decode">Mcp.decode</a></td><td><p>Decodes a tool argument object as a record. Missing optional fields retain their defaults.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Mcp_encode">Mcp.encode</a></td><td><p>Encodes a record as a compact JSON object for a tool result.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Mcp_encodeResult">Mcp.encodeResult</a></td><td><p>Encodes the typed result a command sends to its <a href="#Core_Commands_Receive">Core.Commands.Receive</a> as a JSON object.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Mcp_listTargetCommands">Mcp.listTargetCommands</a></td><td><p>Encodes the catalog's commands as JSON for MCP discovery.</p>
 </td></tr>
@@ -7737,6 +7774,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskGraph_add">TaskGraph.add</a></td><td><p>Adds a job to a graph that has not started.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Threading_TaskGraph_addCaller">TaskGraph.addCaller</a></td><td><p>Adds a job to run on the thread that starts the graph.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskGraph_cancel">TaskGraph.cancel</a></td><td><p>Asks every job that has not started to be skipped, and running jobs to stop through</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskGraph_count">TaskGraph.count</a></td><td><p>Returns the number of jobs added or spawned since the last reset.</p>
@@ -7757,7 +7796,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskGraph_setPriority">TaskGraph.setPriority</a></td><td><p>Sets how urgently <span class="code-inline">node</span> runs; a spawned job inherits the priority of its parent.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Threading_TaskGraph_start">TaskGraph.start</a></td><td><p>Starts the graph and returns at once; <a href="#Core_Threading_TaskGraph_wait">Core.Threading.TaskGraph.wait</a> or</p>
+<tr><td class="code-type"><a href="#Core_Threading_TaskGraph_start">TaskGraph.start</a></td><td><p>Starts the graph and returns at once. <a href="#Core_Threading_TaskGraph_wait">Core.Threading.TaskGraph.wait</a> or</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskGraph_wait">TaskGraph.wait</a></td><td><p>Waits until every job of a started graph has completed.</p>
 </td></tr>
@@ -8839,6 +8878,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_IsSet">CommandLine.IsSet</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Mirrors the fields of <span class="code-inline">T</span> as <span class="code-inline">bool</span> values that record which options a parse set.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_CommandLine_Option">CommandLine.Option</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An option a struct offers on the command line, found by <a href="#Core_CommandLine_options">Core.CommandLine.options</a>.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_ParseOptions">CommandLine.ParseOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Selects how <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a> treats the tokens that designate no field.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_Result">CommandLine.Result</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes what <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a> found besides the values it stored.</p>
@@ -8849,7 +8890,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#Core_CommandLine_ArgParams">CommandLine.ArgParams</a></td><td><p>Overrides the command-line name associated with a reflected field.</p>
+<tr><td class="code-type"><a href="#Core_CommandLine_ArgParams">CommandLine.ArgParams</a></td><td><p>Overrides the command-line name of a reflected field, or hides the field.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_argumentViews">CommandLine.argumentViews</a></td><td><p>Returns argument tokens borrowing the strings in <span class="code-inline">arguments</span>.</p>
 </td></tr>
@@ -8857,13 +8898,25 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_isOption">CommandLine.isOption</a></td><td><p>Returns whether <span class="code-inline">oneArg</span> is an option, that is, whether it starts with <span class="code-inline">-</span>.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_CommandLine_isOptionType">CommandLine.isOptionType</a></td><td><p>Returns whether <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a> can store an option value of type <span class="code-inline">type</span>.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_isSameName">CommandLine.isSameName</a></td><td><p>Returns whether the option name <span class="code-inline">name</span> designates the declared name <span class="code-inline">candidate</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_isValue">CommandLine.isValue</a></td><td><p>Returns whether <span class="code-inline">oneArg</span> can be the value of a field of type <span class="code-inline">typeField</span> rather than an option.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_CommandLine_join">CommandLine.join</a></td><td><p>Writes <span class="code-inline">tokens</span> as one command line that <a href="#Core_CommandLine_tokenize">Core.CommandLine.tokenize</a> splits into the same tokens.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_CommandLine_optionHelp">CommandLine.optionHelp</a></td><td><p>Writes one line per option of <span class="code-inline">type</span>: <span class="code-inline">--name</span> followed by what it takes.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_CommandLine_options">CommandLine.options</a></td><td><p>Lists the options that <span class="code-inline">type</span> offers, in declaration order, the fields of a nested struct in</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_parse">CommandLine.parse</a></td><td><p>Parses <span class="code-inline">args</span> into the fields of <span class="code-inline">st</span> and returns which fields were set.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_CommandLine_splitArguments">CommandLine.splitArguments</a></td><td><p>Returns <span class="code-inline">args</span> trimmed, without empty tokens, and with every <span class="code-inline">-option:value</span> or <span class="code-inline">-option=value</span> token split in two.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_CommandLine_tokenize">CommandLine.tokenize</a></td><td><p>Splits a typed command line into its argument tokens.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_CommandLine_valueHelp">CommandLine.valueHelp</a></td><td><p>Writes what an option of type <span class="code-inline">type</span> takes.</p>
 </td></tr>
 </tbody>
 </table>
@@ -8883,11 +8936,21 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Commands_Entry">Commands.Entry</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes an operation exposed by a particular target.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Commands_IAdoptSettings">Commands.IAdoptSettings</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Adopts a settings record that a command of <a href="#Core_Commands_addSettings">Core.Commands.addSettings</a> changed.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_Commands_Invoke">Commands.Invoke</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Runs an operation with borrowed argument tokens and an optional result receiver.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Commands_Receive">Commands.Receive</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Receives a typed result synchronously. Copy any data needed after the call returns.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Commands_Spec">Commands.Spec</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes a named operation and its command-line arguments for a presenter.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="namespace_Core_Commands_functions">Functions</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Core_Commands_addSettings">Commands.addSettings</a></td><td><p>Registers the commands that read and change the settings record <span class="code-inline">record</span> on <span class="code-inline">target</span>.</p>
 </td></tr>
 </tbody>
 </table>
@@ -10552,6 +10615,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Mcp_encode">Mcp.encode</a></td><td><p>Encodes a record as a compact JSON object for a tool result.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Mcp_encodeResult">Mcp.encodeResult</a></td><td><p>Encodes the typed result a command sends to its <a href="#Core_Commands_Receive">Core.Commands.Receive</a> as a JSON object.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_Mcp_listTargetCommands">Mcp.listTargetCommands</a></td><td><p>Encodes the catalog's commands as JSON for MCP discovery.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Mcp_runTargetCommand">Mcp.runTargetCommand</a></td><td><p>Runs the catalog command identified by the JSON object's <span class="code-inline">target</span> and <span class="code-inline">name</span>.</p>
@@ -11744,7 +11809,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </section>
 <h3 id="types">Types</h3>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_CommandLine_FieldResult" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">CommandLine.FieldResult</span> <a class="api-item-permalink" href="#Core_CommandLine_FieldResult" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L171">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_CommandLine_FieldResult" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">CommandLine.FieldResult</span> <a class="api-item-permalink" href="#Core_CommandLine_FieldResult" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L298">src</a></div>
 <p>Locates the field of a struct that an option designates.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">FieldResult</span></span></div>
 </section>
@@ -11754,18 +11819,35 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tbody>
 <tr><td id="Core_CommandLine_FieldResult_field" class="code-type">field</td><td class="code-type">maybe *const <a href="swag.runtime.html#Swag_TypeField">Swag.TypeField</a></td><td><p>Designated field, or null when the option designates none.</p>
 </td></tr>
-<tr><td id="Core_CommandLine_FieldResult_index" class="code-type">index</td><td class="code-type">u64</td><td><p>Index of the field in its struct, or <a href="swag.runtime.html#Swag_U64_Max">Swag.U64.Max</a> when there is none.</p>
+<tr><td id="Core_CommandLine_FieldResult_index" class="code-type">index</td><td class="code-type">u64</td><td><p>Index in the outer struct of the field the option reaches through, or <a href="swag.runtime.html#Swag_U64_Max">Swag.U64.Max</a> when there is none.</p>
+</td></tr>
+<tr><td id="Core_CommandLine_FieldResult_offset" class="code-type">offset</td><td class="code-type">u64</td><td><p>Byte offset of the designated value from the start of the outer struct.</p>
 </td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_CommandLine_IsSet" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">CommandLine.IsSet</span> <a class="api-item-permalink" href="#Core_CommandLine_IsSet" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L24">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_CommandLine_IsSet" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">CommandLine.IsSet</span> <a class="api-item-permalink" href="#Core_CommandLine_IsSet" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L27">src</a></div>
 <p>Mirrors the fields of <span class="code-inline">T</span> as <span class="code-inline">bool</span> values that record which options a parse set.</p>
 <p>Each field has the name of the corresponding field of <span class="code-inline">T</span>. After <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a>, a field is true when the command line assigned the matching option.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IsSet</span>!{<span class="SCst">T</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_CommandLine_ParseOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">CommandLine.ParseOptions</span> <a class="api-item-permalink" href="#Core_CommandLine_ParseOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L10">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_CommandLine_Option" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">CommandLine.Option</span> <a class="api-item-permalink" href="#Core_CommandLine_Option" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L309">src</a></div>
+<p>An option a struct offers on the command line, found by <a href="#Core_CommandLine_options">Core.CommandLine.options</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Option</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Core_CommandLine_Option_name" class="code-type">name</td><td class="code-type"><a href="#Core_String">Core.String</a></td><td><p>Option name without its dashes, with a <span class="code-inline">.</span> at each nested struct.</p>
+</td></tr>
+<tr><td id="Core_CommandLine_Option_type" class="code-type">type</td><td class="code-type">typeinfo</td><td><p>Type of the value the option sets.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Core_CommandLine_ParseOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">CommandLine.ParseOptions</span> <a class="api-item-permalink" href="#Core_CommandLine_ParseOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L13">src</a></div>
 <p>Selects how <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a> treats the tokens that designate no field.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ParseOptions</span></span></div>
 </section>
@@ -11780,7 +11862,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_CommandLine_Result" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">CommandLine.Result</span> <a class="api-item-permalink" href="#Core_CommandLine_Result" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L44">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_CommandLine_Result" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">CommandLine.Result</span> <a class="api-item-permalink" href="#Core_CommandLine_Result" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L47">src</a></div>
 <p>Describes what <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a> found besides the values it stored.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Result</span>!{<span class="SCst">T</span>}</span></div>
 </section>
@@ -11797,7 +11879,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Commands_Binding" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Binding</span> <a class="api-item-permalink" href="#Core_Commands_Binding" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L30">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Commands_Binding" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Binding</span> <a class="api-item-permalink" href="#Core_Commands_Binding" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L31">src</a></div>
 <p>Pairs command help with an operation bound to a specific instance.</p>
 <p>The operation validates its tokens and may send a typed result to the receiver. A catalog copies the description strings. Keep the closure's borrowed state alive while the binding is registered.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Binding</span></span></div>
@@ -11825,7 +11907,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Commands_Catalog" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Catalog</span> <a class="api-item-permalink" href="#Core_Commands_Catalog" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L110">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Commands_Catalog" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Catalog</span> <a class="api-item-permalink" href="#Core_Commands_Catalog" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L112">src</a></div>
 <p>Finds and runs named operations on explicitly registered targets.</p>
 <p>The owner chooses which instances to register and when to invoke their operations. Use one thread to access the catalog and run the operations. Callbacks run synchronously on that thread and must not mutate this catalog during dispatch.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Opaque">Opaque</a>]</span>
@@ -11839,6 +11921,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Commands_Catalog_entries">entries</a></td><td><p>Lists commands in registration order. An empty <span class="code-inline">target</span> lists all registered targets.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Commands_Catalog_join">join</a></td><td><p>Registers <span class="code-inline">bindings</span> on <span class="code-inline">target</span>, after the operations it already has, or adds the target</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_Commands_Catalog_remove">remove</a></td><td><p>Removes <span class="code-inline">target</span> and its bindings, returning whether it was registered.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Commands_Catalog_run">run</a></td><td><p>Executes <span class="code-inline">name</span> on <span class="code-inline">target</span> and optionally passes its result to <span class="code-inline">receive</span>.</p>
@@ -11846,7 +11930,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Commands_Description" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Description</span> <a class="api-item-permalink" href="#Core_Commands_Description" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L64">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Commands_Description" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Description</span> <a class="api-item-permalink" href="#Core_Commands_Description" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L65">src</a></div>
 <p>Owns a snapshot of a command's description.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Description</span></span></div>
 </section>
@@ -11858,6 +11942,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td id="Core_Commands_Description_argumentRequired" class="code-type">argumentRequired</td><td class="code-type">bool</td><td><p>Whether at least one argument token is required.</p>
 </td></tr>
+<tr><td id="Core_Commands_Description_argumentType" class="code-type">argumentType</td><td class="code-type">maybe typeinfo</td><td><p>Struct the tokens are parsed into, whose options a presenter can complete.</p>
+</td></tr>
 <tr><td id="Core_Commands_Description_description" class="code-type">description</td><td class="code-type"><a href="#Core_String">Core.String</a></td><td><p>Purpose and observable side effects.</p>
 </td></tr>
 <tr><td id="Core_Commands_Description_name" class="code-type">name</td><td class="code-type"><a href="#Core_String">Core.String</a></td><td><p>Stable identifier.</p>
@@ -11867,7 +11953,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Commands_Entry" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Entry</span> <a class="api-item-permalink" href="#Core_Commands_Entry" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L77">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Commands_Entry" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Entry</span> <a class="api-item-permalink" href="#Core_Commands_Entry" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L79">src</a></div>
 <p>Describes an operation exposed by a particular target.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Entry</span></span></div>
 </section>
@@ -11888,12 +11974,25 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-alias"><span id="Core_Commands_Invoke" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Commands.Invoke</span> <a class="api-item-permalink" href="#Core_Commands_Invoke" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L23">src</a></div>
+<div class="api-item api-item-interface"><span id="Core_Commands_IAdoptSettings" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Commands.IAdoptSettings</span> <a class="api-item-permalink" href="#Core_Commands_IAdoptSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L213">src</a></div>
+<p>Adopts a settings record that a command of <a href="#Core_Commands_addSettings">Core.Commands.addSettings</a> changed.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">interface</span> <span class="SCst">IAdoptSettings</span></span></div>
+</section>
+<h3 id="Core_Commands_IAdoptSettings_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Core_Commands_IAdoptSettings_adoptSettings">adoptSettings</a></td><td><p>Validates and adopts <span class="code-inline">changed</span>, a changed copy of the registered record.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-alias"><span id="Core_Commands_Invoke" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Commands.Invoke</span> <a class="api-item-permalink" href="#Core_Commands_Invoke" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L24">src</a></div>
 <p>Runs an operation with borrowed argument tokens and an optional result receiver.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">Invoke</span> = <span class="SKwd">func</span>||(name: <span class="STpe">string</span>, arguments: [..] <span class="SKwd">const</span> <span class="STpe">string</span>, receive: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Core_Commands_Receive">Receive</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-alias"><span id="Core_Commands_Receive" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Commands.Receive</span> <a class="api-item-permalink" href="#Core_Commands_Receive" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L20">src</a></div>
+<div class="api-item api-item-alias"><span id="Core_Commands_Receive" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Commands.Receive</span> <a class="api-item-permalink" href="#Core_Commands_Receive" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L21">src</a></div>
 <p>Receives a typed result synchronously. Copy any data needed after the call returns.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">Receive</span> = <span class="SKwd">func</span>||(value: <span class="STpe">any</span>) <span class="SKwd">fail</span></span></div>
 </section>
@@ -11909,6 +12008,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td id="Core_Commands_Spec_argumentHelp" class="code-type">argumentHelp</td><td class="code-type">string</td><td><p>Meaning and format of the argument tokens.</p>
 </td></tr>
 <tr><td id="Core_Commands_Spec_argumentRequired" class="code-type">argumentRequired</td><td class="code-type">bool</td><td><p>Whether at least one argument token is required.</p>
+</td></tr>
+<tr><td id="Core_Commands_Spec_argumentType" class="code-type">argumentType</td><td class="code-type">maybe typeinfo</td><td><p>Struct the tokens are parsed into with <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a>, whose options a presenter can complete.</p>
 </td></tr>
 <tr><td id="Core_Commands_Spec_description" class="code-type">description</td><td class="code-type">string</td><td><p>Purpose and observable side effects.</p>
 </td></tr>
@@ -18941,11 +19042,12 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Threading_TaskGraph" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Threading.TaskGraph</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L42">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Threading_TaskGraph" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Threading.TaskGraph</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L46">src</a></div>
 <p>A graph of jobs whose edges say which job must complete before another starts.</p>
 <p>A frame of an interactive program is such a graph: culling before recording, animation before skinning, physics before the transforms are read. Each job runs on the runtime pool as a <a href="swag.runtime.html#Swag_Work">Swag.Work</a> once every job before it has completed, so no worker waits on an edge.</p>
 <p>The graph is dynamic. A running job can spawn new jobs through its <a href="#Core_Threading_TaskJob">Core.Threading.TaskJob</a>, choosing how many from the load it measures, and link them with <a href="#Core_Threading_TaskGraph_precede">Core.Threading.TaskGraph.precede</a>. A job completes only when every job it spawned has completed, so its successors see all of that work done. A graph is built, run, then reset and built again: the storage of nodes and edges is kept, so a frame that rebuilds a graph of the same size allocates nothing.</p>
 <p>A graph does not have to be waited for at once. <a href="#Core_Threading_TaskGraph_start">Core.Threading.TaskGraph.start</a> returns immediately, and work that spans several frames, such as loading or streaming resources, runs as its own graph at <span class="code-inline">Background</span> priority beside the frame graphs, while a frame job only checks <a href="#Core_Threading_TaskGraph_isDone">Core.Threading.TaskGraph.isDone</a>.</p>
+<p>Jobs added with <a href="#Core_Threading_TaskGraph_addCaller">Core.Threading.TaskGraph.addCaller</a> run while the thread that started the graph waits for it. They can depend on pool jobs and still borrow resources owned by that thread, such as a graphics context.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">var</span> cullResults: [<span class="SNum">4</span>] <span class="STpe">u32</span>
 <span class="SKwd">var</span> graph:       <span class="SCst"><a href="#namespace_Core_Threading">Threading</a></span>.<span class="SCst"><a href="#Core_Threading_TaskGraph">TaskGraph</a></span>
 <span class="SKwd">let</span> cull = graph.<span class="SFct">add</span>(<span class="SKwd">func</span>|<span class="SKwd">ref</span> cullResults|(job)
@@ -18968,6 +19070,8 @@ graph.<span class="SFct">precede</span>(cull, record)
 <tbody>
 <tr><td class="code-type"><a href="#Core_Threading_TaskGraph_add">add</a></td><td><p>Adds a job to a graph that has not started.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Threading_TaskGraph_addCaller">addCaller</a></td><td><p>Adds a job to run on the thread that starts the graph.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskGraph_cancel">cancel</a></td><td><p>Asks every job that has not started to be skipped, and running jobs to stop through</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskGraph_count">count</a></td><td><p>Returns the number of jobs added or spawned since the last reset.</p>
@@ -18988,14 +19092,14 @@ graph.<span class="SFct">precede</span>(cull, record)
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskGraph_setPriority">setPriority</a></td><td><p>Sets how urgently <span class="code-inline">node</span> runs; a spawned job inherits the priority of its parent.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Threading_TaskGraph_start">start</a></td><td><p>Starts the graph and returns at once; <a href="#Core_Threading_TaskGraph_wait">Core.Threading.TaskGraph.wait</a> or</p>
+<tr><td class="code-type"><a href="#Core_Threading_TaskGraph_start">start</a></td><td><p>Starts the graph and returns at once. <a href="#Core_Threading_TaskGraph_wait">Core.Threading.TaskGraph.wait</a> or</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskGraph_wait">wait</a></td><td><p>Waits until every job of a started graph has completed.</p>
 </td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Threading_TaskJob" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Threading.TaskJob</span> <a class="api-item-permalink" href="#Core_Threading_TaskJob" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L64">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Threading_TaskJob" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Threading.TaskJob</span> <a class="api-item-permalink" href="#Core_Threading_TaskJob" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L73">src</a></div>
 <p>The job that is running, given to its body.</p>
 <p>It spawns jobs that belong to this one: they start once the body returns, and the job completes only when they have all completed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TaskJob</span></span></div>
@@ -19015,7 +19119,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Threading_TaskNode" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Threading.TaskNode</span> <a class="api-item-permalink" href="#Core_Threading_TaskNode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L55">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Threading_TaskNode" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Threading.TaskNode</span> <a class="api-item-permalink" href="#Core_Threading_TaskNode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L64">src</a></div>
 <p>Names one job of a <a href="#Core_Threading_TaskGraph">Core.Threading.TaskGraph</a>; the zero value names nothing.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TaskNode</span></span></div>
 </section>
@@ -22631,7 +22735,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encode</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_Binding_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Binding.run</span> <a class="api-item-permalink" href="#Core_Commands_Binding_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L47">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Commands_Binding_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Binding.run</span> <a class="api-item-permalink" href="#Core_Commands_Binding_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L48">src</a></div>
 <p>Runs the bound operation on the calling thread.</p>
 <p>Fails when the command is disabled, required arguments are missing, or the operation or receiver reports an error.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">run</span>(arguments: [..] <span class="SKwd">const</span> <span class="STpe">string</span> = [], receive: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Core_Commands_Receive">Receive</a></span> = <span class="SKwd">null</span>) <span class="SKwd">fail</span></span></div>
@@ -23430,7 +23534,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">writeVarint</span>(value: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_Catalog_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.add</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L121">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Commands_Catalog_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.add</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L123">src</a></div>
 <p>Registers a target and its operations. Copies the identifier, label, and bindings.</p>
 <p>Fails before registration if the identifier is empty or already registered, if the target has no operations, or if any of its command names are empty or repeated.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">add</span>(target, label: <span class="STpe">string</span>, bindings: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Core_Commands_Binding">Binding</a></span>) <span class="SKwd">fail</span></span></div>
@@ -23484,7 +23588,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">displayPath</span>(id: <span class="SCst"><a href="#Core_Guid128">Guid128</a></span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_Catalog_entries" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.entries</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_entries" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L174">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Commands_Catalog_entries" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.entries</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_entries" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L173">src</a></div>
 <p>Lists commands in registration order. An empty <span class="code-inline">target</span> lists all registered targets.</p>
 <p>The returned entries own their identifiers and descriptions.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">entries</span>(target: <span class="STpe">string</span> = <span class="SStr">""</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Core_Commands_Entry">Entry</a></span>}</span></div>
@@ -23505,6 +23609,12 @@ graph.<span class="SFct">precede</span>(cull, record)
 <p>Loads the catalogue from <span class="code-inline">root</span>, rebuilding it when absent, corrupt, or outdated.</p>
 <p>A successful call replaces this catalog's previous indexes. Failure preserves them.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">initialize</span>(root: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Commands_Catalog_join" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.join</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_join" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L276">src</a></div>
+<p>Registers <span class="code-inline">bindings</span> on <span class="code-inline">target</span>, after the operations it already has, or adds the target with <span class="code-inline">label</span> when it is not registered yet. Copies the label and bindings.</p>
+<p>Fails before registration if a command name is empty, repeated, or already bound to the target.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">join</span>(target, label: <span class="STpe">string</span>, bindings: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Core_Commands_Binding">Binding</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_FileStore_Catalog_listFolder" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.listFolder</span> <a class="api-item-permalink" href="#Core_FileStore_Catalog_listFolder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/filesystem/filestorecatalog.swg#L652">src</a></div>
@@ -23552,7 +23662,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">refreshPath</span>(path: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_Catalog_remove" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.remove</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_remove" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L160">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Commands_Catalog_remove" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.remove</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_remove" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L159">src</a></div>
 <p>Removes <span class="code-inline">target</span> and its bindings, returning whether it was registered.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">remove</span>(target: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -23567,7 +23677,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">rename</span>(id: <span class="SCst"><a href="#Core_Guid128">Guid128</a></span>, name: <span class="STpe">string</span>, parentId: <span class="SCst"><a href="#Core_Guid128">Guid128</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_Catalog_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.run</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L194">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Commands_Catalog_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.run</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L193">src</a></div>
 <p>Executes <span class="code-inline">name</span> on <span class="code-inline">target</span> and optionally passes its result to <span class="code-inline">receive</span>.</p>
 <p>Fails for an unknown target or command, a disabled command, missing required arguments, or an error reported by the operation or result receiver. An error from the receiver can occur after an operation has changed the target.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">run</span>(target, name: <span class="STpe">string</span>, arguments: [..] <span class="SKwd">const</span> <span class="STpe">string</span> = [], receive: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Core_Commands_Receive">Receive</a></span> = <span class="SKwd">null</span>) <span class="SKwd">fail</span></span></div>
@@ -23599,50 +23709,95 @@ graph.<span class="SFct">precede</span>(cull, record)
 <span class="SKwd">func</span> <span class="SFct">compute</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, seed: <span class="STpe">u32</span> = <span class="SNum">0</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Core_CommandLine_ArgParams" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">CommandLine.ArgParams</span> <a class="api-item-permalink" href="#Core_CommandLine_ArgParams" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L7">src</a></div>
-<p>Overrides the command-line name associated with a reflected field.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">attr</span> <span class="SFct">ArgParams</span>(nameAlias: <span class="SKwd">maybe</span> <span class="STpe">string</span> = <span class="SKwd">null</span>)</span></div>
+<div class="api-item api-item-attr"><span id="Core_CommandLine_ArgParams" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">CommandLine.ArgParams</span> <a class="api-item-permalink" href="#Core_CommandLine_ArgParams" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L10">src</a></div>
+<p>Overrides the command-line name of a reflected field, or hides the field.</p>
+<p>A hidden field is out of reach of the command line: no option designates it and <a href="#Core_CommandLine_options">Core.CommandLine.options</a> does not list it.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">attr</span> <span class="SFct">ArgParams</span>(nameAlias: <span class="SKwd">maybe</span> <span class="STpe">string</span> = <span class="SKwd">null</span>, hidden: <span class="STpe">bool</span> = <span class="SKwd">false</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_CommandLine_argumentViews" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.argumentViews</span> <a class="api-item-permalink" href="#Core_CommandLine_argumentViews" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L57">src</a></div>
+<div class="api-item api-item-func"><span id="Core_CommandLine_argumentViews" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.argumentViews</span> <a class="api-item-permalink" href="#Core_CommandLine_argumentViews" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L60">src</a></div>
 <p>Returns argument tokens borrowing the strings in <span class="code-inline">arguments</span>.</p>
 <p>Keep the owned strings alive and unchanged while passing these tokens to <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">argumentViews</span>(arguments: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Core_String">String</a></span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">string</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_CommandLine_getField" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.getField</span> <a class="api-item-permalink" href="#Core_CommandLine_getField" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L224">src</a></div>
+<div class="api-item api-item-func"><span id="Core_CommandLine_getField" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.getField</span> <a class="api-item-permalink" href="#Core_CommandLine_getField" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L364">src</a></div>
 <p>Returns the field of <span class="code-inline">typeStruct</span> whose name or <a href="#Core_CommandLine_ArgParams">Core.CommandLine.ArgParams</a> alias designates the option <span class="code-inline">name</span>.</p>
-<p>Names are matched like <a href="#Core_CommandLine_isSameName">Core.CommandLine.isSameName</a> does. The result has a null <span class="code-inline">field</span> when no field matches.</p>
+<p>Names are matched like <a href="#Core_CommandLine_isSameName">Core.CommandLine.isSameName</a> does. A name reaches into a nested struct at each <span class="code-inline">.</span>, so <span class="code-inline">render.fog</span> designates the field <span class="code-inline">fog</span> of the struct field <span class="code-inline">render</span>. The result has a null <span class="code-inline">field</span> when no field matches, or when a field on the way is hidden by <a href="#Core_CommandLine_ArgParams">Core.CommandLine.ArgParams</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">getField</span>(typeStruct: *<span class="SKwd">const</span> <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#Swag_TypeInfoStruct">TypeInfoStruct</a></span>, name: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Core_CommandLine_FieldResult">FieldResult</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_CommandLine_isOption" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.isOption</span> <a class="api-item-permalink" href="#Core_CommandLine_isOption" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L70">src</a></div>
+<div class="api-item api-item-func"><span id="Core_CommandLine_isOption" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.isOption</span> <a class="api-item-permalink" href="#Core_CommandLine_isOption" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L73">src</a></div>
 <p>Returns whether <span class="code-inline">oneArg</span> is an option, that is, whether it starts with <span class="code-inline">-</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isOption</span>(oneArg: <span class="STpe">string</span>, <span class="SKwd">_</span>: <span class="SCst"><a href="#Core_CommandLine_ParseOptions">ParseOptions</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_CommandLine_isSameName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.isSameName</span> <a class="api-item-permalink" href="#Core_CommandLine_isSameName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L184">src</a></div>
+<div class="api-item api-item-func"><span id="Core_CommandLine_isOptionType" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.isOptionType</span> <a class="api-item-permalink" href="#Core_CommandLine_isOptionType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L431">src</a></div>
+<p>Returns whether <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a> can store an option value of type <span class="code-inline">type</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isOptionType</span>(type: <span class="SKwd">maybe</span> <span class="STpe">typeinfo</span>)-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_CommandLine_isSameName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.isSameName</span> <a class="api-item-permalink" href="#Core_CommandLine_isSameName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L322">src</a></div>
 <p>Returns whether the option name <span class="code-inline">name</span> designates the declared name <span class="code-inline">candidate</span>.</p>
 <p>The comparison ignores case and the <span class="code-inline">-</span> and <span class="code-inline">_</span> separators, so an option spelled <span class="code-inline">build-cfg</span> designates a field declared <span class="code-inline">buildCfg</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isSameName</span>(candidate: <span class="STpe">string</span>, name: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_CommandLine_isValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.isValue</span> <a class="api-item-permalink" href="#Core_CommandLine_isValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L76">src</a></div>
+<div class="api-item api-item-func"><span id="Core_CommandLine_isValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.isValue</span> <a class="api-item-permalink" href="#Core_CommandLine_isValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L79">src</a></div>
 <p>Returns whether <span class="code-inline">oneArg</span> can be the value of a field of type <span class="code-inline">typeField</span> rather than an option.</p>
 <p>A token that is not an option is always a value. A token starting with <span class="code-inline">-</span> is a value only for a numeric field, when it spells a negative number.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isValue</span>(oneArg: <span class="STpe">string</span>, typeField: <span class="STpe">typeinfo</span>, options: <span class="SCst"><a href="#Core_CommandLine_ParseOptions">ParseOptions</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_CommandLine_parse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.parse</span> <a class="api-item-permalink" href="#Core_CommandLine_parse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L259">src</a></div>
+<div class="api-item api-item-func"><span id="Core_CommandLine_join" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.join</span> <a class="api-item-permalink" href="#Core_CommandLine_join" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L254">src</a></div>
+<p>Writes <span class="code-inline">tokens</span> as one command line that <a href="#Core_CommandLine_tokenize">Core.CommandLine.tokenize</a> splits into the same tokens.</p>
+<p>Tokens are separated by one space. A token that is empty or holds a space, a tab or a double quote is quoted; every other token is written as it is.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">join</span>(tokens: [..] <span class="SKwd">const</span> <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_CommandLine_optionHelp" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.optionHelp</span> <a class="api-item-permalink" href="#Core_CommandLine_optionHelp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L522">src</a></div>
+<p>Writes one line per option of <span class="code-inline">type</span>: <span class="code-inline">--name</span> followed by what it takes.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">optionHelp</span>(type: <span class="STpe">typeinfo</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_CommandLine_options" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.options</span> <a class="api-item-permalink" href="#Core_CommandLine_options" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L447">src</a></div>
+<p>Lists the options that <span class="code-inline">type</span> offers, in declaration order, the fields of a nested struct in the place of that struct.</p>
+<p>A field is listed under its name, or its <a href="#Core_CommandLine_ArgParams">Core.CommandLine.ArgParams</a> alias, and left out when that attribute hides it or when <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a> cannot store its type.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">options</span>(type: <span class="STpe">typeinfo</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Core_CommandLine_Option">Option</a></span>}</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_CommandLine_parse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.parse</span> <a class="api-item-permalink" href="#Core_CommandLine_parse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L551">src</a></div>
 <p>Parses <span class="code-inline">args</span> into the fields of <span class="code-inline">st</span> and returns which fields were set.</p>
 <p>An option is written <span class="code-inline">-name</span>, <span class="code-inline">--name</span>, <span class="code-inline">-name value</span>, or <span class="code-inline">-name:value</span> (<span class="code-inline">=</span> works like <span class="code-inline">:</span>), and designates the field of <span class="code-inline">T</span> whose name or <span class="code-inline">ArgParams</span> alias it matches, ignoring case and the <span class="code-inline">-</span>/<span class="code-inline">_</span> separators. What matches nothing fails the parse, unless the options ask for it to be captured: <span class="code-inline">capturePositionals</span> collects the leading non-option tokens, and <span class="code-inline">captureUnknown</span> collects every unrecognized token verbatim, which is how a caller forwards what it does not understand to another program. An explicit empty attached value such as <span class="code-inline">-name=</span> stays separate from the next argument. String fields receive the empty value; other field types validate it normally.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> parse!{<span class="SCst">T</span>}(st: *<span class="SCst">T</span>, args: [..] <span class="SKwd">const</span> <span class="STpe">string</span>, options = <span class="SCst">ParseOptions</span>{})-&gt;<span class="SCst">Result</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_CommandLine_splitArguments" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.splitArguments</span> <a class="api-item-permalink" href="#Core_CommandLine_splitArguments" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L156">src</a></div>
+<div class="api-item api-item-func"><span id="Core_CommandLine_splitArguments" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.splitArguments</span> <a class="api-item-permalink" href="#Core_CommandLine_splitArguments" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L159">src</a></div>
 <p>Returns <span class="code-inline">args</span> trimmed, without empty tokens, and with every <span class="code-inline">-option:value</span> or <span class="code-inline">-option=value</span> token split in two.</p>
 <p>The returned strings borrow from <span class="code-inline">args</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">splitArguments</span>(args: [..] <span class="SKwd">const</span> <span class="STpe">string</span>, options: <span class="SCst"><a href="#Core_CommandLine_ParseOptions">ParseOptions</a></span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">string</span>}</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_CommandLine_tokenize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.tokenize</span> <a class="api-item-permalink" href="#Core_CommandLine_tokenize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L188">src</a></div>
+<p>Splits a typed command line into its argument tokens.</p>
+<p>Spaces and tabs separate the tokens. A double quote opens a quoted run that ends at the next unescaped double quote, and a token can mix quoted and unquoted runs, as in <span class="code-inline">--path="My Files"</span>. Inside a quoted run, <span class="code-inline">\"</span> stands for a double quote and <span class="code-inline">\\</span> for one backslash; any other backslash is kept as written, so an unquoted or quoted Windows path needs no escaping. <span class="code-inline">""</span> gives an empty token. <a href="#Core_CommandLine_join">Core.CommandLine.join</a> writes tokens back into a line this function splits into the same tokens.</p>
+<p>Fails with <a href="#Core_Errors_SyntaxError">Core.Errors.SyntaxError</a>, positioned at the quote, when a quoted run is not closed.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">let</span> tokens = <span class="SKwd">assume</span> <span class="SCst"><a href="#namespace_Core_CommandLine">CommandLine</a></span>.<span class="SFct">tokenize</span>(<span class="SItr">#raw</span> <span class="SStr">""</span><span class="SStr">"scope.open --path "</span><span class="SCst"><a href="#Core_Input_Key_C">C</a></span>:\<span class="SCst">My</span> <span class="SCst">Files</span>\a.txt<span class="SStr">" "</span><span class="SStr">""</span>)
+<span class="SNsp">Swag</span>.<span class="SFct">assert</span>(tokens.count == <span class="SNum">3</span> <span class="SLgc">and</span> tokens[<span class="SNum">2</span>] == <span class="SItr">#raw</span> <span class="SStr">""</span><span class="SStr">"C:\My Files\a.txt"</span><span class="SStr">""</span>)</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">tokenize</span>(line: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Core_String">String</a></span>} <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_CommandLine_valueHelp" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CommandLine.valueHelp</span> <a class="api-item-permalink" href="#Core_CommandLine_valueHelp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commandline.swg#L489">src</a></div>
+<p>Writes what an option of type <span class="code-inline">type</span> takes.</p>
+<p>An enum takes its values separated by <span class="code-inline">|</span>, a bool <span class="code-inline">true|false</span>, a text <span class="code-inline">text</span>; any other type is written by its name.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">valueHelp</span>(type: <span class="STpe">typeinfo</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Commands_addSettings" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Commands.addSettings</span> <a class="api-item-permalink" href="#Core_Commands_addSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L233">src</a></div>
+<p>Registers the commands that read and change the settings record <span class="code-inline">record</span> on <span class="code-inline">target</span>.</p>
+<p><span class="code-inline">&lt;prefix&gt;.get</span> answers with the record. <span class="code-inline">&lt;prefix&gt;.set</span> parses its tokens into a copy of the record with <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a>, one <span class="code-inline">--name value</span> per setting, a nested setting named through its struct (<span class="code-inline">--render.fog true</span>), and hands the copy to <span class="code-inline">owner</span>, which adopts it. Every field is a setting, found by reflection, unless <a href="#Core_CommandLine_ArgParams">Core.CommandLine.ArgParams</a> hides it; the help of <span class="code-inline">&lt;prefix&gt;.set</span> lists them with the values they take.</p>
+<p><span class="code-inline">target</span> is added with <span class="code-inline">label</span> unless it is registered already, in which case the two commands join its own. <span class="code-inline">record</span> and <span class="code-inline">owner</span> are borrowed while the catalog holds them. Fails when a name is empty or already bound to the target.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> addSettings!{<span class="SCst">T</span>}(catalog: *<span class="SCst">Catalog</span>, target, label, prefix: <span class="STpe">string</span>, record: *<span class="SCst">T</span>, owner: <span class="SCst">IAdoptSettings</span>, readTitle, changeTitle: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Random_ComplementaryMultiplyWithCarry4096_nextU32" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ComplementaryMultiplyWithCarry4096.nextU32</span> <a class="api-item-permalink" href="#Core_Random_ComplementaryMultiplyWithCarry4096_nextU32" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/rand/cmwc.swg#L36">src</a></div>
@@ -26518,6 +26673,12 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">update</span>(data: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Commands_IAdoptSettings_adoptSettings" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IAdoptSettings.adoptSettings</span> <a class="api-item-permalink" href="#Core_Commands_IAdoptSettings_adoptSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L219">src</a></div>
+<p>Validates and adopts <span class="code-inline">changed</span>, a changed copy of the registered record.</p>
+<p>Makes it the record in force and shows its effect, or fails to leave the record in force as it is.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">adoptSettings</span>(changed: <span class="STpe">any</span>) <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Scc_ICodec_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ICodec.decode</span> <a class="api-item-permalink" href="#Core_Scc_ICodec_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/filesystem/scc.swg#L201">src</a></div>
 <p>Decodes one complete payload and returns exactly <span class="code-inline">decodedSize</span> bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">decode</span>(source: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, decodedSize: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
@@ -28578,6 +28739,12 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="api-item api-item-func"><span id="Core_Mcp_encode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Mcp.encode</span> <a class="api-item-permalink" href="#Core_Mcp_encode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/mcp/server.swg#L16">src</a></div>
 <p>Encodes a record as a compact JSON object for a tool result.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encode</span>(value: <span class="STpe">any</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Mcp_encodeResult" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Mcp.encodeResult</span> <a class="api-item-permalink" href="#Core_Mcp_encodeResult" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/mcp/commands.swg#L48">src</a></div>
+<p>Encodes the typed result a command sends to its <a href="#Core_Commands_Receive">Core.Commands.Receive</a> as a JSON object.</p>
+<p>Fails when <span class="code-inline">value</span> is not a record, the only kind of result JSON carries as an object.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encodeResult</span>(value: <span class="STpe">any</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Mcp_listTargetCommands" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Mcp.listTargetCommands</span> <a class="api-item-permalink" href="#Core_Mcp_listTargetCommands" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/mcp/commands.swg#L23">src</a></div>
@@ -33115,97 +33282,103 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">hasSignature</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.add</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L151">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.add</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L161">src</a></div>
 <p>Adds a job to a graph that has not started.</p>
 <p>Jobs added to a running graph come from <a href="#Core_Threading_TaskJob_spawn">Core.Threading.TaskJob.spawn</a>. An error the job raises cancels the graph; <a href="#Core_Threading_TaskGraph_run">Core.Threading.TaskGraph.run</a> raises the first one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">add</span>(body: <span class="SKwd">func</span>||(<span class="SCst"><a href="#Core_Threading_TaskJob">TaskJob</a></span>) <span class="SKwd">fail</span>)-&gt;<span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_cancel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.cancel</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_cancel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L271">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_addCaller" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.addCaller</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_addCaller" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L173">src</a></div>
+<p>Adds a job to run on the thread that starts the graph.</p>
+<p>The thread runs it when it waits for the graph, after its predecessors complete. Start and wait for a graph with caller jobs on the same thread. A caller job can spawn pool jobs through <a href="#Core_Threading_TaskJob_spawn">Core.Threading.TaskJob.spawn</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addCaller</span>(body: <span class="SKwd">func</span>||(<span class="SCst"><a href="#Core_Threading_TaskJob">TaskJob</a></span>) <span class="SKwd">fail</span>)-&gt;<span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_cancel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.cancel</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_cancel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L319">src</a></div>
 <p>Asks every job that has not started to be skipped, and running jobs to stop through <a href="#Core_Threading_TaskJob_isCancelled">Core.Threading.TaskJob.isCancelled</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">cancel</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_count" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.count</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_count" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L289">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_count" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.count</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_count" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L338">src</a></div>
 <p>Returns the number of jobs added or spawned since the last reset.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">count</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_isDone" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.isDone</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_isDone" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L232">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_isDone" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.isDone</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_isDone" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L264">src</a></div>
 <p>Returns whether every job of a started graph has completed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isDone</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_join" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.join</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_join" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L256">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_join" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.join</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_join" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L304">src</a></div>
 <p>Waits for the graph, then raises the first error a job raised, if any.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">join</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.opDrop</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L137">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.opDrop</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L147">src</a></div>
 <p>Waits for a started graph, then releases its storage.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_pin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.pin</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_pin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L191">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_pin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.pin</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_pin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L215">src</a></div>
 <p>Runs <span class="code-inline">node</span> on <span class="code-inline">executor</span> instead of the pool: for a job that must stay on one thread, such as one that submits to a graphics device.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">pin</span>(node: <span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span>, executor: *<span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#Swag_Executor">Executor</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_precede" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.precede</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_precede" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L164">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_precede" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.precede</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_precede" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L188">src</a></div>
 <p>Makes <span class="code-inline">after</span> start only once <span class="code-inline">before</span> has completed.</p>
 <p><span class="code-inline">after</span> must not have started: it is a job added before the graph started, or one spawned by the job that is running this call. <span class="code-inline">before</span> can be any job of the graph; when it has already completed, the edge is satisfied. A cycle among jobs that have not started is reported when they are released.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">precede</span>(before, after: <span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_reset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.reset</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_reset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L277">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_reset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.reset</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_reset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L325">src</a></div>
 <p>Waits for the graph, then forgets its jobs, keeping their storage for the next build.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reset</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.run</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L263">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.run</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L311">src</a></div>
 <p>Starts the graph, waits for it, and raises the first error a job raised.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">run</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_setPriority" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.setPriority</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_setPriority" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L199">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_setPriority" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.setPriority</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_setPriority" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L224">src</a></div>
 <p>Sets how urgently <span class="code-inline">node</span> runs; a spawned job inherits the priority of its parent.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setPriority</span>(node: <span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span>, priority: <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#Swag_TaskPriority">TaskPriority</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_start" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.start</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_start" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L210">src</a></div>
-<p>Starts the graph and returns at once; <a href="#Core_Threading_TaskGraph_wait">Core.Threading.TaskGraph.wait</a> or <a href="#Core_Threading_TaskGraph_join">Core.Threading.TaskGraph.join</a> waits for it.</p>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_start" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.start</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_start" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L235">src</a></div>
+<p>Starts the graph and returns at once. <a href="#Core_Threading_TaskGraph_wait">Core.Threading.TaskGraph.wait</a> or <a href="#Core_Threading_TaskGraph_join">Core.Threading.TaskGraph.join</a> waits for it and runs any caller jobs.</p>
 <p>Panics when the jobs form a cycle.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">start</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_wait" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.wait</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_wait" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L238">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_wait" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.wait</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_wait" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L271">src</a></div>
 <p>Waits until every job of a started graph has completed.</p>
-<p>The waiting thread runs ready work of the pool meanwhile (<a href="swag.runtime.html#Swag_helpUntil">Swag.helpUntil</a>), so it must not hold a lock a job needs. A job may wait for another graph this way.</p>
+<p>The waiting thread runs ready work of the pool meanwhile (<a href="swag.runtime.html#Swag_helpUntil">Swag.helpUntil</a>), so it must not hold a lock a job needs. A job may wait for another graph this way. With caller jobs the waiting thread must be the one that started the graph.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">wait</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskJob_current" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskJob.current</span> <a class="api-item-permalink" href="#Core_Threading_TaskJob_current" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L109">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskJob_current" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskJob.current</span> <a class="api-item-permalink" href="#Core_Threading_TaskJob_current" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L119">src</a></div>
 <p>Returns the running job as a node, to link it with <a href="#Core_Threading_TaskGraph_precede">Core.Threading.TaskGraph.precede</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">current</span>()-&gt;<span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskJob_graph" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskJob.graph</span> <a class="api-item-permalink" href="#Core_Threading_TaskJob_graph" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L112">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskJob_graph" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskJob.graph</span> <a class="api-item-permalink" href="#Core_Threading_TaskJob_graph" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L122">src</a></div>
 <p>Returns the graph the job belongs to.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">graph</span>()-&gt;*<span class="SCst"><a href="#Core_Threading_TaskGraph">TaskGraph</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskJob_isCancelled" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskJob.isCancelled</span> <a class="api-item-permalink" href="#Core_Threading_TaskJob_isCancelled" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L115">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskJob_isCancelled" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskJob.isCancelled</span> <a class="api-item-permalink" href="#Core_Threading_TaskJob_isCancelled" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L125">src</a></div>
 <p>Returns whether the graph was cancelled, or a job failed, so the job can return early.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isCancelled</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskJob_spawn" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskJob.spawn</span> <a class="api-item-permalink" href="#Core_Threading_TaskJob_spawn" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L123">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskJob_spawn" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskJob.spawn</span> <a class="api-item-permalink" href="#Core_Threading_TaskJob_spawn" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L133">src</a></div>
 <p>Spawns a job that belongs to the running one.</p>
 <p>It starts after the running body returns and after its own predecessors, and the running job completes only once it has. It takes the priority of the running job. An error it raises cancels the graph and is raised by <a href="#Core_Threading_TaskGraph_run">Core.Threading.TaskGraph.run</a> or <a href="#Core_Threading_TaskGraph_join">Core.Threading.TaskGraph.join</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">spawn</span>(body: <span class="SKwd">func</span>||(<span class="SCst"><a href="#Core_Threading_TaskJob">TaskJob</a></span>) <span class="SKwd">fail</span>)-&gt;<span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskNode_isValid" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskNode.isValid</span> <a class="api-item-permalink" href="#Core_Threading_TaskNode_isValid" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L103">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskNode_isValid" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskNode.isValid</span> <a class="api-item-permalink" href="#Core_Threading_TaskNode_isValid" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L113">src</a></div>
 <p>Returns whether this names a job.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isValid</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -35576,7 +35749,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1193</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1194</div>
 </footer>
 </section>
 </main>
@@ -36361,8 +36534,12 @@ graph.<span class="SFct">precede</span>(cull, record)
 "s|Core.Serialization.Write.Xml|Core_Serialization_Write_Xml|Writes XML whose element order matches the serialized Swag type.",
 "s|Core.CommandLine.FieldResult|Core_CommandLine_FieldResult|Locates the field of a struct that an option designates.",
 "v|Core.CommandLine.FieldResult.field|Core_CommandLine_FieldResult_field|Designated field, or null when the option designates none.",
-"v|Core.CommandLine.FieldResult.index|Core_CommandLine_FieldResult_index|Index of the field in its struct, or Swag.U64.Max when there is none.",
+"v|Core.CommandLine.FieldResult.index|Core_CommandLine_FieldResult_index|Index in the outer struct of the field the option reaches through, or Swag.U64.Max when there is none.",
+"v|Core.CommandLine.FieldResult.offset|Core_CommandLine_FieldResult_offset|Byte offset of the designated value from the start of the outer struct.",
 "s|Core.CommandLine.IsSet|Core_CommandLine_IsSet|Mirrors the fields of T as bool values that record which options a parse set.",
+"s|Core.CommandLine.Option|Core_CommandLine_Option|An option a struct offers on the command line, found by Core.CommandLine.options.",
+"v|Core.CommandLine.Option.name|Core_CommandLine_Option_name|Option name without its dashes, with a '.' at each nested struct.",
+"v|Core.CommandLine.Option.type|Core_CommandLine_Option_type|Type of the value the option sets.",
 "s|Core.CommandLine.ParseOptions|Core_CommandLine_ParseOptions|Selects how Core.CommandLine.parse treats the tokens that designate no field.",
 "v|Core.CommandLine.ParseOptions.capturePositionals|Core_CommandLine_ParseOptions_capturePositionals|Collect the leading non-option tokens instead of failing on them.",
 "v|Core.CommandLine.ParseOptions.captureUnknown|Core_CommandLine_ParseOptions_captureUnknown|Collect the tokens that name no field, verbatim, instead of failing on them.",
@@ -36379,6 +36556,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 "s|Core.Commands.Description|Core_Commands_Description|Owns a snapshot of a command's description.",
 "v|Core.Commands.Description.argumentHelp|Core_Commands_Description_argumentHelp|Meaning and format of the argument tokens.",
 "v|Core.Commands.Description.argumentRequired|Core_Commands_Description_argumentRequired|Whether at least one argument token is required.",
+"v|Core.Commands.Description.argumentType|Core_Commands_Description_argumentType|Struct the tokens are parsed into, whose options a presenter can complete.",
 "v|Core.Commands.Description.description|Core_Commands_Description_description|Purpose and observable side effects.",
 "v|Core.Commands.Description.name|Core_Commands_Description_name|Stable identifier.",
 "v|Core.Commands.Description.title|Core_Commands_Description_title|Short, readable title.",
@@ -36391,6 +36569,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 "s|Core.Commands.Spec|Core_Commands_Spec|Describes a named operation and its command-line arguments for a presenter.",
 "v|Core.Commands.Spec.argumentHelp|Core_Commands_Spec_argumentHelp|Meaning and format of the argument tokens.",
 "v|Core.Commands.Spec.argumentRequired|Core_Commands_Spec_argumentRequired|Whether at least one argument token is required.",
+"v|Core.Commands.Spec.argumentType|Core_Commands_Spec_argumentType|Struct the tokens are parsed into with Core.CommandLine.parse, whose options a presenter can complete.",
 "v|Core.Commands.Spec.description|Core_Commands_Spec_description|Purpose and observable side effects.",
 "v|Core.Commands.Spec.name|Core_Commands_Spec_name|Stable identifier accepted by Core.Commands.Catalog.run.",
 "v|Core.Commands.Spec.title|Core_Commands_Spec_title|Short, readable title.",
@@ -36575,6 +36754,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 "i|Core.Serialization.ISerialize|Core_Serialization_ISerialize|Lets a struct take over part or all of its own serialization.",
 "i|Core.Serialization.IDecoder|Core_Serialization_IDecoder|Reads serialized values, as seen from Core.Serialization.ISerialize and Core.Serialization.Serializer.",
 "i|Core.Serialization.IEncoder|Core_Serialization_IEncoder|Writes serialized values, as seen from Core.Serialization.ISerialize and Core.Serialization.Serializer.",
+"i|Core.Commands.IAdoptSettings|Core_Commands_IAdoptSettings|Adopts a settings record that a command of Core.Commands.addSettings changed.",
 "i|Core.StrConv.IConvert|Core_StrConv_IConvert|Lets a type write its own text when Core.StrConv.convertAny formats it.",
 "i|Core.StrConv.IPokeValue|Core_StrConv_IPokeValue|Lets a type parse its own value from text when Core.StrConv.parseValue reads it.",
 "e|Core.Compress.Deflate.CompressionFlags|Core_Compress_Deflate_CompressionFlags|Selects optional work done by Core.Compress.Deflate.compress.",
@@ -37319,7 +37499,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 "t|Core.Serialization.TagBinUnknownFields|Core_Serialization_TagBinUnknownFields|Marks the single sidecar field that retains TagBin fields unknown to this schema.",
 "t|Core.Serialization.TypeKey|Core_Serialization_TypeKey|Defines the stable, human-readable wire identity of a serialized struct type.",
 "t|Core.Serialization.Version|Core_Serialization_Version|Defines the version number written with a serialized struct.",
-"t|Core.CommandLine.ArgParams|Core_CommandLine_ArgParams|Overrides the command-line name associated with a reflected field.",
+"t|Core.CommandLine.ArgParams|Core_CommandLine_ArgParams|Overrides the command-line name of a reflected field, or hides the field.",
 "f|Core.orderMaxMin|Core_orderMaxMin|Swaps the values that x and y point to when x is smaller, so that x holds the greater one.",
 "f|Core.orderMinMax|Core_orderMinMax|Swaps the values that x and y point to when x is greater, so that x holds the smaller one.",
 "f|Core.swap|Core_swap|Swaps the values that x and y point to.",
@@ -38646,6 +38826,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 "f|Core.Math.wrap|Core_Math_wrap|Returns value wrapped into [minimum, maximum).",
 "f|Core.Mcp.decode|Core_Mcp_decode|Decodes a tool argument object as a record. Missing optional fields retain their defaults.",
 "f|Core.Mcp.encode|Core_Mcp_encode|Encodes a record as a compact JSON object for a tool result.",
+"f|Core.Mcp.encodeResult|Core_Mcp_encodeResult|Encodes the typed result a command sends to its Core.Commands.Receive as a JSON object.",
 "f|Core.Mcp.listTargetCommands|Core_Mcp_listTargetCommands|Encodes the catalog's commands as JSON for MCP discovery.",
 "f|Core.Mcp.runTargetCommand|Core_Mcp_runTargetCommand|Runs the catalog command identified by the JSON object's target and name.",
 "f|Core.Mcp.serve|Core_Mcp_serve|Serves MCP messages over redirected standard input and output until input closes.",
@@ -39038,15 +39219,24 @@ graph.<span class="SFct">precede</span>(cull, record)
 "f|Core.CommandLine.argumentViews|Core_CommandLine_argumentViews|Returns argument tokens borrowing the strings in arguments.",
 "f|Core.CommandLine.getField|Core_CommandLine_getField|Returns the field of typeStruct whose name or Core.CommandLine.ArgParams alias designates the option name.",
 "f|Core.CommandLine.isOption|Core_CommandLine_isOption|Returns whether oneArg is an option, that is, whether it starts with '-'.",
+"f|Core.CommandLine.isOptionType|Core_CommandLine_isOptionType|Returns whether Core.CommandLine.parse can store an option value of type type.",
 "f|Core.CommandLine.isSameName|Core_CommandLine_isSameName|Returns whether the option name name designates the declared name candidate.",
 "f|Core.CommandLine.isValue|Core_CommandLine_isValue|Returns whether oneArg can be the value of a field of type typeField rather than an option.",
+"f|Core.CommandLine.join|Core_CommandLine_join|Writes tokens as one command line that Core.CommandLine.tokenize splits into the same tokens.",
+"f|Core.CommandLine.optionHelp|Core_CommandLine_optionHelp|Writes one line per option of type: --name followed by what it takes.",
+"f|Core.CommandLine.options|Core_CommandLine_options|Lists the options that type offers, in declaration order, the fields of a nested struct in",
 "f|Core.CommandLine.parse|Core_CommandLine_parse|Parses args into the fields of st and returns which fields were set.",
 "f|Core.CommandLine.splitArguments|Core_CommandLine_splitArguments|Returns args trimmed, without empty tokens, and with every -option:value or -option=value token split in two.",
+"f|Core.CommandLine.tokenize|Core_CommandLine_tokenize|Splits a typed command line into its argument tokens.",
+"f|Core.CommandLine.valueHelp|Core_CommandLine_valueHelp|Writes what an option of type type takes.",
+"f|Core.Commands.addSettings|Core_Commands_addSettings|Registers the commands that read and change the settings record record on target.",
 "f|Core.Commands.Binding.run|Core_Commands_Binding_run|Runs the bound operation on the calling thread.",
 "f|Core.Commands.Catalog.add|Core_Commands_Catalog_add|Registers a target and its operations. Copies the identifier, label, and bindings.",
 "f|Core.Commands.Catalog.entries|Core_Commands_Catalog_entries|Lists commands in registration order. An empty target lists all registered targets.",
+"f|Core.Commands.Catalog.join|Core_Commands_Catalog_join|Registers bindings on target, after the operations it already has, or adds the target",
 "f|Core.Commands.Catalog.remove|Core_Commands_Catalog_remove|Removes target and its bindings, returning whether it was registered.",
 "f|Core.Commands.Catalog.run|Core_Commands_Catalog_run|Executes name on target and optionally passes its result to receive.",
+"f|Core.Commands.IAdoptSettings.adoptSettings|Core_Commands_IAdoptSettings_adoptSettings|Validates and adopts changed, a changed copy of the registered record.",
 "f|Core.Env.argument|Core_Env_argument|Returns the command-line argument at index, or null when it is out of range.",
 "f|Core.Env.arguments|Core_Env_arguments|Returns the process command-line arguments.",
 "f|Core.Env.associateFileExtension|Core_Env_associateFileExtension|Offers appName in the shell's Open with list for extension, for the current user, and returns whether every re...",
@@ -39418,6 +39608,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 "f|Core.Sync.scopedLock|Core_Sync_scopedLock|Locks syncObj exclusively until the end of the calling scope.",
 "f|Core.Sync.sharedLock|Core_Sync_sharedLock|Locks syncObj for shared access until the end of the calling scope.",
 "f|Core.Threading.TaskGraph.add|Core_Threading_TaskGraph_add|Adds a job to a graph that has not started.",
+"f|Core.Threading.TaskGraph.addCaller|Core_Threading_TaskGraph_addCaller|Adds a job to run on the thread that starts the graph.",
 "f|Core.Threading.TaskGraph.cancel|Core_Threading_TaskGraph_cancel|Asks every job that has not started to be skipped, and running jobs to stop through",
 "f|Core.Threading.TaskGraph.count|Core_Threading_TaskGraph_count|Returns the number of jobs added or spawned since the last reset.",
 "f|Core.Threading.TaskGraph.isDone|Core_Threading_TaskGraph_isDone|Returns whether every job of a started graph has completed.",
@@ -39428,7 +39619,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 "f|Core.Threading.TaskGraph.reset|Core_Threading_TaskGraph_reset|Waits for the graph, then forgets its jobs, keeping their storage for the next build.",
 "f|Core.Threading.TaskGraph.run|Core_Threading_TaskGraph_run|Starts the graph, waits for it, and raises the first error a job raised.",
 "f|Core.Threading.TaskGraph.setPriority|Core_Threading_TaskGraph_setPriority|Sets how urgently node runs; a spawned job inherits the priority of its parent.",
-"f|Core.Threading.TaskGraph.start|Core_Threading_TaskGraph_start|Starts the graph and returns at once; Core.Threading.TaskGraph.wait or",
+"f|Core.Threading.TaskGraph.start|Core_Threading_TaskGraph_start|Starts the graph and returns at once. Core.Threading.TaskGraph.wait or",
 "f|Core.Threading.TaskGraph.wait|Core_Threading_TaskGraph_wait|Waits until every job of a started graph has completed.",
 "f|Core.Threading.TaskJob.current|Core_Threading_TaskJob_current|Returns the running job as a node, to link it with Core.Threading.TaskGraph.precede.",
 "f|Core.Threading.TaskJob.graph|Core_Threading_TaskJob_graph|Returns the graph the job belongs to.",

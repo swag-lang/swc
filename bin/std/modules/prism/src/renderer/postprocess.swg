@@ -146,8 +146,8 @@ impl PostProcess
         defer #fail result.release(device)
 
         result.sourcePipeline = try device.createPipeline(sourceDesc())
-        result.bloomPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, BloomShader)},
-                                                                 pushConstantBytes: cast(u32, #sizeof(BloomConstants))})
+        result.bloomPipeline  = try device.createComputePipeline({shaders: {glslCompute: cast(string, BloomShader)},
+                                                                  pushConstantBytes: cast(u32, #sizeof(BloomConstants))})
         result.histogramPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, HistogramShader)},
                                                                      pushConstantBytes: cast(u32, #sizeof(HistogramConstants))})
         result.localPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, LocalShader)},

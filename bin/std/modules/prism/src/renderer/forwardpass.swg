@@ -16,8 +16,8 @@ struct FrameUniforms
     contactShadows:        [4] u32     // Contact visibility texture, directional-light slot, then unused words.
     emissiveLighting:      [4] u32     // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
     indirectOcclusion:     [4] u32     // Transparent visibility texture, sampler and near-field reach in float bits.
-    glassTextures:        [4] u32     // Reflection texture, signed roughness limit (negative for temporal samples), packed origin and grid size.
-    glassExit:              [4] u32     // Refraction texture, sampler, packed origin and strength.
+    glassTextures:         [4] u32     // Reflection texture, signed roughness limit (negative for temporal samples), packed origin and grid size.
+    glassExit:             [4] u32     // Refraction texture, sampler, packed origin and strength.
     transmissionDepth:     [4] u32     // Opaque depth texture and sampler, then nearest pane depth and pane clip mode.
     transparentLayers:     [4] u32     // Alpha storage, second pane depth, filtered glass radiance and filtered glass depth.
     fogVolume:             [4] u32     // Integrated volumetric fog texture, linear sampler, slices, then the far depth in float bits.
@@ -37,8 +37,8 @@ impl TextureMapping
     func of(reference: TextureRef)->TextureMapping
     {
         let transform = reference.transform
-        let cosine = transform.rotation.cos()
-        let sine   = transform.rotation.sin()
+        let cosine    = transform.rotation.cos()
+        let sine      = transform.rotation.sin()
         return {{cosine * transform.scale.x, sine * transform.scale.y, transform.offset.x, cast(f32, Math.min(reference.texCoord, 3))},
                 {-sine * transform.scale.x, cosine * transform.scale.y, transform.offset.y, 0}}
     }
@@ -138,7 +138,9 @@ impl DrawRecord
         let model = ref world.transforms[slot]
         let range = world.deformationOf(slot)
         let deformation: [4] u32 = [range.joints, world.jointCounts[slot], range.weights, world.weightCounts[slot]]
-        if uploaded and Memory.bytesEqual(ref .model, model) and Memory.bytesEqual(ref .deformation, ref deformation)
+        if uploaded and
+           Memory.bytesEqual(ref .model, model) and
+           Memory.bytesEqual(ref .deformation, ref deformation)
         {
             return false
         }
@@ -282,9 +284,13 @@ func sameDraws(renderer: *const Renderer, keys: [..] const u64, first: u64, prim
     {
         let index = keys[next] & Renderer.DrawIndexMask
         let other = renderer.drawPipelines[index]
-        if renderer.drawItems[index].primitive != primitive or other.level != state.level or
-           other.fade != state.fade or other.casterOffset != state.casterOffset or
-           other.depth != state.depth or other.shading != state.shading or other.picking != state.picking
+        if renderer.drawItems[index].primitive != primitive or
+           other.level != state.level or
+           other.fade != state.fade or
+           other.casterOffset != state.casterOffset or
+           other.depth != state.depth or
+           other.shading != state.shading or
+           other.picking != state.picking
         {
             break
         }

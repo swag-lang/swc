@@ -55,7 +55,7 @@ impl VulkanDevice
         try .memory.checkBudget(result.size)
         try check(.vkd.vkAllocateMemory(.device, ref info, null, ref result.memory), "vkAllocateMemory")
         .memory.accountAllocation(result.size)
-        .memory.usedBytes      += result.size
+        .memory.usedBytes += result.size
         return result
     }
 

@@ -207,6 +207,7 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
         host.pump()
         Threading.Thread.sleep(1_ms)
     }
+
     original.destroyWindows()
 
     discard expect File.writeAllText(fileName, "replacement has a different length\n")

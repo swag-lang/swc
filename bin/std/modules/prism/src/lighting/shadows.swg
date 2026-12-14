@@ -499,7 +499,7 @@ internal impl ShadowMaps
         // The corner of face `axis` (sign `side`) farthest along the normal `n` reaches
         // side * n[axis] + |n[other]| + |n[third]|: the face sees the lit side when it is positive.
         let n: [3] f32 = [light.direction.x, light.direction.y, light.direction.z]
-        var result = 0_u32
+        var result     = 0_u32
         for face in 6_u32
         {
             let axis  = face / 2
@@ -752,6 +752,7 @@ private impl ShadowMaps
             {
                 grid.gpuLights[light].words[15] = faces
             }
+
             budget -= views
             if budget == 0
             {
@@ -767,7 +768,7 @@ private impl ShadowMaps
     {
         let views = Math.countOnes(faces)
         var tiles: [6] AtlasTile
-        var side = size
+        var side  = size
         while .allocator.capacity(side, views) < views
         {
             if side <= Math.max(settings.localMinSize, 1)

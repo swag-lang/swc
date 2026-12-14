@@ -5,8 +5,10 @@ using Core, Core.Math
 
 func requireOcclusionFrame(actual, reference: *const Pixel.Image)
 {
-    Swag.require(actual.width == reference.width and actual.height == reference.height and
-                 actual.pixelFormat == reference.pixelFormat and actual.pixels.toSlice() == reference.pixels.toSlice(),
+    Swag.require(actual.width == reference.width and
+                 actual.height == reference.height and
+                 actual.pixelFormat == reference.pixelFormat and
+                 actual.pixels.toSlice() == reference.pixels.toSlice(),
                  "camera draw culling changed the rendered frame")
 }
 
@@ -42,10 +44,10 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     scene.materials[1].baseColor.w = 0
     scene.materials[2].alphaMode   = .Blend
     scene.materials[2].baseColor   = {0.1, 0.1, 0.1, 0.3}
-    scene.nodes[0].translation = {0, 0, 1.75}
-    scene.nodes[0].scale       = {2, 2, 1}
-    scene.nodes[1].translation = {0, 1200, 0}
-    scene.nodes[2].translation = {0, 1200, 0}
+    scene.nodes[0].translation     = {0, 0, 1.75}
+    scene.nodes[0].scale           = {2, 2, 1}
+    scene.nodes[1].translation     = {0, 1200, 0}
+    scene.nodes[2].translation     = {0, 1200, 0}
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -189,18 +191,20 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
 
     // Animated placements can move without invalidating the pending GPU depth. The old
     // hint still marks the house as hidden, so the current-frame proof must restore it.
-    let revision = world.depthRevision
-    let wall  = NodeItem.of(world.instanceOf(0))
+    let revision  = world.depthRevision
+    let wall      = NodeItem.of(world.instanceOf(0))
     let scaleWall = Matrix4x4.createScale({-2, 2, 1})
     world.placeItem(wall, scaleWall, Matrix4x4.createTranslation({1.9, 0, 1.75}))
     world.notePlacementChange()
     Swag.require(world.depthRevision == revision)
     let beforePartial = device.stats().drawnInstances
     expect renderer.renderViews(ref world, views)
-    let partialDraws = device.stats().drawnInstances - beforePartial
+    let partialDraws  = device.stats().drawnInstances - beforePartial
     let hiddenPartial = frontState.occludedDraws
-    Swag.require(frontState.occlusion.usable and frontState.occlusion.hidden == HiddenInstances and
-                 hiddenPartial > 0 and hiddenPartial < HiddenInstances)
+    Swag.require(frontState.occlusion.usable and
+                 frontState.occlusion.hidden == HiddenInstances and
+                 hiddenPartial > 0 and
+                 hiddenPartial < HiddenInstances)
     let partlyRevealed = expect gpu.readTarget(front)
     expect renderer.resetView(views[0].view)
     let beforePartialReference = device.stats().drawnInstances
@@ -272,7 +276,10 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let stats = device.stats()
     Swag.require(stats.peakAllocatedBytes <= Budget and stats.budgetDenials > startDenials)
     Console.printf("partial coverage: % of % hidden draws, % Vulkan draws versus % without culling\n",
-                   hiddenPartial, HiddenInstances, partialDraws, partialDraws + 2 * hiddenPartial)
+                   hiddenPartial,
+                   HiddenInstances,
+                   partialDraws,
+                   partialDraws + 2 * hiddenPartial)
     Console.printf("two views: % byte peak, % denied commitments, % draws with occlusion versus % without\n",
                    stats.peakAllocatedBytes,
                    stats.budgetDenials,
@@ -299,8 +306,8 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
     renderer.settings.screenSpace.enabled = false
-    renderer.settings.solarSky.enabled = false
-    renderer.settings.toneMapper = .Clamp
+    renderer.settings.solarSky.enabled    = false
+    renderer.settings.toneMapper          = .Clamp
     let scene: Scene = {}
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -420,7 +427,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {enabled: false}})
     renderer.settings.screenSpace.enabled = false
-    renderer.settings.solarSky.enabled = false
+    renderer.settings.solarSky.enabled    = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

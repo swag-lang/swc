@@ -71,7 +71,7 @@ private
     internal const TypeIHdr:     [4] u8 = ['I', 'H', 'D', 'R']
     internal const TypeIDat:     [4] u8 = ['I', 'D', 'A', 'T']
     internal const TypeIEnd:     [4] u8 = ['I', 'E', 'N', 'D']
-    const TypeTEXt:     [4] u8 = ['t', 'E', 'X', 't']
+    const TypeTEXt: [4] u8 = ['t', 'E', 'X', 't']
     internal const MaxPngChunkLength    = 0x7FFF_FFFF_u64
 
     struct SubImage

@@ -9,7 +9,7 @@ using Core, Core.Errors, Core.Math
 
 private const FrameSamples = 1024
 private const MaxBands     = 8 * 52
-internal const MaxChannels  = 6
+internal const MaxChannels = 6
 
 internal const MaxPacketBatchSize  = 512_u64
 internal const MaxPacketBatchLanes = 4_u64

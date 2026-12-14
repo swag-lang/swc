@@ -33,16 +33,16 @@ struct RayPlacement
 #[Swag.NoCopy]
 struct RayTracingScene
 {
-    positions:        BufferHandle               // Positions of every vertex of the scene, three floats each.
-    indices:          BufferHandle               // Three vertex indices per triangle record, in record order.
+    positions:        BufferHandle     // Positions of every vertex of the scene, three floats each.
+    indices:          BufferHandle     // Three vertex indices per triangle record, in record order.
     bottoms:          Array!{AccelerationStructureHandle}     // One per primitive, invalid for a primitive without triangles.
     proxyInputs:      Array!{RayProxyInputs}     // Positions and indices of each primitive traced through a proxy; invalid for the others.
-    building:         Array!{u32}                // Primitives whose bottom levels the next frame builds.
-    entering:         u64                        // Next entry of a traced scene batch still being published.
+    building:         Array!{u32}      // Primitives whose bottom levels the next frame builds.
+    entering:         u64              // Next entry of a traced scene batch still being published.
     pendingProxies:   bool
-    placements:       Array!{RayPlacement}       // Instances of the top level of the frame.
-    instanceRevision: u64                        // Instance table these placements represent.
-    instanceBuffer:   BufferHandle               // An AccelerationInstance per placement.
+    placements:       Array!{RayPlacement}     // Instances of the top level of the frame.
+    instanceRevision: u64     // Instance table these placements represent.
+    instanceBuffer:   BufferHandle             // An AccelerationInstance per placement.
     top:              AccelerationStructureHandle
     topEntry:         Descriptor     // The top level in the acceleration structure table.
     capacity:         u32            // Instances the top level and its buffer hold.

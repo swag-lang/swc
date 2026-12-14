@@ -7,8 +7,8 @@
 
 using Swag, Core, Core.Errors
 
-internal const GroupSide   = 256_u32
-const DcGroupSide = 2048_u32
+internal const GroupSide = 256_u32
+const DcGroupSide        = 2048_u32
 
 internal struct Tier
 {

@@ -120,10 +120,10 @@ struct Parser
     binaryChunk:       [..] const u8 = ""     // Binary payload when the document was given in memory.
     binary:            GlbRange
     glbRead:           maybe func||(u64, [..] u8)->bool fail     // Range reader borrowed for the import.
-    loadedBytes:       u64                        // Input bytes read so far, checked against `options.maxInputBytes`.
-    decodedBytes:      u64                        // Bytes of decompressed views and materialized accessors.
-    storage:           Array!{Array!{u8}}         // Owned bytes of decoded data URIs, external files and decoders.
-    buffers:           Array!{[..] const u8}      // Bytes of each buffer, trimmed to its declared length, once loaded.
+    loadedBytes:       u64                       // Input bytes read so far, checked against `options.maxInputBytes`.
+    decodedBytes:      u64                       // Bytes of decompressed views and materialized accessors.
+    storage:           Array!{Array!{u8}}        // Owned bytes of decoded data URIs, external files and decoders.
+    buffers:           Array!{[..] const u8}     // Bytes of each buffer, trimmed to its declared length, once loaded.
     bufferLoaded:      Array!{bool}
     views:             Array!{[..] const u8}     // Bytes of each buffer view, decompressed when it was compressed, once loaded.
     viewLoaded:        Array!{bool}
@@ -1631,14 +1631,14 @@ impl Parser
         with var result: #returntype
         {
             .sourceIndex = index
-            .name     = node.name
-            .mesh     = node.mesh
-            .camera   = node.camera
-            .skin     = node.skin
-            .weights  = node.weights
-            .light    = node.extensions.KHR_lights_punctual.light
-            .visible  = node.extensions.KHR_node_visibility.visible
-            .children = node.children
+            .name        = node.name
+            .mesh        = node.mesh
+            .camera      = node.camera
+            .skin        = node.skin
+            .weights     = node.weights
+            .light       = node.extensions.KHR_lights_punctual.light
+            .visible     = node.extensions.KHR_node_visibility.visible
+            .children    = node.children
         }
 
         // glTF stores a matrix in column-major order for column vectors. Read in order into

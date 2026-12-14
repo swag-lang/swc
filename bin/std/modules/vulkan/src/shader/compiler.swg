@@ -33,9 +33,9 @@ struct CompileError
 struct Compiler
 {
     library: NativeLibrary
-    lock:    Swag.Mutex            // Guards `handles` and `idle`.
-    handles: Array!{*void}         // Every shaderc compiler created, released with the compiler.
-    idle:    Array!{*void}         // Of them, those no compilation uses now.
+    lock:    Swag.Mutex        // Guards `handles` and `idle`.
+    handles: Array!{*void}     // Every shaderc compiler created, released with the compiler.
+    idle:    Array!{*void}     // Of them, those no compilation uses now.
 
     late initialize:       Shaderc.shaderc_compiler_initialize_fn
     late release:          Shaderc.shaderc_compiler_release_fn

@@ -16,8 +16,7 @@ impl RayVertexStorage
 {
     mtd const binding()->u32 => .pageShift != 0 ? .table.descriptor.index : .data.descriptor.index
 
-    mtd write(device: IDevice, elements: [..] const Vector4, descriptorBytes: u64,
-              kept = 0_u64, growing = false) fail
+    mtd write(device: IDevice, elements: [..] const Vector4, descriptorBytes: u64, kept = 0_u64, growing = false) fail
     {
         if elements.count <= .data.count
         {
@@ -29,7 +28,7 @@ impl RayVertexStorage
             return
         }
 
-        let limit = descriptorBytes == 0 ? Swag.U64.Max : descriptorBytes / #sizeof(Vector4)
+        let limit    = descriptorBytes == 0 ? Swag.U64.Max : descriptorBytes / #sizeof(Vector4)
         let capacity = growing ? Math.max(elements.count, .data.count * 2) : elements.count
         var replacement: RayVertexStorage
         defer #fail replacement.release(device)
@@ -59,11 +58,11 @@ impl RayVertexStorage
             let pages = (capacity + pageSize - 1) / pageSize
             for page in pages
             {
-                let offset = page * pageSize
-                let count = Math.min(pageSize, capacity - offset)
+                let offset     = page * pageSize
+                let count      = Math.min(pageSize, capacity - offset)
                 let descriptor = try device.createBufferDescriptor(replacement.data.buffer,
-                                                                    offset * #sizeof(Vector4),
-                                                                    count * #sizeof(Vector4))
+                                                                   offset * #sizeof(Vector4),
+                                                                   count * #sizeof(Vector4))
                 replacement.descriptors.add(descriptor)
                 indices.add({cast #bit (f32, descriptor.index), 0, 0, 0})
             }

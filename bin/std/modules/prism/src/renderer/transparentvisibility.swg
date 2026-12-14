@@ -9,10 +9,10 @@ struct TransparentVisibilityFilterConstants
     destination:        u32
     previous:           u32
     previousPlacements: u32
-    placements:        u32
-    depthScale:        f32
-    depthOffset:       f32
-    reach:             f32
+    placements:         u32
+    depthScale:         f32
+    depthOffset:        f32
+    reach:              f32
 }
 
 // Shares a bounded grid of indirect visibility samples among the alpha-blended draws.
@@ -25,9 +25,9 @@ struct TransparentVisibilityPass
 
 impl TransparentVisibilityPass
 {
-    private const Source = #include("shaders/transparentvisibility.comp")
-    const RaySource = #include("shaders/transparentvisibility.rays.glsl")
-    const EmissionSource = #include("shaders/transparentemission.glsl")
+    private const Source       = #include("shaders/transparentvisibility.comp")
+    const RaySource            = #include("shaders/transparentvisibility.rays.glsl")
+    const EmissionSource       = #include("shaders/transparentemission.glsl")
     private const ScreenSource = #include("shaders/screenspace.glsl")
     private const FilterSource = #include("shaders/transparentvisibility.filter.comp")
 
@@ -66,8 +66,7 @@ impl TransparentVisibilityPass
                                                  pushConstantBytes: ScreenDispatch.PushConstantBytes})
     }
 
-    mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32, region: TransmissionRegion,
-                resolution: ScreenSpaceResolution, reach: f32, frame: u32, proxyGuard, temporal: bool)
+    mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32, region: TransmissionRegion, resolution: ScreenSpaceResolution, reach: f32, frame: u32, proxyGuard, temporal: bool)
     {
         // Full screen-space AO uses half resolution here; the reduced presets use quarter
         // resolution. The cap keeps the ray budget independent of transparent overdraw.
@@ -77,6 +76,7 @@ impl TransparentVisibilityPass
         let rows      = (height + scale - 1) / scale
         .output = graph.createTexture("transparent visibility samples",
                                       {width: 2 * columns, height: rows, format: .Rgba32Float, storage: true})
+
         // Keep the grid aligned to the full view. The extra texel in the scaled region
         // includes the neighboring samples read by the forward pass at each edge.
         let cells = region.downsampled(width, height, columns, rows)
@@ -90,12 +90,11 @@ impl TransparentVisibilityPass
         graph.write(pass, .output)
     }
 
-    mtd filter(graph: *RenderGraph, pipeline: PipelineHandle, constants: TransparentVisibilityFilterConstants,
-               temporal, previous: bool, dispatch: *ScreenDispatch)->GraphResource
+    mtd filter(graph: *RenderGraph, pipeline: PipelineHandle, constants: TransparentVisibilityFilterConstants, temporal, previous: bool, dispatch: *ScreenDispatch)->GraphResource
     {
         let width  = .constants.passParams[0]
         let height = .constants.passParams[1]
-        let desc = TextureDesc{width, height, format: .Rgba32Float, storage: true}
+        let desc   = TextureDesc{width, height, format: .Rgba32Float, storage: true}
         deref dispatch = ScreenDispatch.of(pipeline, constants, width, height)
         dispatch.bind(#offsetof(TransparentVisibilityFilterConstants.source), .output, .Texture)
         let pass = graph.addPass("transparent visibility filter", .Compute)
@@ -104,13 +103,15 @@ impl TransparentVisibilityPass
         var output: GraphResource
         if temporal
         {
-            let history = graph.createHistory("transparent visibility history", desc)
+            let history    = graph.createHistory("transparent visibility history", desc)
             let placements = graph.createHistory("transparent visibility placements",
-                                                {width, height, format: .Rg32Float, storage: true})
+                                                 {width, height, format: .Rg32Float, storage: true})
             output = history.current
             graph.write(pass, placements.current)
             dispatch.bind(#offsetof(TransparentVisibilityFilterConstants.placements), placements.current, .Storage)
-            if previous and graph.isHistoryValid(history.previous) and graph.isHistoryValid(placements.previous)
+            if previous and
+               graph.isHistoryValid(history.previous) and
+               graph.isHistoryValid(placements.previous)
             {
                 graph.read(pass, history.previous)
                 graph.read(pass, placements.previous)

@@ -40,7 +40,7 @@ func aliasingChain(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, siz
     result.first  = graph.createTexture("first", {width: size, height: size, format: .Rgba16Float, mipmaps: false, storage: true})
     result.second = graph.createTexture("second", {width: size, height: size, format: .Rgba16Float, mipmaps: false, storage: true})
     result.third  = graph.createTexture("third", {width: 8, height: 8, format: .Rgba8, mipmaps: false, storage: true})
-    let shown     = graph.importTarget("display", display)
+    let shown = graph.importTarget("display", display)
     let resources: [3] GraphResource = [result.first, result.second, result.third]
     for index in 3
     {
@@ -56,7 +56,7 @@ func aliasingChain(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, siz
     result.passes[3] = graph.addPass("show")
     graph.read(result.passes[3], result.third)
     graph.write(result.passes[3], shown)
-    var compute: AliasingPass
+    var compute:   AliasingPass
     var show = AliasingPass{shown}
     let recorders: [4] IRenderPass = [ref compute, ref compute, ref compute, ref show]
     expect graph.execute(gpu, recorders)
@@ -119,7 +119,9 @@ func aliasingBarrier(graph: *const RenderGraph, pass: GraphPass, texture: Textur
     graph.aliasing = false
     discard aliasingChain(ref graph, gpu, display, 16)
     let separate = graph.memoryStats()
-    Swag.require(separate.placed == 0 and separate.transientBytes == 2 * large + small and separate.heapBytes == 0)
+    Swag.require(separate.placed == 0 and
+                 separate.transientBytes == 2 * large + small and
+                 separate.heapBytes == 0)
 }
 
 // A frame that outgrows the heap gets a larger one, and the old heap goes with the last resource
@@ -143,7 +145,9 @@ func aliasingBarrier(graph: *const RenderGraph, pass: GraphPass, texture: Textur
         discard aliasingChain(ref graph, gpu, display, 512)
     }
 
-    Swag.require(graph.heapCount() == 1 and not device.owns(small, .Heap) and device.owns(device.heaps[1].id, .Heap))
+    Swag.require(graph.heapCount() == 1 and
+                 not device.owns(small, .Heap) and
+                 device.owns(device.heaps[1].id, .Heap))
     Swag.require(graph.pooledCount() == 3 and device.placements.count == 6)
     graph.release(gpu)
     Swag.require(device.liveCount() == 1)
@@ -172,7 +176,7 @@ func aliasingBarrier(graph: *const RenderGraph, pass: GraphPass, texture: Textur
     let show = graph.addPass("show")
     graph.read(show, shared)
     graph.write(show, shown)
-    var nothing: AliasingPass
+    var nothing:   AliasingPass
     var output = AliasingPass{shown}
     let recorders: [3] IRenderPass = [ref nothing, ref nothing, ref output]
     expect graph.execute(gpu, recorders)

@@ -242,10 +242,10 @@ impl Bc7Block
         }
 
         // RGBA fits in four 16-bit lanes. Interpolation also fits before the shift.
-        let start = cast(Simd.S16x8, low)
+        let start     = cast(Simd.S16x8, low)
         let direction = cast(Simd.S16x8, high) - start
-        let weights = bc7EncodeWeights(INDEXBITS)
-        let steps   = (1 << INDEXBITS)
+        let weights   = bc7EncodeWeights(INDEXBITS)
+        let steps     = (1 << INDEXBITS)
         var palette: [16] Simd.S16x8
         for index in steps
         {
@@ -253,10 +253,10 @@ impl Bc7Block
         }
 
         const Lanes = cast(Simd.S16x8, [0_s16, 1, 2, 3, 4, 5, 6, 7])
-        let active = (Lanes >= Simd.splat(cast(s16, FIRST))) & (Lanes < Simd.splat(cast(s16, FIRST + COUNT)))
-        let channels = cast #bit(Simd.S16x8, active)
-        let length   = Simd.sum(Simd.mulAddPairs(direction, direction))
-        var error    = 0
+        let active    = (Lanes >= Simd.splat(cast(s16, FIRST))) & (Lanes < Simd.splat(cast(s16, FIRST + COUNT)))
+        let channels  = cast #bit(Simd.S16x8, active)
+        let length    = Simd.sum(Simd.mulAddPairs(direction, direction))
+        var error     = 0
         var remaining = cast(u32, mask)
         while remaining
         {
@@ -473,11 +473,11 @@ impl Bc7Block
     {
         var result: #returntype
         let texelCount = cast(f32, Math.countOnes(mask))
-        var sum: Simd.F32x4
-        var remaining = cast(u32, mask)
+        var sum:    Simd.F32x4
+        var remaining  = cast(u32, mask)
         while remaining
         {
-            sum += .colors[Math.trailingZeros(remaining)]
+            sum       += .colors[Math.trailingZeros(remaining)]
             remaining &= remaining - 1
         }
 
@@ -660,7 +660,7 @@ impl Bc7Block
 // Packs a uniform block as mode 6 with identical endpoints and zero indices.
 func writeUniformBc7(color: u32, target: [*] u8)
 {
-    let alpha = color >> 24
+    let alpha  = color >> 24
     var parity = 0_u64
     if alpha == 255 or (alpha != 0 and Math.countOnes(color & 0x0101_0101) > 2)
     {
@@ -682,7 +682,7 @@ func writeUniformBc7(color: u32, target: [*] u8)
 // of least error among those its content suits, and writes it to `target`.
 func encodeBc7Block(pixels: [16] u32, target: [*] u8)
 {
-    let first = pixels[0]
+    let first   = pixels[0]
     var uniform = true
     for pixel in pixels[1 to] where pixel != first
     {
@@ -721,7 +721,7 @@ func encodeBc7Block(pixels: [16] u32, target: [*] u8)
     // parity bit of both endpoints is the low bit of that alpha.
     let opaque    = alphas == 2
     let forcedBit = opaque ? 1 : (alphas == 1 ? 0 : -1)
-    let line = block.line!{0, 4}(0xFFFF)
+    let line      = block.line!{0, 4}(0xFFFF)
     var best: Bc7Candidate
     best.mode  = 6
     best.error = block.fit!{0, 4, 4}(0xFFFF, line, 7, .Unique, forcedBit, ref best.subsets[0], ref best.indices)

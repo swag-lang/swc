@@ -18,9 +18,9 @@ func storeThroughWideCall(value: *s32, _, _, _, _, _, _, _: s32, holder: *Holder
 
 #test
 {
-    var original = 0
+    var original    = 0
     var replacement = 17
-    var holder = Holder{ref original}
+    var holder      = Holder{ref original}
     storeThroughWideCall(ref replacement, 0, 0, 0, 0, 0, 0, 0, ref holder)
     Swag.require(deref holder.value == 17)
 }

@@ -264,7 +264,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">429</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">430</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Swag_Allocator_acquireBlock">Allocator.acquireBlock</a></li>
@@ -577,6 +577,7 @@
 <li><a href="#Swag_round">Swag.round</a></li>
 <li><a href="#Swag_runPendingWork">Swag.runPendingWork</a></li>
 <li><a href="#Swag_runtimeFlags">Swag.runtimeFlags</a></li>
+<li><a href="#Swag_runWork">Swag.runWork</a></li>
 <li><a href="#Swag_Safety">Swag.Safety</a></li>
 <li><a href="#Swag_safetyPanic">Swag.safetyPanic</a></li>
 <li><a href="#Swag_Sanity">Swag.Sanity</a></li>
@@ -1596,6 +1597,8 @@
 <tr><td class="code-type"><a href="#Swag_runPendingWork">Swag.runPendingWork</a></td><td><p>Runs one ready node if there is one, and returns whether it ran anything.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_runtimeFlags">Swag.runtimeFlags</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Swag_runWork">Swag.runWork</a></td><td><p>Runs one node and publishes its completion. The executor runs its dedicated nodes here too.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Swag_Safety">Swag.Safety</a></td><td><p>Enables or disables runtime safety checks in a declaration, a block, or a file.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_safetyPanic">Swag.safetyPanic</a></td><td></td></tr>
@@ -2199,6 +2202,8 @@
 <tr><td class="code-type"><a href="#Swag_releaseWorkAllocatorThreadCache">Swag.releaseWorkAllocatorThreadCache</a></td><td><p>A job can borrow a short-lived allocator. Drop its thread cache before the caller can</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_runPendingWork">Swag.runPendingWork</a></td><td><p>Runs one ready node if there is one, and returns whether it ran anything.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_runWork">Swag.runWork</a></td><td><p>Runs one node and publishes its completion. The executor runs its dedicated nodes here too.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_Safety">Swag.Safety</a></td><td><p>Enables or disables runtime safety checks in a declaration, a block, or a file.</p>
 </td></tr>
@@ -7223,6 +7228,11 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">runtimeFlags</span>()</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Swag_runWork" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.runWork</span> <a class="api-item-permalink" href="#Swag_runWork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L420">src</a></div>
+<p>Runs one node and publishes its completion. The executor runs its dedicated nodes here too.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">runWork</span>(sched: *<span class="SCst">Scheduler</span>, node: *<span class="SCst">WorkNode</span>, accounted: <span class="STpe">bool</span>)</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-attr"><span id="Swag_Safety" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Safety</span> <a class="api-item-permalink" href="#Swag_Safety" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L439">src</a></div>
 <p>Enables or disables runtime safety checks in a declaration, a block, or a file.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_All">All</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_File">File</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Scope">Scope</a>), <a href="#Swag_AttrMulti">AttrMulti</a>]</span>
@@ -8303,7 +8313,7 @@ work.<span class="SFct">wait</span>()</span></div>
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1193</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1194</div>
 </footer>
 </section>
 </main>
@@ -9498,6 +9508,7 @@ work.<span class="SFct">wait</span>()</span></div>
 "f|Swag.round|Swag_round|Rounds to the nearest integer, halfway cases away from zero.",
 "f|Swag.runPendingWork|Swag_runPendingWork|Runs one ready node if there is one, and returns whether it ran anything.",
 "f|Swag.runtimeFlags|Swag_runtimeFlags|",
+"f|Swag.runWork|Swag_runWork|Runs one node and publishes its completion. The executor runs its dedicated nodes here too.",
 "f|Swag.RWLock.lock|Swag_RWLock_lock|Acquires exclusive access, waiting until no reader or writer holds the lock.",
 "f|Swag.RWLock.lockShared|Swag_RWLock_lockShared|Acquires shared access, waiting until no writer holds the lock.",
 "f|Swag.RWLock.tryLock|Swag_RWLock_tryLock|Acquires exclusive access only if the lock is free, and returns whether it did.",

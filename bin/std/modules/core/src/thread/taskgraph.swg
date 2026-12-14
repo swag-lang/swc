@@ -45,19 +45,19 @@ try graph.run()
 #[Swag.NoCopy]
 struct TaskGraph
 {
-    blocks:    Array!{*TaskGraphBlock}     // Node storage, kept from one build to the next.
-    used:      u32                         // Nodes taken from the blocks.
-    roots:     u32                         // Nodes added to the graph rather than spawned by a job.
-    mutex:     Swag.Mutex                  // Guards node storage and the first failure.
-    remaining: AtomicValue!{u32}           // Added nodes that have not completed while the graph runs.
-    started:   bool                        // Whether the graph was started and not reset since.
-    hasCaller: bool                        // Whether a job must run on the calling thread.
-    callerId:  u64                         // Thread that starts and waits for caller jobs.
-    callerHead: maybe *TaskGraphNode       // Ready caller jobs, guarded by mutex.
-    callerTail: maybe *TaskGraphNode
-    callerReady: AtomicFlag               // The queue contains a job the caller can run.
-    cancelled: AtomicFlag                  // Raised by a failure or a cancellation request.
-    failure:   Swag.Error                  // The first error a job raised.
+    blocks:      Array!{*TaskGraphBlock}     // Node storage, kept from one build to the next.
+    used:        u32                         // Nodes taken from the blocks.
+    roots:       u32                         // Nodes added to the graph rather than spawned by a job.
+    mutex:       Swag.Mutex                  // Guards node storage and the first failure.
+    remaining:   AtomicValue!{u32}           // Added nodes that have not completed while the graph runs.
+    started:     bool                        // Whether the graph was started and not reset since.
+    hasCaller:   bool                        // Whether a job must run on the calling thread.
+    callerId:    u64                         // Thread that starts and waits for caller jobs.
+    callerHead:  maybe *TaskGraphNode        // Ready caller jobs, guarded by mutex.
+    callerTail:  maybe *TaskGraphNode
+    callerReady: AtomicFlag     // The queue contains a job the caller can run.
+    cancelled:   AtomicFlag     // Raised by a failure or a cancellation request.
+    failure:     Swag.Error     // The first error a job raised.
 }
 
 // Names one job of a [[Core.Threading.TaskGraph]]; the zero value names nothing.
@@ -90,8 +90,8 @@ struct TaskGraphNode
     unfinished:   AtomicValue!{u32}     // This job and the jobs it spawned, until each completes.
     lock:         Swag.Mutex            // Guards `successors` against `completed`.
     completed:    bool
-    held:         bool     // Whether the hold is still counted in `pending`.
-    onCaller:     bool     // Runs in wait, on the thread that starts the graph.
+    held:         bool                       // Whether the hold is still counted in `pending`.
+    onCaller:     bool                       // Runs in wait, on the thread that starts the graph.
     successors:   Array!{*TaskGraphNode}     // Jobs that wait for this one; kept between builds.
     firstSpawned: maybe *TaskGraphNode       // Jobs spawned by this one, released when its body returns.
     nextSpawned:  maybe *TaskGraphNode
@@ -172,7 +172,7 @@ impl TaskGraph
     // pool jobs through [[Core.Threading.TaskJob.spawn]].
     mtd addCaller(body: func||(TaskJob) fail)->TaskNode
     {
-        let node      = .reserveRoot()
+        let node = .reserveRoot()
         node.body     = body
         node.onCaller = true
         .hasCaller    = true
@@ -247,9 +247,9 @@ impl TaskGraph
         var root: maybe *TaskGraphNode
         for index in .roots
         {
-            let node       = .nodeAt(.roots - index - 1)
+            let node = .nodeAt(.roots - index - 1)
             node.nextReady = root
-            root           = node
+            root = node
         }
 
         while root
@@ -326,9 +326,9 @@ impl TaskGraph
     {
         .wait()
         .clearNodes()
-        .used    = 0
-        .roots   = 0
-        .started = false
+        .used      = 0
+        .roots     = 0
+        .started   = false
         .hasCaller = false
         .cancelled.reset()
         .failure.reset()

@@ -536,7 +536,7 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
 
 // Returns the transient memory, the device counters, the pooled resources and the image of one
 // steady frame of `scene`, with the transient resources of a frame aliased by lifetime or not.
-func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, aliasing: bool, screenSpace: bool = true)->{memory: Prism.TransientMemoryStats, stats: Prism.VulkanDeviceStats, pooled: u64, image: Pixel.Image}
+func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, aliasing: bool, screenSpace: bool = true)->{memory: Prism.TransientMemoryStats, stats: Prism.VulkanDeviceStats, allocations: u64, poolCreations: u64, image: Pixel.Image}
 {
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu)
@@ -559,17 +559,18 @@ func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, alia
 
     Swag.require(device.stats().validationMessages == beforeWarmup.validationMessages)
 
-    let pooled = renderer.graph.pooledCount()
-
-    let before = device.stats()
+    // Older resources can expire during the measured frame, so check creations directly.
+    let before        = device.stats()
+    let allocations   = device.memory.allocations
+    let poolCreations = renderer.graph.poolCreations
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let after = device.stats()
     var result: #returntype
     result.memory                   = renderer.transientMemoryStats()
     result.stats.stateMismatches    = after.stateMismatches - before.stateMismatches
     result.stats.validationMessages = after.validationMessages - before.validationMessages
-    result.stats.allocatedBytes     = after.allocatedBytes - before.allocatedBytes
-    result.pooled                   = renderer.graph.pooledCount() - pooled
+    result.allocations              = device.memory.allocations - allocations
+    result.poolCreations            = renderer.graph.poolCreations - poolCreations
     result.image                    = expect gpu.readTarget(target)
     return result
 }
@@ -617,8 +618,8 @@ func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, alia
     Swag.require(aliased.memory.transientBytes >= aliased.memory.peakBytes and aliased.memory.heapBytes >= aliased.memory.transientBytes)
     Swag.require(separate.stats.stateMismatches == 0 and separate.stats.validationMessages == 0)
     Swag.require(aliased.stats.stateMismatches == 0 and aliased.stats.validationMessages == 0)
-    Swag.require(separate.stats.allocatedBytes == 0 and separate.pooled == 0)
-    Swag.require(aliased.stats.allocatedBytes == 0 and aliased.pooled == 0)
+    Swag.require(separate.allocations == 0 and separate.poolCreations == 0)
+    Swag.require(aliased.allocations == 0 and aliased.poolCreations == 0)
 
     Swag.require(sameImage(aliased.image, separate.image))
 }

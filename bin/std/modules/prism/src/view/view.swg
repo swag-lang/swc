@@ -68,10 +68,10 @@ internal struct ViewActivityLog
     mutex:   Swag.Mutex
     pending: ViewActivity
     hud:     maybe *DebugDraw.Hud     // Where the cooking is logged, while `logs` is set.
-    logs:    bool = true              // Follows [[Prism.ViewHud]]: the HUD shows, with its log.
+    logs:    bool = true     // Follows [[Prism.ViewHud]]: the HUD shows, with its log.
     bc1:     u32
     bc5:     u32
-    cooks:   [4] ViewCookCount        // Per [[Prism.ViewCook]], since the scene was set.
+    cooks:   [4] ViewCookCount     // Per [[Prism.ViewCook]], since the scene was set.
 }
 
 internal func reportViewActivity(log: maybe *ViewActivityLog, activity: ViewActivity)
@@ -166,32 +166,34 @@ struct View
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
     mutex:    Swag.Mutex     // Guards every field below.
 
-    startupFailed: bool             // Terminal failure before the view could process requests.
-    scene:         maybe *Scene     // Scene waiting to be uploaded, owned.
-    wanted:        FrameRequest
-    settings:      RenderSettings     // Settings of following requests.
-    overlays:      Array!{IRenderOverlay}
-    overlaysSet:   bool            // Whether `overlays` changed since the worker last took them.
-    players:       Array!{AnimationPlayer}     // Clips that pose the scene in following frames.
-    playersSet:    bool            // Whether `players` changed since the worker last took them.
-    environment:   Pixel.Image     // Radiance panorama waiting to be baked; empty for the studio.
-    relight:       bool            // Whether `environment` changed since the worker last took it.
-    requested:     bool
-    serial:        u64
-    sharedFrames:  bool
-    fallbacks:     bool     // Whether the device draws with fallback shaders while others cook.
-    sharedFrame:   SharedViewFrame
-    sharedBusy:    [2] bool
-    frame:         Pixel.Image
-    picking:       PickingBuffer
-    frameSerial:   u64
-    framePending:  bool
+    startupFailed:    bool             // Terminal failure before the view could process requests.
+    scene:            maybe *Scene     // Scene waiting to be uploaded, owned.
+    wanted:           FrameRequest
+    settings:         RenderSettings     // Settings of following requests.
+    uploaded:         RenderSettings     // Settings the shown scene was uploaded with.
+    sceneUploaded:    bool     // Whether a scene was taken for upload.
+    overlays:         Array!{IRenderOverlay}
+    overlaysSet:      bool            // Whether `overlays` changed since the worker last took them.
+    players:          Array!{AnimationPlayer}     // Clips that pose the scene in following frames.
+    playersSet:       bool            // Whether `players` changed since the worker last took them.
+    environment:      Pixel.Image     // Radiance panorama waiting to be baked; empty for the studio.
+    relight:          bool            // Whether `environment` changed since the worker last took it.
+    requested:        bool
+    serial:           u64
+    sharedFrames:     bool
+    fallbacks:        bool     // Whether the device draws with fallback shaders while others cook.
+    sharedFrame:      SharedViewFrame
+    sharedBusy:       [2] bool
+    frame:            Pixel.Image
+    picking:          PickingBuffer
+    frameSerial:      u64
+    framePending:     bool
     drawnMeshRegions: u32
-    failure:       String          // Why the device or the last frame failed.
-    stats:         FrameStats      // Last frame the renderer measured.
-    profiling:     bool = true     // Whether following frames are measured.
-    hudSettings:   ViewHud         // What the view tells over following frames.
-    sceneAt:       u64             // Monotonic milliseconds when the last scene was handed over.
+    failure:          String          // Why the device or the last frame failed.
+    stats:            FrameStats      // Last frame the renderer measured.
+    profiling:        bool = true     // Whether following frames are measured.
+    hudSettings:      ViewHud         // What the view tells over following frames.
+    sceneAt:          u64             // Monotonic milliseconds when the last scene was handed over.
 
     hud:        DebugDraw.Hud         // The text the view tells over its frames; any thread writes it.
     hudOverlay: DebugDraw.Overlay     // Draws `hud`, after the owner's overlays.
@@ -314,6 +316,15 @@ impl View
     // Reports whether this view's device can compute [[Prism.ScreenSpaceSettings]].
     // Returns false while the device is opening.
     mtd const supportsScreenSpaceLighting()->bool => .screenSpaceLightingSupported.isRaised()
+
+    // Returns the settings the shown scene was uploaded with, and whether a scene was handed over.
+    //
+    // Settings marked [[Prism.AppliesOnLoad]] keep these values until the next scene is uploaded.
+    mtd uploadedSettings()->{settings: RenderSettings, valid: bool}
+    {
+        Sync.scopedLock(ref .mutex)
+        return {.uploaded, .sceneUploaded}
+    }
 
     // Sets the rendering options for following scenes and frame requests.
     // Set tracing options before handing over the scene so its upload builds the traced geometry.
@@ -673,7 +684,9 @@ private impl View
                 profiling         = view.profiling or (view.hudSettings.visible and view.hudSettings.frameRate)
                 if newScene
                 {
-                    hudState.sceneAt = view.sceneAt
+                    view.uploaded      = view.settings
+                    view.sceneUploaded = true
+                    hudState.sceneAt   = view.sceneAt
                 }
 
                 if requested and view.sharedFrames
@@ -903,11 +916,11 @@ private impl View
                 }
             }
 
-            view.frame        = #move frame
-            view.picking      = #move picking
-            view.frameSerial  = request.serial
-            view.framePending = true
-            view.failure      = #move failure
+            view.frame            = #move frame
+            view.picking          = #move picking
+            view.frameSerial      = request.serial
+            view.framePending     = true
+            view.failure          = #move failure
             view.drawnMeshRegions = view.failure.isEmpty() ? renderer.drawnRegions : 0
             if profiler.hasFrameStats()
             {

@@ -9,9 +9,6 @@ struct Texts
     ui_Name:                       string = "3D model"
     ui_Identity:                   string = "% triangles, % meshes, % nodes"     // Size of the scene: triangle, mesh and node counts.
     ui_Grid:                       string = "Grid"
-    ui_GridCellSize:               string = "Grid Cell"
-    ui_GridCellAuto:               string = "Auto"     // Cell size that follows the scene.
-    ui_GridMajorEvery:             string = "Major Cell"
     cmd_ShowGrid:                  string = "Show Grid"
     cmd_HideGrid:                  string = "Hide Grid"
     ui_EnvironmentBackground:      string = "Environment Background"
@@ -22,17 +19,15 @@ struct Texts
     ui_SolarTime:                  string = "Solar Time"
     ui_LightingMode:               string = "Lighting Mode"
     ui_Daylight:                   string = "Daylight"
-    ui_DaylightDetail:             string = "Physical sky and sun at the chosen time."
     ui_SceneLighting:              string = "Scene Lighting"
-    ui_SceneLightingDetail:        string = "Lights authored in the scene, or studio lighting when it has none."
-    ui_NeutralLightingDetail:      string = "Even lighting for inspecting geometry."
     ui_CameraControls:             string = "% · Left drag to orbit · Right drag to look · Middle drag to pan · Scroll to zoom at the pointer"
     ui_KeyboardNavigation:         string = "WASD or arrows to move · Shift + arrows to orbit"
-    ui_EnableDebugForGrid:         string = "Enable Debug Display to show the grid"
     cmd_ResetCamera:               string = "Recenter Camera"
     cmd_FrameTimings:              string = "Frame Timings"
     cmd_ShowSettings:              string = "Model Settings"
     cmd_ChangeSettings:            string = "Change Model Settings"
+    cmd_ShowRendererOptions:       string = "Model Renderer Options"
+    cmd_ChangeRendererOptions:     string = "Change Model Renderer Options"
     ui_FrameTimingCpu:             string = "CPU %{f1} ms"
     ui_FrameTimingGpu:             string = "CPU %{f1} ms · GPU %{f1} ms"
     ui_FrameTimingWaiting:         string = "Waiting for a measured frame."
@@ -42,7 +37,6 @@ struct Texts
     ui_Play:                       string = "Play"
     ui_Clip:                       string = "Clip"
     ui_ClipNumber:                 string = "Clip %"     // Clip without a name, with its position from 1.
-    ui_RenderView:                 string = "Render View"
     ui_Shaded:                     string = "Shaded"
     ui_NaturalLighting:            string = "Natural Lighting"
     ui_NeutralLighting:            string = "Neutral Lighting"
@@ -56,22 +50,20 @@ struct Texts
     ui_MotionVectors:              string = "Motion Vectors"
     ui_GraphicsUnavailable:        string = "Unavailable on this graphics device."
     ui_Light:                      string = "Lighting"
-    ui_Display:                    string = "Display"
-    ui_Debug:                      string = "Debug"
-    ui_Performance:                string = "Performance"     // Page of what the drawing costs.
+    ui_Inspect:                    string = "Inspect"                 // Page of what the model shows: its shading, a property of its surfaces, its bounds and normals.
+    ui_Diagnostic:                 string = "Renderer Diagnostic"     // Family of the lens commands that show a buffer of the renderer.
+    ui_ViewOptions:                string = "Current 3D View"         // Section of the options page with the renderer settings of the model shown.
+    ui_RendererOptions:            string = "Renderer Options"        // Row of the viewer's options that opens every renderer setting.
     ui_RenderQuality:              string = "Render Quality"
     ui_QualityLow:                 string = "Low"
     ui_QualityMedium:              string = "Medium"
     ui_QualityHigh:                string = "High"
     ui_QualityUltraHigh:           string = "Ultra High"
-    ui_RenderDiagnostics:          string = "Probes and BVH"
     ui_ProbeState:                 string = "Probe State"
-    ui_ProbeStateLegend:           string = "Blue fresh, orange warming up, green ready, red inactive"
     ui_ProbeLight:                 string = "Probe Lighting"
     ui_ProbeIrradianceAtlas:       string = "Probe Irradiance Atlas"
     ui_ProbeVisibilityAtlas:       string = "Probe Distance Atlas"
     ui_InstanceBvh:                string = "Software Instance BVH"
-    ui_InstanceBvhLegend:          string = "Blue branches, green leaves"
     ui_Off:                        string = "Off"      // Summary of a page whose drawings are all hidden.
     ui_SwitchesOn:                 string = "% on"     // Summary of a page: how many of its drawings are shown.
     cmd_ShowEnvironmentBackground: string = "Show Environment Background"
@@ -93,9 +85,6 @@ struct Texts
     cmd_HideNormals:               string = "Hide Normals"
     cmd_ShowWireframe:             string = "Show Wireframe"
     cmd_HideWireframe:             string = "Hide Wireframe"
-    ui_DebugDisplay:               string = "Debug Display"
-    cmd_ShowDebugDisplay:          string = "Show Debug Display"
-    cmd_HideDebugDisplay:          string = "Hide Debug Display"
 }
 
 private const FrenchStringsName = "lang/fr/scope.model.tweak"

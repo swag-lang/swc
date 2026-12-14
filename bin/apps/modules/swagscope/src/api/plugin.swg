@@ -104,6 +104,22 @@ alias PluginName = func()->string
 // settings storage, and uses `section` as the translated name of its section.
 alias PluginOptions = func(*PropertiesCtrl, string)
 
+// Names the host command that opens the central options page. A viewer sends it to give its reader
+// the options of its section, which come first while it is shown.
+const GeneralOptionsCommand = "scope.generalOptions"
+
+// Adds the options of one open viewer, the window the plugin created, to the central options page.
+//
+// Called only for the viewer shown when the page opens; returns the translated name of the section
+// it added, or an empty name when it added none. Its rows edit the viewer live:
+// [[Viewer.PluginViewOptionsEnd]] then keeps or reverts what they changed.
+alias PluginViewOptions = func(*Wnd, *PropertiesCtrl)->string
+
+// Ends the editing that [[Viewer.PluginViewOptions]] started: the second argument is true when the
+// options were saved, false when the reader cancelled them and the viewer returns to its former
+// settings.
+alias PluginViewOptionsEnd = func(*Wnd, bool)
+
 // Produces an owned still image directly from file data, off the GUI thread and without creating a viewer.
 //
 // Use this when the format has a useful direct thumbnail decoder. The shared source renderer handles
@@ -131,23 +147,25 @@ struct Plugin
 {
     public
     {
-        apiVersion:      u32  = ApiVersion         // Contract version implemented by every callback.
-        key:             String                    // Stable lowercase identity persisted by the host.
-        staticName:      String                    // Display name used when `resolveName` is null.
-        resolveName:     maybe PluginName          // Optional dynamic or localized display-name provider.
-        attach:          maybe PluginAttach        // Optional one-time preparation for the host application.
-        iconAtlas:       maybe *IconAtlas          // Vector document the viewer glyph is rasterized from.
-        iconIndex:       s32                       // Zero-based cell of that document, in grid order.
-        late create:     PluginCreate              // Synchronous presentation factory.
-        probe:           maybe PluginProbe         // Optional content-aware discovery callback.
-        thumbnail:       maybe PluginThumbnail     // Optional direct decoder; null uses the shared source renderer without creating a viewer.
-        options:         maybe PluginOptions       // Optional saved settings shown even when this viewer is not active.
-        matchNames:      bool = true               // Whether non-wildcard selectors offer this plugin directly.
-        textual:         bool                      // Whether this format's bytes are text a reader may also want raw.
-        edgeToEdge:      bool                      // Whether the document takes the whole window, beneath the lens strip.
-        showReadingLine: bool = true               // Whether the host keeps a line of file and viewer readings at the document's foot.
-        smokeFixture:    String                    // Extension-qualified path in the test fixtures tree for application smoke review.
-        selectors:       Array!{String}            // Lowercase extensions, exact basenames, or `*` for fallback.
+        apiVersion:      u32  = ApiVersion              // Contract version implemented by every callback.
+        key:             String                         // Stable lowercase identity persisted by the host.
+        staticName:      String                         // Display name used when `resolveName` is null.
+        resolveName:     maybe PluginName               // Optional dynamic or localized display-name provider.
+        attach:          maybe PluginAttach             // Optional one-time preparation for the host application.
+        iconAtlas:       maybe *IconAtlas               // Vector document the viewer glyph is rasterized from.
+        iconIndex:       s32                            // Zero-based cell of that document, in grid order.
+        late create:     PluginCreate                   // Synchronous presentation factory.
+        probe:           maybe PluginProbe              // Optional content-aware discovery callback.
+        thumbnail:       maybe PluginThumbnail          // Optional direct decoder; null uses the shared source renderer without creating a viewer.
+        options:         maybe PluginOptions            // Optional saved settings shown even when this viewer is not active.
+        viewOptions:     maybe PluginViewOptions        // Optional settings of the open viewer, shown first when it is active.
+        endViewOptions:  maybe PluginViewOptionsEnd     // Keeps or reverts what `viewOptions` changed.
+        matchNames:      bool = true                    // Whether non-wildcard selectors offer this plugin directly.
+        textual:         bool                           // Whether this format's bytes are text a reader may also want raw.
+        edgeToEdge:      bool                           // Whether the document takes the whole window, beneath the lens strip.
+        showReadingLine: bool = true                    // Whether the host keeps a line of file and viewer readings at the document's foot.
+        smokeFixture:    String                         // Extension-qualified path in the test fixtures tree for application smoke review.
+        selectors:       Array!{String}                 // Lowercase extensions, exact basenames, or `*` for fallback.
     }
 }
 

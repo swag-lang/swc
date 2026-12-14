@@ -97,6 +97,36 @@ internal impl Properties
             scan = scan.parent
         }
 
+        // The `enabled` field of a group has no row of its own: its notice shows on the header.
+        if let sw = item.groupSwitch
+        {
+            if .hostNtfy
+            {
+                hasNtfy = true
+                let r = .hostNtfy.validateItem(me, sw)
+                if cast(s32, r.state) > cast(s32, result.state)
+                {
+                    result = r
+                }
+            }
+
+            var swScan = sw.parent
+            while swScan
+            {
+                if swScan.ntfyItf
+                {
+                    hasNtfy = true
+                    let r = swScan.ntfyItf.validateItem(me, sw)
+                    if cast(s32, r.state) > cast(s32, result.state)
+                    {
+                        result = r
+                    }
+                }
+
+                swScan = swScan.parent
+            }
+        }
+
         if not hasNtfy
         {
             return false

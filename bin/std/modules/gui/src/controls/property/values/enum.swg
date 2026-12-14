@@ -218,6 +218,7 @@ internal impl Properties
             }
 
             line.hookOnEvent = func|prop = me, itemB|(hwnd, evt) => prop.onItemEvent(itemB, hwnd, evt)
+            me.indentListRow(itemB)
 
             let metrics     = me.themeMetrics()
             let checkHeight = me.kind == .Condensed ? PropCondensedControlHeight : me.gridLineHeight

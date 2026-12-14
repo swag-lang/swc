@@ -2980,8 +2980,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   color and depth; compute passes and buffer usages are declared like the renderer's own), so
   the graph orders them, places their barriers and records them in parallel. A game that never
   builds an overlay declares no pass and pays nothing; deleting `src/debug/` and its tests
-  leaves the module compiling. The view HUD uses `DebugDraw` panels. `Gui` tools belong to the
-  application hosting the view. The namespace is not `Debug`, which would hide `Core.Debug` in
+  leaves the module compiling. The view HUD uses `DebugDraw` panels. Prism builds the content of
+  its own `Gui` tools under `src/debug/gui/` (std.prism.050); the application hosting the view
+  places them. The namespace is not `Debug`, which would hide `Core.Debug` in
   generic code instantiated inside the module.
 - Outcome: screen draws are declared alongside scene overlays, then run after tone mapping and
   screen-space debug views. The first screen draw keeps the display color and clears its depth.
@@ -3914,3 +3915,42 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   crosses texel-wide gaps between the arcade's casters, or whether the self-test of the filter
   atlas lets the sheet's own back through.
 - Done when: the green curtain shows no pixel brighter than its lit neighborhood at rest.
+
+### std.prism.050 — Describe the view's settings and diagnostics to the host that shows them
+
+- Evidence: Swag Scope's model viewer restates Prism's vocabulary by hand: the cases of
+  `Prism.ScreenSpaceDebugView`, `Prism.ProbeDebugView` and `Prism.RenderQuality`, their labels,
+  their availability on the device and the command names that select them
+  (`viewers/model/viewer.swg`, `scope.model.setDiagnostic`). A view Prism adds reaches no host
+  until each host copies it, and each host words and groups it differently. std.prism.027 keeps
+  `Gui` tools with the application, and `Prism.ViewCommands` already gives camera, picking and
+  timing operations to any host through `Core.Commands` without a GUI.
+- Decision: `prism` imports `gui` and builds the content of its own tools, never their window.
+  `gui` sits on `pixel`, which `prism` already imports, so the import brings no new graphics
+  dependency, and Prism is the module that knows how a setting reacts: which ones the renderer
+  reads only on upload, which ones the device cannot draw, which ones a preset governs. A host
+  receives grid rows, pages or a `Wnd` and chooses their placement: a section of its options
+  page, a docked panel, a dialog, or nothing. These tools live under `src/debug/gui/`, apart
+  from any future in-game interface.
+- Progress: `Prism.RenderOptions` lists every setting of a view for a property grid, grouped by
+  subject, with the quality preset first; a row is at its default when it holds the preset's
+  value, and choosing a preset sets every setting it governs. `Prism.ViewOptions` edits the
+  settings of one live view: changes reach the view at once or a host callback that composes
+  them, `hide` removes the rows of settings the host drives, screen-space rows are disabled
+  when the device cannot draw them, and a setting marked `Prism.AppliesOnLoad` never reloads
+  the scene: its row says it applies when the next scene is loaded while it differs from
+  `Prism.View.uploadedSettings`. Swag Scope shows the defaults in its general options and, when
+  a model is shown, that view's options first, opened from the viewer's options sheet.
+- Next: describe what a view lets a host change beside `Prism.ViewCommands`: for each setting a
+  canonical `prism.view.*` command name, a family (look, inspect, diagnostic, performance), a
+  kind (switch, exclusive choice, step, action), its values, its availability on the current
+  device and English wording, registered on the view's target so a lens, an MCP client and a
+  console reach them. Fill `OptionSheet.Page`s and lens entries from it, add a frame-timing
+  panel as an ordinary `Wnd`, and translate the setting names the grids show (French strings
+  are missing for every Prism row). Diagnostics that need no host keep using the in-frame HUD
+  of `Prism.DebugDraw`.
+- Done when: Swag Scope's model viewer lists its inspection views, quality presets and renderer
+  diagnostics from Prism's description instead of its own tables, a view Prism adds appears in
+  its lens and its options without a change to the viewer, and a headless test lists and runs the
+  same settings through `Core.Commands`.
+- Related: std.prism.027, app.scope.model.004

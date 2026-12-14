@@ -15,7 +15,8 @@ private struct AnimationRequest
 impl ModelView
 {
     // Registers the commands of the view on `catalog`: those of its Prism view, once it has one,
-    // then the two that read and change its settings.
+    // then the two that read and change its settings and the two that read and change its
+    // renderer options.
     mtd registerViewCommands(catalog: *Commands.Catalog, label: string) fail
     {
         if .view
@@ -26,6 +27,7 @@ impl ModelView
 
         let strings = texts()
         try Commands.addSettings(catalog, .commandTarget, label, "scope.model.settings", ref .settings, me, strings.cmd_ShowSettings, strings.cmd_ChangeSettings)
+        try Commands.addSettings(catalog, .commandTarget, label, "scope.model.renderer", ref .prism.options, me, strings.cmd_ShowRendererOptions, strings.cmd_ChangeRendererOptions)
     }
 
     mtd submitCommandCamera()->Prism.CameraChange
@@ -92,44 +94,12 @@ impl ModelView
     {
         var input: DiagnosticRequest
         discard try CommandLine.parse(ref input, arguments)
-        const Screens: [?] {name: string, view: Prism.ScreenSpaceDebugView} = [
-            {"diffuse", .IndirectDiffuse}, {"ao", .AmbientOcclusion}, {"reflections", .Reflections}, {"motion", .MotionVectors}]
-        const Probes: [?] {name: string, view: Prism.ProbeDebugView} = [
-            {"probes", .Probes}, {"probe-state", .ProbeState}, {"probe-light", .IrradianceAtlas}, {"probe-depth", .VisibilityAtlas}, {"bvh", .InstanceBvh}]
-
-        var screen:   Prism.ScreenSpaceDebugView
-        var probe:    Prism.ProbeDebugView
-        var lighting: string = ""
-        if input.view == "direct" or input.view == "unshadowed"
+        let diagnostic = diagnosticNamed(input.view)
+        if not diagnostic
         {
-            lighting = input.view == "direct" ? "direct" : "unshadowed"
-        }
-        else if input.view != "normal"
-        {
-            for entry in Screens where entry.name == input.view
-            {
-                screen = entry.view
-            }
-
-            for entry in Probes where entry.name == input.view
-            {
-                probe = entry.view
-            }
-
-            if screen == .None and probe == .None
-            {
-                fail BadParameterError{"Unknown model diagnostic"}
-            }
+            fail BadParameterError{"Unknown model diagnostic"}
         }
 
-        if not .canShowRenderView(screen)
-        {
-            fail SystemError{"The current graphics device does not offer that diagnostic"}
-        }
-
-        .automationLighting = lighting
-        .setRenderView(screen)
-        .setRenderDebugView(probe)
-        .cameraRevision += 1
+        try .showDiagnostic(deref diagnostic)
     }
 }

@@ -123,13 +123,9 @@ internal impl Properties
             }
 
             // Toggle/Expand
-            if prop.isGridLike() and
-               prop.selItem and
-               prop.selItem.numChilds and
-               pt.x < cast(f32, prop.leftMargin) + prop.itemIndent(prop.selItem)
+            if prop.selItem and prop.hitsDisclosure(prop.selItem, pt, mouseEvt.surfacePos)
             {
-                prop.selItem.flags.toggle(.Expanded)
-                prop.updateStates()
+                prop.setItemExpanded(prop.selItem, not prop.selItem.flags.has(.Expanded))
             }
 
             // Clicking a row (but not its editor) puts the keyboard focus on the
@@ -148,12 +144,11 @@ internal impl Properties
             }
 
             // Toggle/Expand
-            if prop.isGridLike() and
-               prop.selItem and
-               prop.selItem.numChilds
+            if prop.selItem and
+               prop.canCollapse(prop.selItem) and
+               not (prop.selItem.switchCheck != null and mouseEvt.target == cast(maybe *Wnd, prop.selItem.switchCheck))
             {
-                prop.selItem.flags.toggle(.Expanded)
-                prop.updateStates()
+                prop.setItemExpanded(prop.selItem, not prop.selItem.flags.has(.Expanded))
             }
             // Toggle checkbox
             else if prop.selItem and prop.selItem.checkBox != null

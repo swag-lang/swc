@@ -57,6 +57,17 @@ internal impl Properties
         // ActionProperties.execute via the shared action system — no inline state, no result switch.
         let arr = .menuArrayContext()
 
+        // A group folds, and turns on and off when its header carries a switch.
+        if item.flags.has(.Group) and .canCollapse(item)
+        {
+            menu.addSeparator()
+            menu.addItem(ActionProperties.ToggleGroup)
+            if item.groupSwitch
+            {
+                menu.addItem(ActionProperties.SwitchGroup)
+            }
+        }
+
         if item.data and item.type
         {
             menu.addSeparator()

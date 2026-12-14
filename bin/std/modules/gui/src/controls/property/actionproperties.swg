@@ -19,6 +19,8 @@ internal impl ActionProperties
     const MoveDown     = "gui.properties.moveDown"
     const Remove       = "gui.properties.remove"
     const RemoveAll    = "gui.properties.removeAll"
+    const ToggleGroup  = "gui.properties.toggleGroup"
+    const SwitchGroup  = "gui.properties.switchGroup"
 }
 
 internal impl IActionUI for ActionProperties
@@ -28,8 +30,8 @@ internal impl IActionUI for ActionProperties
         switch cxt.id
         {
         case ActionProperties.Copy, ActionProperties.Paste, ActionProperties.ResetDefault,
-             ActionProperties.MoveUp, ActionProperties.MoveDown,
-             ActionProperties.Remove, ActionProperties.RemoveAll:
+             ActionProperties.MoveUp, ActionProperties.MoveDown, ActionProperties.Remove,
+             ActionProperties.RemoveAll, ActionProperties.ToggleGroup, ActionProperties.SwitchGroup:
             return true
         }
 
@@ -113,6 +115,18 @@ internal impl IActionUI for ActionProperties
             }
 
             evt.disabled = not arr.arrItem or not prop.canChangeItem(arr.arrItem) or empty
+
+        case ActionProperties.ToggleGroup:
+            let open = item.flags.has(.Expanded)
+            evt.updatedFields |= .Name | .Icon | .Disabled
+            evt.name          = open ? strings().prop_Collapse : strings().prop_Expand
+            evt.icon          = theme.icon(open ? .ChevronRight : .ChevronDown)
+            evt.disabled      = not prop.canCollapse(item)
+
+        case ActionProperties.SwitchGroup:
+            evt.updatedFields |= .Name | .Disabled
+            evt.name          = prop.isGroupOff(item) ? strings().prop_TurnOn : strings().prop_TurnOff
+            evt.disabled      = item.groupSwitch == null or not prop.canChangeItem(item.groupSwitch)
         }
 
         return true
@@ -181,6 +195,12 @@ internal impl IActionUI for ActionProperties
             }
 
             prop.clearArray(arr.arrItem)
+
+        case ActionProperties.ToggleGroup:
+            prop.setItemExpanded(item, not item.flags.has(.Expanded))
+
+        case ActionProperties.SwitchGroup:
+            discard prop.switchGroup(item, prop.isGroupOff(item))
         }
 
         return true

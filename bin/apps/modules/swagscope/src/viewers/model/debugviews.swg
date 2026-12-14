@@ -144,9 +144,9 @@ impl DebugViews
     // Shows or hides each drawing as `settings` asks, from the next frame on.
     mtd show(settings: ViewerSettings)
     {
-        .overlay.showBatch(.bounds, settings.shows(.Bounds))
-        .overlay.showBatch(.normals, settings.shows(.Normals))
-        .overlay.showBatch(.wireframe, settings.shows(.Wireframe))
+        .overlay.showBatch(.bounds, settings.isOn(.Bounds))
+        .overlay.showBatch(.normals, settings.isOn(.Normals))
+        .overlay.showBatch(.wireframe, settings.isOn(.Wireframe))
     }
 }
 

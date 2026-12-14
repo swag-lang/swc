@@ -3,9 +3,6 @@
 ui_Name     Modèle 3D
 ui_Identity % triangles, % maillages, % nœuds
 ui_Grid           Grille
-ui_GridCellSize   Case de la grille
-ui_GridCellAuto   Auto
-ui_GridMajorEvery Grande case
 cmd_ShowGrid      Afficher la grille
 cmd_HideGrid      Masquer la grille
 ui_EnvironmentBackground Environnement en fond
@@ -16,17 +13,15 @@ ui_EnvironmentRotation Rotation
 ui_SolarTime      Heure solaire
 ui_LightingMode   Mode d’éclairage
 ui_Daylight       Lumière du jour
-ui_DaylightDetail Ciel physique et soleil à l’heure choisie.
 ui_SceneLighting  Éclairage de la scène
-ui_SceneLightingDetail Lumières de la scène, ou éclairage studio si elle n’en contient pas.
-ui_NeutralLightingDetail Éclairage uniforme pour inspecter la géométrie.
 ui_CameraControls % · Bouton gauche pour orbiter · Bouton droit pour regarder · Bouton central pour déplacer · Molette pour zoomer au pointeur
 ui_KeyboardNavigation ZQSD ou flèches · Maj + flèches pour orbiter
-ui_EnableDebugForGrid Activer l’affichage de débogage pour voir la grille
 cmd_ResetCamera    Recentrer la caméra
 cmd_FrameTimings   Temps de rendu
 cmd_ShowSettings   Réglages du modèle
 cmd_ChangeSettings Modifier les réglages du modèle
+cmd_ShowRendererOptions   Options du rendu du modèle
+cmd_ChangeRendererOptions Modifier les options du rendu du modèle
 ui_FrameTimingCpu  CPU %{f1} ms
 ui_FrameTimingGpu  CPU %{f1} ms · GPU %{f1} ms
 ui_FrameTimingWaiting En attente d’une mesure.
@@ -45,7 +40,6 @@ cmd_HideNormals   Masquer les normales
 cmd_ShowWireframe Afficher le fil de fer
 cmd_HideWireframe Masquer le fil de fer
 ui_Play           Lecture
-ui_RenderView     Vue de rendu
 ui_Shaded         Ombrée
 ui_NaturalLighting Éclairage naturel
 ui_NeutralLighting Éclairage neutre
@@ -59,22 +53,20 @@ ui_Roughness      Rugosité
 ui_MotionVectors  Vecteurs de mouvement
 ui_GraphicsUnavailable Indisponible sur ce périphérique.
 ui_Light          Éclairage
-ui_Display        Affichage
-ui_Debug          Débogage
-ui_Performance    Performances
+ui_Inspect        Inspection
+ui_Diagnostic     Diagnostic du rendu
+ui_ViewOptions    Vue 3D affichée
+ui_RendererOptions Options du rendu
 ui_RenderQuality  Qualité de rendu
 ui_QualityLow     Basse
 ui_QualityMedium  Moyenne
 ui_QualityHigh    Élevée
 ui_QualityUltraHigh Ultra élevée
-ui_RenderDiagnostics Sondes et BVH
 ui_ProbeState     État des sondes
-ui_ProbeStateLegend Bleu vierge, orange en cours, vert prête, rouge inactive
 ui_ProbeLight     Éclairage des sondes
 ui_ProbeIrradianceAtlas Atlas d’irradiance des sondes
 ui_ProbeVisibilityAtlas Atlas des distances des sondes
 ui_InstanceBvh    BVH logiciel des instances
-ui_InstanceBvhLegend Branches en bleu, feuilles en vert
 ui_Off            Désactivé
 ui_SwitchesOn     % actifs
 cmd_ShowEnvironmentBackground Afficher l'environnement en fond
@@ -87,6 +79,3 @@ cmd_EnableSolarSky Activer le ciel physique
 cmd_RestoreSceneLighting Rétablir l'éclairage de la scène
 cmd_EarlierSolarTime Reculer l'heure solaire
 cmd_LaterSolarTime Avancer l'heure solaire
-ui_DebugDisplay Affichage de débogage
-cmd_ShowDebugDisplay Activer l’affichage de débogage
-cmd_HideDebugDisplay Désactiver l’affichage de débogage

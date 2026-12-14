@@ -63,7 +63,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     }
 
     Swag.require(view.nodeCount == 2 and view.meshCount == 2 and view.triangleCount == 20)
-    let daylight = Viewers.Model.renderSettings(ref view.settings, view.hasSceneLights, .None)
+    let daylight = Viewers.Model.renderSettings(view.prism.render, ref view.settings, view.hasSceneLights, .None)
     Swag.require(daylight.solarSky.enabled and
                  daylight.solarSky.hour == 12 and
                  daylight.environmentIntensity == 1)
@@ -203,7 +203,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     let other = assume cast(*ModelView, fresh.view)
     Swag.require(other.settings.solarSky and other.settings.solarMinute == 12 * 60)
     Swag.require(other.settings.exposureStops == 0 and
-                 other.settings.quality == .High and
+                 other.prism.quality == .High and
                  not other.settings.gridVisible)
     Swag.require(not view.settings.solarSky and
                  view.settings.solarMinute == 18 * 60 and
@@ -302,7 +302,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(counts.green > 20 and counts.brown > 20, Format.toString("avocado has % green and % brown samples", counts.green, counts.brown))
 }
 
-// The settings of a model are commands of its view, found by reflection on its settings record:
+// The renderer options of a model are commands of its view, found by reflection on its options:
 // the lens and MCP turn its lighting effects on and off by name.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -312,20 +312,25 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     defer host.shutdown()
     let view = assume cast(*ModelView, window.currentView)
 
-    window.lens.open(">scope.model.settings.set --render.volumetricFog true --render.globalIllumination false")
+    window.lens.open(">scope.model.renderer.set --render.volumetricFog.enabled true --render.globalIllumination.enabled false")
     window.lens.runChosen()
-    Swag.require(view.settings.render.volumetricFog and not view.settings.render.globalIllumination)
-    let frame = renderSettings(ref view.settings, view.hasSceneLights, .None)
+    Swag.require(view.prism.volumetricFog.enabled and not view.prism.globalIllumination.enabled)
+    let frame = renderSettings(view.prism.render, ref view.settings, view.hasSceneLights, .None)
     Swag.require(frame.volumetricFog.enabled and not frame.globalIllumination.enabled)
 
     // The lens offers the nested settings by their path, with the values they take.
-    window.lens.open(">scope.model.settings.set --fog")
-    Swag.require(window.lens.chosenEntry()!.title == "--render.fogDensity" or window.lens.chosenEntry()!.title == "--render.volumetricFog")
+    window.lens.open(">scope.model.renderer.set --render.volumetricFog.")
+    Swag.require(Utf8.startsWith(window.lens.chosenEntry()!.title, "--render.volumetricFog."))
     window.lens.close()
 
-    let reply = expect window.lens.runMcpCommand(#raw """{"name":"scope.model.settings.get"}""")
-    Swag.require(Utf8.contains(reply, #raw """"volumetricFog":true""") and Utf8.contains(reply, #raw """"globalIllumination":false"""))
+    let reply = expect window.lens.runMcpCommand(#raw """{"name":"scope.model.renderer.get"}""")
+    Swag.require(Utf8.contains(reply, #raw """"volumetricFog":""") and Utf8.contains(reply, #raw """"quality":"""))
     var failure: Swag.Error
-    discard catch window.lens.runMcpCommand(#raw """{"name":"scope.model.settings.set","arguments":["--render.fogDensity","-1"]}""") into failure
-    Swag.require(failure.value() != null and view.settings.render.fogDensity > 0)
+    discard catch window.lens.runMcpCommand(#raw """{"name":"scope.model.renderer.set","arguments":["--render.volumetricFog.density","-1"]}""") into failure
+    Swag.require(failure.value() != null and view.prism.volumetricFog.density > 0)
+
+    // A new preset sets the settings it governs.
+    window.lens.open(">scope.model.renderer.set --quality Low")
+    window.lens.runChosen()
+    Swag.require(view.prism.quality == .Low and view.prism.samples == 1)
 }

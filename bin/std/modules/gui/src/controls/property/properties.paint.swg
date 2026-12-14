@@ -10,6 +10,13 @@ internal impl Properties
 {
     mtd disclosureIconPosition(item: *PropertiesItem, r: Math.Rectangle, icon: Icon)->Math.Point
     {
+        // A group of a list or a panel keeps its chevron in the slot before its name.
+        if not .isGridLike() and item.label != null
+        {
+            let x = .groupGuideX(item) - icon.sizeX * 0.5
+            return Math.Point{Math.round(x), Math.round(.headLineCenterY(item) - icon.sizeY * 0.5)}
+        }
+
         let iconX       = r.x + .itemIndent(item) + Math.max(.leftMargin - icon.sizeX, 0.0) * 0.5
         let iconCenterY = (item.label != null) ? item.label.position.vertCenter() : r.vertCenter()
         return Math.Point{iconX, iconCenterY - icon.sizeY * 0.5}
@@ -97,12 +104,18 @@ internal impl Properties
             painter.fillRect(rect, .aniBar.cur())
         }
 
+        // The guides of the groups the row stands in run under everything else it draws.
+        .paintGroupGuides(painter, item, wndItem, r)
+
         // Read-only fields show a lock; editable fields changed from their default show a dot.
+        // An open group leaves the dot to the changed fields it shows.
         if item.data and .isItemReadOnly(item)
         {
             .paintNameMark(painter, item, modified: false)
         }
-        else if item.isModified and .revertButtonsVisible
+        else if item.isModified and
+                .revertButtonsVisible and
+                not (item.flags.has(.Group) and item.flags.has(.Expanded))
         {
             .paintNameMark(painter, item, modified: true)
         }
@@ -131,7 +144,12 @@ internal impl Properties
 
         // Expand/Collapse: a small faint chevron before a section label. The title of a whole
         // structure needs none: it is the grid's own heading.
-        if .isGridLike() and item.numChilds and not item.flags.has(.Section)
+        if item.flags.has(.Group)
+        {
+            .paintGroupHeader(painter, item, wndItem)
+        }
+
+        if .canCollapse(item) and not item.flags.has(.Section)
         {
             let expand    = .theme().icon(item.flags.has(.Expanded) ? .ChevronDown : .ChevronRight, .themeMetrics().chevron_Size)
             let iconColor = item.line.isDisabled() ? colors.label_DisabledIcon : colors.faintText

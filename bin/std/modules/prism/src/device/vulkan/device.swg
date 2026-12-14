@@ -164,6 +164,8 @@ struct VulkanDevice
     cookThread:     Swag.Executor     // Where the shaders of fallback pipelines cook, one at a time.
     cookJobs:       Array!{*VulkanCookJob}
     preparedJobs:   Array!{*VulkanPreparedPipeline}     // Pipelines prepared on the shared task pool, until a creation takes them.
+    preparedLock:   Swag.Mutex     // Guards which prepared jobs started, and the jobs on the pool.
+    preparedOnPool: u32            // Prepared jobs submitted to the pool and not finished.
 
     // The bindless tables: one descriptor set bound by every command buffer.
     bindless:     PipelineLayout     // Layout of set zero and the push constants, from the prelude.

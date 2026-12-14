@@ -79,8 +79,9 @@ struct Entry
         spans:      Array!{Span}             // Runs of the title the query matched; the lens fills it when a source leaves it empty.
     }
 
-    answered: bool     // The row was matched as it was added, and `score` and `spans` hold that answer.
-    score:    s32      // How well the query answered the title; the lens ranks the rows by it.
+    answered:      bool       // The row was matched as it was added, and `score` and `spans` hold that answer.
+    score:         s32        // How well the query answered the title; the lens ranks the rows by it.
+    catalogTarget: String     // Catalog target that runs the command `bindId` names, for a row of a module command.
 }
 
 impl Entry
@@ -131,11 +132,13 @@ struct Section
         link:     String              // Words of the link ending the strip; empty for none.
         linkRun:  maybe func||()      // Action run when the link is chosen, once the lens has left the screen.
         inline:   bool                // Whether the rows show side by side as the segments of one row, for an exclusive choice.
+        note:     String              // Faint sentences under the label, wrapped to the lens, such as the arguments a command takes; empty for none.
     }
 
-    order:  Array!{u64}     // Rows the lens shows, by index into `entries`, in the order it shows them.
-    best:   s32             // Score of the best row shown.
-    ranked: bool            // Whether the lens ranks the rows, as it does the commands of a family.
+    order:      Array!{u64}     // Rows the lens shows, by index into `entries`, in the order it shows them.
+    best:       s32             // Score of the best row shown.
+    ranked:     bool            // Whether the lens ranks the rows, as it does the commands of a family.
+    invocation: bool            // Whether the rows are command lines, run by name and kept in the history of the lens.
 }
 
 impl Section

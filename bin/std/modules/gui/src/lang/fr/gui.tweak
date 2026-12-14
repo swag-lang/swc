@@ -74,6 +74,12 @@ lens_Empty       Aucun résultat.
 lens_Choose      choisir
 lens_Go          aller
 lens_Stay        rester
+lens_Complete    compléter
+lens_CommandLine Ligne de commande
+lens_Examples    Exemples
+lens_NeedsArguments Arguments requis
+lens_UnclosedQuote  Guillemet non fermé
+lens_CommandUnavailable  Cette commande n'est plus disponible
 lens_Line        ligne
 lens_Files       fichiers
 lens_Actions     actions

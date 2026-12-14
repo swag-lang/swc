@@ -138,3 +138,101 @@ func addViewAsSection(results: *Lens.Results, chosen: *u64)
         }
     }
 }
+
+// Answers the state of a command that takes a document path, and records the arguments it receives.
+func lensConsoleHost(host: *Testing.HeadlessHost, received: *Array!{String})
+{
+    host.root.hookOnEvent = func|received|(_, evt)
+    {
+        if evt is CommandStateEvent as state where state.kind == .Compute and state.id == "test.open"
+        {
+            state.name             = "Open Document"
+            state.argumentHelp     = "Use the absolute document path, then --read-only to open it without changes."
+            state.argumentRequired = true
+            state.updatedFields.add(.Name)
+            state.accepted = true
+            return true
+        }
+
+        if evt is CommandEvent as command where command.id == "test.open"
+        {
+            deref received = command.arguments
+            return true
+        }
+
+        return false
+    }
+}
+
+// Supplies the contextual examples of `test.open` that automation discovers: the recent files.
+func lensConsoleExamples(lens: *Lens.View, root: *Wnd)
+{
+    lens.addSource(.Action, func|root|(results)
+    {
+        if not results.collectingCommands
+        {
+            return
+        }
+
+        let section = results.addSection("Recent Files")
+        for path in ["/tmp/example.txt", "/tmp/release notes.md"]
+        {
+            with let entry = section.addEntry(path)
+            {
+                .bindId = "test.open"
+                .target = root
+                .arguments.add(path)
+            }
+        }
+    })
+}
+
+// The zoom a test view answers with after a command of its own has run.
+struct LensZoomRecord
+{
+    zoom: s32
+}
+
+// The arguments of `test.view.zoom`.
+struct LensZoomArguments
+{
+    zoom: s32
+}
+
+// Registers one view target, "Model View", whose commands set and read `zoom`; its reset is
+// declined while `zoom` is zero.
+func lensCatalogSource(lens: *Lens.View, zoom: *s32)
+{
+    lens.addCatalogSource(func|zoom|(catalog) fail
+    {
+        let set: Commands.Invoke = func|zoom|(_, arguments, receive) fail
+        {
+            var input: LensZoomArguments
+            discard try CommandLine.parse(ref input, arguments)
+            deref zoom = input.zoom
+            if receive
+            {
+                try receive(LensZoomRecord{zoom: input.zoom})
+            }
+        }
+
+        let get: Commands.Invoke = func|zoom|(_, _, receive) fail
+        {
+            if receive
+            {
+                try receive(LensZoomRecord{zoom: deref zoom})
+            }
+        }
+
+        let reset: Commands.Invoke = func|zoom|(_, _, _) fail
+        {
+            deref zoom = 0
+        }
+
+        let bindings: [3] Commands.Binding = [
+            {spec: {name: "test.view.zoom", title: "Set View Zoom", argumentHelp: "Use --zoom with a whole percentage.", argumentRequired: true}, invoke: set},
+            {spec: {name: "test.view.status", title: "View Status"}, invoke: get},
+            {spec: {name: "test.view.reset", title: "Reset View Zoom"}, disabled: deref zoom == 0, reason: "The zoom is already reset.", invoke: reset}]
+        try catalog.add("view.1", "Model View", bindings)
+    })
+}

@@ -35,7 +35,39 @@ public struct CommandInfo
 // Identifies the active application context in a command catalog exposed by Lens.
 public const ApplicationTarget = "app"
 
-private struct CommandRoute
+// Registers live command targets into the catalog the lens builds each time it lists or runs commands.
+//
+// A source adds the targets it owns, such as the views of an open document, with
+// [[Core.Commands.Catalog.add]]. Their bindings borrow state that must outlive the catalog, which
+// the lens drops once the listing or the run is over.
+public alias CatalogSource = func||(catalog: *Commands.Catalog) fail
+
+// What [[Gui.Lens.View.runCommand]] did with a command.
+public enum CommandStatus
+{
+    Queued               // Posted to the window that owns it, with its argument tokens.
+    Completed            // Run at once on the module target that owns it; its result went to the receiver.
+    Disabled             // Declined by its owner now; the outcome carries the reason.
+    ArgumentRequired     // Left unrun for want of argument tokens; the outcome carries the argument help.
+    Unavailable          // Neither a command of the active window nor one of a registered target.
+}
+
+// The answer of [[Gui.Lens.View.runCommand]]: what became of the command, and why.
+public struct CommandOutcome
+{
+    public
+    {
+        status: CommandStatus     // Whether the command ran or was queued and, if not, why.
+        target: String            // Target that owns the command: [[Gui.Lens.ApplicationTarget]] or a module target; empty when unavailable.
+        reason: String            // Reason a disabled command gives, or the argument help of one missing its arguments.
+    }
+}
+
+// The most command lines the lens keeps, and the most examples it shows for one command.
+private const HistoryCount = 8
+private const ExampleCount = 8
+
+struct CommandRoute
 {
     info:   CommandInfo
     target: maybe *Wnd
@@ -181,18 +213,43 @@ public impl View
         try addRoutes(catalog, routes.toSlice(), queued: false)
     }
 
+    // Registers a source of live command targets, such as the views of the open document.
+    //
+    // The lens lists their commands with its own, in its search, its command line and MCP
+    // discovery, and runs them by name. Sources register in the order they were added; a name owned
+    // by several targets runs on the first one that registered it.
+    mtd addCatalogSource(source: CatalogSource)
+    {
+        .catalogSources.add(source)
+    }
+
+    // Returns a catalog of the targets every catalog source registers now.
+    //
+    // The catalog borrows what the sources registered: use it on the GUI thread, before the
+    // targets change. Fails when a source fails to register its targets.
+    mtd moduleCatalog()->Commands.Catalog fail
+    {
+        var result: #returntype
+        for source in .catalogSources
+        {
+            try source(ref result)
+        }
+
+        return result
+    }
+
     // Lists commands for MCP, with stable names and current lens and window help.
     //
     // `input` is a JSON object with optional `query` and `target` strings. Set `examples` to
-    // false when contextual arguments might disclose private identifiers. When supplied,
-    // `modules` provides additional live targets. The lens stays closed.
-    mtd listMcpCommands(input: string, examples = true, modules: maybe *const Commands.Catalog = null)->String fail
+    // false when contextual arguments might disclose private identifiers. The commands of the
+    // catalog sources are listed under their own targets. The lens stays closed.
+    mtd listMcpCommands(input: string, examples = true)->String fail
     {
         let request = try Mcp.decode!{CommandQuery}(input)
         defer Memory.delete(request)
 
         let query   = Query.create(request.query)
-        var catalog = modules ? deref modules : Commands.Catalog{}
+        var catalog = try .moduleCatalog()
         var routes: Array!{CommandRoute}
         if request.target.isEmpty() or request.target == ApplicationTarget
         {
@@ -232,9 +289,11 @@ public impl View
 
     // Runs the named command from a JSON object with `name`, optional `target`, and optional `arguments`.
     //
-    // The default target is the active application window. Its commands are queued and return
-    // their queue status. An explicit target from `modules` returns the operation's result.
-    mtd runMcpCommand(input: string, modules: maybe *const Commands.Catalog = null)->String fail
+    // Without a target, the name is resolved as [[Gui.Lens.View.runCommand]] resolves it. A command
+    // of the active window is queued and answers with its queue status. A command of a catalog
+    // source, named alone or with its explicit target, runs at once and answers with its result
+    // record encoded as JSON, or an empty JSON object when it sends none.
+    mtd runMcpCommand(input: string)->String fail
     {
         var reader: Serialization.Read.Json
         try reader.startRead(input)
@@ -246,41 +305,70 @@ public impl View
 
         let request = try Mcp.decode!{CommandCall}(input, ["name"])
         defer Memory.delete(request)
-        if not request.target.isEmpty() and request.target != ApplicationTarget
-        {
-            if modules
-            {
-                return try Mcp.runTargetCommand(modules, input)
-            }
 
-            return try Mcp.encode(CommandReply{name: request.name, status: "unavailable"})
+        // An explicit module target answers as a name alone does: a refusal is a status, not an error.
+        let target    = request.target == ApplicationTarget ? "" : request.target.toString()
+        let arguments = CommandLine.argumentViews(request.arguments.toSlice())
+        var result    = String.from("{}")
+        let outcome   = try .runTargetCommand(target, request.name, arguments.toSlice(), func|ref result|(value) fail { result = try Mcp.encodeResult(value) })
+        var status: string
+        switch outcome.status
+        {
+        case .Completed:        return result
+        case .Queued:           status = "queued"
+        case .Disabled:         status = "disabled"
+        case .ArgumentRequired: status = "argument_required"
+        case .Unavailable:      status = "unavailable"
         }
 
-        let name   = request.name.toString()
+        return try Mcp.encode(CommandReply{name: request.name, status: status, reason: outcome.reason})
+    }
+
+    // Runs the command `name` with the argument tokens `arguments`.
+    //
+    // This is the route of every command run by name: MCP `run_command` and the command line of
+    // the lens take it, and so does a console of an application. The command is looked for first
+    // among those of the active window, the actions of the lens sources included, then among the
+    // targets of the catalog sources, and checked against the state its owner reports now.
+    //
+    // A command of the window is posted to it with the tokens, as a key or a menu posts it, and
+    // handled once the current event returns. A command of a catalog target runs at once and sends
+    // its typed result, if any, to `receive`. A disabled command, or one that needs arguments and
+    // has none, is left unrun.
+    //
+    // Fails when the command cannot be queued, or when a catalog source, the command or
+    // `receive` reports an error. An error from `receive` can come after the command has run.
+    mtd runCommand(name: string, arguments: [..] const string, receive: maybe Commands.Receive = null)->CommandOutcome fail
+    {
         let routes = .commandRoutes("", examples: false)
-        for ref route, index in routes where route.info.name == name
+        for route, index in routes where route.info.name == name
         {
             if not route.info.enabled
             {
-                return try Mcp.encode(CommandReply{name: name, status: "disabled", reason: route.info.reason})
+                return CommandOutcome{.Disabled, ApplicationTarget, route.info.reason}
             }
 
-            if route.info.argumentRequired and request.arguments.isEmpty()
+            if route.info.argumentRequired and arguments.count == 0
             {
-                return try Mcp.encode(CommandReply{name: name, status: "argument_required", reason: route.info.argumentHelp})
+                return CommandOutcome{.ArgumentRequired, ApplicationTarget, route.info.argumentHelp}
             }
 
-            let arguments = CommandLine.argumentViews(request.arguments.toSlice())
             var catalog: Commands.Catalog
             try addRoutes(ref catalog, routes[index until index + 1], queued: true)
-            try catalog.run(ApplicationTarget, name, arguments.toSlice())
-            return try Mcp.encode(CommandReply{name: name, status: "queued"})
+            try catalog.run(ApplicationTarget, name, arguments)
+            return CommandOutcome{.Queued, ApplicationTarget}
         }
 
-        return try Mcp.encode(CommandReply{name: name, status: "unavailable"})
+        let catalog = try .moduleCatalog()
+        for entry in catalog.entries() where entry.spec.name == name
+        {
+            return try runCatalogCommand(ref catalog, entry, arguments, receive)
+        }
+
+        return CommandOutcome{.Unavailable}
     }
 
-    private mtd commandRoutes(query: string, examples: bool)->Array!{CommandRoute}
+    internal mtd commandRoutes(query: string, examples: bool)->Array!{CommandRoute}
     {
         var result: #returntype
         let owner = .ownerOrParent()
@@ -331,5 +419,537 @@ private func appendCommandRows(routes: *Array!{CommandRoute}, rows: *const Resul
             let example: [..] const String = examples ? entry.arguments.toSlice() : []
             CommandRoute.add(routes, name, entry.target orelse owner, example, entry.title, entry.disabled)
         }
+    }
+}
+
+// Runs `entry` of `catalog`, a command of a module target, unless its target declines it now.
+private func runCatalogCommand(catalog: *const Commands.Catalog, entry: *const Commands.Entry, arguments: [..] const string, receive: maybe Commands.Receive)->CommandOutcome fail
+{
+    if entry.disabled
+    {
+        return CommandOutcome{.Disabled, entry.target, entry.reason}
+    }
+
+    if entry.spec.argumentRequired and arguments.count == 0
+    {
+        return CommandOutcome{.ArgumentRequired, entry.target, entry.spec.argumentHelp}
+    }
+
+    try catalog.run(entry.target, entry.spec.name, arguments, receive)
+    return CommandOutcome{.Completed, entry.target}
+}
+
+// Writes the JSON object `json` that a command answered as `key: value` pairs a reader can scan,
+// without its braces and quotes. An empty object writes nothing.
+func readableRecord(json: string)->String
+{
+    var result:   #returntype
+    var inString: bool
+    var escaped:  bool
+    var depth:    s32
+    for c in json
+    {
+        if inString
+        {
+            if escaped
+            {
+                result.append(c)
+                escaped = false
+            }
+            else if c == '\\'
+            {
+                escaped = true
+            }
+            else if c == '"'
+            {
+                inString = false
+            }
+            else
+            {
+                result.append(c)
+            }
+
+            continue
+        }
+
+        switch c
+        {
+        case '"':
+            inString = true
+
+        case ' ', '\t', '\r', '\n':
+            break
+
+        case ':':
+            result.append(": ")
+
+        case ',':
+            result.append(", ")
+
+        case '{', '[':
+            depth += 1
+            if depth > 1
+            {
+                result.append(c)
+            }
+
+        case '}', ']':
+            if depth > 1
+            {
+                result.append(c)
+            }
+
+            depth -= 1
+
+        default:
+            result.append(c)
+        }
+    }
+
+    return result
+}
+
+// Writes the command `name` and its argument tokens as one command line.
+private func commandLineText(name: string, arguments: [..] const String)->String
+{
+    var words: Array!{string}
+    words.add(name)
+    words.add(CommandLine.argumentViews(arguments).toSlice())
+    return CommandLine.join(words.toSlice())
+}
+
+// Reports whether `word` can be the stable name of a command, which has dot-separated segments.
+private func isStableName(word: string)->bool => Utf8.contains(word, '.'_u8)
+
+// The command line of the lens: `>`, the stable name of a command, and its argument tokens.
+impl View
+{
+    // Shows `line`, typed after `>`, as a command line when its first word is the stable name of a
+    // command of the window or of a catalog target, and reports whether it did.
+    //
+    // A first word without a dot stays a search, and costs no discovery of the commands.
+    mtd addCommandLine(line: string)->bool
+    {
+        let typed = Latin1.trim(line)
+        var end   = 0_u64
+        while end < typed.count and typed[end] != ' ' and typed[end] != '\t'
+        {
+            end += 1
+        }
+
+        let name = Swag.makeString(typed.buffer, end)
+        if not isStableName(name)
+        {
+            return false
+        }
+
+        let routes = .commandRoutes("", examples: true)
+        for route in routes where route.info.name == name
+        {
+            .addWindowInvocation(route, typed)
+            return true
+        }
+
+        let catalog = catch .moduleCatalog() orelse Commands.Catalog{}
+        let entries = catalog.entries()
+        for entry in entries where entry.spec.name == name
+        {
+            with let row = .addInvocation(typed, entry.spec.title, entry.spec.argumentHelp, entry.spec.argumentRequired, entry.disabled, entry.reason)
+            {
+                .bindId        = entry.spec.name
+                .catalogTarget = entry.target
+            }
+
+            return true
+        }
+
+        return false
+    }
+
+    // Adds the section of the command line `line`, titled `title` with `help` under its label, and
+    // returns its row, which holds the argument tokens.
+    //
+    // The row cannot be chosen, and says why, when a quote is left open, when the owner of the
+    // command declines it for `reason`, or when it needs arguments and has none.
+    mtd addInvocation(line, title, help: string, argumentRequired, declined: bool, reason: string)->*Entry
+    {
+        let section = .results.addSection(strings().lens_CommandLine)
+        section.note       = help
+        section.invocation = true
+
+        // The first token is the name; a quote left open makes the line unusable as typed.
+        var tokens:  Array!{String}
+        var failure: Swag.Error
+        catch
+        {
+            tokens = try CommandLine.tokenize(line)
+        } into failure
+
+        let result = section.addEntry(title)
+        for token, index in tokens where index > 0
+        {
+            result.arguments.add(deref token)
+        }
+
+        result.answered = true
+        var why: string = ""
+        if failure.value() != null
+        {
+            why = strings().lens_UnclosedQuote
+        }
+        else if declined
+        {
+            why = reason
+        }
+        else if argumentRequired and result.arguments.isEmpty()
+        {
+            why = strings().lens_NeedsArguments
+        }
+
+        if why.count > 0
+        {
+            result.disabled = true
+            result.detail   = why
+        }
+
+        return result
+    }
+
+    // Adds the command line `line` that `route` runs on a window, then the examples of its command.
+    mtd addWindowInvocation(route: *const CommandRoute, line: string)
+    {
+        let info       = ref route.info
+        let target     = unwrap route.target
+        let state      = target.sendComputeCommandStateEvent(info.name)
+        with let entry = .addInvocation(line, info.title, info.argumentHelp, info.argumentRequired, not info.enabled, info.reason)
+        {
+            .bindId = info.name
+            .target = target
+            if state.updatedFields.has(.Icon)
+            {
+                .glyph = state.icon
+            }
+
+            // A line that cannot run says why instead of the key that would run its command.
+            if not .disabled and state.updatedFields.has(.Shortcut)
+            {
+                .detail     = state.shortcut
+                .monoDetail = true
+            }
+        }
+
+        if info.examples.isEmpty()
+        {
+            return
+        }
+
+        let examples = .results.addSection(strings().lens_Examples)
+        examples.invocation = true
+        for example, index in info.examples where index < ExampleCount
+        {
+            with let entry = examples.addEntry(commandLineText(info.name, example.arguments.toSlice()))
+            {
+                .bindId    = info.name
+                .target    = target
+                .arguments = example.arguments
+                .monoTitle = true
+                .answered  = true
+                .disabled  = not info.enabled
+            }
+        }
+    }
+
+    // Adds the commands of the catalog targets the query answers, one section per target, after
+    // the commands of the window.
+    //
+    // A command the window already lists is left out: its row there carries its glyph and shortcut.
+    mtd addCatalogSections()
+    {
+        if .catalogSources.isEmpty()
+        {
+            return
+        }
+
+        let catalog         = catch .moduleCatalog() { return; }
+        let entries         = catalog.entries()
+        var section: maybe *Section
+        var owner:   string = ""
+        for entry in entries where not .listsCommand(entry.spec.name)
+        {
+            var found = match(.results.folded, entry.spec.title, tolerateTypos: true)
+            if not found.matched
+            {
+                if not match(.results.folded, entry.spec.name).matched
+                {
+                    continue
+                }
+
+                found.matched = true
+                found.score   = ClearMatchScore
+                found.spans.clear()
+            }
+
+            // The commands of one target follow each other in the catalog.
+            if not section or owner != entry.target
+            {
+                owner              = entry.target
+                section            = .results.addSection(entry.label.isEmpty() ? strings().lens_Commands : entry.label.toString())
+                section.ranked     = true
+                section.invocation = true
+            }
+
+            with let row = section.addEntry(entry.spec.title, #move found)
+            {
+                .bindId        = entry.spec.name
+                .catalogTarget = entry.target
+                .disabled      = entry.disabled
+                if entry.disabled
+                {
+                    .detail = entry.reason
+                }
+            }
+        }
+    }
+
+    // Reports whether the results already hold a row of the command `name`.
+    mtd listsCommand(name: string)->bool
+    {
+        for section in .results.sections
+        {
+            for ref entry in section!.entries where entry.bindId == name or entry.commandId() == name
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Adds the command lines run last whose command the window or a catalog target still offers.
+    mtd addHistorySection()
+    {
+        if .history.isEmpty()
+        {
+            return
+        }
+
+        let routes  = .commandRoutes("", examples: false)
+        let catalog = catch .moduleCatalog() orelse Commands.Catalog{}
+        let entries = catalog.entries()
+        var section: maybe *Section
+        for line in .history
+        {
+            // Every line of the history was written by the lens, which can read it back.
+            let tokens = assume CommandLine.tokenize(deref line)
+            var window: maybe *const CommandRoute
+            var module: maybe *const Commands.Entry
+            for route in routes where route.info.name == tokens[0]
+            {
+                window = route
+                break
+            }
+
+            for entry in entries where not window and entry.spec.name == tokens[0]
+            {
+                module = entry
+                break
+            }
+
+            if not window and not module
+            {
+                continue
+            }
+
+            if not section
+            {
+                section = .results.addSection(strings().lens_Recent)
+                section.invocation = true
+            }
+
+            with let entry = section.addEntry(deref line)
+            {
+                .bindId    = tokens[0]
+                .monoTitle = true
+                .answered  = true
+                for token, index in tokens where index > 0
+                {
+                    .arguments.add(deref token)
+                }
+
+                if window
+                {
+                    .target   = window.target
+                    .disabled = not window.info.enabled
+                }
+                else if module
+                {
+                    .catalogTarget = module.target
+                    .disabled      = module.disabled
+                }
+            }
+        }
+    }
+
+    // Runs the command line of `entry`, keeps it first in the history and closes the lens unless
+    // `keepOpen`.
+    //
+    // A command that needs arguments and has none is not run: its name is written after `>`, for
+    // the arguments to be typed. A command of a catalog target runs at once and a toast shows the
+    // line with its result, or with the reason or error that stopped it. A command of the window
+    // shows its own effect once it is handled.
+    mtd runInvocation(entry: *const Entry, keepOpen: bool)
+    {
+        let name:   String = entry.bindId
+        let target: String = entry.catalogTarget
+        let values         = entry.arguments
+        let arguments      = CommandLine.argumentViews(values.toSlice())
+        let line           = commandLineText(name, values.toSlice())
+
+        var result:  String
+        var outcome: CommandOutcome
+        var failure: Swag.Error
+        let receive: Commands.Receive = func|ref result|(value) fail { result = try Mcp.encodeResult(value) }
+        catch
+        {
+            outcome = try .runTargetCommand(target, name, arguments.toSlice(), receive)
+        } into failure
+
+        if failure.value() == null and outcome.status == .ArgumentRequired
+        {
+            var query = String.from(prefixText(.Action))
+            query.append(line)
+            query.append(' '_u8)
+            .setQuery(query)
+            return
+        }
+
+        .rememberLine(line)
+        if not keepOpen
+        {
+            .close()
+        }
+
+        if let error = failure.value()
+        {
+            .showResult(line, Errors.message(error), .Failure)
+        }
+        else
+        {
+            switch outcome.status
+            {
+            case .Completed:   .showResult(line, readableRecord(result), .Done)
+            case .Disabled:    .showResult(line, outcome.reason, .Failure)
+            case .Unavailable: .showResult(line, strings().lens_CommandUnavailable, .Failure)
+            default:           break
+            }
+        }
+
+        if keepOpen
+        {
+            .refresh()
+        }
+    }
+
+    // Runs `name` on the catalog target `target`, or resolves it as [[Gui.Lens.View.runCommand]]
+    // does when `target` is empty.
+    mtd runTargetCommand(target, name: string, arguments: [..] const string, receive: Commands.Receive)->CommandOutcome fail
+    {
+        if target.count == 0
+        {
+            return try .runCommand(name, arguments, receive)
+        }
+
+        let catalog = try .moduleCatalog()
+        let entries = catalog.entries(target)
+        for entry in entries where entry.spec.name == name
+        {
+            return try runCatalogCommand(ref catalog, entry, arguments, receive)
+        }
+
+        return CommandOutcome{.Unavailable}
+    }
+
+    // Shows the command line `line` that ran in a toast, with its result or its error as `detail`.
+    mtd showResult(line, detail: string, tone: ToastTone)
+    {
+        if not .resultToast
+        {
+            .resultToast = Toast.create(unwrap .parent)
+        }
+
+        .resultToast.show(line, detail, tone)
+    }
+
+    // Keeps `line` first among the command lines run last.
+    mtd rememberLine(line: string)
+    {
+        for i in .history.count where .history[i] == line
+        {
+            .history.removeAtOrdered(i)
+            break
+        }
+
+        .history.insertAt(0, line)
+        if .history.count > HistoryCount
+        {
+            .history.removeBack()
+        }
+    }
+
+    // Returns the query `Tab` writes for the chosen row: `>`, its command and its arguments, or
+    // nothing when the row names no command.
+    mtd chosenCompletion()->String
+    {
+        var result: #returntype
+        if .results.prefix != .Action
+        {
+            return result
+        }
+
+        let entry = .chosenEntry()
+        if not entry
+        {
+            return result
+        }
+
+        var id: maybe WndId = entry.commandId()
+        if not id and not entry.catalogTarget.isEmpty()
+        {
+            id = entry.bindId.toString()
+        }
+
+        if not id or not isStableName(id)
+        {
+            return result
+        }
+
+        result.append(prefixText(.Action))
+        result.append(commandLineText(id, entry.arguments.toSlice()))
+        if entry.arguments.isEmpty()
+        {
+            result.append(' '_u8)
+        }
+
+        return result
+    }
+
+    // Reports whether `Tab` would change the query, writing the chosen command into it.
+    mtd chosenIsCompletable()->bool
+    {
+        let completion = .chosenCompletion()
+        return not completion.isEmpty() and Latin1.trim(completion) != Latin1.trim(.input.text())
+    }
+
+    // Writes the chosen command and its arguments into the input, to be completed, and reports
+    // whether there was one to write.
+    mtd completeCommandLine()->bool
+    {
+        if not .chosenIsCompletable()
+        {
+            return false
+        }
+
+        .setQuery(.chosenCompletion())
+        return true
     }
 }

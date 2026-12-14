@@ -38,15 +38,19 @@ public func runTargetCommand(catalog: *const Commands.Catalog, input: string)->S
     defer Memory.delete(request)
     let arguments = CommandLine.argumentViews(request.arguments.toSlice())
     var result    = String.from("{}")
-    try catalog.run(request.target, request.name, arguments.toSlice(), func|ref result|(value) fail
-    {
-        if not Reflection.isStruct(Swag.kindOf(value))
-        {
-            fail Errors.BadParameterError{"An MCP command result needs a serializable record"}
-        }
-
-        result = try encode(value)
-    })
-
+    try catalog.run(request.target, request.name, arguments.toSlice(), func|ref result|(value) fail { result = try encodeResult(value) })
     return result
+}
+
+// Encodes the typed result a command sends to its [[Core.Commands.Receive]] as a JSON object.
+//
+// Fails when `value` is not a record, the only kind of result JSON carries as an object.
+public func encodeResult(value: any)->String fail
+{
+    if not Reflection.isStruct(Swag.kindOf(value))
+    {
+        fail Errors.BadParameterError{"An MCP command result needs a serializable record"}
+    }
+
+    return try encode(value)
 }

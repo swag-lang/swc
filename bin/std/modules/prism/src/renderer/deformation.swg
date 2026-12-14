@@ -166,7 +166,7 @@ struct SkinVertex
 // The per-draw constants of the deformed pipeline, pushed after the forward constants ([[DeformedConstants]]).
 struct DeformUniforms
 {
-    range:   [4] s32     // First joint element, joint count, first weight element, morph target count.
+    range:   [4] s32     // The instance's range for a single draw. For an instanced draw, only the primitive's skin flag and morph count.
     layout:  [4] s32     // Vertex count, elements per vertex and target, normal and tangent element or -1.
     buffers: [4] u32     // Buffer table entries of the frame's array, of the morph offsets, of the previous frame's array, and of the further influences.
     skin:    [4] s32     // Influence sets past the first, then unused.
@@ -503,17 +503,28 @@ impl DeformationResources
 
     // Records the vertex buffer of a deformed draw of primitive `primitive` by instance `slot` of
     // `world`, whose plain vertex buffer is `vertices`, and returns the constants the draw pushes.
-    mtd const bind(commands: *CommandList, world: *const RenderWorld, slot: u32, primitive: u32, vertices: BufferHandle)->DeformUniforms
+    // Instanced draws read their ranges from the draw table.
+    mtd const bind(commands: *CommandList, world: *const RenderWorld, slot: u32, primitive: u32, vertices: BufferHandle, instanced: bool)->DeformUniforms
     {
-        let gpu   = ref .primitives[primitive]
-        let range = world.deformationOf(slot)
+        let gpu = ref .primitives[primitive]
 
         // Without joints, the pipeline still reads joint inputs: it gets the plain vertices, and
         // ignores them.
         let skinned = gpu.skin.isValid()
         commands.setVertexBuffer(SkinSlot, skinned ? gpu.skin : vertices, cast(u32, skinned ? #sizeof(SkinVertex) : #sizeof(Vertex)))
+        let targetCount = gpu.offsets.count ? gpu.targetCount : 0
         var uniforms: DeformUniforms
-        uniforms.range   = [cast(s32, range.joints), skinned ? cast(s32, world.jointCounts[slot]) : 0, cast(s32, range.weights), gpu.offsets.count ? Math.min(gpu.targetCount, cast(s32, world.weightCounts[slot])) : 0]
+        if instanced
+        {
+            uniforms.range = [0, skinned ? 1 : 0, 0, targetCount]
+        }
+        else
+        {
+            let range = world.deformationOf(slot)
+            uniforms.range = [cast(s32, range.joints), skinned ? cast(s32, world.jointCounts[slot]) : 0,
+                              cast(s32, range.weights), Math.min(targetCount, cast(s32, world.weightCounts[slot]))]
+        }
+
         uniforms.layout  = gpu.layout
         uniforms.buffers = [.frame.descriptor.index, gpu.offsets.descriptor.index, .previousDescriptor(), gpu.influences.descriptor.index]
         uniforms.skin    = [skinned ? gpu.extraSets : 0, 0, 0, 0]

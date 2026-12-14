@@ -145,18 +145,17 @@ impl Explorer
         .extractAll.show(.listing.isArchive)
         .modeMenu.show()
         .sortButton.show(exploring and .mode != .Details)
-        .sortButton.setQuietText(.sortAnchorText())
         .searchButton.show()
         .paneButton.show(.window.workspace?.canToggleExplorerPane(.window) orelse false)
         .paneButton.setChecked(.window.workspace?.explorerPaneOpen(.window) orelse false)
-        let modeIcon = .window.explorerModeIcon(.mode)
+        let modeIcon = .theme().icon(.Options, themeRowIconSize(metrics))
         .modeMenu.setIcon(modeIcon)
         .tools.spacing = 4
 
         // The sort anchor and archive action leave as the path or an open filter need room. The
         // View glyph remains until the narrowest tier.
-        let wanted     = CrumbMinimum + (open ? 180.0 : 0.0)
-        var toolsWidth = 0.0
+        let wanted       = CrumbMinimum + (open ? 180.0 : 0.0)
+        var toolsWidth   = 0.0
         let fieldMinimum = ViewerWindow.SearchFieldWidth * .deviceScale()
         for tier in 4
         {

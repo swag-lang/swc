@@ -428,11 +428,11 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     // Measured frames would add a query pool per frame in flight.
     renderer.profiler().setEnabled(false)
 
-    // The baker's four passes, three samplers and BRDF table; the output, background, copy,
-    // downsampling and transmission refresh pipelines; two samplers; four studio environment
+    // The baker's four passes, three samplers and BRDF table; the output, resolve, background,
+    // copy, downsampling and transmission refresh pipelines; two samplers; four studio environment
     // textures; an empty shadow atlas with its comparison and plain samplers; an LTC table and
     // sampler.
-    Swag.require(device.liveCount() == 8 + 5 + 2 + 4 + 5)
+    Swag.require(device.liveCount() == 8 + 6 + 2 + 4 + 5)
 
     // The first frame bakes the studio environment; the following scene warms the renderer's
     // persistent pipelines and render targets before the resource lifecycle is measured.
@@ -482,7 +482,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(NoMaterial))
     expect renderer.upload(ref scene)
     let created = device.liveCount()
-    Swag.require(created == 24 + 2 + 4)
+    Swag.require(created == 25 + 2 + 4)
 
     device.bufferQuota = 3
     var error: Swag.Error
@@ -620,6 +620,64 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     render(ref device, ref renderer, ref scene)
     let single = drawsOf(device.framePasses()[0])
     Swag.require(single.count == 2 and not device.pipeline(single[1].pipeline).alphaToCoverage)
+}
+
+// Returns the target `pass` draws into.
+func passTarget(pass: RecordedSubmission)->TargetHandle
+{
+    for command in pass.commands where command.kind == .BeginPass
+    {
+        return command.target
+    }
+
+    Swag.require(false, "the pass draws into no target")
+    return {}
+}
+
+// A multisampled scene color resolves with the renderer's tone-mapped resolve: the target the
+// forward pass draws into names it, it reads the samples of unit zero and writes one sample, and
+// the output pass reads that target through the texture table. A single-sampled scene color
+// names no resolve.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    render(ref device, ref renderer, ref scene)
+
+    let passes  = device.framePasses()
+    let forward = passTarget(passes[1])
+    let desc    = device.targetDescs[forward.id - 1]
+    Swag.require(desc.samples == 4 and desc.format == .Rgba16Float and desc.sampled)
+    Swag.require(desc.resolve.id == renderer.resolvePipeline.id)
+
+    let resolve = device.pipeline(renderer.resolvePipeline.id)
+    Swag.require(not resolve.compute and not resolve.depthTest and resolve.blend == .Opaque)
+    Swag.require(resolve.attachments.color == .Rgba16Float and
+                 resolve.attachments.samples == 1 and
+                 not resolve.attachments.depth)
+    Swag.require(resolve.fragment.contains("uniform sampler2DMS samples;"))
+    Swag.require(resolve.fragment.contains("1.0 / (alpha + luma)"))
+
+    var read   = false
+    let output = passes.back()
+    for command in output.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(OutputConstants)
+    {
+        var constants: OutputConstants
+        Memory.copy(ref constants, (unwrap output.uniforms.buffer) + command.dataOffset, #sizeof(OutputConstants))
+        let entry = device.tables[cast(u32, DescriptorKind.Texture)][constants.sceneColor.texture]
+        read = entry.target and entry.id == forward.id
+    }
+
+    Swag.require(read)
+
+    renderer.settings.samples = 1
+    render(ref device, ref renderer, ref scene)
+    let single = device.targetDescs[passTarget(device.framePasses()[1]).id - 1]
+    Swag.require(single.samples == 1 and not single.resolve.isValid())
 }
 
 // Blended surfaces draw from the farthest to the nearest.
@@ -792,6 +850,56 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
 
     render(ref device, ref renderer, ref scene)
     Swag.require(device.liveCount() == created)
+
+    // Toggling shadow maps selects a shader per view, even after the pipelines are cached.
+    const NoShadowMaps = "#define PRISM_NO_SHADOW_MAPS\n"
+    Swag.require(not plain.fragment.contains(NoShadowMaps))
+    renderer.settings.shadows.enabled = false
+    render(ref device, ref renderer, ref scene)
+    let unshadowed = device.pipeline(recordedDraws(device)[0].pipeline)
+    Swag.require(unshadowed.fragment.contains(NoShadowMaps))
+
+    renderer.settings.shadows.enabled = true
+    render(ref device, ref renderer, ref scene)
+    Swag.require(recordedDraws(device)[0].pipeline == plain.id)
+}
+
+// A change of light shape or shadow setting selects the matching forward pipeline for the view.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+    scene.lights.add(Light{kind: .Point})
+    scene.nodes.add(Node{light: 0})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
+    renderer.settings.shadows.enabled     = false
+
+    const PointLightsOnly = "#define PRISM_POINT_LIGHTS_ONLY\n"
+    render(ref device, ref renderer, ref scene)
+    let pointPipeline = recordedDraws(device)[0].pipeline
+    Swag.require(device.pipeline(pointPipeline).fragment.contains(PointLightsOnly))
+
+    scene.lights[0].kind = .Spot
+    render(ref device, ref renderer, ref scene)
+    Swag.require(not device.pipeline(recordedDraws(device)[0].pipeline).fragment.contains(PointLightsOnly))
+
+    scene.lights[0] = Light{kind: .Point, radius: 0.1}
+    render(ref device, ref renderer, ref scene)
+    Swag.require(not device.pipeline(recordedDraws(device)[0].pipeline).fragment.contains(PointLightsOnly))
+
+    scene.lights[0].radius = 0
+    renderer.settings.shadows.enabled = true
+    render(ref device, ref renderer, ref scene)
+    Swag.require(not device.pipeline(recordedDraws(device)[0].pipeline).fragment.contains(PointLightsOnly))
+
+    renderer.settings.shadows.enabled = false
+    render(ref device, ref renderer, ref scene)
+    Swag.require(recordedDraws(device)[0].pipeline == pointPipeline)
 }
 
 // With the solar sky disabled, the first frame without an environment bakes the studio once;

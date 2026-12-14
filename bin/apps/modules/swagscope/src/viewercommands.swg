@@ -102,8 +102,6 @@ namespace ViewerCommands
                    "scope.explore.mode.3", "scope.explore.mode.4"]
     const Boards = ["scope.explore.board.0", "scope.explore.board.1", "scope.explore.board.2",
                     "scope.explore.board.3"]
-    const ThumbnailCrops = ["scope.explore.crop.attention", "scope.explore.crop.entropy",
-                            "scope.explore.crop.center", "scope.explore.crop.none"]
     const Artwork = [ArtworkOnline, ArtworkLocal]
 
     // The columns of the Details listing a reader can show, ordered like `ExplorerColumn` after the name.
@@ -267,7 +265,6 @@ impl ViewerWindow
             .addCommands(func()->string => appStrings().explore_Columns, ViewerCommands.Columns, inMenu: false)
             .addCommands(func()->string => appStrings().explore_Columns, [ViewerCommands.ColumnsFit, ViewerCommands.ColumnsReset], inMenu: false)
             .addCommands(func()->string => appStrings().lens_View, ViewerCommands.Boards, inMenu: false)
-            .addCommands(func()->string => appStrings().explore_ThumbnailFraming, ViewerCommands.ThumbnailCrops, inMenu: false)
             .addCommands(func()->string => appStrings().lens_Artwork, ViewerCommands.Artwork, inMenu: false)
             .addCommands(func()->string => appStrings().lens_Find, [ViewerCommands.GoToLine, ViewerCommands.Find, ViewerCommands.FindNext,
                                                                     ViewerCommands.FindPrevious, ViewerCommands.SearchResults, ViewerCommands.SearchProjection, ViewerCommands.SearchMatch])
@@ -1425,6 +1422,8 @@ impl ViewerWindow
             hidden  = not exploring
             toggle  = true
             checked = exploring and .explorer!.sortColumn == column
+            evt.renderingHint.add(.ExclusiveGroup)
+            evt.updatedFields.add(.RenderingHint)
 
         case ViewerCommands.SortAscending, ViewerCommands.SortDescending:
             let descending = evt.id == ViewerCommands.SortDescending
@@ -1559,18 +1558,6 @@ impl ViewerWindow
                 hidden  = not exploring or not .explorer!.showsMedia()
                 toggle  = true
                 checked = exploring and cast(u64, .explorer!.artworkSource) == index
-                evt.renderingHint.add(.ExclusiveGroup)
-                evt.updatedFields.add(.RenderingHint)
-            }
-
-            for id, index in ViewerCommands.ThumbnailCrops where evt.id == id
-            {
-                let icons = [ThemeIcons.Eye, ThemeIcons.Histogram, ThemeIcons.CenterCrop, ThemeIcons.FitView]
-                name    = thumbnailCropNames()[index]
-                icon    = .commandGlyph(icons[index])
-                hidden  = not exploring or not .explorer!.isThumbnailView()
-                toggle  = true
-                checked = exploring and .explorer!.thumbnailCrop == ThumbnailCropModes[index]
                 evt.renderingHint.add(.ExclusiveGroup)
                 evt.updatedFields.add(.RenderingHint)
             }
@@ -2084,12 +2071,6 @@ impl ViewerWindow
             for command, index in ViewerCommands.Artwork where id == command
             {
                 explorer.setArtworkSource(ExplorerArtworkSourceValues[index])
-                return true
-            }
-
-            for command, index in ViewerCommands.ThumbnailCrops where id == command
-            {
-                explorer.setThumbnailCrop(ThumbnailCropModes[index])
                 return true
             }
 

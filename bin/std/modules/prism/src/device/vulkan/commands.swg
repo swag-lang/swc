@@ -154,6 +154,7 @@ struct VulkanEncoder
     passSamples:   u32
     passDepth:     bool
     readOnlyDepth: bool
+    resolveAtEnd:  TargetHandle     // Target whose custom resolve runs when the current pass ends, or none.
     vertex:        [MaxEncoderSlots] VulkanVertexBinding
     boundVertex:   [MaxEncoderSlots] VulkanVertexBinding     // Vertex buffers the command buffer has bound.
     indexBuffer:   VkBuffer
@@ -180,6 +181,7 @@ struct VulkanEncoder
     statisticsPool:   VkQueryPool
     statisticsIndex:  u32
     statisticsActive: bool
+    statisticsEnd:    u64      // Index of the last end of a pass, when no draw or dispatch follows it, or none.
 }
 
 const MaxEncoderSlots = 8_u32
@@ -193,6 +195,7 @@ impl VulkanDevice
         result.indexType      = .VK_INDEX_TYPE_UINT16
         result.resumedBegin   = Swag.U64.Max
         result.suspendedBegin = Swag.U64.Max
+        result.statisticsEnd  = Swag.U64.Max
         return result
     }
 
@@ -539,6 +542,7 @@ impl VulkanEncoder
             if not list.isResumed() and not list.isSuspended()
             {
                 .beginStatistics()
+                .findStatisticsEnd()
             }
         }
 
@@ -606,6 +610,17 @@ impl VulkanEncoder
             vkd.vkCmdEndRendering(.commands)
             .inPass       = false
             .betweenParts = .suspendedBegin != Swag.U64.Max and index > .suspendedBegin
+            if .resolveAtEnd.isValid()
+            {
+                // Statistics count the work of the list, as in a split pass, not the resolve.
+                if .statisticsActive and index == .statisticsEnd
+                {
+                    .endStatistics()
+                }
+
+                try .resolveSamples(.resolveAtEnd)
+                .resolveAtEnd = {}
+            }
 
         case .SetPipeline:
             .pipeline  = try device.pipeline(command.pipeline)
@@ -915,6 +930,26 @@ impl VulkanEncoder
         }
     }
 
+    // Finds the end of the last pass of the list when no draw or dispatch follows it: the pipeline
+    // statistics of the list stop there, before a custom resolve.
+    mtd findStatisticsEnd()
+    {
+        for command, index in .list.commands
+        {
+            switch command.kind
+            {
+            case .EndPass:
+                .statisticsEnd = index
+
+            case .Draw, .DrawIndexed, .DrawIndirect, .DrawIndexedIndirect, .Dispatch, .DispatchIndirect:
+                .statisticsEnd = Swag.U64.Max
+
+            default:
+                break
+            }
+        }
+    }
+
     mtd beginStatistics()
     {
         .device.vkd.vkCmdBeginQuery(.commands, .statisticsPool, .statisticsIndex, cast(VkQueryControlFlags, 0))
@@ -1093,8 +1128,8 @@ impl VulkanEncoder
         try .useTarget(command.target, .Depth, .DepthWrite)
         let target = try device.target(command.target)
 
-        // The multisampled images never leave their layout; passes only order their writes. A
-        // resumed part continues the pass whose writes the barrier ordered.
+        // The multisampled images keep their layout between passes; passes only order their
+        // writes. A resumed part continues the pass whose writes the barrier ordered.
         let multisampled = target.msaa[0].image != cast(VkImage, 0)
         if multisampled and index != .resumedBegin
         {
@@ -1137,7 +1172,8 @@ impl VulkanEncoder
                 .clearValue.color.float32 = [command.clearColor.x, command.clearColor.y, command.clearColor.z, command.clearColor.w]
             }
 
-            if multisampled
+            // A custom resolve of color image zero runs once the last part of the pass ends.
+            if multisampled and (color != 0 or not target.desc.resolve.isValid())
             {
                 colors[color].resolveMode        = .VK_RESOLVE_MODE_AVERAGE_BIT
                 colors[color].resolveImageView   = target.colors[color].view
@@ -1169,6 +1205,82 @@ impl VulkanEncoder
 
         .beginRendering(ref info, index)
         .enterPass(target.desc.width, target.desc.height, formats, target.desc.samples, true)
+        .resolveAtEnd = multisampled and target.desc.resolve.isValid() and index != .suspendedBegin ? command.target : TargetHandle{}
+    }
+
+    // Resolves color image zero of `handle` with the pipeline of its description: one full-screen
+    // triangle in a pass of its own, which reads the multisampled image through texture unit zero.
+    // The multisampled image leaves its attachment layout only while the resolve reads it. The
+    // resolved image stays in `ColorTarget`, written by a color attachment as an average resolve
+    // writes it, so the barriers that follow the pass order its readers.
+    mtd resolveSamples(handle: TargetHandle) fail
+    {
+        let device   = .device
+        let target   = try device.target(handle)
+        let samples  = ref target.msaa[0]
+        let resolved = ref target.colors[0]
+        with var barrier: VkImageMemoryBarrier2
+        {
+            .srcStageMask        = .VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT
+            .srcAccessMask       = .VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT
+            .dstStageMask        = .VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+            .dstAccessMask       = .VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
+            .oldLayout           = .VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+            .newLayout           = .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED
+            .image               = samples.image
+            .subresourceRange    = {aspectMask: .VK_IMAGE_ASPECT_COLOR_BIT, levelCount: 1, layerCount: 1}
+        }
+
+        var barriers: Array!{VkImageMemoryBarrier2}
+        barriers.add(barrier)
+        device.emitBarriers(.commands, barriers.toSlice(), [], .graphics)
+
+        with var color: VkRenderingAttachmentInfo
+        {
+            .sType       = .VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
+            .imageView   = resolved.view
+            .imageLayout = .VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+            .loadOp      = .VK_ATTACHMENT_LOAD_OP_DONT_CARE
+            .storeOp     = .VK_ATTACHMENT_STORE_OP_STORE
+        }
+
+        with var info: VkRenderingInfo
+        {
+            .renderArea           = {{0, 0}, {target.desc.width, target.desc.height}}
+            .layerCount           = 1
+            .colorAttachmentCount = 1
+            .pColorAttachments    = ref color
+        }
+
+        var formats: VulkanPassFormats
+        formats.formats[0] = resolved.format
+        formats.count      = 1
+        device.vkd.vkCmdBeginRendering(.commands, ref info)
+        .enterPass(target.desc.width, target.desc.height, formats, 1, false)
+
+        // The draw borrows the pipeline and unit zero of the list, and gives them back.
+        let pipeline = .pipeline
+        let unit     = .units[0]
+        .pipeline = try device.pipeline(target.desc.resolve)
+        .setUnit(0, {samples.view, device.clampSampler, false})
+        try .prepareDraw()
+        device.vkd.vkCmdDraw(.commands, 3, 1, 0, 0)
+        .counts.draws += 1
+        .counts.drawnInstances += 1
+        device.vkd.vkCmdEndRendering(.commands)
+        .inPass   = false
+        .pipeline = pipeline
+        .setUnit(0, unit)
+
+        barriers[0].srcStageMask  = .VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+        barriers[0].srcAccessMask = .VK_ACCESS_2_NONE
+        barriers[0].dstStageMask  = .VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT
+        barriers[0].dstAccessMask = .VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | .VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT
+        barriers[0].oldLayout     = .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+        barriers[0].newLayout     = .VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+        device.emitBarriers(.commands, barriers.toSlice(), [], .graphics)
     }
 
     // Begins a pass over one level and face of a texture, or over one view of each of several

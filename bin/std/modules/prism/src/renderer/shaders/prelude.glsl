@@ -59,7 +59,7 @@ PRISM_PUSH_CONSTANTS
     uint frameRecordIndex;   // Buffer table entry of the pass's frame record.
     uint drawPosition;       // Position of the draw in its pass, for the previous transform of a G-buffer draw.
 #ifdef PRISM_DEFORMED_PUSH
-    ivec4 deformRange;       // First joint element, joint count, first weight element, morph target count.
+    ivec4 deformRange;       // Single instance's range, or the primitive's skin flag and morph count when instanced.
     ivec4 morphLayout;       // Vertex count, elements per vertex and target, then the element of the normal and of the tangent offsets, -1 when absent; position offsets come first when present.
     uvec4 deformBuffers;     // Buffer table entries of the frame's joint matrices and morph weights, of the offsets, of the previous frame's joint matrices and weights, and of the further influences.
     ivec4 skinLayout;        // Influence sets past the first.
@@ -95,11 +95,12 @@ PRISM_PUSH_CONSTANTS
 #define environmentSun prismFrame.environmentSun
 #define environmentSunDisk prismFrame.environmentSunDisk
 
-// The transforms of one draw, as Prism.DrawRecord packs them.
+// The transforms and deformation range of one draw, as Prism.DrawRecord packs them.
 struct DrawRecord
 {
     mat4 model;
-    mat4 normalMatrix;
+    mat3 normalMatrix;
+    uvec4 deformation;
 };
 
 PRISM_BUFFER(DrawRecords) { DrawRecord records[]; } PRISM_BUFFER_INSTANCE(prismDrawTables);

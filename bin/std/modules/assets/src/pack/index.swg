@@ -118,7 +118,8 @@ impl Index
     // Reads and parses the index of the pack file `path`.
     func load(path: string)->Index fail
     {
-        var stream = try File.openRead(path)
+        // A publisher may still hold the rename handle when the pack becomes visible.
+        var stream = try File.open(path, .Open, .Read, .Read | .Delete)
         var header: [HeaderSize] u8
         if not try stream.readExactAt(0, header)
         {

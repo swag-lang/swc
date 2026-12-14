@@ -80,7 +80,7 @@ using Core, Gui, Pixel
     completeExplorer(ref host, unwrap explorer.explorer)
     Swag.require(scene.layout == .SideBySide and scene.views.count == 2 and reader.currentFile.isEmpty())
     Swag.require(Path.equals(explorer.explorer.listing.path, folder))
-    Swag.require(workspace.openLinkedExplorerFile(explorer, file, singleClick: true))
+    Swag.require(workspace.openLinkedExplorerFile(explorer, file))
     completeQueuedViewerFile(ref host, reader)
     Swag.require(Path.equals(reader.currentFile, file) and scene.views[scene.viewInCell(1)].document == reader)
 }
@@ -113,7 +113,7 @@ using Core, Gui, Pixel
     Swag.require(Path.equals(left.explorer.listing.path, folder) and
                  Path.equals(middle.explorer.listing.path, folder) and
                  reader.currentFile.isEmpty())
-    Swag.require(workspace.openLinkedExplorerFile(middle, file, singleClick: true))
+    Swag.require(workspace.openLinkedExplorerFile(middle, file))
     completeQueuedViewerFile(ref host, reader)
     Swag.require(Path.equals(reader.currentFile, file) and scene.views[scene.viewInCell(2)].document == reader)
 }

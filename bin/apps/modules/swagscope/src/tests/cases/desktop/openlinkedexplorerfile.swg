@@ -3,7 +3,7 @@
 
 using Core, Gui
 
-// A desktop click in the linked Explorer replaces the file in the content pane.
+// A desktop double click in the linked Explorer replaces the file in the content pane.
 #[Swag.TestTag("integration.desktop.input")]
 #test
 {
@@ -27,13 +27,17 @@ using Core, Gui
     let content = unwrap scene.views[1].document
     journey.waitForFile(previous, content)
     workspace.setSceneLink(MediaCommands.Explorer, true)
-    workspace.setSceneLink(MediaCommands.ExplorerSingleClick, true)
 
     var input = Testing.DesktopInput.create(ref journey.app, journey.surface)
     let list  = explorer.list.listView
     var point = list.localToSurface(explorer.list.cellTextRect(0, 0).center())
     input.moveTo(list, point)
     journey.surface.surfaceToScreen(ref point)
+    input.clickDesktopPoint(point)
+    Swag.require(content.currentFile == previous and content.pendingFile.isEmpty())
+
+    point.x += 20
+    input.clickDesktopPoint(point)
     input.clickDesktopPoint(point)
 
     journey.waitForFile(selected, content)

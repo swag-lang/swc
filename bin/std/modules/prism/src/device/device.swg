@@ -436,7 +436,14 @@ const MaxColorImages = 4_u32
 // [[Prism.IDevice.createTargetDescriptor]] and [[Prism.IDevice.createTargetColorDescriptor]]. With
 // `sampledDepth`, shaders also read its depth image, in the `DepthRead` state, through
 // [[Prism.IDevice.createTargetDepthDescriptor]]. When it has several samples per pixel, the device
-// resolves its color images to one sample when the pass that draws into it ends.
+// resolves its color images to one sample when the pass that draws into it ends: the average of
+// the samples, or for color image zero, the pipeline `resolve` names.
+//
+// A custom resolve draws one full-screen triangle into color image zero, in a pass of its own
+// after the pass ends, with the multisampled image bound to texture unit zero (a `sampler2DMS`
+// read with `texelFetch`). Its pipeline reads nothing else: no vertex buffer, uniform block or
+// push constant. It is created with attachments `{color: format, samples: 1, depth: false}`, writes
+// every texel, and stays alive as long as the target. A target with one sample ignores it.
 struct TargetDesc
 {
     public
@@ -449,6 +456,7 @@ struct TargetDesc
         colorCount:   u32 = 1                    // Color images, from one to [[Prism.MaxColorImages]].
         extraFormats: [3] TextureFormat          // Storage of color images one and above.
         sampledDepth: bool                       // Whether shaders read the depth image, a single-sample target's only.
+        resolve:      PipelineHandle             // Pipeline that resolves color image zero of a multisampled target; none for the average of its samples.
     }
 }
 
@@ -705,9 +713,9 @@ interface IDevice
 
     // Creates an offscreen color and depth target.
     //
-    // Fails when `desc.colorCount` exceeds [[Prism.DeviceFeatures.maxColorImages]], or with
+    // Fails when `desc.colorCount` exceeds [[Prism.DeviceFeatures.maxColorImages]], with
     // `sampledDepth` on a device without [[Prism.DeviceFeatures.sampledDepth]] or with several
-    // samples.
+    // samples, or when `desc.resolve` names no graphics pipeline.
     mtd createTarget(desc: TargetDesc)->TargetHandle fail
 
     // Releases a target.

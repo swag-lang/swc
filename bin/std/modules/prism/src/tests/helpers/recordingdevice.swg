@@ -1269,6 +1269,8 @@ impl Prism.IDevice for RecordingDevice
         }
 
         Swag.require(not desc.sampledDepth or desc.samples <= 1, "a target with several samples has a sampled depth image")
+        Swag.require(not desc.resolve.isValid() or (.owns(desc.resolve.id, .Pipeline) and not .pipelineCompute(desc.resolve)),
+                     "a target resolves its samples with no graphics pipeline")
         let id = .add(.Target)
         .targetDescs.resize(id)
         .targetDescs[id - 1] = desc

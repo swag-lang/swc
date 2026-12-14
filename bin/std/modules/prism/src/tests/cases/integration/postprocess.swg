@@ -256,6 +256,68 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     Swag.require(Math.abs(remetered - splitScale) < 0.0001)
 }
 
+// Read every histogram bin before the exposure resolve. An odd source gives clipped tiles
+// with both a uniform black source and a source that places positive weight in every bin.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    for allBlack in [true, false]
+    {
+        var post = expect PostProcess.create(gpu)
+        defer post.release(gpu)
+
+        const Width = 35_u32
+        const Height = 21_u32
+        var texels: [Width * Height] Vector4
+        var expected: [PostProcess.HistogramBins] u32
+        for y in Height
+        {
+            for x in Width
+            {
+                let index = y * Width + x
+                let bin = allBlack or x < Width / 2 ? 0 : index % PostProcess.HistogramBins
+                let stop = PostProcess.MinLog2 + (cast(f32, bin) - 0.5) * PostProcess.RangeLog2 / cast(f32, PostProcess.HistogramBins - 1)
+                let luminance = bin == 0 ? 0 : Math.pow(2_f32, stop)
+                texels[index] = {luminance, luminance, luminance, 1}
+                expected[bin] += PostProcess.histogramWeight(x, y, Width, Height, luminance)
+            }
+        }
+
+        let pixels = Swag.makeSlice(cast([*] const u8, ref texels[0]), #sizeof(texels))
+        let source = expect gpu.createTexture({width: Width, height: Height, format: .Rgba32Float, mipmaps: false}, pixels)
+        defer gpu.destroyTexture(source)
+        let sourceEntry = expect gpu.createTextureDescriptor(source)
+        defer gpu.destroyDescriptor(sourceEntry)
+
+        var constants: HistogramConstants
+        constants.tables = [post.histogramEntry.index, sourceEntry.index, post.samplerEntry.index, 0]
+        constants.size = [cast(s32, Width), cast(s32, Height), 0, 0]
+        constants.range = {PostProcess.MinLog2, PostProcess.RangeLog2, PostProcess.HistogramWeightBase, PostProcess.HistogramWeightAccent}
+        var commands: CommandList
+        commands.declareExplicit()
+        commands.barrier(Barrier.ofBuffer(post.histogram, .AnyRead, .ShaderWrite))
+        commands.setPipeline(post.histogramPipeline)
+        commands.setPushConstants(constants)
+        commands.dispatch((Width + 15) / 16, (Height + 15) / 16)
+        commands.barrier(Barrier.ofBuffer(post.histogram, .ShaderWrite, .AnyRead))
+        let lists: [1] *const CommandList = [ref commands]
+        expect gpu.wait(expect gpu.submit(SubmitDesc{lists: lists}))
+
+        let raw = readFloats(gpu, post.histogram, 0, PostProcess.HistogramBins)
+        var actual: [PostProcess.HistogramBins] u32
+        Memory.copy(ref actual[0], ref raw[0], #sizeof(actual))
+        for bin in PostProcess.HistogramBins
+        {
+            Swag.require((expected[bin] > 0) == (not allBlack or bin == 0))
+            Swag.require(actual[bin] == expected[bin])
+        }
+    }
+}
+
 // A constant HDR frame stays constant through odd levels, partial workgroups
 // and clamped edges, including when a single coarsest texel lights the frame.
 #[Swag.TestTag("integration.renderer.vulkan")]

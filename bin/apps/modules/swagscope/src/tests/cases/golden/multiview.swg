@@ -472,7 +472,6 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let scene = unwrap workspace.scene()
     scene.linked         = true
     scene.links.explorer = true
-    scene.links.explorerSingleClick = true
     for index in 2
     {
         let explorer = unwrap scene.views[index].document!.explorer

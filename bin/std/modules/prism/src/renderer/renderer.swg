@@ -219,6 +219,7 @@ struct Renderer
     device:             IDevice
     pipelines:          PipelineCache
     toneMapPipeline:    PipelineHandle
+    resolvePipeline:    PipelineHandle     // Tone-mapped resolve of the multisampled scene color.
     backgroundPipeline: PipelineHandle
     transparentVisibilityPipeline: PipelineHandle
     transparentVisibilityFilterPipeline: PipelineHandle
@@ -276,6 +277,7 @@ struct Renderer
     lightGrid:          LightGrid                   // Lights of the current frame, by cluster.
     retainShadowAtlas:  bool                        // A View owns the world and invalidates the atlas whenever it poses it.
     punctualOnly:       bool                        // The frame has only punctual lights and a black environment.
+    pointLightsOnly:    bool                        // The frame has only punctual point lights and does not draw shadow maps.
     thinShadows:        bool                        // The uploaded scene includes casters that filter direct light.
     rayStructures:      RayTracingScene             // Acceleration structures of `rayScene`, on devices with ray queries.
     postProcessing:     bool                        // Whether the current frame runs `post`.
@@ -334,6 +336,7 @@ impl Renderer
     private const TransmissionRefreshShader = #include("shaders/transmissionrefresh.comp")
     private const FullScreenShader = #include("shaders/fullscreen.vert")
     private const ToneMapShader    = #include("shaders/tonemap.frag")
+    private const ResolveShader    = #include("shaders/sceneresolve.frag")
     private const ProbesSource     = #include("../lighting/shaders/probes.glsl")
     private const ProbesForward    = #include("../lighting/shaders/probesforward.glsl")
     private const ForwardOcclusion = #include("shaders/forwardocclusion.glsl")
@@ -409,6 +412,7 @@ impl Renderer
         }
 
         result.toneMapPipeline = try device.createPipeline(toneMapDesc())
+        result.resolvePipeline = try device.createPipeline(resolveDesc())
         result.copyPipeline    = try device.createPipeline(copyDesc())
 
         let features = device.features()
@@ -453,6 +457,9 @@ impl Renderer
         return result
     }
 
+    // The device binds the multisampled scene color of a custom resolve to texture unit zero.
+    private const ResolveSamplers: [1] string = ["samples"]
+
     // Returns the description of the output pass, which tone maps the scene color.
     private func toneMapDesc()->PipelineDesc
     {
@@ -460,6 +467,17 @@ impl Renderer
                 cullMode: .None,
                 depthTest: false,
                 pushConstantBytes: cast(u32, #sizeof(OutputConstants))}
+    }
+
+    // Returns the description of the tone-mapped resolve of the multisampled scene color.
+    private func resolveDesc()->PipelineDesc
+    {
+        return {shaders: {cast(string, FullScreenShader), cast(string, ResolveShader)},
+                samplers: ResolveSamplers,
+                cullMode: .None,
+                depthTest: false,
+                depthWrite: false,
+                attachments: {color: .Rgba16Float, samples: 1, depth: false}}
     }
 
     // Returns the description of the pass that copies the opaque scene for transmission.
@@ -530,6 +548,7 @@ impl Renderer
         let features   = device.caps
         let background = backgroundShader()
         device.preparePipeline(toneMapDesc())
+        device.preparePipeline(resolveDesc())
         device.preparePipeline(copyDesc())
         device.preparePipeline(backgroundDesc(background))
         device.preparePipeline(compositionDesc())
@@ -653,6 +672,7 @@ impl Renderer
 
         .pipelines.release(.device)
         .device.destroyPipeline(.toneMapPipeline)
+        .device.destroyPipeline(.resolvePipeline)
         .device.destroyPipeline(.backgroundPipeline)
         .device.destroyPipeline(.copyPipeline)
         .device.destroyPipeline(.transmissionRefreshPipeline)
@@ -1832,12 +1852,17 @@ impl Renderer
 
         let depthSlot = try .prepareStreamingDepth(world, cameraFrame, camera)
         var depthFeedback, depthReadback: StreamingDepthPass
+
+        // Every reader of the scene color reads its samples resolved with tone-mapped weights,
+        // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.frag).
+        let samples        = Math.max(.settings.samples, 1)
         let sceneColorDesc = TargetDesc{width: width,
                                         height: height,
-                                        samples: Math.max(.settings.samples, 1),
+                                        samples: samples,
                                         format: .Rgba16Float,
                                         sampled: true,
-                                        sampledDepth: depthSlot != null and not screenSpace}
+                                        sampledDepth: depthSlot != null and not screenSpace,
+                                        resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
         overlayContext.sceneAttachments = {color: sceneColorDesc.format, samples: sceneColorDesc.samples}
 
         // One recorder per declared pass, in order: the shadow views first, as the shading passes
@@ -3428,8 +3453,8 @@ private impl Renderer
         try .materialsDirty.write(.device, ref .materialBuffer, elementsOf(.materialTable.toSlice()), #sizeof(MaterialRecord) / #sizeof(Vector4))
     }
 
-    // Writes the records of the instance slots whose transforms changed. The world's change log
-    // names those slots; a world the log does not answer for has every slot compared.
+    // Writes the records of the instance slots whose transforms or deformation ranges changed.
+    // The world's change log names those slots. Without a usable cursor, compare every slot.
     internal mtd uploadDrawTable(world: *const RenderWorld) fail
     {
         let count    = world.slotCount()
@@ -3473,18 +3498,15 @@ private impl Renderer
         .drawRecords.resize(count)
         for slot in .drawChanges where slot < uploaded
         {
-            let model  = ref world.transforms[slot]
-            let target = ref .drawRecords[slot]
-            if not Memory.bytesEqual(ref target.model, model)
+            if .drawRecords[slot].refresh(world, slot, uploaded: true)
             {
-                deref target = {deref model, world.normalMatrices[slot]}
                 .drawDirty.mark(slot)
             }
         }
 
         for slot in uploaded until count
         {
-            .drawRecords[slot] = {world.transforms[slot], world.normalMatrices[slot]}
+            discard .drawRecords[slot].refresh(world, slot, uploaded: false)
             .drawDirty.mark(slot)
         }
     }
@@ -3493,7 +3515,7 @@ private impl Renderer
     // to the last.
     mtd refreshAllDrawRecords(world: *const RenderWorld)
     {
-        // Records past the previous count are new; the others change when their transform does.
+        // Records past the previous count are new.
         let count    = world.slotCount()
         let uploaded = .drawRecords.count
         .drawRecords.resize(count)
@@ -3547,23 +3569,17 @@ private impl Renderer
         }
     }
 
-    // Updates one range of slots. The normal matrix changes with the model, so unchanged
-    // records compare only the model and leave the other matrix untouched.
+    // Updates one range of slots, returning the span of the records that changed.
     func refreshDrawRecords(world: *const RenderWorld, draws: [..] DrawRecord, uploaded, first, end: u64)->DrawTableRange
     {
         var changed = DrawTableRange{draws.count, 0}
         for index in first until end
         {
-            let model  = ref world.transforms[index]
-            let target = ref draws[index]
-            if index < uploaded and Memory.bytesEqual(ref target.model, model)
+            if draws[index].refresh(world, index, uploaded: index < uploaded)
             {
-                continue
+                changed.first = Math.min(changed.first, index)
+                changed.end   = index + 1
             }
-
-            deref target = {deref model, world.normalMatrices[index]}
-            changed.first = Math.min(changed.first, index)
-            changed.end   = index + 1
         }
 
         return changed
@@ -3660,6 +3676,15 @@ private impl Renderer
             key.bits |= ShaderKey.FilteredLightBit
         }
 
+        if .lighting and shades and not .settings.shadows.enabled
+        {
+            key.bits |= ShaderKey.NoShadowMapsBit
+            if .pointLightsOnly
+            {
+                key.bits |= ShaderKey.PointLightsOnlyBit
+            }
+        }
+
         if let device = .deferredPipelines where pass != .Picking
         {
             let samples = pass == .Shadow or pass == .ShadowFilter or pass == .GBuffer ? 1 : device.supportedSamples(.settings.samples)
@@ -3707,6 +3732,16 @@ private impl Renderer
         if lights and key.has(ShaderKey.PunctualOnlyBit)
         {
             defines += "#define PRISM_PUNCTUAL_ONLY\n"
+        }
+
+        if lights and key.has(ShaderKey.NoShadowMapsBit)
+        {
+            defines += "#define PRISM_NO_SHADOW_MAPS\n"
+        }
+
+        if lights and key.has(ShaderKey.PointLightsOnlyBit)
+        {
+            defines += "#define PRISM_POINT_LIGHTS_ONLY\n"
         }
 
         if lights and (key.has(ShaderKey.FilteredLightBit) or key.bits == key.fallback().bits)
@@ -4702,19 +4737,26 @@ private impl Renderer
     mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, picking: bool, advanceLevels: bool = true) fail
     {
         // Coverage and the set of light integrals select the forward pipelines.
-        let multisample  = .settings.samples > 1
-        var punctualOnly = .settings.environmentIntensity == 0 and not .frameSun().live
+        let multisample     = .settings.samples > 1
+        let hasSun          = .settings.solarSky.enabled and not .settings.neutralLighting and .solarSun.live
+        var punctualOnly    = .settings.environmentIntensity == 0 and not hasSun
+        var pointLightsOnly = .lighting and not .settings.neutralLighting and not .settings.shadows.enabled and
+                             not hasSun and world.lightCount() > 0
         for light in world.lights.records where light.live
         {
             if light.extentX > 0 or light.kind == .Tube or light.kind == .Rect or light.kind == .Disk
             {
-                punctualOnly = false
+                punctualOnly    = false
+                pointLightsOnly = false
                 break
             }
+
+            pointLightsOnly = pointLightsOnly and light.kind == .Point
         }
 
-        .multisample  = multisample
-        .punctualOnly = punctualOnly
+        .multisample     = multisample
+        .punctualOnly    = punctualOnly
+        .pointLightsOnly = pointLightsOnly
 
         .drawKeys.clear()
         .transparentKeys.clear()

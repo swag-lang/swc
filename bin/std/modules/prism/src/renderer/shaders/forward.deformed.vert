@@ -10,7 +10,8 @@
 // `deformBuffers`. The draw pushes them after its forward constants: the prelude declares them
 // when the stage defines PRISM_DEFORMED_PUSH.
 //
-// - `deformRange`: first joint element, joint count, first weight element, morph target count.
+// - `deformRange`: a single instance's first joint element, joint count, first weight element and
+//   morph target count, or the primitive's skin flag and morph count for an instanced draw.
 // - `morphLayout`: vertex count, elements per vertex and target, then the element of the normal
 //   and of the tangent offsets, -1 when absent; position offsets come first when present.
 // - `deformBuffers`: buffer table entries of the frame's joint matrices and morph weights, then
@@ -33,15 +34,27 @@ vec4 deformationElement(uint source, int index)
     return prismBuffer(prismDeformationBuffers, source).elements[index];
 }
 
-float morphWeight(uint frameBuffer, int target)
+ivec4 deformationRange(DrawRecord draw)
 {
-    vec4 weights = deformationElement(frameBuffer, deformRange.z + target / 4);
+    if (prismPush.drawSlots == 0u)
+        return deformRange;
+
+    ivec4 range = ivec4(draw.deformation);
+    range.y *= deformRange.y;
+    range.w = min(range.w, deformRange.w);
+    return range;
+}
+
+float morphWeight(uint frameBuffer, int first, int target)
+{
+    vec4 weights = deformationElement(frameBuffer, first + target / 4);
     int lane     = target % 4;
     return lane == 0 ? weights.x : lane == 1 ? weights.y : lane == 2 ? weights.z : weights.w;
 }
 
-// Adds to the three columns the joint matrices of `joints` weighted by `weights`.
-void addInfluences(uint frameBuffer, vec4 joints, vec4 weights, inout vec4 column0, inout vec4 column1, inout vec4 column2)
+// Adds to the three columns the joint matrices of `joints`, counted from the element
+// `firstJoint`, weighted by `weights`.
+void addInfluences(uint frameBuffer, int firstJoint, vec4 joints, vec4 weights, inout vec4 column0, inout vec4 column1, inout vec4 column2)
 {
     for (int influence = 0; influence < 4; ++influence)
     {
@@ -51,7 +64,7 @@ void addInfluences(uint frameBuffer, vec4 joints, vec4 weights, inout vec4 colum
             continue;
         }
 
-        int joint = deformRange.x + int(joints[influence]) * 3;
+        int joint = firstJoint + int(joints[influence]) * 3;
         column0 += weight * deformationElement(frameBuffer, joint);
         column1 += weight * deformationElement(frameBuffer, joint + 1);
         column2 += weight * deformationElement(frameBuffer, joint + 2);
@@ -59,14 +72,14 @@ void addInfluences(uint frameBuffer, vec4 joints, vec4 weights, inout vec4 colum
 }
 
 // Moves a vertex by the joint matrices and morph weights of the frame array `frameBuffer`.
-void deformVertexWith(uint frameBuffer, inout vec3 position, inout vec3 normal, inout vec3 tangent)
+void deformVertexWith(uint frameBuffer, ivec4 range, inout vec3 position, inout vec3 normal, inout vec3 tangent)
 {
     // Morph targets: the offsets of each target, scaled by its weight.
     int  stride      = morphLayout.y;
     bool hasPosition = stride > int(morphLayout.z >= 0) + int(morphLayout.w >= 0);
-    for (int target = 0; target < deformRange.w; ++target)
+    for (int target = 0; target < range.w; ++target)
     {
-        float weight = morphWeight(frameBuffer, target);
+        float weight = morphWeight(frameBuffer, range.z, target);
         if (weight == 0.0)
         {
             continue;
@@ -91,16 +104,16 @@ void deformVertexWith(uint frameBuffer, inout vec3 position, inout vec3 normal, 
 
     // Skinning: the weighted sum of the joint matrices, stored as the columns of row-vector
     // matrices, so each element dots with the position to give one coordinate.
-    if (deformRange.y > 0)
+    if (range.y > 0)
     {
         vec4 column0 = vec4(0.0);
         vec4 column1 = vec4(0.0);
         vec4 column2 = vec4(0.0);
-        addInfluences(frameBuffer, inJoints, inWeights, column0, column1, column2);
+        addInfluences(frameBuffer, range.x, inJoints, inWeights, column0, column1, column2);
         for (int set = 0; set < skinLayout.x; ++set)
         {
             int element = (gl_VertexIndex * skinLayout.x + set) * 2;
-            addInfluences(frameBuffer, deformationElement(deformBuffers.w, element), deformationElement(deformBuffers.w, element + 1), column0, column1, column2);
+            addInfluences(frameBuffer, range.x, deformationElement(deformBuffers.w, element), deformationElement(deformBuffers.w, element + 1), column0, column1, column2);
         }
 
         mat3 linear = mat3(column0.x, column1.x, column2.x,
@@ -112,12 +125,12 @@ void deformVertexWith(uint frameBuffer, inout vec3 position, inout vec3 normal, 
     }
 }
 
-void deformVertex(inout vec3 position, inout vec3 normal, inout vec3 tangent)
+void deformVertex(ivec4 range, inout vec3 position, inout vec3 normal, inout vec3 tangent)
 {
-    deformVertexWith(deformBuffers.x, position, normal, tangent);
+    deformVertexWith(deformBuffers.x, range, position, normal, tangent);
 }
 
-void deformPreviousVertex(inout vec3 position, inout vec3 normal, inout vec3 tangent)
+void deformPreviousVertex(ivec4 range, inout vec3 position, inout vec3 normal, inout vec3 tangent)
 {
-    deformVertexWith(deformBuffers.z, position, normal, tangent);
+    deformVertexWith(deformBuffers.z, range, position, normal, tangent);
 }

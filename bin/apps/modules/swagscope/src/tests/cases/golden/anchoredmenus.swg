@@ -246,6 +246,20 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
     assertScopeAnchoredMenu(ref host, window, explorer.modeMenu, "menus.explorer.mode")
 }
 
+// The sort sheet shows one selected criterion and one descending-order switch.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window   = boardWindow(ref host, true, films: false, width: 880, height: 560)
+    let explorer = unwrap window.explorer
+    explorer.entries.add({name: "Reports", path: "Reports", directory: true, attempted: true})
+    explorer.entries.add({name: "Notes.txt", path: "Notes.txt", attempted: true})
+    showBoard(ref host, window, "Projects", "Documents")
+    explorer.sortBy(3, true)
+    assertScopeAnchoredMenu(ref host, window, explorer.sortButton, "menus.explorer.sort.paper")
+}
+
 #[Swag.TestTag("golden")]
 #test
 {

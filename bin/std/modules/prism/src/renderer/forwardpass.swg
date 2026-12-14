@@ -131,12 +131,36 @@ impl MaterialRecord
     }
 }
 
-// The transforms of one instance, as the forward shaders read them from the frame's draw table,
-// in std430 layout.
+// The transforms and deformation range of one instance in the forward shader's std430 table.
 struct DrawRecord
 {
     model:        Matrix4x4
-    normalMatrix: Matrix4x4
+    normalMatrix: [3] Vector4
+    deformation:  [4] u32     // First joint element, joint count, first weight element, weight count.
+}
+
+#assert(#offsetof(DrawRecord.normalMatrix) == 64)
+#assert(#offsetof(DrawRecord.deformation) == 112)
+#assert(#sizeof(DrawRecord) == 128)
+
+impl DrawRecord
+{
+    // Updates the record after its transform or deformation range changed.
+    mtd refresh(world: *const RenderWorld, slot: u64, uploaded: bool)->bool
+    {
+        let model = ref world.transforms[slot]
+        let range = world.deformationOf(slot)
+        let deformation: [4] u32 = [range.joints, world.jointCounts[slot], range.weights, world.weightCounts[slot]]
+        if uploaded and Memory.bytesEqual(ref .model, model) and Memory.bytesEqual(ref .deformation, ref deformation)
+        {
+            return false
+        }
+
+        .model       = deref model
+        .deformation = deformation
+        Memory.copy(ref .normalMatrix, ref world.normalMatrices[slot], 3 * #sizeof(Vector4))
+        return true
+    }
 }
 
 // The push constants of a forward draw, as the prelude of the forward shaders declares them.
@@ -186,8 +210,8 @@ struct Vertex
 //
 // `slots` is the position of `keys[0]` in the frame's [[DrawSlotTable]], or `DrawSlotTable.None`.
 // With a position, consecutive draws that differ only by their instance become one instanced
-// draw that reads its instances from the table. A deformed draw, and a G-buffer draw, which reads
-// the previous transform of its instance at its position, stay single. Every draw pushes
+// draw that reads its instances and deformation ranges from the table. A G-buffer draw, which
+// reads the previous transform of its instance at its position, stays single. Every draw pushes
 // `frameRecord`, the buffer table entry of the pass's [[FrameRecord]].
 func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, frameRecord: u32, slots: u32 = DrawSlotTable.None)
 {
@@ -254,7 +278,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         }
 
         let deformed = pipelines.key(drawn).has(ShaderKey.DeformedBit)
-        let run      = merges and not deformed ? sameDraws(renderer, keys, position, item.primitive, state) : 1
+        let run      = merges ? sameDraws(renderer, keys, position, item.primitive, state) : 1
         constants.drawIndex     = run > 1 ? slots + cast(u32, position) : item.instance
         constants.drawSlots     = run > 1 ? renderer.drawSlots.entry : 0
         constants.materialIndex = gpu.material
@@ -263,7 +287,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         constants.drawPosition  = slots != DrawSlotTable.None ? slots + cast(u32, position) : 0
         if deformed
         {
-            let deform = renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices)
+            let deform = renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices, instanced: run > 1)
             commands.setPushConstants(DeformedConstants{constants, deform})
         }
         else

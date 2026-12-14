@@ -204,9 +204,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   a frame, submission from 48–57 to 0.5 ms and recording from 8–9 to 0.8 ms; images are
   bit-identical. The depth prepass, shading and shadow passes merge; transparent, picking and
   transmission-depth draws stay single.
-- Next: the G-buffer pass still draws one instance per call, because it binds each instance's
-  previous transform as a uniform block: read previous transforms from a table indexed like the
-  draw table so it merges too. Deformed draws bind their own vertex streams and stay single.
+- Next: the G-buffer pass binds each instance's previous transform as a uniform block. Read
+  previous transforms from a table indexed like the draw table so those draws can merge.
 - Next: build parent clusters that simplify across internal region boundaries while retaining
   the group's outer edges. Prism can already choose between whole-primitive LODs and the
   visible pages of a dense static primitive. Its independent regional LOD chains lock shared
@@ -614,8 +613,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the world position (`ShaderKey.FlatNormalBit`, tested in `tests/cases/integration/materials.swg`).
   Remaining, by scene: MultiUVTest 0.0190 and VertexColorTest 0.0126 show a uniform shift of 1 to
   3 codes on flat diffuse faces, the L2 harmonics against the viewer's Lambertian cube;
-  NodePerformanceTest 0.0137 (IoU 0.84) is sub-pixel geometry, where the box resolve of HDR
-  samples weighs bright samples more than the reference's resolve of display values.
+  NodePerformanceTest 0.0137 (IoU 0.84) is sub-pixel geometry, measured while a box resolve of
+  HDR samples weighed bright samples more than the reference's resolve of display values (now
+  tone-mapped weights, below; not yet scored again).
 - Decision: the specular cube is prefiltered by filtered importance sampling (Colbert and
   Krivanek) whose samples read the radiance mip one level finer than their footprint, with 256
   samples per texel on the sharpest filtered level and twice as many on each rougher one (the
@@ -687,10 +687,29 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Headless tests cover eviction order, the budget at open and after a write, recency on read,
   old keys, the legacy files, a reader polling a file while it is written, and a drop with a
   write in flight. The bake still waits for the GPU to read the cubes back.
+- Decision: the multisampled scene color resolves with tone-mapped weights (Karis): each covered
+  sample weighs `alpha / (alpha + luma)` of its premultiplied radiance, which averages
+  `c / (1 + luma(c))` and inverts it, while the coverage in alpha stays the plain average the
+  output pass composites with (`src/renderer/shaders/sceneresolve.frag`). The device contract
+  gained a custom resolve (`TargetDesc.resolve`): the Vulkan device leaves color image zero out
+  of the attachment resolve and, once the last part of each pass over the target ends, draws the
+  pipeline into it with the multisampled image on unit zero, so every reader of the resolved image
+  (output pass, TAA and upscalers, screen-space copies, transmission copy, readbacks) sees the
+  weighted value. A single-sample target, or a device that cannot sample that sample count,
+  ignores it. Tested by `tests/cases/integration/sceneresolve.swg` (lavapipe: every pixel of a
+  bright edge over a dark opaque background equals the analytic weighted value for the covered
+  samples the box resolve counts; over uncovered samples the coverage stays the box share) and by
+  the recorded wiring in `tests/cases/functional/renderer.swg`.
+- Cost: on lavapipe (4 shared cores) a cleared pass over a 1280 by 720 target of four RGBA16F
+  samples takes 14 to 15 ms with the attachment resolve and 20 to 25 ms with the tone-mapped one;
+  a pbr-material-gallery frame at 1280 by 720 (screen-space effects off, read back) moved within
+  the noise, 211 to 218 ms best and 252 to 256 ms median against 211 to 212 and 258 to 268 ms.
+  The resolve runs after every pass over the scene color, the depth prepass included, whose
+  result the forward pass replaces: as the attachment resolve did.
 - Next: raise the sheen samples, or spend them by level as the specular filter does, once
-  measured on fabric scenes (64 samples still err by a quarter on a small sun). Resolve the scene color with
-  tone-mapped weights (or a custom resolve) so bright edges do not alias, which a box resolve of HDR
-  values does. Extract the sun of an HDR environment into a directional light instead of clamping
+  measured on fabric scenes (64 samples still err by a quarter on a small sun). Resolve the scene
+  color only after the passes whose result a reader takes (not after the depth prepass), and score
+  NodePerformanceTest again with the tone-mapped resolve. Extract the sun of an HDR environment into a directional light instead of clamping
   radiance beyond the 16-bit float range (which would also remove the sun aliasing above), and
   dering the harmonics. Score the Compare* and assets tiers against the Sample Viewer under its own
   environment once std.prism.018 can render it.
@@ -3022,6 +3041,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   2.8. Sampling stays on the CPU: the boxes culling reads and the items the nodes place need the
   posed hierarchy on the CPU in the same frame, so sampling on the GPU would add a readback, or
   GPU culling of deformed instances, to save at most a third of the work.
+- Evidence: opaque depth, shading and shadow passes can batch deformed instances of one
+  primitive. At 1,000 Fox on Arc, the repeat's median CPU submission fell from 0.37–0.40 to
+  0.13–0.14 ms and the median frame period from 5.18–5.30 to 4.69–4.75 ms.
+  [Scale report](../docs/reports/prism/intel-arc-scale.md#instanced-skinned-and-morphed-draws)
 - Evidence: benchmark of 2026-12-11 (std.prism.018), each scene posed with the clips the Sample
   Viewer selects at time zero: the animation tier scores a mean FLIP of 0.0131 with IoU 0.994
   (0.692 at rest pose in the first run); Fox 0.0033, MorphStressTest 0.0046, InterpolationTest

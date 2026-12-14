@@ -31,7 +31,7 @@ impl ViewerHomeRow
 
         return func|row = me, shape|(host, painter, tile)->bool
         {
-            row.framing.paint(host, painter, row.texture, tile, shape, .Attention)
+            row.framing.paint(host, painter, row.texture, tile, shape)
             return true
         }
     }

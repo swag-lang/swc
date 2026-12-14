@@ -60,7 +60,6 @@ using Core, Gui
     explorer.setMode(.Large)
     explorer.forceBoard(true, .Grid)
     explorer.setArtworkSource(.Local)
-    explorer.setThumbnailCrop(.None)
     explorer.setTileCaption(false)
     explorer.setKindFilter(.Documents)
     explorer.filter.setText("item")
@@ -74,7 +73,6 @@ using Core, Gui
     explorer.navigate(second)
     completeExplorer(ref host, explorer)
     explorer.setMode(.Names)
-    explorer.setThumbnailCrop(.Entropy)
     explorer.setKindFilter(.All)
     explorer.filter.setText("")
     explorer.sortBy(0, false)
@@ -84,7 +82,6 @@ using Core, Gui
     Swag.require(explorer.mode == .Large and explorer.forced and explorer.forcedBoard == .Grid)
     Swag.require(explorer.artworkSource == .Local and explorer.kindFilter == .Documents)
     Swag.require(not explorer.showTileCaption)
-    Swag.require(explorer.thumbnailCrop == .None)
     Swag.require(explorer.sortColumn == 2 and explorer.descending and explorer.filter.text() == "item")
     Swag.require(explorer.selected < explorer.entries.count and explorer.entries[explorer.selected].path == selected)
     Swag.require(explorer.scroll.scrollPosition() == scroll)
@@ -95,7 +92,6 @@ using Core, Gui
     let state = unwrap window.privacy.folderView(first, "")
     Swag.require(state.mode == .Large and
                  not state.showTileCaption and
-                 state.crop == .None and
                  state.descending and
                  state.query == "item")
 }

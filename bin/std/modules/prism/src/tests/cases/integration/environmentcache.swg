@@ -251,6 +251,7 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
     for index in 2
     {
         var renderer = expect Renderer.create(gpu, {cook: {directory: directory}})
+        renderer.settings.solarSky.enabled = false
         Swag.require(renderer.environments.count == 0)
         var world: RenderWorld
         expect renderer.render(ref world, {}, target, {0, 0, 0, 1})

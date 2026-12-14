@@ -207,7 +207,7 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
 
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    let target         = expect gpu.createTarget({width: 64, height: 64})
+    let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
     renderer.settings.neutralLighting = true

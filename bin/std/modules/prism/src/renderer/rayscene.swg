@@ -64,12 +64,12 @@ struct TracedMaterial
 // One instance of a primitive in the world: 112 bytes.
 struct TracedInstance
 {
-    toWorld:      [3] Vector4  // Rows of the affine transform to the world, for column vectors.
-    toObject:     [3] Vector4  // Rows of its inverse.
+    toWorld:      [3] Vector4     // Rows of the affine transform to the world, for column vectors.
+    toObject:     [3] Vector4     // Rows of its inverse.
     primitive:    u32
-    coverageSeed: u32  // Identity of a blended placement before the hierarchy orders its leaves.
-    offset:       f32  // How far the traced surface may lie from the drawn one, in world units: the error of a proxy level times the instance's largest scale.
-    deforming:    u32  // The raster surface uses a skin or morph pose: probe traces skip it.
+    coverageSeed: u32     // Identity of a blended placement before the hierarchy orders its leaves.
+    offset:       f32     // How far the traced surface may lie from the drawn one, in world units: the error of a proxy level times the instance's largest scale.
+    deforming:    u32     // The raster surface uses a skin or morph pose: probe traces skip it.
 }
 
 // Where the geometry of one primitive lies in the arrays of a [[RayScene]].
@@ -324,8 +324,8 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
                 // Reuse the bin labels computed for this split. The finished suffix is no
                 // longer visited, so only the bin of the swapped-in item needs to be copied.
                 let pivot = cast(u8, bestBin)
-                var i = task.start
-                var j = task.end
+                var i     = task.start
+                var j     = task.end
                 while i < j
                 {
                     if itemBins[i] <= pivot
@@ -336,8 +336,8 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
                     {
                         j -= 1
                         let swapped = order[i]
-                        order[i] = order[j]
-                        order[j] = swapped
+                        order[i]    = order[j]
+                        order[j]    = swapped
                         itemBins[i] = itemBins[j]
                     }
                 }
@@ -449,39 +449,39 @@ struct RayScene
     // Placement and emissive tables are reusable across views of the same world.
     preparedPlacement: u64
     preparedOffsets:   bool
-    tlasNodes:        Array!{BvhNode}
-    instances:        Array!{TracedInstance}
-    instanceBoxes:    Array!{Bounds}
-    instanceOrder:    Array!{u32}
-    instanceRevision: u64     // Changes when the instance records or their leaf order may have changed.
-    ordered:          Array!{TracedInstance}     // `instances` in the order of the leaves of `tlasNodes`.
-    lights:           Array!{EmissiveTriangle}
-    lightWeights:     Array!{f32}
-    lightTable:       AliasTable
-    punctual:         Array!{TracedLight}
+    tlasNodes:         Array!{BvhNode}
+    instances:         Array!{TracedInstance}
+    instanceBoxes:     Array!{Bounds}
+    instanceOrder:     Array!{u32}
+    instanceRevision:  u64     // Changes when the instance records or their leaf order may have changed.
+    ordered:           Array!{TracedInstance}     // `instances` in the order of the leaves of `tlasNodes`.
+    lights:            Array!{EmissiveTriangle}
+    lightWeights:      Array!{f32}
+    lightTable:        AliasTable
+    punctual:          Array!{TracedLight}
     frameDirectionals: Array!{TracedLight}
     frameLocalLights:  Array!{TracedLight}
-    frame:            TraceFrameData
+    frame:             TraceFrameData
 
     // GPU copies.
-    blasNodeArray:      ElementArray
-    vertexArray:        RayVertexStorage
-    triangleArray:      ElementArray
-    primitiveArray:     ElementArray
-    materialArray:      ElementArray
-    materialsDirty:     DirtyRecords     // Entries of `materials` that `materialArray` does not hold yet.
-    tlasNodeArray:      ElementArray
-    instanceArray:      ElementArray
-    lightArray:         ElementArray
-    lightTableArray:    ElementArray
-    punctualArray:      ElementArray
-    frameArray:         ElementArray
-    environmentCube:    Descriptor
-    environmentSampler: Descriptor
-    environmentShown:   maybe *const Environment     // Environment whose radiance cube is bound.
-    brdfTexture:        TextureHandle
-    brdfDescriptor:     Descriptor
-    uploaded:           bool     // Whether `upload` ran since the last release.
+    blasNodeArray:       ElementArray
+    vertexArray:         RayVertexStorage
+    triangleArray:       ElementArray
+    primitiveArray:      ElementArray
+    materialArray:       ElementArray
+    materialsDirty:      DirtyRecords     // Entries of `materials` that `materialArray` does not hold yet.
+    tlasNodeArray:       ElementArray
+    instanceArray:       ElementArray
+    lightArray:          ElementArray
+    lightTableArray:     ElementArray
+    punctualArray:       ElementArray
+    frameArray:          ElementArray
+    environmentCube:     Descriptor
+    environmentSampler:  Descriptor
+    environmentShown:    maybe *const Environment     // Environment whose radiance cube is bound.
+    brdfTexture:         TextureHandle
+    brdfDescriptor:      Descriptor
+    uploaded:            bool     // Whether `upload` ran since the last release.
     hasBlendedMaterials: bool
 }
 
@@ -497,9 +497,9 @@ impl RayScene
     const ShadowFilterFlag         = 16_u32
     const BlendedFlag              = 32_u32
     const SpecularTransmissionFlag = 64_u32
-    const ThinGlassFlag             = 128_u32
-    const TextureMappingFlag      = 256_u32   // The next seven bits mark the affine mappings.
-    const ClosedGlassFlag           = 32768_u32
+    const ThinGlassFlag            = 128_u32
+    const TextureMappingFlag       = 256_u32     // The next seven bits mark the affine mappings.
+    const ClosedGlassFlag          = 32768_u32
     const AlphaFlags               = MaskedFlag | BlendedFlag
     const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag | ThinGlassFlag
     private const SkinDeformation  = 1_u8
@@ -507,9 +507,13 @@ impl RayScene
 
     func isThinGlass(material: Material)->bool
     {
-        return not material.unlit and material.transmission == 1 and material.metallic == 0 and
-               material.roughness == 0 and material.volume.thickness == 0 and
-               material.alphaMode != .Blend and not material.texture(.Transmission).isPresent()
+        return not material.unlit and
+               material.transmission == 1 and
+               material.metallic == 0 and
+               material.roughness == 0 and
+               material.volume.thickness == 0 and
+               material.alphaMode != .Blend and
+               not material.texture(.Transmission).isPresent()
     }
 
     // An update takes the staged proxies once they hold this many triangles, or once the oldest
@@ -565,12 +569,12 @@ impl RayScene
         .leaving.clear()
         .entered.clear()
         .left.clear()
-        .stagedTriangles = 0
-        .waited          = 0
-        .garbage         = 0
-        .counters        = {}
-        .pendingUpload   = false
-        .uploaded        = false
+        .stagedTriangles     = 0
+        .waited              = 0
+        .garbage             = 0
+        .counters            = {}
+        .pendingUpload       = false
+        .uploaded            = false
         .hasBlendedMaterials = false
     }
 
@@ -790,10 +794,18 @@ internal impl RayScene
         let material = ref .materials[index]
         switch slot
         {
-        case cast(u32, TextureSlot.BaseColor):         material.textures[0] = texture
-        case cast(u32, TextureSlot.MetallicRoughness): material.textures[1] = texture
-        case cast(u32, TextureSlot.Normal):           material.textures[2] = texture
-        case cast(u32, TextureSlot.Emissive):          material.textures[3] = texture
+        case cast(u32, TextureSlot.BaseColor):
+            material.textures[0] = texture
+
+        case cast(u32, TextureSlot.MetallicRoughness):
+            material.textures[1] = texture
+
+        case cast(u32, TextureSlot.Normal):
+            material.textures[2] = texture
+
+        case cast(u32, TextureSlot.Emissive):
+            material.textures[3] = texture
+
         case cast(u32, TextureSlot.Opacity):
             if not (material.flags & AlphaFlags)
             {
@@ -802,7 +814,8 @@ internal impl RayScene
 
             material.opacityTexture = texture
 
-        case cast(u32, TextureSlot.DiffuseTransmission), cast(u32, TextureSlot.DiffuseTransmissionColor):
+        case cast(u32, TextureSlot.DiffuseTransmission),
+             cast(u32, TextureSlot.DiffuseTransmissionColor):
             if not (material.flags & DiffuseTransmissionFlag)
             {
                 return
@@ -909,16 +922,19 @@ internal impl RayScene
         }
 
         .waited += 1
-        if not last and .leaving.isEmpty() and .stagedTriangles < BatchTriangles and .waited < BatchFrames
+        if not last and
+           .leaving.isEmpty() and
+           .stagedTriangles < BatchTriangles and
+           .waited < BatchFrames
         {
             return false
         }
 
         clock.start()
         .preparedPlacement = 0
-        .keptNodes     = .blasNodes.count
-        .keptVertices  = .vertices.count
-        .keptTriangles = .triangles.count
+        .keptNodes         = .blasNodes.count
+        .keptVertices      = .vertices.count
+        .keptTriangles     = .triangles.count
         for primitive in .leaving
         {
             .remove(primitive)
@@ -959,18 +975,21 @@ internal impl RayScene
         else
         {
             try .blasNodeArray.writeGrowing(device, elementsOf(.blasNodes.toSlice()), .keptNodes * 2)
-            try .vertexArray.write(device, elementsOf(.vertices.toSlice()), device.features().maxStorageBufferBytes,
-                                   kept: .keptVertices * 3, growing: true)
+            try .vertexArray.write(device,
+                                   elementsOf(.vertices.toSlice()),
+                                   device.features().maxStorageBufferBytes,
+                                   kept: .keptVertices * 3,
+                                   growing: true)
             try .triangleArray.writeGrowing(device, elementsOf(.triangles.toSlice()), .keptTriangles)
         }
 
         try .primitiveArray.write(device, elementsOf(.primitives.toSlice()))
         .pendingUpload        = false
         .counters.compactions += cast(u32, .compacted)
-        .revision            += 1
-        .counters.updates    += 1
-        .counters.lastUpdate = clock.elapsedMicroseconds()
-        .counters.updateTime += .counters.lastUpdate
+        .revision             += 1
+        .counters.updates     += 1
+        .counters.lastUpdate  = clock.elapsedMicroseconds()
+        .counters.updateTime  += .counters.lastUpdate
     }
 
     // Returns the counters of the traced scene.
@@ -1002,6 +1021,7 @@ private impl RayScene
 
         // The upload can fail after modifying the cache. Publish only once all tables are ready.
         .preparedPlacement = 0
+
         // The records may stay identical after a placement revision, for example after moving a light.
         // Compare both inputs exactly: a rotation can preserve the box but change the hit.
         var changed = .tlasNodes.isEmpty()
@@ -1019,13 +1039,14 @@ private impl RayScene
 
             let transform = world.transforms[slot]
             let toWorld   = affineRows(transform)
+
             // The rows of the normal matrix are the inverse's columns for the shader.
-            let inverse   = world.normalMatrices[slot].m
+            let inverse = world.normalMatrices[slot].m
             let toObject: [3] Vector4 = [{inverse[0, 0], inverse[0, 1], inverse[0, 2], inverse[0, 3]},
                                          {inverse[1, 0], inverse[1, 1], inverse[1, 2], inverse[1, 3]},
                                          {inverse[2, 0], inverse[2, 1], inverse[2, 2], inverse[2, 3]}]
-            let skin      = world.jointCounts[slot] != 0 ? SkinDeformation : 0_u8
-            let morph     = world.weightCounts[slot] != 0 ? MorphDeformation : 0_u8
+            let skin  = world.jointCounts[slot] != 0 ? SkinDeformation : 0_u8
+            let morph = world.weightCounts[slot] != 0 ? MorphDeformation : 0_u8
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
             {
                 var instance = TracedInstance{toWorld: toWorld, toObject: toObject, primitive: cast(u32, primitive)}
@@ -1140,9 +1161,9 @@ private impl RayScene
 
         for placement, index in world.placements where world.contains(placement)
         {
-            let node = world.placementNodes[index]
-            let ordinal = cast(u32, index) - world.nodePlacements[node]
-            let source = world.placementSources[index]
+            let node     = world.placementNodes[index]
+            let ordinal  = cast(u32, index) - world.nodePlacements[node]
+            let source   = world.placementSources[index]
             let authored = source != Swag.U32.Max and not reused.contains(source)
             let identity: [3] u32 = [authored ? source : node, ordinal, authored ? 2 : 1]
             result[placement.slot] = Hash.hash32(identity)
@@ -1327,12 +1348,15 @@ private impl RayScene
                 result.flags |= ThinGlassFlag
             }
 
-            if material.volume.thickness > 0 and material.alphaMode == .Opaque and
-               material.metallic == 0 and material.roughness < GlassRefractionPass.MaxRoughness and
-               material.dispersion == 0 and not material.texture(.Thickness).isPresent()
+            if material.volume.thickness > 0 and
+               material.alphaMode == .Opaque and
+               material.metallic == 0 and
+               material.roughness < GlassRefractionPass.MaxRoughness and
+               material.dispersion == 0 and
+               not material.texture(.Thickness).isPresent()
             {
                 result.flags |= ClosedGlassFlag
-                let color = material.volume.attenuationColor
+                let color    = material.volume.attenuationColor
                 let distance = material.volume.attenuationDistance
                 result.volumeAbsorption = {color.x, color.y, color.z, distance < Swag.F32.Inf ? distance : 0}
             }
@@ -1374,7 +1398,7 @@ private impl RayScene
             let reference = material.texture(slot)
             if reference.isPresent() and not reference.transform.isIdentity()
             {
-                result.flags |= TextureMappingFlag << cast(u32, i)
+                result.flags       |= TextureMappingFlag << cast(u32, i)
                 result.mappings[i] = TextureMapping.of(reference)
             }
         }

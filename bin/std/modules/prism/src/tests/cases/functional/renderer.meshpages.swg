@@ -93,8 +93,8 @@ func checkRegionSeams(mesh: *StreamedMesh)
     let gpu:    IDevice = ref device
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
-    let near          = pageTestCamera()
-    var damagedPath: String
+    let near = pageTestCamera()
+    var damagedPath:   String
     var damagedOffset: u64
 
     for run in 2
@@ -103,7 +103,7 @@ func checkRegionSeams(mesh: *StreamedMesh)
         far.distance = 100
         var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
         renderer.settings.screenSpace.enabled = false
-        renderer.settings.shadows.enabled = false
+        renderer.settings.shadows.enabled     = false
         renderer.setMeshLevelFade(0)
         expect renderer.upload(ref scene)
 
@@ -136,8 +136,8 @@ func checkRegionSeams(mesh: *StreamedMesh)
         Swag.require(close.drawnTriangles > 0 and close.drawnTriangles < mesh.levels[0].indexCount / 3)
         Swag.require(close.loader.bytesRead - coarse.loader.bytesRead < mesh.levels[0].part.size * 2 / 3, "the close view read whole-mesh detail")
 
-        let demand = ref (unwrap renderer.meshStreaming).pageDemand[0]
-        let region = ref mesh.regions[demand.region]
+        let demand       = ref (unwrap renderer.meshStreaming).pageDemand[0]
+        let region       = ref mesh.regions[demand.region]
         let damagedChunk = region.levels[region.wanted].chunk
 
         var expected: Array!{bool}
@@ -227,7 +227,7 @@ func checkRegionSeams(mesh: *StreamedMesh)
     {
         var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
         renderer.settings.screenSpace.enabled = false
-        renderer.settings.shadows.enabled = false
+        renderer.settings.shadows.enabled     = false
         renderer.setMeshLevelFade(0)
         expect renderer.upload(ref scene)
         drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => (unwrap renderer.meshStreaming).meshes[0].regionsFailed)

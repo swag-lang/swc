@@ -8,8 +8,8 @@ using Core, Core.Math
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
     renderer.settings.neutralLighting = true
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
@@ -40,9 +40,11 @@ using Core, Core.Math
         {
         case .SetPushConstants where command.dataSize == #sizeof(ForwardConstants):
             Memory.copy(ref constants, (unwrap pass.uniforms.buffer) + command.dataOffset, #sizeof(ForwardConstants))
+
         case .DrawIndexed:
-            draws += 1
+            draws     += 1
             instances = command.instances
+
         default:
             break
         }
@@ -81,15 +83,15 @@ using Core, Core.Math
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
     renderer.settings.neutralLighting = true
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
 
-    var scene = screenCube()
+    var scene     = screenCube()
     let primitive = ref scene.meshes[0].primitives[0]
-    var skin: SkinInfluences
+    var skin:  SkinInfluences
     var morph: MorphTarget
     for primitive.positions.count
     {
@@ -107,10 +109,10 @@ using Core, Core.Math
     var world: RenderWorld
     world.extract(ref scene)
 
-    let middle = Matrix4x4.createTranslation({2, 0, 0})
-    let left   = world.addDeformed(0, Matrix4x4.createIdentity(), jointCount: 1, weightCount: 2)
-    let right  = world.addDeformed(0, middle, jointCount: 2, weightCount: 1)
-    let mirror = Matrix4x4.createScale({-1, 1, 1}).multiplied(Matrix4x4.createTranslation({4, 0, 0}))
+    let middle   = Matrix4x4.createTranslation({2, 0, 0})
+    let left     = world.addDeformed(0, Matrix4x4.createIdentity(), jointCount: 1, weightCount: 2)
+    let right    = world.addDeformed(0, middle, jointCount: 2, weightCount: 1)
+    let mirror   = Matrix4x4.createScale({-1, 1, 1}).multiplied(Matrix4x4.createTranslation({4, 0, 0}))
     let mirrored = world.addDeformed(0, mirror, jointCount: 1, weightCount: 1)
     var camera: OrbitCamera
     camera.fit(world.bounds())
@@ -131,8 +133,8 @@ using Core, Core.Math
     }
 
     Swag.require(merged == 1 and singles == 1)
-    let leftRecord = renderer.drawRecords[left.slot].deformation
-    let rightRecord = renderer.drawRecords[right.slot].deformation
+    let leftRecord   = renderer.drawRecords[left.slot].deformation
+    let rightRecord  = renderer.drawRecords[right.slot].deformation
     let mirrorRecord = renderer.drawRecords[mirrored.slot].deformation
     Swag.require(leftRecord == [0, 1, 3, 2])
     Swag.require(rightRecord == [4, 2, 10, 1])

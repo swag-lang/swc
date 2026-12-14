@@ -125,7 +125,7 @@ func changeWorld(thread: *const Threading.Thread)
 
         for 4
         {
-            state = state * 1664525 + 1013904223
+            state = state * #wrap 1664525 + #wrap 1013904223
             let index = BandSlots + (state >> 8) % (cast(u32, run.handles.count) - BandSlots)
             run.source.setTransform(run.handles[index], Matrix4x4.createTranslation({x, 0, 1}))
         }

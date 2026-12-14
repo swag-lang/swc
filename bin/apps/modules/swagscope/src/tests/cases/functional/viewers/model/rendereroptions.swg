@@ -58,7 +58,7 @@ func rendererRow(grid: *PropertiesCtrl, data: *void)->*PropertiesItem
 // setting by its dotted path, through the fields the options embed.
 #test
 {
-    var options: Prism.RenderOptions
+    var options:   Prism.RenderOptions
     let arguments: [?] string = ["--render.volumetricFog.enabled", "true", "--render.globalIllumination.enabled", "false", "--quality", "Low"]
     discard expect CommandLine.parse(ref options, arguments)
     Swag.require(options.volumetricFog.enabled and not options.globalIllumination.enabled)

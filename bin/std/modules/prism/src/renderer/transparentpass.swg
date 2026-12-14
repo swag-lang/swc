@@ -22,9 +22,10 @@ impl TransmissionRegion
 
     func projected(low, high: Vector2, width, height: u32)->TransmissionRegion
     {
-        let size = Vector2{cast(f32, width), cast(f32, height)}
+        let size  = Vector2{cast(f32, width), cast(f32, height)}
         let first = (low * 0.5 + Vector2{0.5, 0.5}) * size
         let last  = (high * 0.5 + Vector2{0.5, 0.5}) * size
+
         // Pad by a pixel for rasterization rounding, then clamp to the view.
         return {cast(u32, Math.clamp(Math.floor(first.x) - 1, 0, size.x)),
                 cast(u32, Math.clamp(Math.floor(first.y) - 1, 0, size.y)),
@@ -43,6 +44,7 @@ impl TransmissionRegion
         let top    = cast(s32, cast(u64, .top) * nextHeight / height)
         let right  = cast(u32, (cast(u64, .right) * nextWidth + width - 1) / width)
         let bottom = cast(u32, (cast(u64, .bottom) * nextHeight + height - 1) / height)
+
         // Include neighbors at the boundary of the filter's floating-point weights.
         return {cast(u32, Math.max(left - 1, 0)), cast(u32, Math.max(top - 1, 0)),
                 Math.min(right + 1, nextWidth), Math.min(bottom + 1, nextHeight)}
@@ -87,7 +89,7 @@ struct TransmissionCopyPass
     refresh:    PipelineHandle     // Updates a region of an existing copy through a storage image.
     region:     TransmissionRegion
     sampler:    Descriptor     // Sampler table entry the scene color is read with.
-    width:      u32     // Size of the first level of the copy.
+    width:      u32            // Size of the first level of the copy.
     height:     u32
     sceneColor: GraphResource     // Resolved scene color behind the glass.
     copy:       GraphResource     // Mip-chained texture it fills.
@@ -98,7 +100,7 @@ impl IRenderPass for TransmissionCopyPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
-        let copy = graph.texture(.copy)
+        let copy   = graph.texture(.copy)
         var region = TransmissionRegion.full(.width, .height)
         if .refresh.isValid()
         {
@@ -134,13 +136,13 @@ impl IRenderPass for TransmissionCopyPass
 
         commands.setPipeline(.downsample)
         let levels = 32 - Math.leadingZeros(Math.max(.width, .height))
-        var width = .width
+        var width  = .width
         var height = .height
         for level in 1_u32 until levels
         {
             let nextWidth  = Math.max(width >> 1, 1)
             let nextHeight = Math.max(height >> 1, 1)
-            region          = region.downsampled(width, height, nextWidth, nextHeight)
+            region = region.downsampled(width, height, nextWidth, nextHeight)
             let source      = graph.storageDescriptor(.copy, level - 1)
             let destination = graph.storageDescriptor(.copy, level)
             commands.setPushConstants(DownsampleConstants{source.index, destination.index, 0, 0, region})
@@ -177,23 +179,23 @@ enum PaneClip
 // do not hide each other; transmissive surfaces that do not blend write depth, as opaque ones.
 struct TransparentPass
 {
-    renderer:     *const Renderer
-    world:        *const RenderWorld
-    frame:        FrameRecord
-    keys:         [..] const u64 = []  // A slice of the sorted transparent draws.
-    color:        GraphResource     // Scene color it draws into.
-    transmission: GraphResource     // Copy of the opaque scene, when a draw refracts.
-    opaqueDepth:  GraphResource     // Depth for rejecting foreground samples when the G-buffer exists.
-    visibility:   GraphResource     // Near-field visibility of the foremost alpha-blended surfaces.
-    reflections:  GraphResource     // Reflections of the foremost transmitting surfaces.
+    renderer:      *const Renderer
+    world:         *const RenderWorld
+    frame:         FrameRecord
+    keys:          [..] const u64 = []     // A slice of the sorted transparent draws.
+    color:         GraphResource           // Scene color it draws into.
+    transmission:  GraphResource           // Copy of the opaque scene, when a draw refracts.
+    opaqueDepth:   GraphResource           // Depth for rejecting foreground samples when the G-buffer exists.
+    visibility:    GraphResource           // Near-field visibility of the foremost alpha-blended surfaces.
+    reflections:   GraphResource           // Reflections of the foremost transmitting surfaces.
     filteredGlass: GlassReflectionFilter
-    refraction:   GraphResource     // Sky radiance through the exit surface of a smooth volume.
-    paneDepth:    GraphResource     // Nearest transmissive depth for clipping alpha or glass layers.
-    rearDepth:    GraphResource     // Second pane depth when alpha is split around both panes.
-    paneClip:     PaneClip
-    capture:      AlphaResources
-    unclipped:    [..] const u64 = []  // Draws wholly behind the panes fill the entire transmission source.
-    fog:          GraphResource     // Integrated volumetric fog, which blended surfaces apply at their depth.
+    refraction:    GraphResource     // Sky radiance through the exit surface of a smooth volume.
+    paneDepth:     GraphResource     // Nearest transmissive depth for clipping alpha or glass layers.
+    rearDepth:     GraphResource     // Second pane depth when alpha is split around both panes.
+    paneClip:      PaneClip
+    capture:       AlphaResources
+    unclipped:     [..] const u64 = []     // Draws wholly behind the panes fill the entire transmission source.
+    fog:           GraphResource           // Integrated volumetric fog, which blended surfaces apply at their depth.
 }
 
 impl TransparentPass
@@ -207,7 +209,7 @@ impl IRenderPass for TransparentPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
         let renderer = .renderer
-        var frame = ForwardPass.shadingRecord(renderer, .frame)
+        var frame    = ForwardPass.shadingRecord(renderer, .frame)
         if .visibility.isValid()
         {
             frame.indirectOcclusion[0] = graph.textureDescriptor(.visibility).index
@@ -223,7 +225,7 @@ impl IRenderPass for TransparentPass
         {
             frame.transparentLayers[2] = graph.textureDescriptor(.filteredGlass.color).index
             frame.transparentLayers[3] = graph.textureDescriptor(.filteredGlass.depth).index
-            frame.screenTextures[3]     = renderer.screenSpace.linear.index
+            frame.screenTextures[3]    = renderer.screenSpace.linear.index
         }
 
         if .refraction.isValid()
@@ -283,6 +285,7 @@ impl IRenderPass for TransparentPass
             frame.transmissionDepth[2] = 0
             recordDraws(renderer, .world, .unclipped, .Transparent, commands, graph.writeRecord(commands, frame))
         }
+
         commands.endPass()
     }
 }

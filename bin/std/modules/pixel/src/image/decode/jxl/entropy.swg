@@ -7,7 +7,7 @@
 using Swag, Core, Core.Errors
 
 const MaximumTreeNodes          = 4096
-internal const PropertyCount             = 32
+internal const PropertyCount    = 32
 const MinimumLzSymbol: [4] Tier = [{0, 224}, {0, 512}, {0, 4096}, {15, 8}]
 const MinimumLzLength: [4] Tier = [{0, 3}, {0, 4}, {2, 5}, {8, 9}]
 
@@ -383,8 +383,8 @@ internal func predictionFor(plan: *const ResidualPlan, properties: *const ([Prop
     return node
 }
 
-internal const LzWindow        = 1_u32 << 20
-const NearbyDistances = 120_u32
+internal const LzWindow = 1_u32 << 20
+const NearbyDistances   = 120_u32
 
 internal struct ResidualRun
 {

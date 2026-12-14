@@ -28,15 +28,14 @@ using Core, Core.Math
         }
         """
     let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code},
-                                                      pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+                                                     pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, storage: true}, [])
     defer gpu.destroyTexture(output)
     let destination = expect gpu.createStorageTextureDescriptor(output, 0)
     defer gpu.destroyDescriptor(destination)
 
-    func checkReads(gpu: Prism.IDevice, pipeline: PipelineHandle, output: TextureHandle, destination: Descriptor,
-                    vertices: *const RayVertexStorage, indices: [4] u32, values: [..] const Vector4)
+    func checkReads(gpu: Prism.IDevice, pipeline: PipelineHandle, output: TextureHandle, destination: Descriptor, vertices: *const RayVertexStorage, indices: [4] u32, values: [..] const Vector4)
     {
         var constants: TraceConstants
         constants.sceneTables[1] = vertices.binding()
@@ -281,7 +280,6 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     scene.materials[1].setTexture(.Emissive, {texture: 0, transform: {offset: {0.75, 0}}})
     let dark = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
     Swag.require(dark.x <= clear.x + 5, "the reflected emitter samples its transformed emissive map")
-
 }
 
 // A mirror sees a white emitter through the back of a thin green pane. The pane should filter
@@ -300,9 +298,9 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     var scene = glossyFloorScene()
     scene.materials[1].emissive = {1, 1, 1}
     scene.materials.add(Material{baseColor: {0.1, 0.9, 0.1, 1}, metallic: 0, roughness: 0, transmission: 1})
-    var pane: Primitive
+    var pane:    Primitive
     let corners: [4] Vector3 = [{-2, 1.2, -0.5}, {2, 1.2, -0.5}, {2, 1.2, -2.2}, {-2, 1.2, -2.2}]
-    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
+    let indices: [6] u32     = [0, 1, 2, 0, 2, 3]
     pane.positions.add(corners)
     pane.indices.add(indices)
     for 4

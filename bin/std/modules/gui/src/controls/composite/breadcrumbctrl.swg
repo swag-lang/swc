@@ -53,11 +53,11 @@ struct BreadcrumbCtrl
             arrowPad = 6.0_f32     // Padding on each side of a child-menu arrow.
         }
 
-        sigItemPressed:  SigArray!{func||(*Wnd, u64)}                // Emitted after a level body is activated.
-        sigFillMenu:     SigArray!{func||(*Wnd, u64, *MenuCtrl)}     // Emitted when a level's child menu needs content.
+        sigItemPressed: SigArray!{func||(*Wnd, u64)}     // Emitted after a level body is activated.
+        sigFillMenu:    SigArray!{func||(*Wnd, u64, *MenuCtrl)}     // Emitted when a level's child menu needs content.
         // Adds host-specific entries to the overflow menu before it opens.
         sigFillOverflowMenu: SigArray!{func||(*Wnd, *MenuCtrl)}
-        sigMenuSelected: SigArray!{func||(*Wnd, u64, String)}        // Emitted after a command is selected from a child menu.
+        sigMenuSelected:     SigArray!{func||(*Wnd, u64, String)}     // Emitted after a command is selected from a child menu.
 
         // Emitted after a click on the part of the control no level covers, which is where an
         // address bar offers to type the path instead.

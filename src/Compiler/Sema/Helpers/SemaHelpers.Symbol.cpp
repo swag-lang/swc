@@ -1233,7 +1233,7 @@ namespace
         if (owner && owner->isNamespace() && SemaError::reportForeignPrivate(sema, sema.ctx(), codeRef, idRef, owner))
             return Result::Error;
 
-        auto                diag = SemaError::report(sema, SemaError::unknownMemberDiagnosticId(sema, owner), codeRef);
+        auto diag = SemaError::report(sema, SemaError::unknownMemberDiagnosticId(sema, owner), codeRef);
         diag.addArgument(Diagnostic::ARG_SYM, idRef);
         if (owner)
         {

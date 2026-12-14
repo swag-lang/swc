@@ -270,17 +270,17 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         var post = expect PostProcess.create(gpu)
         defer post.release(gpu)
 
-        const Width = 35_u32
+        const Width  = 35_u32
         const Height = 21_u32
-        var texels: [Width * Height] Vector4
+        var texels:   [Width * Height] Vector4
         var expected: [PostProcess.HistogramBins] u32
         for y in Height
         {
             for x in Width
             {
-                let index = y * Width + x
-                let bin = allBlack or x < Width / 2 ? 0 : index % PostProcess.HistogramBins
-                let stop = PostProcess.MinLog2 + (cast(f32, bin) - 0.5) * PostProcess.RangeLog2 / cast(f32, PostProcess.HistogramBins - 1)
+                let index     = y * Width + x
+                let bin       = allBlack or x < Width / 2 ? 0 : index % PostProcess.HistogramBins
+                let stop      = PostProcess.MinLog2 + (cast(f32, bin) - 0.5) * PostProcess.RangeLog2 / cast(f32, PostProcess.HistogramBins - 1)
                 let luminance = bin == 0 ? 0 : Math.pow(2_f32, stop)
                 texels[index] = {luminance, luminance, luminance, 1}
                 expected[bin] += PostProcess.histogramWeight(x, y, Width, Height, luminance)
@@ -295,8 +295,8 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
         var constants: HistogramConstants
         constants.tables = [post.histogramEntry.index, sourceEntry.index, post.samplerEntry.index, 0]
-        constants.size = [cast(s32, Width), cast(s32, Height), 0, 0]
-        constants.range = {PostProcess.MinLog2, PostProcess.RangeLog2, PostProcess.HistogramWeightBase, PostProcess.HistogramWeightAccent}
+        constants.size   = [cast(s32, Width), cast(s32, Height), 0, 0]
+        constants.range  = {PostProcess.MinLog2, PostProcess.RangeLog2, PostProcess.HistogramWeightBase, PostProcess.HistogramWeightAccent}
         var commands: CommandList
         commands.declareExplicit()
         commands.barrier(Barrier.ofBuffer(post.histogram, .AnyRead, .ShaderWrite))

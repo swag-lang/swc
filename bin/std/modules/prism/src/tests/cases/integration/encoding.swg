@@ -609,8 +609,13 @@ func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, alia
     let separate = transientFrame(device, ref scene, false)
     let aliased  = transientFrame(device, ref scene, true)
     Console.printf("transient memory: % resources, % placed, % bytes alone, % bytes at the busiest pass, % bytes unaliased, % bytes aliased, % bytes of heaps\n",
-                   aliased.memory.resources, aliased.memory.placed, aliased.memory.resourceBytes, aliased.memory.peakBytes,
-                   separate.memory.transientBytes, aliased.memory.transientBytes, aliased.memory.heapBytes)
+                   aliased.memory.resources,
+                   aliased.memory.placed,
+                   aliased.memory.resourceBytes,
+                   aliased.memory.peakBytes,
+                   separate.memory.transientBytes,
+                   aliased.memory.transientBytes,
+                   aliased.memory.heapBytes)
 
     Swag.require(separate.memory.placed == 0 and aliased.memory.placed > 1)
     Swag.require(aliased.memory.resources == separate.memory.resources and aliased.memory.resourceBytes == separate.memory.resourceBytes)

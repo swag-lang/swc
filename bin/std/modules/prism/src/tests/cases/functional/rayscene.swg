@@ -204,7 +204,7 @@ using Core, Core.Math
     var device: RecordingDevice
     device.featureSet.rayQuery = false
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer     = expect Renderer.create(gpu, {cook: {enabled: false}})
     renderer.settings.solarSky.enabled = false
     let settings = RenderSettings{globalIllumination: {enabled: true}}
     expect renderer.upload(ref scene, [settings])
@@ -222,7 +222,7 @@ using Core, Core.Math
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
     Swag.require(renderer.rayScene.instances.count == 3 and renderer.rayScene.frame.counts[0] == 36)
     let revision = renderer.rayScene.instanceRevision
-    let begin = device.bufferWrites.count
+    let begin    = device.bufferWrites.count
     discard world.addLight(Light{kind: .Point, intensity: 10}, Matrix4x4.createTranslation({7, 0, 0}))
     expect renderer.prepareTracedFrame(ref world, {cameraPosition: {3, 0, 0, 1}}, {0, 1, 0})
     Swag.require(renderer.rayScene.instanceRevision == revision)

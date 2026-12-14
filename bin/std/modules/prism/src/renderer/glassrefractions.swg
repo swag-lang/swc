@@ -8,10 +8,10 @@ struct GlassRefractionPass
     const MaxRoughness = 0.08_f32
     const PixelBudget  = 40960_u32
 
-    pipeline:  PipelineHandle
-    constants: TraceConstants
-    output:    GraphResource
-    region:    TransmissionRegion
+    pipeline:    PipelineHandle
+    constants:   TraceConstants
+    output:      GraphResource
+    region:      TransmissionRegion
     paneDepth:   GraphResource
     opaqueDepth: GraphResource
     nearest:     f32

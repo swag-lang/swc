@@ -43,7 +43,6 @@
 <p>Flappy imports <span class="code-inline">gui</span> for the application and window layer, and <span class="code-inline">audio</span> for playback. Their transitive dependencies provide Core utilities and Pixel drawing, but application code should still import every module it uses directly when it owns a normal workspace module.</p>
 <div class="code-block"><span class="SCde"><span class="SCmt">// 'swag@std' resolves 'gui' from the standard workspace under SWAG_PATH.</span>
 <span class="SCmp">#import</span>(<span class="SStr">"gui"</span>, location: <span class="SStr">"swag@std"</span>)
-<span class="SCmp">#load</span>(<span class="SStr">"surface.swg"</span>)
 
 <span class="SCmt">// Import Audio from the same standard workspace.</span>
 <span class="SCmp">#import</span>(<span class="SStr">"audio"</span>, location: <span class="SStr">"swag@std"</span>)
@@ -85,7 +84,14 @@
     <span class="SCmt">// Create one application surface and dispatch its events to 'onEvent'.</span>
     <span class="SCmt">// A smoke run exits after a bounded frame count,</span>
     <span class="SCmt">// which keeps automated example tests non-interactive.</span>
-    <span class="SKwd">try</span> <span class="SFct">runExample</span>(<span class="SNum">254</span>, <span class="SNum">481</span>, title: <span class="SStr">"Flappy Bird"</span>, hook: <span class="SKwd">ref</span> onEvent, canSize: <span class="SKwd">false</span>)
+    <span class="SKwd">var</span> app: <span class="SCst">Gui</span>.<span class="SCst">Application</span>
+    <span class="SKwd">let</span> metrics       = <span class="SCst">Gui</span>.<span class="SCst">ThemeMetrics</span>{}
+    <span class="SKwd">let</span> captionHeight = <span class="SKwd">cast</span>(<span class="STpe">s32</span>, metrics.wnd_SmallCaptionCY)
+    <span class="SKwd">let</span> flags         = <span class="SCst">Gui</span>.<span class="SCst">SurfaceFlags</span>.<span class="SCst">SmallCaption</span> | .<span class="SCst">MinimizeButton</span> | .<span class="SCst">CloseButton</span> | .<span class="SCst">Border</span>
+    <span class="SKwd">let</span> surface       = <span class="SKwd">try</span> app.<span class="SFct">createSurface</span>(<span class="SNum">100</span>, <span class="SNum">100</span>, <span class="SNum">254</span>, <span class="SNum">481</span> + captionHeight, flags, hook: <span class="SKwd">ref</span> onEvent)
+    surface.<span class="SFct">setTitle</span>(<span class="SStr">"Flappy Bird"</span>)
+    surface.<span class="SFct">show</span>()
+    app.<span class="SFct">run</span>()
 }</span></div>
 <h3 id="Global_definitions">Global definitions</h3>
 <h4 id="Constants">Constants</h4>
@@ -445,7 +451,7 @@
 }</span></div>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1193</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1194</div>
 </footer>
 </section>
 </main>

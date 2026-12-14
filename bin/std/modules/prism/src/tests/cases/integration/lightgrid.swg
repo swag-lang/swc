@@ -165,7 +165,11 @@ func compareBuilds(gpu: IDevice, grid: *LightGrid, world: *const RenderWorld, vi
     var result = try listOnGpu(gpu, grid, frame)
     let edge   = requireSameLists(grid, cpuClusters.toSlice(), cpuIndices.toSlice(), result)
     Console.printf("light clusters: % lights, % by % tiles, % entries, % on a boundary\n",
-                   grid.lightCount(), grid.tilesX, grid.tilesY, cpuIndices.count, edge)
+                   grid.lightCount(),
+                   grid.tilesX,
+                   grid.tilesY,
+                   cpuIndices.count,
+                   edge)
     Swag.require(edge * 10000 <= cpuIndices.count, "too many lights differ on cluster boundaries")
     return result
 }
@@ -175,7 +179,7 @@ func compareBuilds(gpu: IDevice, grid: *LightGrid, world: *const RenderWorld, vi
 func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
 {
     var result: #returntype
-    let kinds: [5] LightKind = [.Point, .Spot, .Tube, .Rect, .Disk]
+    let kinds:  [5] LightKind = [.Point, .Spot, .Tube, .Rect, .Disk]
     for count
     {
         var light = Light{kind: kinds[cast(u32, noise.range(0, 4.99))],
@@ -204,7 +208,7 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
+    let gpu:  IDevice = device
     var grid: LightGrid
     defer grid.release(gpu)
 
@@ -218,12 +222,12 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
 
         let size = cast(u32, noise.range(0, 2.99))
         var view = gridView()
-        view.view     = Matrix4x4.createLookAt({noise.range(-8, 8), noise.range(0, 6), noise.range(6, 14)},
-                                               {noise.range(-3, 3), noise.range(-1, 2), noise.range(-10, 0)},
-                                               {0, 1, 0})
-        view.width    = sizes[size, 0]
-        view.height   = sizes[size, 1]
-        view.exposure = noise.range(0.25, 4)
+        view.view = Matrix4x4.createLookAt({noise.range(-8, 8), noise.range(0, 6), noise.range(6, 14)},
+                                           {noise.range(-3, 3), noise.range(-1, 2), noise.range(-10, 0)},
+                                           {0, 1, 0})
+        view.width      = sizes[size, 0]
+        view.height     = sizes[size, 1]
+        view.exposure   = noise.range(0.25, 4)
         view.projection = Matrix4x4.createPerspective(Math.toRadians(noise.range(35, 80)), cast(f32, view.width) / view.height, view.nearPlane, view.farPlane)
         discard expect compareBuilds(gpu, ref grid, ref world, view, refine: set % 2 == 1, frame: cast(u64, set + 1))
     }
@@ -237,7 +241,7 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
+    let gpu:  IDevice = device
     var grid: LightGrid
     defer grid.release(gpu)
 
@@ -270,7 +274,11 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
     let prepareMicros = timer.elapsedMicroseconds()
     let gpuLists      = expect listOnGpu(gpu, ref grid, 2)
     Console.printf("10000 lights, % by % tiles: CPU build % us; GPU build % us on the CPU, then % us from submission to completion\n",
-                   grid.tilesX, grid.tilesY, cpuMicros, prepareMicros, gpuLists.micros)
+                   grid.tilesX,
+                   grid.tilesY,
+                   cpuMicros,
+                   prepareMicros,
+                   gpuLists.micros)
 }
 
 // A renderer that lists its clusters on the GPU draws the same image as one that lists them on the
@@ -289,8 +297,8 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
     let sides: [2] f32 = [30, 2]
     for side, index in sides
     {
-        var square: Primitive
-        let half = side * 0.5
+        var square:  Primitive
+        let half   = side * 0.5
         let height = cast(f32, index)
         let corners: [4] Vector3 = [{-half, height, -half}, {half, height, -half}, {half, height, half}, {-half, height, half}]
         for corner in corners

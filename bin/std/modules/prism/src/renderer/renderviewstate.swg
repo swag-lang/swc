@@ -12,39 +12,39 @@ struct RenderViewSlot
 #[Swag.NoCopy]
 struct RenderViewState
 {
-    solarEnvironment:   maybe *Environment
-    solarHour:          f32
-    solarAtmosphere:    SolarAtmosphere
-    solarColor:         Vector3
-    solarSun:           RenderLight
-    histories:          RenderGraphHistories
-    upscaler:           Upscaler              // Upscale and sharpening of the frame to the output size (std.prism.034).
-    dynamicResolution:  DynamicResolution     // Render scale of the frames to come.
-    measuredFrame:      u64                   // Profiler frame whose time the render scale last took.
-    culling:            ViewCulling            // Slot-ordered camera visibility for the current frame.
-    occlusion:          StreamingOcclusion     // GPU depth feedback for streaming priority.
-    drawItems:          Array!{DrawItem}       // Camera draws followed by the casters of each shadow view.
-    drawSlots:          DrawSlotTable          // Instance of each position of the sorted draw lists, per frame slot.
-    shadowPipelines:    PipelineCache         // Shadow variants of a view with its own bias.
-    shadowBias:         Vector2               // Constant and slope bias baked into shadow pipelines.
-    shadowBiasValid:    bool
-    shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
-    globalIllumination: GlobalIllumination       // Probe volume of the diffuse indirect light (std.prism.023).
-    post:               PostProcess              // Bloom and metered exposure, created by the first frame that asks for them.
-    emissiveLighting:   EmissiveLighting         // Light of the emissive triangles in the raster frame, created by its first frame.
-    frameProfiler:      FrameProfiler            // Measures the jobs and passes of each frame.
-    temporal:           TemporalState            // The previous frame, for the screen-space passes.
-    transparentVisibilityFrame: u64              // Last temporal frame that wrote transparent visibility.
-    glassHistoryFrame:    u64                    // Last temporal frame that wrote reflected radiance for glass.
-    glassHistoryOrigin:   u32                    // Packed origin of that frame's cropped glass grid.
-    screenSpace:        ScreenSpaceLighting      // Screen-space lighting, where the device runs it.
-    contactShadows:     ScreenContactShadows     // Screen-space contact shadows of one scene directional light.
-    tracedReflections:  TracedReflections        // Reflections traced through `rayStructures`, beside the screen-space ones.
-    levelFades:         LevelFades               // Level each draw of a primitive with levels shows, and its crossfades.
-    drawnTriangles:     u64                      // Triangles of the camera's draws of the last frame.
-    occludedDraws:      u64                      // Camera draws omitted after verifying current occlusion.
-    shadowTriangles:    u64                      // Triangles of the casters of every shadow view of the last frame.
-    requestedScale:     f32                      // Override of the settings for the renderer's default view.
+    solarEnvironment:           maybe *Environment
+    solarHour:                  f32
+    solarAtmosphere:            SolarAtmosphere
+    solarColor:                 Vector3
+    solarSun:                   RenderLight
+    histories:                  RenderGraphHistories
+    upscaler:                   Upscaler               // Upscale and sharpening of the frame to the output size (std.prism.034).
+    dynamicResolution:          DynamicResolution      // Render scale of the frames to come.
+    measuredFrame:              u64                    // Profiler frame whose time the render scale last took.
+    culling:                    ViewCulling            // Slot-ordered camera visibility for the current frame.
+    occlusion:                  StreamingOcclusion     // GPU depth feedback for streaming priority.
+    drawItems:                  Array!{DrawItem}       // Camera draws followed by the casters of each shadow view.
+    drawSlots:                  DrawSlotTable          // Instance of each position of the sorted draw lists, per frame slot.
+    shadowPipelines:            PipelineCache          // Shadow variants of a view with its own bias.
+    shadowBias:                 Vector2                // Constant and slope bias baked into shadow pipelines.
+    shadowBiasValid:            bool
+    shadows:                    ShadowMaps               // Shadow views of the current frame and their atlas.
+    globalIllumination:         GlobalIllumination       // Probe volume of the diffuse indirect light (std.prism.023).
+    post:                       PostProcess              // Bloom and metered exposure, created by the first frame that asks for them.
+    emissiveLighting:           EmissiveLighting         // Light of the emissive triangles in the raster frame, created by its first frame.
+    frameProfiler:              FrameProfiler            // Measures the jobs and passes of each frame.
+    temporal:                   TemporalState            // The previous frame, for the screen-space passes.
+    transparentVisibilityFrame: u64                      // Last temporal frame that wrote transparent visibility.
+    glassHistoryFrame:          u64                      // Last temporal frame that wrote reflected radiance for glass.
+    glassHistoryOrigin:         u32                      // Packed origin of that frame's cropped glass grid.
+    screenSpace:                ScreenSpaceLighting      // Screen-space lighting, where the device runs it.
+    contactShadows:             ScreenContactShadows     // Screen-space contact shadows of one scene directional light.
+    tracedReflections:          TracedReflections        // Reflections traced through `rayStructures`, beside the screen-space ones.
+    levelFades:                 LevelFades               // Level each draw of a primitive with levels shows, and its crossfades.
+    drawnTriangles:             u64                      // Triangles of the camera's draws of the last frame.
+    occludedDraws:              u64                      // Camera draws omitted after verifying current occlusion.
+    shadowTriangles:            u64                      // Triangles of the casters of every shadow view of the last frame.
+    requestedScale:             f32                      // Override of the settings for the renderer's default view.
 }
 
 impl RenderViewState

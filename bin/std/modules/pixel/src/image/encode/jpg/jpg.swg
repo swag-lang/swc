@@ -82,8 +82,8 @@ private
     // The entropy coder produces one byte at a time, and appending each of them to a
     // `ConcatBuffer` costs more than the coding itself; staging turns that into one append
     // per full buffer.
-    internal const OutBufSize        = 4096
-    const MaxImageDimension = 65_528
+    internal const OutBufSize = 4096
+    const MaxImageDimension   = 65_528
 
     // Standard prefixes use up to 16 bits and DC amplitudes up to 11 bits.
     internal const PackedLengthShift = 27

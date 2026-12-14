@@ -155,9 +155,9 @@ func cancelledImports()->u32
         var error: Swag.Error
         switch attempt
         {
-        case 0: discard catch Scene.load(gltf) into error
-        case 1: discard catch Scene.load(glb) into error
-        case 2: discard catch Scene.load(glb, deferred) into error
+        case 0:  discard catch Scene.load(gltf) into error
+        case 1:  discard catch Scene.load(glb) into error
+        case 2:  discard catch Scene.load(glb, deferred) into error
         default: discard catch Scene.decode(TriangleObj, "triangle.obj") into error
         }
 

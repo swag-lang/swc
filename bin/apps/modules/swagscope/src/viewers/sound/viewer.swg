@@ -89,22 +89,22 @@ private
 
     // The page of a recording, after `scope.sound`: the cover, the name and who made it, then the
     // wave as a row of bars, with a band under it that keeps the bars clear of the transport.
-    internal const CoverSize   = 180.0      // Side of the cover.
-    const CoverTop    = 88.0       // Distance from the strip to the cover.
-    const MinCoverTop = 24.0       // Distance a short window keeps between the strip and the cover.
-    const CoverCorner = 12.0       // Corner of the cover, the one of a floating surface.
-    const TitleSize   = 28_u32     // Size of the name of the recording.
-    const TitleGap    = 24.0       // Air between the cover and the name.
-    const CreditGap   = 6.0        // Air between the name and who made it.
-    const CreditSize  = 15_u32     // Size of who made it.
-    const WaveWidth   = 1000.0     // Widest the wave stands.
-    const WaveBottom  = 84.0       // Distance from the bottom of the page to the bottom of the wave's band.
-    const WaveHeight  = 110.0      // Height of the bars at their loudest.
-    const BarWidth    = 4.0        // Width of one bar of the wave.
-    const BarGap      = 3.5        // Air between two bars.
-    const TimesGap    = 14.0       // Air between the bars and the band under them.
-    const TimesHeight = 26.0       // Height of the band under the bars.
-    const WaveGap     = 32.0       // Least air between who made it and the wave.
+    internal const CoverSize = 180.0      // Side of the cover.
+    const CoverTop           = 88.0       // Distance from the strip to the cover.
+    const MinCoverTop        = 24.0       // Distance a short window keeps between the strip and the cover.
+    const CoverCorner        = 12.0       // Corner of the cover, the one of a floating surface.
+    const TitleSize          = 28_u32     // Size of the name of the recording.
+    const TitleGap           = 24.0       // Air between the cover and the name.
+    const CreditGap          = 6.0        // Air between the name and who made it.
+    const CreditSize         = 15_u32     // Size of who made it.
+    const WaveWidth          = 1000.0     // Widest the wave stands.
+    const WaveBottom         = 84.0       // Distance from the bottom of the page to the bottom of the wave's band.
+    const WaveHeight         = 110.0      // Height of the bars at their loudest.
+    const BarWidth           = 4.0        // Width of one bar of the wave.
+    const BarGap             = 3.5        // Air between two bars.
+    const TimesGap           = 14.0       // Air between the bars and the band under them.
+    const TimesHeight        = 26.0       // Height of the band under the bars.
+    const WaveGap            = 32.0       // Least air between who made it and the wave.
 }
 
 // Loudness of a slice, in the two readings a level meter carries: the transient that clips and the

@@ -181,7 +181,7 @@ struct VulkanEncoder
     statisticsPool:   VkQueryPool
     statisticsIndex:  u32
     statisticsActive: bool
-    statisticsEnd:    u64      // Index of the last end of a pass, when no draw or dispatch follows it, or none.
+    statisticsEnd:    u64     // Index of the last end of a pass, when no draw or dispatch follows it, or none.
 }
 
 const MaxEncoderSlots = 8_u32
@@ -343,7 +343,11 @@ impl VulkanDevice
                     image.states[slot] = after
                 }
 
-                if state == after and not after.isWrite() and not discardContent and not transfer and not aliased
+                if state == after and
+                   not after.isWrite() and
+                   not discardContent and
+                   not transfer and
+                   not aliased
                 {
                     continue
                 }
@@ -938,14 +942,13 @@ impl VulkanEncoder
         {
             switch command.kind
             {
-            case .EndPass:
-                .statisticsEnd = index
+            case .EndPass: .statisticsEnd = index
 
-            case .Draw, .DrawIndexed, .DrawIndirect, .DrawIndexedIndirect, .Dispatch, .DispatchIndirect:
+            case .Draw, .DrawIndexed, .DrawIndirect,
+                 .DrawIndexedIndirect, .Dispatch, .DispatchIndirect:
                 .statisticsEnd = Swag.U64.Max
 
-            default:
-                break
+            default: break
             }
         }
     }
@@ -1694,10 +1697,14 @@ impl VulkanEncoder
                 // The color images of a target change state together.
                 let target = try device.target(barrier.target)
                 let count  = barrier.aspect == .Color ? target.desc.colorCount : 1
+
                 // A placed multisample image starts undefined too. Its layout stays in
                 // ColorTarget after the first drawing pass, even when the resolve is sampled.
-                let discardMsaa = target.desc.samples > 1 and barrier.aspect == .Color and
-                                  barrier.after == .ColorTarget and barrier.discardContent and not transfer
+                let discardMsaa = target.desc.samples > 1 and
+                                  barrier.aspect == .Color and
+                                  barrier.after == .ColorTarget and
+                                  barrier.discardContent and
+                                  not transfer
                 for index in count
                 {
                     let image = barrier.aspect == .Color ? ref target.colors[index] : ref target.depth

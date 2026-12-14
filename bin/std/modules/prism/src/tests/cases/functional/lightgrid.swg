@@ -103,7 +103,7 @@ func scatteredLights(count: u32)->RenderWorld
     let point = Light{kind: .Point, intensity: 30, range: 7}
     let light = world.addLight(point, Matrix4x4.createIdentity())
     let view  = gridView()
-    var grid: LightGrid
+    var grid:  LightGrid
     grid.build(ref world, view)
     let listed = grid.indices.count
     Swag.require(listed > 0)
@@ -131,7 +131,7 @@ func scatteredLights(count: u32)->RenderWorld
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var world = scatteredLights(50)
-    var grid: LightGrid
+    var grid:   LightGrid
     defer grid.release(gpu)
     grid.build(ref world, gridView())
 

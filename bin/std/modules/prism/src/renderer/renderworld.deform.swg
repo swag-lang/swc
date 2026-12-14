@@ -59,6 +59,11 @@ impl RenderWorld
         Swag.assert(.contains(instance), "the instance was removed")
         let count = .weightCounts[instance.slot]
         Swag.assert(weights.count <= count, "at most one weight per morph target")
+        if not count
+        {
+            return
+        }
+
         let first  = .deformFirst[instance.slot] + .jointCounts[instance.slot] * 3
         let values = cast([*] f32, ref .deformation[first])
         for index in count

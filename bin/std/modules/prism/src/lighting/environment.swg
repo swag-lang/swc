@@ -102,9 +102,9 @@ struct Environment
 
     public readonly
     {
-        radiance:   CubeMap           // Unfiltered radiance.
-        specular:   CubeMap           // GGX-prefiltered radiance.
-        sheen:      CubeMap           // Charlie-prefiltered radiance.
+        radiance:        CubeMap           // Unfiltered radiance.
+        specular:        CubeMap           // GGX-prefiltered radiance.
+        sheen:           CubeMap           // Charlie-prefiltered radiance.
         irradiance:      TextureHandle     // Spherical-harmonic coefficients of the diffuse light.
         irradianceEntry: Descriptor        // Texture table entry of `irradiance`.
     }
@@ -265,7 +265,7 @@ struct EnvironmentBaker
     equirectEntry:      Descriptor        // Sampler table entries of the samplers above.
     cubeEntry:          Descriptor
     tableEntry:         Descriptor
-    brdfEntry:          Descriptor        // Texture table entry of `brdfTable`.
+    brdfEntry:          Descriptor     // Texture table entry of `brdfTable`.
     commands:           CommandList
 
     public readonly

@@ -3,7 +3,7 @@
 using Core, Core.Math
 
 internal const InvalidCidFont = Swag.U64.Max
-private const HexDigits      = "0123456789ABCDEF"
+private const HexDigits       = "0123456789ABCDEF"
 
 internal func appendHexByte(result: *String, byte: u8)
 {

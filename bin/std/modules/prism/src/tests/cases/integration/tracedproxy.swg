@@ -211,9 +211,9 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
     func groundFrame(gpu: Prism.IDevice, scene: *const Prism.Scene, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, directory: string, proxyError: f32, offsets: bool)->{image: Pixel.Image, error: f32}
     {
         var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
-        renderer.settings.toneMapper = .Clamp
+        renderer.settings.toneMapper                = .Clamp
         renderer.settings.environmentIntensity      = 0.3
-        renderer.settings.solarSky.enabled           = false
+        renderer.settings.solarSky.enabled          = false
         renderer.settings.screenSpace.enabled       = true
         renderer.settings.tracedReflections.enabled = true
         renderer.setMeshLevelFade(0)

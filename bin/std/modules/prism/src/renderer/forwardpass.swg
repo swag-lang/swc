@@ -9,27 +9,27 @@ using Core, Core.Math
 // bind nothing by name. Its layout is the same in std140 and std430.
 struct FrameRecord
 {
-    viewProjection:        Matrix4x4
-    inverseViewProjection: Matrix4x4
-    cameraPosition:        Vector4
-    lightDirection:        Vector4     // Unit direction toward the headlight, in world space.
-    lightColor:            Vector4     // Radiance of the headlight; black for none.
-    exposure:              Vector4     // Exposure scale, neutral-lighting flag, reciprocal exposure.
-    viewport:              Vector4     // Width and height of the scene color, mean extent of the transmission source, level bias of the material maps.
-    screenTextures:        [4] u32     // Screen-space occlusion, reflections and diffuse light, then a clamped sampler, in the tables; zero for none.
-    contactShadows:        [4] u32     // Contact visibility texture, directional-light slot, then unused words.
-    emissiveLighting:      [4] u32     // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
-    indirectOcclusion:     [4] u32     // Transparent visibility texture, sampler and near-field reach in float bits.
-    glassTextures:        [4] u32     // Reflection texture, signed roughness limit (negative for temporal samples), packed origin and grid size.
-    glassExit:              [4] u32     // Refraction texture, sampler, packed origin and strength.
-    transmissionDepth:     [4] u32     // Opaque depth texture and sampler, then nearest pane depth and pane clip mode.
-    transparentLayers:     [4] u32     // Alpha storage, second pane depth, filtered glass radiance and filtered glass depth.
-    fogVolume:             [4] u32     // Integrated volumetric fog texture, linear sampler, slices, then the far depth in float bits.
-    fogView:               Vector4     // Unit forward direction of the camera, then the near depth of the fog volume; zero without fog.
-    unjitteredViewProjection: Matrix4x4     // World to clip of this frame, without jitter, for the motion the G-buffer pass writes.
-    previousViewProjection:   Matrix4x4     // World to clip of the previous frame, without jitter.
+    viewProjection:           Matrix4x4
+    inverseViewProjection:    Matrix4x4
+    cameraPosition:           Vector4
+    lightDirection:           Vector4               // Unit direction toward the headlight, in world space.
+    lightColor:               Vector4               // Radiance of the headlight; black for none.
+    exposure:                 Vector4               // Exposure scale, neutral-lighting flag, reciprocal exposure.
+    viewport:                 Vector4               // Width and height of the scene color, mean extent of the transmission source, level bias of the material maps.
+    screenTextures:           [4] u32               // Screen-space occlusion, reflections and diffuse light, then a clamped sampler, in the tables; zero for none.
+    contactShadows:           [4] u32               // Contact visibility texture, directional-light slot, then unused words.
+    emissiveLighting:         [4] u32               // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
+    indirectOcclusion:        [4] u32               // Transparent visibility texture, sampler and near-field reach in float bits.
+    glassTextures:            [4] u32               // Reflection texture, signed roughness limit (negative for temporal samples), packed origin and grid size.
+    glassExit:                [4] u32               // Refraction texture, sampler, packed origin and strength.
+    transmissionDepth:        [4] u32               // Opaque depth texture and sampler, then nearest pane depth and pane clip mode.
+    transparentLayers:        [4] u32               // Alpha storage, second pane depth, filtered glass radiance and filtered glass depth.
+    fogVolume:                [4] u32               // Integrated volumetric fog texture, linear sampler, slices, then the far depth in float bits.
+    fogView:                  Vector4               // Unit forward direction of the camera, then the near depth of the fog volume; zero without fog.
+    unjitteredViewProjection: Matrix4x4             // World to clip of this frame, without jitter, for the motion the G-buffer pass writes.
+    previousViewProjection:   Matrix4x4             // World to clip of the previous frame, without jitter.
     environment:              EnvironmentRecord     // The environment the shading passes read.
-    sun:                      Vector4     // Direction toward the sun and its disk, for the background.
+    sun:                      Vector4               // Direction toward the sun and its disk, for the background.
     sunDisk:                  Vector4
     transmissionSource:       [4] u32     // Opaque scene color that transmission refracts, and its sampler; zero for none.
     previousDraws:            [4] u32     // Buffer table entry of the previous model transform of each G-buffer draw, by position.
@@ -50,8 +50,8 @@ impl TextureMapping
     func of(reference: TextureRef)->TextureMapping
     {
         let transform = reference.transform
-        let cosine = transform.rotation.cos()
-        let sine   = transform.rotation.sin()
+        let cosine    = transform.rotation.cos()
+        let sine      = transform.rotation.sin()
         return {{cosine * transform.scale.x, sine * transform.scale.y, transform.offset.x, cast(f32, Math.min(reference.texCoord, 3))},
                 {-sine * transform.scale.x, cosine * transform.scale.y, transform.offset.y, 0}}
     }
@@ -151,7 +151,9 @@ impl DrawRecord
         let model = ref world.transforms[slot]
         let range = world.deformationOf(slot)
         let deformation: [4] u32 = [range.joints, world.jointCounts[slot], range.weights, world.weightCounts[slot]]
-        if uploaded and Memory.bytesEqual(ref .model, model) and Memory.bytesEqual(ref .deformation, ref deformation)
+        if uploaded and
+           Memory.bytesEqual(ref .model, model) and
+           Memory.bytesEqual(ref .deformation, ref deformation)
         {
             return false
         }
@@ -310,9 +312,13 @@ func sameDraws(renderer: *const Renderer, keys: [..] const u64, first: u64, prim
     {
         let index = keys[next] & Renderer.DrawIndexMask
         let other = renderer.drawPipelines[index]
-        if renderer.drawItems[index].primitive != primitive or other.level != state.level or
-           other.fade != state.fade or other.casterOffset != state.casterOffset or
-           other.depth != state.depth or other.shading != state.shading or other.picking != state.picking
+        if renderer.drawItems[index].primitive != primitive or
+           other.level != state.level or
+           other.fade != state.fade or
+           other.casterOffset != state.casterOffset or
+           other.depth != state.depth or
+           other.shading != state.shading or
+           other.picking != state.picking
         {
             break
         }

@@ -101,8 +101,8 @@ func whiteFurnace()->Pixel.Image
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
     renderer.settings.solarSky.enabled    = false
-    renderer.settings.toneMapper = .Clamp
-    renderer.settings.exposure   = {0.5}
+    renderer.settings.toneMapper          = .Clamp
+    renderer.settings.exposure            = {0.5}
     expect renderer.setEnvironment(whiteFurnace(), {cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 256,
                                                     irradianceSize: 16, sheenSize: 16, sheenSamples: 16})
 
@@ -318,7 +318,7 @@ func fold(flat: bool)->Prism.Scene
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
     renderer.settings.solarSky.enabled    = false
-    renderer.settings.headlight = 0.5
+    renderer.settings.headlight           = 0.5
 
     var faces            = fold(true)
     var computed         = fold(false)
@@ -424,7 +424,7 @@ func fold(flat: bool)->Prism.Scene
     renderer.settings.screenSpace.enabled  = false
     renderer.settings.environmentIntensity = 0
     renderer.settings.solarSky.enabled     = false
-    renderer.settings.toneMapper = .Clamp
+    renderer.settings.toneMapper           = .Clamp
     var plain     = square(Prism.Material{unlit: true, baseColor: {0.48, 0.24, 0.12, 1}})
     let reference = (expect drawn(gpu, ref renderer, ref plain)).pixelColor(32, 32)
     var coated    = square(Prism.Material{metallic: 0.5, roughness: 0.4, emissive: {0.5, 0.25, 0.125},

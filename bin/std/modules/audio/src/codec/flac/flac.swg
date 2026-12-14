@@ -16,8 +16,8 @@ private const MaxLpcOrder = 32_u32
 // FLAC carries at most eight channels, and the escape codes that mean "raw bits" are the
 // largest value each Rice parameter field can hold.
 internal const MaxChannels = 8_u32
-private const RiceEscape  = 15_u32
-private const Rice2Escape = 31_u32
+private const RiceEscape   = 15_u32
+private const Rice2Escape  = 31_u32
 
 // Sample rates the frame header names by index rather than by value.
 private const CodedRates: [16] u32 = [0, 88200, 176400, 192000, 8000, 16000, 22050, 24000, 32000, 44100, 48000, 96000, 0, 0, 0, 0]

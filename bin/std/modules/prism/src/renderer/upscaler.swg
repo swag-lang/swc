@@ -40,7 +40,7 @@ struct SharpenPass
     pipeline:  PipelineHandle
     source:    GraphResource     // Upscaled or anti-aliased scene color: a texture, or a target.
     target:    GraphResource     // Output color it draws into.
-    sampler:   u32               // Sampler table entry the source is read with.
+    sampler:   u32     // Sampler table entry the source is read with.
     constants: SharpenConstants
 }
 

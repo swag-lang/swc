@@ -186,15 +186,15 @@ internal func resetViewCooks(log: *ViewActivityLog)
 #[Swag.Opaque, Swag.NoCopy]
 struct View
 {
-    thread:    Threading.Thread
-    wake:      Sync.Event     // Signaled when the owner leaves work for the worker.
-    ready:     Sync.Event     // Signaled when the worker started, or published a frame.
-    pickReady: Sync.Event     // Signaled when the worker answered a pick request.
-    activity:  ViewActivityLog
+    thread:       Threading.Thread
+    wake:         Sync.Event     // Signaled when the owner leaves work for the worker.
+    ready:        Sync.Event     // Signaled when the worker started, or published a frame.
+    pickReady:    Sync.Event     // Signaled when the worker answered a pick request.
+    activity:     ViewActivityLog
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
     handoffMutex: Swag.Mutex     // Guards `handoff`; the worker holds it while it receives.
-    handoff:   maybe *WorldHandoff     // Where frames take their world from; null to extract it from the scene.
-    mutex:     Swag.Mutex     // Guards every field below.
+    handoff:      maybe *WorldHandoff     // Where frames take their world from; null to extract it from the scene.
+    mutex:        Swag.Mutex     // Guards every field below.
 
     startupFailed:    bool             // Terminal failure before the view could process requests.
     scene:            maybe *Scene     // Scene waiting to be uploaded, owned.
@@ -839,7 +839,7 @@ private impl View
             var sharedSlot:     u32
             var uploadSettings: RenderSettings
             var pipelineStatistics = false
-            var mirrored = false
+            var mirrored  = false
             scope
             {
                 Sync.scopedLock(ref view.mutex)
@@ -1210,8 +1210,8 @@ private func renderViewRequest(renderer: *Renderer, worlds: *ViewWorlds, mirrore
 #[Swag.NoCopy]
 private struct ViewWorlds
 {
-    extracted: RenderWorld     // Extracted from the view's scene and posed by `players`.
-    mirror:    RenderWorld     // What the attached hand-off carried.
+    extracted: RenderWorld             // Extracted from the view's scene and posed by `players`.
+    mirror:    RenderWorld             // What the attached hand-off carried.
     source:    maybe *WorldHandoff     // Hand-off `mirror` follows; only compared, never read.
     rig:       AnimationRig
     pose:      AnimationInstance
@@ -1252,7 +1252,7 @@ private impl ViewWorlds
 
                 let count = handoff.receive(ref .mirror)
                 .received += count
-                changed = changed or count != 0
+                changed   = changed or count != 0
             }
         }
         else if not .posed

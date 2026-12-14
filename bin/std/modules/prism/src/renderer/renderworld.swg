@@ -100,7 +100,7 @@ internal struct CullPlanes
 {
     x, y, z:          Simd.F32x8
     distance:         Simd.F32x8
-    absX, absY, absZ:  Simd.F32x8
+    absX, absY, absZ: Simd.F32x8
 }
 
 internal impl CullPlanes
@@ -229,17 +229,17 @@ internal impl DrawItem
 struct RenderWorld
 {
     // One entry per instance slot. A free slot places `NoMesh`.
-    transforms:     Array!{Matrix4x4}
-    placementRevision: u64                // Identifies the current placements and model transforms.
-    normalMatrices: Array!{Matrix4x4}     // Inverse transpose of each transform.
-    boxes:          Array!{WorldBox}      // World box of each instance.
-    meshes:         Array!{u32}           // Mesh each instance places, or `NoMesh`.
-    mirrored:       Array!{bool}          // Whether each transform mirrors its geometry.
-    generations:    Array!{u32}           // Generation of the handle naming each slot.
-    freeSlots:      Array!{u32}
-    liveCount:      u64
-    depthRevision:  u64     // Changes when the instance set or a directly placed transform changes.
-    localBoxes:     Array!{WorldBox}     // Box of each instance in its own space: its mesh's, or the deformed one.
+    transforms:        Array!{Matrix4x4}
+    placementRevision: u64                   // Identifies the current placements and model transforms.
+    normalMatrices:    Array!{Matrix4x4}     // Inverse transpose of each transform.
+    boxes:             Array!{WorldBox}      // World box of each instance.
+    meshes:            Array!{u32}           // Mesh each instance places, or `NoMesh`.
+    mirrored:          Array!{bool}          // Whether each transform mirrors its geometry.
+    generations:       Array!{u32}           // Generation of the handle naming each slot.
+    freeSlots:         Array!{u32}
+    liveCount:         u64
+    depthRevision:     u64     // Changes when the instance set or a directly placed transform changes.
+    localBoxes:        Array!{WorldBox}     // Box of each instance in its own space: its mesh's, or the deformed one.
 
     // Deformation of each slot, as a range of `deformation` (renderworld.deform.swg).
     deformFirst:    Array!{u32}         // First element of the slot's range.
@@ -258,17 +258,17 @@ struct RenderWorld
 
     // Extraction state of the last extracted scene, indexed like its nodes, except `placements`
     // and `placementNodes`: the instances of each node that places a mesh, one per placement.
-    placements:     Array!{InstanceHandle}
-    placementNodes: Array!{u32}     // Node of each entry of `placements`.
-    placementSources: Array!{u32}   // Authored node of each placement, when the importer preserves it.
-    nodePlacements: Array!{u32}     // First entry of each node in `placements`, or `NoPlacement`.
-    nodeParents:    Array!{u32}
-    nodeWorlds:     Array!{Matrix4x4}
-    nodeReached:    Array!{bool}
-    deformedNodes:  Array!{u32}      // Nodes whose instance is deformed.
-    nodeShown:      Array!{bool}     // Whether the node and its ancestors are visible.
+    placements:       Array!{InstanceHandle}
+    placementNodes:   Array!{u32}     // Node of each entry of `placements`.
+    placementSources: Array!{u32}     // Authored node of each placement, when the importer preserves it.
+    nodePlacements:   Array!{u32}     // First entry of each node in `placements`, or `NoPlacement`.
+    nodeParents:      Array!{u32}
+    nodeWorlds:       Array!{Matrix4x4}
+    nodeReached:      Array!{bool}
+    deformedNodes:    Array!{u32}      // Nodes whose instance is deformed.
+    nodeShown:        Array!{bool}     // Whether the node and its ancestors are visible.
 
-    lights: WorldLights     // Lights placed by nodes or added, see `lights.swg`.
+    lights:     WorldLights         // Lights placed by nodes or added, see `lights.swg`.
     fogVolumes: WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
 
     // Log of the instance slots placed, deformed, added or removed, numbered by serials that only

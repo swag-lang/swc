@@ -37,8 +37,8 @@ func viewerPlugin()->Viewer.Plugin
 
 private
 {
-    const SeekSeconds = 10.0
-    internal const NoSubtitle  = Swag.U32.Max
+    const SeekSeconds         = 10.0
+    internal const NoSubtitle = Swag.U32.Max
 
     // How far the picture may fall behind the sound before playback jumps to a sync frame.
     //
@@ -55,7 +55,7 @@ private
 
     // A short presentation stall can drain in order while the sound device keeps playing.
     internal const AudioCatchUpSeconds = 0.75
-    const BackdropColors      = "view_Bk 0xFF000000"
+    const BackdropColors = "view_Bk 0xFF000000"
 
     // How many times the stillness of a resting scroll bar the veils wait before they leave: a
     // film is watched, not read, so the hand is given longer to come back to the controls.
@@ -85,9 +85,9 @@ private
     // which at 4K is well over a hundred milliseconds. The queue exists to cover exactly that gap,
     // so it is sized in bytes: a 4K stream gets the few pictures that cover it, and a small stream
     // gets a deeper one for the same memory.
-    const PrefetchBytes = 64 * 1024 * 1024_u64
-    internal const PrefetchMax   = 12_u64
-    internal const PrefetchMin   = 2_u64
+    const PrefetchBytes        = 64 * 1024 * 1024_u64
+    internal const PrefetchMax = 12_u64
+    internal const PrefetchMin = 2_u64
 
     // Names the absence of a queue slot.
     internal const NoSlot = Swag.U32.Max

@@ -74,6 +74,22 @@ func submittedDraws(device: *const RecordingDevice)->{draws: Array!{u32}, perLis
     return result
 }
 
+// Repeated passes retain distinct cost keys when another pass is inserted ahead of them.
+#test
+{
+    var balance: GraphBalance
+    let shadow = GraphPassEntry{name: "shadow"}
+    let opaque = GraphPassEntry{name: "opaque"}
+    balance.begin([shadow, shadow, shadow])
+    let first  = balance.keys[0]
+    let second = balance.keys[1]
+    let third  = balance.keys[2]
+    Swag.require(first != second and first != third and second != third)
+
+    balance.begin([opaque, shadow, shadow, shadow])
+    Swag.require(balance.keys[1] == first and balance.keys[2] == second and balance.keys[3] == third)
+}
+
 // A measured pass is cut where its commands are evenly shared: a slice of the item range whose
 // items record three times the commands receives a third of the items in a part.
 #test
@@ -113,6 +129,7 @@ func submittedDraws(device: *const RecordingDevice)->{draws: Array!{u32}, perLis
     var tuner:  GraphTuner
     var random: Random.Generator
     random.seedU32(7)
+
     func run(tuner: *GraphTuner, random: *Random.Generator, best: f64, frames: u32)
     {
         for frames
@@ -143,11 +160,11 @@ func submittedDraws(device: *const RecordingDevice)->{draws: Array!{u32}, perLis
     defer graph.release(gpu)
 
     const Items = 1024_u32
-    graph.balancing                = true
-    graph.itemsPerList             = 4096
-    graph.balance.minPartTicks     = 1
-    graph.balance.tuner.level      = GraphTuner.Highest
-    graph.balance.tuner.kept       = GraphTuner.Highest
+    graph.balancing            = true
+    graph.itemsPerList         = 4096
+    graph.balance.minPartTicks = 1
+    graph.balance.tuner.level  = GraphTuner.Highest
+    graph.balance.tuner.kept   = GraphTuner.Highest
     for frame in 7
     {
         device.submissions.clear()

@@ -12,12 +12,12 @@ private struct GpuPrimitive
     extraStride: u32
     indices:     BufferHandle
     indexCount:  u32
-    material:    u32          // Index in `Renderer.materials`, never `NoMaterial`.
-    key:         u64          // Shader key bits of the material and the vertex streams.
-    center:      Vector3      // Center of the local box, for sorting transparent draws.
+    material:    u32         // Index in `Renderer.materials`, never `NoMaterial`.
+    key:         u64         // Shader key bits of the material and the vertex streams.
+    center:      Vector3     // Center of the local box, for sorting transparent draws.
     drawBounds:  WorldBox
     occluder:    OccluderSurface     // A small part of the actual opaque geometry.
-    pipelines:   [36] u32     // Pipeline cache index by pass, mirroring and deformation, once resolved.
+    pipelines:   [36] u32            // Pipeline cache index by pass, mirroring and deformation, once resolved.
 
     // A cooked primitive draws levels of detail instead of the buffers above: entries
     // `levelFirst` to `levelFirst + levelCount` of `Renderer.meshLevels`, finest first, of which
@@ -216,101 +216,101 @@ struct Renderer
     viewDescriptors:     HashTable!{u32, Descriptor}     // One descriptor per sampled target for the batch.
     batchOverlays:       Array!{IRenderOverlay}
 
-    device:             IDevice
-    pipelines:          PipelineCache
-    toneMapPipeline:    PipelineHandle
-    resolvePipeline:    PipelineHandle     // Tone-mapped resolve of the multisampled scene color.
-    backgroundPipeline: PipelineHandle
-    transparentVisibilityPipeline: PipelineHandle
+    device:                              IDevice
+    pipelines:                           PipelineCache
+    toneMapPipeline:                     PipelineHandle
+    resolvePipeline:                     PipelineHandle     // Tone-mapped resolve of the multisampled scene color.
+    backgroundPipeline:                  PipelineHandle
+    transparentVisibilityPipeline:       PipelineHandle
     transparentVisibilityFilterPipeline: PipelineHandle
-    glassReflectionPipeline: PipelineHandle
-    glassHistoryPipeline:    PipelineHandle
-    glassSpatialPipeline:    PipelineHandle
-    glassReflectionLights:    GlassReflectionLights
-    glassRefractionPipeline: PipelineHandle
-    alphaClearPipeline:   PipelineHandle
-    alphaResolvePipeline: PipelineHandle
-    copyPipeline:       PipelineHandle
-    downsamplePipeline: PipelineHandle     // Builds the levels of the transmission copy; none without storage textures.
-    transmissionRefreshPipeline: PipelineHandle
-    defaultSampler:     SamplerHandle      // Trilinear and repeating, for textures without a glTF sampler.
-    clampSampler:       SamplerHandle      // Trilinear and clamped, for the transmission copy.
-    clampEntry:         Descriptor         // Sampler table entry of `clampSampler`, for the full-screen passes and thin shadow maps.
-    baker:              EnvironmentBaker
-    environment:        maybe *Environment     // Environment of following frames, one of `environments`; the studio when the first frame finds none.
-    environments:       Array!{CachedEnvironment}
-    frameEnvironment:   maybe *Environment          // Panorama or solar sky selected for the current frame.
-    primitives:         Array!{GpuPrimitive}        // Every primitive, mesh by mesh.
-    meshFirst:          Array!{u32}                 // First primitive of each mesh in `primitives`, then their count.
-    materials:          Array!{GpuMaterial}         // Each scene material, then the default material.
-    materialTable:      Array!{MaterialRecord}      // Shader parameters of each material, indexed like `materials`.
-    samplers:           Array!{SamplerHandle}       // Device sampler of each scene sampler.
-    colorTextures:      Array!{TextureHandle}       // sRGB copy of each scene image a material reads as a color.
-    dataTextures:       Array!{TextureHandle}       // Linear copy of each scene image a material reads as data.
-    samplerEntries:     Array!{Descriptor}          // Sampler table entry of each of `samplers`.
-    colorEntries:       Array!{Descriptor}          // Texture table entry of each of `colorTextures`.
-    dataEntries:        Array!{Descriptor}          // Texture table entry of each of `dataTextures`.
-    imagePlaceholders:  [4] ImageReplacement       // Shared neutral textures of file-backed images.
-    packSources:         Array!{*Streaming.Pack.Source}
-    packFiles:           maybe *Streaming.FileSource
-    defaultMaterial:    u32
-    streamingProxyBound: f32 = -1
-    defaultEntry:       Descriptor                  // Sampler table entry of `defaultSampler`.
-    materialBuffer:     ElementArray                // `materialTable` on the GPU, read by the forward shaders.
-    materialsDirty:     DirtyRecords                // Records of `materialTable` that `materialBuffer` does not hold yet.
-    drawTable:          ElementArray                // Each instance's `DrawRecord` for the frame.
-    drawRecords:        Array!{DrawRecord}          // Staging of `drawTable`, as last uploaded, kept between frames.
-    drawRevision:       u64                         // Transform revision mirrored by the draw table.
-    drawCursor:         ChangeCursor                // Change log of the world the draw table mirrors, read up to here.
-    drawChanges:        Array!{u32}                 // Slots the world changed since `drawCursor`.
-    drawDirty:          DirtyRecords                // Records of `drawRecords` to write to `drawTable`.
-    drawTableRanges:    Array!{DrawTableRange}       // Changed records reported by each update job.
-    previousDraws:      ElementArray                // Previous model transform of each draw of the frame, by position, for the G-buffer pass.
-    previousModels:     Array!{Matrix4x4}           // Staging of `previousDraws`.
-    multisample:        bool                        // Whether the resolved pipelines of `primitives` assume several samples.
-    deformation:        DeformationResources        // Skinning and morphing data of the primitives and of the frame.
-    frames:             FrameRing                   // Frames the GPU may still run, whose slot the overlays index.
-    overlayRecorders:   Array!{OverlayRecorder}     // Recorders of the passes the overlays declared.
-    overlayOutput:      OverlayLatePasses           // Draws of the overlays into the output color, after the upscale.
-    overlayScreen:      OverlayLatePasses           // Draws of the overlays into the display, after the output pass.
-    lighting:           bool                        // Whether the device reads the light grid: frames shade punctual lights.
-    lightGrid:          LightGrid                   // Lights of the current frame, by cluster.
-    retainShadowAtlas:  bool                        // A View owns the world and invalidates the atlas whenever it poses it.
-    punctualOnly:       bool                        // The frame has only punctual lights and a black environment.
-    pointLightsOnly:    bool                        // The frame has only punctual point lights and does not draw shadow maps.
-    thinShadows:        bool                        // The uploaded scene includes casters that filter direct light.
-    rayStructures:      RayTracingScene             // Acceleration structures of `rayScene`, on devices with ray queries.
-    postProcessing:     bool                        // Whether the current frame runs `post`.
-    rayScene:           RayScene                    // The uploaded scene for the traced passes, on devices with compute.
-    screenSpaceFrame:   bool                        // Whether the current frame runs the screen-space passes.
-    cookCache:          maybe *Cook.Cache           // Where cooked results are kept; null when nothing is.
-    internal activity:  maybe *ViewActivityLog
-    cooking:            CookChoices                   // What is cooked into `cookCache`.
-    deferredPipelines:  maybe *VulkanDevice           // Builds material permutations off the render thread.
-    streamOnUpload:     bool = true
-    imageStreaming:     maybe *ImageStreaming         // Images streamed from their files, created by the first upload that has one.
-    imageUploadBudget:  u64  = 64 * 1024 * 1024       // Bytes of streamed image levels a frame writes, beyond its first change.
-    meshStreaming:      maybe *MeshStreaming          // Primitives streamed from their files, created by the first upload that has one.
-    streamUploads:      Array!{StreamingUpload}
-    streamTrim:         bool                          // Base uploads were refused by the device memory ceiling.
-    streamVisible:      Array!{DrawItem}              // Camera draws whose bounds the feedback did not occlude.
-    streamDepth:        PipelineHandle
-    meshUploadBudget:   u64  = 64 * 1024 * 1024       // Bytes of streamed geometry a frame writes, beyond its first primitive.
-    imageMemoryBudget:  u64  = 1024 * 1024 * 1024     // Bytes of GPU memory the streamed images hold.
-    meshLevels:         Array!{GpuMeshLevel}          // Levels of detail of the cooked primitives, a run per primitive.
-    drawnRegions:       u32
-    meshPageDraws:      Array!{DrawItem}
-    meshPageDrawLevels: Array!{u32}
-    meshPageDemand:     Array!{MeshRegionDemand}
-    meshPageKeys:       Array!{u64}
-    meshLevelBytes:     u64                           // Bytes of the buffers of `meshLevels`.
-    meshLevelError:     f32  = 1                      // Screen pixels the error of a drawn level of detail may cover.
-    meshShadowError:    f32  = 1                      // Shadow texels the error of a caster's level of detail may cover.
-    meshMemoryBudget:   u64  = 512 * 1024 * 1024      // Bytes of GPU memory the streamed geometry holds.
-    fadeDraws:          Array!{FadeDraw}              // Second draws of the crossfades of the frame, kept between frames.
-    casterOffsets:      bool = true                   // Whether casters move away from the light by the error of their level; off only to measure what it prevents.
-    lodEye:             Vector3                       // Eye of the current frame, for the screen measures of its draws.
-    lodPixels:          f32                           // Pixels a unit of length covers at a distance of one in the current frame.
+    glassReflectionPipeline:             PipelineHandle
+    glassHistoryPipeline:                PipelineHandle
+    glassSpatialPipeline:                PipelineHandle
+    glassReflectionLights:               GlassReflectionLights
+    glassRefractionPipeline:             PipelineHandle
+    alphaClearPipeline:                  PipelineHandle
+    alphaResolvePipeline:                PipelineHandle
+    copyPipeline:                        PipelineHandle
+    downsamplePipeline:                  PipelineHandle     // Builds the levels of the transmission copy; none without storage textures.
+    transmissionRefreshPipeline:         PipelineHandle
+    defaultSampler:                      SamplerHandle     // Trilinear and repeating, for textures without a glTF sampler.
+    clampSampler:                        SamplerHandle     // Trilinear and clamped, for the transmission copy.
+    clampEntry:                          Descriptor        // Sampler table entry of `clampSampler`, for the full-screen passes and thin shadow maps.
+    baker:                               EnvironmentBaker
+    environment:                         maybe *Environment     // Environment of following frames, one of `environments`; the studio when the first frame finds none.
+    environments:                        Array!{CachedEnvironment}
+    frameEnvironment:                    maybe *Environment         // Panorama or solar sky selected for the current frame.
+    primitives:                          Array!{GpuPrimitive}       // Every primitive, mesh by mesh.
+    meshFirst:                           Array!{u32}                // First primitive of each mesh in `primitives`, then their count.
+    materials:                           Array!{GpuMaterial}        // Each scene material, then the default material.
+    materialTable:                       Array!{MaterialRecord}     // Shader parameters of each material, indexed like `materials`.
+    samplers:                            Array!{SamplerHandle}      // Device sampler of each scene sampler.
+    colorTextures:                       Array!{TextureHandle}      // sRGB copy of each scene image a material reads as a color.
+    dataTextures:                        Array!{TextureHandle}      // Linear copy of each scene image a material reads as data.
+    samplerEntries:                      Array!{Descriptor}         // Sampler table entry of each of `samplers`.
+    colorEntries:                        Array!{Descriptor}         // Texture table entry of each of `colorTextures`.
+    dataEntries:                         Array!{Descriptor}         // Texture table entry of each of `dataTextures`.
+    imagePlaceholders:                   [4] ImageReplacement       // Shared neutral textures of file-backed images.
+    packSources:                         Array!{*Streaming.Pack.Source}
+    packFiles:                           maybe *Streaming.FileSource
+    defaultMaterial:                     u32
+    streamingProxyBound:                 f32  = -1
+    defaultEntry:                        Descriptor                  // Sampler table entry of `defaultSampler`.
+    materialBuffer:                      ElementArray                // `materialTable` on the GPU, read by the forward shaders.
+    materialsDirty:                      DirtyRecords                // Records of `materialTable` that `materialBuffer` does not hold yet.
+    drawTable:                           ElementArray                // Each instance's `DrawRecord` for the frame.
+    drawRecords:                         Array!{DrawRecord}          // Staging of `drawTable`, as last uploaded, kept between frames.
+    drawRevision:                        u64                         // Transform revision mirrored by the draw table.
+    drawCursor:                          ChangeCursor                // Change log of the world the draw table mirrors, read up to here.
+    drawChanges:                         Array!{u32}                 // Slots the world changed since `drawCursor`.
+    drawDirty:                           DirtyRecords                // Records of `drawRecords` to write to `drawTable`.
+    drawTableRanges:                     Array!{DrawTableRange}      // Changed records reported by each update job.
+    previousDraws:                       ElementArray                // Previous model transform of each draw of the frame, by position, for the G-buffer pass.
+    previousModels:                      Array!{Matrix4x4}           // Staging of `previousDraws`.
+    multisample:                         bool                        // Whether the resolved pipelines of `primitives` assume several samples.
+    deformation:                         DeformationResources        // Skinning and morphing data of the primitives and of the frame.
+    frames:                              FrameRing                   // Frames the GPU may still run, whose slot the overlays index.
+    overlayRecorders:                    Array!{OverlayRecorder}     // Recorders of the passes the overlays declared.
+    overlayOutput:                       OverlayLatePasses           // Draws of the overlays into the output color, after the upscale.
+    overlayScreen:                       OverlayLatePasses           // Draws of the overlays into the display, after the output pass.
+    lighting:                            bool                        // Whether the device reads the light grid: frames shade punctual lights.
+    lightGrid:                           LightGrid                   // Lights of the current frame, by cluster.
+    retainShadowAtlas:                   bool                        // A View owns the world and invalidates the atlas whenever it poses it.
+    punctualOnly:                        bool                        // The frame has only punctual lights and a black environment.
+    pointLightsOnly:                     bool                        // The frame has only punctual point lights and does not draw shadow maps.
+    thinShadows:                         bool                        // The uploaded scene includes casters that filter direct light.
+    rayStructures:                       RayTracingScene             // Acceleration structures of `rayScene`, on devices with ray queries.
+    postProcessing:                      bool                        // Whether the current frame runs `post`.
+    rayScene:                            RayScene                    // The uploaded scene for the traced passes, on devices with compute.
+    screenSpaceFrame:                    bool                        // Whether the current frame runs the screen-space passes.
+    cookCache:                           maybe *Cook.Cache           // Where cooked results are kept; null when nothing is.
+    internal activity:                   maybe *ViewActivityLog
+    cooking:                             CookChoices             // What is cooked into `cookCache`.
+    deferredPipelines:                   maybe *VulkanDevice     // Builds material permutations off the render thread.
+    streamOnUpload:                      bool = true
+    imageStreaming:                      maybe *ImageStreaming       // Images streamed from their files, created by the first upload that has one.
+    imageUploadBudget:                   u64  = 64 * 1024 * 1024     // Bytes of streamed image levels a frame writes, beyond its first change.
+    meshStreaming:                       maybe *MeshStreaming        // Primitives streamed from their files, created by the first upload that has one.
+    streamUploads:                       Array!{StreamingUpload}
+    streamTrim:                          bool     // Base uploads were refused by the device memory ceiling.
+    streamVisible:                       Array!{DrawItem}     // Camera draws whose bounds the feedback did not occlude.
+    streamDepth:                         PipelineHandle
+    meshUploadBudget:                    u64  = 64 * 1024 * 1024       // Bytes of streamed geometry a frame writes, beyond its first primitive.
+    imageMemoryBudget:                   u64  = 1024 * 1024 * 1024     // Bytes of GPU memory the streamed images hold.
+    meshLevels:                          Array!{GpuMeshLevel}          // Levels of detail of the cooked primitives, a run per primitive.
+    drawnRegions:                        u32
+    meshPageDraws:                       Array!{DrawItem}
+    meshPageDrawLevels:                  Array!{u32}
+    meshPageDemand:                      Array!{MeshRegionDemand}
+    meshPageKeys:                        Array!{u64}
+    meshLevelBytes:                      u64                          // Bytes of the buffers of `meshLevels`.
+    meshLevelError:                      f32  = 1                     // Screen pixels the error of a drawn level of detail may cover.
+    meshShadowError:                     f32  = 1                     // Shadow texels the error of a caster's level of detail may cover.
+    meshMemoryBudget:                    u64  = 512 * 1024 * 1024     // Bytes of GPU memory the streamed geometry holds.
+    fadeDraws:                           Array!{FadeDraw}             // Second draws of the crossfades of the frame, kept between frames.
+    casterOffsets:                       bool = true                  // Whether casters move away from the light by the error of their level; off only to measure what it prevents.
+    lodEye:                              Vector3                      // Eye of the current frame, for the screen measures of its draws.
+    lodPixels:                           f32                          // Pixels a unit of length covers at a distance of one in the current frame.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawPipelines:   Array!{DrawPipelines}     // Pipelines of each kept draw, indexed like `drawItems`.
@@ -319,7 +319,7 @@ struct Renderer
     drawKeys:        Array!{u64}     // Opaque draws: pipeline, primitive, then index in `drawItems`.
     transparentKeys: Array!{u64}     // Transparent draws: distance, farthest first, then index.
     drawSortScratch, transparentSortScratch: Array!{u64}
-    drawOccluders: Array!{DrawOccluder}
+    drawOccluders:   Array!{DrawOccluder}
 }
 
 impl Renderer
@@ -346,11 +346,11 @@ impl Renderer
 
     // Layout of an opaque draw sort key, from the most significant bit: the pipeline, the
     // material, then the index of the draw, which keeps the cull order within a material.
-    internal const PipelineShift = 50_u64
-    internal const PipelineMask  = (1_u64 << 14) - 1
+    internal const PipelineShift  = 50_u64
+    internal const PipelineMask   = (1_u64 << 14) - 1
     internal const PrimitiveShift = 32_u64
     internal const PrimitiveMask  = (1_u64 << 18) - 1
-    internal const DrawIndexMask = (1_u64 << 32) - 1
+    internal const DrawIndexMask  = (1_u64 << 32) - 1
 
     private const ParallelSortDraws = 8192_u64
 
@@ -790,7 +790,7 @@ impl Renderer
                 let image = sky.image()
                 let baked = Memory.new!{Environment}()
                 defer #fail Memory.delete(baked)
-                deref baked   = try .baker.bakeImage(image, SolarOptions, false)
+                deref baked = try .baker.bakeImage(image, SolarOptions, false)
 
                 .discardEnvironment(.solarEnvironment)
                 .solarEnvironment = baked
@@ -1111,7 +1111,7 @@ impl Renderer
         // Probe tracing can use the scene's GPU BVH when those structures are absent.
         let probesSupported      = GlobalIllumination.isSupported(.device)
         let reflectionsSupported = TracedReflections.supports(features)
-        var blended = false
+        var blended              = false
         if RayTracingScene.isSupported(.device) and ScreenSpaceLighting.supports(features)
         {
             for ref material in scene.materials where material.alphaMode == .Blend and not material.unlit
@@ -1121,18 +1121,22 @@ impl Renderer
             }
         }
 
-        var hardware             = false
-        var proxyBound           = -1_f32
+        var hardware   = false
+        var proxyBound = -1_f32
         if RayScene.isSupported(.device)
         {
             for index in viewSettings.count + 1
             {
                 let settings     = index == viewSettings.count ? .settings : viewSettings[index]
                 let usesProbes   = settings.globalIllumination.enabled and probesSupported
-                let blendShadows = blended and usesProbes and settings.screenSpace.enabled and
-                                   settings.screenSpace.occlusion.enabled and settings.screenSpace.occlusion.radius > 0
+                let blendShadows = blended and
+                                   usesProbes and
+                                   settings.screenSpace.enabled and
+                                   settings.screenSpace.occlusion.enabled and
+                                   settings.screenSpace.occlusion.radius > 0
                 let usesHardware = settings.emissiveLights or
-                                   (settings.tracedReflections.enabled and reflectionsSupported) or blendShadows
+                                   (settings.tracedReflections.enabled and reflectionsSupported) or
+                                   blendShadows
                 hardware = hardware or usesHardware
                 if usesHardware or usesProbes
                 {
@@ -1237,7 +1241,7 @@ impl Renderer
 
         if not .packFiles
         {
-            .packFiles = Memory.new!{Streaming.FileSource}()
+            .packFiles       = Memory.new!{Streaming.FileSource}()
             deref .packFiles = Streaming.FileSource.create()
         }
 
@@ -1448,7 +1452,7 @@ impl Renderer
         try .uploadMaterialTable()
 
         let frame = FrameRecord{viewProjection: tileProjection, cameraPosition: {eye.x, eye.y, eye.z, 1},
-                                  viewport: {width, height, 0, 0}}
+                                viewport: {width, height, 0, 0}}
         let pass = PickingPass{renderer: me, world: world, frame: frame}
 
         // The draws read the frame record through the buffer table, as in a graph's records.
@@ -1483,14 +1487,14 @@ impl Renderer
     // Builds and runs the frame's graph. With `prepareWorld`, the graph opens with it, and every job
     // that reads `world` waits for it: those jobs read the counts of the world when they run,
     // not when the graph is built.
-    private mtd renderFrame(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, desc: TargetDesc, background: Vector4, overlays: [..] const IRenderOverlay,
-                            picking = false, prepareWorld: maybe func||(Threading.TaskJob) fail = null) fail
+    private mtd renderFrame(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, desc: TargetDesc, background: Vector4, overlays: [..] const IRenderOverlay, picking = false, prepareWorld: maybe func||(Threading.TaskJob) fail = null) fail
     {
         var frame    = CameraFrame{outputWidth: desc.width, outputHeight: desc.height}
         let request  = RenderView{camera: camera, target: target, settings: .settings, background: background, overlays: overlays}
         let renderer = me
         let input    = ref request
         let features = .device.features()
+
         // A small world is prepared on the calling thread, which would wait for a worker anyway.
         var worldReady: Threading.TaskNode
         if prepareWorld
@@ -1498,23 +1502,23 @@ impl Renderer
             worldReady = world.slotCount() >= RenderWorld.CullBatch ? .frameJobs.add(prepareWorld) : .frameJobs.addCaller(prepareWorld)
         }
 
-        let prepare  = .frameJobs.addCaller(func|renderer, ref frame, picking|(_) fail
+        let prepare = .frameJobs.addCaller(func|renderer, ref frame, picking|(_) fail
         {
             if picking
             {
                 try renderer.preparePickingTarget(frame.outputWidth, frame.outputHeight)
             }
         })
-        let profiler = ref .frameProfiler
-        let upload   = .scheduleDrawTable(world, profiler)
-        let cull = scheduleCamera(ref .frameJobs, world, input, ref .viewState, ref frame, ref features, .lighting, 1)
+        let profiler  = ref .frameProfiler
+        let upload    = .scheduleDrawTable(world, profiler)
+        let cull      = scheduleCamera(ref .frameJobs, world, input, ref .viewState, ref frame, ref features, .lighting, 1)
         let streaming = .scheduleStreaming(world, Swag.makeSlice(input, 1), Swag.makeSlice(ref frame, 1), profiler, false)
         if .hasStreamingDemand()
         {
             .frameJobs.precede(cull, streaming)
         }
 
-        var bounds: Bounds
+        var bounds:         Bounds
         var lightingBounds: Threading.TaskNode
         if .needsLightingBounds(ref request.settings, true)
         {
@@ -1571,6 +1575,7 @@ impl Renderer
         {
             frame.prepare(request.camera, ref request.settings, state, deref features, lighting)
         }
+
         let useWorkers = viewCount > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
         let prepare    = useWorkers ? graph.add(body) : graph.addCaller(body)
         let cull       = state.culling.schedule(graph, world, ref frame.planes, ref state.drawItems, ref state.frameProfiler, viewCount)
@@ -1592,7 +1597,8 @@ impl Renderer
 
     private mtd const needsLightingBounds(settings: *const RenderSettings, hasLights: bool)->bool
     {
-        return .lighting and not settings.neutralLighting and
+        return .lighting and
+               not settings.neutralLighting and
                (settings.globalIllumination.enabled or (settings.shadows.enabled and (hasLights or settings.solarSky.enabled)))
     }
 
@@ -1612,6 +1618,7 @@ impl Renderer
             deref bounds = world.bounds()
             profiler.endJob(mark)
         }
+
         return world.slotCount() >= RenderWorld.CullBatch ? .frameJobs.add(work) : .frameJobs.addCaller(work)
     }
 
@@ -1636,9 +1643,9 @@ impl Renderer
         let outputHeight = cameraFrame.outputHeight
         .dynamicResolution = cameraFrame.resolution
         .measuredFrame     = cameraFrame.measuredFrame
-        let width      = cameraFrame.width
-        let height     = cameraFrame.height
-        let upscaling  = width != outputWidth or height != outputHeight
+        let width     = cameraFrame.width
+        let height    = cameraFrame.height
+        let upscaling = width != outputWidth or height != outputHeight
 
         // The headlight comes from above and to the left of the viewer, wherever it stands.
         let forward = (camera.target - eye).normalized()
@@ -1730,8 +1737,11 @@ impl Renderer
         let reflects = prepared.reflects
 
         var blendVisibility: TransmissionRegion
-        if traces and screenSpace and .settings.screenSpace.occlusion.enabled and
-           .settings.screenSpace.occlusion.radius > 0 and .rayStructures.isBuilt()
+        if traces and
+           screenSpace and
+           .settings.screenSpace.occlusion.enabled and
+           .settings.screenSpace.occlusion.radius > 0 and
+           .rayStructures.isBuilt()
         {
             blendVisibility = .blendVisibilityRegion(world, frame.viewProjection, width, height)
         }
@@ -1749,14 +1759,14 @@ impl Renderer
             .post.prepare(outputWidth, outputHeight, .settings.bloom)
         }
 
-        var glassBounds: Bounds
+        var glassBounds:  Bounds
         var transmission: {needed: bool, backgroundDraws: u32, glossy: bool}
         if not neutral
         {
             transmission = .transmissionDraws(world, eye, forward, reflects ? ref glassBounds : null)
         }
 
-        let transmits = transmission.needed
+        let transmits  = transmission.needed
         let opaqueCopy = (antiAliasing or temporalUpscaling) and
                          .transparentKeys.count and
                          .settings.screenSpace.antiAliasing.transparencyResponse > 0
@@ -1798,33 +1808,33 @@ impl Renderer
 
         let declaring = profiler.beginJob("declare passes")
 
-        var pickingPass:    PickingPass
-        var palettePass     = JointPalettePass{ref .deformation}
-        var clusterPass     = LightClusterPass{grid: ref .lightGrid}
-        var depthPass       = DepthPrepass{renderer: me, world: world, frame: frame}
-        var gbufferPass     = GBufferPass{renderer: me, world: world, frame: frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
-        var forwardPass     = ForwardPass{renderer: me, world: world, frame: frame}
-        var overlayContext: OverlayContext
-        var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
-        var transparentPass = TransparentPass{renderer: me, world: world, frame: frame}
-        var behindGlass: TransparentPass
+        var pickingPass:          PickingPass
+        var palettePass      = JointPalettePass{ref .deformation}
+        var clusterPass      = LightClusterPass{grid: ref .lightGrid}
+        var depthPass        = DepthPrepass{renderer: me, world: world, frame: frame}
+        var gbufferPass      = GBufferPass{renderer: me, world: world, frame: frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
+        var forwardPass      = ForwardPass{renderer: me, world: world, frame: frame}
+        var overlayContext:       OverlayContext
+        var copyPass         = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
+        var transparentPass  = TransparentPass{renderer: me, world: world, frame: frame}
+        var behindGlass:          TransparentPass
         var overlappingBack  = transparentPass
         var overlappingFront = transparentPass
         var betweenPanes     = transparentPass
         var rearPane         = transparentPass
-        var rearCopyPass: TransmissionCopyPass
-        var paneDepthPass = TransmissionDepthPass{renderer: me, world, frame: frame}
-        var rearDepthPass: TransmissionDepthPass
-        var alphaClearPasses:   [6] AlphaClearPass
-        var alphaResolvePasses: [6] AlphaResolvePass
-        var paneKeys, blendKeys: Array!{u64}
-        var blendOcclusion: TransparentVisibilityPass
+        var rearCopyPass:         TransmissionCopyPass
+        var paneDepthPass    = TransmissionDepthPass{renderer: me, world, frame: frame}
+        var rearDepthPass:        TransmissionDepthPass
+        var alphaClearPasses:     [6] AlphaClearPass
+        var alphaResolvePasses:   [6] AlphaResolvePass
+        var paneKeys, blendKeys:  Array!{u64}
+        var blendOcclusion:       TransparentVisibilityPass
         var blendOcclusionFilter: ScreenDispatch
-        var glassReflections: GlassReflectionPass
-        var glassHistory: ScreenDispatch
-        var glassSpatial: ScreenDispatch
-        var glassRefraction: GlassRefractionPass
-        var outputPass      = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
+        var glassReflections:     GlassReflectionPass
+        var glassHistory:         ScreenDispatch
+        var glassSpatial:         ScreenDispatch
+        var glassRefraction:      GlassRefractionPass
+        var outputPass       = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
         outputPass.constants.background = background
         outputPass.constants.toneMapper = cast(s32, .settings.toneMapper)
         copyPass.constants.background   = backgroundRadiance(background, .settings.background == .Environment)
@@ -1959,7 +1969,7 @@ impl Renderer
                     if not view.retained
                     {
                         var lightFrame = frame
-                        lightFrame.viewProjection = view.viewProjection
+                        lightFrame.viewProjection        = view.viewProjection
                         lightFrame.inverseViewProjection = view.viewProjection.inverted()
                         let pass = .addPass("shadow transmission")
                         readViewTextures(graph, pass, inputs.toSlice())
@@ -2000,27 +2010,26 @@ impl Renderer
                     me.transparentVisibilityFilterPipeline = try TransparentVisibilityPass.createFilterPipeline(me.device)
                 }
 
-                let spacing = me.globalIllumination.volume.spacing[0]
-                let occlusion = nearFieldSettings(me.settings.screenSpace, spacing).occlusion
+                let spacing            = me.globalIllumination.volume.spacing[0]
+                let occlusion          = nearFieldSettings(me.settings.screenSpace, spacing).occlusion
                 let temporalVisibility = antiAliasing or temporalUpscaling
-                let sampleFrame = temporalVisibility ? me.globalIllumination.volume.frame : 0
+                let sampleFrame        = temporalVisibility ? me.globalIllumination.volume.frame : 0
                 blendOcclusion = TransparentVisibilityPass{pipeline: me.transparentVisibilityPipeline,
-                                                            constants: me.rayScene.constants()}
-                blendOcclusion.declare(graph, top, width, height, blendVisibility,
-                                       occlusion.resolution, occlusion.radius, sampleFrame, streamingMeshes,
-                                       temporalVisibility)
+                                                           constants: me.rayScene.constants()}
+                blendOcclusion.declare(graph, top, width, height, blendVisibility, occlusion.resolution, occlusion.radius, sampleFrame, streamingMeshes, temporalVisibility)
                 transparentPass.frame.indirectOcclusion[2] = cast #bit (u32, occlusion.radius)
                 recorders.add(ref blendOcclusion)
 
-                let hasPrevious = temporalVisibility and me.temporal.valid and
+                let hasPrevious = temporalVisibility and
+                                  me.temporal.valid and
                                   me.transparentVisibilityFrame + 1 == me.temporal.frameIndex
                 var filterConstants = TransparentVisibilityFilterConstants{reach: occlusion.radius}
                 if hasPrevious
                 {
                     let previous = TemporalState.jittered(me.temporal.previousViewProjection, me.temporal.previousJitter)
                     filterConstants.clipToPrevious = frame.inverseViewProjection.multiplied(previous)
-                    filterConstants.depthScale    = -cameraFrame.projection.m[2, 2]
-                    filterConstants.depthOffset   = cameraFrame.projection.m[3, 2]
+                    filterConstants.depthScale     = -cameraFrame.projection.m[2, 2]
+                    filterConstants.depthOffset    = cameraFrame.projection.m[3, 2]
                 }
 
                 if temporalVisibility
@@ -2028,8 +2037,11 @@ impl Renderer
                     me.transparentVisibilityFrame = me.temporal.frameIndex
                 }
 
-                transparentPass.visibility = blendOcclusion.filter(graph, me.transparentVisibilityFilterPipeline,
-                                                                   filterConstants, temporalVisibility, hasPrevious,
+                transparentPass.visibility = blendOcclusion.filter(graph,
+                                                                   me.transparentVisibilityFilterPipeline,
+                                                                   filterConstants,
+                                                                   temporalVisibility,
+                                                                   hasPrevious,
                                                                    ref blendOcclusionFilter)
                 recorders.add(ref blendOcclusionFilter)
             }
@@ -2056,16 +2068,16 @@ impl Renderer
                     me.glassReflectionPipeline = try TracedReflections.createGlassPipeline(me.device)
                 }
 
-                let volume = probes.irradiance.isValid() ? me.globalIllumination.probeVolumeIndex() : 0
+                let volume      = probes.irradiance.isValid() ? me.globalIllumination.probeVolumeIndex() : 0
                 let localLights = try me.glassReflectionLights.prepare(me.device, me.rayScene.frameLocalLights.toSlice())
                 let sampleFrame = antiAliasing or temporalUpscaling ? cast(u32, me.temporal.frameIndex & 4095) : 0
-                let reuseGlossy = transmission.glossy and (antiAliasing or temporalUpscaling) and
+                let reuseGlossy = transmission.glossy and
+                                  (antiAliasing or temporalUpscaling) and
                                   me.settings.tracedReflections.maxRoughness > GlassReflectionPass.GlossyThreshold
                 let viewIndex = reuseGlossy ? me.screenSpace.viewDescriptor.index : 0
                 glassReflections = GlassReflectionPass{pipeline: me.glassReflectionPipeline,
                                                        constants: {me.rayScene.constants(), localLights, sampleFrame, viewIndex}}
-                glassReflections.declare(graph, top, probes, volume, width, height,
-                                         me.settings.tracedReflections, glassBounds, frame.viewProjection)
+                glassReflections.declare(graph, top, probes, volume, width, height, me.settings.tracedReflections, glassBounds, frame.viewProjection)
                 transparentPass.reflections = glassReflections.output
                 transparentPass.frame.glassTextures[1] = glassReflections.constants.trace.passTables[2]
                 transparentPass.frame.glassTextures[2] = glassReflections.grid[0]
@@ -2175,20 +2187,27 @@ impl Renderer
                     }
 
                     // Camera reprojection alone cannot follow a moved reflected placement.
-                    let hasPrevious = me.temporal.valid and me.glassHistoryFrame + 1 == me.temporal.frameIndex and
+                    let hasPrevious = me.temporal.valid and
+                                      me.glassHistoryFrame + 1 == me.temporal.frameIndex and
                                       world.placementRevision == me.temporal.previousRevision
-                    let history = glassReflections.resolveHistory(graph, me.glassHistoryPipeline, me.screenSpace.cut,
-                                                                  me.glassHistoryOrigin, hasPrevious, ref glassHistory)
-                    transparentPass.reflections = history.radiance
-                    transparentPass.filteredGlass = glassReflections.resolveSpatial(graph, me.glassSpatialPipeline,
-                                                                                   history.radiance, history.placements, ref glassSpatial)
+                    let history = glassReflections.resolveHistory(graph,
+                                                                  me.glassHistoryPipeline,
+                                                                  me.screenSpace.cut,
+                                                                  me.glassHistoryOrigin,
+                                                                  hasPrevious,
+                                                                  ref glassHistory)
+                    transparentPass.reflections   = history.radiance
+                    transparentPass.filteredGlass = glassReflections.resolveSpatial(graph,
+                                                                                    me.glassSpatialPipeline,
+                                                                                    history.radiance,
+                                                                                    history.placements,
+                                                                                    ref glassSpatial)
                     transparentPass.frame.glassTextures[1] |= 0x80000000
-                    me.glassHistoryFrame = me.temporal.frameIndex
+                    me.glassHistoryFrame  = me.temporal.frameIndex
                     me.glassHistoryOrigin = glassReflections.grid[0]
                     recorders.add(ref glassHistory)
                     recorders.add(ref glassSpatial)
                 }
-
             }
 
             // Traced reflections (std.prism.023): rays through the traced scene for the rough
@@ -2280,7 +2299,10 @@ impl Renderer
 
             // The medium in front of the opaque scene, blended over it before the overlays and the
             // transparent surfaces, which apply it at their own depth.
-            if screenSpace and not neutral and me.settings.volumetricFog.enabled and me.device.features().volumeTextures
+            if screenSpace and
+               not neutral and
+               me.settings.volumetricFog.enabled and
+               me.device.features().volumeTextures
             {
                 // The fog scatters the lights of the light grid with their shadows; the headlight
                 // stands in for them in a world without any, as it does for the surfaces.
@@ -2302,12 +2324,19 @@ impl Renderer
                     lighting.lightRadiance = Vector3{me.settings.headlight, me.settings.headlight, me.settings.headlight}
                 }
 
-                let fog = try me.screenSpace.declareVolumetricFog(me.device, graph, cameraFrame, sceneColor, gbuffer,
-                                                                  me.settings.volumetricFog, lighting, world, me.temporal.valid,
+                let fog = try me.screenSpace.declareVolumetricFog(me.device,
+                                                                  graph,
+                                                                  cameraFrame,
+                                                                  sceneColor,
+                                                                  gbuffer,
+                                                                  me.settings.volumetricFog,
+                                                                  lighting,
+                                                                  world,
+                                                                  me.temporal.valid,
                                                                   ref recorders)
                 if fog.isValid()
                 {
-                    transparentPass.fog             = fog.volume
+                    transparentPass.fog = fog.volume
                     transparentPass.frame.fogVolume = fog.words
                     transparentPass.frame.fogView   = fog.view
                 }
@@ -2334,17 +2363,21 @@ impl Renderer
 
             // Draw the blends wholly behind the glass before capturing the transmission source.
             let transparent = me.transparentKeys.toSlice()
-            behindGlass = transparentPass
-            behindGlass.keys = transparent[0 until transmission.backgroundDraws]
-            behindGlass.reflections = {}
+            behindGlass               = transparentPass
+            behindGlass.keys          = transparent[0 until transmission.backgroundDraws]
+            behindGlass.reflections   = {}
             behindGlass.filteredGlass = {}
-            transparentPass.keys = transparent[transmission.backgroundDraws until transparent.count]
+            transparentPass.keys      = transparent[transmission.backgroundDraws until transparent.count]
 
-            let orderedAlpha = not me.settings.neutralLighting and me.settings.samples == 1 and
-                               me.alphaClearPipeline.isValid() and AlphaResources.supports(me.device.features(), width, height)
+            let orderedAlpha = not me.settings.neutralLighting and
+                               me.settings.samples == 1 and
+                               me.alphaClearPipeline.isValid() and
+                               AlphaResources.supports(me.device.features(), width, height)
             var alphaStages: [6] bool
 
-            let partitioned = transmits and me.settings.samples == 1 and me.device.features().sampledDepth and
+            let partitioned = transmits and
+                              me.settings.samples == 1 and
+                              me.device.features().sampledDepth and
                               me.partitionTransmission(transparentPass.keys, ref paneKeys, ref blendKeys)
             let splitsAlpha = partitioned and not blendKeys.isEmpty()
             var overlap: TransmissionRegion
@@ -2383,27 +2416,28 @@ impl Renderer
                     {
                         overlappingBack.unclipped = behindGlass.keys
                         behindGlass.keys = []
-                        alphaStages[1] = true
-                        alphaStages[5] = true
+                        alphaStages[1]   = true
+                        alphaStages[5]   = true
                     }
                 }
 
-                overlappingFront = behindGlass
-                overlappingFront.keys = blendKeys.toSlice()
+                overlappingFront           = behindGlass
+                overlappingFront.keys      = blendKeys.toSlice()
                 overlappingFront.paneDepth = paneDepth
-                overlappingBack.keys = overlappingFront.keys
-                overlappingBack.paneDepth = paneDepth
-                overlappingBack.paneClip = .AlphaBehind
-                transparentPass.keys = paneKeys.toSlice()
+                overlappingBack.keys       = overlappingFront.keys
+                overlappingBack.paneDepth  = paneDepth
+                overlappingBack.paneClip   = .AlphaBehind
+                transparentPass.keys       = paneKeys.toSlice()
             }
+
             if paneDepth.isValid() and layersPanes and (not splitsAlpha or alphaStages[1])
             {
                 var rearDepth: GraphResource
                 if splitsAlpha
                 {
-                    rearDepth = .createTexture("second pane depth", {width, height, format: .Depth32Float, renderable: true, mipmaps: false})
-                    rearDepthPass = paneDepthPass
-                    rearDepthPass.depth = rearDepth
+                    rearDepth             = .createTexture("second pane depth", {width, height, format: .Depth32Float, renderable: true, mipmaps: false})
+                    rearDepthPass         = paneDepthPass
+                    rearDepthPass.depth   = rearDepth
                     rearDepthPass.nearest = paneDepth
                     let depthPass = .addPass("second transmission depth")
                     readViewTextures(graph, depthPass, inputs.toSlice())
@@ -2412,22 +2446,23 @@ impl Renderer
                     recorders.add(ref rearDepthPass)
 
                     overlappingBack.rearDepth = rearDepth
-                    betweenPanes = overlappingFront
-                    betweenPanes.rearDepth = rearDepth
-                    betweenPanes.paneClip = .AlphaBetween
-                    alphaStages[3] = true
+                    betweenPanes              = overlappingFront
+                    betweenPanes.rearDepth    = rearDepth
+                    betweenPanes.paneClip     = .AlphaBetween
+                    alphaStages[3]            = true
                 }
 
                 // The second copy includes the rear refraction and any alpha in front of it.
                 rearPane = transparentPass
+
                 // The reflection grid belongs to the nearest pane.
-                rearPane.reflections = {}
-                rearPane.filteredGlass = {}
-                rearPane.paneDepth = paneDepth
-                rearPane.paneClip = .RearGlass
-                rearPane.rearDepth = rearDepth
+                rearPane.reflections      = {}
+                rearPane.filteredGlass    = {}
+                rearPane.paneDepth        = paneDepth
+                rearPane.paneClip         = .RearGlass
+                rearPane.rearDepth        = rearDepth
                 transparentPass.paneDepth = paneDepth
-                transparentPass.paneClip = .NearestGlass
+                transparentPass.paneClip  = .NearestGlass
             }
 
             if orderedAlpha
@@ -2442,7 +2477,11 @@ impl Renderer
                 }
             }
 
-            if reflects and transmits and top.isValid() and gbuffer.isValid() and sceneColorDesc.samples == 1
+            if reflects and
+               transmits and
+               top.isValid() and
+               gbuffer.isValid() and
+               sceneColorDesc.samples == 1
             {
                 let volume = me.glassRefractionRegion(world, frame.viewProjection, width, height)
                 let region = volume.region
@@ -2453,7 +2492,7 @@ impl Renderer
                         me.glassRefractionPipeline = try GlassRefractionPass.createPipeline(me.device)
                     }
 
-                    let strength = Math.min(1.0, cast(f32, GlassRefractionPass.PixelBudget - GlassRefractionPass.workPixels(region)) / 8192.0)
+                    let strength    = Math.min(1.0, cast(f32, GlassRefractionPass.PixelBudget - GlassRefractionPass.workPixels(region)) / 8192.0)
                     let opaqueDepth = gbufferPass.itemCount() ? gbuffer : GraphResource{}
                     glassRefraction = {pipeline: me.glassRefractionPipeline, constants: me.rayScene.constants(), region: region,
                                        paneDepth: paneDepth, opaqueDepth: opaqueDepth, nearest: volume.nearest, sampler: me.screenSpace.nearest}
@@ -2464,9 +2503,9 @@ impl Renderer
                 }
             }
 
-            let stages = [ref behindGlass, ref overlappingBack, ref rearPane, ref betweenPanes, ref transparentPass, ref overlappingFront]
-            let stageNames = ["transparent behind glass", "alpha behind pane", "rear glass", "alpha between panes", "transparent", "alpha in front of pane"]
-            let clearNames = ["alpha clear behind glass", "alpha clear behind pane", "", "alpha clear between panes", "alpha clear", "alpha clear in front of pane"]
+            let stages       = [ref behindGlass, ref overlappingBack, ref rearPane, ref betweenPanes, ref transparentPass, ref overlappingFront]
+            let stageNames   = ["transparent behind glass", "alpha behind pane", "rear glass", "alpha between panes", "transparent", "alpha in front of pane"]
+            let clearNames   = ["alpha clear behind glass", "alpha clear behind pane", "", "alpha clear between panes", "alpha clear", "alpha clear in front of pane"]
             let captureNames = ["alpha capture behind glass", "alpha capture behind pane", "", "alpha capture between panes", "alpha capture", "alpha capture in front of pane"]
             let resolveNames = ["alpha resolve behind glass", "alpha resolve behind pane", "", "alpha resolve between panes", "alpha resolve", "alpha resolve in front of pane"]
             var capture: AlphaResources
@@ -2479,17 +2518,19 @@ impl Renderer
                     if not transmissionSource.isValid()
                     {
                         transmissionSource = .createTexture("transmission source", {width, height, format: .Rgba16Float,
-                                                                                     renderable: true, storage: me.downsamplePipeline.isValid()})
+                                                                                    renderable: true, storage: me.downsamplePipeline.isValid()})
                     }
 
                     copyPass.sceneColor = sceneColor
                     copyPass.copy       = transmissionSource
                     copyPass.width      = width
                     copyPass.height     = height
-                    let refresh = not drawsRearPane and rearPane.keys.count != 0 and
-                                  me.transmissionRefreshPipeline.isValid() and not overlap.isFull(width, height)
+                    let refresh = not drawsRearPane and
+                                  rearPane.keys.count != 0 and
+                                  me.transmissionRefreshPipeline.isValid() and
+                                  not overlap.isFull(width, height)
                     let copyName = drawsRearPane ? "transmission copy behind rear glass" : "transmission copy"
-                    let copied = .addPass(refresh ? "transmission refresh" : copyName, refresh ? .Compute : .Graphics)
+                    let copied   = .addPass(refresh ? "transmission refresh" : copyName, refresh ? .Compute : .Graphics)
                     .read(copied, sceneColor)
                     .write(copied, transmissionSource)
                     if drawsRearPane
@@ -2510,7 +2551,7 @@ impl Renderer
                     }
 
                     stage.transmission = transmissionSource
-                    stage.opaqueDepth = gbuffer
+                    stage.opaqueDepth  = gbuffer
                     if not drawsRearPane
                     {
                         stage.refraction = glassRefraction.output
@@ -2558,10 +2599,12 @@ impl Renderer
                 {
                     .read(blended, stage.paneDepth)
                 }
+
                 if stage.rearDepth.isValid()
                 {
                     .read(blended, stage.rearDepth)
                 }
+
                 readViewTextures(graph, blended, inputs.toSlice())
                 if stage.transmission.isValid()
                 {
@@ -2666,8 +2709,7 @@ impl Renderer
             {
                 if antiAliasing
                 {
-                    lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace,
-                                                             sceneColor, width, height, me.temporal.valid)
+                    lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace, sceneColor, width, height, me.temporal.valid)
                     recorders.add(ref me.screenSpace.antiAliasing)
                 }
 
@@ -2829,22 +2871,22 @@ impl Renderer
             renderer.graph.advancePool()
             try renderer.beginViewBatch(views)
         })
-        let features = .device.features()
-        let profiler = ref (unwrap .stateOf(views[0].view)).frameProfiler
-        let needsDemand  = .hasStreamingDemand()
-        let streaming    = .scheduleStreaming(world, views, .cameraFrames.toSlice(), profiler, true)
-        var previous = .scheduleDrawTable(world, profiler)
+        let features    = .device.features()
+        let profiler    = ref (unwrap .stateOf(views[0].view)).frameProfiler
+        let needsDemand = .hasStreamingDemand()
+        let streaming   = .scheduleStreaming(world, views, .cameraFrames.toSlice(), profiler, true)
+        var previous    = .scheduleDrawTable(world, profiler)
         .frameJobs.precede(streaming, prepare)
         .frameJobs.precede(prepare, previous)
 
-        var submitted = 0_u64
-        var bounds: Bounds
+        var submitted    = 0_u64
+        var bounds:         Bounds
         var lightingBounds: Threading.TaskNode
         let hasLights    = world.lightCount() != 0
         let hasInstances = world.instanceCount() != 0
         for request, index in views
         {
-            let state  = unwrap .stateOf(request.view)
+            let state = unwrap .stateOf(request.view)
             let input = ref views[index]
             var region: maybe *const Bounds
             if hasInstances and .needsLightingBounds(ref input.settings, hasLights)
@@ -2864,7 +2906,7 @@ impl Renderer
                 .frameJobs.precede(cull, streaming)
             }
 
-            let draw  = .frameJobs.addCaller(func|renderer, world, input, state, frame, region, ref submitted|(_) fail
+            let draw = .frameJobs.addCaller(func|renderer, world, input, state, frame, region, ref submitted|(_) fail
             {
                 try renderer.renderViewRequest(world, input, state, frame, region)
                 submitted += 1
@@ -3097,7 +3139,7 @@ internal impl Renderer
                 .frames.track(ticket)
                 if feedback and ticket.queue == .Graphics
                 {
-                    feedback.ticket = ticket
+                    feedback.ticket    = ticket
                     feedback.published = published
                 }
             }
@@ -3189,8 +3231,10 @@ internal impl Renderer
 
     private mtd prepareStreamingDepth(world: *const RenderWorld, frame: *const CameraFrame, camera: OrbitCamera)->maybe *StreamingDepthSlot fail
     {
-        if not .hasStreamingDemand() or not (.device is VulkanDevice) or
-           not .device.features().sampledDepth or (.settings.samples > 1 and not frame.screenSpace)
+        if not .hasStreamingDemand() or
+           not (.device is VulkanDevice) or
+           not .device.features().sampledDepth or
+           (.settings.samples > 1 and not frame.screenSpace)
         {
             return null
         }
@@ -3426,6 +3470,7 @@ private impl Renderer
         {
             try .pumpStreaming(.imageStreaming, .meshStreaming)
         }
+
         if .rayScene.uploaded
         {
             try .rayScene.writeMaterials(.device)
@@ -3627,7 +3672,9 @@ private impl Renderer
                                material.diffuseTransmission.factor > 0 and
                                material.diffuseTransmission.color != Vector3{} and
                                (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent())
-        result.filtersLight = (material.alphaMode == .Blend and material.baseColor.w > 0) or thinTransmission or RayScene.isThinGlass(material)
+        result.filtersLight = (material.alphaMode == .Blend and material.baseColor.w > 0) or
+                              thinTransmission or
+                              RayScene.isThinGlass(material)
         return result
     }
 
@@ -3649,7 +3696,7 @@ private impl Renderer
             bits &= ~ShaderKey.SharedTransmissionColorBit
         }
 
-        var key = ShaderKey.forPass(bits, pass, mirrored, .multisample)
+        var key    = ShaderKey.forPass(bits, pass, mirrored, .multisample)
         let shades = pass == .Opaque or pass == .Transparent or pass == .AlphaCapture
         if textures and shades
         {
@@ -3860,21 +3907,21 @@ private impl Renderer
         let shadow    = pass == .Shadow
         let paneDepth = pass == .TransmissionDepth
         let gbuffer   = pass == .GBuffer
-        var desc     = PipelineDesc{shaders: {shaders.vertex, shaders.fragment},
-                                   fallback: {neutral.vertex, neutral.fragment},
-                                   attributes: attributes[0 until attributeCount],
-                                   cullMode: shadow or key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
-                                   frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
-                                   depthCompare: pass == .Opaque ? .Equal : .Less,
-                                   depthWrite: pass == .Depth or
-                                               pass == .Picking or
-                                               shadow or
-                                               paneDepth or
-                                               gbuffer or
-                                               (pass == .Transparent and key.alphaMode() != .Blend),
-                                   colorWrite: pass != .Depth and not shadow and not paneDepth,
-                                   alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
-                                   blend: pass == .Transparent ? .Alpha : .Opaque}
+        var desc      = PipelineDesc{shaders: {shaders.vertex, shaders.fragment},
+                                     fallback: {neutral.vertex, neutral.fragment},
+                                     attributes: attributes[0 until attributeCount],
+                                     cullMode: shadow or key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
+                                     frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
+                                     depthCompare: pass == .Opaque ? .Equal : .Less,
+                                     depthWrite: pass == .Depth or
+                                                 pass == .Picking or
+                                                 shadow or
+                                                 paneDepth or
+                                                 gbuffer or
+                                                 (pass == .Transparent and key.alphaMode() != .Blend),
+                                     colorWrite: pass != .Depth and not shadow and not paneDepth,
+                                     alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
+                                     blend: pass == .Transparent ? .Alpha : .Opaque}
         desc.pushConstantBytes = #sizeof(ForwardConstants)
 
         if shadow
@@ -3966,7 +4013,7 @@ private impl Renderer
     // are culled after their frusta are known and appended once the camera draw indices are set.
     // Sorting the finished lists can overlap preparation of the traced scene.
     mtd prepareViewJobs(world: *const RenderWorld, request: *const RenderView, frame: *const CameraFrame, uniforms: *FrameRecord, bounds: Bounds, picking: bool)
-        -> {shadowViews: u64, emissive: bool, traces: bool, reflects: bool} fail
+        ->{shadowViews: u64, emissive: bool, traces: bool, reflects: bool} fail
     {
         let renderer = me
         let profiler = ref .frameProfiler
@@ -3975,12 +4022,12 @@ private impl Renderer
 
         let cameraDraws = jobs.addCaller(func|renderer, profiler, world, request, frame, picking|(_) fail
         {
-            let camera = request.camera
+            let camera  = request.camera
             let eye     = camera.position()
             let forward = (camera.target - eye).normalized()
             renderer.lodEye    = eye
             renderer.lodPixels = viewPixels(camera, frame.outputHeight)
-            let mark    = profiler.beginJob("prepare draws")
+            let mark = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
             renderer.expandRegionalDraws(world, frame.viewProjection)
             try renderer.prepareDraws(world, eye, forward, picking)
@@ -4006,12 +4053,12 @@ private impl Renderer
             lightView = {view: frame.view, projection: frame.projection, nearPlane: range.nearPlane,
                          farPlane: range.farPlane, width: frame.width, height: frame.height,
                          exposure: .settings.exposure.scale}
-            let view   = ref lightView
-            let onGpu  = .settings.gpuLightClusters and .device.features().compute
-            let grid   = jobs.add(func|renderer, profiler, world, view, onGpu, ref lightsJob|(_)
+            let view  = ref lightView
+            let onGpu = .settings.gpuLightClusters and .device.features().compute
+            let grid  = jobs.add(func|renderer, profiler, world, view, onGpu, ref lightsJob|(_)
             {
                 lightsJob = profiler.beginJob("lights")
-                let mark  = profiler.beginJob("light grid", lightsJob)
+                let mark = profiler.beginJob("light grid", lightsJob)
                 renderer.lightGrid.buildWithSun(world, deref view, renderer.frameSun(), refineTiles: true, onGpu: onGpu)
                 profiler.endJob(mark)
             })
@@ -4073,6 +4120,7 @@ private impl Renderer
             renderer.sortPassDraws(shadowViews)
             profiler.endJob(mark)
         }
+
         let sort = world.slotCount() >= ParallelSortDraws ? jobs.add(sortWork) : jobs.addCaller(sortWork)
         jobs.precede(drawLists, sort)
 
@@ -4080,13 +4128,14 @@ private impl Renderer
         let trace = jobs.addCaller(func|renderer, profiler, world, frame, uniforms, ref prepared|(_) fail
         {
             let neutral = renderer.settings.neutralLighting
+
             // The headlight stands in for punctual lighting in a world without any lights.
             if renderer.lighting and not neutral and renderer.lightGrid.lightCount()
             {
                 uniforms.lightColor = {}
             }
 
-            let mark    = profiler.beginJob("traced scene")
+            let mark = profiler.beginJob("traced scene")
             defer profiler.endJob(mark)
             let toLight = Vector3{uniforms.lightDirection.x, uniforms.lightDirection.y, uniforms.lightDirection.z}
             prepared.emissive = not neutral and try renderer.prepareEmissiveLighting(world, deref uniforms, toLight, frame.width, frame.height)
@@ -4125,8 +4174,8 @@ private impl Renderer
         // through, up to the same reach as the fog's own light.
         let fog = ref .settings.volumetricFog
         .lightGrid.header.medium = fog.enabled and fog.dimsSunlight and fog.density > 0
-            ? Vector4{fog.density, fog.baseHeight, Math.max(fog.heightFalloff, 0), Math.max(fog.maxDistance, 0.01)}
-            : Vector4{}
+                                   ? Vector4{fog.density, fog.baseHeight, Math.max(fog.heightFalloff, 0), Math.max(fog.maxDistance, 0.01)}
+                                   : Vector4{}
     }
 
     // Writes the light data of the frame in frame slot `slot`, once the GPU has finished the frame
@@ -4211,6 +4260,7 @@ private impl Renderer
         }
 
         let items = .drawItems.toSlice()
+
         func fill(slots: [..] u32, items: [..] const DrawItem, keys: [..] const u64, first: u64)->u32
         {
             for key, position in keys
@@ -4226,10 +4276,10 @@ private impl Renderer
         for index in shadowViews
         {
             let view = ref .shadows.views[index]
-            view.keySlots = fill(slots, items, view.keys.toSlice(), used)
-            used += view.keys.count
+            view.keySlots    = fill(slots, items, view.keys.toSlice(), used)
+            used             += view.keys.count
             view.filterSlots = fill(slots, items, view.filterKeys.toSlice(), used)
-            used += view.filterKeys.count
+            used             += view.filterKeys.count
         }
 
         try .drawSlots.flush(.device, slot, count)
@@ -4398,9 +4448,9 @@ private impl Renderer
         var ready = true
         for key in keys
         {
-            let index  = key & DrawIndexMask
-            let shader = .pipelines.key(.drawPipelines[index].shading)
-            let gpu    = ref .primitives[.drawItems[index].primitive]
+            let index   = key & DrawIndexMask
+            let shader  = .pipelines.key(.drawPipelines[index].shading)
+            let gpu     = ref .primitives[.drawItems[index].primitive]
             let capture = try .pipelineFor(gpu, .AlphaCapture, shader.has(ShaderKey.MirroredBit), shader.has(ShaderKey.DeformedBit))
             if not try .materialPipelineReady(capture, ref .pipelines)
             {
@@ -4430,7 +4480,7 @@ private impl Renderer
                                                          pushConstantBytes: cast(u32, #sizeof(AlphaClearConstants))})
         defer #fail .device.destroyPipeline(clear)
         .alphaResolvePipeline = try .device.createPipeline(alphaResolveDesc(shaders.resolveVertex, shaders.resolveFragment))
-        .alphaClearPipeline = clear
+        .alphaClearPipeline   = clear
     }
 
     // Keep each group's existing order. A blended transmissive surface cannot define the
@@ -4480,25 +4530,25 @@ private impl Renderer
 
     // The visibility grid is read only by lit alpha-blended draws. Bound their footprint so
     // rays are not needed over empty tiles, leaving the full view for uncertain bounds.
-    mtd const blendVisibilityRegion(world: *const RenderWorld, viewProjection: Matrix4x4,
-                                    width, height: u32)->TransmissionRegion
+    mtd const blendVisibilityRegion(world: *const RenderWorld, viewProjection: Matrix4x4, width, height: u32)->TransmissionRegion
     {
-        var low = Vector2{1, 1}
+        var low  = Vector2{1, 1}
         var high = Vector2{-1, -1}
         for key in .transparentKeys
         {
-            let index = key & DrawIndexMask
-            let item = .drawItems[index]
+            let index     = key & DrawIndexMask
+            let item      = .drawItems[index]
             let primitive = ref .primitives[item.primitive]
-            let shader = ShaderKey{.materials[primitive.material].key}
+            let shader    = ShaderKey{.materials[primitive.material].key}
             if shader.alphaMode() != .Blend or shader.features() & .Unlit
             {
                 continue
             }
 
             let state = .drawPipelines[index]
-            let box = state.level == NoLevel ? primitive.drawBounds : .meshLevels[state.level].drawBounds
-            if .transparentKeys.count > 64 or box.isEmpty() or
+            let box   = state.level == NoLevel ? primitive.drawBounds : .meshLevels[state.level].drawBounds
+            if .transparentKeys.count > 64 or
+               box.isEmpty() or
                .pipelines.key(state.shading).has(ShaderKey.DeformedBit)
             {
                 return TransmissionRegion.full(width, height)
@@ -4510,7 +4560,7 @@ private impl Renderer
                 return TransmissionRegion.full(width, height)
             }
 
-            low = {Math.min(low.x, bounds.low.x), Math.min(low.y, bounds.low.y)}
+            low  = {Math.min(low.x, bounds.low.x), Math.min(low.y, bounds.low.y)}
             high = {Math.max(high.x, bounds.high.x), Math.max(high.y, bounds.high.y)}
             if low.x <= -1 and low.y <= -1 and high.x >= 1 and high.y >= 1
             {
@@ -4532,7 +4582,7 @@ private impl Renderer
     {
         // Keep pane depth storage within 8 MiB. Mixed views have two depth images and a
         // geometry budget for both the rear pane and the alpha that needs another capture.
-        let mixed = blends.count != 0
+        let mixed      = blends.count != 0
         let maxPixels  = (mixed ? 1_u64 : 2_u64) * 1024 * 1024
         let maxIndices = (mixed ? 64_u64 : 32_u64) * 1024 * 3
         if panes.count < 2 or cast(u64, width) * height > maxPixels
@@ -4558,10 +4608,10 @@ private impl Renderer
 
         var projected: [64] OccludedDrawBounds
         let compareBounds = panes.count <= projected.count
-        var regionLow  = Vector2{1, 1}
-        var regionHigh = Vector2{-1, -1}
-        var overlaps = false
-        var occupied: [16] u32
+        var regionLow     = Vector2{1, 1}
+        var regionHigh    = Vector2{-1, -1}
+        var overlaps      = false
+        var occupied:  [16] u32
         for key, index in panes
         {
             let item  = .drawItems[key & DrawIndexMask]
@@ -4585,8 +4635,10 @@ private impl Renderer
                 {
                     for other in projected[0 until index]
                     {
-                        if bounds.low.x <= other.high.x and other.low.x <= bounds.high.x and
-                           bounds.low.y <= other.high.y and other.low.y <= bounds.high.y
+                        if bounds.low.x <= other.high.x and
+                           other.low.x <= bounds.high.x and
+                           bounds.low.y <= other.high.y and
+                           other.low.y <= bounds.high.y
                         {
                             overlaps = true
                             break
@@ -4602,19 +4654,20 @@ private impl Renderer
                 continue
             }
 
-            let low  = bounds.low * 8 + Vector2{8, 8}
-            let high = bounds.high * 8 + Vector2{8, 8}
-            let left = cast(u32, Math.clamp(low.x, 0, 15))
-            let right = cast(u32, Math.clamp(high.x, 0, 15))
-            let top = cast(u32, Math.clamp(low.y, 0, 15))
+            let low    = bounds.low * 8 + Vector2{8, 8}
+            let high   = bounds.high * 8 + Vector2{8, 8}
+            let left   = cast(u32, Math.clamp(low.x, 0, 15))
+            let right  = cast(u32, Math.clamp(high.x, 0, 15))
+            let top    = cast(u32, Math.clamp(low.y, 0, 15))
             let bottom = cast(u32, Math.clamp(high.y, 0, 15))
-            let mask = ((1_u32 << (right - left + 1)) - 1) << left
+            let mask   = ((1_u32 << (right - left + 1)) - 1) << left
             for row in top to bottom
             {
                 if occupied[row] & mask
                 {
                     return TransmissionRegion.full(width, height)
                 }
+
                 occupied[row] |= mask
             }
         }
@@ -4625,21 +4678,21 @@ private impl Renderer
     // Bounds the full-resolution ray work before dispatch. Large or near-plane-crossing volumes
     // keep the layered screen result.
     mtd const glassRefractionRegion(world: *const RenderWorld, viewProjection: Matrix4x4, width, height: u32)
-                                   ->{region: TransmissionRegion, nearest: f32}
+        ->{region: TransmissionRegion, nearest: f32}
     {
         if width > 65535 or height > 65535
         {
             return {TransmissionRegion{}, 0}
         }
 
-        var low = Vector2{1, 1}
-        var high = Vector2{-1, -1}
+        var low     = Vector2{1, 1}
+        var high    = Vector2{-1, -1}
         var nearest = 1.0_f32
-        var found = false
+        var found   = false
         for key in .transparentKeys
         {
             let item = .drawItems[key & DrawIndexMask]
-            let gpu = ref .primitives[item.primitive]
+            let gpu  = ref .primitives[item.primitive]
             if not (.rayScene.materials[gpu.material].flags & RayScene.ClosedGlassFlag)
             {
                 continue
@@ -4651,12 +4704,13 @@ private impl Renderer
                 return {TransmissionRegion{}, 0}
             }
 
-            low = {Math.min(low.x, bounds.low.x), Math.min(low.y, bounds.low.y)}
+            low  = {Math.min(low.x, bounds.low.x), Math.min(low.y, bounds.low.y)}
             high = {Math.max(high.x, bounds.high.x), Math.max(high.y, bounds.high.y)}
             let state = .drawPipelines[key & DrawIndexMask]
+
             // Bind-pose bounds do not establish a minimum depth for a deformed surface.
             nearest = .pipelines.key(state.shading).has(ShaderKey.DeformedBit) ? 0 : Math.min(nearest, bounds.nearest)
-            found = true
+            found   = true
         }
 
         if not found
@@ -4675,12 +4729,12 @@ private impl Renderer
 
     // Finds the transmissive draws and the sorted prefix entirely behind their world bounds.
     mtd const transmissionDraws(world: *const RenderWorld, eye, forward: Vector3, bounds: maybe *Bounds)
-                               ->{needed: bool, backgroundDraws: u32, glossy: bool}
+        ->{needed: bool, backgroundDraws: u32, glossy: bool}
     {
         let absForward = forward.absolute()
-        var first = .transparentKeys.count
-        var farthest = -Swag.F32.Max
-        var glossy = false
+        var first      = .transparentKeys.count
+        var farthest   = -Swag.F32.Max
+        var glossy     = false
         for key, position in .transparentKeys
         {
             let index = key & DrawIndexMask
@@ -4719,8 +4773,8 @@ private impl Renderer
         var backgroundDraws = 0_u32
         for position in first
         {
-            let index = .transparentKeys[position] & DrawIndexMask
-            let box = world.boxes[.drawItems[index].instance]
+            let index     = .transparentKeys[position] & DrawIndexMask
+            let box       = world.boxes[.drawItems[index].instance]
             let nearDepth = (box.center - eye).dot(forward) - box.extent.dot(absForward)
             if box.isEmpty() or nearDepth <= farthest
             {
@@ -4740,8 +4794,11 @@ private impl Renderer
         let multisample     = .settings.samples > 1
         let hasSun          = .settings.solarSky.enabled and not .settings.neutralLighting and .solarSun.live
         var punctualOnly    = .settings.environmentIntensity == 0 and not hasSun
-        var pointLightsOnly = .lighting and not .settings.neutralLighting and not .settings.shadows.enabled and
-                             not hasSun and world.lightCount() > 0
+        var pointLightsOnly = .lighting and
+                              not .settings.neutralLighting and
+                              not .settings.shadows.enabled and
+                              not hasSun and
+                              world.lightCount() > 0
         for light in world.lights.records where light.live
         {
             if light.extentX > 0 or light.kind == .Tube or light.kind == .Rect or light.kind == .Disk
@@ -4876,8 +4933,7 @@ private impl Renderer
                 continue
             }
 
-            let proof = gpu.occluder.project(world.transforms[item.instance], frame.viewProjection,
-                                            world.mirrored[item.instance], ShaderKey{gpu.key}.has(ShaderKey.DoubleSidedBit))
+            let proof = gpu.occluder.project(world.transforms[item.instance], frame.viewProjection, world.mirrored[item.instance], ShaderKey{gpu.key}.has(ShaderKey.DoubleSidedBit))
             if proof.score <= 0
             {
                 continue
@@ -4919,10 +4975,10 @@ private impl Renderer
             let item  = .drawItems[index]
             if feedback.candidates.contains(item.id()) and not world.isDeformed(item.instance)
             {
-                let gpu   = ref .primitives[item.primitive]
-                let level = .drawPipelines[index].level
-                let box   = level == NoLevel ? gpu.drawBounds : .meshLevels[level].drawBounds
-                let bounds = OccludedDrawBounds.of(box, world.transforms[item.instance], frame.viewProjection)
+                let gpu     = ref .primitives[item.primitive]
+                let level   = .drawPipelines[index].level
+                let box     = level == NoLevel ? gpu.drawBounds : .meshLevels[level].drawBounds
+                let bounds  = OccludedDrawBounds.of(box, world.transforms[item.instance], frame.viewProjection)
                 var covered = false
                 for ref proof in .drawOccluders where proof.covers(bounds, padding)
                 {
@@ -4972,10 +5028,10 @@ internal func sortDrawKeys(keys, scratch: *Array!{u64})
         previous = index
         let group = cast(u32, key >> 32)
         varying |= group ^ firstKey
-        counts[0, group & 255] += 1
-        counts[1, (group >> 8) & 255] += 1
+        counts[0, group & 255]         += 1
+        counts[1, (group >> 8) & 255]  += 1
         counts[2, (group >> 16) & 255] += 1
-        counts[3, group >> 24] += 1
+        counts[3, group >> 24]         += 1
     }
 
     if not varying
@@ -5009,7 +5065,7 @@ internal func sortDrawKeys(keys, scratch: *Array!{u64})
             let digit  = (key >> (32 + shift)) & 255
             let offset = ref counts[byte, digit]
             target[deref offset] = key
-            deref offset += 1
+            deref offset         += 1
         }
 
         swap(ref source, ref target)
@@ -5064,7 +5120,7 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
             }
             else
             {
-                usage.data = true
+                usage.data      = true
                 usage.nonNormal = usage.nonNormal or not isNormalSlot(slot)
             }
         }
@@ -5137,9 +5193,9 @@ private func shaderDefines(key: ShaderKey)->String
                                                   "ANISOTROPY", "DIFFUSE_TRANSMISSION", "DIFFUSE_TRANSMISSION_COLOR", "OPACITY"]
     const FeatureNames: [12] string = ["UNLIT", "IOR", "SPECULAR", "CLEARCOAT", "SHEEN", "TRANSMISSION", "VOLUME",
                                        "IRIDESCENCE", "ANISOTROPY", "DISPERSION", "DIFFUSE_TRANSMISSION", "TEXTURE_TRANSFORM"]
-    const PassNames:  [9] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW",
-                                    "PASS_GBUFFER", "PASS_SHADOW_FILTER", "PASS_PICKING", "PASS_DEPTH\n#define PASS_TRANSMISSION_DEPTH",
-                                    "PASS_TRANSPARENT\n#define PASS_ALPHA_CAPTURE"]
+    const PassNames: [9] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW",
+                                   "PASS_GBUFFER", "PASS_SHADOW_FILTER", "PASS_PICKING", "PASS_DEPTH\n#define PASS_TRANSMISSION_DEPTH",
+                                   "PASS_TRANSPARENT\n#define PASS_ALPHA_CAPTURE"]
     const AlphaNames: [3] string = ["ALPHA_OPAQUE", "ALPHA_MASK", "ALPHA_BLEND"]
 
     var result: String

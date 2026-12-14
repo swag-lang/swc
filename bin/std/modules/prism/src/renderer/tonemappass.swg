@@ -5,13 +5,13 @@ using Core, Core.Math
 // Push constants of the output pass.
 struct OutputConstants
 {
-    background:  Vector4     // Display color shown where nothing was drawn.
-    toneMapper:  s32         // [[Prism.ToneMapper]] value.
-    bloomLevels: s32         // Levels of the bloom chain the upsampled level zero adds up.
-    localGrid:   [2] s32     // Local exposure map size, or zero when it is off.
-    resources:   [4] u32     // Bloom chain entry, first texel of its upsampled level zero, exposure state entry; zero for none.
-    post:        Vector4     // Bloom intensity, then the width and height of bloom level zero.
-    local:       Vector4     // Local strength, source width and height, then map spacing.
+    background:  Vector4         // Display color shown where nothing was drawn.
+    toneMapper:  s32             // [[Prism.ToneMapper]] value.
+    bloomLevels: s32             // Levels of the bloom chain the upsampled level zero adds up.
+    localGrid:   [2] s32         // Local exposure map size, or zero when it is off.
+    resources:   [4] u32         // Bloom chain entry, first texel of its upsampled level zero, exposure state entry; zero for none.
+    post:        Vector4         // Bloom intensity, then the width and height of bloom level zero.
+    local:       Vector4         // Local strength, source width and height, then map spacing.
     sceneColor:  ColorSource     // Table entries of the resolved scene color.
 }
 
@@ -30,7 +30,7 @@ struct ToneMapPass
     bloom:         GraphResource     // Bloom chain it reads, when bloom is on.
     exposure:      GraphResource     // Metered exposure it reads, when metering is on.
     localExposure: GraphResource     // Edge-preserving local log luminance, when local tone mapping is on.
-    sampler:       u32               // Sampler table entry the scene color is read with.
+    sampler:       u32     // Sampler table entry the scene color is read with.
     constants:     OutputConstants
 }
 

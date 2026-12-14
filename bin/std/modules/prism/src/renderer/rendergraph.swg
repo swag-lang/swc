@@ -100,35 +100,35 @@ struct GraphResourceEntry
 {
     name:         string     // Name for diagnostics.
     kind:         GraphResourceKind
-    desc:         TargetDesc        // Description of a transient target.
-    textureDesc:  TextureDesc       // Description of a transient texture.
-    bufferDesc:   BufferDesc        // Description of a transient buffer.
-    physical:     TargetHandle      // Target used this frame: the imported one, or one of the pool.
-    buffer:       BufferHandle      // Buffer used this frame: the imported one, or one of the pool.
-    texture:      TextureHandle     // Texture used this frame: the imported one, one of the pool, or an image of a history.
+    desc:         TargetDesc             // Description of a transient target.
+    textureDesc:  TextureDesc            // Description of a transient texture.
+    bufferDesc:   BufferDesc             // Description of a transient buffer.
+    physical:     TargetHandle           // Target used this frame: the imported one, or one of the pool.
+    buffer:       BufferHandle           // Buffer used this frame: the imported one, or one of the pool.
+    texture:      TextureHandle          // Texture used this frame: the imported one, one of the pool, or an image of a history.
     structure:    AccelerationStructureHandle     // Imported acceleration structure.
-    imported:     bool              // Whether the resource belongs to the caller and outlives the frame.
-    transient:    bool              // Whether the graph gives it a pooled resource for the frame.
-    descriptors:  bool              // Whether a transient target asks for bindless descriptors.
-    pooled:       u32               // One more than the pool entry it holds this frame.
-    history:      u32               // One more than the history whose image it is.
-    previous:     bool              // Whether it is the image of a history that the previous frame wrote.
-    discardFirst: bool              // Whether its first barrier of the frame may discard its content.
-    written:      bool              // Whether a pass declared so far writes it.
-    needed:       bool              // Whether a live pass, or the caller, uses its content.
-    lastAccess:   u32               // One past the latest declared access, for linking uses within a pass.
-    nextRelease:  u32               // One past the next transient released after the same pass.
-    importState:  ResourceState     // State an imported resource enters and leaves the frame in.
-    state:        GraphState        // State while the frame's barriers are computed.
-    lastPass:     u32               // One more than the last live pass whose barriers used it.
-    firstLive:    u32               // One more than the first live pass that uses a transient resource.
-    lastLive:     u32               // One more than the last live pass that uses a transient resource.
-    queues:       u32               // One bit per queue its live passes run on.
+    imported:     bool                   // Whether the resource belongs to the caller and outlives the frame.
+    transient:    bool                   // Whether the graph gives it a pooled resource for the frame.
+    descriptors:  bool                   // Whether a transient target asks for bindless descriptors.
+    pooled:       u32                    // One more than the pool entry it holds this frame.
+    history:      u32                    // One more than the history whose image it is.
+    previous:     bool                   // Whether it is the image of a history that the previous frame wrote.
+    discardFirst: bool                   // Whether its first barrier of the frame may discard its content.
+    written:      bool                   // Whether a pass declared so far writes it.
+    needed:       bool                   // Whether a live pass, or the caller, uses its content.
+    lastAccess:   u32                    // One past the latest declared access, for linking uses within a pass.
+    nextRelease:  u32                    // One past the next transient released after the same pass.
+    importState:  ResourceState          // State an imported resource enters and leaves the frame in.
+    state:        GraphState             // State while the frame's barriers are computed.
+    lastPass:     u32                    // One more than the last live pass whose barriers used it.
+    firstLive:    u32                    // One more than the first live pass that uses a transient resource.
+    lastLive:     u32                    // One more than the last live pass that uses a transient resource.
+    queues:       u32                    // One bit per queue its live passes run on.
     memory:       MemoryRequirements     // Memory a transient resource takes in a heap.
-    heap:         u32               // One more than the heap a placed resource takes a range of.
-    offset:       u64               // Offset of a placed resource in its heap.
-    aliased:      bool              // Whether the range of a placed resource held another resource before.
-    touched:      u32               // Images the barriers of the frame moved: one for color, two for depth.
+    heap:         u32                    // One more than the heap a placed resource takes a range of.
+    offset:       u64                    // Offset of a placed resource in its heap.
+    aliased:      bool                   // Whether the range of a placed resource held another resource before.
+    touched:      u32                    // Images the barriers of the frame moved: one for color, two for depth.
 }
 
 // State of one resource as the barriers of the frame leave it.
@@ -152,7 +152,7 @@ struct GraphPassEntry
     writeCount:   u32
     firstBinding: u32     // First entry of the pass in `bindings`.
     bindingCount: u32
-    firstRelease: u32     // One past the first transient released after the pass.
+    firstRelease: u32      // One past the first transient released after the pass.
     live:         bool     // Whether the pass contributes to an imported resource.
     firstBarrier: u32      // First barrier recorded before the pass, in `barriers`.
     barrierCount: u32
@@ -466,13 +466,13 @@ struct RenderGraph
     balance:       GraphBalance                   // Costs of the passes, measured over the frames before.
     balanced:      bool                           // Whether a pass of the execution was cut by the balance.
     pool:          Array!{PooledResource}
-    poolCreations: u64                            // Entries created since construction, including expired entries.
+    poolCreations: u64     // Entries created since construction, including expired entries.
     heaps:         Array!{GraphHeap}
-    memoryCache:   Array!{GraphMemoryEntry}       // Memory of the transient descriptions of recent frames.
-    placing:       Array!{u32}                    // Placed resources of one heap, while the frame is laid out.
-    spans:         Array!{GraphSpan}              // Ranges taken at the same time as the resource being placed.
-    counted:       Array!{u32}                    // Pooled resources whose memory the statistics counted.
-    stats:         TransientMemoryStats           // Memory of the transient resources of the last execution.
+    memoryCache:   Array!{GraphMemoryEntry}     // Memory of the transient descriptions of recent frames.
+    placing:       Array!{u32}                  // Placed resources of one heap, while the frame is laid out.
+    spans:         Array!{GraphSpan}            // Ranges taken at the same time as the resource being placed.
+    counted:       Array!{u32}                  // Pooled resources whose memory the statistics counted.
+    stats:         TransientMemoryStats         // Memory of the transient resources of the last execution.
     using history: RenderGraphHistories
     poolFrame:     u64                      // One age for every view submitted in the same frame.
     badRead:       u32                      // One more than the first resource read before any write.
@@ -766,7 +766,7 @@ impl RenderGraph
 
         // Preserve declaration order for diagnostics and combine only related accesses
         // when computing barriers. A pass with N distinct inputs now visits N uses.
-        let index   = cast(u32, .accesses.count)
+        let index = cast(u32, .accesses.count)
         if entry.lastAccess > current.firstAccess
         {
             .accesses[entry.lastAccess - 1].next = index
@@ -998,7 +998,7 @@ private impl RenderGraph
 
         for index in reversed(.passes.count)
         {
-            let pass          = ref .passes[index]
+            let pass = ref .passes[index]
             pass.live         = false
             pass.firstRelease = 0
             for write in pass.firstWrite until pass.firstWrite + pass.writeCount
@@ -1029,7 +1029,7 @@ private impl RenderGraph
                 {
                     // This is the last live use: the graph is walking the passes backward.
                     resource.nextRelease = pass.firstRelease
-                    pass.firstRelease   = resourceIndex + 1
+                    pass.firstRelease    = resourceIndex + 1
                 }
             }
         }
@@ -1471,8 +1471,11 @@ private impl RenderGraph
             {
                 let list = passEntry.firstList + part
                 spent += .listTicks[list] + .listTimings[list].ticks()
-                GraphPassCost.measure(samples, Math.max(passEntry.items, 1), .bounds[passEntry.firstBound + part],
-                                      Math.max(.bounds[passEntry.firstBound + part + 1], 1), .lists[list].commands.count)
+                GraphPassCost.measure(samples,
+                                      Math.max(passEntry.items, 1),
+                                      .bounds[passEntry.firstBound + part],
+                                      Math.max(.bounds[passEntry.firstBound + part + 1], 1),
+                                      .lists[list].commands.count)
             }
 
             cost.fold(samples, spent)
@@ -1812,7 +1815,7 @@ private impl RenderGraph
 
         for ref resource in .resources where resource.transient and resource.firstLive
         {
-            resource.memory = try .memoryOf(device, resource)
+            resource.memory      = try .memoryOf(device, resource)
             .stats.resources     += 1
             .stats.resourceBytes += resource.memory.size
         }
@@ -1914,7 +1917,7 @@ private impl RenderGraph
             }
 
             resource.offset = (offset + alignment - 1) & ~(alignment - 1)
-            extent          = Math.max(extent, resource.offset + resource.memory.size)
+            extent = Math.max(extent, resource.offset + resource.memory.size)
         }
 
         // A heap grows by replacement: the old one goes once no pooled resource is placed in it.
@@ -2111,22 +2114,18 @@ private impl RenderGraph
         var found = Swag.U32.Max
 
         // On another queue the previous logical lifetime can still be executing.
-        for ref pooled, index in .pool where not pooled.held and not pooled.heap and pooled.kind == resource.kind and pooled.state.queue == queue
+        for ref pooled, index in .pool where not pooled.held and
+                                             not pooled.heap and
+                                             pooled.kind == resource.kind and
+                                             pooled.state.queue == queue
         {
             var same: bool
             switch resource.kind
             {
-            case .Target:
-                same = sameTarget(pooled.desc, resource.desc)
-
-            case .Texture:
-                same = sameTexture(pooled.textureDesc, resource.textureDesc)
-
-            case .Buffer:
-                same = sameBuffer(pooled.bufferDesc, resource.bufferDesc)
-
-            default:
-                break
+            case .Target:  same = sameTarget(pooled.desc, resource.desc)
+            case .Texture: same = sameTexture(pooled.textureDesc, resource.textureDesc)
+            case .Buffer:  same = sameBuffer(pooled.bufferDesc, resource.bufferDesc)
+            default:       break
             }
 
             if same

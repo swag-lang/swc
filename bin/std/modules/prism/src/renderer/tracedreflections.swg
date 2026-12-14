@@ -111,15 +111,15 @@ struct TracedReflections
 
 impl TracedReflections
 {
-    private const CommonSource  = #include("shaders/tracedreflections.glsl")
-    private const TraceSource   = #include("shaders/tracedreflections.trace.comp")
-    private const GlassSource   = #include("shaders/tracedreflections.glass.comp")
+    private const CommonSource   = #include("shaders/tracedreflections.glsl")
+    private const TraceSource    = #include("shaders/tracedreflections.trace.comp")
+    private const GlassSource    = #include("shaders/tracedreflections.glass.comp")
     private const LightingSource = #include("shaders/tracedreflectionlighting.glsl")
-    private const ResolveSource = #include("shaders/tracedreflections.resolve.comp")
-    private const ComposeSource = #include("shaders/tracedreflections.compose.comp")
-    private const ScreenSource  = #include("shaders/screenspace.glsl")
-    private const ProbesSource  = #include("../lighting/shaders/probes.glsl")
-    private const CacheSource   = #include("../lighting/shaders/radiancecache.glsl")
+    private const ResolveSource  = #include("shaders/tracedreflections.resolve.comp")
+    private const ComposeSource  = #include("shaders/tracedreflections.compose.comp")
+    private const ScreenSource   = #include("shaders/screenspace.glsl")
+    private const ProbesSource   = #include("../lighting/shaders/probes.glsl")
+    private const CacheSource    = #include("../lighting/shaders/radiancecache.glsl")
 
     // Reports whether a device with `features` traces the reflections: ray queries, and the
     // screen-space passes whose G-buffer they read.
@@ -132,6 +132,7 @@ impl TracedReflections
         {
             source += "#define TRACE_THIN_GLASS\n"
         }
+
         if glassReflection
         {
             source += "#define TRACE_GLASS_REFLECTION\n"

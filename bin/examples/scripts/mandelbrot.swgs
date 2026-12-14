@@ -118,8 +118,13 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
     var app: Gui.Application
     let metrics       = Gui.ThemeMetrics{}
     let captionHeight = cast(s32, metrics.wnd_SmallCaptionCY)
-    let flags         = Gui.SurfaceFlags.SmallCaption | .MinimizeButton | .CloseButton | .Border | .Resizable | .MaximizeButton
-    let surface       = try app.createSurface(100, 100, 510, 550 + captionHeight, flags, hook: ref onEvent)
+    let flags         = Gui.SurfaceFlags.SmallCaption |
+                        .MinimizeButton |
+                        .CloseButton |
+                        .Border |
+                        .Resizable |
+                        .MaximizeButton
+    let surface = try app.createSurface(100, 100, 510, 550 + captionHeight, flags, hook: ref onEvent)
     surface.setTitle("Mandelbrot")
     surface.show()
     app.run()

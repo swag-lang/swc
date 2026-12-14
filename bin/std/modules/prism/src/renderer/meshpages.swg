@@ -287,7 +287,7 @@ private impl Renderer
             .addMeshPageDraw(deref item)
         }
 
-        var original   = #move .drawItems
+        var original = #move .drawItems
         .drawItems     = #move .meshPageDraws
         .meshPageDraws = #move original
     }

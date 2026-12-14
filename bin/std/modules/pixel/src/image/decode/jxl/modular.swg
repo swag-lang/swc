@@ -6,11 +6,11 @@
 
 using Swag, Core, Core.Errors
 
-internal const ChannelTiers:    [4] Tier = [{3, 0}, {6, 8}, {10, 72}, {13, 1096}]
-const RctTiers:        [4] Tier = [{0, 6}, {2, 0}, {4, 2}, {6, 10}]
-const PaletteChannels: [4] Tier = [{0, 1}, {0, 3}, {0, 4}, {13, 1}]
-internal const PaletteSizes:    [4] Tier = [{8, 0}, {10, 256}, {12, 1280}, {16, 5376}]
-const DeltaSizes:      [4] Tier = [{0, 0}, {8, 1}, {10, 257}, {16, 1281}]
+internal const ChannelTiers: [4] Tier = [{3, 0}, {6, 8}, {10, 72}, {13, 1096}]
+const RctTiers:              [4] Tier = [{0, 6}, {2, 0}, {4, 2}, {6, 10}]
+const PaletteChannels:       [4] Tier = [{0, 1}, {0, 3}, {0, 4}, {13, 1}]
+internal const PaletteSizes: [4] Tier = [{8, 0}, {10, 256}, {12, 1280}, {16, 5376}]
+const DeltaSizes:            [4] Tier = [{0, 0}, {8, 1}, {10, 257}, {16, 1281}]
 
 enum TransformKind
 {

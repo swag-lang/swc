@@ -20,8 +20,8 @@ using Core
 // ignores names the module does not declare.
 #test
 {
-    var words                                   = loadFixtureWords("resources.spv")
-    let size                                    = words.count
+    var words                                          = loadFixtureWords("resources.spv")
+    let size                                           = words.count
     let bindings: [4] Vulkan.Shader.BindingAssignment  = [{"Frame", 3, 7}, {"baseColor", 0, 5}, {"Lights", 1, 9}, {"absent", 4, 4}]
     let inputs:   [1] Vulkan.Shader.LocationAssignment = [{"layer", 4}]
     let outputs:  [1] Vulkan.Shader.LocationAssignment = [{"result", 2}]

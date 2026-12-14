@@ -154,7 +154,7 @@ impl IRenderPass for NotedPass
         // A later read in a culled pass does not extend the first target's lifetime.
         let unused = graph.addPass("unused read")
         graph.read(unused, a)
-        var skipped: NotedPass
+        var skipped:   NotedPass
         let recorders: [5] IRenderPass = [ref passes[0], ref passes[1], ref passes[2], ref passes[3], ref skipped]
         expect graph.execute(gpu, recorders)
         Swag.require(not graph.isLive(unused))

@@ -26,13 +26,13 @@ struct GraphCostSample
 // how many parts the pass is cut into.
 struct GraphPassCost
 {
-    key:             u64                             // Name hash, mixed with the ordinal of the name in the frame.
-    seen:            u64                             // Last frame of the graph that declared the pass.
-    density:         [GraphBalance.Buckets] f64      // Commands per item in each slice of the item range.
-    ticksPerCommand: f64                             // Ticks of recording and translation per command.
-    parts:           u32                             // Parts the pass was last cut into.
-    frames:          u32                             // Frames measured.
-    known:           bool                            // Whether the cost can be trusted to cut the pass.
+    key:             u64      // Name hash, mixed with the ordinal of the name in the frame.
+    seen:            u64      // Last frame of the graph that declared the pass.
+    density:         [GraphBalance.Buckets] f64     // Commands per item in each slice of the item range.
+    ticksPerCommand: f64      // Ticks of recording and translation per command.
+    parts:           u32      // Parts the pass was last cut into.
+    frames:          u32      // Frames measured.
+    known:           bool     // Whether the cost can be trusted to cut the pass.
 }
 
 impl GraphPassCost
@@ -173,14 +173,14 @@ impl GraphPassCost
 // each run are not measured, while the cuts of the passes move to the new level.
 struct GraphTuner
 {
-    level:     f64 = 0         // Log2 of the parts per worker that the balance aims at.
-    kept:      f64             // Level kept, which the probes move away from.
-    step:      f64 = 2         // Distance of a probe from the kept level, in octaves.
-    direction: f64 = 1         // Side of the next probe.
-    misses:    u32             // Probes in a row that did not win.
-    probing:   bool            // Whether the frames being measured run at a probe.
-    frames:    u32             // Frames of the current run.
-    reference: f64             // Median cost of the last run at the kept level.
+    level:     f64 = 0     // Log2 of the parts per worker that the balance aims at.
+    kept:      f64         // Level kept, which the probes move away from.
+    step:      f64 = 2     // Distance of a probe from the kept level, in octaves.
+    direction: f64 = 1     // Side of the next probe.
+    misses:    u32         // Probes in a row that did not win.
+    probing:   bool        // Whether the frames being measured run at a probe.
+    frames:    u32         // Frames of the current run.
+    reference: f64         // Median cost of the last run at the kept level.
     samples:   [GraphTuner.Epoch] f64
 }
 
@@ -190,8 +190,8 @@ impl GraphTuner
     const Settle  = 2_u32
     const Margin  = 0.05_f64
     const MinStep = 0.5_f64
-    const Lowest  = -4.0_f64      // One part per sixteen workers: most passes stay whole.
-    const Highest = 3.0_f64       // Eight parts per worker.
+    const Lowest  = -4.0_f64     // One part per sixteen workers: most passes stay whole.
+    const Highest = 3.0_f64      // Eight parts per worker.
 
     // Returns the parts per worker the frame aims at.
     mtd const oversubscription()->f64 => Math.pow(2.0_f64, .level)
@@ -230,8 +230,8 @@ impl GraphTuner
             return
         }
 
-        .level = .kept
-        .misses += 1
+        .level     = .kept
+        .misses    += 1
         .direction = -.direction
         if .misses >= 2
         {
@@ -272,21 +272,21 @@ impl GraphTuner
 // the share of the frame it takes, not the speed of the machine.
 struct GraphBalance
 {
-    costs:            Array!{GraphPassCost}
-    keys:             Array!{u64}                  // Key of each declared pass of the frame.
-    frame:            u64
-    tuner:            GraphTuner                   // Parts the frame aims at for each worker.
-    minPartTicks:     u64                          // Fewest predicted ticks a part takes; zero for 250 microseconds.
+    costs:        Array!{GraphPassCost}
+    keys:         Array!{u64}     // Key of each declared pass of the frame.
+    frame:        u64
+    tuner:        GraphTuner     // Parts the frame aims at for each worker.
+    minPartTicks: u64            // Fewest predicted ticks a part takes; zero for 250 microseconds.
 }
 
 impl GraphBalance
 {
-    const Buckets       = 16_u32
-    const Falling       = 0.5_f64      // Weight of a faster frame in the time of a command.
-    const Rising        = 0.05_f64     // Weight of a slower frame in the time of a command.
-    const MinItems      = 32_u32       // Fewest items a balanced part holds.
-    const MaxParts      = 64_u32       // Most parts a pass is cut into.
-    const ForgetFrames  = 600_u64      // Frames after which the cost of a pass no longer declared is dropped.
+    const Buckets      = 16_u32
+    const Falling      = 0.5_f64      // Weight of a faster frame in the time of a command.
+    const Rising       = 0.05_f64     // Weight of a slower frame in the time of a command.
+    const MinItems     = 32_u32       // Fewest items a balanced part holds.
+    const MaxParts     = 64_u32       // Most parts a pass is cut into.
+    const ForgetFrames = 600_u64      // Frames after which the cost of a pass no longer declared is dropped.
 
     // Returns the index of the cost of a pass, creating it, and marks it seen in this frame.
     mtd costOf(key: u64)->u32
@@ -324,7 +324,7 @@ impl GraphBalance
             var key = Hash.xxHash64(cast([..] const u8, pass.name))
             for earlier in current where passes[earlier].name == pass.name
             {
-                key = key * 0x9E37_79B9_7F4A_7C15 + 1
+                key = key * #wrap 0x9E37_79B9_7F4A_7C15 + #wrap 1
             }
 
             .keys.add(key)

@@ -117,7 +117,9 @@ impl IOverlayRecorder for ProbeOverlay
     Swag.require(forwardAt < drawnAt and drawnAt < device.submissions.count)
     let drawnCommands = device.submissions[drawnAt].commands
     Swag.require(drawn.keep and drawn.target.id == forward.target.id)
-    Swag.require(drawnCommands[1].kind == .Draw and drawnCommands[1].count == 6 and drawnCommands[2].kind == .EndPass)
+    Swag.require(drawnCommands[1].kind == .Draw and
+                 drawnCommands[1].count == 6 and
+                 drawnCommands[2].kind == .EndPass)
 
     let range = camera.depthRange()
     Swag.require(probe.context.width == 16 and probe.context.height == 8 and probe.context.exposure == 0.5)

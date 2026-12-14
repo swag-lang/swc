@@ -5,56 +5,65 @@ using Core, Core.Math, Core.Threading
 // The projection shared by culling, the scene passes, and the temporal history of one view.
 struct CameraFrame
 {
-    outputWidth:        u32
-    outputHeight:       u32
-    width:              u32
-    height:             u32
-    view:               Matrix4x4
-    projection:         Matrix4x4
-    outputProjection:   Matrix4x4
-    viewProjection:     Matrix4x4
-    planes:             CullPlanes
-    resolution:         DynamicResolution
-    measuredFrame:      u64
-    jitter:             Vector2
-    jitterPhases:       u32
-    screenSpace:        bool
-    temporalUpscaling:  bool
-    antiAliasing:       bool
-    probeDebug:         ProbeDebugView
+    outputWidth:       u32
+    outputHeight:      u32
+    width:             u32
+    height:            u32
+    view:              Matrix4x4
+    projection:        Matrix4x4
+    outputProjection:  Matrix4x4
+    viewProjection:    Matrix4x4
+    planes:            CullPlanes
+    resolution:        DynamicResolution
+    measuredFrame:     u64
+    jitter:            Vector2
+    jitterPhases:      u32
+    screenSpace:       bool
+    temporalUpscaling: bool
+    antiAliasing:      bool
+    probeDebug:        ProbeDebugView
 }
 
 impl CameraFrame
 {
     mtd prepare(camera: OrbitCamera, settings: *const RenderSettings, state: *const RenderViewState, features: DeviceFeatures, lighting: bool)
     {
-        let resolution  = settings.resolution.forTarget(.outputWidth, .outputHeight)
-        .resolution     = state.dynamicResolution
-        .measuredFrame  = state.measuredFrame
+        let resolution = settings.resolution.forTarget(.outputWidth, .outputHeight)
+        .resolution    = state.dynamicResolution
+        .measuredFrame = state.measuredFrame
         .updateScale(state, resolution)
-        let size       = renderSize(.outputWidth, .outputHeight, resolution.clampScale(.resolution.scale), Upscaler.supports(features))
-        .width         = size.width
-        .height        = size.height
-        .view          = camera.viewMatrix()
-        .projection    = camera.projectionMatrix(cast(f32, .outputWidth) / .outputHeight)
+        let size = renderSize(.outputWidth, .outputHeight, resolution.clampScale(.resolution.scale), Upscaler.supports(features))
+        .width            = size.width
+        .height           = size.height
+        .view             = camera.viewMatrix()
+        .projection       = camera.projectionMatrix(cast(f32, .outputWidth) / .outputHeight)
         .outputProjection = .view.multiplied(.projection)
         .viewProjection   = .outputProjection
 
         // The probe diagnostics show current measurements. The temporal upscaler resolves
         // jitter in place of anti-aliasing and uses the same scene projection as culling.
-        let probeLighting  = lighting and not settings.neutralLighting and settings.globalIllumination.enabled and GlobalIllumination.supports(features)
-        let upscaling      = .width != .outputWidth or .height != .outputHeight
-        .probeDebug        = probeLighting ? settings.globalIllumination.debugView : ProbeDebugView.None
-        .screenSpace       = not settings.neutralLighting and
-                             (settings.screenSpace.enabled or settings.volumetricFog.enabled) and
-                             ScreenSpaceLighting.supports(features)
-        .temporalUpscaling = .screenSpace and upscaling and .probeDebug == .None and settings.resolution.upscaling == .Temporal
-        .antiAliasing      = .screenSpace and .probeDebug == .None and settings.screenSpace.antiAliasing.enabled and not .temporalUpscaling
+        let probeLighting = lighting and
+                            not settings.neutralLighting and
+                            settings.globalIllumination.enabled and
+                            GlobalIllumination.supports(features)
+        let upscaling = .width != .outputWidth or .height != .outputHeight
+        .probeDebug  = probeLighting ? settings.globalIllumination.debugView : ProbeDebugView.None
+        .screenSpace = not settings.neutralLighting and
+                       (settings.screenSpace.enabled or settings.volumetricFog.enabled) and
+                       ScreenSpaceLighting.supports(features)
+        .temporalUpscaling = .screenSpace and
+                             upscaling and
+                             .probeDebug == .None and
+                             settings.resolution.upscaling == .Temporal
+        .antiAliasing = .screenSpace and
+                        .probeDebug == .None and
+                        settings.screenSpace.antiAliasing.enabled and
+                        not .temporalUpscaling
         if .screenSpace
         {
-            .jitterPhases   = TemporalState.jitterPhasesOf(.width, .height, .outputWidth, .outputHeight)
-            let jitter     = .probeDebug == .None and (settings.screenSpace.temporal.jitter or .antiAliasing or .temporalUpscaling)
-            .jitter        = jitter ? TemporalState.jitterOf(state.temporal.frameIndex + 1, .width, .height, .jitterPhases) : Vector2{}
+            .jitterPhases = TemporalState.jitterPhasesOf(.width, .height, .outputWidth, .outputHeight)
+            let jitter = .probeDebug == .None and (settings.screenSpace.temporal.jitter or .antiAliasing or .temporalUpscaling)
+            .jitter         = jitter ? TemporalState.jitterOf(state.temporal.frameIndex + 1, .width, .height, .jitterPhases) : Vector2{}
             .viewProjection = TemporalState.jittered(.outputProjection, .jitter)
         }
 
@@ -126,6 +135,7 @@ impl ViewCulling
                 world.cull(deref planes, 0, world.slotCount(), items)
                 profiler.endJob(mark)
             }
+
             return viewCount > 1 ? graph.add(body) : graph.addCaller(body)
         }
 

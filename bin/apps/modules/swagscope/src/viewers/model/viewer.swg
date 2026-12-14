@@ -135,12 +135,12 @@ enum PointerNavigationAction: u8
 
 struct PointerNavigation
 {
-    pick:      u64
-    action:    PointerNavigationAction
-    position:  Math.Point
-    drag:      Math.Point
-    gesture:   MouseGesture
-    wheel:     f32
+    pick:     u64
+    action:   PointerNavigationAction
+    position: Math.Point
+    drag:     Math.Point
+    gesture:  MouseGesture
+    wheel:    f32
 }
 
 // A setting of the model viewer that is on or off: a toggle in the options and a command of the
@@ -490,52 +490,52 @@ struct ModelView
         optionsButton: *IconButton
     }
 
-    commandProvider:  Prism.ViewCommands
-    view:             maybe *Prism.View
-    settings:         ViewerSettings                     // A fresh set of controls for each opened model.
-    prism:            Prism.ViewOptions                  // Renderer settings of this view, from `g_RendererDefaults`.
-    prismBefore:      Prism.RenderOptions                // Renderer settings when the options page opened.
-    debug:            maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
-    grid:             maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
-    views:            DebugViews                         // Bounds, normals, wireframe and frame rate over the scene.
-    load:             Viewer.BackgroundLoad!{Prism.Scene}
-    closing:          Viewer.BackgroundOperation
-    services:         Viewer.HostServices
-    failure:          Viewer.FailureDiagnostic
-    camera:           Prism.OrbitCamera
-    initialCamera:    Prism.OrbitCamera
-    requestedFrame:   u64
-    collectedFrame:   u64
-    displayedFrame:   u64
-    displayedSize:    {width: u32, height: u32}
-    commandTarget:    String
-    timingNotice:     maybe *Toast
-    panDepth:         f32
-    orbitPivot:       Math.Vector3
-    flyVelocity:      Math.Vector3
-    navigationClock:  Time.Stopwatch
-    texture:          Texture
-    sharedTextures:   [2] Texture
-    sharedSlot:       u32     // Texture held by OpenGL until its replacement arrives.
-    frameWidth:       u32
-    frameHeight:      u32
-    hudDensity:       f32  = 1     // Physical pixels per logical pixel of the last HUD settings.
-    cameraRevision:   u64
-    requestedCamera:  u64
-    collectedCamera:  u64
-    displayedCamera:  u64
-    paintedFrames:    u64
-    preparing:        bool            // The imported model has yet to produce a frame.
-    framesShown:      u64             // Frames that came back and were shown.
-    inFlight:         bool            // Whether a frame was asked for and has not come back yet.
-    stale:            bool = true     // Whether the camera or the size changed since the last request.
-    gesture:          MouseGesture
-    dragOrigin:       Math.Point
-    nodeCount:        u64
-    meshCount:        u64
-    triangleCount:    u64
-    sceneRadius:      f32  = 1
-    hasSceneLights:   bool
+    commandProvider: Prism.ViewCommands
+    view:            maybe *Prism.View
+    settings:        ViewerSettings                     // A fresh set of controls for each opened model.
+    prism:           Prism.ViewOptions                  // Renderer settings of this view, from `g_RendererDefaults`.
+    prismBefore:     Prism.RenderOptions                // Renderer settings when the options page opened.
+    debug:           maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
+    grid:            maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
+    views:           DebugViews                         // Bounds, normals, wireframe and frame rate over the scene.
+    load:            Viewer.BackgroundLoad!{Prism.Scene}
+    closing:         Viewer.BackgroundOperation
+    services:        Viewer.HostServices
+    failure:         Viewer.FailureDiagnostic
+    camera:          Prism.OrbitCamera
+    initialCamera:   Prism.OrbitCamera
+    requestedFrame:  u64
+    collectedFrame:  u64
+    displayedFrame:  u64
+    displayedSize:   {width: u32, height: u32}
+    commandTarget:   String
+    timingNotice:    maybe *Toast
+    panDepth:        f32
+    orbitPivot:      Math.Vector3
+    flyVelocity:     Math.Vector3
+    navigationClock: Time.Stopwatch
+    texture:         Texture
+    sharedTextures:  [2] Texture
+    sharedSlot:      u32     // Texture held by OpenGL until its replacement arrives.
+    frameWidth:      u32
+    frameHeight:     u32
+    hudDensity:      f32  = 1     // Physical pixels per logical pixel of the last HUD settings.
+    cameraRevision:  u64
+    requestedCamera: u64
+    collectedCamera: u64
+    displayedCamera: u64
+    paintedFrames:   u64
+    preparing:       bool            // The imported model has yet to produce a frame.
+    framesShown:     u64             // Frames that came back and were shown.
+    inFlight:        bool            // Whether a frame was asked for and has not come back yet.
+    stale:           bool = true     // Whether the camera or the size changed since the last request.
+    gesture:         MouseGesture
+    dragOrigin:      Math.Point
+    nodeCount:       u64
+    meshCount:       u64
+    triangleCount:   u64
+    sceneRadius:     f32  = 1
+    hasSceneLights:  bool
 
     pointerNavigation: Array!{PointerNavigation}
 
@@ -1092,7 +1092,7 @@ impl ModelView
         let units     = .unitsPerPixel(1)
         let direction = -axes.back + axes.right * ((position.x - rect.horzCenter()) * units) +
                         axes.up * ((rect.vertCenter() - position.y) * units)
-        let depth     = Math.max((eye - .orbitPivot).dot(axes.back), .sceneRadius * 0.05)
+        let depth = Math.max((eye - .orbitPivot).dot(axes.back), .sceneRadius * 0.05)
         return eye + direction * depth
     }
 
@@ -1110,7 +1110,7 @@ impl ModelView
     private mtd queueNavigationPick(action: PointerNavigationAction, position: Math.Point, wheel: f32 = 0)
     {
         var navigation = PointerNavigation{action: action, position: position, wheel: wheel}
-        let pixel = .pickCoordinates(position)
+        let pixel      = .pickCoordinates(position)
         if let view = .view where pixel.valid and .displayedFrame
         {
             navigation.pick = view.requestPick(pixel.x, pixel.y, .displayedFrame)

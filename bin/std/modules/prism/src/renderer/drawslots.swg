@@ -49,9 +49,9 @@ impl DrawSlotTable
             let capacity = Math.max(count + count / 2, 1024)
             table.buffer     = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage, memory: .Upload}, [])
             table.descriptor = try device.createBufferDescriptor(table.buffer, 0, 0)
-            var bytes        = try device.mapBuffer(table.buffer)
-            table.data       = Swag.makeSlice(cast([*] u32, bytes.buffer), capacity)
-            table.capacity   = capacity
+            var bytes = try device.mapBuffer(table.buffer)
+            table.data     = Swag.makeSlice(cast([*] u32, bytes.buffer), capacity)
+            table.capacity = capacity
         }
 
         .entry = table.descriptor.index

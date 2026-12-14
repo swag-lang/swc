@@ -494,7 +494,10 @@ impl VulkanDevice
 
     mtd heap(handle: HeapHandle, kind: HeapKind)->*VulkanHeap fail
     {
-        if not handle.id or handle.id > .heaps.count or not .heaps[handle.id - 1].live or .heaps[handle.id - 1].kind != kind
+        if not handle.id or
+           handle.id > .heaps.count or
+           not .heaps[handle.id - 1].live or
+           .heaps[handle.id - 1].kind != kind
         {
             fail Errors.BadParameterError{"the heap handle names no heap of this kind on this device"}
         }
@@ -842,7 +845,7 @@ impl VulkanDevice
         }
 
         let preferred = Math.min(VulkanChunkSize, .memory.available())
-        var chunk = try .createChunk(Math.max(preferred, size))
+        var chunk     = try .createChunk(Math.max(preferred, size))
         chunk.used   = size
         chunk.active = true
         .chunks.add(chunk)

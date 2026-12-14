@@ -325,7 +325,7 @@ struct ScreenSpaceLighting
     guidePipeline:        PipelineHandle
     fogPipelines:         [6] PipelineHandle     // Column depths and the two fog paths selected by the slice budget.
     fogDispatches:        [4] ScreenDispatch
-    fogComposePipeline:   PipelineHandle         // Full-screen blend of the volumetric fog over the opaque scene.
+    fogComposePipeline:   PipelineHandle     // Full-screen blend of the volumetric fog over the opaque scene.
     fogCompose:           FogComposePass
     fogClock:             Time.Stopwatch         // Time since the previous fogged frame, which the wind moves the medium by.
     fogDrift:             Vector3                // Distance the wind has carried the medium's noise.

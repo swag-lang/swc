@@ -199,34 +199,34 @@ impl IRenderPass for FillPass
 
     let readback: ITargetTexelReadback = device
     var renderer = expect Renderer.create(gpu)
-    let display = expect gpu.createTarget({width: 4, height: 4, format: .Rgba32Float})
+    let display  = expect gpu.createTarget({width: 4, height: 4, format: .Rgba32Float})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph
     defer graph.release(gpu)
 
     let background = Vector4{0.25, 0.5, 0.75, 0.5}
-    let glow = Vector4{0.25, 0.125, 0.0625, 0}
-    let pixels = Swag.makeSlice(cast([*] const u8, ref glow), #sizeof(Vector4))
-    let buffer = expect gpu.createBuffer(BufferDesc{size: #sizeof(Vector4), usage: .Storage}, pixels)
+    let glow       = Vector4{0.25, 0.125, 0.0625, 0}
+    let pixels     = Swag.makeSlice(cast([*] const u8, ref glow), #sizeof(Vector4))
+    let buffer     = expect gpu.createBuffer(BufferDesc{size: #sizeof(Vector4), usage: .Storage}, pixels)
     defer gpu.destroyBuffer(buffer)
     let glowEntry = expect gpu.createBufferDescriptor(buffer, 0, 0)
     defer gpu.destroyDescriptor(glowEntry)
 
-    func decode(value: f32)->f32 => Math.pow((value + 0.055) / 1.055, 2.4)
+    func decode(value: f32)->f32        => Math.pow((value + 0.055) / 1.055, 2.4)
     func encodeDisplay(value: f32)->f32 => 1.055 * Math.pow(value, 1 / 2.4) - 0.055
 
-    let backgroundRgb = [background.x, background.y, background.z]
-    let glowRgb = [glow.x, glow.y, glow.z]
-    let amounts: [2] f32 = [0, 0.125]
+    let backgroundRgb      = [background.x, background.y, background.z]
+    let glowRgb            = [glow.x, glow.y, glow.z]
+    let amounts:   [2] f32 = [0, 0.125]
     let coverages: [4] f32 = [0, 0.001, 0.5, 1]
     for amount in amounts
     {
         for coverage in coverages
         {
             graph.begin()
-            let scene = graph.createTarget("scene", {width: 4, height: 4, format: .Rgba16Float, sampled: true}, descriptors: true)
-            let shown = graph.importTarget("display", display)
-            var fill = FillPass{scene, {coverage, coverage, coverage, coverage}}
+            let scene  = graph.createTarget("scene", {width: 4, height: 4, format: .Rgba16Float, sampled: true}, descriptors: true)
+            let shown  = graph.importTarget("display", display)
+            var fill   = FillPass{scene, {coverage, coverage, coverage, coverage}}
             var output = ToneMapPass{pipeline: renderer.toneMapPipeline, sceneColor: scene, display: shown, sampler: renderer.clampEntry.index}
             output.constants.background = background
             output.constants.toneMapper = cast(s32, ToneMapper.Clamp)
@@ -237,8 +237,8 @@ impl IRenderPass for FillPass
             if amount > 0
             {
                 output.constants.resources[0] = glowEntry.index
-                output.constants.bloomLevels = 1
-                output.constants.post = {amount, 1, 1, 0}
+                output.constants.bloomLevels  = 1
+                output.constants.post         = {amount, 1, 1, 0}
                 graph.read(mapped, graph.importBuffer("constant glow", buffer))
             }
 
@@ -251,10 +251,10 @@ impl IRenderPass for FillPass
             let actualRgb = [actual.x, actual.y, actual.z]
             for channel in 3
             {
-                let halo = glowRgb[channel] * amount
-                let behind = amount > 0 ? encodeDisplay(decode(backgroundRgb[channel]) + halo) : backgroundRgb[channel]
+                let halo       = glowRgb[channel] * amount
+                let behind     = amount > 0 ? encodeDisplay(decode(backgroundRgb[channel]) + halo) : backgroundRgb[channel]
                 let foreground = encodeDisplay(1 - amount + halo)
-                let expected = behind * (1 - coverage) + foreground * coverage
+                let expected   = behind * (1 - coverage) + foreground * coverage
                 Swag.require(Math.abs(actualRgb[channel] - expected) < 0.00002)
             }
 

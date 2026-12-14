@@ -18,7 +18,7 @@ namespace Fuse
         late freeArgs: Linux.fuse_opt_free_args_fn
     }
 
-    internal var g_Runtime:      maybe *Runtime
+    internal var g_Runtime:     maybe *Runtime
     private var g_RuntimeMutex: Swag.Mutex
 
     func acquireRuntime()->*Runtime fail

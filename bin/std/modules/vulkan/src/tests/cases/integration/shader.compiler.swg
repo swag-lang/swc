@@ -164,8 +164,8 @@ func loadAll(cache: *Vulkan.Shader.Cache, sources: [..] const Vulkan.Shader.Sour
     let textB = Format.toString("#version 450\n#include \"common.glsl\"%", Format.toString(Main, "baseValue()"))
     let textC = Format.toString("#version 450\n#include \"other.glsl\"%", Format.toString(Main, "other()"))
     let sources: [3] Vulkan.Shader.Source = [{text: textA, stage: .Compute, fileName: "a"},
-                                      {text: textB, stage: .Compute, fileName: "b"},
-                                      {text: textC, stage: .Compute, fileName: "c"}]
+                                             {text: textB, stage: .Compute, fileName: "b"},
+                                             {text: textC, stage: .Compute, fileName: "c"}]
     let roots: [1] string    = [headers]
     let local = Path.combine(directory, "cache")
     let tiers: [1] Cook.Tier = [{path: local}]

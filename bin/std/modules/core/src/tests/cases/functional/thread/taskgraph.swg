@@ -205,7 +205,7 @@ struct JobFailure
 #test
 {
     var graph: Threading.TaskGraph
-    var called = false
+    var called  = false
     let failing = graph.add(func(_) fail { fail JobFailure{9} })
     let skipped = graph.addCaller(func|ref called|(_) { called = true })
     graph.precede(failing, skipped)

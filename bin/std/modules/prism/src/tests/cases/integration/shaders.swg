@@ -382,8 +382,8 @@ func drawFrames(gpu: IDevice, renderer: *Renderer, scene: *const Prism.Scene)
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let cache           = freshDirectory("prepared")
-    let empty           = freshDirectory("empty")
+    let cache = freshDirectory("prepared")
+    let empty = freshDirectory("empty")
     let all: [2] String = [cache, empty]
     defer deleteDirectories(all)
 

@@ -93,7 +93,7 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
 {
     var result = try Renderer.create(gpu)
     result.settings.screenSpace.enabled  = false
-    result.settings.toneMapper = .Clamp
+    result.settings.toneMapper           = .Clamp
     result.settings.environmentIntensity = 0
     result.settings.solarSky.enabled     = false
     with ref result.settings.globalIllumination
@@ -150,7 +150,9 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     let opaque = pixels[0]
     let glass  = pixels[1]
     Console.printf("enclosed floor green, opaque % and glass % with red %\n", opaque.g, glass.g, glass.r)
-    Swag.require(cast(s32, glass.g) > cast(s32, opaque.g) + 20 and cast(s32, glass.g) > cast(s32, glass.r) + 20 and glass.g < 250,
+    Swag.require(cast(s32, glass.g) > cast(s32, opaque.g) + 20 and
+                 cast(s32, glass.g) > cast(s32, glass.r) + 20 and
+                 glass.g < 250,
                  "the probes should see the emitter through the tinted ceiling")
 }
 
@@ -1098,7 +1100,9 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     words[LastProbe * 12 + 10] = cast #bit (u32, 3.0_f32)
     expect gpu.writeBuffer(renderer.globalIllumination.data, 0, Swag.makeSlice(cast([*] const u8, words.toSlice().buffer), words.count * 4))
     let changed = scheduledFrame(gpu, ref renderer, ref world, camera, target)
-    Swag.require(changed.full.count and changed.full[0] == LastProbe and changed.status[LastProbe].sweep().sweep == 1)
+    Swag.require(changed.full.count and
+                 changed.full[0] == LastProbe and
+                 changed.status[LastProbe].sweep().sweep == 1)
 }
 
 // A probe layout of the timed room: probes along each axis, their spacing, rays per probe.

@@ -306,10 +306,10 @@ struct RenderSettings
         #[AppliesOnLoad, Gui.Properties.After("tracedReflections"), Gui.Properties.Description("Applies when a scene is next loaded.")]
         emissiveLights: bool     // Whether emissive surfaces light the opaque surfaces of the raster frame, through shadow rays; set before uploading the scene.
         #[Gui.Properties.Category("Performance")]
-        drawsPerList: u32 = 2048     // Fewest draws a part of a pass records when a pass of many draws is recorded and translated in parallel parts; zero records every pass whole. With `balanceLists`, only until the pass is measured.
-        balanceLists: bool = true     // Whether a measured pass of many draws is cut into parts of equal measured cost, sized to the workers, instead of parts of `drawsPerList` draws.
-        aliasTransients: bool = true     // Whether the transient targets, textures and buffers of a frame whose lifetimes do not overlap share memory, leaving a transient undefined after its last pass; see [[Prism.TransientMemoryStats]].
-        gpuLightClusters: bool     // Whether a compute pass lists the lights of each cluster on a device with compute, instead of the CPU; the lists are the same, but for a light that touches a cluster to within a rounding.
+        drawsPerList:     u32  = 2048     // Fewest draws a part of a pass records when a pass of many draws is recorded and translated in parallel parts; zero records every pass whole. With `balanceLists`, only until the pass is measured.
+        balanceLists:     bool = true     // Whether a measured pass of many draws is cut into parts of equal measured cost, sized to the workers, instead of parts of `drawsPerList` draws.
+        aliasTransients:  bool = true     // Whether the transient targets, textures and buffers of a frame whose lifetimes do not overlap share memory, leaving a transient undefined after its last pass; see [[Prism.TransientMemoryStats]].
+        gpuLightClusters: bool            // Whether a compute pass lists the lights of each cluster on a device with compute, instead of the CPU; the lists are the same, but for a light that touches a cluster to within a rounding.
         #[Gui.Properties.After("neutralLighting")]
         solarSky: SolarSkySettings     // Procedural atmosphere and primary direct sun, enabled by default.
     }

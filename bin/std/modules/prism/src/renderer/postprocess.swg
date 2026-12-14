@@ -144,8 +144,8 @@ impl PostProcess
         defer #fail result.release(device)
 
         result.sourcePipeline = try device.createPipeline(sourceDesc())
-        result.bloomPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, BloomShader)},
-                                                                 pushConstantBytes: cast(u32, #sizeof(BloomConstants))})
+        result.bloomPipeline  = try device.createComputePipeline({shaders: {glslCompute: cast(string, BloomShader)},
+                                                                  pushConstantBytes: cast(u32, #sizeof(BloomConstants))})
         result.histogramPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, HistogramShader)},
                                                                      pushConstantBytes: cast(u32, #sizeof(HistogramConstants))})
         result.localPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, LocalShader)},
@@ -271,7 +271,7 @@ impl PostProcess
             graph.write(blurred, chain)
             recorders.add(ref .bloomPass)
 
-            output.bloom                 = chain
+            output.bloom = chain
             output.constants.bloomLevels  = cast(s32, .levels.count)
             output.constants.resources[1] = .bloomOffset
             output.constants.post         = {settings.bloom.intensity, cast(f32, .levels[0].width), cast(f32, .levels[0].height), 0}
@@ -307,7 +307,7 @@ impl PostProcess
                 graph.write(mapped, local)
                 recorders.add(ref .localPass)
 
-                output.localExposure      = local
+                output.localExposure       = local
                 output.constants.localGrid = [cast(s32, width), cast(s32, height)]
                 output.constants.local     = {Math.clamp(auto.localStrength, 0, 1), cast(f32, level.width), cast(f32, level.height), cast(f32, LocalMapStep)}
             }

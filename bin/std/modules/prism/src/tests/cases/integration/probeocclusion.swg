@@ -92,7 +92,8 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu) or
+    if not gpu.features().rayQuery or
+       not GlobalIllumination.isSupported(gpu) or
        not gpu.features().storageTextures
     {
         return
@@ -117,10 +118,10 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     scene.roots.add(0)
 
     var renderer = expect Renderer.create(gpu)
-    renderer.settings.globalIllumination.enabled = true
-    renderer.settings.globalIllumination.cascades = 1
+    renderer.settings.globalIllumination.enabled   = true
+    renderer.settings.globalIllumination.cascades  = 1
     renderer.settings.globalIllumination.rayBudget = 128
-    renderer.settings.tracedReflections.enabled = true
+    renderer.settings.tracedReflections.enabled    = true
     expect renderer.upload(ref scene)
     renderer.settings.tracedReflections.enabled = false
     var world: RenderWorld
@@ -197,7 +198,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
         }
         """
     let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code},
-                                                      pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+                                                     pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 12, height: 1, format: .Rgba32Float, storage: true}, [])
     defer gpu.destroyTexture(output)
@@ -234,9 +235,9 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
 func unpackFilteredAmbient(packed: f32)->Vector4
 {
     let bits = cast #bit (u32, Math.abs(packed))
-    let x = cast #bit (s8, cast(u8, bits & 255))
-    let y = cast #bit (s8, cast(u8, (bits >> 8) & 255))
-    let z = cast #bit (s8, cast(u8, (bits >> 16) & 255))
+    let x    = cast #bit (s8, cast(u8, bits & 255))
+    let y    = cast #bit (s8, cast(u8, (bits >> 8) & 255))
+    let z    = cast #bit (s8, cast(u8, (bits >> 16) & 255))
     return {cast(f32, x) / 127, cast(f32, y) / 127, cast(f32, z) / 127, (cast(f32, bits >> 24) - 1) / 125}
 }
 
@@ -253,34 +254,36 @@ func unpackFilteredAmbient(packed: f32)->Vector4
         return
     }
 
-    let twoRays = cast #bit (f32, 0x0200_0000_u32)
-    let emittingRays = cast #bit (f32, 0x0299_091f_u32)
-    let blockedX = cast #bit (f32, 0x0100_007f_u32)
-    let blockedY = cast #bit (f32, 0x0100_a100_u32)
-    let samples: [48] f32 = [0,    1,   11, blockedX,
-                             1,    0.5, 21, 0,
-                             1,    1,   12, 0,
-                             0.25, 1,   12, blockedY,
-                             1,    2,   12, twoRays,
-                            -1.5,  2,   12, emittingRays,
-                             1,    0,    0, 0,
-                             1,    1,   11, twoRays,
-                             1,    0,    0, 0,
-                             1,    0,    0, 0,
-                             1,    0,    0, 0,
-                            -2,    3,   13, twoRays]
+    let twoRays           = cast #bit (f32, 0x0200_0000_u32)
+    let emittingRays      = cast #bit (f32, 0x0299_091F_u32)
+    let blockedX          = cast #bit (f32, 0x0100_007F_u32)
+    let blockedY          = cast #bit (f32, 0x0100_A100_u32)
+    let samples: [48] f32 = [0, 1, 11, blockedX,
+                             1, 0.5, 21, 0,
+                             1, 1, 12, 0,
+                             0.25, 1, 12, blockedY,
+                             1, 2, 12, twoRays,
+                             -1.5, 2, 12, emittingRays,
+                             1, 0, 0, 0,
+                             1, 1, 11, twoRays,
+                             1, 0, 0, 0,
+                             1, 0, 0, 0,
+                             1, 0, 0, 0,
+                             -2, 3, 13, twoRays]
     let source = expect gpu.createTexture({width: 12, height: 1, format: .Rgba32Float, mipmaps: false},
-                                           bytesOf(samples))
+                                          bytesOf(samples))
     defer gpu.destroyTexture(source)
     let filtered = expect gpu.createTexture({width: 6, height: 1, format: .Rgba32Float, mipmaps: false,
-                                             storage: true}, [])
+                                             storage: true},
+                                            [])
     defer gpu.destroyTexture(filtered)
     let placements = expect gpu.createTexture({width: 6, height: 1, format: .Rg32Float, mipmaps: false,
-                                               storage: true}, [])
+                                               storage: true},
+                                              [])
     defer gpu.destroyTexture(placements)
-    let priorSample = cast #bit (f32, 0x6500_0020_u32)
-    let openReflection = -cast #bit (f32, 0x7e00_0000_u32)
-    let emissiveReflection = -cast #bit (f32, 0x6699_091f_u32)
+    let priorSample            = cast #bit (f32, 0x6500_0020_u32)
+    let openReflection         = -cast #bit (f32, 0x7E00_0000_u32)
+    let emissiveReflection     = -cast #bit (f32, 0x6699_091F_u32)
     let priorSamples: [24] f32 = [0, 0, priorSample, 1,
                                   0, 0, priorSample, 1,
                                   priorSample, 2, 0, 0,
@@ -318,13 +321,13 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     commands.barrier(Barrier.ofTexture(filtered, .ShaderWrite, .ShaderRead))
     discard expect submitList(gpu, ref commands)
 
-    let result = expect gpu.readTexture({filtered})
-    let contact = texelAt(result, 0, 0)
-    let swapped = texelAt(result, 1, 0)
+    let result        = expect gpu.readTexture({filtered})
+    let contact       = texelAt(result, 0, 0)
+    let swapped       = texelAt(result, 1, 0)
     let reconstructed = texelAt(result, 2, 0)
-    let blocked = unpackFilteredAmbient(contact.x)
-    let rear = unpackFilteredAmbient(swapped.z)
-    let neighbor = unpackFilteredAmbient(reconstructed.x)
+    let blocked       = unpackFilteredAmbient(contact.x)
+    let rear          = unpackFilteredAmbient(swapped.z)
+    let neighbor      = unpackFilteredAmbient(reconstructed.x)
     Swag.require(contact.y == 1 and swapped.y == 0.5 and swapped.w == 1 and reconstructed.y == 1)
     Swag.require(Math.abs(blocked.x - 0.28125) < 0.008 and Math.abs(blocked.w - 0.7625) < 0.008)
     Swag.require(Math.abs(rear.x - 0.025) < 0.008 and Math.abs(rear.w - 0.8) < 0.008)
@@ -334,11 +337,12 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     let reflected = texelAt(result, 5, 0)
     Swag.require(reflected.x < 0 and reflected.z < 0 and reflected.y == 2 and reflected.w == 3)
     Swag.require(Math.abs(unpackFilteredAmbient(reflected.x).w - 0.5) < 0.008)
+
     // The front emission enters with its measured coverage. The rear emission has left.
-    let packed = cast #bit (u32, Math.abs(reflected.x))
+    let packed  = cast #bit (u32, Math.abs(reflected.x))
     let cleared = cast #bit (u32, Math.abs(reflected.z))
-    Swag.require((packed & 0x00ff_ffff) == 0x0059_04b3)
-    Swag.require((cleared & 0x00ff_ffff) == 0 and unpackFilteredAmbient(reflected.z).w == 1)
+    Swag.require((packed & 0x00FF_FFFF) == 0x0059_04B3)
+    Swag.require((cleared & 0x00FF_FFFF) == 0 and unpackFilteredAmbient(reflected.z).w == 1)
     Swag.require(device.stats().stateMismatches == 0)
 }
 
@@ -386,7 +390,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     let covered = corridorPixel(camera, {-0.65, 0, -0.15}, Size)
     let open    = corridorPixel(camera, {1.05, 0, -0.15}, Size)
 
-    var sky = Pixel.Image.create(16, 8, .RGBF32)
+    var sky       = Pixel.Image.create(16, 8, .RGBF32)
     let skyTexels = cast([*] f32, sky.pixels.storage())
     for channel in 16 * 8 * 3
     {
@@ -394,9 +398,9 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     }
 
     var renderer = expect Renderer.create(gpu)
-    renderer.settings.samples           = 1
-    renderer.settings.toneMapper        = .Clamp
-    renderer.settings.solarSky.enabled  = false
+    renderer.settings.samples          = 1
+    renderer.settings.toneMapper       = .Clamp
+    renderer.settings.solarSky.enabled = false
     renderer.settings.headlight        = 0
     expect renderer.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4,
                                          specularSamples: 16, irradianceSize: 8,
@@ -409,6 +413,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
         .raysPerProbe = 64
         .rayBudget    = 12 * 6 * 12 * 64
     }
+
     with ref renderer.settings.screenSpace
     {
         .enabled             = true
@@ -437,13 +442,16 @@ func unpackFilteredAmbient(packed: f32)->Vector4
 
             let image = expect gpu.readTarget(target)
             openLight[glazing, probes] = corridorLinear(image, open)
-            contrast[glazing, probes] =
+            contrast[glazing, probes]  =
                 corridorLinear(image, covered) / Math.max(openLight[glazing, probes], 1e-4)
         }
     }
 
     Console.printf("tabletop shadow, open room % to %, through glass % to %\n",
-                   contrast[0, 0], contrast[0, 1], contrast[1, 0], contrast[1, 1])
+                   contrast[0, 0],
+                   contrast[0, 1],
+                   contrast[1, 0],
+                   contrast[1, 1])
     Swag.require(openLight[0, 1] > 0.06, "the sky lights the exposed floor")
     Swag.require(openLight[1, 1] < openLight[0, 1] * 0.94, "the forward pass tints the floor")
     for glazing in 2
@@ -451,6 +459,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
         Swag.require(contrast[glazing, 1] < contrast[glazing, 0] * 0.75,
                      "probe visibility darkens the floor under an occluder beyond screen-space reach")
     }
+
     Swag.require(Math.abs(contrast[0, 1] - contrast[1, 1]) < 0.08,
                  "the glass preserves the shadow relative to the open floor")
     Swag.require(device.stats().stateMismatches == 0)
@@ -464,7 +473,8 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu) or
+    if not gpu.features().rayQuery or
+       not GlobalIllumination.isSupported(gpu) or
        not ScreenSpaceLighting.supports(gpu.features())
     {
         return
@@ -491,7 +501,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     camera.target      = {0, 0.89, 0}
     camera.distance    = 1.24
     camera.sceneRadius = 4
-    var world: RenderWorld
+    var world:  RenderWorld
     var frames: [2] Pixel.Image
     for order in 2
     {
@@ -503,10 +513,10 @@ func unpackFilteredAmbient(packed: f32)->Vector4
 
         world.extract(ref scene)
         var renderer = expect Renderer.create(gpu)
-        renderer.settings.samples              = 1
-        renderer.settings.toneMapper           = .Clamp
+        renderer.settings.samples    = 1
+        renderer.settings.toneMapper = .Clamp
         renderer.settings.environmentIntensity = 0
-        renderer.settings.headlight            = 0
+        renderer.settings.headlight  = 0
         with ref renderer.settings.globalIllumination
         {
             .enabled      = true
@@ -516,6 +526,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
             .raysPerProbe = 64
             .rayBudget    = 4 * 6 * 14 * 64
         }
+
         with ref renderer.settings.screenSpace
         {
             .enabled             = true
@@ -582,8 +593,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     // the screen-space diffuse light when `diffuse`. A black material occlusion map simulates
     // a glTF surface whose baked visibility says it receives no ambient light. A negative
     // `materialOcclusion` omits the map, otherwise it sets the map's strength.
-    func renderCorridor(gpu: IDevice, target: TargetHandle, camera: OrbitCamera, middle, corner: {x: s32, y: s32}, occlusion, diffuse: bool,
-                        materialOcclusion = -1_f32, blendFloor = false)->{middle: f32, corner: f32} fail
+    func renderCorridor(gpu: IDevice, target: TargetHandle, camera: OrbitCamera, middle, corner: {x: s32, y: s32}, occlusion, diffuse: bool, materialOcclusion = -1_f32, blendFloor = false)->{middle: f32, corner: f32} fail
     {
         var scene = glowingCorridor()
         if materialOcclusion >= 0
@@ -661,15 +671,19 @@ func unpackFilteredAmbient(packed: f32)->Vector4
                  "material occlusion darkens traced light")
     if gpu.features().rayQuery
     {
-        let blended = expect renderCorridor(gpu, target, camera, middle, corner, false, false, blendFloor: true)
+        let blended  = expect renderCorridor(gpu, target, camera, middle, corner, false, false, blendFloor: true)
         let shadowed = expect renderCorridor(gpu, target, camera, middle, corner, true, false, blendFloor: true)
         Console.printf("transparent probe occlusion: middle % to %, corner % to %\n",
-                       blended.middle, shadowed.middle, blended.corner, shadowed.corner)
+                       blended.middle,
+                       shadowed.middle,
+                       blended.corner,
+                       shadowed.corner)
         Swag.require(Math.abs(shadowed.middle - blended.middle) <= blended.middle * 0.05,
                      "transparent occlusion darkens a point beyond the near field of the wall")
         Swag.require(shadowed.corner / shadowed.middle < blended.corner / blended.middle * 0.9,
                      "the alpha-blended floor loses the indirect shadow of the wall")
     }
+
     Swag.require(device.stats().stateMismatches == 0)
 }
 
@@ -689,8 +703,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     let target = expect gpu.createTarget({width: CorridorSize, height: CorridorSize})
     defer gpu.destroyTarget(target)
 
-    func wall(gpu: IDevice, target: TargetHandle, tint: Vector3, blocked: bool, blendOpacity = -1_f32,
-              rayQueries = false, glass = false)->Pixel.Color fail
+    func wall(gpu: IDevice, target: TargetHandle, tint: Vector3, blocked: bool, blendOpacity = -1_f32, rayQueries = false, glass = false)->Pixel.Color fail
     {
         var scene = glowingCorridor()
         scene.materials[1] = Material{metallic: 0, roughness: 1, baseColor: {0, 0, 0, 1},
@@ -770,7 +783,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     Swag.require(half.r > solid.r + 5 and half.r + 5 < clear.r, "partial coverage passes some sunlight")
     Swag.require(solid.r <= dark.r + 2, "full blend opacity occludes sunlight from the probes")
 
-    let white = Vector3{1, 1, 1}
+    let white        = Vector3{1, 1, 1}
     let throughGlass = expect wall(gpu, target, white, true, glass: true)
     Console.printf("corridor wall RGB through thin glass: % % %\n", throughGlass.r, throughGlass.g, throughGlass.b)
     Swag.require(throughGlass.g > throughGlass.r + 10 and throughGlass.g > dark.g + 20,

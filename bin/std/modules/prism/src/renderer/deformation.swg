@@ -294,7 +294,7 @@ impl DeformationResources
         let vertexCount = primitive.positions.count
         if not primitive.influences.isEmpty()
         {
-            let vertices = buildSkinVertices(primitive)
+            let vertices  = buildSkinVertices(primitive)
             let skinBytes = vertices.count * #sizeof(SkinVertex)
             gpu.skin = try device.createBuffer(BufferDesc{size: Math.max(skinBytes, 4), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, vertices.buffer), skinBytes))
             if primitive.influences.count > 1

@@ -393,7 +393,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     world.extract(ref scene)
 
     var renderer = expect Renderer.create(gpu)
-    renderer.retainShadowAtlas = true
+    renderer.retainShadowAtlas             = true
     renderer.settings.screenSpace.enabled  = false
     renderer.settings.environmentIntensity = 0
     renderer.settings.solarSky.enabled     = false
@@ -664,7 +664,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
 
     let rect:  [1] Light     = [Light{kind: .Rect, intensity: 4, width: 0.5, height: 0.5}]
     let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({0, 1.3, 0}, {0, 0, 0}, {0, 0, 1}).inverted()]
-    let scene                = litGround(rect, place, occluder: true)
+    let scene = litGround(rect, place, occluder: true)
     var world: RenderWorld
     world.extract(ref scene)
 
@@ -684,11 +684,11 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
 
     renderer.settings.shadows.enabled = false
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let open             = expect gpu.readTarget(target)
-    let viewProjection   = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
-    let (darkX, darkY)   = pixelOf(viewProjection, {0.9, 0, 0}, LitSize)
-    let (litX, litY)     = pixelOf(viewProjection, {3.8, 0, 0}, LitSize)
-    let under            = linearRed(open, darkX, darkY)
+    let open           = expect gpu.readTarget(target)
+    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let (darkX, darkY) = pixelOf(viewProjection, {0.9, 0, 0}, LitSize)
+    let (litX, litY)   = pixelOf(viewProjection, {3.8, 0, 0}, LitSize)
+    let under          = linearRed(open, darkX, darkY)
     Swag.require(under > 0.05, "the rectangle does not light the ground beside the caster")
     Swag.require(linearRed(shadowed, darkX, darkY) < 0.1 * under, "the -Y face does not shadow the ground")
     Swag.require(linearRed(open, litX, litY) > 0.001, "the rectangle does not light the far ground")
@@ -714,7 +714,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     var scene: Scene
     var mesh:  Mesh
     mesh.primitives.add(square(240, 0, {0, 0, -100}))
-    var roof: Primitive
+    var roof:    Primitive
     let corners: [4] Vector3 = [{-3, 1, -200}, {-1, 1, -200}, {-1, 1, 20}, {-3, 1, 20}]
     for corner in corners
     {
@@ -768,6 +768,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     let unproject      = viewProjection.inverted()
     let eye            = camera.position()
     let axis           = (camera.target - eye).normalized()
+
     func ground(unproject: Matrix4x4, x: f32, row: s32)->Vector3
     {
         let ndcX = (x + 0.5) * 2 / Size - 1
@@ -818,7 +819,10 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         let left  = ground(unproject, 0, y)
         let right = ground(unproject, cast(f32, Size - 1), y)
         let depth = (left - eye).dot(axis)
-        if left.y > 0.5 or left.x > -1 or right.x < 1 or depth > grid.header.cascadeSplits[cascades - 1] * 0.9
+        if left.y > 0.5 or
+           left.x > -1 or
+           right.x < 1 or
+           depth > grid.header.cascadeSplits[cascades - 1] * 0.9
         {
             continue
         }
@@ -849,25 +853,25 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
 
     // The mean offset of the farthest and of the nearest cascade, and the largest step.
     var boundaries = 0
-    var largest: f32
-    var coarse, fine: f32
+    var largest:              f32
+    var coarse, fine:         f32
     var coarseRows, fineRows: u32
     for index in meters.count
     {
         if index
         {
-            largest = Math.max(largest, Math.abs(meters[index] - meters[index - 1]))
+            largest    = Math.max(largest, Math.abs(meters[index] - meters[index - 1]))
             boundaries += windows[index] != windows[index - 1] ? 1 : 0
         }
 
         if windows[index] == windows[0]
         {
-            coarse += meters[index]
+            coarse     += meters[index]
             coarseRows += 1
         }
         else if windows[index] == windows[meters.count - 1]
         {
-            fine += meters[index]
+            fine     += meters[index]
             fineRows += 1
         }
 
@@ -890,21 +894,21 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     let gpu: IDevice = device
     const Size = 65_u32
 
-    let sun: [1] Light = [Light{kind: .Directional, intensity: 1}]
+    let sun:   [1] Light     = [Light{kind: .Directional, intensity: 1}]
     let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({}, {1, -1, 0}, {0, 1, 0}).inverted()]
     var scene = litGround(sun, place, occluder: true)
     scene.materials.add(Material{baseColor: {0.1, 0.9, 0.1, 1}, metallic: 0, roughness: 0, transmission: 1})
     scene.meshes[0].primitives[1].material = 1
-    let camera = overhead({1, 0, 0})
-    let open = expect renderLinear(gpu, ref scene, camera, shadows: false, size: Size)
+    let camera   = overhead({1, 0, 0})
+    let open     = expect renderLinear(gpu, ref scene, camera, shadows: false, size: Size)
     let filtered = expect renderLinear(gpu, ref scene, camera, size: Size)
-    let linear = open.pixelColor(Size / 2, Size / 2).toLinear()
-    let tinted = filtered.pixelColor(Size / 2, Size / 2).toLinear()
+    let linear   = open.pixelColor(Size / 2, Size / 2).toLinear()
+    let tinted   = filtered.pixelColor(Size / 2, Size / 2).toLinear()
     Swag.require(tinted.x < 0.2 * linear.x and tinted.y > 0.75 * linear.y and tinted.y < 0.94 * linear.y,
                  "a thin glass pane should tint the direct shadow")
 
     let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
-    let (x, y) = pixelOf(viewProjection, {2.1, 0, 0}, Size)
+    let (x, y)         = pixelOf(viewProjection, {2.1, 0, 0}, Size)
     Swag.require(Math.abs(linearRed(filtered, x, y) - linearRed(open, x, y)) < 0.01,
                  "the pane should leave the direct light outside its shadow unchanged")
 

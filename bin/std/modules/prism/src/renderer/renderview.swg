@@ -73,9 +73,9 @@ internal struct ComposeViewsPass
     desc:       TargetDesc
     background: Vector4
     pipeline:   PipelineHandle
-    sampler:    u32                               // Sampler table entry the view outputs are read with.
+    sampler:    u32     // Sampler table entry the view outputs are read with.
     views:      [..] const ViewComposition = []
-    entries:    [..] const u32 = []               // Texture table entry of the source of each view.
+    entries:    [..] const u32 = []     // Texture table entry of the source of each view.
 }
 
 internal impl IRenderPass for ComposeViewsPass

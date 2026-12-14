@@ -268,7 +268,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `tests/cases/integration/encoding.swg` (a pass split in four on a 4x multisampled target gives
   the pixels of the whole pass in order and in parallel; invalid sequences are refused; a lit
   frame with blended surfaces split into parts of seven draws is bit-identical to the whole
-  frame, same draws, at least 24 more lists, no validation message).
+  frame, same draws, at least 24 more lists, no state mismatch, no validation message).
 - Evidence (split passes): Release `prismbench <scene> out.png 640 360 10`, lavapipe, 4 cores
   shared at a load average of 3 to 20 (the machine rebooted mid-campaign), builds alternated
   run by run. NodePerformanceTest `submit` in the quietest runs: 27 to 32 ms before, 20 to 24 ms
@@ -287,8 +287,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `vkQueueSubmit2` path marks the suspension before checking the resumption (their main branch
   fixed the order). The device drops that one message; `submit` checks the rule itself. Remove
   the filter once the installed layer carries the fix.
-- Lead: a steady frame of the encoding test grid with a sun and blended cubes counts one
-  `stateMismatches`, split or not; the plain grid counts none. Find the barrier.
 - Next: measure on an idle machine with more cores, where the largest list, not the core count,
   bounds translation; then cut the cost per translated command (about 1 us on lavapipe).
 - Related: std.prism.009, std.prism.012, std.prism.015

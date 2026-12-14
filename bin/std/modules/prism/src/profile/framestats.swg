@@ -28,12 +28,13 @@ struct PassTiming
 {
     public
     {
-        name:    string = ""     // Name the render graph gave the pass; valid while its profiler lives.
-        queue:   QueueKind       // Queue the pass ran on.
-        startMs: f64             // Start, from the start of the first pass of the frame.
-        endMs:   f64             // End, from the start of the first pass of the frame.
-        gpuMs:   f64             // Duration on the GPU.
-        recent:  TimingStats     // Durations of the passes of this name over the recent frames.
+        name:     string = ""            // Name the render graph gave the pass; valid while its profiler lives.
+        queue:    QueueKind              // Queue the pass ran on.
+        startMs:  f64                    // Start, from the start of the first pass of the frame.
+        endMs:    f64                    // End, from the start of the first pass of the frame.
+        gpuMs:    f64                    // Duration on the GPU.
+        recent:   TimingStats            // Durations of the passes of this name over the recent frames.
+        pipeline: PipelineStatistics     // Work counted for the pass when pipeline statistics are enabled.
     }
 }
 

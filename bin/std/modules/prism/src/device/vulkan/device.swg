@@ -581,6 +581,8 @@ internal impl VulkanDevice
         var features = VkPhysicalDeviceFeatures2{pNext: ref features12}
         features.features.samplerAnisotropy                 = supported.samplerAnisotropy
         features.features.multiDrawIndirect                 = supported.multiDrawIndirect
+        features.features.pipelineStatisticsQuery           = supported.pipelineStatisticsQuery
+        .caps.pipelineStatistics                            = supported.pipelineStatisticsQuery != 0
         features.features.fragmentStoresAndAtomics          = supported.fragmentStoresAndAtomics
         features.features.shaderInt64                       = .fragmentInt64Atomics ? VK_TRUE : VK_FALSE
         features.features.vertexPipelineStoresAndAtomics    = supported.vertexPipelineStoresAndAtomics

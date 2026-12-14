@@ -457,11 +457,12 @@ func litAndBlended(scene: *Prism.Scene, count: u32)
 
 // Returns the device counters and the image of one steady frame of `scene`, recording passes of
 // many draws in parts of `drawsPerList` draws, translated as parallel jobs.
-func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPerList: u32)->{stats: Prism.VulkanDeviceStats, image: Pixel.Image}
+func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPerList: u32)->{stats: Prism.VulkanDeviceStats, image: Pixel.Image, forward: Prism.PipelineStatistics}
 {
     let gpu: Prism.IDevice = device
     device.parallelCommands = 0
     var renderer = expect Prism.Renderer.create(gpu)
+    renderer.profiler().setPipelineStatistics(true)
     renderer.settings.background   = .Environment
     renderer.settings.drawsPerList = drawsPerList
     expect renderer.upload(scene)
@@ -483,6 +484,12 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
     result.stats.stateMismatches    = after.stateMismatches - before.stateMismatches
     result.stats.validationMessages = after.validationMessages - before.validationMessages
     result.image                    = expect gpu.readTarget(target)
+    renderer.profiler().collect(gpu)
+    for pass in renderer.frameStats().passes where pass.name == "forward"
+    {
+        result.forward = pass.pipeline
+    }
+
     return result
 }
 
@@ -504,4 +511,11 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
     Swag.require(split.stats.parallelLists >= whole.stats.parallelLists + 3 * (64 / 7 - 1))
     Swag.require(split.stats.stateMismatches == whole.stats.stateMismatches and split.stats.validationMessages == 0)
     Swag.require(sameImage(split.image, whole.image))
+    let gpu: Prism.IDevice = device
+    if gpu.features().pipelineStatistics
+    {
+        Swag.require(whole.forward.measured and split.forward.measured and whole.forward.inputPrimitives > 0)
+        Swag.require(split.forward.inputPrimitives == whole.forward.inputPrimitives)
+        Swag.require(split.forward.vertexInvocations > 0 and split.forward.fragmentInvocations > 0)
+    }
 }

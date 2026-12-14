@@ -32,7 +32,7 @@ struct SamplerHandle
     id: u32
 }
 
-// Names a pool of GPU timestamp queries created by an [[Prism.IDevice]]; the zero value names nothing.
+// Names a pool of GPU queries created by a device. The zero value names nothing.
 struct QueryPoolHandle
 {
     id: u32
@@ -836,6 +836,42 @@ interface ITimestampCalibration
     // The sample must be within half the queue timestamp's wrap period of the current time.
     // Returns the zero value when the clock domains cannot be sampled together.
     mtd calibrateTimestamp(nanoseconds: u64)->CalibratedTimestamp
+}
+
+// Counts the GPU work of a pass. A device can invoke shaders for work later discarded.
+struct PipelineStatistics
+{
+    public
+    {
+        inputPrimitives:     u64      // Primitives assembled from the submitted draw input.
+        vertexInvocations:   u64      // Vertex shader invocations.
+        clippingInvocations: u64      // Primitives processed by clipping.
+        clippingPrimitives:  u64      // Primitives emitted by clipping.
+        fragmentInvocations: u64      // Fragment shader invocations.
+        computeInvocations:  u64      // Compute shader invocations.
+        measured:            bool     // Whether the device returned this sample.
+    }
+}
+
+// Optional device capability for measuring the work of command lists.
+interface IPipelineStatistics
+{
+    // Creates `count` pipeline statistics queries for lists submitted to `queue`.
+    //
+    // Fails when the device has no pipeline statistics, the count is zero or the queue is
+    // [[Prism.QueueKind.Transfer]]. Release the pool with [[Prism.IDevice.destroyQueryPool]].
+    mtd createPipelineStatisticsPool(queue: QueueKind, count: u32)->QueryPoolHandle fail
+
+    // Resets the first `count` queries so they can be written again.
+    //
+    // Submissions using these queries need to be complete. Fails when the range leaves the pool.
+    mtd resetPipelineStatistics(pool: QueryPoolHandle, count: u32) fail
+
+    // Copies the statistics from `first` for `results.count` queries without waiting.
+    //
+    // Fails when the range leaves the pool or the results are unavailable. A compute-only queue
+    // reports zero for graphics counters.
+    mtd readPipelineStatistics(pool: QueryPoolHandle, first: u32, results: [..] PipelineStatistics) fail
 }
 
 #[Swag.Inline]

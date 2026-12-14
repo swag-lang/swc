@@ -665,7 +665,20 @@ def format_cost(profile):
 
     gpu = (f"GPU {timing(profile['gpu'])}{details('GPU passes', profile['passes'])}"
            if profile["gpu_timed"] else "GPU not timed<br>")
-    return f"{gpu}CPU {timing(profile['cpu'])}{details('CPU jobs', profile['jobs'])}"
+    counters = ""
+    if samples := profile.get("pipeline_statistics"):
+        queues = {0: "Graphics", 1: "Compute", 2: "Transfer"}
+        labels = {"inputPrimitives": "input primitives", "vertexInvocations": "vertex invocations",
+                  "clippingInvocations": "clipping invocations", "clippingPrimitives": "clipped primitives",
+                  "fragmentInvocations": "fragment invocations", "computeInvocations": "compute invocations"}
+        rows = []
+        for sample in samples:
+            name = html.escape(sample["name"])
+            queue = html.escape(queues.get(sample["queue"], str(sample["queue"])))
+            values = ", ".join(f"{sample['counters'][key]:,} {label}" for key, label in labels.items())
+            rows.append(f"<dt>{name} ({queue})</dt><dd>{values}</dd>")
+        counters = f"<details><summary>Pipeline counters in the last frame</summary><dl>{''.join(rows)}</dl></details>"
+    return f"{gpu}CPU {timing(profile['cpu'])}{details('CPU jobs', profile['jobs'])}{counters}"
 
 
 def write_html(manifest, report, output):
@@ -713,7 +726,7 @@ def write_html(manifest, report, output):
                 + "".join(f"<td data-v='{result.get(t, '')}'>"
                           f"{format_value(result[t] / 1000 if t in result else None, 2)}</td>" for t in TIMES)
                 + f"<td data-v='{result.get('triangles', '')}'>{result.get('triangles', '')}</td>"
-                + f"<td class='why'><small>{format_cost(result.get('profile'))}</small></td>"
+                + f"<td class='why'>{format_cost(result.get('profile'))}</td>"
                 + f"<td class='why'>{failure + '<br>' if failure else ''}<small>requires: {html.escape(extensions) or 'core'}"
                 + (f"; uses: {html.escape(used)}" if used else "") + "</small></td></tr>")
         header = ("<tr><th>Scene</th><th>Prism</th><th>Reference</th><th>FLIP map</th>"

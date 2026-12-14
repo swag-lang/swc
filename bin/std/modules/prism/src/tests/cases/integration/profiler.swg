@@ -38,6 +38,7 @@ func profiledCube()->Prism.Scene
 
     let scene    = profiledCube()
     var renderer = expect Prism.Renderer.create(gpu)
+    renderer.profiler().setPipelineStatistics(true)
     renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: Prism.RenderWorld
@@ -74,6 +75,29 @@ func profiledCube()->Prism.Scene
         Swag.require(stats.gpuStart.isValid())
         Swag.require(stats.gpuStart.monotonicNs + stats.gpuStart.maxDeviationNs >= stats.startNs)
         Swag.require(stats.gpuStart.monotonicNs <= renderer.profiler().now() + stats.gpuStart.maxDeviationNs)
+    }
+
+    if gpu.features().pipelineStatistics
+    {
+        var forward: Prism.PipelineStatistics
+        for pass in stats.passes where pass.name == "forward"
+        {
+            forward = pass.pipeline
+        }
+
+        Swag.require(forward.measured and forward.inputPrimitives == 12)
+        Swag.require(forward.vertexInvocations > 0 and forward.fragmentInvocations > 0)
+    }
+
+    renderer.profiler().setPipelineStatistics(false)
+    for 4
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    for pass in renderer.frameStats().passes
+    {
+        Swag.require(not pass.pipeline.measured)
     }
 }
 
@@ -125,6 +149,7 @@ func profiledCube()->Prism.Scene
                                       }}
     var catalog: Commands.Catalog
     expect provider.register(ref catalog, "main", "Headless View")
+    expect catalog.run("main", Prism.ViewCommands.SetPipelineStatistics.name, ["--enabled=true"])
 
     var invalid: Swag.Error
     catch catalog.run("main", Prism.ViewCommands.Camera.name, ["--yaw-degrees=20", "--pitch-degrees=-90", "--distance=1", "--x=0", "--y=0", "--z=0"]) into invalid

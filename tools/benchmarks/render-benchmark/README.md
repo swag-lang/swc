@@ -321,6 +321,14 @@ report shows the GPU and CPU median and p95, with an expandable list of all pass
 Use at least 150 frames for steady comparisons so early shader compilation falls outside the
 120-frame profiling window.
 
+Use `-pipeline-statistics true` in `prismbench`, or
+`--prism-option=-pipeline-statistics --prism-option=true` in `run.py run`, to record primitive and
+shader invocation counts for each GPU pass of the last measured frame. The profile includes
+`pipeline_statistics` when the device supplies these counters. The HTML report lists the same
+counters by pass and queue for the last measured frame. The queries can affect pass times,
+so leave them off for timing comparisons. Where the driver exposes a calibrated clock, the profile
+also records `gpu_start_ns` on the CPU monotonic clock and `gpu_clock_deviation_ns`.
+
 To judge a change, keep the `results.json` of a run before it and compare:
 
 ```sh

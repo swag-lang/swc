@@ -250,6 +250,16 @@ class ProfileReportTest(unittest.TestCase):
         self.assertIn("GPU 1.00 / 2.50", cost)
         self.assertIn("a&lt;b 1.00 / 2.50", cost)
 
+    def test_report_shows_opt_in_pipeline_counters(self):
+        timing = {"median": 1, "p95": 2.5}
+        counters = {"inputPrimitives": 12, "vertexInvocations": 24, "clippingInvocations": 12,
+                    "clippingPrimitives": 12, "fragmentInvocations": 2132, "computeInvocations": 0}
+        profile = {"gpu_timed": True, "gpu": timing, "cpu": timing, "passes": {}, "jobs": {},
+                   "pipeline_statistics": [{"name": "a<b", "queue": 0, "counters": counters}]}
+        cost = run.format_cost(profile)
+        self.assertIn("a&lt;b (Graphics)", cost)
+        self.assertIn("2,132 fragment invocations", cost)
+
 
 class ConversionTest(unittest.TestCase):
     def test_node_transform_and_normals(self):

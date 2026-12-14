@@ -53,6 +53,7 @@ struct Options
     emissiveLights:       bool                               // Whether emissive triangles light opaque surfaces through ReSTIR.
     samples:              u32 = 4                            // Samples per pixel of the scene color.
     antiAliasing:         bool                               // Whether temporal anti-aliasing resolves a jittered frame, with `-screen-space`.
+    pipelineStatistics:   bool                               // Whether to capture per-pass pipeline counters along with timings.
     screenRoughness:      f32 = -1                           // Roughest surface whose traced reflections keep the screen-space hits; negative for Prism's default.
     animation:            Pose = .Rest                       // Pose the scene is drawn in.
     matte:                String                             // Where to save one more frame, cleared to opaque white, after the measured ones.
@@ -313,6 +314,37 @@ func profileJson(stats: Prism.FrameStats, device: Prism.DeviceFeatures = {})->St
     result += Format.toString("\"last\":{\"frame_ms\":%{f4},\"cpu_ms\":%{f4},\"jobs_ms\":%{f4},\"wait_ms\":%{f4},\"gpu_ms\":%{f4},\"passes_ms\":%{f4}},",
                               stats.frameMs, stats.cpuMs, stats.jobsMs, stats.waitMs, stats.gpuMs, stats.passesMs)
 
+    if stats.gpuStart.isValid()
+    {
+        result += Format.toString("\"gpu_start_ns\":%,\"gpu_clock_deviation_ns\":%,",
+                                  stats.gpuStart.monotonicNs,
+                                  stats.gpuStart.maxDeviationNs)
+    }
+
+    struct PipelineSample
+    {
+        name:     String
+        queue:    Prism.QueueKind
+        counters: Prism.PipelineStatistics
+    }
+
+    var samples: Array!{PipelineSample}
+    for pass in stats.passes where pass.pipeline.measured
+    {
+        samples.add({name: String.from(pass.name), queue: pass.queue, counters: pass.pipeline})
+    }
+
+    if not samples.isEmpty()
+    {
+        var encoder: Serialization.Encoder!{Serialization.Write.Json}
+        var encoded: ConcatBuffer
+        let writer:  Serialization.IEncoder = ref encoder
+        try writer.start(ref encoded)
+        try writer.write(ref samples, #typeof(samples))
+        try writer.end()
+        result += Format.toString("\"pipeline_statistics\":%,", encoded.toString())
+    }
+
     var names: Array!{String}
     result += "\"passes\":{"
     for pass in stats.passes where not names.contains(String.from(pass.name))
@@ -369,6 +401,7 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
     // Keep timing readouts out of images compared against a reference.
     view.setHud({visible: false})
     view.setRenderSettings(renderSettings(options))
+    view.setPipelineStatistics(options.pipelineStatistics)
     let opened = watch.elapsedMicroseconds()
 
     var background = Vector4{0.05, 0.05, 0.06, 1}
@@ -480,6 +513,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     let deviceOpened = watch.elapsedMicroseconds()
     var renderer     = try Prism.Renderer.create(device, {cook: cookOptionsOf(options)})
     renderer.settings = renderSettings(options)
+    renderer.profiler().setPipelineStatistics(options.pipelineStatistics)
     renderer.settings.tracedReflections.enabled = options.tracedReflections or options.probeRayQueries
     deref stage = "environment"
     try applyLightingEnvironment(ref renderer, options)
@@ -935,6 +969,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     let target = try device.createTarget({width: width, height: height})
     defer device.destroyTarget(target)
     var renderer = try Prism.Renderer.create(device, {cook: cookOptionsOf(options)})
+    renderer.profiler().setPipelineStatistics(options.pipelineStatistics)
     try renderer.setEnvironment(constantSky({options.sky[0], options.sky[1], options.sky[2]}))
 
     // The probe volume is asked for before the upload, which then builds the traced scene.

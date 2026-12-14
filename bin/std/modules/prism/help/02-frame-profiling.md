@@ -49,6 +49,14 @@ device can sample its clock alongside the CPU's monotonic clock, [[Prism.FrameSt
 gives the estimated start of the first GPU pass and the deviation of the clock sample. Otherwise
 the trace uses the frame submission as its GPU start.
 
+[[Prism.FrameProfiler.setPipelineStatistics]] requests per-pass counts of primitives and shader
+invocations on devices with [[Prism.DeviceFeatures.pipelineStatistics]]. The profiler adds the
+counts across all recorded parts of a split pass. A pass whose counters were collected sets
+[[Prism.PipelineStatistics.measured]], including when a counter is zero. Use
+`prism.view.pipelineStatistics.set --enabled=true` to capture counters on subsequent view frames
+and `prism.view.frameStats` to read them. Capture timings with the counters off when comparing
+performance, since the queries can change GPU scheduling.
+
 ```swag
 var trace: Prism.FrameTrace
 for 60

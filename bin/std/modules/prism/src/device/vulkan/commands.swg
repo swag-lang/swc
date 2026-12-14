@@ -174,9 +174,12 @@ struct VulkanEncoder
     counts:        VulkanDeviceStats     // What this list recorded, added to the device's counters at the end.
 
     // A pass split over several lists of one submission (see [[Prism.CommandList.declareSuspended]]).
-    resumedBegin:   u64      // Index of the begin command that resumes the previous list's pass, or none.
-    suspendedBegin: u64      // Index of the begin command whose pass the next list resumes, or none.
-    betweenParts:   bool     // Whether the commands run between a suspended part and its resumption.
+    resumedBegin:     u64      // Index of the begin command that resumes the previous list's pass, or none.
+    suspendedBegin:   u64      // Index of the begin command whose pass the next list resumes, or none.
+    betweenParts:     bool     // Whether the commands run between a suspended part and its resumption.
+    statisticsPool:   VkQueryPool
+    statisticsIndex:  u32
+    statisticsActive: bool
 }
 
 const MaxEncoderSlots = 8_u32
@@ -499,10 +502,30 @@ impl VulkanEncoder
             device.vkd.vkCmdBindDescriptorSets(.commands, .VK_PIPELINE_BIND_POINT_GRAPHICS, device.bindless.layout, 0, 1, sets.buffer, 0, null)
         }
 
-        device.vkd.vkCmdBindDescriptorSets(.commands, .VK_PIPELINE_BIND_POINT_COMPUTE, device.bindless.layout, 0, 1, sets.buffer, 0, null)
-        var zeros: [MaxPushConstantBytesEncoder] u8
-        device.vkd.vkCmdPushConstants(.commands, device.bindless.layout, device.pushStages, 0, MaxPushConstantBytesEncoder, ref zeros)
+        if .graphics or .queueIndex == device.kindQueue[cast(u32, QueueKind.Compute)]
+        {
+            device.vkd.vkCmdBindDescriptorSets(.commands, .VK_PIPELINE_BIND_POINT_COMPUTE, device.bindless.layout, 0, 1, sets.buffer, 0, null)
+            var zeros: [MaxPushConstantBytesEncoder] u8
+            device.vkd.vkCmdPushConstants(.commands, device.bindless.layout, device.pushStages, 0, MaxPushConstantBytesEncoder, ref zeros)
+        }
+
         try .findParts()
+        let query = list.pipelineStatisticsQuery()
+        if query.pool.isValid()
+        {
+            let pool = try device.queryPool(query.pool)
+            if not pool.statistics or pool.queue != .queueIndex or query.index >= pool.count
+            {
+                fail Errors.BadParameterError{"pipeline statistics need a query from the list's queue"}
+            }
+
+            .statisticsPool  = pool.pool
+            .statisticsIndex = query.index
+            if not list.isResumed() and not list.isSuspended()
+            {
+                .beginStatistics()
+            }
+        }
 
         // Uniform blocks of legacy draws read the list's data from one staged copy.
         if list.data.count
@@ -522,6 +545,11 @@ impl VulkanEncoder
         if .inPass
         {
             fail Errors.BadParameterError{"a command list ends inside a pass"}
+        }
+
+        if .statisticsActive
+        {
+            .endStatistics()
         }
 
         if not .explicit
@@ -553,6 +581,11 @@ impl VulkanEncoder
             if not .inPass
             {
                 fail Errors.BadParameterError{"a pass ends outside a pass"}
+            }
+
+            if .statisticsActive and (.list.isResumed() or .list.isSuspended())
+            {
+                .endStatistics()
             }
 
             vkd.vkCmdEndRendering(.commands)
@@ -762,6 +795,11 @@ impl VulkanEncoder
             }
 
             let pool = try device.queryPool(command.pool)
+            if pool.statistics
+            {
+                fail Errors.BadParameterError{"a timestamp write needs a timestamp query pool"}
+            }
+
             if command.first >= pool.count
             {
                 fail Errors.BadParameterError{"a timestamp is written past its query pool"}
@@ -845,6 +883,30 @@ impl VulkanEncoder
         {
             fail Errors.BadParameterError{message}
         }
+    }
+
+    mtd beginRendering(info: *const VkRenderingInfo, index: u64)
+    {
+        .device.vkd.vkCmdBeginRendering(.commands, info)
+
+        // A query in a split pass begins and ends in its own rendering instance.
+        let splitBegin = .list.isResumed() ? .resumedBegin : .suspendedBegin
+        if index == splitBegin and .statisticsPool != cast(VkQueryPool, 0)
+        {
+            .beginStatistics()
+        }
+    }
+
+    mtd beginStatistics()
+    {
+        .device.vkd.vkCmdBeginQuery(.commands, .statisticsPool, .statisticsIndex, cast(VkQueryControlFlags, 0))
+        .statisticsActive = true
+    }
+
+    mtd endStatistics()
+    {
+        .device.vkd.vkCmdEndQuery(.commands, .statisticsPool, .statisticsIndex)
+        .statisticsActive = false
     }
 
     // Finds the begin commands of the parts of split passes: the first one of a resumed list
@@ -1087,7 +1149,7 @@ impl VulkanEncoder
             .pDepthAttachment     = ref depth
         }
 
-        device.vkd.vkCmdBeginRendering(.commands, ref info)
+        .beginRendering(ref info, index)
         .enterPass(target.desc.width, target.desc.height, formats, target.desc.samples, true)
     }
 
@@ -1187,7 +1249,7 @@ impl VulkanEncoder
             info.pDepthAttachment = ref depth
         }
 
-        device.vkd.vkCmdBeginRendering(.commands, ref info)
+        .beginRendering(ref info, index)
         let hasDepth = command.target.isValid()
         .enterPass(width, height, formats, 1, hasDepth, readOnlyDepth: hasDepth)
     }
@@ -1243,7 +1305,7 @@ impl VulkanEncoder
             .pDepthAttachment = ref depth
         }
 
-        device.vkd.vkCmdBeginRendering(.commands, ref info)
+        .beginRendering(ref info, index)
         .enterPass(width, height, {}, 1, true)
         var viewport = VkViewport{cast(f32, area.offset.x), cast(f32, area.offset.y), cast(f32, area.extent.width), cast(f32, area.extent.height), 0, 1}
         device.vkd.vkCmdSetViewport(.commands, 0, 1, ref viewport)

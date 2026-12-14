@@ -120,7 +120,7 @@ const FillCompute = """
 
 // A compute pass fills a storage buffer through its descriptor, directly and from indirect
 // arguments, a barrier makes the writes visible to a copy, and the copy reaches readback memory
-// the CPU reads once the ticket completes. Timestamps around the work increase.
+// the CPU reads once the ticket completes. Timestamps increase and the counters cover both dispatches.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -146,6 +146,14 @@ const FillCompute = """
     // Sixteen values from 100, then the first eight again from 200 through the indirect grid.
     var commands: CommandList
     commands.declareExplicit()
+    var counters: QueryPoolHandle
+    defer gpu.destroyQueryPool(counters)
+    if gpu is IPipelineStatistics as statistics where gpu.features().pipelineStatistics
+    {
+        counters = expect statistics.createPipelineStatisticsPool(.Compute, 1)
+        commands.setPipelineStatisticsQuery(counters, 0)
+    }
+
     commands.resetQueries(timer, 0, 2)
     commands.writeTimestamp(timer, 0)
     commands.barrier(Barrier.ofBuffer(values, .AnyRead, .ShaderWrite))
@@ -175,6 +183,14 @@ const FillCompute = """
     var times: [2] u64
     expect gpu.readTimestamps(timer, 0, times)
     Swag.require(times[1] >= times[0] and times[0] > 0)
+    if gpu is IPipelineStatistics as statistics where counters.isValid()
+    {
+        var counts: [1] PipelineStatistics
+        expect statistics.readPipelineStatistics(counters, 0, counts)
+        Swag.require(counts[0].measured and counts[0].computeInvocations == 24)
+        Swag.require(counts[0].inputPrimitives == 0 and counts[0].fragmentInvocations == 0)
+    }
+
     gpu.destroyQueryPool(timer)
     gpu.destroyDescriptor(entry)
 }

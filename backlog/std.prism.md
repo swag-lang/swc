@@ -2956,11 +2956,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   exposes compatible GPU and host clocks. The profiler publishes the maximum deviation and falls
   back to anchoring the passes at submission when calibration is unavailable. The integration
   test exercises the calibrated path on Intel Arc with the Vulkan validation layer.
+- Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
+  invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
+  checks split graphics passes, compute-only queues and validation-clean transfer-only copies.
 - Next: a panel in Swag Scope's model viewer (lead, app.scope.model) drawing `View.frameStats`:
   one bar per pass and frame job with its median and p95, frame, CPU, GPU and critical-path
   medians, and a switch over `View.setProfiling`. Run the per-pass benchmark on GPU machines.
   Calibrate the D3D12 backend when it lands. Time copy-queue passes (the copy queue cannot reset
-  queries: reset them from the host instead), and add pipeline statistics queries per pass.
+  queries: reset them from the host instead).
 - Done when: a benchmark report on a GPU machine gives, per scene, the time of each pass and job,
   and Swag Scope shows them live.
 - Related: std.prism.009, std.prism.018, std.prism.029

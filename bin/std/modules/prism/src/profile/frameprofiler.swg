@@ -62,6 +62,9 @@ struct FrameProfiler
     names:       Array!{*String}           // Every job and pass name seen, stable for the profiler's life.
     series:      Array!{ProfileSeries}     // Recent values of each measure.
     timestamps:  Array!{u64}               // Timestamps read for one frame.
+
+    pipelineStatistics: bool
+    statistics:         Array!{PipelineStatistics}     // Per-part counters read from one queue of a frame.
 }
 
 private struct CpuJobInterval
@@ -84,11 +87,20 @@ internal struct ProfileRecord
 internal struct ProfileSlot
 {
     pool:     QueryPoolHandle
-    capacity: u32            // Queries `pool` holds.
-    queries:  u32            // Queries the frame wrote.
-    pending:  bool           // Whether `stats` waits for the frame's GPU results.
-    tickets:  Array!{SubmitTicket}     // Submissions of the frame.
-    stats:    FrameStats     // The frame, CPU part filled.
+    capacity: u32                        // Queries `pool` holds.
+    queries:  u32                        // Queries the frame wrote.
+    pending:  bool                       // Whether `stats` waits for the frame's GPU results.
+    tickets:  Array!{SubmitTicket}       // Submissions of the frame.
+    stats:    FrameStats                 // The frame, CPU part filled.
+    counters: [2] ProfileCounterPool     // Pools for graphics and compute work.
+    parts:    Array!{u32}                // Number of pipeline statistics queries of each timed pass.
+}
+
+internal struct ProfileCounterPool
+{
+    pool:     QueryPoolHandle
+    capacity: u32
+    queries:  u32     // Queries written for this frame.
 }
 
 // What a series of a [[FrameProfiler]] measures.
@@ -143,6 +155,10 @@ impl FrameProfiler
         for slot in .slots
         {
             Swag.assert(not slot.pool.isValid(), "release the profiler's query pools before dropping it")
+            for counters in slot.counters
+            {
+                Swag.assert(not counters.pool.isValid(), "release the profiler's query pools before dropping it")
+            }
         }
 
         for name in .names
@@ -160,11 +176,28 @@ impl FrameProfiler
             slot.pool     = {}
             slot.capacity = 0
             slot.pending  = false
+            for ref counters in slot.counters
+            {
+                device.destroyQueryPool(counters.pool)
+                deref counters = {}
+            }
         }
     }
 
     // Reports whether frames are measured.
     mtd const isEnabled()->bool => .enabled
+
+    // Reports whether future frames request pipeline statistics alongside their timings.
+    mtd const isPipelineStatisticsEnabled()->bool => .pipelineStatistics
+
+    // Turns per-pass pipeline statistics on or off from the next measured frame.
+    //
+    // The counters are off by default and can affect timings. They are collected for timed passes
+    // on devices with [[Prism.DeviceFeatures.pipelineStatistics]].
+    mtd setPipelineStatistics(enabled: bool)
+    {
+        .pipelineStatistics = enabled
+    }
 
     // Turns measuring on or off from the next frame.
     //
@@ -282,6 +315,11 @@ internal impl FrameProfiler
         }
 
         .slot = slot
+        reused.parts.clear()
+        for ref counters in reused.counters
+        {
+            counters.queries = 0
+        }
     }
 
     // Returns the pool whose queries from zero time the open frame's `passes` passes, two each,
@@ -307,13 +345,44 @@ internal impl FrameProfiler
         return slot.pool
     }
 
+    // Reserves one pipeline statistics query per recorded part of the passes on `queue`.
+    mtd reserveStatistics(device: IDevice, queue: QueueKind, parts: u32)->QueryPoolHandle fail
+    {
+        if device is IPipelineStatistics as statistics
+        {
+            let counters = ref .slots[.slot].counters[cast(u32, queue)]
+            if counters.capacity < parts
+            {
+                let capacity = Math.max(parts, 64)
+                let pool     = try statistics.createPipelineStatisticsPool(queue, capacity)
+                device.destroyQueryPool(counters.pool)
+                counters.pool     = pool
+                counters.capacity = capacity
+            }
+            else
+            {
+                // FrameRing.begin made the pool idle before this frame reuses it.
+                try statistics.resetPipelineStatistics(counters.pool, parts)
+            }
+
+            counters.queries = parts
+            return counters.pool
+        }
+
+        return {}
+    }
+
     // Records that the next timed pass of the open frame is `name`, run on `queue`.
     //
     // Passes are noted in the order of their queries. `name` is borrowed until the frame ends.
-    mtd notePass(name: string, queue: QueueKind)
+    mtd notePass(name: string, queue: QueueKind, statisticsParts: u32)
     {
         .passNames.add(name)
         .passQueues.add(queue)
+        if .pipelineStatistics
+        {
+            .slots[.slot].parts.add(statisticsParts)
+        }
     }
 
     // Ends the open frame, whose work `tickets` submitted, and publishes every frame whose GPU
@@ -416,7 +485,45 @@ internal impl FrameProfiler
 
             oldest.pending = false
             .readPasses(device, oldest)
+            if oldest.stats.gpuTimed and (oldest.counters[0].queries or oldest.counters[1].queries)
+            {
+                .readStatistics(device, oldest)
+            }
+
             .publish(ref oldest.stats)
+        }
+    }
+
+    mtd readStatistics(device: IDevice, slot: *ProfileSlot)
+    {
+        if device is IPipelineStatistics as statistics
+        {
+            for counters, queue in slot.counters where counters.queries
+            {
+                .statistics.resize(counters.queries)
+                catch statistics.readPipelineStatistics(counters.pool, 0, .statistics.toSlice())
+                {
+                    continue
+                }
+
+                var first = 0_u32
+                for ref pass, index in slot.stats.passes where cast(u32, pass.queue) == queue
+                {
+                    let count = slot.parts[index]
+                    for part in .statistics.toSlice()[first until first + count]
+                    {
+                        pass.pipeline.inputPrimitives     += part.inputPrimitives
+                        pass.pipeline.vertexInvocations   += part.vertexInvocations
+                        pass.pipeline.clippingInvocations += part.clippingInvocations
+                        pass.pipeline.clippingPrimitives  += part.clippingPrimitives
+                        pass.pipeline.fragmentInvocations += part.fragmentInvocations
+                        pass.pipeline.computeInvocations  += part.computeInvocations
+                    }
+
+                    pass.pipeline.measured = count != 0
+                    first += count
+                }
+            }
         }
     }
 

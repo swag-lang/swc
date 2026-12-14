@@ -50,11 +50,12 @@ PRISM_PUSH_CONSTANTS
 } prismPush;
 #define PRISM_PUSH_DECLARED 1
 
-// The transforms of one draw, as Prism.DrawRecord packs them.
+// The transforms and deformation range of one draw, as Prism.DrawRecord packs them.
 struct DrawRecord
 {
     mat4 model;
-    mat4 normalMatrix;
+    mat3 normalMatrix;
+    uvec4 deformation;
 };
 
 PRISM_BUFFER(DrawRecords) { DrawRecord records[]; } PRISM_BUFFER_INSTANCE(prismDrawTables);

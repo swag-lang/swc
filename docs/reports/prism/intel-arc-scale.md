@@ -254,3 +254,39 @@ Separate eight-frame Vulkan validation runs matched the final PNG byte for byte 
 counts. Four Fox instances and AnimatedMorphCube also matched in the G-buffer motion-vector
 view, which reads the previous pose. Vulkan validation reported zero messages. Fourteen focused
 Release tests covered animation, world handoffs and adjacent or reused deformation ranges.
+
+## Instanced skinned and morphed draws
+
+The opaque depth, shading and shadow passes can batch deformed instances of one primitive with
+matching draw state. Each instance reads its own palette and morph range from the draw table.
+The G-buffer binds each instance's previous transform per draw. On Arc, the
+instanced binary recorded 499 Vulkan draw commands for 300,199 instances across 150 frames at
+1,000 Fox. The counters include setup and output draws.
+
+The Release control `f5e3a5b94e` and instanced variant ran `characters 150 1000` with the Fox
+fixture at 1280 × 720. The first series used control, instanced, instanced, control order. The
+repeat reversed the order and used the same binaries. Each cell gives median / p95 in
+milliseconds over the last 120 completed frames.
+
+| Series | Run | Frame | GPU span | CPU recording | CPU submission |
+|---|---|---:|---:|---:|---:|
+| First | Control A | 5.0901 / 10.1306 | 1.7899 / 6.9286 | 0.1071 / 0.1391 | 0.4112 / 0.5681 |
+| First | Instanced A | 6.6293 / 15.5597 | 1.7901 / 12.2918 | 0.0321 / 0.0643 | 0.2095 / 0.3098 |
+| First | Instanced B | 7.2024 / 11.3465 | 1.7386 / 7.0078 | 0.0418 / 0.0872 | 0.2804 / 0.4130 |
+| First | Control B | 7.0242 / 11.1979 | 1.7105 / 7.0287 | 0.1489 / 0.2474 | 0.5932 / 0.8722 |
+| Repeat | Instanced A | 4.7522 / 11.5788 | 1.8199 / 4.2043 | 0.0199 / 0.0325 | 0.1289 / 0.2272 |
+| Repeat | Control A | 5.1799 / 9.8212 | 1.8503 / 5.2430 | 0.1064 / 0.1569 | 0.3979 / 0.5515 |
+| Repeat | Control B | 5.2979 / 11.4514 | 1.9036 / 7.6729 | 0.1087 / 0.1495 | 0.3734 / 0.5384 |
+| Repeat | Instanced B | 4.6938 / 8.9088 | 1.8529 / 3.9823 | 0.0185 / 0.0368 | 0.1398 / 0.2462 |
+
+The first series had substantial frame variation, including in the rigid terrain control.
+Recording and submission fell in both series. In the repeat the median frame period fell by
+0.43–0.60 ms and the median draw-table upload rose from 0.018–0.021 to 0.033–0.038 ms. The GPU
+span medians were close and frame p95 varied across runs.
+
+Five eight-frame Vulkan capture pairs matched byte for byte with zero validation messages.
+They covered 100 and 1,000 Fox, four Fox and four AnimatedMorphCube instances in the motion-vector
+view, and rigid terrain with five million triangles. The focused Release tests check batching,
+mirrored pipeline separation and a reused slot whose palette range changes at the same transform.
+The production build also rendered both four-instance animation scenes with a directional light
+and shadow maps, running the shadow, G-buffer and forward passes without validation messages.

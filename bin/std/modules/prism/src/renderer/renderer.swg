@@ -3214,8 +3214,8 @@ private impl Renderer
         try .materialsDirty.write(.device, ref .materialBuffer, elementsOf(.materialTable.toSlice()), #sizeof(MaterialRecord) / #sizeof(Vector4))
     }
 
-    // Writes the records of the instance slots whose transforms changed. The world's change log
-    // names those slots; a world the log does not answer for has every slot compared.
+    // Writes the records of the instance slots whose transforms or deformation ranges changed.
+    // The world's change log names those slots. Without a usable cursor, compare every slot.
     internal mtd uploadDrawTable(world: *const RenderWorld) fail
     {
         let count    = world.slotCount()
@@ -3259,18 +3259,15 @@ private impl Renderer
         .drawRecords.resize(count)
         for slot in .drawChanges where slot < uploaded
         {
-            let model  = ref world.transforms[slot]
-            let target = ref .drawRecords[slot]
-            if not Memory.bytesEqual(ref target.model, model)
+            if .drawRecords[slot].refresh(world, slot, uploaded: true)
             {
-                deref target = {deref model, world.normalMatrices[slot]}
                 .drawDirty.mark(slot)
             }
         }
 
         for slot in uploaded until count
         {
-            .drawRecords[slot] = {world.transforms[slot], world.normalMatrices[slot]}
+            discard .drawRecords[slot].refresh(world, slot, uploaded: false)
             .drawDirty.mark(slot)
         }
     }
@@ -3279,7 +3276,7 @@ private impl Renderer
     // to the last.
     mtd refreshAllDrawRecords(world: *const RenderWorld)
     {
-        // Records past the previous count are new; the others change when their transform does.
+        // Records past the previous count are new.
         let count    = world.slotCount()
         let uploaded = .drawRecords.count
         .drawRecords.resize(count)
@@ -3333,23 +3330,17 @@ private impl Renderer
         }
     }
 
-    // Updates one range of slots. The normal matrix changes with the model, so unchanged
-    // records compare only the model and leave the other matrix untouched.
+    // Updates one range of slots, returning the span of the records that changed.
     func refreshDrawRecords(world: *const RenderWorld, draws: [..] DrawRecord, uploaded, first, end: u64)->DrawTableRange
     {
         var changed = DrawTableRange{draws.count, 0}
         for index in first until end
         {
-            let model  = ref world.transforms[index]
-            let target = ref draws[index]
-            if index < uploaded and Memory.bytesEqual(ref target.model, model)
+            if draws[index].refresh(world, index, uploaded: index < uploaded)
             {
-                continue
+                changed.first = Math.min(changed.first, index)
+                changed.end   = index + 1
             }
-
-            deref target = {deref model, world.normalMatrices[index]}
-            changed.first = Math.min(changed.first, index)
-            changed.end   = index + 1
         }
 
         return changed

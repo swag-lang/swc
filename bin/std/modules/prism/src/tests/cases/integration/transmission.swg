@@ -787,6 +787,54 @@ func glassPanelScene(roughness: f32)->Prism.Scene
                  "the cropped reflection grid loses the panel at the edge of the view")
 }
 
+// The off-screen panel is visible through a second pane on the reflected leg of the ray.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    renderer.settings.samples = 1
+    renderer.settings.tracedReflections.enabled = true
+    with ref renderer.settings.screenSpace
+    {
+        .enabled             = true
+        .occlusion.enabled   = false
+        .reflections.enabled = false
+        .diffuse.enabled     = false
+    }
+
+    var scene = glassPanelScene(0)
+    let direct = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
+    scene.materials.add(Prism.Material{baseColor: {0.25, 0.7, 1, 1}, metallic: 0, roughness: 0, transmission: 1})
+    addSquare(ref scene, 0.28, 0, 2, Angle.fromDegrees(-90).radians, translation: {1.05, 0, 0.38})
+    let tinted = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
+    Swag.require(direct.x > 0.01 and tinted.x > 0.18 * direct.x and tinted.x < 0.29 * direct.x,
+                 "the glass reflection loses the panel or its tint through the second pane")
+
+    addSquare(ref scene, 0.28, 0, 2, Angle.fromDegrees(-90).radians, translation: {1.4, 0, 0.51})
+    let stacked = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    Swag.require(stacked.r < 3, "the glass reflection omits a sheet beyond its transmission budget")
+    scene.roots.removeBack()
+
+    scene.materials[2].transmission = 0
+    let blocked = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    Swag.require(blocked.r < 3, "the glass reflection sees the panel through an opaque surface")
+
+    scene.materials[2].transmission = 1
+    scene.nodes[2].translation = {2.6, 0, 0.95}
+    let beyond = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
+    Swag.require(Math.abs(direct.x - beyond.x) < 0.003,
+                 "a pane behind the reflected panel changes its radiance")
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
 // A reflection can disappear when its target moves even though camera and glass stay fixed.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

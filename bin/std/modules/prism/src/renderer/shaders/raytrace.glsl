@@ -120,6 +120,9 @@ uint probeSourceSheet = TraceNone;
 // Keep the nearest clear pane separately from the opaque hit.
 bool traceThroughGlass = false;
 TraceHit traceGlassSheet;
+#ifdef TRACE_GLASS_REFLECTION
+float traceSecondGlassDistance;
+#endif
 #endif
 
 #ifdef TRACE_GLASS_REFLECTION
@@ -353,6 +356,21 @@ bool traceEarlier(uint instance, uint triangle, TraceHit hit)
     return hit.instance != TraceNone && (instance < hit.instance || (instance == hit.instance && triangle < hit.triangle));
 }
 
+#ifdef TRACE_THIN_GLASS
+void traceRememberGlass(TraceHit candidate)
+{
+#ifdef TRACE_GLASS_REFLECTION
+    // Keep the second distance so the glass pass can reject a path beyond its one-sheet budget,
+    // even when a nearer opaque hit is found after the panes.
+    if (candidate.instance != traceGlassSheet.instance || candidate.t != traceGlassSheet.t)
+        traceSecondGlassDistance = min(traceSecondGlassDistance, max(candidate.t, traceGlassSheet.t));
+#endif
+    if (candidate.t < traceGlassSheet.t ||
+        (candidate.t == traceGlassSheet.t && traceEarlier(candidate.instance, candidate.triangle, traceGlassSheet)))
+        traceGlassSheet = candidate;
+}
+#endif
+
 // Intersects the triangles of the primitive of `instance`, in its object space; returns whether
 // it found a hit closer than `hit.t`, which it updates.
 bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection, bool anyHit, inout TraceHit hit)
@@ -447,8 +465,7 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
 #ifdef TRACE_THIN_GLASS
             if (thinGlass)
             {
-                if (t < traceGlassSheet.t || (t == traceGlassSheet.t && traceEarlier(instance, i, traceGlassSheet)))
-                    traceGlassSheet = TraceHit(t, instance, i, vec2(u, v));
+                traceRememberGlass(TraceHit(t, instance, i, vec2(u, v)));
                 continue;
             }
 #endif
@@ -569,8 +586,7 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     if (thinGlass)
     {
         float t = rayQueryGetIntersectionTEXT(query, false);
-        if (t < traceGlassSheet.t || (t == traceGlassSheet.t && traceEarlier(instance, triangle, traceGlassSheet)))
-            traceGlassSheet = TraceHit(t, instance, triangle, w);
+        traceRememberGlass(TraceHit(t, instance, triangle, w));
         return true;
     }
 #endif

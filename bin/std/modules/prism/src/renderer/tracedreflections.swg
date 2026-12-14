@@ -149,7 +149,7 @@ impl TracedReflections
 
     func createGlassPipeline(device: IDevice)->PipelineHandle fail
     {
-        var source = rayShaderSource(glassReflection: true)
+        var source = rayShaderSource(thinGlass: true, glassReflection: true)
         source += cast(string, GlassSource)
         return try device.createComputePipeline({shaders: {glslCompute: source},
                                                  pushConstantBytes: cast(u32, #sizeof(GlassReflectionConstants))})

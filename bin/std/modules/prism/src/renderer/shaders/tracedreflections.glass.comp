@@ -100,15 +100,15 @@ uint glassHitFlags(TraceHit hit)
     return traceMaterialFlags(tracePrimitive(primitive).z);
 }
 
-vec4 glassReprojection(TraceSurface receiver, vec3 point, float identity)
+vec4 glassReprojection(TraceSurface receiver, vec4 virtualHit, float identity)
 {
     if (identity <= 0.0)
         return vec4(0.0);
 
     ScreenView view = SCREEN_VIEW(glassViewIndex);
     vec4 oldReceiver = view.previousViewProjection * vec4(receiver.position, 1.0);
-    vec4 now = view.viewProjection * vec4(point, 1.0);
-    vec4 old = view.previousViewProjection * vec4(point, 1.0);
+    vec4 now = view.viewProjection * virtualHit;
+    vec4 old = view.previousViewProjection * virtualHit;
     if (min(min(now.w, old.w), oldReceiver.w) <= 0.0)
         return vec4(0.0);
 
@@ -153,37 +153,55 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
     if (dot(reflected, receiver.geometric) <= 0.0)
     {
         if (temporal)
-            motion = glassReprojection(receiver, receiver.position, identity);
+            motion = glassReprojection(receiver, vec4(receiver.position, 1.0), identity);
         return miss;
     }
 
     traceGuard = vec4(receiver.geometric, 1.0);
     vec3 start = traceOffset(receiver.position, receiver.geometric, reflected);
-    TraceHit target = traceHardware(start, reflected, uintBitsToFloat(passTables.y), false);
-    if (target.instance == TraceNone || (glassHitFlags(target) & TraceSpecularTransmission) != 0u)
+    float reach = uintBitsToFloat(passTables.y);
+    traceGlassSheet = TraceHit(reach, TraceNone, 0u, vec2(0.0));
+    traceSecondGlassDistance = reach;
+    traceThroughGlass = true;
+    TraceHit target = traceHardware(start, reflected, reach, false);
+    traceThroughGlass = false;
+    bool sky = target.instance == TraceNone;
+    if (traceSecondGlassDistance < target.t ||
+        (sky ? traceGlassSheet.instance == TraceNone : (glassHitFlags(target) & TraceSpecularTransmission) != 0u))
     {
         if (temporal)
-            motion = glassReprojection(receiver, receiver.position, identity);
+            motion = glassReprojection(receiver, vec4(receiver.position, 1.0), identity);
         return miss;
     }
 
-    TraceSurface surface = traceSurface(target, reflected);
-    if (temporal && floatBitsToUint(traceInstance(target.instance * 7u + 6u).w) == 0u)
-    {
-        // Project the virtual image behind the glass. Its motion differs from the pane's,
-        // even when the camera and both placements see no change at the center of the pane.
-        vec3 fromPane = surface.position - receiver.position;
-        vec3 virtualHit = surface.position - 2.0 * dot(fromPane, receiver.normal) * receiver.normal;
-        motion = glassReprojection(receiver, virtualHit, identity);
-    }
     vec3 radiance = vec3(0.0);
-    if (surface.unlit)
-        radiance = surface.baseColor;
-    else if (surface.front || (traceMaterialFlags(surface.material) & TraceMaterialDoubleSided) != 0u)
+    if (sky)
     {
-        traceGuard = vec4(surface.geometric, 1.0);
-        radiance = glassDirectLight(surface, -reflected) + reflectedIndirectLight(surface, -reflected);
+        if (temporal)
+            motion = glassReprojection(receiver, vec4(reflect(reflected, receiver.normal), 0.0), identity);
+        radiance = traceEnvironmentRadiance(reflected);
     }
+    else
+    {
+        TraceSurface surface = traceSurface(target, reflected);
+        if (temporal && floatBitsToUint(traceInstance(target.instance * 7u + 6u).w) == 0u)
+        {
+            // Project the virtual image behind the glass. Its motion differs from the pane's,
+            // even when the camera and both placements see no change at the center of the pane.
+            vec3 fromPane = surface.position - receiver.position;
+            vec3 virtualHit = surface.position - 2.0 * dot(fromPane, receiver.normal) * receiver.normal;
+            motion = glassReprojection(receiver, vec4(virtualHit, 1.0), identity);
+        }
+        if (surface.unlit)
+            radiance = surface.baseColor;
+        else if (surface.front || (traceMaterialFlags(surface.material) & TraceMaterialDoubleSided) != 0u)
+        {
+            traceGuard = vec4(surface.geometric, 1.0);
+            radiance = glassDirectLight(surface, -reflected) + reflectedIndirectLight(surface, -reflected);
+        }
+    }
+
+    radiance *= traceThinGlassTransmission(target.t, reflected);
 
     if (glossy)
         return vec4(clamp(radiance, vec3(0.0), vec3(60000.0)), -depth);

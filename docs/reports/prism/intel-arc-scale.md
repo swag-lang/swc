@@ -65,6 +65,23 @@ The focused Release light-grid selection passed ten tests, including the switch 
 sizes. The Vulkan `lights.swg` suite stopped at the KHR_lights_punctual point-light assertion
 at line 268. The isolated `9d5e403e5d` source reproduced the same failure.
 
+### Per-fragment light range rejection
+
+An isolated variant rejected local lights outside their authored range after loading only the
+position and range texel. The original loop loaded the record before computing attenuation. Both
+arms used the adaptive grid on `6ff48713da` with the placed MSAA transition fix, at 1280 × 720
+with shader fallbacks disabled. Each timing run rendered 150 frames and retained 120 samples.
+
+| Lights | Measure | Control A | Range check A | Range check B | Control B |
+|---:|---|---:|---:|---:|---:|
+| 1,000 | Forward median / p95 (ms) | 1.65 / 1.91 | 1.84 / 2.55 | 1.81 / 2.10 | 1.70 / 2.09 |
+| 10,000 | Forward median / p95 (ms) | 11.93 / 16.90 | 13.25 / 15.12 | 13.53 / 16.45 | 12.50 / 14.69 |
+
+All timing captures matched byte for byte within each light count. The lower-exposure validation
+captures also matched at 100, 1,000 and 10,000 lights and with a mix of punctual, area and
+directional lights. The forward median rose in both series, and p95 showed no consistent gain.
+The shader experiment stayed in the benchmark.
+
 ## Reproduce
 
 From the checkout on Windows, build the scale driver under an external directory. The terrain

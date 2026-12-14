@@ -2078,8 +2078,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   without registration:
   `Prism.Meshopt` (`src/codec/meshopt.swg`) decodes every `KHR_`/`EXT_meshopt_compression`
   bitstream and filter, bit-exact with the reference scalar decoder on BrainStem and
-  MeshoptCubeTest, at about 600 MB/s of output against 810 MB/s for the reference scalar C++
-  and 2.2 GB/s for its SIMD path. `std/pixel` decodes KTX2 UASTC (Zstandard or not) to RGBA8
+  MeshoptCubeTest. Attribute groups decode through the byte-shuffle path of the reference SIMD
+  decoder (`Math.Simd.shuffle`), about 2.2 times the former scalar path on 16 MB of output;
+  the delta reconstruction is still scalar, where the reference transposes and sums four
+  lanes at once (`decodeDeltas4Simd`). `std/pixel` decodes KTX2 UASTC (Zstandard or not) to RGBA8
   for every level (`decode/basisu/uastc.swg` through `TextureBlocks`), 51 Mtexel/s with
   Zstandard on FlightHelmet. It also decodes BasisLZ (ETC1S) to RGBA8, alpha slices included
   (`decode/basisu/etc1s.swg`): the five ETC1S textures of FlightHelmet reach 34.9 to 38.7 dB

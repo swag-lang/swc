@@ -23,6 +23,8 @@ instance. [[Vulkan.Loader.loadInstance]] and [[Vulkan.Loader.loadDevice]] then r
 come from `vkGetDeviceProcAddr` and call the driver directly, without the loader trampoline.
 Commands of Vulkan 1.0 to 1.3 are always present in a table, and loading fails without them;
 extension commands are nullable and are null when the extension is not enabled.
+[[Vulkan.Loader.process]] returns the one loader of the process, loaded by its first call, for
+programs that open several instances or devices.
 
 ```swag
 let loader = try Vulkan.Loader.load()

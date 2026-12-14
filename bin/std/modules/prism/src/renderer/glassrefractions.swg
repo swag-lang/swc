@@ -27,12 +27,19 @@ impl GlassRefractionPass
         return cast(u64, groupsX) * groupsY * 64
     }
 
+    // Returns the compute stage of the pass.
+    func source()->String
+    {
+        var result = String.from("#version 450\n#define TRACE_GLASS_REFRACTION\n")
+        result.appendFormat("#define GLASS_REFRACTION_ROUGHNESS %\n", cast #bit (u32, MaxRoughness))
+        result += cast(string, RayScene.ShaderSource)
+        result += cast(string, #include("shaders/glassrefraction.comp"))
+        return result
+    }
+
     func createPipeline(device: IDevice)->PipelineHandle fail
     {
-        var source = String.from("#version 450\n#define TRACE_GLASS_REFRACTION\n")
-        source.appendFormat("#define GLASS_REFRACTION_ROUGHNESS %\n", cast #bit (u32, MaxRoughness))
-        source += cast(string, RayScene.ShaderSource)
-        source += cast(string, #include("shaders/glassrefraction.comp"))
+        let source = GlassRefractionPass.source()
         return try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     }
 

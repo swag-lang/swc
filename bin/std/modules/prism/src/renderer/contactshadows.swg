@@ -33,6 +33,15 @@ impl ScreenContactShadows
     private const CommonSource = #include("shaders/screenspace.glsl")
     private const ShadowSource = #include("shaders/contactshadow.comp")
 
+    // Returns the compute stage of the pass.
+    func source()->String
+    {
+        var result = String.from("#version 450\n")
+        result += cast(string, CommonSource)
+        result += cast(string, ShadowSource)
+        return result
+    }
+
     // Creates the compute pipeline once, on a device that supports the screen-space passes.
     mtd prepare(device: IDevice) fail
     {
@@ -41,9 +50,7 @@ impl ScreenContactShadows
             return
         }
 
-        var source = String.from("#version 450\n")
-        source    += cast(string, CommonSource)
-        source    += cast(string, ShadowSource)
+        let source = ScreenContactShadows.source()
         .pipeline = try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         .prepared = true
     }

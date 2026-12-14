@@ -116,18 +116,36 @@ impl PostProcess
     // Reports whether `create` made the passes.
     mtd const isCreated()->bool => .sourcePipeline.isValid()
 
+    private const SourceSamplers: [1] string = ["sceneColor"]
+
+    // Returns the description of the pass that halves the scene color into the source.
+    private func sourceDesc()->PipelineDesc
+    {
+        return {shaders: {cast(string, FullScreenShader), cast(string, SourceShader)},
+                samplers: SourceSamplers,
+                cullMode: .None,
+                depthTest: false,
+                attachments: {color: .Rgba16Float, samples: 1}}
+    }
+
+    // Starts building the pipelines of the passes on the shared task pool of `device`.
+    internal func preparePipelines(device: *VulkanDevice)
+    {
+        device.preparePipeline(sourceDesc())
+        let computes: [4] string = [cast(string, BloomShader), cast(string, HistogramShader), cast(string, LocalShader), cast(string, ResolveShader)]
+        for index in computes.count
+        {
+            device.prepareComputePipeline({shaders: {glslCompute: computes[index]}})
+        }
+    }
+
     // Compiles the pipelines and creates the metering buffers on `device`.
     func create(device: IDevice)->PostProcess fail
     {
         var result: #returntype
         defer #fail result.release(device)
 
-        let samplers: [1] string = ["sceneColor"]
-        result.sourcePipeline = try device.createPipeline({shaders: {cast(string, FullScreenShader), cast(string, SourceShader)},
-                                                           samplers: samplers,
-                                                           cullMode: .None,
-                                                           depthTest: false,
-                                                           attachments: {color: .Rgba16Float, samples: 1}})
+        result.sourcePipeline = try device.createPipeline(sourceDesc())
         result.bloomPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, BloomShader)},
                                                                  pushConstantBytes: cast(u32, #sizeof(BloomConstants))})
         result.histogramPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, HistogramShader)},

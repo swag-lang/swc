@@ -33,8 +33,8 @@ const CellFragment = """
     let corners: [8] f32 = [-1, -1, -0.5, -1, -0.5, -0.5, -1, -0.5]
     let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
     let white:   [4] u8  = [255, 255, 255, 255]
-    let vertices         = expect gpu.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
-    let index            = expect gpu.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
+    let vertices         = expect gpu.createBuffer(BufferDesc{size: #sizeof(corners), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
+    let index            = expect gpu.createBuffer(BufferDesc{size: #sizeof(indices), usage: .Index}, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
     let texture          = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
     let target           = expect gpu.createTarget({width: 32, height: 32})
 
@@ -213,8 +213,8 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     let corners: [8] f32 = [-1, -1, 1, -1, 1, 1, -1, 1]
     let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
     let white:   [4] u8  = [255, 255, 255, 255]
-    let vertices         = expect gpu.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
-    let index            = expect gpu.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
+    let vertices         = expect gpu.createBuffer(BufferDesc{size: #sizeof(corners), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
+    let index            = expect gpu.createBuffer(BufferDesc{size: #sizeof(indices), usage: .Index}, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
     let texture          = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
 
     let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
@@ -332,8 +332,8 @@ func sameImage(a, b: Pixel.Image)->bool
     let corners: [8] f32 = [-1, -1, -0.5, -1, -0.5, -0.5, -1, -0.5]
     let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
     let white:   [4] u8  = [255, 255, 255, 255]
-    let vertices         = expect gpu.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
-    let index            = expect gpu.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
+    let vertices         = expect gpu.createBuffer(BufferDesc{size: #sizeof(corners), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
+    let index            = expect gpu.createBuffer(BufferDesc{size: #sizeof(indices), usage: .Index}, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
     let texture          = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
     let target           = expect gpu.createTarget({width: 32, height: 32, samples: 4})
 

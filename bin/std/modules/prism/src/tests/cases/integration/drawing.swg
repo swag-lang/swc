@@ -26,7 +26,7 @@ const TriangleFragment = """
 
     // One triangle covering the left half of the target, below the diagonal.
     let corners: [6] f32 = [-1, -1, 0, -1, -1, 1]
-    let vertices         = expect gpu.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
+    let vertices         = expect gpu.createBuffer(BufferDesc{size: #sizeof(corners), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
     let target           = expect gpu.createTarget({width: 32, height: 32, samples: 4})
 
     let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]

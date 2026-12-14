@@ -603,9 +603,6 @@ interface IDevice
     // Returns what the device supports.
     mtd features()->DeviceFeatures
 
-    // Creates a buffer holding a copy of `data`.
-    mtd createBuffer(usage: BufferUsage, data: [..] const u8)->BufferHandle fail
-
     // Creates a buffer of `desc.size` bytes, starting with a copy of `data`.
     //
     // `data` is empty or at most `desc.size` bytes long; bytes past it are zero. A buffer of

@@ -86,7 +86,7 @@ impl VulkanBc7Encoder
 
     private mtd const encode(gpu: IDevice, image: Pixel.Image, outputSize: u64, groupsX, groupsY: u32)->Array!{u8} fail
     {
-        let source = try gpu.createBuffer(.Storage, image.pixels.toSlice())
+        let source = try gpu.createBuffer(BufferDesc{size: Math.max(image.pixels.count, 4), usage: .Storage}, image.pixels.toSlice())
         defer gpu.destroyBuffer(source)
         let sourceEntry = try gpu.createBufferDescriptor(source, 0, image.pixels.count)
         defer gpu.destroyDescriptor(sourceEntry)

@@ -854,12 +854,6 @@ impl Prism.IDevice for RecordingDevice
 {
     mtd impl features()->Prism.DeviceFeatures => .featureSet
 
-    mtd impl createBuffer(usage: Prism.BufferUsage, data: [..] const u8)->Prism.BufferHandle fail
-    {
-        Swag.require(data.count > 0, "an empty buffer is created")
-        return try .createBuffer(Prism.BufferDesc{size: data.count, usage: usage}, data)
-    }
-
     mtd impl createBuffer(desc: Prism.BufferDesc, data: [..] const u8)->Prism.BufferHandle fail
     {
         Swag.require(desc.size > 0 and data.count <= desc.size, "a buffer is smaller than its data")

@@ -6,12 +6,6 @@ impl IDevice for VulkanDevice
 {
     mtd impl features()->DeviceFeatures => .caps
 
-    mtd impl createBuffer(usage: BufferUsage, data: [..] const u8)->BufferHandle fail
-    {
-        let device: IDevice = me
-        return try device.createBuffer({size: Math.max(data.count, 4), usage: usage}, data)
-    }
-
     mtd impl createBuffer(desc: BufferDesc, data: [..] const u8)->BufferHandle fail
     {
         if not desc.size or data.count > desc.size

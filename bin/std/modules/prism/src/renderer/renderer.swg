@@ -1297,11 +1297,11 @@ impl Renderer
         let vertexBytes = geometry.vertices.count * #sizeof(Vertex)
         let indexBytes  = geometry.indices.count * #sizeof(u32)
         let extraBytes  = geometry.extras.count * #sizeof(f32)
-        result.vertices = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, geometry.vertices.buffer), vertexBytes))
-        result.indices  = try .device.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, geometry.indices.buffer), indexBytes))
+        result.vertices = try .device.createBuffer(BufferDesc{size: Math.max(vertexBytes, 4), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, geometry.vertices.buffer), vertexBytes))
+        result.indices  = try .device.createBuffer(BufferDesc{size: Math.max(indexBytes, 4), usage: .Index}, Swag.makeSlice(cast([*] const u8, geometry.indices.buffer), indexBytes))
         if extraBytes
         {
-            result.extras = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, geometry.extras.buffer), extraBytes))
+            result.extras = try .device.createBuffer(BufferDesc{size: extraBytes, usage: .Vertex}, Swag.makeSlice(cast([*] const u8, geometry.extras.buffer), extraBytes))
         }
 
         result.bytes = vertexBytes + indexBytes + extraBytes

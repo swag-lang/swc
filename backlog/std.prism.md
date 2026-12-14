@@ -1073,6 +1073,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   to 3.33 s after; warm: 2.16 to 3.01 s before, 1.71 to 2.83 s after): at 960×540 in High the
   frame itself dominates. An integration test checks that frames after the preparation compile
   nothing on their thread and wait for nothing, and that a second run compiles nothing.
+- Progress: the prepared jobs first went to the pool all at once. The pool admits background
+  work in submission order, so the decode of a streamed image submitted after them waited until
+  the driver had built every prepared pipeline: on lavapipe the world streaming test's first
+  texture stayed decoding for more than 1,000 frames, against 3 frames without the preparation.
+  The device now keeps two prepared jobs on the pool and submits the next as one finishes; a
+  creation that comes before its job started builds the pipeline itself. The decode then waits
+  for at most the two jobs ahead of it: about 120 frames of the same test on the shared machine.
 - Next: state the attachments of the fixed graphics passes (output, copy, background, the
   environment filters), which still specialize their variant at the first draw: 7 variant misses
   on the Sponza first frame. Material permutations that depend on the frame's state (fog,

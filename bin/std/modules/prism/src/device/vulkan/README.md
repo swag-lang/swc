@@ -73,8 +73,12 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   threads run in parallel, each with a shaderc compiler of its own), then the driver builds it.
   `createPipeline` or `createComputePipeline` of the same stages and state takes it built, or
   waits for its job when it still runs; `stats()` counts the prepared, adopted and awaited
-  pipelines. `Renderer.create` prepares every fixed pass the device runs
-  (`RendererOptions.preparePipelines`), so the first frame of a scene compiles none of them.
+  pipelines. The jobs start in the order the pipelines were prepared, two on the pool at a time:
+  the pool admits background work in submission order, and queueing them all at once held the
+  decodes of streamed images back until the driver had built every one. A creation that comes
+  before its job started builds the pipeline itself. `Renderer.create` prepares every fixed pass
+  the device runs (`RendererOptions.preparePipelines`), so the first frame of a scene compiles
+  none of them once the preparation finished.
 - The baked set is made by `tools/std/prism/shaders/bake-shaders.swgs`, which opens a device on an empty local
   tier, creates the renderer, its neutral permutations (`Renderer.bakeFallbacks`) and an empty
   frame at one and four samples, then draws every glTF scene of an optional directory at both

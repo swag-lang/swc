@@ -68,7 +68,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   replaces a built-in decoder, and has none yet.
   Published Khronos samples for each feature are fixtures of `gltf.khronos.swg`. Animations,
   skins, morph targets and up to four `JOINTS_n`/`WEIGHTS_n` sets import (std.prism.025);
-  `KHR_animation_pointer` channels are listed as ignored and skipped. Import cannot be cancelled.
+  `KHR_animation_pointer` channels are listed as ignored and skipped. An import run as a
+  cancelled `Swag.Task` fails with `Prism.ImportCancelledError`.
   Import cost scales with the document: NodePerformanceTest (10 002 nodes, 10 000 meshes and
   materials, a 12.4 MB JSON chunk) imported in 4.3 s because the JSON decoder grew its arrays
   through `Core.Reflection`, which aligned each buffer on the element size rounded up to a power
@@ -108,10 +109,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   338 049 against 230 342). Decoding the images one after another takes 498, 1 040, 524 and
   333 ms of one core; the decoders themselves and the page faults that parallel decoding
   doubles are std.pixel.image.082.
-- Next: accept a cancellation flag in `ImportOptions`, checked between buffers, images and meshes;
-  read `KHR_animation_pointer` with std.prism.025.
-- Done when: a cancelled import fails promptly, and every scene of the benchmark ladder whose
-  extensions have decoders imports.
+- Next: read `KHR_animation_pointer` with std.prism.025.
+- Done when: every scene of the benchmark ladder whose extensions have decoders imports.
 - Related: std.prism.013, std.prism.024, std.prism.025, std.pixel.image.082, app.scope.model.001, app.scope.model.005
 
 ### std.prism.008 — Render deterministically without a GPU for tests

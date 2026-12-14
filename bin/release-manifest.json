@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "37a29560f6e71ec9625def9aaae697498b1f2f75",
+  "sourceRevision": "3736b52bd0e0d1a2b07afe1f0c6e282841771524",
   "swcBuildNumber": 1193,
   "configuration": "release",
   "architecture": "x86_64",
@@ -16,33 +16,33 @@
     },
     {
       "path": "bin/swagcapture.exe",
-      "sizeBytes": 20289024,
-      "sha256": "93e77fa8e7713e1f176f8c16853b262f62a9040fb862471df58a841c17821fbb"
+      "sizeBytes": 20299264,
+      "sha256": "151f5b7e17f506cf72445ea89e341de4d962bfa8ba3bdf46878ba3e22f794a1a"
     },
     {
       "path": "bin/swagcapture",
-      "sizeBytes": 21375360,
-      "sha256": "befd9eb9e56d2decd607cd0d3aeef65f4aefe436648f4546dec87899530c3b7e"
+      "sizeBytes": 21384088,
+      "sha256": "cae17644af950d29dacd673eedfe9155335cccef60aeda13285f436f37612abd"
     },
     {
       "path": "bin/swagscope.exe",
-      "sizeBytes": 30709760,
-      "sha256": "2eaaa0f648066156bf6131b664e6ab1e519c5d0f4c47080811be26865f96b429"
+      "sizeBytes": 30732800,
+      "sha256": "6ff85a71fdbd0379fa743ce7f5eb3448bdbc7de581674421be4fe849889fdd65"
     },
     {
       "path": "bin/swagscope",
-      "sizeBytes": 32509456,
-      "sha256": "c090a8bfd88ad29dacfdf58cac31bb7e61be6d912d8080a3ba412835fcea50c4"
+      "sizeBytes": 32534800,
+      "sha256": "717ac35adb53fb664f23a2835d701ff70474472f05603b2f26902659dd365bb0"
     },
     {
       "path": "bin/swagvault.exe",
-      "sizeBytes": 14630400,
-      "sha256": "0f803f054499a2ec65ea863600753779ca4e4a5065fbf7da51d1744aaf7c1f8a"
+      "sizeBytes": 14640640,
+      "sha256": "e2bc0019a352a25111606ba231c9cf1c56c9b8e2bbcbb1a76f78682d750a0ece"
     },
     {
       "path": "bin/swagvault",
-      "sizeBytes": 15585304,
-      "sha256": "edd82656ee309cc99197b074e18a5b7abe032e2d5442a6e124d71ec73731d547"
+      "sizeBytes": 15594032,
+      "sha256": "1d0f18b4ce3acf5ea7c3e9442879d40dc5159489e068ea6281bd75e55319825d"
     },
     {
       "path": "bin/swagvault-winfsp-x64.dll",

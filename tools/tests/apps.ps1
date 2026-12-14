@@ -1,5 +1,5 @@
 # Exercises workspace test defaults and worker propagation without running swc.
-param([string] $Tool = (Join-Path $PSScriptRoot '..\_tool.bat'))
+param([string] $Tool = (Join-Path $PSScriptRoot '..\tool.py'))
 
 $ErrorActionPreference = 'Stop'
 $scratchBase = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
@@ -8,7 +8,7 @@ $previousLog = $env:SWC_RUNNER_TEST_LOG
 $previousRuntime = $env:SWAG_RUNTIME_THREADS
 
 function Invoke-Apps([string[]] $Arguments, [string] $Workers, [string] $Runtime) {
-    & (Join-Path $scratch 'tools\_tool.bat') apps @Arguments | Out-Null
+    & python (Join-Path $scratch 'tools\tool.py') apps @Arguments | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Application runner failed for '$Arguments'." }
     $call = Get-Content -LiteralPath $env:SWC_RUNNER_TEST_LOG
     if ($call[0] -ne $Runtime) { throw "Runtime workers: expected '$Runtime', received '$($call[0])'." }
@@ -25,8 +25,7 @@ function Invoke-Apps([string[]] $Arguments, [string] $Workers, [string] $Runtime
 
 try {
     $null = New-Item -ItemType Directory -Path (Join-Path $scratch 'tools'), (Join-Path $scratch 'bin') -Force
-    Copy-Item -LiteralPath $Tool -Destination (Join-Path $scratch 'tools\_tool.bat')
-    Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $Tool) 'tool.py') -Destination (Join-Path $scratch 'tools\tool.py')
+    Copy-Item -LiteralPath $Tool -Destination (Join-Path $scratch 'tools\tool.py')
     $env:SWC_RUNNER_TEST_LOG = Join-Path $scratch 'call.txt'
     $env:SWAG_RUNTIME_THREADS = $null
     Add-Type -OutputAssembly (Join-Path $scratch 'bin\swc.dm.exe') -OutputType ConsoleApplication -TypeDefinition @'
@@ -57,9 +56,9 @@ public static class ApplicationCompilerProbe
     Invoke-Apps @('dm', 'test', '--num-cores', '1') '1' '2'
     Write-Output 'Application runner: 9 regression cases passed.'
 
-    $runner = Join-Path $scratch 'tools\_tool.bat'
+    $runner = Join-Path $scratch 'tools\tool.py'
     $env:SWAG_RUNTIME_THREADS = $null
-    & $runner std dm test '"gui"' --test-file headless.render.swg | Out-Null
+    & python $runner std dm test '"gui"' --test-file headless.render.swg | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Quoted standard module was rejected.' }
     $call = @(Get-Content -LiteralPath $env:SWC_RUNNER_TEST_LOG)
     if ($call[0] -ne $availableWorkers -or $call[$call.IndexOf('--workspace-module') + 1] -ne 'gui' -or
@@ -69,7 +68,7 @@ public static class ApplicationCompilerProbe
     }
 
     $env:SWAG_RUNTIME_THREADS = '2'
-    & $runner std dm test pixel --test-jit --no-test-native --num-cores 1 | Out-Null
+    & python $runner std dm test pixel --test-jit --no-test-native --num-cores 1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Explicit JIT test mode was rejected.' }
     $call = @(Get-Content -LiteralPath $env:SWC_RUNNER_TEST_LOG)
     if ($call[0] -ne '2' -or $call.IndexOf('--test-jit') -le $call.IndexOf('--no-test-jit') -or
@@ -78,7 +77,7 @@ public static class ApplicationCompilerProbe
     }
 
     $env:SWAG_RUNTIME_THREADS = $null
-    & $runner std dm build pixel | Out-Null
+    & python $runner std dm build pixel | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Standard library build was rejected.' }
     $call = @(Get-Content -LiteralPath $env:SWC_RUNNER_TEST_LOG)
     if ($call[0] -ne 'unset' -or $call -contains '--artifact-kind' -or $call -contains '--no-test-jit') {

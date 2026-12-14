@@ -2,7 +2,6 @@
 // https://www.youtube.com/watch?v=6z7GQewK-Ks&list=PLRqwX-V7Uu6ZiZxtDDRCi6uhfTH4FilpH
 
 #import("gui", location: "swag@std")
-#load("surface.swg")
 
 using Core, Gui, Pixel
 
@@ -116,5 +115,12 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 #main
 {
     Swag.setWorkerCount(4)
-    try runExample(510, 550, title: "Mandelbrot", hook: ref onEvent)
+    var app: Gui.Application
+    let metrics       = Gui.ThemeMetrics{}
+    let captionHeight = cast(s32, metrics.wnd_SmallCaptionCY)
+    let flags         = Gui.SurfaceFlags.SmallCaption | .MinimizeButton | .CloseButton | .Border | .Resizable | .MaximizeButton
+    let surface       = try app.createSurface(100, 100, 510, 550 + captionHeight, flags, hook: ref onEvent)
+    surface.setTitle("Mandelbrot")
+    surface.show()
+    app.run()
 }

@@ -17,7 +17,7 @@ realistic browser compression, continuous audio-clock drift, or a two-hour recor
 Run the native editor/tooling scenario from the repository root:
 
 ```powershell
-python tools/capture-video.py
+python tools/apps/swagcapture/capture-video.py
 ```
 
 It opens the SCC through the library, seeks and plays near two hours, changes and saves trim
@@ -29,7 +29,7 @@ reported by the launcher. `--output` selects a new directory outside the checkou
 To deliberately replace both maintained fixture files with the current native encoders:
 
 ```powershell
-python tools/capture-video.py --regenerate
+python tools/apps/swagcapture/capture-video.py --regenerate
 ```
 
 Generator: `cases/integration/longvideo.fixture.swg`. Native scenarios:

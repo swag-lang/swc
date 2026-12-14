@@ -1,7 +1,7 @@
 # Browser recording fixture
 
 `webcapture.webm` is an owned, generated 320 by 180 VP8/Opus clip for
-`tools/capture-web.py`. Its moving yellow mark and time reading distinguish consecutive
+`tools/apps/swagcapture/capture-web.py`. Its moving yellow mark and time reading distinguish consecutive
 pictures; the cyan corner identifies the web video area. Its audio is a 440 Hz sine wave.
 The clip loops in a real browser served over local HTTP during the native integration.
 It contains no third-party footage or personal content.

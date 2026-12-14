@@ -45,7 +45,7 @@ uses the Release compiler. It validates the Windows `release` and `devmode` prog
 before testing Linux in Release. See [Prompt 1](../../../backlog/repo.prompts.md#1-repository-health-reset).
 
 Cloud and sandbox Linux sessions use the same commands (see "Cloud and sandbox sessions" in
-`tools/README.md`): build with `g++-14`, install `libegl1`, run `tools/linux-tests.py`. The runner
+`tools/README.md`): build with `g++-14`, install `libegl1`, run `python3 tools/tool.py linux-tests`. The runner
 skips tests tagged `needs.<capability>` (for example `needs.ipv6`) on hosts that lack the
 capability, so every reported failure is a real one. Tag any new test that needs an optional host
 facility; never accept a failure caused by the sandbox.
@@ -56,7 +56,7 @@ can reach it.
 ## Choose The Compiler Executable
 
 - Use `swc.exe` by default for builds and tests under `bin/`. Select the compiled program
-  configuration separately with `-bc` or `-Configuration`.
+  configuration separately with `-bc` or `--configuration`.
 - Use the DevMode compiler (`swc.dm.exe`) when debugging compiler problems, including compiler
   source changes that need its assertions, validators, statistics or C++ unit tests. For compiler
   changes guarded by `SWC_DEV_MODE`, use DevMode; for Release-only branches, Release-only failures,
@@ -109,13 +109,13 @@ functional tests, including `stress` cases, and excludes tests tagged `golden`. 
 feedback run to the owning workspace and module:
 
 ```text
-tools\coverage.bat -Configuration release -Suite functional -Workspace std -Module gui
-tools\coverage.bat -Configuration release -Suite functional -Workspace apps -Module swagscope
+python tools/tool.py coverage --configuration release --suite functional --workspace std --module gui
+python tools/tool.py coverage --configuration release --suite functional --workspace apps --module swagscope
 ```
 
 During a change, prefer the exact test file first. Run the module's `functional` selection when several
 test families or shared state changed. These modes do not replace the compiler suites under
-`tools/unittests.bat` when compiler behavior changed.
+`python tools/tool.py unittests` when compiler behavior changed.
 
 Tag a test `stress` when its contract depends on deliberately large synthetic inputs, scale limits,
 large corpora, dimensions, memory bounds or sustained streaming work. Keep a small counterpart when
@@ -125,7 +125,7 @@ does not make it a stress case.
 
 `HeadlessHost` always uses the CPU renderer in coverage suites and direct compiler tests.
 Use `goldens` when changes can reach snapshots beyond a confidently bounded set.
-Use `tools/tests.bat` with `functional`, `goldens`, `smoke` or `integrations` for a
+Use `python tools/tool.py tests` with `functional`, `goldens`, `smoke` or `integrations` for a
 repository-wide campaign. Select each pass for the behavior it covers. The `parity` coverage suite
 selects tests tagged `integration.renderer.opengl` that exercise the renderers directly.
 
@@ -151,22 +151,22 @@ A runtime gain needs a controlled before/after measurement on the affected workl
 ### Non-executable changes
 
 - Documentation-only compiler work (`src/Doc`, the `doc` command, or its private helpers): build
-  Release, run `tools/help.bat -bc release`, and inspect the generated HTML diff. Run no GUI
+  Release, run `python tools/tool.py docs -bc release`, and inspect the generated HTML diff. Run no GUI
   campaign unless another command path changed.
 - Formatter-only compiler work (`src/Format`, the `format` command, or its private helpers): build
   Release, run `swc format -d bin`, and inspect the source diff. That full `bin/` formatting result
   is the test; do not add compiler suites or format unrelated repository trees.
 - Repository prose, backlog, or skill-only work: run the relevant static validator or search and
   inspect the diff. No compiler build is evidence for prose.
-- Tool-only work: invoke the changed batch launcher with `-h` when it provides usage, then run
+- Tool-only work: invoke the changed command with `-h` when it provides usage, then run
   the narrowest harmless command that reaches the edited branch. Do not run the complete
-  `tools/tests.bat` campaign merely because a launcher changed.
+  `python tools/tool.py tests` campaign merely because a launcher changed.
 
 ### Compiler and runtime changes
 
 | Changed behavior | First boundary |
 | --- | --- |
-| C++ helper or invariant with a C++ test seam | `tools/unittests.bat dm cpp` |
+| C++ helper or invariant with a C++ test seam | `python tools/tool.py unittests dm cpp` |
 | lexing | `lexer` suite, focused with `--file-filter` when one standalone input proves it |
 | parsing | `parser` suite, focused with `--file-filter` |
 | semantic analysis or diagnostics | `sema` suite, focused with `--file-filter` |
@@ -181,7 +181,7 @@ A runtime gain needs a controlled before/after measurement on the affected workl
 The `DebugInfo_*` C++ tests own compiler-to-CodeView records, symbols, types, checksums, and line
 mappings; the `Pdb_*` tests own the final PDB and DbgHelp consumer boundary. Their isolated Swag
 command lines enable debug information explicitly. Keep that opt-in inside these fixtures: do not
-forward `--debug` to `tools/unittests.bat`, because that would compile unrelated suites with debug
+forward `--debug` to `python tools/tool.py unittests`, because that would compile unrelated suites with debug
 information too.
 
 Run the regression file first. Extend to its suite only when neighboring cases share the changed
@@ -205,7 +205,7 @@ across modules uses the workspace suite.
   `--test-tag integration.desktop.input` and their `cases/desktop/<plan>.swg` file. These are ordinary `#test` functions running
   the native application lifecycle, separate from the workspace's bounded startup `smoke` command. Name and
   select the plan, not the control where the first action happens. On Windows, run native
-  journeys on the normal interactive desktop through `tools/apps.bat test` or `tools/std.bat test`.
+  journeys on the normal interactive desktop through `python tools/tool.py apps test` or `python tools/tool.py std test`.
   Keep the real windows, compositor, and event loop in the test boundary. Keep functional,
   golden, external integration and stress tests in their respective `cases/<type>/` directories;
   keep application journeys in `cases/journeys/` and desktop input journeys in `cases/desktop/`. Filenames
@@ -223,9 +223,9 @@ compiles the whole owning module and executes only `#test` functions whose sourc
 Repeat it to select a union:
 
 ```text
-tools/std.bat dm test gui --test-file htmlview.swg
-tools/std.bat dm test gui --test-file htmlview.swg --test-file markdownview.swg
-tools/apps.bat test swagscope --test-file cases/functional/viewers/video/video.swg
+python tools/tool.py std dm test gui --test-file htmlview.swg
+python tools/tool.py std dm test gui --test-file htmlview.swg --test-file markdownview.swg
+python tools/tool.py apps test swagscope --test-file cases/functional/viewers/video/video.swg
 ```
 
 Use `--file-filter` only for standalone compiler-suite inputs or a self-contained reference page.
@@ -261,18 +261,18 @@ consumer that activates the changed behavior.
 - Every `#test` that records or compares a text or PNG golden must carry
   `#[Swag.TestTag("golden")]`. The tag, rather than the source filename or assertion helper, is
   what makes the test part of the complete golden campaign.
-- Run `tools/goldens.bat test -bc release` whenever the change can reach more golden owners than can
+- Run `python tools/tool.py goldens test -bc release` whenever the change can reach more golden owners than can
   be bounded confidently from the call path. Shared rendering, layout, typography, theme, icon,
   decoding, compositing, or paint primitives require this complete golden-only pass. It selects
   every `golden`-tagged test, continues across failing modules, and reports all `.actual` files
   without promoting them.
 - A PNG golden is a CPU reference. Record, compare and replace it using CPU pixels. Run golden tests through
-  `tools/coverage.bat -Configuration release -Suite goldens`, narrowed with `-Workspace`, `-Module` and
-  `-TestFile`, or through `tools/std.bat`/`tools/apps.bat ... --test-tag golden`.
+  `python tools/tool.py coverage --configuration release --suite goldens`, narrowed with `--workspace`, `--module` and
+  `--test-file`, or through `python tools/tool.py std`/`python tools/tool.py apps ... --test-tag golden`.
 - What a GPU draws is checked by the renderer parity campaign, not by goldens: tests tagged
   `integration.renderer.opengl` draw one scene with both renderers and compare them through
   `Pixel.Testing.assertRenderersAgree`, whose tolerance follows local contrast so it holds on any
-  graphics device. Run `tools/coverage.bat -Configuration release -Suite parity` when a renderer, a shader, a
+  graphics device. Run `python tools/tool.py coverage --configuration release --suite parity` when a renderer, a shader, a
   sampler or a paint primitive changes. A divergence is a defect: reduce it to a small parity
   scene, watch that scene fail, fix the renderer (the GPU is presumed right, so the CPU renderer
   is the one brought to it), keep the scene as the regression test, and record again the goldens
@@ -291,7 +291,7 @@ consumer that activates the changed behavior.
 - A focused change with a bounded owner may stop at its exact golden files. Do not replace the
   complete golden-only pass with representative samples when a shared primitive or uncertain
   reach can affect additional snapshots.
-- Promote reviewed outputs with `tools/goldens.bat`; never update a golden merely to make a
+- Promote reviewed outputs with `python tools/tool.py goldens`; never update a golden merely to make a
   test green.
 
 ## Escalate Only On Evidence

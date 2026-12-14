@@ -83,8 +83,8 @@ tools. Swag Scope and Swag Capture also package for Linux. See
 [Build Swag from source](how-to-build-swag.html) for the compiler, then:
 
 ```text
-tools\apps.bat build swagscope -bc release
-tools\apps.bat run swagscope
+python tools/tool.py apps build swagscope -bc release
+python tools/tool.py apps run swagscope
 ```
 
 On Linux, use `python3 tools/tool.py apps build swagscope -bc release` and

@@ -13,9 +13,9 @@ It has two scopes:
 - **The brand and the page**: the mark, the favicons, the application icon tile, the generated
   documentation and the website. This skill governs them in full.
 - **The window**: every control, widget, dialog and application under `bin/`. It follows the
-  **Silence** charter, [backlog/design/silence/README.md](../../../backlog/design/silence/README.md), and its
-  pictures in [backlog/design/silence/imgs/](../../../backlog/design/silence/imgs/). What is still left to migrate
-  is listed in [design.silence.md](../../../backlog/design/silence/design.silence.md). The rules are split
+  **Silence** charter, [docs/design/silence/README.md](../../../docs/design/silence/README.md), and its
+  pictures in [docs/design/silence/imgs/](../../../docs/design/silence/imgs/). What is still left to migrate
+  is listed in [design.silence.md](../../../backlog/design.silence.md). The rules are split
   between [design-swag-themes](../design-swag-themes/SKILL.md) (palettes, roles, measures, type,
   controls, property grid), [design-swag-dialogs](../design-swag-dialogs/SKILL.md) (modal boxes)
   and [build-swag-standard-apps](../build-swag-standard-apps/SKILL.md) (window chrome, shared
@@ -84,7 +84,7 @@ changed. A golden that changed in a part you did not touch is a finding.
 2. **Arc, `#38BDF8`.** It is the second tone (`Gui.Arc`) and means *chosen, elsewhere, on, in
    progress*. It is deepened on paper so it can be read as a word and as a hairline.
 3. **The ink, `#0B0B0D`.** It is the ground of the icon tile and of the mark's assets
-   (`Gui.Ink`, `INK` in `brand.swgs` and `package_app_icon.py`). It is near-black rather than pure
+   (`Gui.Ink`, `INK` in `brand.swgs` and `package-app-icon.py`). It is near-black rather than pure
    black, so a real black can still exist. The window's Encre ground, `#17181C`, is one step
    lighter on purpose, so the tile still reads as a darker block on it.
 4. **The cut.** Every corner the mark opens is cut at 45 degrees. The cut carries over to the
@@ -194,12 +194,12 @@ anything, and do not put the mark inside a container. The letter itself is settl
 measure when a size needs it, but do not redraw the letter. A gradient ribbon, a folded ribbon, a
 faceted gem, a fragmenting `S` and a drawn wordmark were all tried and rejected.
 
-`bin/help/tools/brand.swgs` is the only definition of that geometry. It builds the mark once as
+`tools/help/brand.swgs` is the only definition of that geometry. It builds the mark once as
 a `Pixel.LinePath` and hands it to `Pixel.Svg.Document` and `Pixel.ImageCanvas`. Run it separately
-before `tools/help.bat` when the brand assets change. To regenerate the assets on their own:
+before `python tools/tool.py docs` when the brand assets change. To regenerate the assets on their own:
 
 ```
-swc bin/help/tools/brand.swgs
+swc run -f tools/help/brand.swgs
 ```
 
 It writes `bin/help/imgs/swag_mark.svg`, `bin/help/imgs/swag_mark.png`, `bin/help/imgs/swag_icon.png`,
@@ -216,8 +216,8 @@ When changing the geometry, update the generator and styles together.
 `bin/help/imgs/syntax.png` is a capture of a page the compiler coloured itself, so it can never
 show syntax the compiler no longer accepts.
 
-1. Edit the snippet in `bin/help/tools/syntax/src/syntax.md` when the language changes.
-2. Generate the page: `swc doc --module bin/help/tools/syntax --doc-output-dir <out>`.
+1. Edit the snippet in `tools/help/syntax/src/syntax.md` when the language changes.
+2. Generate the page: `swc doc --module tools/help/syntax --doc-output-dir <out>`.
 3. Capture the `.code-block` element at a device scale of 2, and write the result to
    `bin/help/imgs/syntax.png`.
 
@@ -359,8 +359,8 @@ Console output, diagnostics and documentation prose follow
 
 ## Verify
 
-1. Regenerate the assets and the site: `swc bin/help/tools/brand.swgs`, then
-   `tools/help.bat dm`.
+1. Regenerate the assets and the site: `swc run -f tools/help/brand.swgs`, then
+   `python tools/tool.py docs dm`.
 2. Look at a page in both palettes and at a narrow width.
 3. Look at the mark at 16, 32 and 128 pixels. If the counters close up, the crop is wrong before
    the mark is.

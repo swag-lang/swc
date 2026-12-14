@@ -52,8 +52,8 @@
 <p>The <a href="flappy.html">Flappy Bird walkthrough</a> reads one complete script from imports to audio, line by line.</p>
 <h2 id="Build_the_applications">Build the applications</h2>
 <p>Each application lives in the <span class="code-inline">bin/apps</span> workspace and builds with the repository's tools. Swag Scope and Swag Capture also package for Linux. See <a href="how-to-build-swag.html">Build Swag from source</a> for the compiler, then:</p>
-<div class="code-block"><span class="SCde">tools\apps.bat build swagscope -bc release
-tools\apps.bat run swagscope</span></div>
+<div class="code-block"><span class="SCde">python tools/tool.py apps build swagscope -bc release
+python tools/tool.py apps run swagscope</span></div>
 <p>On Linux, use <span class="code-inline">python3 tools/tool.py apps build swagscope -bc release</span> and <span class="code-inline">python3 tools/tool.py apps run swagscope</span>.</p>
 </article>
 <footer class="site-footer">

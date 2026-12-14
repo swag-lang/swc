@@ -1,8 +1,9 @@
 #import("gui", location: "swag@std")
-#load("surface.swg")
-#load("calc.symbols.swg")
 
 using Core, Gui, Pixel, Core.Math
+
+const Div = "\u00F7"
+const Mul = "\u00D7"
 
 late var g_Edit:    *EditBox
 var g_ComputeValue: s64
@@ -133,5 +134,12 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(354, 369, title: "Calculator", hook: ref onEvent, canSize: false)
+    var app: Gui.Application
+    let metrics       = Gui.ThemeMetrics{}
+    let captionHeight = cast(s32, metrics.wnd_SmallCaptionCY)
+    let flags         = Gui.SurfaceFlags.SmallCaption | .MinimizeButton | .CloseButton | .Border
+    let surface       = try app.createSurface(100, 100, 354, 369 + captionHeight, flags, hook: ref onEvent)
+    surface.setTitle("Calculator")
+    surface.show()
+    app.run()
 }

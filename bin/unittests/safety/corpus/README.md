@@ -53,7 +53,7 @@ claim that the real allocator detects the fault, or that reading freed memory is
 ## Running the corpus
 
 ```text
-tools/unittests.bat dm safety -bc devmode --file-filter corpus
+python tools/tool.py unittests dm safety -bc devmode --file-filter corpus
 ```
 
 The corpus shares `helpers.swg`, so a filename-only filter would discard required declarations.

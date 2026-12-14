@@ -45,7 +45,7 @@ The model sources below are pinned to glTF-Sample-Assets commit
 | [Glass Vase with Flowers](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlassVaseFlowers) | Public (2023) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | [Glass Hurricane Candle Holder](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlassHurricaneCandleHolder) | Wayfair, LLC (2021) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Khronos marks](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/LICENSES/LicenseRef-LegalMark-Khronos.txt) |
 
-The [forward transparency benchmark](../../../../../../tools/render-benchmark/README.md#forward-transparency)
+The [forward transparency benchmark](../../../../../../tools/benchmarks/render-benchmark/README.md#forward-transparency)
 lists the camera, lighting and public reference images.
 
 ## Repository-generated fixtures
@@ -89,7 +89,7 @@ under Prism's studio environment instead of relying on bright metal highlights.
 | Woven Linen | Crossed fibers and a raised weave |
 
 To render the gallery after building `prismbench` as described in
-[`tools/render-benchmark/README.md`](../../../../../../tools/render-benchmark/README.md):
+[`tools/benchmarks/render-benchmark/README.md`](../../../../../../tools/benchmarks/render-benchmark/README.md):
 
 ```sh
 "$bench/out/prismbench" "$PWD/bin/std/modules/prism/src/tests/fixtures/glb/pbr-material-gallery.glb" \
@@ -185,7 +185,7 @@ which are not included.
 
 `glb/mcguire/crytek-sponza.glb` (63,950,716 bytes) combines the Crytek Sponza geometry from
 Morgan McGuire's Computer Graphics Archive with the PBR materials below in one GLB built by
-`tools/prism-sponza.py`. It has 381 mesh nodes, three light nodes and two perspective cameras.
+`tools/std/prism/convert-sponza.py`. It has 381 mesh nodes, three light nodes and two perspective cameras.
 The 393 primitives use 25 materials and 64 embedded images (21 JPEG, 43 PNG), with 262,267
 triangles and 184,406 vertices spanning (-19.21, -1.26, -11.83) to (18.00, 14.29, 11.05)
 meters, +Y up.
@@ -208,7 +208,7 @@ cascades, probes and temporal anti-aliasing enabled. It measures smooth surface 
 to distinguish lighting flashes from subpixel coverage changes at high-contrast edges.
 
 ```powershell
-tools/std.bat test prism -bc release --test-file src/tests/cases/integration/sponza.swg --test-tag integration.renderer.vulkan --run-timeout 240
+python tools/tool.py std test prism -bc release --test-file src/tests/cases/integration/sponza.swg --test-tag integration.renderer.vulkan --run-timeout 240
 ```
 
 - Source: <https://casual-effects.com/g3d/data10/common/model/crytek_sponza/sponza.zip>, listed
@@ -264,14 +264,14 @@ for channel in diff nor_gl arm; do
     curl -fL "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/floor_tiles_02/floor_tiles_02_${channel}_1k.png" \
         -o "tiles/floor_tiles_02_${channel}_1k.png"
 done
-python3 tools/prism-sponza.py --source sponza --pbr-source SponzaPBR_textures \
+python3 tools/std/prism/convert-sponza.py --source sponza --pbr-source SponzaPBR_textures \
     --floor-tiles tiles --normal-size 1024 --output crytek-sponza.glb
 ```
 
 To calibrate a GLB converted before the calibration step, without the sources:
 
 ```sh
-python3 tools/prism-sponza.py --refine converted.glb --output crytek-sponza.glb
+python3 tools/std/prism/convert-sponza.py --refine converted.glb --output crytek-sponza.glb
 ```
 
 ## FlightHelmet BasisLZ texture

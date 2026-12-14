@@ -18,7 +18,7 @@ using Core, Core.Math
 // that no device needs to filter 32-bit floats. The functions here are their reference on the
 // CPU: they give the same form factors from the same table.
 //
-// The table was fitted for Prism by `tools/prism-ltc.py`, from no third-party data; the README
+// The table was fitted for Prism by `tools/std/prism/fit-ltc.py`, from no third-party data; the README
 // beside the file records how. Row `j` is the view angle whose cosine is `1 - (j / 63)^2`,
 // column `i` the perceptual roughness `i / 63`, and each entry the inverse matrix divided by its
 // middle element, as the elements m00, m02, m20 and m22 of column vectors.

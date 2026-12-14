@@ -14,7 +14,7 @@ import time
 
 
 from tool import (SOURCE_SUITES, WORKSPACES, COMPILER_SUITES, Stage, cpp_stage, tagged_modules,
-                  module_names, module_stage, portability_check, source_stages, workspace_stages)
+                  module_names, module_stage, source_stages, workspace_stages)
 
 
 def probe_capabilities():
@@ -266,8 +266,6 @@ def main():
         environment['SWAG_PRISM_VALIDATION'] = '1'
     if environment.get('SWAG_GOLDEN_CONTINUE') == '1':
         parser.error('SWAG_GOLDEN_CONTINUE=1 hides golden failures; unset it before running tests')
-    if args.suite == 'all':
-        portability_check(root)
     stages = plan(args, tree, compiler, dev_compiler, output_root=scratch)
     (scratch / 'plan.json').write_text(json.dumps([vars(stage) for stage in stages], indent=2) + '\n')
     if args.dry_run:

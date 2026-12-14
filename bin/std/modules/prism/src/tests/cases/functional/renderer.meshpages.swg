@@ -93,12 +93,14 @@ func checkRegionSeams(mesh: *StreamedMesh)
     let gpu:    IDevice = ref device
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
-    let near = pageTestCamera()
-    var far  = near
-    far.distance = 100
+    let near          = pageTestCamera()
+    var damagedPath: String
+    var damagedOffset: u64
 
     for run in 2
     {
+        var far = near
+        far.distance = 100
         var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
         renderer.settings.screenSpace.enabled = false
         renderer.settings.shadows.enabled = false
@@ -212,18 +214,27 @@ func checkRegionSeams(mesh: *StreamedMesh)
 
         if run == 1
         {
-            // Damage a chunk that the near view will request next. The pack's classic
-            // levels are separate, so they can still cover the view.
-            let chunk = (unwrap mesh.pack).packIndex().chunk(damagedChunk)
-            var bytes  = expect File.readAllBytes(mesh.cookPath.toString())
-            bytes[chunk.fileOffset] ^= 0x80
-            discard expect File.writeAllBytes(mesh.cookPath.toString(), bytes.toSlice())
-            drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => (unwrap renderer.meshStreaming).meshes[0].regionsFailed)
-            let fallback = renderer.meshStreamingStats()
-            Swag.require(fallback.residentRegions == 0 and
-                         fallback.drawnRegions == 0 and
-                         fallback.drawnTriangles > 0 and
-                         fallback.failed == 0)
+            damagedPath   = mesh.cookPath
+            damagedOffset = (unwrap mesh.pack).packIndex().chunk(damagedChunk).fileOffset
         }
+    }
+
+    // Close the mapped pack before changing a chunk; Windows denies writes while its reader lives.
+    var bytes = expect File.readAllBytes(damagedPath.toString())
+    bytes[damagedOffset] ^= 0x80
+    discard expect File.writeAllBytes(damagedPath.toString(), bytes.toSlice())
+    scope
+    {
+        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+        renderer.settings.screenSpace.enabled = false
+        renderer.settings.shadows.enabled = false
+        renderer.setMeshLevelFade(0)
+        expect renderer.upload(ref scene)
+        drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => (unwrap renderer.meshStreaming).meshes[0].regionsFailed)
+        let fallback = renderer.meshStreamingStats()
+        Swag.require(fallback.residentRegions == 0 and
+                     fallback.drawnRegions == 0 and
+                     fallback.drawnTriangles > 0 and
+                     fallback.failed == 0)
     }
 }

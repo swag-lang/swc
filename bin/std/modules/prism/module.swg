@@ -1,5 +1,5 @@
 /*
-Prism renders 3D scenes in real time. It is to 3D what [[Pixel]] is to 2D: a scene model, importers, a
+Prism renders 3D scenes in real time. It is to 3D what [Pixel](std.pixel.html) is to 2D: a scene model, importers, a
 renderer, and the GPU abstraction under them.
 
 The module is split in two by one rule. The device layer, under `src/device/<api>/`, is the
@@ -91,7 +91,6 @@ backends report malformed input and driver failures through `fail`.
 #import("assets")
 #import("core")
 #import("pixel")
-#import("shader")
 #import("truetype")
 #import("vulkan")
 

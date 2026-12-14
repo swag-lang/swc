@@ -174,13 +174,13 @@ impl VulkanDevice
     }
 
     // Returns the cook source of a stage whose text [[VulkanDevice.stageText]] returned.
-    mtd stageSource(glsl: string, stage: Shader.Stage, fileName: string)->Shader.Source
+    mtd stageSource(glsl: string, stage: Vulkan.Shader.Stage, fileName: string)->Vulkan.Shader.Source
     {
         return {text: glsl, stage: stage, fileName: fileName, dialect: .Implicit, features: .shaderFeatures}
     }
 
     // Returns the SPIR-V of one stage of Prism GLSL: found in a tier, else compiled now.
-    mtd compileStage(text: string, stage: Shader.Stage, fileName: string)->Array!{u32} fail
+    mtd compileStage(text: string, stage: Vulkan.Shader.Stage, fileName: string)->Array!{u32} fail
     {
         let glsl = try .stageText(text)
         return try .loadStage(.stageSource(glsl, stage, fileName))
@@ -188,12 +188,12 @@ impl VulkanDevice
 
     // Returns the SPIR-V of `source`: found in a tier, else compiled on the calling thread, which
     // waits for it.
-    mtd loadStage(source: Shader.Source)->Array!{u32} fail
+    mtd loadStage(source: Vulkan.Shader.Source)->Array!{u32} fail
     {
         var cooked = .shaderCache.cook(source)
         switch cooked.origin
         {
-        case .Missing: fail Shader.CompileError{Errors.mkString(cooked.error)}
+        case .Missing: fail Vulkan.Shader.CompileError{Errors.mkString(cooked.error)}
         case .Cooked:  .counters.blockingCompiles += 1
         default:       break
         }
@@ -206,8 +206,8 @@ impl VulkanDevice
     //
     // The stages are read one by one, and not merged: the texture shapes alias one binding, so a
     // stage that indexes one shape declares a runtime array where the unused shape keeps the one
-    // element glslang gives an unsized array, which [[Shader.Layout.merge]] refuses.
-    func checkBindings(stages: [..] const Shader.Reflection, legacy: *Array!{VulkanLegacyBinding}) fail
+    // element glslang gives an unsized array, which [[Vulkan.Shader.Layout.merge]] refuses.
+    func checkBindings(stages: [..] const Vulkan.Shader.Reflection, legacy: *Array!{VulkanLegacyBinding}) fail
     {
         for index in stages.count
         {
@@ -216,7 +216,7 @@ impl VulkanDevice
     }
 
     // Checks the resources of one stage, and adds its legacy bindings.
-    func checkStage(stage: *const Shader.Reflection, legacy: *Array!{VulkanLegacyBinding}) fail
+    func checkStage(stage: *const Vulkan.Shader.Reflection, legacy: *Array!{VulkanLegacyBinding}) fail
     {
         if stage.pushConstants.size and stage.pushConstants.offset + stage.pushConstants.size > MaxPushConstantBytes
         {
@@ -543,18 +543,18 @@ impl VulkanDevice
         }
 
         probe += VulkanProbe
-        var reflections: [3] Shader.Reflection
-        let stages:      [3] Shader.Stage = [.Vertex, .Fragment, .Compute]
+        var reflections: [3] Vulkan.Shader.Reflection
+        let stages:      [3] Vulkan.Shader.Stage = [.Vertex, .Fragment, .Compute]
         let mains:       [3] string       = [VulkanProbeVertex, VulkanProbeFragment, VulkanProbeCompute]
         for index in 3
         {
             var text = probe
             text += mains[index]
             let words = try .loadStage(.stageSource(text, stages[index], "prism-tables"))
-            reflections[index] = try Shader.Reflection.parse(words.toSlice())
+            reflections[index] = try Vulkan.Shader.Reflection.parse(words.toSlice())
         }
 
-        let layout = try Shader.Layout.merge(reflections)
+        let layout = try Vulkan.Shader.Layout.merge(reflections)
         var counts: Array!{RuntimeDescriptorCount}
         var sizes:  Array!{VkDescriptorPoolSize}
         for binding in layout.bindings

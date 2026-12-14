@@ -16,7 +16,7 @@ family: `cases/<family>/viewers/<viewer>/`. A plan spanning several viewers stay
 | Desktop input journeys | Native window driven by simulated OS pointer and keyboard input, including hit testing, focus and shortcuts | `src/tests/cases/desktop/<plan>.swg`, tag `integration.desktop.input` |
 | External integration tests | Native-host, driver, hardware or external-service contracts | `src/tests/cases/integration/<contract>.swg`, explicit `integration.*` tag |
 | Stress tests | Large-volume, scale, concurrency and lifecycle limits | `src/tests/cases/stress/<subject>.swg`, `stress` or a scoped `*.stress` tag |
-| Startup smoke | The shipped executable and published resources start and stop within a budget | `tools/apps.bat [dm] smoke <application>` |
+| Startup smoke | The shipped executable and published resources start and stop within a budget | `python tools/tool.py apps [dm] smoke <application>` |
 
 Integration tags opt in ordinary `#test` functions; they are not another test language or assertion
 framework. Keep the test-only guard and keep journeys out of `#main`. Each journey file contains
@@ -117,7 +117,7 @@ after playback, rather than ending at the first decoded frame. Run release regre
 normal interactive desktop:
 
 ```powershell
-tools/apps.bat test swagscope -bc release --test-file cases/journeys/viewers/video/playrecentvideo.swg --test-tag integration.application.journey
+python tools/tool.py apps test swagscope -bc release --test-file cases/journeys/viewers/video/playrecentvideo.swg --test-tag integration.application.journey
 ```
 
 `cases/journeys/choosefolderhistory.swg` follows the Explore command into its folder dialog, opens
@@ -127,7 +127,7 @@ It checks completed native presentation before selecting the popup row. The logg
 time precedes the synchronous pixel comparison; it is a diagnostic, not a benchmark threshold.
 
 ```powershell
-tools/apps.bat test swagscope -bc release --test-file choosefolderhistory.swg --test-tag integration.application.journey
+python tools/tool.py apps test swagscope -bc release --test-file choosefolderhistory.swg --test-tag integration.application.journey
 ```
 
 These commands show test windows on the current desktop. They do not send operating-system mouse
@@ -138,7 +138,7 @@ it does not establish that the shipped executable works on the normal desktop.
 
 ## Anchored popup visual coverage
 
-Run `tools/goldens.bat test` for the shared popup design. Inspect complete images before promoting
+Run `python tools/tool.py goldens test` for the shared popup design. Inspect complete images before promoting
 changed references; the surrounding field, toolbar and window edge are part of the contract.
 The geometry tests in GUI `menu.placement.swg` cover both directions, three button widths,
 left/centre/right window placement and 150% DPI. `menu.anchors.swg` checks text alignment and

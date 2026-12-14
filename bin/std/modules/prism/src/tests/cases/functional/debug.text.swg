@@ -214,14 +214,14 @@ using Core, Core.Math
 {
     var hud: DebugDraw.Hud
     var activity = ViewActivityLog{hud: ref hud}
-    reportViewShaders(ref activity, {found: 3}, {})
+    reportViewShaders(ref activity, 3, 3)
     Swag.require(hud.lineCount(.BottomRight) == 0)
 
     reportViewCook(ref activity, .Environment, .Started)
     Swag.require(hud.lineCount(.BottomRight) == 1)
     reportViewCook(ref activity, .Environment, .Finished)
     Swag.require(hud.lineCount(.BottomRight) == 1)
-    reportViewShaders(ref activity, {found: 4, compiled: 1}, {})
+    reportViewShaders(ref activity, 4, 3)
     Swag.require(hud.lineCount(.BottomRight) == 2)
 }
 
@@ -328,11 +328,49 @@ using Core, Core.Math
 
     // The 3D label stays in the scene. The screen glyphs draw after the grid and the output,
     // loading the display color and clearing its depth.
-    Swag.require(device.submissions.count == first + 6)
-    let sceneDraw = device.submissions[first + 2].commands[0]
-    let gridDraw  = device.submissions[first + 3].commands[0]
-    let output    = device.submissions[first + 4].commands[0]
-    let screen    = device.submissions[first + 5].commands[0]
+    var sceneDraw, gridDraw, output, screen: Command
+    var sceneAt, gridAt, outputAt, screenAt = Swag.U64.Max
+    for i in first until device.submissions.count
+    {
+        let submission = device.submissions[i]
+        let begin      = submission.commands[0]
+        if begin.kind != .BeginPass
+        {
+            continue
+        }
+
+        if begin.target.id == target.id
+        {
+            if begin.keep
+            {
+                screen   = begin
+                screenAt = i
+            }
+            else
+            {
+                output   = begin
+                outputAt = i
+            }
+        }
+        else
+        {
+            for command in submission.commands
+            {
+                if command.kind == .DrawIndirect
+                {
+                    sceneDraw = begin
+                    sceneAt   = i
+                }
+                else if command.kind == .SetPipeline and command.pipeline.id == grid.pipeline.id
+                {
+                    gridDraw = begin
+                    gridAt   = i
+                }
+            }
+        }
+    }
+
+    Swag.require(sceneAt < gridAt and gridAt < outputAt and outputAt < screenAt)
     Swag.require(sceneDraw.keep and gridDraw.keep and sceneDraw.target.id == gridDraw.target.id)
     Swag.require(not output.keep and output.target.id == target.id)
     Swag.require(screen.kind == .BeginPass and

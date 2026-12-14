@@ -5,8 +5,8 @@ description: Add, change, or review a GUI theme — the two Silence palettes Enc
 
 # Design Swag Themes
 
-The GUI follows one charter, **Silence**: [backlog/design/silence/README.md](../../../backlog/design/silence/README.md)
-and its pictures in [backlog/design/silence/imgs/](../../../backlog/design/silence/imgs/). The charter gives the
+The GUI follows one charter, **Silence**: [docs/design/silence/README.md](../../../docs/design/silence/README.md)
+and its pictures in [docs/design/silence/imgs/](../../../docs/design/silence/imgs/). The charter gives the
 values: Themes, Roles, Measures, Type, Controls, Property grid and Motion. This skill says where
 each value lives in the code and which rules keep the code faithful to it. Read the seven laws in
 [design-swag-identity](../design-swag-identity/SKILL.md#the-gui-follows-silence) first. If a
@@ -171,8 +171,8 @@ A section label is always `Gui.SectionLabel`. Nobody shapes their own small capi
 ## Controls
 
 The charter's Controls section and the pictures
-[gui.controls.ink](../../../backlog/design/silence/imgs/gui.controls.ink.png) and
-[gui.controls.paper](../../../backlog/design/silence/imgs/gui.controls.paper.png) give every control in
+[gui.controls.ink](../../../docs/design/silence/imgs/gui.controls.ink.png) and
+[gui.controls.paper](../../../docs/design/silence/imgs/gui.controls.paper.png) give every control in
 every state. [`controls.charter.swg`](../../../bin/std/modules/gui/src/tests/cases/golden/controls.charter.swg)
 and its goldens hold the measurable part. Implementation notes:
 
@@ -207,8 +207,8 @@ and its goldens hold the measurable part. Implementation notes:
 ## The Property Grid
 
 The four `PropertiesKind` layouts and `PropertiesCtrl` follow the charter's Property grid section
-and its pictures, [gui.properties.kinds](../../../backlog/design/silence/imgs/gui.properties.kinds.png)
-and [gui.properties.ctrl.paper](../../../backlog/design/silence/imgs/gui.properties.ctrl.paper.png). In
+and its pictures, [gui.properties.kinds](../../../docs/design/silence/imgs/gui.properties.kinds.png)
+and [gui.properties.ctrl.paper](../../../docs/design/silence/imgs/gui.properties.ctrl.paper.png). In
 every kind:
 
 - section labels have no band behind them;
@@ -249,7 +249,7 @@ a teaching program with a Swag-rendered title and border and visible page and pa
 controls, rather than a Silence application surface:
 
 ```
-tools/examples.bat run gui10 --run-arg=--light --run-arg=--widgets
+python tools/tool.py examples run gui10 --run-arg=--light --run-arg=--widgets
 ```
 
 `--dark` (Encre), `--light` (Papier) and `--sheet` choose the theme. `--colors`, `--palettes`,
@@ -273,16 +273,16 @@ treatment: a diagnostic in `ApplicationOptions` and a switch on the wall.
 
 After changing `apply`, a palette, a measure, or a widget's look:
 
-1. `tools/std.bat dm test gui --test-file theme.colors.swg --test-file theme.sheet.swg --test-file themestyle.swg --test-file controls.charter.swg`
+1. `python tools/tool.py std dm test gui --test-file theme.colors.swg --test-file theme.sheet.swg --test-file themestyle.swg --test-file controls.charter.swg`
 2. A theme change crosses widgets and applications, so run the complete golden campaign:
-   `tools/goldens.bat dm test`. Each mismatch leaves a `.actual.png` beside its golden, and a
+   `python tools/tool.py goldens dm test`. Each mismatch leaves a `.actual.png` beside its golden, and a
    test goes on past a mismatch, so one run collects all of them.
 3. **Review every `.actual` as a whole screen against its charter picture, in Encre and Papier.**
    Do not look only at the diff, and do not look only at the part you meant to change. A golden
    that changed in a part you did not touch is a finding. Promote each reviewed snapshot on its
-   own by moving its `.actual.png` over its golden. Never run `tools/goldens.bat accept` without
+   own by moving its `.actual.png` over its golden. Never run `python tools/tool.py goldens accept` without
    reviewing every pending snapshot; it promotes every snapshot under `bin/`.
-4. `tools/examples.bat dm smoke gui10`, then look at Encre, Papier and the sheet theme in
+4. `python tools/tool.py examples dm smoke gui10`, then look at Encre, Papier and the sheet theme in
    gui10.
 
 Apply [validate-swag-changes](../validate-swag-changes/SKILL.md) for any further consumers.

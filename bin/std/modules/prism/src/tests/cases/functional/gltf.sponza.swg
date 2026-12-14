@@ -5,7 +5,7 @@ using Core, Core.Math
 
 // Imports Morgan McGuire's Crytek Sponza, `fixtures/glb/mcguire/crytek-sponza.glb`: a real scene
 // of 262,267 triangles in 381 meshes, 25 materials and 64 embedded JPEG and PNG images, converted
-// from the archive's OBJ by `tools/prism-sponza.py`. The expected values are read from the file's
+// from the archive's OBJ by `tools/std/prism/convert-sponza.py`. The expected values are read from the file's
 // own JSON: one mesh per OBJ group, triangle counts summed over the index
 // accessors, and the box joining the declared bounds of every POSITION accessor, in meters.
 #test

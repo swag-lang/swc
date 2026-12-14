@@ -8,11 +8,11 @@ description: Build, migrate, rename, review, style, package, and test official S
 Every application should be recognizable as part of Swag before its title is read, and
 recognizable by what it leaves out. The three standard applications, Swag Scope, Swag Capture,
 and Swag Vault, follow the **Silence** charter:
-[backlog/design/silence/README.md](../../../backlog/design/silence/README.md), with its pictures in
-[backlog/design/silence/imgs/](../../../backlog/design/silence/imgs/). The charter's Window chrome, Shared
+[docs/design/silence/README.md](../../../docs/design/silence/README.md), with its pictures in
+[docs/design/silence/imgs/](../../../docs/design/silence/imgs/). The charter's Window chrome, Shared
 components and Applications sections describe each screen. This skill says how an application
 is built to match them. What each application still lacks is tracked in
-[design.silence.md](../../../backlog/design/silence/design.silence.md).
+[design.silence.md](../../../backlog/design.silence.md).
 
 ## Establish The Change
 
@@ -99,12 +99,12 @@ theme-atlas glyph, another app's icon or a letter tile.
    negative space and generous optical margins.
 4. Reject text, letters, gradients, shadows, glow, bevel, texture, decorative borders, and generic
    shields or sparkles. Keep the master square.
-5. Run `scripts/package_app_icon.py`. It flattens the master to the two colours, puts it on the
+5. Run `tools/apps/package-app-icon.py`. It flattens the master to the two colours, puts it on the
    ink tile with the small shared corner (4 px at 48), and writes the PNG and the
    multi-resolution ICO:
 
    ```powershell
-   py -3 .agents/skills/build-swag-standard-apps/scripts/package_app_icon.py `
+   py -3 tools/apps/package-app-icon.py `
        generated-master.png `
        --png bin/apps/modules/<application>/datas/appicon.png `
        --ico bin/apps/modules/<application>/datas/appicon.ico
@@ -128,7 +128,7 @@ bind an application like this:
 - **Keep frequent task controls beside the work.** Folder navigation, playback transport,
   editing tools and output can stay visible. Remove decorative bands and duplicate readouts;
   do not replace repeated pointer actions with repeated lens calls. Follow the charter's
-  [task walkthroughs](../../../backlog/design/silence/README.md#direct-controls-and-task-walkthroughs).
+  [task walkthroughs](../../../docs/design/silence/README.md#direct-controls-and-task-walkthroughs).
 - **Secondary readings, metadata and settings are asked for.** Keep the current mode, selection,
   progress, failures and next essential action understandable without an undiscovered gesture.
 - **`Ctrl Space` opens the complete lens.** An application may also open a classic command menu
@@ -144,7 +144,7 @@ bind an application like this:
 
 ### The window chrome
 
-The charter's Window chrome section, with [`scope.read`](../../../backlog/design/silence/imgs/scope.read.png)
+The charter's Window chrome section, with [`scope.read`](../../../docs/design/silence/imgs/scope.read.png)
 as its picture, describes the window. The toolkit's `SurfaceWnd` draws all of it: the glyph, the
 centred title and the faint window buttons. Use the existing strip for the shared Commands
 entrance; do not add a second caption band.
@@ -240,7 +240,7 @@ files, the library, options, the theme and the language, and About.
   help and required-argument state through the command catalog.
 - Use the shared Lens catalog and GUI routing for MCP `list_commands` and `run_command`. The same
   name and argument tokens are the contract for a command-line or console caller. See
-  [Command identity and execution](../../../backlog/design/silence/README.md#command-identity-and-execution)
+  [Command identity and execution](../../../docs/design/silence/README.md#command-identity-and-execution)
   and [Application MCP](../../../tools/README.md#application-mcp).
 
 ## Word The Commands
@@ -258,7 +258,7 @@ quick-style names.
 - **No decorative quotation marks around referenced names.** Files, folders, commands and values
   use a quiet text-ink difference in messages, titles and help, in every language. Plain-text
   surfaces write the name directly. Preserve punctuation that belongs to the actual data; see
-  [References inside messages](../../../backlog/design/silence/README.md#references-inside-messages).
+  [References inside messages](../../../docs/design/silence/README.md#references-inside-messages).
 - **Translations follow their own language.** French stays in sentence case ("Enregistrer comme
   image…").
 - **An ellipsis `…` marks a command that asks for more before acting.** Use the single
@@ -300,7 +300,7 @@ resources the user manages, name that operation in the command, as in Swag Vault
 
 The charter's Applications section describes each application screen by screen, with one picture
 per screen. Build to those pictures, and check the application's entry in
-[design.silence.md](../../../backlog/design/silence/design.silence.md) for what is known to differ. What
+[design.silence.md](../../../backlog/design.silence.md) for what is known to differ. What
 the three share:
 
 - **Swag Scope**: the lens holds the viewers' commands, the sheet (`I`) holds the readings, and
@@ -345,7 +345,7 @@ Place one visible `Gui.AppearanceButton` immediately before the native window co
 every standard application. Its anchored option sheet offers the theme, the language and About.
 The button stays the owner of the choices and their signals. Scope also offers Match Document
 and defaults to it for new profiles. Keep viewer mode actions in the order specified by the
-[window chrome charter](../../../backlog/design/silence/README.md#window-chrome), with an Arc frame
+[window chrome charter](../../../docs/design/silence/README.md#window-chrome), with an Arc frame
 and fill when selected.
 
 - Register them with `appearanceButton.addToLens(lens)` once the lens exists. It answers with the
@@ -475,11 +475,11 @@ Pixel.Testing.assertImageGolden(ref image, "surface.encre")
 - Keep every standard application in the `bin/apps` workspace, as
   `bin/apps/modules/<application>` with `module.swg`, `src/`, `src/tests/cases/` and a
   root-level `datas/` for icons and other immutable resources. Test fixtures go in
-  `src/tests/datas/`. Lay out tests as described in
+  `src/tests/fixtures/<extension>/`. Lay out tests as described in
   [modify-swag-codebase](../modify-swag-codebase/SKILL.md).
 - Put a genuinely shared application helper directly under `bin/apps/modules`. Compile one
   application's viewers and optional backends into its own module. Do not create loadable plugin
-  modules or a special build path in `tools/apps.bat`.
+  modules or a special build path in `python tools/tool.py apps`.
 - A module that normally emits a library selects an executable backend for `#test` when its
   tests must run natively.
 - Put external components under `vendor/<product>/` inside the module, with their licence, and
@@ -488,7 +488,7 @@ Pixel.Testing.assertImageGolden(ref image, "surface.encre")
 - Never commit generated `.dep`, `.output` or `.tmp` files, or copied compiler binaries.
 - Keep a module README when setup, packaging, privileges or third-party deployment needs
   explaining. Add reusable entry points under `tools/`, with no personal absolute paths.
-- `tools/apps.bat` builds, tests, runs and smokes the workspace. Its positional name selects one
+- `python tools/tool.py apps` builds, tests, runs and smokes the workspace. Its positional name selects one
   application.
 
 ## Prove The Application
@@ -518,12 +518,12 @@ different contracts; none replaces the other two. Keep maintained snapshots in
 `src/tests/goldens/`.
 
 1. While iterating, run the owning test file:
-   `tools/apps.bat test <application> --test-file <name>.swg`.
+   `python tools/tool.py apps test <application> --test-file <name>.swg`.
 2. Run the application's routine functional selection only when shared application state or
    several test families changed:
 
    ```text
-   tools\coverage.bat -Suite functional -Workspace apps -Module <application>
+   python tools/tool.py coverage --suite functional --workspace apps --module <application>
    ```
 
    Use `--test-file` to check a focused scale case when its boundary changes.
@@ -531,14 +531,14 @@ different contracts; none replaces the other two. Keep maintained snapshots in
    charter picture, in Encre and in Papier. Do not review only the diff or only the part you
    meant to change. A golden that changed in a part you did not touch is a finding. Promote each
    reviewed snapshot on its own by moving it over its golden. Never run
-   `tools/goldens.bat accept`, which promotes every snapshot on disk.
-4. Build with `tools/apps.bat dm build <application>` when module setup, linking, resources
+   `python tools/tool.py goldens accept`, which promotes every snapshot on disk.
+4. Build with `python tools/tool.py apps dm build <application>` when module setup, linking, resources
    or packaging changed.
    For each SwagScope delivery, also compile its shipped release configuration with
-   `tools/apps.bat build swagscope -bc release` before delivery.
-5. Run `tools/apps.bat dm smoke <application>` when startup, the main loop or packaged
+   `python tools/tool.py apps build swagscope -bc release` before delivery.
+5. Run `python tools/tool.py apps dm smoke <application>` when startup, the main loop or packaged
    runtime behaviour changed.
-6. Run any dedicated integration tool that applies, such as `tools/vault.bat dm` for Swag
+6. Run any dedicated integration tool that applies, such as `python tools/tool.py vault dm` for Swag
    Vault and WinFsp. Keep tests that need UAC, drivers, hardware or visible interaction behind
    these tools.
 7. When packaging changed, inspect the packaged output for the executable, its runtime

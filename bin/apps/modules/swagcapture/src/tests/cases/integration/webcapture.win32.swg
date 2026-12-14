@@ -138,14 +138,14 @@ private func webCaptureQuality()->VideoQuality
     return .Balanced
 }
 
-// tools/capture-web.py supplies a real looping HTML video and its system audio in an isolated
+// tools/apps/swagcapture/capture-web.py supplies a real looping HTML video and its system audio in an isolated
 // browser. Select its area, record with the production HUD, reopen, and play through XAudio2.
 // A second WASAPI recording verifies editor output after the browser has been silenced.
 #[Swag.TestTag("integration.capture.web")]
 #test
 {
     Swag.require(Env.hasArgument("swag.audio.native-output=true"),
-                 "launch this device integration with tools/capture-web.py")
+                 "launch this device integration with tools/apps/swagcapture/capture-web.py")
     Swag.require(Env.hasArgument("swag.capture.native-screen=true"),
                  "this integration requires actual desktop pixels")
     let evidence = Env.sandboxRoot()
@@ -432,7 +432,7 @@ private func webCaptureQuality()->VideoQuality
 #test
 {
     Swag.require(Env.hasArgument("swag.capture.native-screen=true"),
-                 "launch this device integration with tools/capture-web.py")
+                 "launch this device integration with tools/apps/swagcapture/capture-web.py")
     let desktop = Env.variable("SWAG_CAPTURE_WEB_MODE") == "desktop"
     let browser = Win32.FindWindowA(null, "Swag Capture Web AV Probe".buffer)
     Swag.require(browser != null, "the owned browser fixture window is missing")

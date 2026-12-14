@@ -140,7 +140,7 @@ Golden references are created and compared only in Release. DevMode rejects
 golden operations, and a DevMode `full` campaign excludes golden-tagged tests,
 so safety and functional runs do not compare images against Release output. A
 Release mismatch fails and writes `toolbar.enabled.actual.png`.
-After reviewing both images, `tools\goldens.bat accept` promotes pending snapshots.
+After reviewing both images, `python tools/tool.py goldens accept` promotes pending snapshots.
 
 Use [[Pixel.Testing.assertImagesNear]] when two backends render the same scene in
 one test. It writes both images on failure. The channel-delta limit absorbs small

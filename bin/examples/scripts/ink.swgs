@@ -5,7 +5,6 @@
 // https://editor.p5js.org/codingtrain/sketches/HtEtm1vii
 
 #import("gui", location: "swag@std")
-#load("surface.swg")
 
 using Core, Gui, Pixel, Core.Math
 
@@ -194,5 +193,12 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(880, 720, title: "Ink", canSize: false, hook: ref onEvent)
+    var app: Gui.Application
+    let metrics       = Gui.ThemeMetrics{}
+    let captionHeight = cast(s32, metrics.wnd_SmallCaptionCY)
+    let flags         = Gui.SurfaceFlags.SmallCaption | .MinimizeButton | .CloseButton | .Border
+    let surface       = try app.createSurface(100, 100, 880, 720 + captionHeight, flags, hook: ref onEvent)
+    surface.setTitle("Ink")
+    surface.show()
+    app.run()
 }

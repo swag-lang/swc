@@ -4,7 +4,6 @@
 // @NOTICE: /bin/THIRDPARTY.md#pacman-example
 
 #import("gui", location: "swag@std")
-#load("surface.swg")
 #import("audio", location: "swag@std")
 
 using Gui, Core, Pixel
@@ -2411,5 +2410,13 @@ func loadBindTextures()
         }
     }
 
-    try runExample(cast(s32, (BoardWidth * Scale)), cast(s32, (BoardHeight * Scale)), title: "Pac-Man", hook: ref onEvent, init: ref muteForTest)
+    var app: Gui.Application
+    let metrics       = Gui.ThemeMetrics{}
+    let captionHeight = cast(s32, metrics.wnd_SmallCaptionCY)
+    let flags         = Gui.SurfaceFlags.SmallCaption | .MinimizeButton | .CloseButton | .Border | .Resizable | .MaximizeButton
+    let surface       = try app.createSurface(100, 100, cast(s32, (BoardWidth * Scale)), cast(s32, (BoardHeight * Scale)) + captionHeight, flags, hook: ref onEvent)
+    surface.setTitle("Pac-Man")
+    muteForTest(ref app)
+    surface.show()
+    app.run()
 }

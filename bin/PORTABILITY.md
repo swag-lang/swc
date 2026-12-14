@@ -25,10 +25,8 @@ copies the retained target to the window's EGL back buffer and swaps it. Portabl
 do not expose the native context handles. Tests that exercise a native integration point remain
 in the host layer and must be selected explicitly.
 
-`tools/portability.bat` checks that no Swag script launchers remain in `tools/`. The former
-source audit of this contract has been retired; a platform-looking suffix is not an approval. Add a path only when
-it owns a narrow host mechanism or optional adapter, and keep transitional public exceptions tied
-to their backlog entry. Every repository test campaign runs the same audit before compiling.
+Add a path only when it owns a narrow host mechanism or optional adapter, and keep transitional
+public exceptions tied to their backlog entry.
 
 ## Host capability inventory
 
@@ -37,7 +35,7 @@ implemented capabilities, not native source-line counts. `Windows` below means a
 exists in the named owner; it does not imply that a Windows campaign ran on the Linux host.
 `Missing` means Linux has no implementation of that contract, even when common policy exists.
 
-The Linux host-adapter boundary is `python3 tools/linux-host.py`, on Linux x86-64 with
+The Linux host-adapter boundary is `python3 tools/tool.py linux-host`, on Linux x86-64 with
 GCC 14 and C++23, glibc 2.36 or later and Linux 5.9 or later (pidfds, subreapers and
 `close_range` must be permitted). It tests actual compiler host adapters independently.
 `tools/linux-build.py` builds complete DevMode and Release compilers. Lexer/parser suites and

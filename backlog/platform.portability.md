@@ -744,7 +744,7 @@ products.
 
 ### platform.portability.080 — Finish shell and desktop `.swgs` execution contracts
 
-- Evidence: `tools/setup.bat` registers the current user's compiler path and `SWAG_PATH`, but
+- Evidence: `python tools/tool.py setup` registers the current user's compiler path and `SWAG_PATH`, but
   does not claim a file association. `tools/setup.sh` maintains a marked Bash/Zsh profile block
   and reports bare `.swgs` execution as unsupported, with an explicit compiler command.
   Fresh Windows shells and desktop-launch behavior still need a verified contract.

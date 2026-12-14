@@ -123,11 +123,11 @@ Apply [validate-swag-changes](../validate-swag-changes/SKILL.md) to choose wheth
 module page or the complete site is the sufficient boundary.
 
 1. Run the narrowest relevant `swc doc` command and inspect the generated page.
-2. Run `scripts/audit_api_html.py <generated.html> --source-root <repository-root>` from this skill. On Windows use `py -3`; on other systems use the available Python 3 executable. Use `--require-complete` when completing a full-module documentation pass.
+2. Run `tools/help/audit-api-html.py <generated.html> --source-root <repository-root>` from the repository root. On Windows use `py -3`; on other systems use the available Python 3 executable. Use `--require-complete` when completing a full-module documentation pass.
    - With `--source-root`, the audit also checks that multi-line symbol comments separate their one-line table summary from the long description with an empty `//` line.
    - The audit reports enum values separately. Review that list, but do not add prose that merely repeats self-explanatory named constants such as color names.
 3. Confirm the `module.swg` overview, every intended `help/*.md` guide, the module and namespace summary tables, and owner-type content tables appear. Then confirm representative methods and nested declarations still have standalone, qualified entries at the root of the detailed reference.
 4. Check headings, code coloring, tables, callouts, internal links, cross-module type links, runtime links, and source links touched by the change.
 5. Confirm generated pages contain no unresolved `[[...]]` references, PHP, unexpected script elements, broken anchors, duplicate IDs, or compiler-generated identifiers and use the generated stylesheet. The first-party search script emitted by the documentation generator is expected.
 6. Confirm `#[Swag.NoDoc]` declarations are absent.
-7. Run `tools/help.bat dm` when changing shared documentation rules, website configuration, or several documented modules.
+7. Run `python tools/tool.py docs dm` when changing shared documentation rules, website configuration, or several documented modules.

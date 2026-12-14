@@ -18,9 +18,8 @@ Use the narrowest real owner. Examples include `std.truetype`, `std.pixel.image`
 `app.scope.midi`, and `compiler.command.doc`. Cross-cutting operating-system portability belongs
 in [platform.portability.md](platform.portability.md).
 
-[design/](design/README.md) is the one subfolder. It holds design campaigns, one folder each,
-whose entries need their specification, mockups and renders beside them. A campaign keeps the
-entry format of a domain file and its folder disappears when its entries are done.
+Design specifications and images live in [docs/design/](../docs/design/README.md). Their
+unfinished work follows the same domain file format as the rest of the backlog.
 
 The table below is a navigation index, ordered by file name. Add or remove a row with its domain
 file. Do not add status, dates, or progress summaries to the index.
@@ -74,8 +73,8 @@ file. Do not add status, dates, or progress summaries to the index.
 | [compiler.optimization.md](compiler.optimization.md) | Transformations and performance of generated Swag programs |
 | [compiler.query.md](compiler.query.md) | Semantic queries and verified source edits |
 | [compiler.safety.md](compiler.safety.md) | Memory safety and runtime guards |
-| [design/multiview/design.multiview.md](design/multiview/design.multiview.md) | Swag Scope tabs, split views, comparison and synchronized grids |
-| [design/silence/design.silence.md](design/silence/design.silence.md) | Silence charter migration: themes, controls, dialogs and applications under `bin/` |
+| [design.multiview.md](design.multiview.md) | Swag Scope tabs, split views, comparison and synchronized grids |
+| [design.silence.md](design.silence.md) | Silence charter migration: themes, controls, dialogs and applications under `bin/` |
 | [language.design.md](language.design.md) | Swag language and syntax |
 | [language.parallelism.md](language.parallelism.md) | Native concurrency and parallelism |
 | [platform.portability.md](platform.portability.md) | Operating-system ports and portable contracts |

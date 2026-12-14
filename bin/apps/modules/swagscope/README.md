@@ -581,14 +581,14 @@ remaining backlog work.
 Run a focused test with:
 
 ```text
-tools/apps.bat dm test swagscope --test-file <plan>.swg
+python tools/tool.py apps dm test swagscope --test-file <plan>.swg
 ```
 
-`tools/apps.bat build swagscope -bc release` builds one executable containing all viewers. The
+`python tools/tool.py apps build swagscope -bc release` builds one executable containing all viewers. The
 Linux Release executable uses system graphics and C libraries and can open the registered
 fixtures offline from a directory containing only the executable.
 
-`tools/apps.bat dm smoke swagscope` checks bounded startup of the shipped executable. Add
+`python tools/tool.py apps dm smoke swagscope` checks bounded startup of the shipped executable. Add
 `--run-arg=--review-viewers=<absolute-fixture-directory>` to open every plugin's registered fixture
 and select that plugin explicitly. This optional review waits for presentable content and returns
 a nonzero exit code when a fixture is missing or a plugin cannot open it.
@@ -601,7 +601,7 @@ fixture and readiness diagnostics in `src/tests/helpers/`.
 through the native window, workers and presentation path. Large preview-cache eviction coverage lives in
 `src/tests/cases/stress/previewcache.swg`. Both are excluded from default headless tests. Run the
 journeys on the normal Windows desktop with
-`tools/apps.bat test swagscope -bc release --test-tag integration.application.journey`.
+`python tools/tool.py apps test swagscope -bc release --test-tag integration.application.journey`.
 For a mounted Vault video comparison, build with `--tag vault.preview.integration`.
 Set `SWAG_VAULT_PREVIEW_VIDEO` to the original video and place a copy with the same file name in
 the directory named by `SWAG_VAULT_PREVIEW_ROOT`. Select `integration.vault.preview` to compare

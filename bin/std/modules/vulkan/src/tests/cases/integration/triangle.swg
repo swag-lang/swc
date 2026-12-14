@@ -25,12 +25,12 @@ const FragmentText = """
 #test
 {
     var context       = createTestContext()
-    var compiler      = expect Shader.Compiler.load()
+    var compiler      = expect Vulkan.Shader.Compiler.load()
     let vertexWords   = expect compiler.compile({text: VertexText, stage: .Vertex, fileName: "triangle.vert"})
     let fragmentWords = expect compiler.compile({text: FragmentText, stage: .Fragment, fileName: "triangle.frag"})
-    let vertex        = expect Shader.Reflection.parse(vertexWords.toSlice())
-    let fragment      = expect Shader.Reflection.parse(fragmentWords.toSlice())
-    let shaders       = expect Shader.Layout.merge([vertex, fragment])
+    let vertex        = expect Vulkan.Shader.Reflection.parse(vertexWords.toSlice())
+    let fragment      = expect Vulkan.Shader.Reflection.parse(fragmentWords.toSlice())
+    let shaders       = expect Vulkan.Shader.Layout.merge([vertex, fragment])
     Swag.require(shaders.setCount == 0 and
                  shaders.pushConstants.size == 16 and
                  shaders.pushConstants.stages == .Fragment)

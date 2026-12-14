@@ -7,8 +7,8 @@ using Core, Gui, Pixel
 //
 // Every scenario is built here from generated fixtures (gradient pictures, tiny generated files,
 // no real artwork and no network) and rendered at 1280 x 800, the size of the charter pictures.
-// The golden images are named `charter.<picture>.png`; `tools/charter-images.py` copies them to
-// `backlog/design/silence/imgs/<picture>.png`. The palette of each scenario is fixed: Encre for
+// The golden images are named `charter.<picture>.png`; `tools/design/refresh-charter-images.py` copies them to
+// `docs/design/silence/imgs/<picture>.png`. The palette of each scenario is fixed: Encre for
 // the pictures named `scope.*.png`, Papier for those named `scope.*.paper.png`.
 
 // A mixed folder, shown on the palette of `light`.

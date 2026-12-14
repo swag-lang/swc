@@ -851,6 +851,74 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     Swag.require(device.stats().stateMismatches == 0)
 }
 
+// The reflection composes off-screen films in their depth order, at every covered sample.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    renderer.settings.samples = 1
+    renderer.settings.tracedReflections.enabled = true
+    with ref renderer.settings.screenSpace
+    {
+        .enabled             = true
+        .occlusion.enabled   = false
+        .reflections.enabled = false
+        .diffuse.enabled     = false
+    }
+
+    var scene = glassPanelScene(0)
+    scene.materials[1].baseColor = {1, 1, 1, 1}
+    let white = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
+    let side = Angle.fromDegrees(-90).radians
+    let near = Vector3{1.05, 0, 0.38}
+    let far = Vector3{1.4, 0, 0.51}
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {1, 0, 0, 0.5}, alphaMode: .Blend})
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 1, 0.25}, alphaMode: .Blend})
+    addSquare(ref scene, 0.20, 0, 2, side, translation: near)
+    addSquare(ref scene, 0.20, 0, 3, side, translation: far)
+    let redFirst = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
+    for y in 62_s32 until 67
+    {
+        for x in 62_s32 until 67
+        {
+            let open = white.pixelColor(x, y).toLinear().x
+            let layered = redFirst.pixelColor(x, y).toLinear()
+            Swag.require(open > 0.01 and Math.abs(layered.x - 0.875 * open) < 0.002 and
+                         Math.abs(layered.y - 0.375 * open) < 0.002 and Math.abs(layered.z - 0.5 * open) < 0.002,
+                         "the reflection must blend both films without binary coverage noise")
+        }
+    }
+
+    scene.roots.swap(2, 3)
+    let reversed = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
+    Swag.require(redFirst.pixels.toSlice() == reversed.pixels.toSlice(),
+                 "submission order changes the composition of films in the reflection")
+    scene.nodes[2].translation = far
+    scene.nodes[3].translation = near
+    let blueFirst = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
+    let open = white.pixelColor(64, 64).toLinear().x
+    Swag.require(Math.abs(blueFirst.x - 0.75 * open) < 0.002 and
+                 Math.abs(blueFirst.y - 0.375 * open) < 0.002 and Math.abs(blueFirst.z - 0.625 * open) < 0.002,
+                 "the reflection ignores a change in the films' physical depth order")
+
+    scene.materials[3] = {baseColor: {0.25, 0.6, 0.8, 1}, metallic: 0, roughness: 0, transmission: 1}
+    let glassFirst = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
+    scene.nodes[2].translation = near
+    scene.nodes[3].translation = far
+    let filmFirst = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
+    Swag.require(glassFirst.x > 0.18 * open and filmFirst.x > glassFirst.x + 0.30 * open and
+                 Math.abs(filmFirst.y - glassFirst.y) < 0.002 and Math.abs(filmFirst.z - glassFirst.z) < 0.002,
+                 "glass must tint the films behind it on the reflected path")
+}
+
 // A reflection can disappear when its target moves even though camera and glass stay fixed.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -1033,7 +1101,8 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     scene.nodes[source + 1].translation.y = 2
     scene.nodes[source].translation = {0.85, 0, 0.76}
     scene.lights[0] = Prism.Light{kind: .Point, intensity: 25, range: 3.5}
-    let point = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    let pointImage = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
+    let point = pointImage.pixelColor(64, 64)
     Swag.require(point.r > 30 and point.r > point.g * 3 and point.r > point.b * 3,
                  "the glass reflection misses the local light on the off-screen panel")
 
@@ -1060,6 +1129,41 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     Swag.require(beyondBudget.r < 3, "the shadow ray leaks light past its thin-sheet budget")
     scene.roots.removeBack()
     scene.roots.removeBack()
+
+    // Coverage attenuates the reflected light at every sample of the shadow.
+    let film = Prism.Material{metallic: 0, roughness: 1, baseColor: {0, 0, 0, 0.5}, alphaMode: .Blend, doubleSided: true}
+    scene.materials[2] = film
+    let halfShadow = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
+    for y in 62 until 67
+    {
+        for x in 62 until 67
+        {
+            let clear = pointImage.pixelColor(x, y).toLinear().x
+            let filtered = halfShadow.pixelColor(x, y).toLinear().x
+            Swag.require(clear > 0.01 and filtered > 0.44 * clear and filtered < 0.56 * clear,
+                         "the alpha film must shade the reflection without binary coverage noise")
+        }
+    }
+
+    scene.materials.add(film)
+    scene.materials[3].baseColor.w = 0.25
+    addSquare(ref scene, 0.10, 0, 3, side, translation: {1.65, 0, 0.76})
+    let layeredShadow = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
+    let layers = layeredShadow.pixelColor(64, 64).toLinear().x
+    Swag.require(layers > 0.32 * pointOpen.x and layers < 0.43 * pointOpen.x,
+                 "independent alpha films must multiply the uncovered fractions")
+    scene.roots.swap(source + 1, source + 2)
+    let reversed = expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)
+    Swag.require(layeredShadow.pixels.toSlice() == reversed.pixels.toSlice(),
+                 "the order of alpha shadow casters changes the reflected image")
+    scene.roots.swap(source + 1, source + 2)
+
+    scene.materials[2] = thin
+    let mixed = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear().x
+    Swag.require(mixed > 0.62 * pointThroughGlass.x and mixed < 0.86 * pointThroughGlass.x,
+                 "a film and a thin glass filter must both attenuate the light in the reflection")
+    scene.roots.removeBack()
+
     scene.materials[2] = blocker
     scene.nodes[source + 1].translation.y = 2
 

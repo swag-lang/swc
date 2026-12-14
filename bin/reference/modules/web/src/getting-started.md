@@ -22,19 +22,19 @@ workload, then build the release configuration and register the checkout:
 
 ```text
 msbuild swc.sln /m /p:Configuration=Release /p:Platform=x64
-tools\setup.bat
+python tools/tool.py setup
 ```
 
-`setup.bat` adds the repository's `bin` directory to your `PATH` and points
+`python tools/tool.py setup` adds the repository's `bin` directory to your `PATH` and points
 `SWAG_PATH` at it. Open a new terminal afterward.
 
 **On Linux**, install GCC 14 or later, build the compiler with the supplied script,
 and register it in your shell profile. Run these from the repository root:
 
 ```text
-python3 tools/linux-build.py --build-dir "$HOME/swc-build/release" --configuration release
+python3 tools/tool.py compiler --build-dir "$HOME/swc-build/release" --configuration release
 cp -a bin/runtime/. "$HOME/swc-build/release/runtime/"
-tools/setup.sh --install --compiler "$HOME/swc-build/release/swc"
+python3 tools/tool.py setup --install --compiler "$HOME/swc-build/release/swc"
 ```
 
 Open a new shell, then check the result:

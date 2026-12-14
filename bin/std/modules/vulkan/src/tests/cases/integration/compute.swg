@@ -12,9 +12,9 @@ using Core
     var context = createTestContext()
 
     // Load the compiled SPIR-V and build the pipeline from its reflection.
-    let words  = expect Shader.wordsFromBytes(expect File.readAllBytes(testFixturePath("fill.spv")).toSlice())
-    let stage  = expect Shader.Reflection.parse(words.toSlice())
-    var layout = expect Vulkan.PipelineLayout.create(context.vkd, context.device, expect Shader.Layout.merge([stage]))
+    let words  = expect Vulkan.Shader.wordsFromBytes(expect File.readAllBytes(testFixturePath("fill.spv")).toSlice())
+    let stage  = expect Vulkan.Shader.Reflection.parse(words.toSlice())
+    var layout = expect Vulkan.PipelineLayout.create(context.vkd, context.device, expect Vulkan.Shader.Layout.merge([stage]))
     defer layout.destroy(context.vkd, context.device)
     Swag.require(layout.setLayouts.count == 1 and stage.pushConstants.size == 12)
 

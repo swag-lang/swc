@@ -120,11 +120,11 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
 }
 
 // Logs successful shader compilations since `base`. Cache hits are silent.
-internal func reportViewShaders(log: *ViewActivityLog, stats: Shader.CacheStats, base: Shader.CacheStats)
+internal func reportViewShaders(log: *ViewActivityLog, compiled, base: u64)
 {
     Sync.scopedLock(ref log.mutex)
     let count  = ref log.cooks[cast(u32, ViewCook.Shaders)]
-    let cooked = cast(u32, stats.compiled - base.compiled)
+    let cooked = cast(u32, compiled - base)
     if cooked == count.cooked
     {
         return
@@ -589,7 +589,7 @@ private impl View
         view.hudOverlay.clear()
         let hudOverlay: IRenderOverlay = ref view.hudOverlay
         var hudState:   ViewHudState
-        var shaderBase: Shader.CacheStats     // Shader counters when the scene was set.
+        var shaderBase = 0_u64     // Shader compilations before the scene was set.
 
         renderer.retainShadowAtlas = true
         renderer.activity          = activity
@@ -602,10 +602,10 @@ private impl View
 
         if view.fallbacks
         {
-            let startupShaders = vulkan.shaders().stats()
-            if startupShaders.compiled
+            let startupShaders = shaderCompileCount(device)
+            if startupShaders
             {
-                reportViewShaders(activity, startupShaders, {})
+                reportViewShaders(activity, startupShaders, 0)
             }
         }
 
@@ -748,7 +748,7 @@ private impl View
             {
                 reportViewActivity(activity, .Upload)
                 resetViewCooks(activity)
-                shaderBase = vulkan.shaders().stats()
+                shaderBase = shaderCompileCount(device)
                 scene      = #move deref newScene
                 Memory.delete(newScene)
                 let extracting = profiler.beginJob("extract")
@@ -915,7 +915,7 @@ private impl View
             }
 
             hudState.updateReadings(ref view.hud, ref view.stats, view.failure.isEmpty())
-            reportViewShaders(activity, vulkan.shaders().stats(), shaderBase)
+            reportViewShaders(activity, shaderCompileCount(device), shaderBase)
 
             view.ready.signal()
         }

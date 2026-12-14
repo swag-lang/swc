@@ -1,6 +1,10 @@
-"""Shared Windows/Linux commands behind the repository's workspace and test launchers.
+"""Run repository commands on Windows and Linux.
 
-Usage: tool.py <tests|unittests|std|apps|examples|reference|goldens> [dm] [action|suite] [module] [swc options]
+Usage: tool.py <command> [options]
+Workspace commands: std, apps, examples, reference, scripts, build, format, docs.
+Validation commands: tests, unittests, coverage, goldens, vault.
+Host commands: compiler, setup, wsl, linux-tests, linux-host, package-linux.
+Use dm immediately after a workspace or validation command to select the DevMode compiler.
 Use `tool.py tests [dm] [functional|goldens|smoke|integrations] [swc options]` to run a pass.
 The default functional pass includes stress tests.
 Use `tests integrations --list` to list integration tags and their modules.
@@ -10,6 +14,7 @@ Set SWC_COMPILER or SWC_DEVMODE_COMPILER to select an externally built compiler.
 Use --keep-going to continue independent test stages after a failure.
 """
 
+import argparse
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
@@ -23,6 +28,13 @@ SOURCE_SUITES = ('lexer', 'parser', 'sema', 'jit', 'safety', 'sanity', 'native')
 WORKSPACES = ('std', 'examples', 'apps', 'reference')
 COMPILER_SUITES = ('cpp', *SOURCE_SUITES, 'workspace')
 TEST_PASSES = ('functional', 'goldens', 'smoke', 'integrations')
+COMPILER_TOOLS = ('build', 'format', 'docs', 'scripts', 'coverage', 'vault')
+HOST_TOOLS = {
+    'wsl': 'linux.py',
+    'linux-tests': 'linux-tests.py',
+    'linux-host': 'linux-host.py',
+    'package-linux': 'package-linux.py',
+}
 TEST_TAG = re.compile(r'^\s*#\[\s*Swag\.TestTag\(\s*"([^"]+)"\s*\)\s*\]', re.MULTILINE)
 FILE_GUARD = re.compile(r'^#global if ([^\r\n]+)', re.MULTILINE)
 
@@ -153,11 +165,11 @@ def workspace_stages(compiler, bin_root, options, *, windows=False, modules=None
             stages.append(Stage('workspace-' + name, [str(compiler), '--build-cfg', cfg,
                                                       '--num-cores', workers, str(workspace / filename)]))
         # Six workers record '#include' dependencies of one generated module at the same time.
-        stages.append(Stage('workspace-include-witness', [sys.executable, str(Path(__file__).with_name('include-witness.py')),
+        stages.append(Stage('workspace-include-witness', [sys.executable, str(Path(__file__).parent / 'compiler' / 'include-witness.py'),
                                                           str(compiler), str(workspace / '.output'),
                                                           '--build-cfg', cfg, '--workers', '6']))
         # Repeated rebuilds must agree with each other and with a one-worker build.
-        stages.append(Stage('workspace-parallel-determinism', [sys.executable, str(Path(__file__).with_name('parallel-determinism.py')),
+        stages.append(Stage('workspace-parallel-determinism', [sys.executable, str(Path(__file__).parent / 'compiler' / 'parallel-determinism.py'),
                                                                str(compiler), str(workspace / '.output'),
                                                                '--build-cfg', cfg, '--workers', '6', '--compare-serial']))
     return stages
@@ -300,10 +312,85 @@ def test_pass_stages(compiler, bin_root, test_pass, options, *, devmode, windows
     return stages
 
 
-def portability_check(root):
-    scripts = sorted((root / 'tools').rglob('*.swgs'))
-    if scripts:
-        raise ValueError(f'Swag script launchers remain under tools: {scripts[0]}')
+def coverage_stages(compiler, bin_root, options, *, devmode, windows):
+    parser = argparse.ArgumentParser(prog='tool.py coverage')
+    parser.add_argument('--suite', choices=('functional', 'goldens', 'parity', 'fast', 'full'), default='functional')
+    parser.add_argument('--workspace', choices=('all', 'std', 'apps'), default='all')
+    parser.add_argument('--module')
+    parser.add_argument('--test-file', action='append', default=[])
+    parser.add_argument('--configuration', choices=('devmode', 'release'))
+    parser.add_argument('--workers', type=int, default=0)
+    args = parser.parse_args(options)
+    suite = 'functional' if args.suite == 'fast' else args.suite
+    config = args.configuration or ('release' if suite in ('goldens', 'full') else 'devmode')
+    if not 0 <= args.workers <= 2**31 - 1:
+        raise ValueError('--workers needs a count from 0 to 2147483647')
+    if args.module and args.workspace == 'all':
+        raise ValueError('--module needs --workspace std or apps')
+    if suite == 'goldens' and config != 'release':
+        raise ValueError('the goldens suite needs --configuration release')
+
+    flags = ['-bc', config, '--num-cores', str(args.workers)]
+    flags += [arg for file in args.test_file for arg in ('--test-file', file)]
+    if suite == 'goldens' and args.workspace == 'all' and not args.test_file:
+        return test_pass_stages(compiler, bin_root, 'goldens', flags, devmode=devmode, windows=windows)
+    workspaces = ('std', 'apps') if args.workspace == 'all' else (args.workspace,)
+    if suite in ('goldens', 'parity'):
+        tag = 'golden' if suite == 'goldens' else 'integration.renderer.opengl'
+        owners = ([(args.workspace, args.module)] if args.module else
+                  [(workspace, module) for workspace, module, tags in
+                   tagged_modules(bin_root, windows=windows, files=args.test_file)
+                   if workspace in workspaces and tag in tags])
+        if not owners:
+            raise ValueError(f'no tests tagged {tag!r} match the selected workspaces and files')
+        return [module_stage(compiler, bin_root, workspace, 'test', module, [*flags, '--test-tag', tag])
+                for workspace, module in owners]
+    if suite == 'functional' or config == 'devmode':
+        flags += ['--test-tag', '!golden']
+    return [module_stage(compiler, bin_root, workspace, 'test', args.module, flags) for workspace in workspaces]
+
+
+def documentation_stages(compiler, bin_root, options):
+    workspace = option_value(options, ('--workspace',), 'all')
+    module = option_value(options, ('--workspace-module',), None)
+    if workspace not in ('all', 'std', 'reference'):
+        raise ValueError('docs accepts --workspace std or reference')
+    if module and workspace == 'all':
+        raise ValueError('--workspace-module needs --workspace std or reference')
+    output = option_value(options, ('--doc-output-dir',), str(bin_root / 'help'))
+    forwarded = without_options(options, ('--workspace', '--workspace-module', '--doc-output-dir'))
+    common = ['--doc-output-dir', str(Path(output).resolve()), *forwarded]
+    stages = []
+    if workspace in ('all', 'std'):
+        if module in (None, 'linux'):
+            linux_options = without_options(common, ('--os',))
+            stages.append(Stage('docs-linux', [str(compiler), 'doc', '--workspace', str(bin_root / 'std'),
+                                              '--workspace-module', 'linux', '--num-cores', '0',
+                                              *linux_options, '--os', 'linux']))
+        if module != 'linux':
+            stages.append(module_stage(compiler, bin_root, 'std', 'doc', module, common))
+    if workspace in ('all', 'reference'):
+        stages.append(module_stage(compiler, bin_root, 'reference', 'doc', module, common))
+    return stages
+
+
+def script_stages(compiler, bin_root, options):
+    options = list(options)
+    action = 'run'
+    if options and options[0] in ('run', 'smoke'):
+        action = options.pop(0)
+    folder = bin_root / 'examples/scripts'
+    if options and not options[0].startswith('-'):
+        name = options.pop(0).removesuffix('.swgs')
+        path = folder / (name + '.swgs')
+        if Path(name).name != name or not path.is_file():
+            raise ValueError(f'unknown example script {name!r}')
+        scripts = [path]
+    else:
+        scripts = sorted(folder.glob('*.swgs'))
+        action = 'smoke'
+    return [Stage(f'{action}-{script.stem}', [str(compiler), action, '-f', str(script),
+                                             '--num-cores', '0', *options]) for script in scripts]
 
 
 def package_vault(bin_root, module, options, *, before_run=False):
@@ -321,6 +408,32 @@ def package_vault(bin_root, module, options, *, before_run=False):
                    app / 'LICENCE.md', app / 'THIRDPARTY.md'):
         shutil.copy2(source, output / source.name)
     shutil.copy2(app / 'vendor/winfsp/winfsp-2.2.26215.msi', output / 'winfsp.msi')
+
+
+def run_vault_integration(compiler, bin_root, options, environment):
+    if options:
+        raise ValueError('vault accepts only the compiler selection dm')
+    build_options = ['-bc', 'release']
+    integration = module_stage(compiler, bin_root, 'apps', 'build', 'swagvault',
+                               [*build_options, '--tag', 'vault.integration'])
+    result = execute([integration], environment)
+    if result:
+        return result
+
+    directory = bin_root / 'apps/.output/swagvault/executable/release/x86_64'
+    report = directory / 'integration-result.txt'
+    try:
+        package_vault(bin_root, 'swagvault', build_options, before_run=True)
+        report.unlink(missing_ok=True)
+        result = subprocess.call([str(directory / 'swagvault.exe')], cwd=directory, env=environment)
+        if report.is_file():
+            print(report.read_text(encoding='utf-8'), end='')
+    finally:
+        restore = module_stage(compiler, bin_root, 'apps', 'build', 'swagvault', build_options)
+        restored = execute([restore], environment)
+        if not restored:
+            package_vault(bin_root, 'swagvault', build_options)
+    return result or restored
 
 
 def execute(stages, environment, *, keep_going=False):
@@ -365,22 +478,36 @@ def main(arguments=None):
         print(__doc__)
         return 0
     tool = arguments.pop(0).lower()
-    if tool not in ('tests', 'unittests', 'goldens', *WORKSPACES):
+    root = Path(__file__).resolve().parent.parent
+    windows = sys.platform == 'win32'
+    if tool in HOST_TOOLS or (tool == 'compiler' and not windows):
+        helper = HOST_TOOLS.get(tool, 'linux-build.py')
+        return subprocess.call([sys.executable, str(root / 'tools' / helper), *arguments])
+    if tool in ('compiler', 'setup'):
+        if not windows:
+            return subprocess.call(['bash', str(root / 'tools/setup.sh'), *arguments])
+        from windows_tools import build_compiler, setup
+        return (build_compiler if tool == 'compiler' else setup)(root, arguments)
+    if tool not in ('tests', 'unittests', 'goldens', *WORKSPACES, *COMPILER_TOOLS):
         raise ValueError(f'unknown tool {tool!r}')
     devmode = bool(arguments and arguments[0].lower() == 'dm')
     if devmode:
         arguments.pop(0)
-    if arguments and arguments[0] in ('-h', '--help'):
+    if tool != 'coverage' and arguments and arguments[0] in ('-h', '--help'):
         print(__doc__)
         print('Compiler suites: ' + ', '.join(COMPILER_SUITES))
+        if tool == 'docs':
+            print('Usage: tool.py docs [dm] [--workspace std|reference] [--workspace-module NAME] [swc options]')
+        elif tool == 'scripts':
+            print('Usage: tool.py scripts [dm] [run|smoke] [name] [swc options]')
         return 0
     keep_going = '--keep-going' in arguments
     arguments = [argument for argument in arguments if argument != '--keep-going']
-    root = Path(__file__).resolve().parent.parent
     bin_root = root / 'bin'
     if tool == 'goldens' and len(arguments) == 1 and arguments[0].lower() == 'accept':
         return accept_goldens(bin_root)
-    windows = sys.platform == 'win32'
+    if tool == 'vault' and not windows:
+        raise ValueError('the Vault integration needs Windows and WinFsp')
     test_pass = None
     if tool == 'tests':
         test_pass = arguments.pop(0).lower() if arguments and not arguments[0].startswith('-') else 'functional'
@@ -399,13 +526,31 @@ def main(arguments=None):
         return 0
     default = bin_root / (('swc.dm' if devmode else 'swc') + ('.exe' if windows else ''))
     compiler = Path(os.environ.get('SWC_DEVMODE_COMPILER' if devmode else 'SWC_COMPILER', str(default))).absolute()
-    if not compiler.is_file():
+    coverage_help = tool == 'coverage' and any(flag in arguments for flag in ('-h', '--help'))
+    if not compiler.is_file() and not coverage_help:
         raise ValueError(f'compiler not found: {compiler}')
     environment = os.environ.copy()
     action, module = 'test', None
-    if test_pass:
-        if test_pass == 'functional':
-            portability_check(root)
+    if tool == 'vault':
+        return run_vault_integration(compiler, bin_root, arguments, environment)
+    if tool == 'coverage':
+        stages = coverage_stages(compiler, bin_root, arguments, devmode=devmode, windows=windows)
+        # A nonzero coverage result records any failed owner while still running its peers.
+        environment.setdefault('SWAG_RUNTIME_THREADS', runtime_workers(stages[0].command if stages else ()))
+        return int(bool(execute(stages, environment, keep_going=True)))
+    if tool == 'build':
+        action = 'build'
+        stages = [module_stage(compiler, bin_root, workspace, action, None, arguments) for workspace in WORKSPACES]
+    elif tool == 'format':
+        action = 'format'
+        stages = [Stage('format', [str(compiler), 'format', '-d', str(bin_root), '--num-cores', '0', *arguments])]
+    elif tool == 'docs':
+        action = 'doc'
+        stages = documentation_stages(compiler, bin_root, arguments)
+    elif tool == 'scripts':
+        action = 'run'
+        stages = script_stages(compiler, bin_root, arguments)
+    elif test_pass:
         stages = test_pass_stages(compiler, bin_root, test_pass, arguments, devmode=devmode, windows=windows)
         action = 'smoke' if test_pass == 'smoke' else 'test'
         keep_going = keep_going or test_pass in ('goldens', 'integrations')
@@ -426,7 +571,7 @@ def main(arguments=None):
     if windows and tool == 'apps' and action == 'run':
         package_vault(bin_root, module, arguments, before_run=True)
     result = execute(stages, environment, keep_going=keep_going)
-    if result == 0 and windows and tool == 'apps' and action == 'build':
+    if result == 0 and windows and tool in ('apps', 'build') and action == 'build':
         package_vault(bin_root, module, arguments)
     return int(bool(result)) if tool == 'goldens' else result
 

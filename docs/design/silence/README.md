@@ -1,0 +1,1085 @@
+# Silence — the Swag GUI charter
+
+This folder is the design contract of the GUI toolkit's controls, widgets, dialogs and two
+themes, and of the three standard applications (Swag Scope, Swag Capture, Swag Vault). The
+examples under `bin/examples/` are teaching programs, not Silence applications.
+Examples built on the GUI toolkit use its Swag-rendered caption, title and border. The direct
+Pixel and OpenGL examples still use low-level native windows; moving those renderers under the
+same Swag-drawn chrome is unresolved in [`design.silence.md`](../../../backlog/design.silence.md).
+Examples with multiple pages or palettes keep their navigation and theme selector visible. GUI
+examples use Encre and Papier through the toolkit and may show menus, toolbars and other controls
+that the toolkit provides. Standalone scripts keep their title and border and follow this same
+teaching-program scope; they require neither an application strip nor lens-only commands. The
+pictures in [imgs/](imgs/)
+are the validated target for the toolkit and standard applications; the text below states the
+rules they follow. Where a picture and a rule disagree, the rule wins.
+
+[design.silence.md](../../../backlog/design.silence.md) lists what is still to migrate.
+
+![The two themes](imgs/silence.themes.png)
+
+## The seven laws
+
+1. **The work comes first.** Keep the document, image or list dominant. Repeated task controls
+   belong beside it: navigation in a folder, transport in a player, tools and output in an
+   editor. Remove decorative bands and duplicate readouts, not the means of doing the work.
+2. **Details are asked for.** Metadata, advanced settings and secondary readings appear on
+   request. Current mode, selection, progress, failures and the next essential action remain
+   understandable without knowing a shortcut or discovering a hover target.
+3. **A visible fact can open its operation.** When a displayed value describes an object with a
+   natural operation, let that value open the relevant actions for the object. A capture's
+   dimensions can open resize commands; its zoom can open zoom and fit commands. Keep the value
+   as a quiet menu anchor and reuse the existing commands. Do not make labels clickable when no
+   clear operation follows from them.
+4. **One command catalog, two ways in.** `Ctrl Space` opens the complete lens: search, go to,
+   open, switch view, run any command. An application may also expose a permanent menu glyph
+   beside its mark. It opens a classic popup built from the lens's registered commands, grouped
+   by family and, where useful, one further submenu. The menu chooses discoverable actions;
+   contextual and fine-grained commands may stay in the lens alone. Frequent actions also have
+   direct controls, so neither a command name nor a shortcut is needed for the basic task.
+5. **One accent at a time.** Voltage acts, Arc chooses. Two yellow things on one screen is one too
+   many.
+6. **Air is a material.** Measured columns, reading margins, nothing flush with an edge, nothing
+   boxed that space can separate.
+7. **The default theme carries the hand.** The toolkit ships two themes, Encre (dark) and Papier
+   (light), both recognisable as Swag. An application that wants another look adds its own theme
+   on top; the toolkit keeps two to maintain.
+
+## Themes
+
+The toolkit has exactly two palettes. There is no neutral palette and no "Swag dark" variant:
+Encre is the dark theme and Papier the light one. The appearance choice offers Dark, Light and
+System (follow the operating system). Theme sheets remain the way an application or a user
+writes a third theme.
+
+| Token | Encre | Papier | Use |
+| --- | --- | --- | --- |
+| Ground | `#17181C` | `#F5F4F0` | Window, document background |
+| Surface | `#1F2026` | `#FFFFFF` | Floating surfaces: lens, sheet, inspector, dialog, menu, popover |
+| Raised | `#2A2C33` | `#EBEAE5` | Hover ground, pressed, track of a slider or progress |
+| Line | `#33353D` | `#E0DED7` | Hairline edges of fields, cards, separators |
+| Text | `#ECEDF0` | `#1A1B1E` | Body text |
+| Soft | `#A3A6B0` | `#55585F` | Secondary text, labels |
+| Faint | `#737783` | `#72757C` | Captions, units, hints, line numbers in prose |
+| Voltage | `#F7F900` | `#F7F900` | The signature (see roles) |
+| Arc | `#38BDF8` | `#0A7FB5` | The second tone (see roles) |
+| Arc link | `#7DD3FC` | `#0A6FA0` | Link text |
+| Arc selection ground | `rgba(56,189,248,.16)` | `#DCEFFA` | Selected row, segment, menu hover; a selected thumbnail cell takes Arc at 8 % |
+| Highlight | `rgba(247,249,0,.22)` | `#FBF68A` | Search occurrences, matched characters |
+| Critical | `#FF6B6B` on `rgba(255,107,107,.12)` | `#C42B2B` on `#FBE9E9` | Errors |
+| Caution | `#F2B544` on `rgba(242,181,68,.12)` | `#A36A00` on `#FBF1DC` | Warnings |
+| Live | `#4ADE80` | `#15803D` | The dot of something running now: a mounted drive |
+
+Comparisons use Removed (Critical ink) and Added (Live ink) in both palettes. Whole lines use a
+12% tint and changed characters use a 30% tint. A minus or plus in the gutter carries the meaning
+alongside the colour.
+
+Information notices use Arc. Syntax colouring keeps the shared lexical palette of
+`design-swag-identity`, deepened on Papier through `Color.ensureContrast`.
+
+### Roles: Voltage acts, Arc chooses
+
+**Voltage** marks what is being done or where the reader is acting:
+
+- the primary action: on Encre a Voltage fill with ink text; on Papier an ink fill (`#1A1B1E`)
+  with paper text — the same button, turned over;
+- the keyboard focus ring: 2 px, Voltage on Encre, ink on Papier;
+- the text caret: Voltage on Encre, ink on Papier;
+- the current search occurrence: Voltage fill with ink text (on Papier, the highlight with an ink
+  underline).
+
+The tool in hand is chosen, not acting: its dock cell takes Arc, like any checked glyph — see
+Dock.
+
+**Arc** marks what is chosen, elsewhere, on or in progress: the selected row, thumbnail, segment
+or tab underline; links; a checked checkbox, radio, switch; slider fill; progress bars;
+selection handles on a canvas; the "value changed from default" dot; information notices.
+
+Never put Voltage text on Papier, never wash a row with Voltage, never draw a Voltage rail or band.
+
+### Pointing, focus and selection
+
+These are separate states and each keeps its own signal:
+
+- **Hover** is temporary. Raise the whole hit target under the pointer; do not highlight only its
+  text or glyph. It leaves when the pointer leaves.
+- **Keyboard focus** is where keys act. Tab, Shift+Tab and explicit keyboard navigation show
+  its 2 px ring in Voltage on Encre and ink on Papier. A pointer press clears the ring.
+  Opening a surface or restoring its keyboard recipient leaves the ring off. An update
+  inside the same surface can carry an existing ring. Moving focus never silently changes
+  which item is selected.
+- **Selection** is the file or folder the reader chose. Keep it visibly marked after the pointer
+  leaves and while the control is not focused. A row uses the Arc selection ground across its full
+  bounds. A thumbnail is selected as one cell: its whole hit target, picture, name and facts
+  together, takes Arc at 8 % as its ground, bounded by a 1.5 px Arc line inside the cell. The
+  picture is neither covered nor enlarged, and nothing is painted under the caption alone. The
+  selected glyph may take the selection's ink; unrelated text and facts stay neutral.
+
+Selection is never conveyed by hover alone, by a thin mark that the content covers, or by a glyph
+colour alone. Encre and Papier use the same distinction, and every selectable row and tile is
+checked in both.
+
+## Measures
+
+| Part | Value |
+| --- | --- |
+| Window corner | 10 |
+| Floating surfaces (lens, sheet, inspector, dialog, popover) corner | 12 |
+| Menu and popup corner | 10 |
+| Controls corner (button, field, combo, segment frame) | 6 |
+| Chip, swatch, keycap, inner segment corner | 4–5 |
+| Button and field height | 32 (34 in dialogs, 28 in inspectors) |
+| List row | 30–32; condensed property row 26 |
+| Icon | 16 logical, outline, 1.4 stroke, round caps, in a dock too |
+| Dialog status glyph | 24 logical |
+| Dock cell | 30 |
+| Spacing | 4 · 8 · 12 · 16 · 20 · 24 · 32 · 48 |
+| Reading column | ~900 for code, ~640 for prose |
+
+Shadows exist only under floating surfaces (`0 30px 80px` at 45–60 % on Encre, 12–16 % on
+Papier, with a 1 px line ring). Nothing else casts a shadow.
+
+## Type
+
+Inter for every word, Roboto Mono for every measure (offsets, sizes, counts, durations, paths,
+hex values, line numbers). Page titles (a folder name, "Vaults", "Library"): 34–56, weight 800,
+tracking −0.03 em. Sheet titles 20–22/800. Dialog titles 17/650. Body 13–15. Section labels:
+10.5, uppercase, +0.14 em, weight 600, faint. Large facts (a percentage, a count, a rating):
+Inter 200–300 at 26–120.
+
+The toolkit ships Inter in four upright weights, and each role takes one: `Light` (300) for a
+large fact — Vault's percentage and capacity, or the sheet's figures;
+`Regular` for body text; `SemiBold` (600) for a section label and for a name that leads a row, such
+as a vault's; `Bold` for titles, which stand in for the 650–800 weights. Roboto Mono keeps its
+regular and bold faces: a light or semibold measure is set regular or bold.
+
+## Wording of commands
+
+Command labels use title-style capitalization in the English reference strings: menu items,
+lens entries, button and dialog action captions, tab titles, tooltips that name a command,
+quick-style names. Every word takes a capital except articles, coordinating conjunctions and
+prepositions of four letters or fewer, unless first or last: "Add Cursor to Line Ends",
+"Save as Image…", "Show in Folder". Sentences — help, descriptions, messages, notices — keep
+sentence case. Translations follow their language: French stays in sentence case ("Enregistrer
+comme image…"). An ellipsis marks a command that asks for more before acting.
+
+## References inside messages
+
+Never add quotation marks around a file name, folder, command, value or other referenced item
+in interface messages, titles, confirmations or help. This includes straight quotes, curly
+quotes and French guillemets in every translation. Distinguish an inline reference with the
+theme's soft text ink, keeping readable contrast; use a separate line for a long name when
+needed. It remains ordinary text, without link colour, underline, badge or interaction feedback.
+In plain text, write the name directly. Preserve punctuation that belongs to the actual name,
+literal content or required syntax; never strip characters from user data.
+
+## Shared rendering
+
+Shared visual families use one rendering implementation in `gui`. Use a widget for an element
+with its own interaction lifecycle, and content/options-based rendering helpers for repeated
+cells in virtualized views. File tiles share image fitting, hover and selection outlines, names,
+metadata and badges across applications; loading, caching and application actions remain with
+their hosts. A rendering improvement must reach every consumer without copying paint code.
+
+Golden tests choose one palette each, arbitrarily when authored and fixed across runs. Cover
+Encre and Papier across different tests, never by repeating a composition or looping through
+palettes in the same test. Color-role and contrast assertions can cover both palettes without
+duplicating screenshots.
+
+## Window chrome
+
+![Reading in Encre](imgs/scope.read.png)
+
+- No caption band, no menu bar, no accent rail, no caption glow, no status bar.
+- The top 52 px is part of the content area and draggable wherever no control sits;
+  double-click maximizes.
+- The non-interactive application mark is 24 px, centred vertically in the top strip. It shows the glyph alone, in Voltage on Encre and Arc on Papier, distinct from the monochrome command glyphs. It has no tile or interaction feedback.
+- The document's name is centred at the top, 12 px, faint. An application using the command menu
+  places one quiet, icon-only menu button immediately after its mark on the left. Three horizontal
+  strokes identify a list of commands, distinct from the application glyph. Its tooltip names
+  "Commands" in the current language. It remains visible at every window width and opens an
+  anchored popup; it does not require a second caption band. Applications without this menu may
+  keep a named lens entrance in the existing strip.
+- The window buttons are faint glyphs at the top right, lighter than the application actions:
+  a 12 px glyph, where an action carries a 16 px glyph in Soft. A 1 px rule in
+  Line, 16 px tall, stands in the middle of a 24 px gap between the last action and the window
+  buttons. Under the pointer a window button reaches full contrast on the raised ground; close
+  takes the critical ink on its tint, and only then.
+- Every standard application places the shared Appearance button immediately before the window
+  controls. It opens the anchored option sheet for Theme and Language. The same choices are
+  available from the lens and the command menu.
+- Scope places the Outline action in the leading caption group after Commands. Its panel opens
+  in a left lane; viewer analysis panels remain in the right lane. The trailing actions keep the
+  order View As, Information, Full Screen, Appearance from the title toward the window controls.
+  Contextual actions use the same order when a viewer omits one of them. An active mode uses an
+  Arc fill and outline, including an open outline or information sheet and a viewer choice that
+  differs from the default.
+- Scope offers Match Document as its default appearance. An authored opaque document canvas
+  selects the corresponding light or dark palette. PDF and workbook grids follow their paper.
+  A Markdown reading preset can supply the document's appearance. A document without an
+  appearance preference follows the desktop. Dark, Light and System set the window palette.
+- The window shadow is restrained: 35 % on Encre and 24 % on Papier. It separates the surface
+  from its surroundings without competing with the work. Floating panels and sheets use the
+  stronger shadow described in [Measures](#measures).
+- A document shows its position with a 1 px thread on the right edge and a short mark. Scrollable
+  controls reserve a narrow gutter outside their content for a 4 px thumb in an 8 px cell.
+  The thumb gains contrast on hover and during a drag. Its 16 px target stays clear of window
+  resize edges.
+  A parent of scrollable content leaves a full scrollbar gutter in its trailing and bottom
+  padding. When a bar appears, the child grows into that padding on the trailing axis; its
+  leading edge and the available content size stay unchanged.
+- No page carries a permanent reminder of keys at its foot: the lens (`Ctrl Space`) and the
+  application menu glyph are the discoverable entries. Only what is empty may invite, in words,
+  as the home of a vault or of Swag Scope does.
+- `Ctrl+Space` opens the lens from any focused control. The window handles it before the focused
+  viewer or field, even when that control also uses `Space`.
+- Keys are named the same way everywhere — a keycap, the foot of the lens, the
+  end of a menu or lens row: `Space`, `Esc`, `Tab`, `↵` for Enter, and a chord as its keys
+  separated by spaces (`Ctrl K`, `Ctrl ↵`, `Ctrl Shift S`), written by `Input.formatKeyShortcut`
+  and the key names of `Gui.strings()`. What a key does is a few lowercase words after it
+  ("compile", "views, stages, examples").
+
+## Motion
+
+Motion says where a thing came from and that the interface heard the hand. It is never there to
+be noticed: if a viewer remembers an animation, it was too much.
+
+- **Short.** 120 ms for state feedback (hover, press, a switch), 180 ms for a surface arriving,
+  220 ms for a change of layout. Leaving takes two thirds of arriving. Only progress lasts longer.
+- **Decelerate in, plain out.** Arrivals ease out: they start at speed and settle. Departures fade.
+  No overshoot, bounce, spring, wobble, blur trail, or scale above one.
+- **Opacity carries the change; travel only says where from.** At most 8 px of travel for a
+  floating surface, 16 px for a page. The lens fades in with its backdrop blur, a dialog with
+  its dim; neither travels, keeping the work stationary. The sheet and the inspector arrive 8 px from the
+  edge they stand against; the mini-bar and a menu leave their anchor by 4 px, the mini-bar
+  rising when it stands above its selection. A notice opens its own height, then its words
+  fade in; dismissed, its words fade out first, then its height closes, so the content under it
+  rises instead of jumping.
+- **A state eases, a mark grows.** A check box fills and its mark grows into it; a radio dot grows
+  from the centre of its ring as it fades from the option left; a disclosure chevron turns its
+  quarter turn. Each takes the 120 ms of state feedback.
+- **The hand causes it.** Nothing moves unprompted except progress and activity. No pulse, no idle
+  loop, no animated glyph, no attention-seeking entrance.
+- **Input never waits.** Focus, hit testing and the keyboard reach the final state at once; an
+  animation running when the next change arrives retargets from what is on screen. Typing, the
+  caret, the selection in a list, the focus ring and an error appear instantly.
+- **Scroll bars rest.** Only the bar under the pointer gains contrast. It stays clear during a
+  thumb drag and fades back to 30% when the pointer leaves. The track remains translucent.
+- **Reduced motion is honoured.** When the system asks for reduced motion, decorative motion
+  completes immediately; progress keeps moving.
+
+| Moment | Duration | Curve | Travel |
+| --- | --- | --- | --- |
+| Hover, press, check, switch knob | 120 ms | ease out | knob slides its track |
+| Check mark, radio dot, disclosure chevron | 120 ms | ease out | mark grows, chevron turns |
+| Tab underline to the chosen tab | 180 ms | ease out | the underline slides |
+| Lens with its blur, dialog with its dim | 180 ms | ease out | none |
+| Sheet, inspector arriving | 180 ms | ease out | 8 px from their edge |
+| Mini-bar, menu arriving | 180 ms | ease out | 4 px away from the anchor |
+| Any floating surface leaving | 120 ms | linear fade | none |
+| Page change | 180 ms | ease out | 16 px |
+| Panel or notice changing the layout | 220 ms | ease in-out | its own size |
+| Notice dismissed | 120 ms fade, then 220 ms close | linear, then ease in-out | its own size |
+| Scroll bar hover entering or leaving | 120 ms | ease out | none |
+
+## Shared components
+
+### Lens
+
+![The lens on Papier](imgs/scope.lens.paper.png)
+
+Opened by `Ctrl Space`. 600–640 wide, near the top third, surface colour, corner 12, floating
+shadow. The document behind stays recognizable through a frosted-glass material: a Gaussian blur
+with a 3.5 px logical standard deviation, unchanged saturation, and a neutral veil using the
+theme's shadow ink at 14%. Its position stays stable in both themes; the lens and its text stay
+sharp. An input of 64 px with 22 px
+light text; results grouped under section labels (In this file, Symbol, Open, View as, commands
+by family); rows of 38–40 px with a leading glyph or number, matched characters highlighted,
+the chosen row on the Arc selection ground. Selecting a row never shifts its shortcut or detail.
+Enter is taught once in the footer, not repeated beside the selection. The footer lists the keys
+(`↑↓` choose, `↵` go) and clickable source links (`:` line, `/` files, `>` actions) for sources
+the application actually supports. Clicking a source preserves the query and narrows its scope;
+clicking Actions with an empty input browses all commands. `Esc` clears a query, then closes.
+
+The lens is the application's command palette as much as its search, and it starts from where
+the reader is:
+
+- Before anything is typed it is a direct action list. Keep a compact, stable set of basic
+  actions first, followed by selection or viewer actions and then recent commands. Capture
+  keeps capture, open, library, export and copy available while an annotation is selected.
+  Scope changes its basic group when the task changes between reading and exploring, not when
+  a different file or row is selected. Basic actions must fit the first viewport at the minimum
+  supported window size. A disabled action keeps its position and explains its prerequisite.
+- Typing expresses intent. A strong title match must not sit below weak content matches merely
+  because one provider registered first. The ranking contract below governs this order; explicit
+  source selection remains available when the reader knows which kind of result they want.
+- An action that cannot run now stays listed, in the disabled ink and with its matches faded,
+  so the reader learns it exists; it cannot be chosen.
+- Every action shows its shortcut in faint mono at the end of its row, so the lens also teaches
+  the keys it stands in for. An action rendered by a provider keeps its glyph and shortcut too;
+  alternate title painting changes only how the searchable title is drawn.
+- Exclusive choices sit together in child `ComboBox` widgets, using the same segmented control as
+  form properties. Do not draw a substitute control in the lens. Alternate choice titles may use
+  familiar marks, such as filled stars for ratings, while keeping their words searchable and their
+  segments sized to the painted mark.
+- Inside the lens, keep the common actions as a short group of named rows. Do not duplicate them
+  in an icon toolbar above the results: that spends the first viewport twice and creates a second
+  navigation order. An inline row is for one exclusive choice, not unrelated action shortcuts.
+- A section label is always `Gui.SectionLabel` — small spaced semibold capitals in the faint ink —
+  whether a component, an application header or a painted list draws it; nobody shapes its own.
+
+#### Direct controls and task walkthroughs
+
+These walkthroughs are design checks against the source and whole-window goldens, not results
+from observed user sessions. They set the acceptance tasks for lens and application changes.
+
+| Task | Cost when everything goes through the lens | Required direct route |
+| --- | --- | --- |
+| First Capture launch, mouse only | A shortcut hint explains a key, but offers no visible command entrance | A permanent command-menu glyph beside the app mark; Capture Area is immediately visible in the empty state |
+| Capture a region, add an arrow, copy into a message | Opening a modal palette to finish interrupts work on the canvas; Copy can mean an object or the finished picture | Keep the tool dock; offer explicit Copy Image and Save as Image together beside the work |
+| Annotate three successive captures | Selecting an annotation must not replace the route to the next capture | Capture Area and Last Area keep their positions; expose delay/cursor/output choices in one capture settings group |
+| Correct an annotation and undo | Reopening the lens for each correction hides the effect behind a dimmed canvas | Direct selection tools and Undo/Redo; keep settings open while adjusting, with visible feedback |
+| Find yesterday's capture in an empty or populated library | A Library link attached only to recent thumbnails is not a reliable route | Library is an independent command; visible filter, sort and return to editor on its page |
+| Open a film, pause, seek, change volume | Modal search interrupts watching and hides the timeline | A transport with play/pause, seek and volume; subtitles, audio and speed beside it; full screen in the shared window strip |
+| Browse films, open one, return to the folder | Repeated lens calls for Back or Up make ordinary exploration expensive | Stable Back/Forward/Up and current location in the page header; sorting and view choices remain nearby |
+| Resume a film later | A beautifully empty player cannot replace a missing resume feature | Store playback position and offer Resume / Start from Beginning; this is product behavior, not a cosmetic lens fix |
+| Create or unlock a Vault | An unfamiliar command entrance must not be required before the first task | Visible New Vault and Open File, an explicit return from the creation form, and Mount in the unlocked row; keep file actions first in the lens |
+| Find an unfamiliar action | A blank search field requires the product's exact vocabulary | Browse command families without typing; search recognizes localized synonyms and restrained spelling errors |
+
+There is no universal top toolbar copied across every mode. A folder gets navigation, a player
+gets transport, and an editor gets tools and output. Put three to five frequent actions in a
+stable task group using the shared controls, with words beside unfamiliar icons. Keep secondary
+choices in a small adjacent menu or the lens. Never make a row of unlabeled icons stand in for
+discoverability. Direct controls route through the same command identifiers and state as the lens.
+
+### Command identity and execution
+
+Give each command a stable, language-independent name. Start with the owning application or
+module, then use dot-separated lower camel case segments, such as `capture.properties.color`
+or `prism.view.camera.set`. An indexed choice may use a decimal suffix. Use the same canonical
+name in command calls and saved shortcuts.
+
+Use `Core.Commands` to describe and execute operations. GUI resolves the active window and
+supplies wording, availability, checked state, shortcuts and argument examples. A key, a menu,
+a direct control and the lens send the same name through the window's command routing. An
+application can also register that window's commands in the shared catalog. A module registers
+its operations under the live target it owns. Swag Scope, Swag Capture and Swag Vault expose
+these commands through MCP `list_commands` and `run_command`. A console can use the same
+catalog and ordered argument tokens.
+
+A result that identifies a file, filter or destination supplies the value to the same command.
+Keep paths, names and positions in the invocation, independent of translated labels, search text
+and row positions. Supply arguments as an ordered list of tokens, with typed options parsed by
+`Core.CommandLine.parse`, as in an application's command line. A path containing spaces remains
+one token. The handler validates the parsed arguments against its current target before acting. A compact
+menu posts those tokens with its command identifier through `MenuCtrl`. A dialog can collect
+parameters and send the completed invocation to the same handler a console adapter would use.
+A switch that saves a setting sends its new value to the named command.
+A control owns its continuous interactions, such as dragging a selection or moving a scrollbar, and
+exposes named commands for their discrete equivalents when those are useful.
+
+Review every application surface and every Scope viewer with its own commands. Find those
+commands in the Actions category of the lens in their active context. For changed actions, verify
+their state and argument help in MCP discovery, then invoke them by name with the lens closed.
+Verify the effect and confirm that their direct controls, menus, shortcuts and results use the
+same command route.
+
+Repeated editing controls remain visible while editing. Playback controls can recede during
+uninterrupted playback, but appear immediately on pointer movement, remain while hovered or
+keyboard-focused, and are visible when paused. Pointer use, keyboard traversal and tooltips must
+agree. A novice must be able to open, browse, perform and leave the main task using only the
+pointer; an experienced reader must be able to complete it without the pointer.
+
+### Application command menu
+
+The menu button opens a popup anchored to the button, with the menu ground, gap, shadow, row
+height, shortcuts, checks and disabled states defined under Controls. The root lists a small set
+of familiar application families. Put ordinary actions directly in their family. Reserve a named
+subgroup for a long or subordinate set that would obscure those actions: at most three popup
+levels including the root. Keep every popup within the minimum window height. The builder
+separates adjacent sections of direct actions and the transition to submenus automatically.
+A menu selection uses the same identifier
+and current state as the lens; hidden commands are omitted and unavailable ones remain faint.
+
+The menu is generated from command registrations. Each registration can specify its menu family,
+subgroup or exclusion; an application does not maintain a second menu command list. The lens stays
+complete, including commands omitted from the menu and actions supplied by contextual sources.
+The popup closes after a choice or `Esc`, and it leaves the image or document undimmed.
+
+An application that registers the shared appearance owner exposes Theme and Language as menu
+subgroups. Their entries come from the shipped palettes and registered languages, show the current
+exclusive choice, and apply it directly. The appearance sheet remains the presentation of a
+dedicated appearance button; a menu entry does not open that sheet.
+
+#### Search intent and predictable ranking
+
+Search must be deterministic and local. It does not need a remote language model. The following
+is the ranking contract. The shared matcher handles normalized words and one-edit recovery;
+applications supply alternative phrases through their translated command registrations.
+
+1. Normalize surrounding and repeated whitespace, case and accents for comparison while
+   preserving the original label and correct UTF-8 highlight spans. Treat terminal command
+   ellipses as presentation, not a required part of a query.
+2. Rank an exact title first, then whole words and word prefixes (allow multiple words in any
+   order), then declared localized aliases, initials, and finally approximate matches. A query
+   such as `image copy` must find Copy Image; `plein ecran` must find Plein écran.
+3. Within an equally strong match class, prefer usable actions relevant to the current task.
+   Use context and recent use only as bounded tie-breakers. Keep deterministic ties in the
+   declared order; never rearrange the empty-query basic actions according to usage history.
+4. Only offer typo recovery as a fallback for meaningful words: initially one insertion,
+   deletion, substitution or adjacent transposition in one word of at least four characters per
+   query. Every other word must match a distinct word prefix; two misspelled words do not qualify.
+   Never fuzz numbers, paths, shortcuts or line addresses. Show the real command label, never
+   silently rewrite the input or run a guessed action. Keep exact disabled matches visible with
+   their reason, without treating an unavailable match as grounds to hide usable alternatives.
+5. Keep result kinds recognizable: actions, files and occurrences. An exact command beats a
+   loose occurrence, an exact filename remains findable, and occurrences retain document order
+   within their section. Cap previews per source and offer Show All before one source fills the
+   lens. Prefixes are accelerators; clickable, named scope controls carry the same capability.
+6. Use aliases from the user's vocabulary: screenshot/capture, export/save image, mute/sound,
+   subtitle/caption, and their translations. Match command families as well as labels so a
+   reader can browse Capture or Playback without guessing one leaf command. Do not turn a long
+   hidden description into a source of weak matches.
+
+When nothing matches, keep the query, identify the active scope, and offer All Commands or a
+scope reset. Do not leave the user with an unexplained empty list. A list that overflows must
+advertise that it scrolls before the first wheel movement. The lens keeps named Previous Results
+and More Results controls below an overflowing list. They overlap one row between pages and
+keep the keyboard choice in view; wheel and Page Up / Page Down remain available. The list
+height stays stable while browsing. A named All Sources link removes a source prefix while
+preserving the query. Keep navigation and source controls reachable at minimum width
+and with French labels, without colliding with the keyboard help.
+
+The executable corpus includes these task phrases in the application's active language:
+
+| Application | English query | French query | Command |
+| --- | --- | --- | --- |
+| Capture | screenshot | copie ecran | Capture Area |
+| Capture | export image | exporter image | Save as Image |
+| Capture | history | historique | Library |
+| Scope | open movie | ouvrir film | Open |
+| Scope | media library | mediatheque | Explore |
+| Scope | cinema | cinema | Full Screen |
+| Vault | new container | nouveau conteneur | New Vault |
+| Vault | open container | ouvrir conteneur | Open File |
+
+The toolkit corpus also checks `svae image`, `image svae`, insertions, deletions and substitutions;
+rejects two errors, short-word guesses, paths and numbers; and keeps UTF-8 spans on the original
+label. An alias never paints its byte offsets onto a different displayed title. Exact title
+matches outrank aliases, and a disabled exact match does not suppress a usable fallback.
+
+#### Acceptance of a lens change
+
+Use Encre and Papier, English and French, the minimum window size and a non-default display
+scale. Compare complete task sequences, not just the number of visible controls. For the tasks
+above, check first successful action, unnecessary lens reopenings, mistaken object/image copy,
+backtracking, and recovery from a typo. Test with a fresh profile as well as recent history.
+History must improve convenience without becoming a prerequisite.
+
+Keep an executable query corpus with exact commands, filenames, collisions with document text,
+multiword queries, aliases, accents, typos, disabled actions and no-result queries. Assert the
+first usable result and the reachable alternatives, not only that something matches. Golden
+images cover fixed shortcut columns and overflowing result lists; interaction tests cover source
+switching, focus return, keyboard traversal and settings changed without reopening the lens.
+
+### Sheet (`I`)
+
+A floating panel 300–360 wide, inset 24 from the window edges, surface, corner 12. Title
+21/800, a mono line of identity, large light figures for facts, a single primary action at
+most, links in Arc, sources at the bottom.
+
+![Explorer with a sheet](imgs/scope.explorer.png)
+
+### Inspector
+
+The sheet shape docked at the right (304 wide) carrying a property grid: section labels,
+rows of label (88) and editor, no border around an individual setting. It folds to an edge tab
+("Properties · I") so the work takes the full width.
+
+### Mini-bar
+
+A floating toolbar placed next to the selected object: 4 px padding, corner 8, surface,
+floating shadow, 28 px buttons, separators of 1 × 16. It carries only what applies to the
+selection, and `•••` opens the inspector.
+
+### Dock
+
+A vertical floating tool rail at the left edge, vertically centred: surface, corner 10, 6 px
+padding, 30 px cells, glyphs 16 (`toolDock_CellSize`, `toolDock_Glyph`). The active tool sits on
+the Arc selection ground with an Arc glyph.
+
+### Toast
+
+![Failure toast in Encre](imgs/gui.toast.png) ![Confirmation toast in Papier](imgs/gui.toast.paper.png)
+
+A short confirmation of something the hand just did — copied, saved, removed, mounted — or a
+failure that does not need a question. One card stands centred above the bottom edge of its
+parent or the part of it the application sets aside for its work. The single-line card is 48 high with
+corner 10, 18 of side padding, a floating shadow and a strong hairline. A status badge carries
+an Arc check mark or a critical glyph. The sentence is bold, the name or path uses secondary
+ink, and an optional action sits on a raised ground with Arc link ink ("Undo", "Show", "Details").
+
+It arrives with the floating arrival, 8 px upward; it stays 3 s, 4.5 s when it carries an
+action, and as long as the pointer is over it; then it leaves with the floating departure. It
+never takes the keyboard. A new toast replaces the one on screen rather than stacking under it.
+Anything that needs an answer is a dialog, not a toast.
+
+Transient events and persistent states have different homes. A saved file or copied picture is
+confirmed by a toast; the toast may offer one immediate action. A mode that stays in force is
+shown by the control that can leave that mode, in the part of the window where it applies. A
+capability that remains unavailable is shown beside the affected command, with its exact details
+available by clicking the status. Neither state takes a dismissible full-width bar: dismissal
+would hide a fact that still holds. Keep the status visible until its cause changes, and let the
+work retain its space. Colour the active-mode mark in Arc and the unavailable-capability mark in
+its failure tone; the status words remain in body ink. Both follow the current palette.
+
+## Controls
+
+![Controls in Encre](imgs/gui.controls.ink.png)
+
+![Controls in Papier](imgs/gui.controls.paper.png)
+
+- **Buttons**: primary (see roles), secondary (transparent, 1 px line ring, text colour), quiet
+  (text only, soft), destructive (secondary with critical text). Disabled ink is an opaque
+  40–45 % mix of body text over the ground, quieter than an available button.
+  Focus: 2 px ring offset by 2 px.
+- **Icon buttons**: 32 cells, glyph soft; hover raised ground; checked: Arc selection ground,
+  Arc glyph, faint Arc ring. A disabled glyph uses 25 % body ink over the ground so its thinner
+  stroke stays visibly quieter than an available glyph.
+- **Segments** (toggle groups): a raised frame, the chosen segment on the Arc selection ground
+  (Encre) or lifted white with a soft shadow (Papier).
+- **Fields**: 32 high, surface ground with a 1 px line ring; hover a stronger ring; focus 2 px
+  Voltage/ink ring; error 2 px critical ring and a message line below with a critical dot;
+  disabled transparent with a faint ring. Placeholder faint. Password field with an eye glyph.
+- **Combo box**: a field with a faint `▾`, in the text colour under the pointer or while its list
+  is open; its list is a popup surface (corner 10) with the chosen row on the Arc ground and `✓`
+  in Arc.
+- **Checkbox / radio / switch**: off is a 1.5 px line ring; on is Arc (white check on Papier,
+  ink check on Encre); mixed shows a dash. Switch 34 × 20, knob white when on.
+- **Slider**: 2 px track on raised, Arc fill, 14 px white knob, value in mono beside it.
+- **Progress**: 4 px track, Arc fill; indeterminate is a moving Arc segment; circular is an Arc
+  arc on a raised ring.
+- **Tabs**: words as wide as themselves with 22 px between two, the first word on the bar's edge
+  in line with the title above; text in faint, the active one in text colour with a 2 px Arc
+  underline exactly under its words.
+- **Lists, trees, headers**: rows 30, hover raised (it comes in and goes out over 120 ms),
+  selection Arc ground; header labels faint with a hairline under, each title aligned as its
+  cells are and the sort marker right after its words; tree chevrons faint, turning a quarter
+  turn when a branch opens. Dates, sizes and counts in faint mono; the name column takes the room
+  the others leave. A list with no row says so in one faint sentence where its rows would be.
+- **Menus**: raised ground, corner 10, 6 px padding, rows 30, hover/selection Arc ground, shortcuts in
+  mono faint at the right, `✓` in Arc, `›` for submenus, separators of one hairline inset 10.
+  A noninteractive note keeps body-text contrast without a hover state; an unavailable command
+  stays faint.
+  Anchored menus leave 6 px of clear space from their opener and 8 px from window edges.
+  The opener has a quiet selected ground, without an extended border or independent shadow.
+  Align text openers with the entries' wording when room permits; centre icon-only openers
+  and option panels. Edge clearance takes priority. Glyphs keep 10 px before their wording.
+- **Notices**: a tinted ground of the tone, a 7 px dot in the tone, bold first phrase, no
+  border, no icon tile.
+- **Tooltip**: surface (Papier: ink with paper text), corner 6, 12 px.
+- **Scrollbars**: a 4 px thumb in an 8 px cell and a 16 px pointer target. The track is a
+  translucent tint (4%, 8% on hover), never an opaque strip over the content. The thumb rests at
+  30% opacity and gains contrast within its pointer target or during a drag, without growing wider.
+
+## Property grid
+
+Swag Capture shows the four layouts in its options dialog.
+[List](../../../bin/apps/modules/swagcapture/src/tests/goldens/options.capture.encre.png)
+· [Grid](../../../bin/apps/modules/swagcapture/src/tests/goldens/options.grid.editor.paper.png)
+· [Condensed](../../../bin/apps/modules/swagcapture/src/tests/goldens/options.condensed.capture.encre.png)
+· [Panel](../../../bin/apps/modules/swagcapture/src/tests/goldens/options.panel.recording.paper.png)
+
+![Search, sections, states](imgs/gui.properties.ctrl.paper.png)
+
+**List** stacks a semibold label, quieter 12 px help and the editor. **Grid** has a name column
+that fits the captions and a value column. **Condensed** keeps the two columns and 26 px rows,
+with flat value editors and space between groups. **Panel** aligns the captions of its
+self-labelled controls and uses a hairline after each category label. The same state cues apply
+in all four layouts.
+
+- section labels are uppercase faint, collapsible with a small faint chevron, no band behind;
+- a changed value carries a 6 px Arc dot after its name and a faint `↺` that restores it;
+- read-only shows the value in faint with a lock glyph and no editable frame;
+- an error is a critical ring on the editor and a critical-dot message below; a warning is a
+  caution-dot message (in Condensed, a caution mark in the left margin);
+- a note is an information notice (Arc tint, Arc `i`);
+- mixed values across a multiple selection read "Mixed values" (translated) in faint italic;
+- search highlights matched characters with the highlight colour and shows a result count;
+  section navigation lists counts; the layout menu floats beside its `•••` button.
+
+## Dialogs
+
+![Dialogs in Encre](imgs/dialogs.ink.png)
+
+![Dialogs in Papier](imgs/dialogs.paper.png)
+
+A dialog is a floating sheet: surface, corner 12, floating shadow over a dimmed window, padding
+28, gap 16. It has **no caption band and no close cross**: its title (17/650) is the first line
+of the body. The body text is 13.5/21 in soft. Actions sit at the bottom right inside the same
+surface, the primary rightmost; the bottom left stays empty, without an `Esc` hint: the Cancel button
+already says the box can be left. An error leads with a critical glyph, a question with an Arc
+question glyph, and an important information message with an Arc information glyph. Confirmations
+default to a caution warning glyph. Each is one theme-colored outline,
+without a tile or band. An error's technical detail sits on a mono faint line. Forms put labels above
+fields (12.5 soft). The file dialog shows places as
+text tabs, a path field that filters, rows with mono dates and sizes, and the type filter as a
+quiet `▾` at the bottom left. About shows the application tile (52, corner 12), the name
+21/800, version and date in mono, the capability line, then links.
+
+Dialogs still size themselves from their content (no authored width/height beyond a minimum of
+440) and every number comes from `ThemeMetrics`.
+
+### The file box, in every mode
+
+![The file box in every mode, Papier](imgs/dialogs.file.modes.paper.png)
+
+![The file box in every mode, Encre](imgs/dialogs.file.modes.ink.png)
+
+- **Choose a folder.** Only folders are listed, without sizes; there is no type filter. The
+  bottom-left slot shows the full path of the selected folder, ellipsized to fit, and stays empty
+  without an explicit selection. The primary action stays "Select" and keeps its width; the title names folders.
+- **Save.** The rows stand in faint ink: they are context, not choices. The name field is
+  labelled above, focused, its stem selected and the extension written after it in faint, so
+  typing replaces the name and keeps the type. The type filter holds the bottom-left slot and
+  changes that extension.
+- **Choose several files.** Each row carries a checkbox; the chosen rows stand on the Arc
+  selection ground. After the type filter, the bottom-left slot counts the choice in faint mono
+  ("3 chosen · 23 KB") and the primary action says how many it opens ("Open the 3").
+- **New folder.** A form of one field, "Name", its proposed name selected, with a faint line
+  saying where it goes ("In Documents / swag") and "Create" as the primary action.
+- **Replace.** The title names the file (rapport.pdf already exists.), the body says what is
+  lost, a mono faint line gives its size and date, and the primary action is destructive.
+
+## Applications
+
+Every application follows the window chrome above, uses the lens for its commands, and leaves
+the screen to its work.
+
+### Swag Scope
+
+![Reading](imgs/scope.read.png) ![Video](imgs/scope.video.png)
+
+- Reading: the document alone in a centred column. Markdown has no persistent footer, progress
+  thread or action strip. `Ctrl Space` opens the lens for file, view and reading actions; `I` opens file
+  and reading details. A quiet outline glyph in the top strip, `Ctrl Shift O` and the lens open
+  the full outline on demand. It remains a scrollable list beside the page, without an
+  information card.
+- Explorer: every cell carries its own header line and its own foot line; the window strip
+  holds its tabs and none of the explorer's navigation. The page keeps `clamp(width / 40, 16,
+  32)` of air at each side, its header line is 40 high and the listing starts 6 under it. The header reads, from the start:
+  the cell's Back, Forward and Parent Folder buttons as one group (a very narrow cell drops
+  Forward, then Back); the breadcrumb on the same line, without a folder icon, which keeps the
+  last levels, sends earlier ancestors to its overflow and stays editable (`Ctrl L`); the filter
+  as a search glyph; then, at the end of the line, the **View** button. The header carries
+  controls only: counts and sizes belong to the foot. The folder name appears only in the breadcrumb, as its last
+  and strongest level. A chosen item is selected as a cell (see Pointing, focus and selection),
+  its details belonging to the sheet.
+  - **Search.** There is no permanent filter field. The search glyph, `Ctrl F` or `/` (or a
+    printable key typed on the listing) opens the filename field in place on the header line,
+    with its match options; Escape puts it away and gives the keys back to the listing. A query
+    in force stays as a chip.
+  - **Chips.** Each filter in force, the text query and a file kind, stands as a small chip
+    on the Arc selection ground between the breadcrumb and the View button. Pressing a chip or
+    its cross lifts that filter. A narrow cell squeezes the chips, then drops them, before it
+    squeezes the path further.
+  - **View.** One button names how the listing is shown ("Names", "Details", "Small thumbnails",
+    "Medium thumbnails", "Large thumbnails"), then its first word, then its chevron alone as the
+    room shrinks. It opens one sheet whose rows lead to the other choices: **View** (the mode),
+    **Sort**, **Filter by type** and the search options (match case, whole word, regular
+    expression) in every mode; **Extract All** in an archive; in thumbnails, **Organization**
+    (the arrangement: automatic, grid, covers or posters; not offered in an archive) and
+    **Framing** (crop by attention, by entropy, centre crop, or the whole image); **Artwork**
+    (online or local pictures) where the thumbnails show films or music; the thumbnail **Captions** switch; **Columns** in
+    Details (the columns to show, fit to the width, reset); and **Refresh** at the foot.
+  - **Foot.** A single quiet line under the listing, inset like the page: the count of its
+    items and their total size, then what is chosen ("1 selected", "3 selected, 24 MB"), or
+    "N of M items" while a filter is in force. With several files chosen, **Open** and
+    **Compare** stand as links at its end. The foot carries no key reminder.
+- The cell takes the shape of what the folder holds, as a media player would show it:
+  - **A mixed folder**: one even grid of 4:3 cells on the raised ground. Each cell shows what its
+    file is: a picture its picture, a PDF its first page on a paper card, code a few lines in
+    mono, Markdown its heading and lines, a sound its waveform, a film a frame with its duration
+    in a mono chip, a font "Aa" in its face, a folder its own silhouette in place of the picture ground, one
+    hairline around a low tab cut at 45 degrees and its body, holding the previews of its first
+    items: one, two or three cells for that many items, four
+    cells up to four, three and a mono "+N" beyond, a quiet "empty" when it holds nothing and
+    a small folder silhouette for a subfolder, anything else the page glyph of its kind with its extension in faint mono.
+    Under it: the name, elided in its middle so its extension stays, then one mono line of facts
+    in soft ink (dimensions or pages or duration, then the size or a folder's item count, always
+    at the same side). A type glyph stands beside the name only when the cell shows no preview.
+  - **Films**: portrait posters in their own shape (never squashed), the playback progress as an
+    Arc thread along the poster's foot, title and year · duration under it; the sheet carries the
+    poster, the rating, "Resume at 1 h 12" as the one primary action, the people and the file,
+    and at its foot who said what ("Sources Apple · Wikipedia · Wikidata").
+  - **Music, a library**: square covers, album name then artist · year in mono.
+  - **Music, one album**: the cover large at the left with Play and Shuffle under it; at the
+    right "ALBUM · 2001", the title, the artist, the facts in mono, then the tracks as rows
+    (number, title, duration in mono), the playing one on the Arc ground with ▶.
+  - **Photos**: the even grid, every picture cropped to its cell by the chosen framing, under it
+    the name and the size in mono; the one under the pointer ringed.
+  The kind is read from what most of the folder holds; the View sheet can always force grid,
+  covers, posters or details.
+  - **Details** is a list of rows whose columns the reader chooses under **Columns** in the
+    View sheet (Type, Size, Modified, Duration, Created, Accessed, Attributes, Dimensions,
+    Lines; the name always stays), with fit to the width and reset beside them.
+- Scenes: tiled scenes place explorers and viewers side by side, stacked, in a grid, and with
+  three views a side-by-side scene is a row of three cells and a stacked one a column of three.
+  A scene's views can be linked. With **Link Explorer to Content** a file chosen in an explorer
+  opens in the cell after it, and the explorer can also lead another explorer: a selected folder
+  takes the next explorer to that folder, so an explorer, a second explorer and a viewer chain
+  from left to right, each taking what the one before selects. A single click follows the choice
+  when **Open in Linked Pane with a Single Click** is on. An archive listing keeps its own
+  navigation and does not take part in the chain.
+- A vacant cell of a tiled scene invites instead of showing the home: one faint sentence above
+  two stacked actions, **Open File…** and **Explore Folder**, centred in the cell. The sentence
+  is the first to give way when the cell is small, and the cell keeps neither history nor
+  folders.
+
+![A mixed folder](imgs/scope.explorer.mixed.png)
+
+![A mixed folder in Papier](imgs/scope.explorer.mixed.paper.png)
+
+![Films](imgs/scope.explorer.films.png)
+
+![A music library](imgs/scope.explorer.music.png)
+
+![One album](imgs/scope.explorer.album.png)
+
+![One album in Papier](imgs/scope.explorer.album.paper.png)
+
+![Photos](imgs/scope.explorer.photos.png)
+
+The Scope pictures of this section and of the home and archive below are generated: the real window
+renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/src/tests/cases/golden/`
+(generated gradient pictures and tiny generated files, 1280 x 800, one palette per scenario), and
+`tools/design/refresh-charter-images.py` copies the golden images here. They show the folder as the window draws it
+(path as a breadcrumb, View button, one foot line), not a mock-up.
+
+![A chain of three cells in Papier](imgs/scope.chain.paper.png)
+
+![A vacant cell](imgs/scope.vacant.png)
+
+- Video: picture edge to edge; on hover a top veil with title, a bottom veil with the timeline
+  (Arc progress, white knob, chapter ticks, hover time), time in mono, chips for subtitles,
+  audio, speed.
+- Markdown: a centred reading column and a full outline opened on demand beside the document.
+  No footer or progress thread stays on the page.
+- Hex: structure as text tabs, an airy grid, Arc selection, Voltage cursor byte, a floating
+  inspector with the value under the cursor in large type.
+- Font: a large specimen, the family name, style tabs, a glyph grid with the chosen glyph on the
+  Arc ground, a sample field and sizes with mono labels.
+
+![Markdown](imgs/scope.markdown.paper.png) ![Hex](imgs/scope.hex.png) ![Font](imgs/scope.font.paper.png)
+
+![Home](imgs/scope.home.paper.png) ![Home, a first launch](imgs/scope.home.png)
+
+- Home: a page of what was read lately, in one measured column (at most 880) whose parts share
+  its left edge, each under a section label. **Continue** (or **Last opened**) is the last file
+  as a card: its preview at 16:10 with how far it was read as an Arc thread along its foot, its
+  name 22/Bold, its folder and time in faint mono, and at the foot of the words the one primary
+  action that names where it takes the file up again ("Resume at 1:12", "Resume at Page 3 of
+  40", "Resume at 38 %") with a quiet "Start Over" beside it, or "Open" when there is nothing
+  to resume. **Recent** holds the five files before it as shared file tiles at 4:3, with the time
+  and, when they have one, where they were left in faint mono; only a decoded picture or a page
+  of text is a preview, anything else keeps the glyph of its kind. The tile under the pointer is
+  ringed and offers a `×` on its own ground that removes it from the history (Delete does the
+  same on the chosen tile). "Clear…" ends the label of the tiles and offers the partial clears —
+  the entries whose file is gone, with their count, the entries older than a month — and, apart
+  and in critical ink, clearing everything, which asks first. **Folders** lists the folders and
+  archives explored lately as quiet chips that explore them; it is the first part to give way
+  when the window is too short. A line between the last file and the recent tiles invites a file
+  or folder drop and keeps the direct actions **Open File…** and **Explore Folder** available.
+  Without any history the page keeps the Scope mark, large and faint, that invitation, the same
+  two actions, and the system's **Places** to explore, centred together. Older entries are in the
+  lens under `/`.
+
+![Archive](imgs/scope.archive.png) ![Archive on Papier](imgs/scope.archive.paper.png)
+
+- Archive: the explorer's page grammar inside the archive — the cell header with the path in
+  the archive as a breadcrumb, the search glyph and the View button, where "Extract All…" stands
+  beside it until the cell is narrow and then moves into the View sheet, and a foot line of counts
+  and sizes (compressed, extracted, method); rows with a glyph, the name, a thin Arc bar for the
+  compression ratio, mono size and date. The chosen entry is described on a floating card: a
+  preview, the name, its identity line, sizes before and after, ratio, date, checksum, and
+  "Open" (primary) and "Extract…". Backspace climbs a folder.
+
+![Image](imgs/scope.image.png) ![PDF](imgs/scope.pdf.paper.png) ![Sound](imgs/scope.sound.png)
+
+- Image: the picture alone, centred on the ground; a mini-bar on movement (previous, next,
+  zoom, fit, rotate, adjustments); the reading line gives name, size, format, weight and the
+  rank in the folder; the zoom stands at the right of it.
+- PDF: pages on the ground with the paper shadow, the full outline opened on demand, the position
+  thread at the right, page and zoom in the reading line.
+- Sound: the cover, the title large, artist, album and year, then the waveform with what is
+  played in Arc and the times in mono; transport on a mini-bar; the format in the reading line.
+
+![MIDI](imgs/scope.midi.png) ![Table](imgs/scope.table.paper.png) ![HTML](imgs/scope.html.paper.png)
+
+- MIDI: tracks at the left with their colour dot and channel (a muted track faint), a piano roll
+  on bar rules, the play head in Voltage; transport and tempo on a mini-bar.
+- Table: the file name as title, a mono line of rows, columns, separator and encoding; the
+  header with the column name and its inferred type in faint mono; numbers right-aligned in
+  mono; hairlines between rows; the chosen row on the Arc ground; a sum of the chosen numeric
+  column in the reading line.
+- HTML: the page rendered in a centred reading column, preserving its authored layout. The full
+  outline opens on demand; source and rendering are two views of the lens.
+
+![Subtitles](imgs/scope.subtitle.png) ![Binary](imgs/scope.binary.png) ![Text](imgs/scope.text.paper.png)
+
+- Subtitles: the cues as a reading list — number and times in faint mono, the text in reading
+  type, the current cue on the Arc ground — over a thin timeline of the cues with the position
+  in Voltage.
+- Binary: a report page — the file name, a mono identity line (format, machine, kind, signature,
+  size), large light figures (sections, imports, entropy, strings), the sections as one
+  proportional bar with its legend, then the imports by library; the parts of the report are
+  named in the reading line and are lens entries.
+- Text: prose in a reading column of 680, 16/22, no line numbers; code keeps its numbered
+  column and a line pitch of 1.35 times the fixed face size.
+
+### Swag Capture
+
+![Annotating](imgs/capture.annotate.png) ![In its window, French, Papier](imgs/capture.frame.paper.png)
+
+- The editor shows the capture on the ground, a dock of tools at the left, a mini-bar next to the
+  selection and the inspector at the right (foldable). Its compact task controls stand in the top
+  strip, with no band of their own: capture and the library after the command glyph, where work
+  comes in; Save Image… and Copy Image, the editor's one primary action, before the window
+  buttons, where it goes out; the title centred between the two. The library leaves the output
+  out. The picture's own resize handles show only while the pointer is near its edges, so at rest
+  the only handles are the selection's. Every command remains in the lens, including capture
+  modes, recent captures and the library; secondary choices may use adjacent menus. The size and
+  zoom readings at the foot of the editor are quiet menu anchors: size opens image-size commands
+  and zoom opens zoom, actual-size and fit commands. These menus reuse the commands already in
+  the lens.
+- Swag Capture starts in a movable capture window. Its title bar moves and closes it, and another
+  window can take focus while it stays open. The work window offers area, full-screen and
+  active-window capture, video recording, and More Captures for the remaining targets. The
+  picture group has one destination for every still capture: Clipboard, Annotate in Place,
+  or Editor. A settings row groups cursor and delay. The editor and library own recent captures.
+- Minimize to Notification Area is the only entry to resident mode, from the capture window
+  or the editor's lens. A notice confirms that Capture is still running. The icon opens a
+  transient menu with the same capture commands. Opening the capture window or the editor
+  removes the icon. Quit at the end of the menu and the work window's close button both exit.
+- Capture temporarily clears its controls from the screen. Canceling brings back the work
+  window it started from, and a capture already launched from resident mode stays behind the icon.
+  The Editor destination and the in-place editor's Open in Editor action open the full editor.
+  Copy from the capture window brings it back with a preview of the last copied screen capture.
+  In resident mode a notice confirms the copy, and the preview appears when the menu opens.
+  Copy from the editor returns to the editor.
+
+![Resident hub, Encre](imgs/capture.hub.png) ![Hub keyboard selection, Papier](imgs/capture.hub.keyboard.paper.png)
+
+![The same home from the resident icon, French, Papier](imgs/capture.resident.menu.paper.png)
+
+- The capture control starts an image area capture directly, and the adjacent Video action starts
+  a video area capture. The chevron groups image targets, video targets and GIF, then offers delay
+  and cursor choices. Both formats can target the whole desktop, one monitor, an active window or
+  a drawn area. Area selection shows the desktop dimmed, with no roaming rectangle at rest. A
+  drag reveals the chosen zone at full brightness, its 1 px Voltage edge, a mono size chip and a
+  pixel loupe. Hold W to preview the exact window under the pointer and click to choose it; A
+  opts a drawn area into following its window. The keys at the foot stand on floating ground,
+  since the frozen screen can be any picture. Right click while drawing abandons the rectangle
+  and lets the reader draw another; Escape leaves the capture.
+- After a video area is chosen, the selection overlay leaves. A narrow frame and a preparation
+  pill remain over the live desktop, so the target window can be used before Record. A fixed area
+  stays at screen coordinates; a window chosen with W follows that window. The pill shows which
+  behavior is active. Screen and monitor video commands start directly, with the configured
+  countdown. The recording pill stays outside the captured pixels when possible.
+- Editing in place, right after a capture: the desktop stays dimmed and the captured zone
+  stands in full light with a white hairline edge, its size in a mono chip and Arc handles that
+  still move its edges. The annotations are drawn on it directly. One floating bar hangs under
+  the zone (above it, or beside it, when the screen has no room): the tools as glyphs with the
+  chosen one on the Arc ground, the colour, then the destinations in words — Pin, Editor,
+  Save… — and Copy as the primary action, and a faint `×`. The tools end with Pixelate, which
+  hides what must not leave the screen before the copy. The keys stand at the foot: Enter
+  copies and closes, `Ctrl+S` saves, `Esc` cancels.
+
+  ![Editing in place](imgs/capture.inplace.png) ![Editing in place, Papier](imgs/capture.inplace.paper.png)
+- Library: page title, folders as text tabs with mono counts, tags as chips (chosen in Arc),
+  a grid of captures, rating and dates in mono. The lens at rest offers what can be done with
+  the chosen captures — open, export, tags, favourite, move to a folder, delete — and their
+  rating as one row of segments, then what the page shows as another; every other command of
+  the page (view, sort, folders, dates, applications, tags) is one word away. The page keeps no
+  hint line and no footer reminder: `↵` opens, `Del` deletes, `F2` renames, `0–5` rate and `/` filters, and the lens names
+  those keys.
+- Shape editing, per kind: arrow (curve handles, start/end glyph pickers, sizes), callout (inline
+  text, tail handle, font/size/style "Aa" segments), masks (image, blur, pixelation, magnifier,
+  capture as a radio list), step numbers (mini-bar with number stepper and reset), multiple
+  selection (common settings, align, arrange, group), colour popover (recent, palette, exact
+  value, opacity) and quick styles (each a small picture of the shape it draws, in its own
+  colours, the chosen one ringed in Arc, then `+`).
+- Words are typed in place, for every shape that carries some — a text, a callout, the label of a
+  step: a double click, Enter or `F2` lays a field per line over the shape, in its face, size,
+  ink and alignment. Enter breaks the line (a step keeps its label on Enter), `Ctrl+Enter` or a
+  click elsewhere keeps the words as one step of the history, `Esc` lets them go. A rotated shape
+  straightens over `motion_QuickSeconds` while its words are typed, and turns back after.
+- The text mini-bar is compact — colour, face list, size in mono, **B** *I*, the alignments
+  across and down, delete, `•••` — and stands above or below the selection, never over the dock,
+  the inspector or an edge of the capture; while words are typed it stands below them. The
+  inspector keeps the face, the size and the style "Aa" segments.
+- The lens closes with the recent captures as a strip of pictures ended by `Library →`; `↓`
+  reaches the strip, `←` `→` go along it, Enter opens the one ringed in Arc. Library also has its
+  own basic action, so an empty recent strip never removes that route.
+- The inspector shows the presets of the selection's kind (of the tool in hand without a
+  selection; none for a selection of several kinds) in up to two rows across the column: the
+  style in force when no preset carries it, the presets ordered by use, `•••` opening every
+  preset when some are left out, and `+` last. The row is one stop of Tab, entered on the
+  preset in force: `←` `→` go along it, Enter applies the preset ringed in the focus ink, and
+  Enter or `↓` on `•••` opens the popover, where the arrows, Enter and `Esc` go on; `Esc` gives
+  the keys back to the row. The preset in force is named under the row; a right click
+  renames it, replaces it with the current style or removes it. The head rows of the inspector
+  scroll with its settings, which stand 30 apart under TEXT, SHAPE, STROKE, ENDS, EFFECTS and
+  POSITION. Several objects are titled by their kinds ("2 rectangles · 1 text"), what they
+  share first. Library folder tabs give their count in mono.
+- The dock holds eight tools in 30-pixel cells: select, shape (and polygon), arrow (and line),
+  text, callout, draw (and highlighter), step, image (and pixel selection, favourites). A cell
+  with a corner mark lists its group on a click on the mark or a right click; every tool keeps
+  its command, its lens entry and its key, and comes into its cell when used.
+- Every action is reachable from the lens, frequent actions have direct controls, and the lens
+  names the key at the end of the row. A letter is typed when a field holds the focus, so a field keeps it; Tab walks the
+  inspector down its rows and the mini-bar along its controls. The hint line teaches the keys of
+  the mode in force: the tool in hand; the selection (`← ↑ → ↓` nudge, `Ctrl D`, then
+  `↵` for the words of a shape that has some, `Delete` otherwise: four keys are what the room
+  beside the inspector holds); or the words being typed.
+
+  | Keys | Action |
+  | --- | --- |
+  | `Ctrl Space` | the lens |
+  | `I` | fold or unfold the inspector |
+  | `V` `R` `P` `A` `L` `T` `C` `D` `H` `N` `M` `X` `F` | select, shape, polygon, arrow, line, text, callout, draw, highlighter, step, image, pixel selection, favourites |
+  | `← ↑ → ↓`, `Shift` + arrow | nudge the selection 1 px, 10 px |
+  | `Delete` | delete the selection |
+  | `Ctrl D` | duplicate the selection |
+  | `Ctrl G`, `Ctrl Shift G` | group, ungroup |
+  | `]` `[`, `Ctrl ]` `Ctrl [` | forward, backward a step; to the front, to the back (also `PgUp` `PgDn`, `Home` `End`) |
+  | `Ctrl A`, `Esc`, `Ctrl Shift I` | select all, none, invert |
+  | `↵`, `F2` | type the words of the selection; then `Ctrl ↵` keeps them, `Esc` lets them go |
+  | `Ctrl C` `Ctrl X` `Ctrl V` | copy, cut, paste; `Ctrl Shift A` copies the whole picture |
+  | `Ctrl Z`, `Ctrl Y` | undo, redo |
+  | `Ctrl N`, `Ctrl Shift N`, `Ctrl O` | new capture, new from the clipboard, open an image |
+  | `Ctrl S`, `Ctrl Shift S` | save the linked image, save as |
+  | `Ctrl Shift D`, `Ctrl Shift T` | duplicate the capture, flatten it |
+  | `Ctrl +`, `Ctrl -`, `Ctrl 0` | zoom in, out, to 100 % |
+  | `Print`, `Ctrl Print`, `Alt Print`, `Ctrl Shift Print` | capture an area, the screen, the active window, the last area again |
+  | `Ctrl Alt O` | options |
+
+![Arrow, Papier](imgs/capture.edit.arrow.paper.png) ![Callout](imgs/capture.edit.callout.png)
+![Mask](imgs/capture.edit.mask.png) ![Steps](imgs/capture.edit.steps.png)
+![Multiple](imgs/capture.edit.multi.png) ![Colour](imgs/capture.edit.color.paper.png)
+![Area](imgs/capture.area.png) ![Library](imgs/capture.library.png) ![Lens](imgs/capture.lens.paper.png)
+![Recent captures](imgs/capture.recent.png)
+
+- The strip of recent captures, shown on demand at the foot of the editor, offers its three
+  sizes in words above the pictures, and its key, `Ctrl Shift H`, in the View menu. Each capture
+  is a file tile without a caption. Like the library, it fits the whole picture inside the cell
+  at its original aspect ratio. The pointer draws a hairline around the cell, and Arc rings the
+  capture being edited.
+  A capture linked to an image file carries a link chip inside its picture's corner, soft while
+  the image matches and in the caution tone once the capture changed since.
+
+- Quick styles: each preset is a small picture of the shape it draws, in its own colours — a
+  rectangle or an ellipse with its outline, fill and weight, an arrow with its curve and head,
+  "Aa" with its fill and outline, a callout bubble with its tail, a numbered step, a marker stroke,
+  a mask's pattern — in a 38 × 31 cell on the raised ground, corner 6, so that five presets and
+  the cell after them fill the inspector's column. The preset in force has the
+  Arc ring at a 2 px gap; "+" (a hairline cell) saves the selected shape as a new preset. The
+  inspector shows only the row of the tool in use, under its title; never letters, glows or bare
+  outlined squares standing for a shape.
+
+![Quick styles](imgs/capture.presets.png) ![Quick styles, Papier](imgs/capture.presets.paper.png)
+
+### Swag Vault
+
+- The window is a list of vaults under a page title. The two ways to another vault end the
+  title's line: "New Vault" as a secondary button with its `+`, and "Open a File…" in quiet words
+  with its glyph. The vaults follow in two groups, each under a section label with its count in
+  faint mono: the mounted ones first, then the locked ones. A row gives the name 20/600, a mono
+  line of where the container is and how it opens, and a dot (mounted: live; locked: ring); the
+  line does not repeat what the row shows otherwise.
+- A mounted vault stands on the surface ground. Its drive is a large light figure (Inter Light 34)
+  that opens it; a destination too long to read at a glance is named in ordinary words instead.
+  An Arc thread under the words says how full the drive is, with the room left in faint mono, and
+  "Unmount" stands last.
+- A locked vault rests on the ground with a faint chevron. The pointer or the keyboard raises its
+  ground and names what choosing it does, "Unlock". Choosing it unfolds it in place (password,
+  drive, key files link, read-only, primary "Mount"). The unfolded header offers an edit glyph
+  for the password, stored key files and capacity.
+- An empty vault list shows the home. The mark, large and faint, gives the page its centre.
+  A title (22, bold) says that no vault is open, and two soft lines introduce vaults. Under them
+  "New Vault" is the primary action, with "Open a File…" beside it as a secondary button.
+  Under a hairline, a faint hint invites the user to drop a vault file on the window. About
+  describes the algorithms that protect the vault.
+  The home keeps no hint line, and neither does the list of vaults.
+- Create, progress and options are pages with a back link, not tabs: a calm form with the
+  capacity in large type; the randomisation progress as a huge percentage over an Arc line;
+  options as rows with a title, a help paragraph and an Arc switch.
+- Resident mode is an explicit option, off for existing settings. Closing the window hides it
+  behind its notification-area icon while mounts, operations and security monitoring continue.
+  Reducing the window keeps the ordinary taskbar behavior. Activating the icon restores the
+  window; its detached menu offers the window, Open a File, mounted destinations with Open,
+  Unmount and Force Unmount, Unmount All, Options, and Unmount and Quit. These actions share the
+  lens commands. The menu identifies drives by their mount destinations.
+- The list keeps recent vaults during the session, and each can be removed individually. Privacy mode
+  skips saving the vault list, file picker history and startup mounts to disk. The window title shows
+  “Privacy Mode” while it is active.
+- An ordinary unmount retains an occupied drive and reports that it remains accessible. Force
+  Unmount is a separate warning with Cancel as the default; it invalidates open handles and can
+  lose pending application writes. Automatic policies use ordinary unmounts and retain a visible
+  failure when a protected drive remains mounted. Unmount and Quit exits only after all drives
+  close successfully; a partial failure keeps the resident owner available.
+- Session startup is a separate opt-in, available only in resident mode, and opens behind the
+  icon. Protected startup mounts wait for the user's access in the main window. A missing tray
+  always leaves the window accessible. The options viewport clears the title strip and scrolls when longer translations or the window's minimum size require it.
+
+![List](imgs/vault.list.png) ![A locked vault under the pointer](imgs/vault.list.hover.paper.png)
+![Home](imgs/vault.home.paper.png) ![Unlock](imgs/vault.unlock.paper.png)
+![Create](imgs/vault.create.paper.png) ![Progress](imgs/vault.progress.png) ![Options](imgs/vault.options.png)
+![Resident icon menu, Encre](imgs/vault.resident.menu.png)
+
+## Icons
+
+**Command meanings use fixed glyphs.** Application options and preferences always use the
+small gear, `ThemeIcons.Settings`, in the caption, command menu and lens. The sliders glyph,
+`ThemeIcons.Options`, denotes adjustments local to a viewer or task, never the application's
+options page. Reuse these semantic glyphs instead of choosing a similar-looking alternative.
+Different commands shown together use distinct glyphs. Repeated targets carry a distinguishing
+mark, such as the monitor number in Capture.
+
+**Actions inside prose use RichString links.** A localized sentence owns its full layout,
+including the action and the words after it. Use `Gui.LabelFlags.LinkActions` on the label,
+with `<a>` around the interactive words. Enabled actions keep a link-colored underline;
+disabled actions derive their underline from the disabled text ink, at reduced opacity. The rule
+must never be brighter or have greater contrast than the disabled text. Inline rules use
+`label_LinkUnderlineOpacity` (35%) so they stay subordinate to the words. They remain keyboard
+reachable while enabled. Applications do not paint or position a separate button inside a
+sentence; GUI and Pixel own wrapping, baseline alignment, hit testing and state colors.
+
+**Kinds of file.** In every control — listings, menus, breadcrumbs, buttons and the lens — a
+file's glyph carries one quiet hue of its kind: pictures green, films violet, sounds amber, code
+slate, paged documents old rose, archives sand. Folders carry Arc; plain files without a defined
+kind keep the neutral ink. The hue belongs to the glyph, including on hover and selection. The
+name and facts stay neutral, while the row uses the ordinary hover and selection grounds. A cell
+showing a real preview (a poster, a cover, a page) has no glyph and so no hue. Each theme has its
+own set, deepened on Papier. `Theme.icon` assigns these colors, `Theme.fileGlyph` resolves the kind
+from a name, and `Icon.paint` applies the defined color before the control's fallback ink.
+
+![Neutral and tinted kinds in Encre](imgs/scope.tints.png)
+
+![Neutral and tinted kinds in Papier](imgs/scope.tints.paper.png)
+
+Interface icons are outline glyphs on a 16 grid, 1.4 stroke, round caps and joins, no fill except
+for a deliberate dot or play triangle. Application icons keep their two-colour tile (Voltage glyph
+on ink) for the taskbar and the About box; inside a window the glyph is drawn monochrome at low
+opacity.
+
+A glyph is judged at 16 physical pixels at 100 % scale, in both themes, with its pixels enlarged:
+inner marks keep 3 units from their frame, a distinguishing detail sits outside the shared shape,
+and an object is drawn by its silhouette. The rules and their reasons are in
+[design-swag-identity](../../../.agents/skills/design-swag-identity/SKILL.md#draw-the-interface-icons).
+
+## Verifying a surface
+
+Judge surfaces against their reference pictures through fixed-palette golden scenarios. Cover
+Encre and Papier in different scenarios. An unrelated change in a golden is a finding. See
+[validate-swag-changes](../../../.agents/skills/validate-swag-changes/SKILL.md) for the commands.

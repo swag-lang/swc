@@ -492,7 +492,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 ### compiler.codegen.033 — Close the HEVC and H.264 decode-rate gap with FFmpeg
 
-- Evidence: `tools/video-benchmark` decodes generated 1080p streams with one runtime worker.
+- Evidence: `tools/benchmarks/video-benchmark` decodes generated 1080p streams with one runtime worker.
   Swag takes about 1.4 times FFmpeg's single-thread time on H.264 and 1.7 on HEVC. On the HEVC
   stream Swag runs 9.4 billion instructions against FFmpeg's 7.1 under callgrind (1.3 times), so
   roughly half of the time gap is lower throughput per instruction. Release builds carry no safety

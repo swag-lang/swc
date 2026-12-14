@@ -2,8 +2,8 @@
 
 using Core
 
-// Returns the Vulkan descriptor type of a resource kind reflected by [[Shader.Reflection]].
-func descriptorType(kind: Shader.ResourceKind)->VkDescriptorType
+// Returns the Vulkan descriptor type of a resource kind reflected by [[Vulkan.Shader.Reflection]].
+func descriptorType(kind: Vulkan.Shader.ResourceKind)->VkDescriptorType
 {
     switch kind
     {
@@ -20,10 +20,10 @@ func descriptorType(kind: Shader.ResourceKind)->VkDescriptorType
     }
 }
 
-// Returns the Vulkan shader stages of a set of [[Shader.Stage]] values.
-func shaderStages(stages: Shader.StageFlags)->VkShaderStageFlags
+// Returns the Vulkan shader stages of a set of [[Vulkan.Shader.Stage]] values.
+func shaderStages(stages: Vulkan.Shader.StageFlags)->VkShaderStageFlags
 {
-    // The bits of Shader.StageFlags match VkShaderStageFlagBits by contract.
+    // The bits of Vulkan.Shader.StageFlags match VkShaderStageFlagBits by contract.
     return cast(VkShaderStageFlags, cast(u32, stages))
 }
 
@@ -67,7 +67,7 @@ struct PipelineLayoutOptions
 
 // The descriptor set layouts and pipeline layout of a pipeline, built from its reflection.
 //
-// One descriptor set layout is created per set index of the [[Shader.Layout]], including empty
+// One descriptor set layout is created per set index of the [[Vulkan.Shader.Layout]], including empty
 // sets below the highest one, and one push-constant range when the shaders read push constants.
 // The owner destroys the layouts with [[Vulkan.PipelineLayout.destroy]] before the device.
 struct PipelineLayout
@@ -86,7 +86,7 @@ impl PipelineLayout
     // Fails with a [[Vulkan.ResultError]] when the device rejects a layout, or with a
     // [[Core.Errors.UnsupportedFormatError]] for a runtime-sized array with no positive descriptor
     // count or in the push descriptor set. Nothing is left created on failure.
-    func create(vkd: DeviceTable, device: VkDevice, shaders: Shader.Layout, options: PipelineLayoutOptions = {})->PipelineLayout fail
+    func create(vkd: DeviceTable, device: VkDevice, shaders: Vulkan.Shader.Layout, options: PipelineLayoutOptions = {})->PipelineLayout fail
     {
         var result: #returntype
         defer #fail result.destroy(vkd, device)

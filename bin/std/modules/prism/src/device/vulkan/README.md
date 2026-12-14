@@ -2,7 +2,7 @@
 
 `Prism.VulkanDevice` is the one implementation of `Prism.IDevice`. It is built on the Vulkan
 binding module (`std/vulkan`: loader, instance and device tables, `PipelineLayout`) and the shader
-toolchain (`std/shader`: compiler, cache, reflection, remap). Prism never parses SPIR-V and never
+toolchain (`Vulkan.Shader`: compiler, cache, reflection, remap). Prism never parses SPIR-V and never
 writes a binding table by hand. The contract is described in `help/01-device-contract.md` and
 backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no fallback.
 
@@ -47,11 +47,11 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   storage textures the prelude adds `PRISM_STORAGE_TEXTURES`, `PRISM_IMAGE` and `prismImage`;
   with ray queries, `GL_EXT_ray_query`, `PRISM_RAY_QUERY` and `PRISM_ACCELERATION_STRUCTURES`. The
   prelude, and so every cache key, depends on these features.
-- Sources follow `Shader.Dialect.Implicit`: blocks, samplers and varyings may omit their bindings
-  and locations. Each stage is compiled on its own; `Shader.Remap` then gives the uniform blocks
+- Sources follow `Vulkan.Shader.Dialect.Implicit`: blocks, samplers and varyings may omit their bindings
+  and locations. Each stage is compiled on its own; `Vulkan.Shader.Remap` then gives the uniform blocks
   and samplers a pipeline lists their bindings in set 1, and the fragment inputs the locations of
   the vertex outputs of the same name.
-- SPIR-V is cooked by `Shader.Cache` on `Assets.Cook`: a stage is an asset keyed by its text, every
+- SPIR-V is cooked by `Vulkan.Shader.Cache` on `Assets.Cook`: a stage is an asset keyed by its text, every
   file it includes, its defines, the target environment, the compiler and the device features in
   the prelude. The tiers are the local one, `<cacheDirectory>/shaders`; the baked set,
   read-only, `VulkanDeviceOptions.bakedShaders`, else the `SWAG_PRISM_SHADERS` variable, else
@@ -67,7 +67,7 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   frames that are read back and must be exact: the test devices and views turn it off. The renderer gives each material permutation the neutral permutation of
   its pass as fallback (`ShaderKey.fallback`). It samples base colors and alpha coverage from the
   same material and vertex data as the specialized pipeline.
-- The baked set is made by `tools/bake-shaders.swgs`, which opens a device on an empty local
+- The baked set is made by `tools/std/prism/shaders/bake-shaders.swgs`, which opens a device on an empty local
   tier, creates the renderer, its neutral permutations (`Renderer.bakeFallbacks`) and an empty
   frame at one and four samples, then draws every glTF scene of an optional directory at both
   sample counts. Its output is that local tier.

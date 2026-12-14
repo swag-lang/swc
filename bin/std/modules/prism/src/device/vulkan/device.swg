@@ -94,7 +94,7 @@ struct GpuMemoryBudgetError
 // Where the device has them, it also enables storage images of the extended formats
 // (`storageTextures`), and acceleration structures with ray queries (`rayQuery`); [[Prism.IDevice.features]]
 // reports what it found. Shaders arrive as GLSL 4.50 written against the Prism prelude. Their
-// SPIR-V is a cooked asset ([[Shader.Cache]]): the device finds it in its tiers (the local one under
+// SPIR-V is a cooked asset ([[Vulkan.Shader.Cache]]): the device finds it in its tiers (the local one under
 // `cacheDirectory`, the baked set shipped with the program, a shared one), and otherwise compiles
 // it with shaderc when the library is installed; it then gives the uniform blocks and samplers of
 // [[Prism.PipelineDesc]] their bindings by name. A pipeline whose shaders no tier holds and that
@@ -151,7 +151,7 @@ struct VulkanDevice
     queryPools: Array!{VulkanQueryPool}
     structures: Array!{VulkanStructure}
 
-    shaderCache:    Shader.Cache
+    shaderCache:    Vulkan.Shader.Cache
     shaderFeatures: String     // Device features in every shader key.
     pipelineCache:  VkPipelineCache
     cookThread:     Swag.Executor     // Where the shaders of fallback pipelines cook, one at a time.
@@ -240,7 +240,7 @@ impl VulkanDevice
     }
 
     // Returns the cache of the cooked shaders of the device.
-    mtd shaders()->*Shader.Cache => ref .shaderCache
+    mtd shaders()->*Vulkan.Shader.Cache => ref .shaderCache
 
     mtd opDrop()
     {
@@ -262,6 +262,13 @@ impl VulkanDevice
             .vki.vkDestroyInstance(.instance, null)
         }
     }
+}
+
+// Returns the number of shader compilations performed by the active device.
+internal func shaderCompileCount(device: IDevice)->u64
+{
+    let vulkan = assume cast(*VulkanDevice, device)
+    return vulkan.shaders().stats().compiled
 }
 
 #[Swag.CallingConvention(.C)]

@@ -1,0 +1,50 @@
+#global public
+#global namespace Shader
+
+using Core
+
+// A preprocessor definition that selects a shader variant.
+struct Define
+{
+    public
+    {
+        name:  string          // Macro name.
+        value: string = ""     // Macro body; empty defines the name without a value.
+    }
+}
+
+// The rules a GLSL source is written to.
+enum Dialect
+{
+    // GLSL for Vulkan: every resource has a set and a binding, every stage interface variable a
+    // location, and push constants and separate images and samplers are available.
+    Vulkan
+
+    // GLSL for Vulkan whose uniform blocks, samplers and interface variables may omit their
+    // bindings and locations. The compiler numbers them itself in each stage, keeps every name,
+    // and leaves the numbers to [[Vulkan.Shader.Remap]], which matches the stages of a pipeline by name.
+    Implicit
+}
+
+// The input of one shader compilation: GLSL text, its stage and its variant definitions.
+//
+// Every field is borrowed for the duration of a call. A [[Vulkan.Shader.Cache]] expands the
+// `#include "name"` lines of the text before it compiles; [[Vulkan.Shader.Compiler.compile]] alone
+// does not.
+struct Source
+{
+    public
+    {
+        text:       string                     // GLSL source text.
+        stage:      Stage                      // Stage the text implements.
+        entryPoint: string  = "main"           // Name of the entry point function.
+        fileName:   string  = "shader"         // Name reported in diagnostics.
+        defines:    [..] const Define = []     // Variant definitions, in any order.
+        dialect:    Dialect = .Vulkan          // Rules the text follows.
+        features:   string  = ""               // Device features that change the compiled code beyond the text; part of the cook key.
+    }
+}
+
+// Target every compilation produces: the Vulkan version and the SPIR-V version, part of each
+// cook key.
+const TargetEnvironment = "vulkan1.3 spirv1.6"

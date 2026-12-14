@@ -12,13 +12,13 @@ rightmost. An error, a question, a prompt, a form, a file box and an About box d
 their content.
 
 The visual target is the Dialogs section of the Silence charter,
-[backlog/design/silence/README.md](../../../backlog/design/silence/README.md#dialogs), with its pictures
-[dialogs.ink](../../../backlog/design/silence/imgs/dialogs.ink.png),
-[dialogs.paper](../../../backlog/design/silence/imgs/dialogs.paper.png) and, for the file box in every
-mode, [dialogs.file.modes.paper](../../../backlog/design/silence/imgs/dialogs.file.modes.paper.png) and
-[dialogs.file.modes.ink](../../../backlog/design/silence/imgs/dialogs.file.modes.ink.png). What still
+[docs/design/silence/README.md](../../../docs/design/silence/README.md#dialogs), with its pictures
+[dialogs.ink](../../../docs/design/silence/imgs/dialogs.ink.png),
+[dialogs.paper](../../../docs/design/silence/imgs/dialogs.paper.png) and, for the file box in every
+mode, [dialogs.file.modes.paper](../../../docs/design/silence/imgs/dialogs.file.modes.paper.png) and
+[dialogs.file.modes.ink](../../../docs/design/silence/imgs/dialogs.file.modes.ink.png). What still
 differs from those pictures is tracked in
-[design.silence.md](../../../backlog/design/silence/design.silence.md).
+[design.silence.md](../../../backlog/design.silence.md).
 
 Other skills govern the parts around the box:
 
@@ -84,7 +84,7 @@ without its line in `src/lang/<tag>/gui.tweak` ships half translated, and nothin
 Do not surround referenced names, commands or values with quotation marks in a title or message,
 in any language. Use a quiet text-ink difference, or give a long name its own line. Keep the name
 readable and non-interactive; preserve quotation marks that are part of the user's actual data.
-See [References inside messages](../../../backlog/design/silence/README.md#references-inside-messages).
+See [References inside messages](../../../docs/design/silence/README.md#references-inside-messages).
 
 ## Give Important Messages A Status Glyph
 
@@ -189,15 +189,15 @@ stacked with `VerticalCenter` are centred as a group and both start on the left 
 
 ## Verify
 
-1. `tools/std.bat dm test gui --test-file dialogs.charter.swg --test-file dialogs.layout.swg`,
+1. `python tools/tool.py std dm test gui --test-file dialogs.charter.swg --test-file dialogs.layout.swg`,
    plus the test file of the dialog whose behaviour changed.
 2. Review the `dialogs.*` goldens in `bin/std/modules/gui/src/tests/goldens/`, **in Encre and in
    Papier, each as a whole screen against its charter picture**, not only the diff. Check: no
    band, no cross, the title on the first line, the primary rightmost, the bottom-left slot empty
    or holding its one quiet control, and one left edge. A golden that changed in a part you did
    not touch is a finding. Promote each reviewed `.actual.png` on its own by moving it over its
-   golden. Never run `tools/goldens.bat accept`, which promotes everything on disk.
-3. `tools/examples.bat run gui9`, the dialogs instrument. It opens every predefined box,
+   golden. Never run `python tools/tool.py goldens accept`, which promotes everything on disk.
+3. `python tools/tool.py examples run gui9`, the dialogs instrument. It opens every predefined box,
    every mode of the file box and its two questions, and the file browser composite. **Look at
    each one.** An assertion cannot see an action row wider than its content, or two left edges
    that nearly agree.

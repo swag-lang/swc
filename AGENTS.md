@@ -44,15 +44,15 @@ Build/test guidance is in the two skills named below;
 prefer a focused command for the changed behavior over a repository-wide test pass.
 For routine validation under `bin/`, use `swc.exe` with `-bc release`. For `bin/std` and
 `bin/apps` coverage, use
-`tools/coverage.bat -Configuration release` (`functional` by default), narrowed with
-`-Workspace` and `-Module` as needed. See [Prompt 1](backlog/repo.prompts.md#1-repository-health-reset)
+`python tools/tool.py coverage --configuration release` (`functional` by default), narrowed with
+`--workspace` and `--module` as needed. See [Prompt 1](backlog/repo.prompts.md#1-repository-health-reset)
 for the repository health campaign, which uses the Release compiler and validates the
 Windows `release` and `devmode` program configurations before testing Linux in Release.
 After every Swag Capture change, finish by building its Release application in the main checkout:
-`tools\apps.bat build swagcapture -bc release`.
+`python tools/tool.py apps build swagcapture -bc release`.
 Use `swc.dm.exe` for a focused reproducer when a compiler defect is suspected.
 Use `-bc devmode` for a focused comparison when a failure may be specific to the Release program
-configuration. `-Configuration` and `-bc` select the compiled program configuration independently
+configuration. `--configuration` and `-bc` select the compiled program configuration independently
 of the compiler executable. Tag large scale-boundary tests with `stress` for focused selection.
 The `functional` pass includes them.
 Select `goldens`, smoke and integrations for the validation needs described in
@@ -66,7 +66,7 @@ Choose the theme arbitrarily once when writing each golden test and keep that ch
 Cover the other theme in different tests, never in a palette loop within the same golden test.
 Use the checkout-local `bin\\swc.exe` or `bin\\swc.dm.exe` when multiple worktrees may be
 present. Treat [bin/help/](bin/help/) as generated output: edit its source under `bin/reference` or the
-relevant module, then regenerate it through `tools/help.bat`.
+relevant module, then regenerate it through `python tools/tool.py docs`.
 
 Keep `SWC_BUILD_NUM` in [src/Main/Version.h](src/Main/Version.h) at its current value during
 ordinary compiler changes. Change it only for an explicit release or cache-identity decision.
@@ -79,7 +79,7 @@ Before changing code, tests, examples, or build files, read and follow
 Before selecting or running builds, tests, configurations, consumers, smokes, or golden checks,
 also read and follow
 [validate-swag-changes](.agents/skills/validate-swag-changes/SKILL.md). Validation is chosen from
-the behavior changed; `tools/tests.bat` no longer derives a campaign from the working tree.
+the behavior changed; `python tools/tool.py tests` no longer derives a campaign from the working tree.
 
 Before adding or changing any Swag source (`.swg` or `.swgs`), including tests,
 examples, scripts, and documentation code samples, also read and follow
@@ -106,7 +106,7 @@ When the change touches a brand asset, a stylesheet, a page layout, an icon, a c
 the editor theme, also read and follow
 [design-swag-identity](.agents/skills/design-swag-identity/SKILL.md): the mark, the
 palette, and the 45 degree cut are one system. Every GUI surface under `bin/` follows the Silence
-charter in [backlog/design/silence/README.md](backlog/design/silence/README.md), whose six laws that skill states.
+charter in [docs/design/silence/README.md](docs/design/silence/README.md), whose six laws that skill states.
 
 When the change touches a GUI theme or a control's look — a palette token, a semantic color,
 a measure, the way a widget picks its colors or draws a state, the property grid's marks, or a
@@ -131,7 +131,7 @@ inspect it from a tool. Follow the [command contract](.agents/skills/design-swag
 for canonical names, target ownership, typed arguments, and validation.
 
 When adding or changing an application action, including in a viewer, follow
-[Command identity and execution](backlog/design/silence/README.md#command-identity-and-execution).
+[Command identity and execution](docs/design/silence/README.md#command-identity-and-execution).
 Route each discrete application action through one named `Core.Commands` operation shared by
 Lens, direct controls, and MCP. Use the Core command-line helpers for its arguments so a command
 line or console can invoke the same operation by name.

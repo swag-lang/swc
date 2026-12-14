@@ -67,6 +67,76 @@ class ToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.invoke(['goldens', 'unexpected'])
 
+    def test_coverage_keeps_suite_configuration_and_failure_boundaries(self):
+        test = self.root / 'bin/apps/modules/scope/src/tests/cases/golden/menu with spaces.swg'
+        test.parent.mkdir(parents=True)
+        test.write_text('#[Swag.TestTag("golden")]\n#test {}\n')
+        for suite, configuration, excludes_goldens in (
+            ('functional', 'release', True), ('fast', 'release', True),
+            ('full', 'release', False), ('full', 'devmode', True),
+        ):
+            result = self.invoke(['coverage', '--suite', suite, '--configuration', configuration],
+                                 windows=True, result=7)
+            self.assertEqual(result, 1)
+            self.assertTrue(self.keep_going)
+            self.assertEqual([stage.name for stage in self.stages], ['std', 'apps'])
+            for stage in self.stages:
+                self.assertEqual(tool.option_value(stage.command, ('-bc',), None), configuration)
+                self.assertEqual('!golden' in stage.command, excludes_goldens)
+
+        self.invoke(['coverage', 'dm', '--suite', 'goldens', '--workspace', 'apps',
+                     '--test-file', test.name, '--workers', '2'], windows=True)
+        stage, = self.stages
+        self.assertTrue(stage.command[0].endswith('swc.dm.exe'))
+        self.assertEqual(stage.name, 'apps-scope')
+        self.assertEqual(tool.option_value(stage.command, ('--test-file',), None), test.name)
+        self.assertEqual(tool.option_value(stage.command, ('-bc',), None), 'release')
+        self.assertEqual(self.environment['SWAG_RUNTIME_THREADS'], '2')
+        with self.assertRaisesRegex(ValueError, 'goldens suite needs'):
+            self.invoke(['coverage', '--suite', 'goldens', '--configuration', 'devmode'])
+
+    def test_coverage_parity_discovers_render_tests(self):
+        case = self.root / 'bin/std/modules/pixel/src/tests/cases/integration/parity.ogl.swg'
+        case.parent.mkdir(parents=True)
+        case.write_text('#[Swag.TestTag("integration.renderer.opengl")]\n#test {}\n')
+        self.invoke(['coverage', '--suite', 'parity'], windows=True)
+        stage, = self.stages
+        self.assertEqual(stage.name, 'std-pixel')
+        self.assertIn('integration.renderer.opengl', stage.command)
+
+    def test_documentation_and_script_entry_points(self):
+        self.invoke(['docs', 'dm', '-bc', 'release'], windows=True)
+        linux, std, reference = self.stages
+        self.assertEqual(tool.option_value(linux.command, ('--os',), None), 'linux')
+        self.assertTrue(tool.option_value(std.command, ('--workspace',), '').endswith('std'))
+        self.assertTrue(tool.option_value(reference.command, ('--workspace',), '').endswith('reference'))
+        for stage in self.stages:
+            self.assertIn('doc', stage.command)
+            self.assertTrue(stage.command[0].endswith('swc.dm.exe'))
+
+        source = self.root / 'bin/examples/scripts/drawing.swgs'
+        source.parent.mkdir(parents=True)
+        source.touch()
+        self.invoke(['scripts', 'run', 'drawing', '--run-arg', 'two words'])
+        stage, = self.stages
+        self.assertEqual(stage.command[1], 'run')
+        self.assertEqual(tool.option_value(stage.command, ('--run-arg',), None), 'two words')
+        self.invoke(['scripts'])
+        stage, = self.stages
+        self.assertEqual(stage.command[1], 'smoke')
+
+    def test_vault_restores_release_build_after_integration_failure(self):
+        compiler = self.root / 'bin/swc.exe'
+        with patch.object(tool, 'execute', return_value=0) as execute, \
+             patch.object(tool, 'package_vault') as package, \
+             patch.object(tool.subprocess, 'call', return_value=7):
+            self.assertEqual(tool.run_vault_integration(compiler, self.root / 'bin', [], {}), 7)
+        first, restore = [call.args[0][0].command for call in execute.call_args_list]
+        self.assertIn('vault.integration', first)
+        self.assertNotIn('vault.integration', restore)
+        self.assertEqual(tool.option_value(restore, ('-bc',), None), 'release')
+        self.assertEqual(package.call_count, 2)
+
     def test_functional_pass_uses_same_suites_on_both_hosts(self):
         for workspace, tag in (('std', 'golden'), ('std', 'stress'), ('apps', 'golden'), ('reference', 'stress')):
             path = self.root / f'bin/{workspace}/modules/fixture/src/tests/cases/{tag}.swg'
@@ -258,7 +328,7 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(witness.command[-4:], ['--build-cfg', 'release', '--workers', '6'])
             determinism = next(stage for stage in self.stages if stage.name == 'workspace-parallel-determinism')
             self.assertTrue(determinism.command[1].endswith('parallel-determinism.py'))
-            self.assertEqual(determinism.command[-4:], ['--build-cfg', 'release', '--workers', '6'])
+            self.assertEqual(determinism.command[-5:], ['--build-cfg', 'release', '--workers', '6', '--compare-serial'])
 
     def test_workers_and_explicit_runtime_override(self):
         for workers, expected in (('1', '1'), ('2', '2'), ('0', str(os.cpu_count() or 1)), ('8', '8')):

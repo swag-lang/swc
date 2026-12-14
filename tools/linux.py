@@ -30,10 +30,7 @@ if [ "$configuration" = release ]; then compiler=$SWC_COMPILER; fi
 case "$action" in
     shell)
         printf 'Swag Linux: %s\nCompiler: %s\n' "$source" "$compiler"
-        printf 'Use the same launchers and arguments as Windows: apps.bat build swagscope\n'
-        printf 'Also: apps.bat test swagscope --test-file commandpresentation.swg\n'
-        printf '      apps.bat run swagscope\n'
-        source <(python3 -c "import sys; sys.stdout.write(sys.stdin.read().replace(chr(13), ''))" < tools/linux-shell.sh)
+        printf 'Workspace commands: python3 tools/tool.py apps build swagscope\n'
         exec bash -i
         ;;
     sync)

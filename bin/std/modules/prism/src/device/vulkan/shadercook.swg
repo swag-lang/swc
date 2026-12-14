@@ -212,27 +212,27 @@ impl VulkanDevice
     {
         // Blocks and samplers get the bindings of their position in the description, in set one;
         // fragment inputs take the locations of the vertex outputs of the same name.
-        var bindings: Array!{Shader.BindingAssignment}
+        var bindings: Array!{Vulkan.Shader.BindingAssignment}
         for name, index in state.uniformBlocks
         {
-            bindings.add(Shader.BindingAssignment{deref name, 1, cast(u32, index)})
+            bindings.add(Vulkan.Shader.BindingAssignment{deref name, 1, cast(u32, index)})
         }
 
         for name, unit in state.samplers
         {
-            bindings.add(Shader.BindingAssignment{deref name, 1, VulkanLegacyUnitBinding + cast(u32, unit)})
+            bindings.add(Vulkan.Shader.BindingAssignment{deref name, 1, VulkanLegacyUnitBinding + cast(u32, unit)})
         }
 
-        let vertexOutputs = try Shader.Reflection.parse(vertex.toSlice())
-        var locations: Array!{Shader.LocationAssignment}
+        let vertexOutputs = try Vulkan.Shader.Reflection.parse(vertex.toSlice())
+        var locations: Array!{Vulkan.Shader.LocationAssignment}
         for output in vertexOutputs.outputs
         {
-            locations.add(Shader.LocationAssignment{output.name, output.location})
+            locations.add(Vulkan.Shader.LocationAssignment{output.name, output.location})
         }
 
-        try Shader.Remap{bindings: bindings.toSlice()}.apply(vertex.toSlice())
-        try Shader.Remap{bindings: bindings.toSlice(), inputs: locations.toSlice()}.apply(fragment.toSlice())
-        let stages: [2] Shader.Reflection = [try Shader.Reflection.parse(vertex.toSlice()), try Shader.Reflection.parse(fragment.toSlice())]
+        try Vulkan.Shader.Remap{bindings: bindings.toSlice()}.apply(vertex.toSlice())
+        try Vulkan.Shader.Remap{bindings: bindings.toSlice(), inputs: locations.toSlice()}.apply(fragment.toSlice())
+        let stages: [2] Vulkan.Shader.Reflection = [try Vulkan.Shader.Reflection.parse(vertex.toSlice()), try Vulkan.Shader.Reflection.parse(fragment.toSlice())]
 
         var result: #returntype
         defer #fail .destroyPipelineNow(ref result)

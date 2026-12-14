@@ -5,7 +5,7 @@ SIGGRAPH 2016) of the GGX lobe that `Prism.LtcTable` reads and Prism shades rect
 and tube lights with. It was fitted for this repository, from no third-party table, by:
 
 ```sh
-python3 tools/prism-ltc.py fit --output bin/std/modules/prism/src/lighting/tables/ltc.ggx.bin --size 64 --samples 32
+python3 tools/std/prism/fit-ltc.py fit --output bin/std/modules/prism/src/lighting/tables/ltc.ggx.bin --size 64 --samples 32
 ```
 
 with Python 3.13.18, numpy 2.5.3 and scipy 1.18.1, in about seven minutes on one core.
@@ -18,6 +18,6 @@ file holds 64 by 64 entries of four little-endian 32-bit floats, roughness faste
 the view angle whose cosine is `1 - (j / 63)^2`, column `i` the perceptual roughness `i / 63`,
 and each entry the inverse matrix divided by its middle element, as m00, m02, m20, m22.
 
-`python3 tools/prism-ltc.py check --table <file>` compares the table with a brute-force
+`python3 tools/std/prism/fit-ltc.py check --table <file>` compares the table with a brute-force
 integration of the lobe over a few rectangles; the functional test `ltc.swg` does the same from
 Swag.

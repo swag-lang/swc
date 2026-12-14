@@ -1,9 +1,9 @@
 // @LICENCE: Unicode-3.0
 // @ORIGIN: Unicode 17.0.0 CaseFolding.txt
 // @MODIFIED: Generated from the UCD input for Swag.
-// @NOTICE: /bin/std/modules/core/tools/data/NOTICE.md
+// @NOTICE: /tools/std/core/casefold/data/NOTICE.md
 
-// Generated from tools/data/CaseFolding.txt by tools/generate_casefold.py.
+// Generated from tools/std/core/casefold/data/CaseFolding.txt by tools/std/core/casefold/generate-casefold.py.
 // Keep the ranges sorted by their first source code point.
 #global namespace Unicode
 #global internal

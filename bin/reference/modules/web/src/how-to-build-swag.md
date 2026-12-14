@@ -43,7 +43,7 @@ All intermediate C++ files stay under the repository's `.tmp/x64` tree.
 Run this once from the repository root:
 
 ```text
-tools\setup.bat
+python tools/tool.py setup
 ```
 
 Open a new terminal afterward. The script adds `bin` to the user `PATH` and sets
@@ -66,9 +66,9 @@ later, and Linux 5.9 or later. Build the release compiler outside the checkout, 
 runtime beside it, and register it in your Bash or Zsh profile:
 
 ```text
-python3 tools/linux-build.py --build-dir "$HOME/swc-build/release" --configuration release
+python3 tools/tool.py compiler --build-dir "$HOME/swc-build/release" --configuration release
 cp -a bin/runtime/. "$HOME/swc-build/release/runtime/"
-tools/setup.sh --install --compiler "$HOME/swc-build/release/swc"
+python3 tools/tool.py setup --install --compiler "$HOME/swc-build/release/swc"
 ```
 
 Use `--configuration devmode` for the compiler with internal validation, which produces
@@ -84,14 +84,13 @@ swc new module hello
 swc run -w hello -m hello
 ```
 
-`tools/tool.py` is the shared engine behind the Windows `.bat` launchers, so the
-commands in the next section run on Linux as `python3 tools/tool.py <command>` with the
-same arguments. For the Windows toolchain from Linux, WSL, and cross-compilation, see
+The repository runner is `tools/tool.py`. Use `python` on Windows and `python3` on Linux
+with the same arguments. For the Windows toolchain from Linux, WSL, and cross-compilation, see
 `tools/README.md` in the repository.
 
 ## Validate your build
 
-`tools\unittests.bat dm cpp` runs the compiler's internal tests and `tools\tests.bat dm` runs the
+`python tools/tool.py unittests dm cpp` runs the compiler's internal tests and `python tools/tool.py tests dm` runs the
 default campaign. The repository's
 [agent guide](https://github.com/swag-lang/swc/blob/master/AGENTS.md) states which validation fits
 which kind of change.
@@ -101,20 +100,11 @@ which kind of change.
 After a DevMode build, regenerate the complete documentation site with:
 
 ```text
-tools\help.bat dm
+python tools/tool.py docs dm
 ```
 
-On Linux, run the two `swc doc` commands that the launcher wraps:
-
-```text
-swc.dm doc --workspace bin/std --doc-output-dir bin/help --rebuild
-swc.dm doc --workspace bin/reference --doc-output-dir bin/help --rebuild
-```
-
-Either route writes the documentation to `bin/help/`, beside the compiler and standard modules.
-Open `bin/help/index.html` to browse it locally.
-
-It rebuilds the brand assets, standard-library API pages, runtime API,
-language reference, and editorial pages. It deletes existing root HTML files in
-`bin/help` first, so edit their sources under `bin/reference`, `bin/runtime`,
-`bin/std`, or `bin/examples` rather than editing generated HTML.
+Use `python3 tools/tool.py docs dm` on Linux. Open `bin/help/index.html` to browse the
+generated standard-library and runtime APIs, language reference, and editorial pages.
+Edit the sources under `bin/reference`, `bin/runtime`, `bin/std`, or `bin/examples`.
+For a focused rebuild, pass `--workspace std` or `--workspace reference`, optionally
+with `--workspace-module <name>`.

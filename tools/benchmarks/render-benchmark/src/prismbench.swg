@@ -40,12 +40,17 @@ struct Options
     environmentRotation:  f32                                // Degrees the environment turns counter-clockwise about +Y, seen from above.
     exposure:             f32 = 1                            // Factor applied to scene radiance before tone mapping.
     toneMapper:           Prism.ToneMapper = .PbrNeutral     // Curve from exposed radiance to the display range.
+    localStrength:        f32 = -1                           // Local tone mapping strength with metered exposure; negative for the preset's value.
+    renderScale:          f32 = -1                           // Largest share of the output dimensions to render; nonpositive for the preset's value.
+    solarHour:            f32 = -1                           // Enable the procedural sky at this hour; negative for the scene's lighting.
+    fog:                  bool                               // Whether the renderer draws volumetric fog at the active preset's budget.
     headlight:            f32                                // Irradiance of the camera-following light; zero for none.
     shadows:              bool = true                        // Whether punctual lights cast shadows.
     screenSpace:          bool                               // Whether the screen-space lighting runs: occlusion, reflections and diffuse light.
     screenDiffuse:        bool = true                        // Whether screen-space diffuse rays run when screen-space lighting is on.
     screenReflections:    bool = true                        // Whether screen-space reflection rays run when screen-space lighting is on.
     tracedReflections:    bool                               // Whether reflections are traced through the scene too, with `-screen-space`, where the device traces rays.
+    emissiveLights:       bool                               // Whether emissive triangles light opaque surfaces through ReSTIR.
     samples:              u32 = 4                            // Samples per pixel of the scene color.
     antiAliasing:         bool                               // Whether temporal anti-aliasing resolves a jittered frame, with `-screen-space`.
     screenRoughness:      f32 = -1                           // Roughest surface whose traced reflections keep the screen-space hits; negative for Prism's default.
@@ -172,12 +177,30 @@ func renderSettings(options: Options)->Prism.RenderSettings
     result.screenSpace.enabled  = options.screenSpace
     result.screenSpace.diffuse.enabled = options.screenSpace
     result.tracedReflections.enabled   = options.tracedReflections
+    result.emissiveLights              = options.emissiveLights
     result.samples                     = Math.max(options.samples, 1)
     result.screenSpace.antiAliasing.enabled = options.antiAliasing
     result.globalIllumination = probeSettings(options)
     applyQuality(ref result, options.quality)
     result.screenSpace.diffuse.enabled     = result.screenSpace.diffuse.enabled and options.screenDiffuse
     result.screenSpace.reflections.enabled = result.screenSpace.reflections.enabled and options.screenReflections
+    result.volumetricFog.enabled           = options.fog
+
+    if options.localStrength >= 0
+    {
+        result.autoExposure.localStrength = options.localStrength
+    }
+
+    if options.renderScale > 0
+    {
+        result.resolution.maxScale = options.renderScale
+    }
+
+    if options.solarHour >= 0
+    {
+        result.solarSky = {enabled: true, hour: options.solarHour}
+    }
+
     return result
 }
 
@@ -263,11 +286,28 @@ func firstFramePlayers(scene: Prism.Scene)->Array!{Prism.AnimationPlayer}
 //
 // A job that belongs to another is named `parent/job`. Passes or jobs of one name in a frame,
 // such as the shadow views or the culling batches, count as one, their sum.
-func profileJson(stats: Prism.FrameStats)->String
+func profileJson(stats: Prism.FrameStats, device: Prism.DeviceFeatures = {})->String fail
 {
-    func timing(recent: Prism.TimingStats)->String => Format.toString("{\"median\":%{f4},\"p95\":%{f4}}", recent.median, recent.p95)
+    func timing(recent: Prism.TimingStats)->String
+    {
+        return Format.toString("{\"median\":%{f4},\"p95\":%{f4},\"samples\":%}",
+                               recent.median, recent.p95, recent.samples)
+    }
 
-    var result = Format.toString("{\"gpu_timed\":%,\"frame\":%,\"cpu\":%,\"gpu\":%,\"critical_path\":%,",
+    var result = String.from("{")
+    if device.identity.count
+    {
+        var encoder: Serialization.Encoder!{Serialization.Write.Json}
+        var identity: ConcatBuffer
+        let writer: Serialization.IEncoder = ref encoder
+        try writer.start(ref identity)
+        writer.writeString(device.identity)
+        try writer.end()
+        result += Format.toString("\"device\":%,\"ray_query\":%,\"async_compute\":%,",
+                                   identity.toString(), device.rayQuery, device.asyncCompute)
+    }
+
+    result += Format.toString("\"gpu_timed\":%,\"frame\":%,\"cpu\":%,\"gpu\":%,\"critical_path\":%,",
                                  stats.gpuTimed ? "true" : "false", timing(stats.recentFrame), timing(stats.recentCpu),
                                  timing(stats.recentGpu), timing(stats.recentCriticalPath))
     result += Format.toString("\"last\":{\"frame_ms\":%{f4},\"cpu_ms\":%{f4},\"jobs_ms\":%{f4},\"wait_ms\":%{f4},\"gpu_ms\":%{f4},\"passes_ms\":%{f4}},",
@@ -383,7 +423,7 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
     try image.save(output)
 
     // The profile covers the measured frames, before the matte adds one.
-    Console.println("profile ", profileJson(view.frameStats()))
+    Console.println("profile ", try profileJson(view.frameStats()))
 
     // A frame over white beside a frame over black gives the coverage of every pixel, as the
     // background shows through it: transmissive surfaces show the background they refract.
@@ -630,7 +670,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
 
     deref stage = "save"
     try image.save(output)
-    Console.println("profile ", profileJson(renderer.frameStats()))
+    Console.println("profile ", try profileJson(renderer.frameStats(), device.features()))
     Console.println("ok load=", options.load, " device_us=", opened, " vulkan_device_us=", deviceOpened, " import_us=", imported, " upload_us=", uploaded,
                     " first_frame_us=", first, " data_ready_us=", frames > 1 ? ready : first, " full_detail_us=", full, " frames_to_full=", frames,
                     " settle_frames=", options.settleFrames,
@@ -906,6 +946,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.screenSpace.enabled         = options.screenSpace
     settings.screenSpace.diffuse.enabled = options.screenSpace
     settings.tracedReflections.enabled   = options.tracedReflections or options.probeRayQueries
+    settings.emissiveLights              = options.emissiveLights
     settings.samples                     = Math.max(options.samples, 1)
     settings.screenSpace.antiAliasing.enabled = options.antiAliasing
     applyQuality(ref settings, options.quality)
@@ -970,6 +1011,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
 
     deref stage = "save"
     try image.save(output)
+    Console.println("profile ", try profileJson(renderer.frameStats(), device.features()))
 
     // The full frames, then the frames of the punctual lights alone.
     for pass in 2
@@ -981,6 +1023,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
             // The direct light has no bounce: the probe volume and the light of the screen are off.
             settings.globalIllumination.enabled = false
             settings.screenSpace.enabled        = false
+            settings.emissiveLights             = false
             settings.toneMapper = .PbrNeutral
             settings.exposure   = {options.exposure}
             renderer.settings   = settings

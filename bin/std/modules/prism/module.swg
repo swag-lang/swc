@@ -98,7 +98,8 @@ Shaders evaluate it with [[Prism.Environment.glslSource]], after the Khronos glT
 The renderer lights every scene this way: with a procedural neutral studio by default, or with
 the image given to [[Prism.Renderer.setEnvironment]]. Baked environments are kept on disk, keyed
 by their image, their options, the device and the filter shaders, so that a later run uploads
-them instead of baking them again ([[Prism.RendererOptions]]). Its materials follow the Sample Viewer
+them instead of baking them again ([[Prism.RendererOptions]]); a worker writes them, and the
+local budget of the cook cache evicts the least recently used. Its materials follow the Sample Viewer
 too, from the metallic-roughness core to every ratified `KHR_materials_*` extension. Each
 combination of features has its own shaders. Interactive views build these in the background.
 

@@ -10,11 +10,11 @@ func freshCacheDirectory()->String
     return Path.combine(Env.getSpecialDirectory(.Temp), name)
 }
 
-// Opens `cook` on `directory`, its one tier.
-func openCook(cook: *Cook.Cache, directory: string)
+// Opens `cook` on `directory`, its one tier, which keeps at most `budget` bytes (zero for no bound).
+func openCook(cook: *Cook.Cache, directory: string, budget: u64 = 0)
 {
     let tiers: [1] Cook.Tier = [{path: directory}]
-    cook.open({tiers: tiers})
+    cook.open({tiers: tiers, localBudget: budget})
 }
 
 // Returns a key that depends on `value`.
@@ -37,8 +37,57 @@ func payloadBytes(count: u64, seed: u8)->Array!{u8}
     return result
 }
 
+// Returns `count` bytes of noise that depend on `seed`, which compression does not shrink: every
+// pack of the same count has the same size.
+func noiseBytes(count: u64, seed: u32)->Array!{u8}
+{
+    var result: #returntype
+    result.resize(count)
+    var state = seed * #wrap 2654435761 + #wrap 1
+    for i in count
+    {
+        state     = state * #wrap 1664525 + #wrap 1013904223
+        result[i] = cast(u8, state >> 24)
+    }
+
+    return result
+}
+
+// Hands a copy of `payload` to `cache`, to write on a worker as the result of `kind` and `key`.
+func writeCopy(cache: *EnvironmentCache, kind: BakeKind, key: Cook.Key, payload: [..] const u8)
+{
+    var bytes: Array!{u8}
+    bytes.add(payload)
+    cache.write(kind, key, #move bytes)
+}
+
+// Writes `payload` under `key` and waits until it is on disk.
+func writeNow(cache: *EnvironmentCache, key: Cook.Key, payload: [..] const u8)
+{
+    writeCopy(cache, .Environment, key, payload)
+    cache.wait()
+}
+
+// Returns the size of the file `path`.
+func fileSize(path: string)->u64
+{
+    let info = expect File.info(path)
+    return info.size
+}
+
+// Returns whether the file `path` holds `bytes`.
+func sameBytes(path: string, bytes: [..] const u8)->bool
+{
+    let read = expect File.readAllBytes(path)
+    return read.toSlice() == bytes
+}
+
+// Waits long enough for the next write time to differ, which orders eviction.
+func pause() => Threading.Thread.sleep(Time.Duration.fromMilliseconds(20))
+
 // A payload written under a key reads back from a cooked pack, under that key and kind only, as
-// a second cache over the same directory finds it.
+// a second cache over the same directory finds it once the write is done. A read of the cache that
+// wrote it waits for the write.
 #test
 {
     let directory = freshCacheDirectory()
@@ -49,15 +98,16 @@ func payloadBytes(count: u64, seed: u8)->Array!{u8}
     let one     = testKey(1)
     let payload = payloadBytes(200_000, 3)
     Swag.require(cache.read(.Environment, one).isEmpty())
-    cache.write(.Environment, one, payload.toSlice())
+    writeCopy(ref cache, .Environment, one, payload.toSlice())
     Swag.require(cache.stats.writes == 1)
+    Swag.require(cache.read(.Environment, one).toSlice() == payload.toSlice())
 
     var warmCook: Cook.Cache
     openCook(ref warmCook, directory)
     var warm = EnvironmentCache{cook: ref warmCook}
     Swag.require(warm.read(.Environment, one).toSlice() == payload.toSlice())
     Swag.require(warm.read(.BrdfTable, one).isEmpty() and warm.read(.Environment, testKey(2)).isEmpty())
-    Swag.require(warm.stats.reads == 1)
+    Swag.require(warm.stats.reads == 1 and cache.stats.reads == 1)
 
     let index = expect Streaming.Pack.Index.load(cache.path(.Environment, one))
     Swag.require(index.producer == EnvironmentCache.cookerFor(.Environment).producer() and index.key == one.value64())
@@ -86,7 +136,7 @@ func payloadBytes(count: u64, seed: u8)->Array!{u8}
     discard expect File.writeAllBytes(path, old.toSlice())
 
     Swag.require(cache.read(.BrdfTable, nine).isEmpty() and cache.stats.reads == 0)
-    cache.write(.BrdfTable, nine, payload.toSlice())
+    writeCopy(ref cache, .BrdfTable, nine, payload.toSlice())
     Swag.require(cache.read(.BrdfTable, nine).toSlice() == payload.toSlice())
     Swag.require(cache.stats.reads == 1 and cache.stats.writes == 1)
 }
@@ -112,7 +162,7 @@ func payloadBytes(count: u64, seed: u8)->Array!{u8}
         discard expect File.writeAllBytes(path, bytes.toSlice())
     }
 
-    cache.write(.Environment, four, payload.toSlice())
+    writeNow(ref cache, four, payload.toSlice())
     rewrite(path, func(bytes: *Array!{u8}, index: Streaming.Pack.Index)
     {
         let chunk = index.chunk(1)
@@ -120,11 +170,11 @@ func payloadBytes(count: u64, seed: u8)->Array!{u8}
     })
     Swag.require(cache.read(.Environment, four).isEmpty())
 
-    cache.write(.Environment, four, payload.toSlice())
+    writeNow(ref cache, four, payload.toSlice())
     rewrite(path, func(bytes: *Array!{u8}, _: Streaming.Pack.Index) { bytes.resize(bytes.count - 16) })
     Swag.require(cache.read(.Environment, four).isEmpty())
 
-    cache.write(.Environment, four, payload.toSlice())
+    writeNow(ref cache, four, payload.toSlice())
     rewrite(path, func(bytes: *Array!{u8}, _: Streaming.Pack.Index) { (deref bytes)[8] += 1 })
     Swag.require(cache.read(.Environment, four).isEmpty())
 
@@ -134,6 +184,166 @@ func payloadBytes(count: u64, seed: u8)->Array!{u8}
     expect writer.save(path)
     Swag.require(cache.read(.Environment, four).isEmpty())
 
-    cache.write(.Environment, four, payload.toSlice())
+    writeNow(ref cache, four, payload.toSlice())
     Swag.require(cache.read(.Environment, four).toSlice() == payload.toSlice() and cache.stats.reads == 1)
+}
+
+// The local tier keeps its budget by evicting the files used least recently, and a read counts as
+// a use: whether the budget is met when the cook cache opens or after a write.
+#test
+{
+    let directory = freshCacheDirectory()
+    defer catch Directory.delete(directory, true)
+    var keys: [5] Cook.Key
+    for i in 5
+    {
+        keys[i] = testKey(100 + i)
+    }
+
+    var unbounded: Cook.Cache
+    openCook(ref unbounded, directory)
+    var first = EnvironmentCache{cook: ref unbounded}
+    for i in 3
+    {
+        writeNow(ref first, keys[i], noiseBytes(20_000, cast(u32, i)).toSlice())
+        pause()
+    }
+
+    // The first is read again: the second is now the least recently used.
+    Swag.require(first.read(.Environment, keys[0]).count == 20_000)
+    pause()
+    writeNow(ref first, keys[3], noiseBytes(20_000, 3).toSlice())
+    pause()
+
+    let size = fileSize(first.path(.Environment, keys[0]))
+    for i in 4
+    {
+        Swag.require(fileSize(first.path(.Environment, keys[i])) == size)
+    }
+
+    // Four files over a budget of three and a half: opening evicts the second.
+    var bounded: Cook.Cache
+    openCook(ref bounded, directory, size * 7 / 2)
+    var second = EnvironmentCache{cook: ref bounded}
+    Swag.require(bounded.stats().evicted == 1 and not File.exists(second.path(.Environment, keys[1])))
+
+    // The third is read; a fifth write evicts the least recently used, now the first.
+    Swag.require(second.read(.Environment, keys[2]).count == 20_000)
+    pause()
+    writeNow(ref second, keys[4], noiseBytes(20_000, 4).toSlice())
+    Swag.require(bounded.stats().evicted == 2 and bounded.stats().evictedBytes == size * 2)
+    Swag.require(second.read(.Environment, keys[0]).isEmpty() and second.read(.Environment, keys[1]).isEmpty())
+    for i in 2 to 4
+    {
+        Swag.require(second.read(.Environment, keys[i]).toSlice() == noiseBytes(20_000, cast(u32, i)).toSlice())
+    }
+}
+
+// A file of a key no longer computed, as after a driver or shader update, is never read again and
+// goes first when the budget is exceeded. The first write removes the files of the format before
+// the cook cache, which no key reads, and leaves other files alone.
+#test
+{
+    let directory = freshCacheDirectory()
+    defer catch Directory.delete(directory, true)
+    expect Directory.create(directory, true)
+    let legacy: [2] string = ["environment-0123456789ABCDEF.prismibl", "brdf-FEDCBA9876543210.prismibl"]
+    for name in legacy
+    {
+        discard expect File.writeAllBytes(Path.combine(directory, name), payloadBytes(100, 1).toSlice())
+    }
+
+    discard expect File.writeAllBytes(Path.combine(directory, "notes.txt"), payloadBytes(100, 2).toSlice())
+
+    var unbounded: Cook.Cache
+    openCook(ref unbounded, directory)
+    var cache = EnvironmentCache{cook: ref unbounded}
+    let old   = testKey(7)
+    writeNow(ref cache, old, noiseBytes(20_000, 7).toSlice())
+    for name in legacy
+    {
+        Swag.require(not File.exists(Path.combine(directory, name)))
+    }
+
+    Swag.require(File.exists(Path.combine(directory, "notes.txt")))
+    pause()
+
+    // The current keys are written, then used by each run.
+    let current: [2] Cook.Key = [testKey(8), testKey(9)]
+    for key, i in current
+    {
+        writeNow(ref cache, key, noiseBytes(20_000, cast(u32, 8 + i)).toSlice())
+        pause()
+    }
+
+    for key in current
+    {
+        Swag.require(cache.read(.Environment, key).count == 20_000)
+    }
+
+    let size = fileSize(cache.path(.Environment, old))
+    var bounded: Cook.Cache
+    openCook(ref bounded, directory, size * 5 / 2)
+    var later = EnvironmentCache{cook: ref bounded}
+    Swag.require(bounded.stats().evicted == 1 and not File.exists(later.path(.Environment, old)))
+    for key in current
+    {
+        Swag.require(later.read(.Environment, key).count == 20_000)
+    }
+}
+
+// A write happens on a worker, through a temporary file renamed over the final one: a reader that
+// polls the file while it is written finds nothing or the whole file, never a part. Dropping the
+// cache waits for the writes in flight.
+#test
+{
+    let directory = freshCacheDirectory()
+    defer catch Directory.delete(directory, true)
+    var cook: Cook.Cache
+    openCook(ref cook, directory)
+    let key     = testKey(11)
+    let payload = noiseBytes(4 * 1024 * 1024, 11)
+
+    var whole: Array!{u8}
+    scope
+    {
+        var cache = EnvironmentCache{cook: ref cook}
+        writeNow(ref cache, key, payload.toSlice())
+        whole = expect File.readAllBytes(cache.path(.Environment, key))
+    }
+
+    var cache = EnvironmentCache{cook: ref cook}
+    let path  = cache.path(.Environment, key)
+    for 3
+    {
+        expect File.delete(path)
+        writeCopy(ref cache, .Environment, key, payload.toSlice())
+        let job = cache.pending.back()
+        while job.work.isPending()
+        {
+            if File.exists(path)
+            {
+                Swag.require(sameBytes(path, whole.toSlice()), "a reader saw a file partly written")
+            }
+        }
+
+        cache.wait()
+        Swag.require(sameBytes(path, whole.toSlice()))
+    }
+
+    for file in expect Directory.enumerateFilePaths(directory)
+    {
+        Swag.require((Path.extension(deref file) orelse "") != ".tmp", "a temporary file stayed behind")
+    }
+
+    // A write still in flight when the cache drops is on disk once it has.
+    expect File.delete(path)
+    scope
+    {
+        var dropped = EnvironmentCache{cook: ref cook}
+        writeCopy(ref dropped, .Environment, key, payload.toSlice())
+    }
+
+    Swag.require(sameBytes(path, whole.toSlice()))
+    Swag.require(cache.stats.writes == 3)
 }

@@ -664,6 +664,13 @@ interface IDevice
     // of the face.
     mtd readTexture(view: TextureView)->Pixel.Image fail
 
+    // Appends one level of one face, layer or slice of a texture to `bytes`, as it is stored.
+    //
+    // Waits for the GPU. The texels come in tightly packed rows of the texture's format, first row
+    // first, converted to nothing: a 16-bit float texture reads back as 16-bit floats, the layout
+    // [[Prism.IDevice.writeTexture]] takes. Fails for a block-compressed format.
+    mtd readTextureBytes(view: TextureView, bytes: *Array!{u8}) fail
+
     // Creates a sampler state, bound beside a texture by [[Prism.CommandList.setTexture]].
     mtd createSampler(desc: SamplerDesc)->SamplerHandle fail
 

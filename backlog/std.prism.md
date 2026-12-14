@@ -46,6 +46,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: Scope alternates two `Prism.View` targets imported by OpenGL. The Windows main
   window swaps its own OpenGL back buffer, so the model and the composed frame stay on the GPU.
   The Linux path uses opaque file descriptors and the existing OpenGL window back buffer.
+  In the tested WSL setup, Mesa's D3D12 backend exposes the Intel GPU and the OpenGL extensions,
+  while the Vulkan loader provides llvmpipe without `VK_KHR_external_semaphore_fd`.
 - Next: run the sharing integration test with `SWAG_TEST_REQUIRE_GPU_SHARING=1` on a Linux driver
   that exposes external memory and semaphore file descriptors, then open a glTF in Scope.
 - Done when: Scope presents on Linux with no readback on a compatible driver.
@@ -166,6 +168,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 - Evidence: CPU-issued draws and whole-mesh culling stop scaling at millions of triangles or
   many thousands of objects, which a 3D viewer meets with scans and CAD exports.
+- Evidence: on Intel Arc at 1280x720, 50–51 million visible triangles took 38–52 ms at the
+  median with 100 and 1,024 terrain tiles. Culling, draw preparation and command recording cost
+  more CPU time with 1,024 tiles. [Scale report](../docs/reports/prism/intel-arc-scale.md)
 - Next: build parent clusters that simplify across internal region boundaries while retaining
   the group's outer edges. Prism can already choose between whole-primitive LODs and the
   visible pages of a dense static primitive. Its independent regional LOD chains lock shared
@@ -505,8 +510,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   and disocclusion. Use Cycles for transport and a real-time reference that supports the
   effect being scored, including off-screen reflections for the glass tests. Record importer
   and reference limitations with the captures. Keep the large assets in the external cache.
-  Run the benchmark on Windows on real NVIDIA, AMD and Intel desktop GPUs and keep median and
-  p95 timings for the opaque and transparent passes, the glass ray passes, and total GPU time.
+  The [Intel Arc corpus](../docs/reports/prism/intel-arc-corpus.md) scored all 90 scenes and gives
+  the median and p95 of each active pass. Repeat this configuration on comparable desktop NVIDIA,
+  AMD and Intel GPUs, and capture the glass ray passes with traced lighting enabled.
 - Done when: one command produces, on a GPU machine, a report with an image score and frame
   times for every scene of every tier, and a change to Prism is judged by the score and the
   times it moves.
@@ -1040,6 +1046,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Sponza takes 90 ms a frame without the sun, 190 to 540 ms with a sun and four cascades.
   DirectionalLight's spheres are inside out (clockwise winding, inward normals): culling shows
   their far side, which a front-lit sun rightly shadows.
+- Evidence: on Intel Arc at 1280x720, 10,000 point lights over a 100 m square took 1.07 ms
+  median for CPU clustering and 49.20 ms for forward shading. The cluster build is a smaller
+  cost than shading at this density. [Scale report](../docs/reports/prism/intel-arc-scale.md)
 - Decision: the light data is one upload-memory storage buffer of 16-byte texels (header,
   lights, shadow views, cluster ranges, light indices) indexed through the push constants, the
   same for the opaque, transparent and a future compute resolve; the atlas is a Depth32Float
@@ -2881,6 +2890,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   RecursiveSkeletons, InterpolationTest and MorphStressTest import and render posed at a quarter,
   half and three quarters of their first clip. The `stress` test animates 1000 Fox instances in
   about 7.2 ms per frame on a loaded four-core sandbox, with no parallel gain measurable there.
+- Evidence: the Release scale benchmark on Intel Arc animates and draws 1,000 Fox instances at
+  1280x720 in 6.54 ms median and 7.94 ms p95. Pose evaluation takes 1.40 ms and palette upload
+  1.02 ms at the median. [Scale report](../docs/reports/prism/intel-arc-scale.md)
 - Evidence: benchmark of 2026-12-11 (std.prism.018), each scene posed with the clips the Sample
   Viewer selects at time zero: the animation tier scores a mean FLIP of 0.0131 with IoU 0.994
   (0.692 at rest pose in the first run); Fox 0.0033, MorphStressTest 0.0046, InterpolationTest
@@ -3595,6 +3607,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The presets vary columns, slices, local lights, local shadows, noise and temporal blend. On
   lavapipe at 480x270, Sponza's four fog passes take about 6 ms at Low and Medium, 8 at High and
   28 at UltraHigh, the probe ambient and the distant medium included.
+- Evidence: on Intel Arc at 1280x720 High, the median times of Sponza's four fog passes add to
+  1.57 ms. The solar sky is sampled inside lighting and output passes.
+  [Pixel cost report](../docs/reports/prism/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
 - Next: add atmospheric transmittance, multiple scattering and aerial perspective after Hillaire
   (2020). Fog the reflections of transmissive glass, and blended surfaces past `maxDistance`,
   which read only the volume. Return the light the medium scatters to the surfaces it dims. Measure
@@ -3609,6 +3624,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   clipped the sky and the sunlit floor nearly white and flattened the contrast between sun and
   shade: one global exposure over a histogram average cannot hold a sunlit court and shaded
   arcades at once.
+- Evidence: at 1280x720 High on Intel Arc, local exposure strength 0.25 costs 0.031 ms median
+  and 0.039 ms p95 in Sponza's clear noon atrium. Halo evaluation and afternoon views remain open.
+  [Pixel cost report](../docs/reports/prism/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
 - Next: compare local strengths on the noon and afternoon Sponza views with exposure compensation
   fixed; tune the bilateral radius and luminance range to preserve highlight and shadow detail
   without halos, then measure the pass on GPU. Add a color grading lookup table after AgX once the
@@ -3634,11 +3652,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   background texels. Over 112 matching fence frames at rest, in motion, during scale changes
   and after disocclusion, the mean RGB difference was 0.0053 on an 8-bit scale. Swag Capture
   recorded the moving Sponza and emissive-strength fixtures in the Release viewer.
+- Evidence: at 67% linear scale on Intel Arc, the atrium's median forward pass cost fell 36–47%
+  across two pairs; p95 varied and mean FLIP against the native frames was about 0.046.
+  [Pixel cost report](../docs/reports/prism/intel-arc-pixel-cost.md#lighting-at-reduced-render-resolution)
 - Next: keep one lock per thin line across its width (the locks of a texel's horizontal or
   vertical neighbors with the same luminance could yield to the nearest sample), reject
-  disoccluded history by depth, add a reactive mask for animated textures, and measure
-  the cost of the lighting passes against the render size on
-  Sponza.
+  disoccluded history by depth and add a reactive mask for animated textures. Repeat the
+  lighting-pass comparison along the Sponza camera path and measure temporal quality.
 - Done when: Sponza rendered at 67 % of 1280x720 and upscaled stays within an agreed FLIP of the
   native frame, thin geometry does not shimmer under a moving camera, and the frame cost of the
   lighting passes falls with the render resolution.

@@ -1373,7 +1373,7 @@ impl ViewerWindow
             let eligible = exploring and not .explorer!.listing.isArchive and not .explorer!.listing.isFileStore
             let pinned   = eligible and .isFolderPinned(.explorer!.listing.path)
             name    = pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder
-            icon    = .commandGlyph(.Folder)
+            icon    = .commandGlyph(pinned ? .StarFilled : .Star)
             hidden  = not eligible
             checked = pinned
             toggle  = true

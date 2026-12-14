@@ -1,5 +1,4 @@
 #import("gui", location: "swag@std")
-#load("surface.swg")
 
 using Core, Gui, Pixel
 
@@ -101,7 +100,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
         }
 
         g_Font = wnd.theme().createDefaultFontFs(14)
-        setImage(expect Image.decode(".jpg", #include("../assets/balloon.jpg")))
+        setImage(expect Image.decode(".jpg", #include("assets/asciiart/balloon.jpg")))
 
     case PaintEvent as paint:
         drawPreview(wnd, paint.paintContext.painter)
@@ -112,5 +111,12 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(1040, 800, title: "ASCII Art", hook: ref onEvent)
+    var app: Gui.Application
+    let metrics       = Gui.ThemeMetrics{}
+    let captionHeight = cast(s32, metrics.wnd_SmallCaptionCY)
+    let flags         = Gui.SurfaceFlags.SmallCaption | .MinimizeButton | .CloseButton | .Border | .Resizable | .MaximizeButton
+    let surface       = try app.createSurface(100, 100, 1040, 800 + captionHeight, flags, hook: ref onEvent)
+    surface.setTitle("ASCII Art")
+    surface.show()
+    app.run()
 }

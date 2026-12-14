@@ -79,7 +79,7 @@ class LinuxCampaignTests(unittest.TestCase):
         self.assertIn('--sema-only', errors.command)
 
     def test_module_filters_keep_implementation(self):
-        stage, = self.plan('std', module='core', test_file=['first.swg', 'second.swg'], test_tag=['integration.example'])
+        stage, = self.plan('std', module='core', execution='both', test_file=['first.swg', 'second.swg'], test_tag=['integration.example'])
         self.assertEqual(stage.command.count('--test-file'), 2)
         self.assertIn('--test-tag', stage.command)
         self.assertNotIn('--file-filter', stage.command)

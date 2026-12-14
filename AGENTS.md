@@ -106,7 +106,7 @@ When the change touches a brand asset, a stylesheet, a page layout, an icon, a c
 the editor theme, also read and follow
 [design-swag-identity](.agents/skills/design-swag-identity/SKILL.md): the mark, the
 palette, and the 45 degree cut are one system. Every GUI surface under `bin/` follows the Silence
-charter in [backlog/design/silence/README.md](backlog/design/silence/README.md), whose six laws that skill states.
+charter in [docs/design/silence/README.md](docs/design/silence/README.md), whose six laws that skill states.
 
 When the change touches a GUI theme or a control's look — a palette token, a semantic color,
 a measure, the way a widget picks its colors or draws a state, the property grid's marks, or a
@@ -131,7 +131,7 @@ inspect it from a tool. Follow the [command contract](.agents/skills/design-swag
 for canonical names, target ownership, typed arguments, and validation.
 
 When adding or changing an application action, including in a viewer, follow
-[Command identity and execution](backlog/design/silence/README.md#command-identity-and-execution).
+[Command identity and execution](docs/design/silence/README.md#command-identity-and-execution).
 Route each discrete application action through one named `Core.Commands` operation shared by
 Lens, direct controls, and MCP. Use the Core command-line helpers for its arguments so a command
 line or console can invoke the same operation by name.

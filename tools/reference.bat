@@ -1,3 +1,3 @@
 @echo off
-call "%~dp0_tool.bat" reference %*
+python "%~dp0tool.py" reference %*
 exit /b %errorlevel%

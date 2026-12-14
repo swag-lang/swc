@@ -111,9 +111,7 @@ Keep native constants and ABI types with those bindings too.
 
 The runtime bootstrap cannot depend on the standard library, and language/compiler tests or
 reference pages demonstrating foreign imports test that syntax itself; those are deliberate
-boundaries, not precedents for applications. The former source-level portability audit has been
-retired; `tools/portability.bat` only checks that the migrated tool directory contains no `.swgs`
-launchers. Review `bin/PORTABILITY.md` when changing a binding or native backend.
+boundaries, not precedents for applications. Review `bin/PORTABILITY.md` when changing a binding or native backend.
 
 ## Improve The Platform Along The Way
 
@@ -239,7 +237,7 @@ layout. A new module copies it without deciding anything:
         <area>/...
         testing/               PUBLIC test-support API, shipped and documented like the rest
         tests/                 Test-only sources; never shipped
-            datas/             Immutable input fixtures
+            fixtures/          Immutable inputs grouped by file extension
             goldens/           Recorded expectations, '.txt' and '.png'
             cases/             Categorized test sources
                 functional/    Ordinary behavior tests
@@ -288,25 +286,24 @@ layout. A new module copies it without deciding anything:
   than duplicating setup or widening production APIs only to support the split. Update source
   filters and documented commands with every rename.
 - **`helpers.swg` is the only name for shared test setup**. Keep shared helpers under
-  `src/tests/helpers/`; do not invent `*.testutils.swg` or a parallel `fixtures/` tree.
+  `src/tests/helpers/`. Use fixture directories for input files and test peers.
 - **`src/testing/` holds test support that is part of the module's public API** — the `Testing`
   namespace consumers import, such as `Gui.Testing` and `Pixel.Testing`. It carries no `#command`
   guard, ships in every configuration, and is documented like any other family. Keeping it out of
   `src/tests/` is what makes `src/tests/` mean exactly "not shipped".
 - **`datas/` beside a module's `module.swg` is the program's own resources, never test data.**
-  Test data is `src/tests/datas/`. The two never merge.
+  Tests get their inputs from `src/tests/fixtures/`.
 
-### Keep Module Test Data Flat And Self-Contained
+### Keep Module Test Fixtures Self-Contained
 
-- Put immutable fixture files used by a module's tests in that suite's `datas/` directory. `datas/`
-  is the canonical fixture location; do not create a competing `files/` or `fixtures/` directory.
-- Keep fixture files directly in `datas/`. Do not add format or provenance subdirectories such as
-  `datas/html/` or `datas/svg-wpt/`; use descriptive file-name prefixes when grouping helps.
+- Put immutable test inputs under `src/tests/fixtures/<extension>/`. Use lowercase, descriptive
+  names and retain the real extension. Keep scripts that tests launch as peers under the same
+  fixture root, and put developer entry points under `tools/`.
 - Keep generated expectations in `goldens/`. A source document, image, font, archive, or other
   input remains test data even when a golden image is produced from it.
 - Resolve fixture paths from `testSourceRoot()` so categorized module tests work from every
   worktree and current directory.
-- **A test reads fixtures only from its own module's `datas/`.** Reaching across modules or
+- **A test reads fixtures only from its own module's `fixtures/`.** Reaching across modules or
   workspaces with `../..` couples two suites' file layouts and makes a rename in one break the
   other; copy the fixture instead, and let the copy be a fixture rather than a shared asset.
 - **A fixture is never present-or-absent.** A test that returns early when its fixture is missing
@@ -314,11 +311,11 @@ layout. A new module copies it without deciding anything:
 - **A test never depends on a font installed on the machine.** A test run has no system fonts:
   `Pixel.FontFamily.hasSystemFontAccess` is false in a process started with `swag.test`, so every
   family lookup, enumeration and glyph fallback answers as if none were installed. Load the faces
-  a test needs from its module's `datas/`, and give a font cache its fallback faces with
+  a test needs from its module's `fixtures/`, and give a font cache its fallback faces with
   `FontCache.setFallbackTypeFaces`. Only a case about the system font boundary itself calls
   `Pixel.FontFamily.setSystemFontAccess(true)`; it carries the `integration.fonts` tag and turns
   the access off again with a `defer`. Never record a golden with the access on.
-- **`datas/` holds no `.swg` or `.swgs` file.** The compiler collects every Swag source below `src/`
+- **Test fixtures contain no `.swg` or `.swgs` files.** The compiler collects every Swag source below `src/`
   recursively, with no exception for a test folder, so such a fixture is compiled into the module
   and its public declarations join the module's API. When a test needs a Swag source as *input*,
   write it to a temporary file at run time.
@@ -335,7 +332,7 @@ finished until they would.
 - Watch it fail without the fix before keeping it. A test that passes either way records nothing.
 - Reduce it to the language construct. A suite source is standalone: a case that still needs
   `gui` to reproduce is a `bin/std` test, not a suite test.
-- Record an entry in [backlog/compiler.core.md](../../../backlog/compiler.core.md) when
+- Record an entry in [the matching compiler backlog](../../../backlog/README.md#domain-files) when
   the case genuinely does not reduce, saying why. That is the only accepted outcome other than a
   new test.
 

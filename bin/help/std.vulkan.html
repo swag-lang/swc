@@ -29,6 +29,7 @@
 <h3>Start here</h3>
 <ul>
 <li><a href="#overview">Overview</a></li>
+<li><a href="#guide_Compile_and_cache_shaders">Compile and cache shaders</a></li>
 </ul>
 <h3>API reference</h3>
 <ul>
@@ -36,16 +37,33 @@
 <li><a href="#detailed-reference">Detailed reference</a></li>
 </ul>
 <details class="toc-group" open>
-<summary><span class="toc-label">Namespaces</span><span class="toc-count">1</span></summary>
+<summary><span class="toc-label">Namespaces</span><span class="toc-count">2</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-namespaces">All Namespaces</a></li>
 <li><a href="#namespace_Vulkan">Vulkan</a></li>
+<li><a href="#namespace_Vulkan_Shader">Vulkan.Shader</a></li>
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">912</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">928</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
+<li><a href="#Vulkan_Shader_Binding">Shader.Binding</a></li>
+<li><a href="#Vulkan_Shader_BindingAssignment">Shader.BindingAssignment</a></li>
+<li><a href="#Vulkan_Shader_Cache">Shader.Cache</a></li>
+<li><a href="#Vulkan_Shader_CacheOptions">Shader.CacheOptions</a></li>
+<li><a href="#Vulkan_Shader_CacheStats">Shader.CacheStats</a></li>
+<li><a href="#Vulkan_Shader_CompileError">Shader.CompileError</a></li>
+<li><a href="#Vulkan_Shader_Compiler">Shader.Compiler</a></li>
+<li><a href="#Vulkan_Shader_CookedShader">Shader.CookedShader</a></li>
+<li><a href="#Vulkan_Shader_Define">Shader.Define</a></li>
+<li><a href="#Vulkan_Shader_InterfaceVariable">Shader.InterfaceVariable</a></li>
+<li><a href="#Vulkan_Shader_Layout">Shader.Layout</a></li>
+<li><a href="#Vulkan_Shader_LocationAssignment">Shader.LocationAssignment</a></li>
+<li><a href="#Vulkan_Shader_PushConstantRange">Shader.PushConstantRange</a></li>
+<li><a href="#Vulkan_Shader_Reflection">Shader.Reflection</a></li>
+<li><a href="#Vulkan_Shader_Remap">Shader.Remap</a></li>
+<li><a href="#Vulkan_Shader_Source">Shader.Source</a></li>
 <li><a href="#Vulkan_DeviceResolver">Vulkan.DeviceResolver</a></li>
 <li><a href="#Vulkan_DeviceTable">Vulkan.DeviceTable</a></li>
 <li><a href="#Vulkan_EntryPointError">Vulkan.EntryPointError</a></li>
@@ -961,9 +979,15 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Enumerations</span><span class="toc-count">125</span></summary>
+<summary><span class="toc-label">Enumerations</span><span class="toc-count">131</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-enumerations">All Enumerations</a></li>
+<li><a href="#Vulkan_Shader_Dialect">Shader.Dialect</a></li>
+<li><a href="#Vulkan_Shader_ImageDimension">Shader.ImageDimension</a></li>
+<li><a href="#Vulkan_Shader_Origin">Shader.Origin</a></li>
+<li><a href="#Vulkan_Shader_ResourceKind">Shader.ResourceKind</a></li>
+<li><a href="#Vulkan_Shader_Stage">Shader.Stage</a></li>
+<li><a href="#Vulkan_Shader_StageFlags">Shader.StageFlags</a></li>
 <li><a href="#Vulkan_VkAccelerationStructureBuildTypeKHR">Vulkan.VkAccelerationStructureBuildTypeKHR</a></li>
 <li><a href="#Vulkan_VkAccelerationStructureCompatibilityKHR">Vulkan.VkAccelerationStructureCompatibilityKHR</a></li>
 <li><a href="#Vulkan_VkAccelerationStructureCreateFlagBitsKHR">Vulkan.VkAccelerationStructureCreateFlagBitsKHR</a></li>
@@ -1092,9 +1116,16 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Constants</span><span class="toc-count">90</span></summary>
+<summary><span class="toc-label">Constants</span><span class="toc-count">97</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-constants">All Constants</a></li>
+<li><a href="#Vulkan_Shader_Cache_IncludePrefix">Cache.IncludePrefix</a></li>
+<li><a href="#Vulkan_Shader_CompilerLibraryName">Shader.CompilerLibraryName</a></li>
+<li><a href="#Vulkan_Shader_IncludeCooker">Shader.IncludeCooker</a></li>
+<li><a href="#Vulkan_Shader_ShaderCooker">Shader.ShaderCooker</a></li>
+<li><a href="#Vulkan_Shader_SpirvMagic">Shader.SpirvMagic</a></li>
+<li><a href="#Vulkan_Shader_TargetEnvironment">Shader.TargetEnvironment</a></li>
+<li><a href="#Vulkan_Shader_ToolchainFileName">Shader.ToolchainFileName</a></li>
 <li><a href="#Vulkan_LoaderLibraryName">Vulkan.LoaderLibraryName</a></li>
 <li><a href="#Vulkan_VK_API_VERSION_1_0">Vulkan.VK_API_VERSION_1_0</a></li>
 <li><a href="#Vulkan_VK_API_VERSION_1_1">Vulkan.VK_API_VERSION_1_1</a></li>
@@ -1187,13 +1218,28 @@
 <li><a href="#Vulkan_VK_WHOLE_SIZE">Vulkan.VK_WHOLE_SIZE</a></li>
 </ul>
 </details>
-<details class="toc-group" open>
-<summary><span class="toc-label">Functions</span><span class="toc-count">21</span></summary>
+<details class="toc-group">
+<summary><span class="toc-label">Functions</span><span class="toc-count">41</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
+<li><a href="#Vulkan_Shader_Cache_canCompile">Cache.canCompile</a></li>
+<li><a href="#Vulkan_Shader_Cache_compilerError">Cache.compilerError</a></li>
+<li><a href="#Vulkan_Shader_Cache_cook">Cache.cook</a></li>
+<li><a href="#Vulkan_Shader_Cache_cookCache">Cache.cookCache</a></li>
+<li><a href="#Vulkan_Shader_Cache_find">Cache.find</a></li>
+<li><a href="#Vulkan_Shader_Cache_load">Cache.load</a></li>
+<li><a href="#Vulkan_Shader_Cache_open">Cache.open</a></li>
+<li><a href="#Vulkan_Shader_Cache_setCompileObserver">Cache.setCompileObserver</a></li>
+<li><a href="#Vulkan_Shader_Cache_stats">Cache.stats</a></li>
+<li><a href="#Vulkan_Shader_Cache_toolchain">Cache.toolchain</a></li>
+<li><a href="#Vulkan_Shader_Compiler_compile">Compiler.compile</a></li>
+<li><a href="#Vulkan_Shader_Compiler_load">Compiler.load</a></li>
+<li><a href="#Vulkan_Shader_Compiler_loadFrom">Compiler.loadFrom</a></li>
+<li><a href="#Vulkan_Shader_Compiler_opDrop">Compiler.opDrop</a></li>
 <li><a href="#Vulkan_DeviceTable_load">DeviceTable.load</a></li>
 <li><a href="#Vulkan_GlobalTable_load">GlobalTable.load</a></li>
 <li><a href="#Vulkan_InstanceTable_load">InstanceTable.load</a></li>
+<li><a href="#Vulkan_Shader_Layout_merge">Layout.merge</a></li>
 <li><a href="#Vulkan_Loader_instanceVersion">Loader.instanceVersion</a></li>
 <li><a href="#Vulkan_Loader_load">Loader.load</a></li>
 <li><a href="#Vulkan_Loader_loadDevice">Loader.loadDevice</a></li>
@@ -1201,6 +1247,11 @@
 <li><a href="#Vulkan_Loader_loadInstance">Loader.loadInstance</a></li>
 <li><a href="#Vulkan_PipelineLayout_create">PipelineLayout.create</a></li>
 <li><a href="#Vulkan_PipelineLayout_destroy">PipelineLayout.destroy</a></li>
+<li><a href="#Vulkan_Shader_Reflection_parse">Reflection.parse</a></li>
+<li><a href="#Vulkan_Shader_Remap_apply">Remap.apply</a></li>
+<li><a href="#Vulkan_Shader_wordsFromBytes">Shader.wordsFromBytes</a></li>
+<li><a href="#Vulkan_Shader_Stage_name">Stage.name</a></li>
+<li><a href="#Vulkan_Shader_Stage_toFlags">Stage.toFlags</a></li>
 <li><a href="#Vulkan_apiVersionMajor">Vulkan.apiVersionMajor</a></li>
 <li><a href="#Vulkan_apiVersionMinor">Vulkan.apiVersionMinor</a></li>
 <li><a href="#Vulkan_apiVersionPatch">Vulkan.apiVersionPatch</a></li>
@@ -1218,8 +1269,8 @@
 <section class="right"><article class="right-page" id="content">
 <section class="module-overview"><h1 id="overview">Vulkan</h1>
 <p>Vulkan exposes the canonical Vulkan binding surface used by Prism's Vulkan device backend and by programs that issue Vulkan commands directly.</p>
-<p>The bindings cover Vulkan 1.0 to 1.3 and the extensions an engine needs: the surface and swapchain extensions (Win32, XCB, Xlib, Wayland), portability enumeration, dynamic rendering, synchronization2, timeline semaphores, descriptor indexing, push descriptors, buffer device addresses, maintenance4 and maintenance5, mesh shaders, acceleration structures and ray queries (declarations only), external memory and semaphore extensions for file descriptors and Win32 handles, debug utils, and depth clip control, which lets pipelines take OpenGL clip coordinates. They are generated by <span class="code-inline">tools/vulkan-bindings.py</span> from the <a href="https://registry.khronos.org/vulkan/">Khronos registry</a> <span class="code-inline">vk.xml</span>, pinned by tag and hash, and follow it: <span class="code-inline">Vk*</span> types, <span class="code-inline">VK_*</span> constants and enum values, and one <span class="code-inline">PFN_vk*</span> function type per command keep their registry names, widths and pointer shapes. Handles are distinct types, enums and flag bits are Swag enums, and every structure with an <span class="code-inline">sType</span> starts with the right value, so a default-initialized structure is ready to fill. Declarations are filed by the core version or extension vendor that introduces them.</p>
-<p>The module links nothing at build time. <a href="#Vulkan_Loader_load">Vulkan.Loader.load</a> opens the system loader (<span class="code-inline">libvulkan.so.1</span> on Linux, <span class="code-inline">vulkan-1.dll</span> on Windows) and resolves the commands that need no instance. <a href="#Vulkan_Loader_loadInstance">Vulkan.Loader.loadInstance</a> and <a href="#Vulkan_Loader_loadDevice">Vulkan.Loader.loadDevice</a> then resolve one <a href="#Vulkan_InstanceTable">Vulkan.InstanceTable</a> per instance and one <a href="#Vulkan_DeviceTable">Vulkan.DeviceTable</a> per device: device commands come from <span class="code-inline">vkGetDeviceProcAddr</span> and call the driver directly, without the loader trampoline. Commands of Vulkan 1.0 to 1.3 are always present in a table, and loading fails without them; extension commands are nullable and are null when the extension is not enabled.</p>
+<p>The bindings cover Vulkan 1.0 to 1.3 and the extensions an engine needs: the surface and swapchain extensions (Win32, XCB, Xlib, Wayland), portability enumeration, dynamic rendering, synchronization2, timeline semaphores, descriptor indexing, push descriptors, buffer device addresses, maintenance4 and maintenance5, mesh shaders, acceleration structures and ray queries (declarations only), external memory and semaphore extensions for file descriptors and Win32 handles, debug utils, and depth clip control, which lets pipelines take OpenGL clip coordinates. They are generated by <span class="code-inline">tools/std/vulkan/generate-bindings.py</span> from the <a href="https://registry.khronos.org/vulkan/">Khronos registry</a> <span class="code-inline">vk.xml</span>, pinned by tag and hash, and follow it: <span class="code-inline">Vk*</span> types, <span class="code-inline">VK_*</span> constants and enum values, and one <span class="code-inline">PFN_vk*</span> function type per command keep their registry names, widths and pointer shapes. Handles are distinct types, enums and flag bits are Swag enums, and every structure with an <span class="code-inline">sType</span> starts with the right value, so a default-initialized structure is ready to fill. Declarations are filed by the core version or extension vendor that introduces them.</p>
+<p>Vulkan is loaded at run time. <a href="#Vulkan_Loader_load">Vulkan.Loader.load</a> opens the system loader (<span class="code-inline">libvulkan.so.1</span> on Linux, <span class="code-inline">vulkan-1.dll</span> on Windows) and resolves the commands that need no instance. <a href="#Vulkan_Loader_loadInstance">Vulkan.Loader.loadInstance</a> and <a href="#Vulkan_Loader_loadDevice">Vulkan.Loader.loadDevice</a> then resolve one <a href="#Vulkan_InstanceTable">Vulkan.InstanceTable</a> per instance and one <a href="#Vulkan_DeviceTable">Vulkan.DeviceTable</a> per device: device commands come from <span class="code-inline">vkGetDeviceProcAddr</span> and call the driver directly, without the loader trampoline. Commands of Vulkan 1.0 to 1.3 are always present in a table, and loading fails without them; extension commands are nullable and are null when the extension is not enabled.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> loader = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#Vulkan_Loader">Loader</a></span>.<span class="SFct">load</span>()
 <span class="SKwd">with</span> <span class="SKwd">var</span> application: <span class="SCst"><a href="#Vulkan_VkApplicationInfo">VkApplicationInfo</a></span>
 {
@@ -1233,8 +1284,30 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 <span class="SKwd">let</span> vki = <span class="SKwd">try</span> loader.<span class="SFct">loadInstance</span>(instance)
 <span class="SLgc">defer</span> vki.<span class="SFct">vkDestroyInstance</span>(instance, <span class="SKwd">null</span>)
 <span class="SKwd">let</span> devices = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.enumerate!{<span class="SCst"><a href="#Vulkan_VkPhysicalDevice">VkPhysicalDevice</a></span>}(<span class="SKwd">func</span>|enumerateDevices = vki.vkEnumeratePhysicalDevices, instance|(count: *<span class="STpe">u32</span>, items: <span class="SKwd">maybe</span> [*] <span class="SCst"><a href="#Vulkan_VkPhysicalDevice">VkPhysicalDevice</a></span>)-&gt;<span class="SCst"><a href="#Vulkan_VkResult">VkResult</a></span> =&gt; <span class="SFct">enumerateDevices</span>(instance, count, items))</span></div>
-<p>Shaders come from the shader toolchain module, <span class="code-inline">std/shader</span>, as SPIR-V. <a href="#Vulkan_PipelineLayout_create">Vulkan.PipelineLayout.create</a> turns a <a href="std.shader.html#Shader_Layout">Shader.Layout</a> reflected from them into descriptor set layouts and a pipeline layout, and <a href="#Vulkan_descriptorType">Vulkan.descriptorType</a> and <a href="#Vulkan_shaderStages">Vulkan.shaderStages</a> translate its resource kinds and stages.</p>
+<p>The <a href="#Vulkan_Shader_Compiler">Vulkan.Shader.Compiler</a> compiles GLSL to SPIR-V. <a href="#Vulkan_PipelineLayout_create">Vulkan.PipelineLayout.create</a> turns a reflected <a href="#Vulkan_Shader_Layout">Vulkan.Shader.Layout</a> into descriptor set layouts and a pipeline layout, and <a href="#Vulkan_descriptorType">Vulkan.descriptorType</a> and <a href="#Vulkan_shaderStages">Vulkan.shaderStages</a> translate its resource kinds and stages.</p>
 <p>Commands report errors through their <span class="code-inline">VkResult</span>; <a href="#Vulkan_check">Vulkan.check</a> turns an error code into a <a href="#Vulkan_ResultError">Vulkan.ResultError</a>. Ownership follows the Vulkan specification: every created object must be destroyed by the caller before its parent, and the <a href="#Vulkan_Loader">Vulkan.Loader</a> must outlive every table.</p>
+</section>
+<section class="api-guide"><h2 id="guide_Compile_and_cache_shaders">Compile and cache shaders</h2>
+<p><span class="code-inline">Vulkan.Shader</span> compiles GLSL to SPIR-V for Vulkan 1.3, caches each stage, and reflects its resource layout for pipeline creation.</p>
+<ul>
+<li><a href="#Vulkan_Shader_Compiler">Vulkan.Shader.Compiler</a> loads shaderc at run time (<span class="code-inline">libshaderc.so.1</span> on Linux, <span class="code-inline">shaderc_shared.dll</span> from the Vulkan SDK on Windows) and compiles GLSL to SPIR-V 1.6 for Vulkan 1.3.</li>
+<li><a href="#Vulkan_Shader_Cache">Vulkan.Shader.Cache</a> treats a compiled shader as a cooked asset: it finds the SPIR-V of a source by its content, its included files, its definitions, its target and its compiler in any tier, a local one, a baked set shipped read-only with a program, or a shared one, and compiles it only when no tier holds it. A program without shaderc finds what its build cooked.</li>
+<li><a href="#Vulkan_Shader_Reflection_parse">Vulkan.Shader.Reflection.parse</a> reads the SPIR-V words of one stage, and <a href="#Vulkan_Shader_Layout_merge">Vulkan.Shader.Layout.merge</a> combines the stages of a pipeline into its descriptor sets and push-constant range.</li>
+</ul>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ComputeText</span> = <span class="SStr">""</span><span class="SStr">"
+                    #version 450
+                    layout(local_size_x = TILE) in;
+                    void main() {}
+                    "</span><span class="SStr">""</span>
+
+<span class="SKwd">let</span> tiers: [<span class="SNum">2</span>] <span class="SCst">Assets</span>.<span class="SCst"><a href="std.assets.html#namespace_Assets_Cook">Cook</a></span>.<span class="SCst"><a href="std.assets.html#Assets_Cook_Tier">Tier</a></span> = [{path: <span class="SStr">"cache/shaders"</span>}, {path: <span class="SStr">"shaders"</span>, access: .<span class="SCst">Read</span>}]
+<span class="SKwd">var</span> cache: <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_Cache">Cache</a></span>
+cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
+<span class="SKwd">let</span> source = <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_Source">Source</a></span>{text: <span class="SCst">ComputeText</span>, stage: .<span class="SCst">Compute</span>, defines: [{<span class="SStr">"TILE"</span>, <span class="SStr">"16"</span>}]}
+<span class="SKwd">let</span> words  = <span class="SKwd">try</span> cache.<span class="SFct">load</span>(source)
+<span class="SKwd">let</span> stage  = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_Reflection">Reflection</a></span>.<span class="SFct">parse</span>(words.<span class="SFct">toSlice</span>())
+<span class="SKwd">let</span> layout = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_Layout">Layout</a></span>.<span class="SFct">merge</span>([stage])</span></div>
+<p>Compilation and parsing report malformed input and missing libraries through <span class="code-inline">fail</span>. A <a href="#Vulkan_Shader_Compiler">Vulkan.Shader.Compiler</a> is used from one thread at a time. A <a href="#Vulkan_Shader_Cache">Vulkan.Shader.Cache</a> can be shared.</p>
 </section>
 <section class="api-overview">
 <h2 id="api-reference">API reference</h2>
@@ -1244,12 +1317,45 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 <thead><tr><th>Namespace</th></tr></thead>
 <tbody>
 <tr><td class="code-type"><a href="#namespace_Vulkan">Vulkan</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Vulkan_Shader">Vulkan.Shader</a></td></tr>
 </tbody>
 </table>
 <h3 id="summary-types">Types</h3>
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Kind</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Binding">Shader.Binding</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>One descriptor binding a shader declares.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_BindingAssignment">Shader.BindingAssignment</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Gives one named resource a descriptor set and a binding, for <a href="#Vulkan_Shader_Remap">Vulkan.Shader.Remap</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache">Shader.Cache</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Cooks GLSL into SPIR-V through a <a href="std.assets.html#Assets_Cook_Cache">Assets.Cook.Cache</a>: a compiled shader is an asset like any</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_CacheOptions">Shader.CacheOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Settings of a <a href="#Vulkan_Shader_Cache">Vulkan.Shader.Cache</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_CacheStats">Shader.CacheStats</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Counters of a <a href="#Vulkan_Shader_Cache">Vulkan.Shader.Cache</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_CompileError">Shader.CompileError</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Reports a shader that did not compile; the message holds the compiler's diagnostics.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Compiler">Shader.Compiler</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Compiles GLSL to SPIR-V at run time through a dynamically loaded shaderc library.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_CookedShader">Shader.CookedShader</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The SPIR-V of a shader and where it came from.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Define">Shader.Define</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A preprocessor definition that selects a shader variant.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_InterfaceVariable">Shader.InterfaceVariable</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>One input or output variable of a stage, placed at a location.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Layout">Shader.Layout</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The descriptor bindings and push-constant range of a pipeline, merged from its stages.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_LocationAssignment">Shader.LocationAssignment</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Gives one named input or output variable a location, for <a href="#Vulkan_Shader_Remap">Vulkan.Shader.Remap</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_PushConstantRange">Shader.PushConstantRange</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The push-constant range a shader or a pipeline reads.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Reflection">Shader.Reflection</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The resource interface of one SPIR-V shader: its stage, descriptor bindings, push constants and</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Remap">Shader.Remap</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Renumbers the descriptor bindings and the interface locations of a SPIR-V module, by name.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Source">Shader.Source</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The input of one shader compilation: GLSL text, its stage and its variant definitions.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Vulkan_DeviceResolver">Vulkan.DeviceResolver</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Resolves an entry point of a device as an untyped address: vkGetDeviceProcAddr.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_DeviceTable">Vulkan.DeviceTable</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Device, queue and command-buffer entry points of one device.</p>
@@ -2179,6 +2285,18 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Dialect">Shader.Dialect</a></td><td><p>The rules a GLSL source is written to.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_ImageDimension">Shader.ImageDimension</a></td><td><p>Dimension of the image a descriptor reads, as SPIR-V declares it.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Origin">Shader.Origin</a></td><td><p>Where <a href="#Vulkan_Shader_Cache_find">Vulkan.Shader.Cache.find</a> or <a href="#Vulkan_Shader_Cache_load">Vulkan.Shader.Cache.load</a> got a shader.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_ResourceKind">Shader.ResourceKind</a></td><td><p>The kind of resource one descriptor binding holds.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Stage">Shader.Stage</a></td><td><p>A programmable stage of a graphics or compute pipeline.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_StageFlags">Shader.StageFlags</a></td><td><p>A set of <a href="#Vulkan_Shader_Stage">Vulkan.Shader.Stage</a> values.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Vulkan_VkAccelerationStructureBuildTypeKHR">Vulkan.VkAccelerationStructureBuildTypeKHR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Vulkan_VkAccelerationStructureCompatibilityKHR">Vulkan.VkAccelerationStructureCompatibilityKHR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Vulkan_VkAccelerationStructureCreateFlagBitsKHR">Vulkan.VkAccelerationStructureCreateFlagBitsKHR</a></td><td></td></tr>
@@ -2310,6 +2428,20 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_IncludePrefix">Cache.IncludePrefix</a></td><td><p>Prefix of the names of include assets, before the path of the file.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_CompilerLibraryName">Shader.CompilerLibraryName</a></td><td><p>File name of the shaderc library installed with the system packages.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_IncludeCooker">Shader.IncludeCooker</a></td><td><p>The cooker of include files: the text of one file with its own includes expanded, resource</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_ShaderCooker">Shader.ShaderCooker</a></td><td><p>The cooker of compiled shaders: one SPIR-V module per pack, resource <span class="code-inline">spirv</span>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_SpirvMagic">Shader.SpirvMagic</a></td><td><p>The SPIR-V magic number, the first word of every module.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_TargetEnvironment">Shader.TargetEnvironment</a></td><td><p>Target every compilation produces: the Vulkan version and the SPIR-V version, part of each</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_ToolchainFileName">Shader.ToolchainFileName</a></td><td><p>Name of the file, in a local tier, that lists the compilers whose shaders the tier holds, one</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Vulkan_LoaderLibraryName">Vulkan.LoaderLibraryName</a></td><td><p>File name of the Vulkan loader installed with the driver.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_VK_API_VERSION_1_0">Vulkan.VK_API_VERSION_1_0</a></td><td><p>Packed version numbers of the core API versions, as <span class="code-inline">VK_API_VERSION_1_x</span>.</p>
@@ -2409,11 +2541,41 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_canCompile">Cache.canCompile</a></td><td><p>Returns whether a compiler is loaded: what no tier holds can be cooked.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_compilerError">Cache.compilerError</a></td><td><p>Returns why no compiler is available, when the options asked for one; empty otherwise.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_cook">Cache.cook</a></td><td><p>Returns the SPIR-V of <span class="code-inline">source</span>: found in a tier, else compiled with the compiler of the</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_cookCache">Cache.cookCache</a></td><td><p>Returns the cook cache under the shaders, for its manifests and its counters.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_find">Cache.find</a></td><td><p>Returns the SPIR-V of <span class="code-inline">source</span> when a tier holds it, without compiling.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_load">Cache.load</a></td><td><p>Returns the SPIR-V of <span class="code-inline">source</span>, as <a href="#Vulkan_Shader_Cache_cook">Vulkan.Shader.Cache.cook</a> does.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_open">Cache.open</a></td><td><p>Opens the tiers of <span class="code-inline">options</span>, loads shaderc when <span class="code-inline">compile</span> asks for it, and reads the</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_setCompileObserver">Cache.setCompileObserver</a></td><td><p>Sets an optional observer called immediately before a cache miss reaches the compiler.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_stats">Cache.stats</a></td><td><p>Returns the counters of the cache.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_toolchain">Cache.toolchain</a></td><td><p>Returns the identity of the compiler shaders are cooked with, or the first one the local</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Compiler_compile">Compiler.compile</a></td><td><p>Compiles <span class="code-inline">source</span> to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6).</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Compiler_load">Compiler.load</a></td><td><p>Loads shaderc from the Vulkan SDK environment variable, then from a standard Windows SDK</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Compiler_loadFrom">Compiler.loadFrom</a></td><td><p>Loads shaderc from <span class="code-inline">path</span>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Compiler_opDrop">Compiler.opDrop</a></td><td><p>Releases the shaderc compiler, then the library.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Vulkan_DeviceTable_load">DeviceTable.load</a></td><td><p>Resolves every entry point of the table.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_GlobalTable_load">GlobalTable.load</a></td><td><p>Resolves every entry point of the table.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_InstanceTable_load">InstanceTable.load</a></td><td><p>Resolves every entry point of the table.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Layout_merge">Layout.merge</a></td><td><p>Merges the reflections of the stages of one pipeline.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Loader_instanceVersion">Loader.instanceVersion</a></td><td><p>Returns the highest instance version the loader supports, as a packed version number.</p>
 </td></tr>
@@ -2429,6 +2591,16 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_PipelineLayout_destroy">PipelineLayout.destroy</a></td><td><p>Destroys the pipeline layout and the descriptor set layouts. Repeated calls have no effect.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Reflection_parse">Reflection.parse</a></td><td><p>Reads the resource interface of a SPIR-V module.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Remap_apply">Remap.apply</a></td><td><p>Rewrites the decorations of <span class="code-inline">words</span> in place; the module keeps its size.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_wordsFromBytes">Shader.wordsFromBytes</a></td><td><p>Returns the SPIR-V words held by <span class="code-inline">bytes</span>, in the host byte order.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Stage_name">Stage.name</a></td><td><p>Returns the stable lower-case name of the stage, used in cache keys.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Stage_toFlags">Stage.toFlags</a></td><td><p>Returns the set that holds only this stage.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Vulkan_apiVersionMajor">Vulkan.apiVersionMajor</a></td><td><p>Returns the major number of a packed version number, as <span class="code-inline">VK_API_VERSION_MAJOR</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_apiVersionMinor">Vulkan.apiVersionMinor</a></td><td><p>Returns the minor number of a packed version number, as <span class="code-inline">VK_API_VERSION_MINOR</span>.</p>
@@ -2439,7 +2611,7 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_check">Vulkan.check</a></td><td><p>Fails with a <a href="#Vulkan_ResultError">Vulkan.ResultError</a> when <span class="code-inline">result</span> is an error code.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Vulkan_descriptorType">Vulkan.descriptorType</a></td><td><p>Returns the Vulkan descriptor type of a resource kind reflected by <a href="std.shader.html#Shader_Reflection">Shader.Reflection</a>.</p>
+<tr><td class="code-type"><a href="#Vulkan_descriptorType">Vulkan.descriptorType</a></td><td><p>Returns the Vulkan descriptor type of a resource kind reflected by <a href="#Vulkan_Shader_Reflection">Vulkan.Shader.Reflection</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_enumerate">Vulkan.enumerate</a></td><td><p>Runs the two-call enumeration idiom of Vulkan and returns every element.</p>
 </td></tr>
@@ -2447,7 +2619,7 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_requireEntryPoint">Vulkan.requireEntryPoint</a></td><td><p>Returns <span class="code-inline">address</span>, or fails with an <a href="#Vulkan_EntryPointError">Vulkan.EntryPointError</a> naming <span class="code-inline">name</span> when it is null.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Vulkan_shaderStages">Vulkan.shaderStages</a></td><td><p>Returns the Vulkan shader stages of a set of <a href="std.shader.html#Shader_Stage">Shader.Stage</a> values.</p>
+<tr><td class="code-type"><a href="#Vulkan_shaderStages">Vulkan.shaderStages</a></td><td><p>Returns the Vulkan shader stages of a set of <a href="#Vulkan_Shader_Stage">Vulkan.Shader.Stage</a> values.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_toString">Vulkan.toString</a></td><td><p>Returns the text of a fixed-size, zero-terminated name such as <span class="code-inline">deviceName</span> or <span class="code-inline">extensionName</span>.</p>
 </td></tr>
@@ -2459,6 +2631,13 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 <section class="api-symbol">
 <div class="api-item api-item-namespace"><span id="namespace_Vulkan" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Vulkan</span> <a class="api-item-permalink" href="#namespace_Vulkan" aria-label="Permalink">#</a></span></div>
 <p>Public API declared directly in <span class="code-inline">Vulkan</span>.</p>
+<h3 id="namespace_Vulkan_namespaces">Namespaces</h3>
+<table class="api-summary">
+<thead><tr><th>Namespace</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#namespace_Vulkan_Shader">Vulkan.Shader</a></td></tr>
+</tbody>
+</table>
 <h3 id="namespace_Vulkan_types">Types</h3>
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Kind</th><th>Description</th></tr></thead>
@@ -3632,7 +3811,7 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_check">Vulkan.check</a></td><td><p>Fails with a <a href="#Vulkan_ResultError">Vulkan.ResultError</a> when <span class="code-inline">result</span> is an error code.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Vulkan_descriptorType">Vulkan.descriptorType</a></td><td><p>Returns the Vulkan descriptor type of a resource kind reflected by <a href="std.shader.html#Shader_Reflection">Shader.Reflection</a>.</p>
+<tr><td class="code-type"><a href="#Vulkan_descriptorType">Vulkan.descriptorType</a></td><td><p>Returns the Vulkan descriptor type of a resource kind reflected by <a href="#Vulkan_Shader_Reflection">Vulkan.Shader.Reflection</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_enumerate">Vulkan.enumerate</a></td><td><p>Runs the two-call enumeration idiom of Vulkan and returns every element.</p>
 </td></tr>
@@ -3640,14 +3819,461 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_requireEntryPoint">Vulkan.requireEntryPoint</a></td><td><p>Returns <span class="code-inline">address</span>, or fails with an <a href="#Vulkan_EntryPointError">Vulkan.EntryPointError</a> naming <span class="code-inline">name</span> when it is null.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Vulkan_shaderStages">Vulkan.shaderStages</a></td><td><p>Returns the Vulkan shader stages of a set of <a href="std.shader.html#Shader_Stage">Shader.Stage</a> values.</p>
+<tr><td class="code-type"><a href="#Vulkan_shaderStages">Vulkan.shaderStages</a></td><td><p>Returns the Vulkan shader stages of a set of <a href="#Vulkan_Shader_Stage">Vulkan.Shader.Stage</a> values.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_toString">Vulkan.toString</a></td><td><p>Returns the text of a fixed-size, zero-terminated name such as <span class="code-inline">deviceName</span> or <span class="code-inline">extensionName</span>.</p>
 </td></tr>
 </tbody>
 </table>
 </section>
+<section class="api-symbol">
+<div class="api-item api-item-namespace"><span id="namespace_Vulkan_Shader" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Vulkan.Shader</span> <a class="api-item-permalink" href="#namespace_Vulkan_Shader" aria-label="Permalink">#</a></span></div>
+<p>Public API declared directly in <span class="code-inline">Vulkan.Shader</span>.</p>
+<h3 id="namespace_Vulkan_Shader_types">Types</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Kind</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Binding">Shader.Binding</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>One descriptor binding a shader declares.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_BindingAssignment">Shader.BindingAssignment</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Gives one named resource a descriptor set and a binding, for <a href="#Vulkan_Shader_Remap">Vulkan.Shader.Remap</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache">Shader.Cache</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Cooks GLSL into SPIR-V through a <a href="std.assets.html#Assets_Cook_Cache">Assets.Cook.Cache</a>: a compiled shader is an asset like any</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_CacheOptions">Shader.CacheOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Settings of a <a href="#Vulkan_Shader_Cache">Vulkan.Shader.Cache</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_CacheStats">Shader.CacheStats</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Counters of a <a href="#Vulkan_Shader_Cache">Vulkan.Shader.Cache</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_CompileError">Shader.CompileError</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Reports a shader that did not compile; the message holds the compiler's diagnostics.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Compiler">Shader.Compiler</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Compiles GLSL to SPIR-V at run time through a dynamically loaded shaderc library.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_CookedShader">Shader.CookedShader</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The SPIR-V of a shader and where it came from.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Define">Shader.Define</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A preprocessor definition that selects a shader variant.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_InterfaceVariable">Shader.InterfaceVariable</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>One input or output variable of a stage, placed at a location.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Layout">Shader.Layout</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The descriptor bindings and push-constant range of a pipeline, merged from its stages.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_LocationAssignment">Shader.LocationAssignment</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Gives one named input or output variable a location, for <a href="#Vulkan_Shader_Remap">Vulkan.Shader.Remap</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_PushConstantRange">Shader.PushConstantRange</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The push-constant range a shader or a pipeline reads.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Reflection">Shader.Reflection</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The resource interface of one SPIR-V shader: its stage, descriptor bindings, push constants and</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Remap">Shader.Remap</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Renumbers the descriptor bindings and the interface locations of a SPIR-V module, by name.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Source">Shader.Source</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The input of one shader compilation: GLSL text, its stage and its variant definitions.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="namespace_Vulkan_Shader_enumerations">Enumerations</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Dialect">Shader.Dialect</a></td><td><p>The rules a GLSL source is written to.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_ImageDimension">Shader.ImageDimension</a></td><td><p>Dimension of the image a descriptor reads, as SPIR-V declares it.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Origin">Shader.Origin</a></td><td><p>Where <a href="#Vulkan_Shader_Cache_find">Vulkan.Shader.Cache.find</a> or <a href="#Vulkan_Shader_Cache_load">Vulkan.Shader.Cache.load</a> got a shader.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_ResourceKind">Shader.ResourceKind</a></td><td><p>The kind of resource one descriptor binding holds.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Stage">Shader.Stage</a></td><td><p>A programmable stage of a graphics or compute pipeline.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_StageFlags">Shader.StageFlags</a></td><td><p>A set of <a href="#Vulkan_Shader_Stage">Vulkan.Shader.Stage</a> values.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="namespace_Vulkan_Shader_constants">Constants</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_CompilerLibraryName">Shader.CompilerLibraryName</a></td><td><p>File name of the shaderc library installed with the system packages.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_IncludeCooker">Shader.IncludeCooker</a></td><td><p>The cooker of include files: the text of one file with its own includes expanded, resource</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_ShaderCooker">Shader.ShaderCooker</a></td><td><p>The cooker of compiled shaders: one SPIR-V module per pack, resource <span class="code-inline">spirv</span>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_SpirvMagic">Shader.SpirvMagic</a></td><td><p>The SPIR-V magic number, the first word of every module.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_TargetEnvironment">Shader.TargetEnvironment</a></td><td><p>Target every compilation produces: the Vulkan version and the SPIR-V version, part of each</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_ToolchainFileName">Shader.ToolchainFileName</a></td><td><p>Name of the file, in a local tier, that lists the compilers whose shaders the tier holds, one</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="namespace_Vulkan_Shader_functions">Functions</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_wordsFromBytes">Shader.wordsFromBytes</a></td><td><p>Returns the SPIR-V words held by <span class="code-inline">bytes</span>, in the host byte order.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
 <h3 id="types">Types</h3>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_Binding" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.Binding</span> <a class="api-item-permalink" href="#Vulkan_Shader_Binding" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/reflection.swg#L22">src</a></div>
+<p>One descriptor binding a shader declares.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Binding</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_Binding_binding" class="code-type">binding</td><td class="code-type">u32</td><td><p>Binding index inside the set.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Binding_count" class="code-type">count</td><td class="code-type">u32</td><td><p>Array size: 1 for one resource, 0 for a runtime-sized array.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Binding_dimension" class="code-type">dimension</td><td class="code-type"><a href="#Vulkan_Shader_ImageDimension">Vulkan.Shader.ImageDimension</a></td><td><p>Dimension of an image resource; <span class="code-inline">None</span> for other resources.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Binding_kind" class="code-type">kind</td><td class="code-type"><a href="#Vulkan_Shader_ResourceKind">Vulkan.Shader.ResourceKind</a></td><td><p>Kind of resource bound.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Binding_name" class="code-type">name</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Variable name, or the block name of an unnamed block; empty when stripped.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Binding_set" class="code-type">set</td><td class="code-type">u32</td><td><p>Descriptor set index.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Binding_stages" class="code-type">stages</td><td class="code-type"><a href="#Vulkan_Shader_StageFlags">Vulkan.Shader.StageFlags</a></td><td><p>Stages that declare the binding.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_BindingAssignment" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.BindingAssignment</span> <a class="api-item-permalink" href="#Vulkan_Shader_BindingAssignment" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/remap.swg#L7">src</a></div>
+<p>Gives one named resource a descriptor set and a binding, for <a href="#Vulkan_Shader_Remap">Vulkan.Shader.Remap</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">BindingAssignment</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_BindingAssignment_binding" class="code-type">binding</td><td class="code-type">u32</td><td><p>Binding index inside the set.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_BindingAssignment_name" class="code-type">name</td><td class="code-type">string</td><td><p>Block name of a uniform or storage block, variable name of any other resource.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_BindingAssignment_set" class="code-type">set</td><td class="code-type">u32</td><td><p>Descriptor set index.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_Cache" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.Cache</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L93">src</a></div>
+<p>Cooks GLSL into SPIR-V through a <a href="std.assets.html#Assets_Cook_Cache">Assets.Cook.Cache</a>: a compiled shader is an asset like any other, found by the content it is made from in any tier, and compiled only when no tier holds it.</p>
+<p>The key of a shader hashes its text with line endings normalized, its stage, entry point, dialect, sorted definitions, the device features of the source (<a href="#Vulkan_Shader_Source">Vulkan.Shader.Source</a> <span class="code-inline">features</span>), the target (<a href="#Vulkan_Shader_TargetEnvironment">Vulkan.Shader.TargetEnvironment</a>), the include directories, the identity of the compiler (<a href="#Vulkan_Shader_Compiler">Vulkan.Shader.Compiler</a> <span class="code-inline">identity</span>), and the key of every file it includes. Included files are found while the shader cooks, so they are discovered dependencies of a <a href="std.assets.html#Assets_Cook_Graph">Assets.Cook.Graph</a>: each file is an asset of its own, keyed by its content and its own includes, and a manifest beside the shader lists them, so a later lookup finds the shader without reading its text again, and a changed include cooks again exactly the shaders above it (<a href="std.assets.html#Assets_Cook_ReverseIndex">Assets.Cook.ReverseIndex</a>).</p>
+<p>A cache without a compiler (<span class="code-inline">compile</span> off, or shaderc not installed) still finds what any tier holds. Its keys then name the compilers listed by the local tiers in <a href="#Vulkan_Shader_ToolchainFileName">Vulkan.Shader.ToolchainFileName</a>: a baked set shipped read-only with a program lists the compiler that cooked it, so a program that ships no compiler finds the shaders its build cooked. A cache with a compiler looks the shaders of its own compiler up first, then those of the listed ones, and cooks with its own.</p>
+<p><a href="#Vulkan_Shader_Cache_find">Vulkan.Shader.Cache.find</a> only looks up, on the calling thread, and never compiles: a frame uses it and draws with a fallback while <a href="#Vulkan_Shader_Cache_load">Vulkan.Shader.Cache.load</a> cooks on another thread. The cache is opened in place, must not move once open, and is safe to use from several threads; compilations run one at a time.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">let</span> tiers: [<span class="SNum">1</span>] <span class="SCst"><a href="std.assets.html#namespace_Assets_Cook">Cook</a></span>.<span class="SCst"><a href="std.assets.html#Assets_Cook_Tier">Tier</a></span> = [{path: <span class="SStr">"cache/shaders"</span>}]
+<span class="SKwd">var</span> cache: <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_Cache">Cache</a></span>
+cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
+<span class="SKwd">let</span> words = <span class="SKwd">try</span> cache.<span class="SFct">load</span>({text: computeText, stage: .<span class="SCst">Compute</span>})</span></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
+<span class="SKwd">struct</span> <span class="SCst">Cache</span></span></div>
+</section>
+<h3 id="Vulkan_Shader_Cache_constants">Constants</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_IncludePrefix">IncludePrefix</a></td><td><p>Prefix of the names of include assets, before the path of the file.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="Vulkan_Shader_Cache_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_canCompile">canCompile</a></td><td><p>Returns whether a compiler is loaded: what no tier holds can be cooked.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_compilerError">compilerError</a></td><td><p>Returns why no compiler is available, when the options asked for one; empty otherwise.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_cook">cook</a></td><td><p>Returns the SPIR-V of <span class="code-inline">source</span>: found in a tier, else compiled with the compiler of the</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_cookCache">cookCache</a></td><td><p>Returns the cook cache under the shaders, for its manifests and its counters.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_find">find</a></td><td><p>Returns the SPIR-V of <span class="code-inline">source</span> when a tier holds it, without compiling.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_load">load</a></td><td><p>Returns the SPIR-V of <span class="code-inline">source</span>, as <a href="#Vulkan_Shader_Cache_cook">Vulkan.Shader.Cache.cook</a> does.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_open">open</a></td><td><p>Opens the tiers of <span class="code-inline">options</span>, loads shaderc when <span class="code-inline">compile</span> asks for it, and reads the</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_setCompileObserver">setCompileObserver</a></td><td><p>Sets an optional observer called immediately before a cache miss reaches the compiler.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_stats">stats</a></td><td><p>Returns the counters of the cache.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Cache_toolchain">toolchain</a></td><td><p>Returns the identity of the compiler shaders are cooked with, or the first one the local</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_CacheOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.CacheOptions</span> <a class="api-item-permalink" href="#Vulkan_Shader_CacheOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L18">src</a></div>
+<p>Settings of a <a href="#Vulkan_Shader_Cache">Vulkan.Shader.Cache</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">CacheOptions</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_CacheOptions_compile" class="code-type">compile</td><td class="code-type">bool</td><td><p>Whether to load shaderc and cook what no tier holds; otherwise tiers alone answer.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_CacheOptions_cook" class="code-type">cook</td><td class="code-type"><a href="std.assets.html#Assets_Cook_CacheOptions">Assets.Cook.CacheOptions</a></td><td><p>Tiers of the cooked shaders: a local one, a baked set read-only, a shared one.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_CacheOptions_includeDirectories" class="code-type">includeDirectories</td><td class="code-type">[..] const string</td><td><p>Directories <span class="code-inline">#include "name"</span> searches after the directory of the including file.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_CacheStats" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.CacheStats</span> <a class="api-item-permalink" href="#Vulkan_Shader_CacheStats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L48">src</a></div>
+<p>Counters of a <a href="#Vulkan_Shader_Cache">Vulkan.Shader.Cache</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">CacheStats</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_CacheStats_compiled" class="code-type">compiled</td><td class="code-type">u64</td><td><p>Shaders compiled.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_CacheStats_cook" class="code-type">cook</td><td class="code-type"><a href="std.assets.html#Assets_Cook_CacheStats">Assets.Cook.CacheStats</a></td><td><p>Counters of the tiers.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_CacheStats_found" class="code-type">found</td><td class="code-type">u64</td><td><p>Lookups a tier answered.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_CacheStats_includes" class="code-type">includes</td><td class="code-type">u64</td><td><p>Include files cooked.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_CacheStats_missing" class="code-type">missing</td><td class="code-type">u64</td><td><p>Lookups that found nothing and cooked nothing.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_CompileError" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.CompileError</span> <a class="api-item-permalink" href="#Vulkan_Shader_CompileError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L18">src</a></div>
+<p>Reports a shader that did not compile; the message holds the compiler's diagnostics.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">CompileError</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_CompileError_base" class="code-type">base</td><td class="code-type"><a href="swag.runtime.html#Swag_BaseError">Swag.BaseError</a></td><td><p>Error state; the message holds the diagnostics.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_Compiler" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.Compiler</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L32">src</a></div>
+<p>Compiles GLSL to SPIR-V at run time through a dynamically loaded shaderc library.</p>
+<p>Shipped builds load SPIR-V cooked in advance through a <a href="#Vulkan_Shader_Cache">Vulkan.Shader.Cache</a> and need no compiler. A compiler can be used from one thread at a time; give each worker its own to compile in parallel.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
+<span class="SKwd">struct</span> <span class="SCst">Compiler</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_Compiler_identity" class="code-type">identity</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Names the compiler and its code generation in cache keys.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="Vulkan_Shader_Compiler_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Compiler_compile">compile</a></td><td><p>Compiles <span class="code-inline">source</span> to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6).</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Compiler_load">load</a></td><td><p>Loads shaderc from the Vulkan SDK environment variable, then from a standard Windows SDK</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Compiler_loadFrom">loadFrom</a></td><td><p>Loads shaderc from <span class="code-inline">path</span>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Compiler_opDrop">opDrop</a></td><td><p>Releases the shaderc compiler, then the library.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_CookedShader" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.CookedShader</span> <a class="api-item-permalink" href="#Vulkan_Shader_CookedShader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L37">src</a></div>
+<p>The SPIR-V of a shader and where it came from.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">CookedShader</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_CookedShader_error" class="code-type">error</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Why it is missing or could not be cooked.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_CookedShader_origin" class="code-type">origin</td><td class="code-type"><a href="#Vulkan_Shader_Origin">Vulkan.Shader.Origin</a></td><td></td></tr>
+<tr><td id="Vulkan_Shader_CookedShader_words" class="code-type">words</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{u32}</td><td><p>The SPIR-V words; empty when missing.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_Define" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.Define</span> <a class="api-item-permalink" href="#Vulkan_Shader_Define" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/source.swg#L7">src</a></div>
+<p>A preprocessor definition that selects a shader variant.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Define</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_Define_name" class="code-type">name</td><td class="code-type">string</td><td><p>Macro name.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Define_value" class="code-type">value</td><td class="code-type">string</td><td><p>Macro body; empty defines the name without a value.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_InterfaceVariable" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.InterfaceVariable</span> <a class="api-item-permalink" href="#Vulkan_Shader_InterfaceVariable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/reflection.swg#L63">src</a></div>
+<p>One input or output variable of a stage, placed at a location.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">InterfaceVariable</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_InterfaceVariable_location" class="code-type">location</td><td class="code-type">u32</td><td><p>First location the variable occupies.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_InterfaceVariable_name" class="code-type">name</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Variable name; empty when stripped.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_Layout" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.Layout</span> <a class="api-item-permalink" href="#Vulkan_Shader_Layout" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/layout.swg#L10">src</a></div>
+<p>The descriptor bindings and push-constant range of a pipeline, merged from its stages.</p>
+<p>A backend creates one descriptor set layout per set index below <a href="#Vulkan_Shader_Layout_setCount">Vulkan.Shader.Layout.setCount</a> and one pipeline layout from them and <a href="#Vulkan_Shader_Layout_pushConstants">Vulkan.Shader.Layout.pushConstants</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Layout</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_Layout_bindings" class="code-type">bindings</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Vulkan_Shader_Binding">Vulkan.Shader.Binding</a>}</td><td><p>Bindings of every stage, sorted by set and binding.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Layout_pushConstants" class="code-type">pushConstants</td><td class="code-type"><a href="#Vulkan_Shader_PushConstantRange">Vulkan.Shader.PushConstantRange</a></td><td><p>Union of the push-constant ranges; size zero when none.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Layout_setCount" class="code-type">setCount</td><td class="code-type">u32</td><td><p>One more than the highest set index used, or zero.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="Vulkan_Shader_Layout_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Layout_merge">merge</a></td><td><p>Merges the reflections of the stages of one pipeline.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_LocationAssignment" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.LocationAssignment</span> <a class="api-item-permalink" href="#Vulkan_Shader_LocationAssignment" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/remap.swg#L18">src</a></div>
+<p>Gives one named input or output variable a location, for <a href="#Vulkan_Shader_Remap">Vulkan.Shader.Remap</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">LocationAssignment</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_LocationAssignment_location" class="code-type">location</td><td class="code-type">u32</td><td><p>First location the variable occupies.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_LocationAssignment_name" class="code-type">name</td><td class="code-type">string</td><td><p>Variable name.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_PushConstantRange" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.PushConstantRange</span> <a class="api-item-permalink" href="#Vulkan_Shader_PushConstantRange" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/reflection.swg#L52">src</a></div>
+<p>The push-constant range a shader or a pipeline reads.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">PushConstantRange</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_PushConstantRange_offset" class="code-type">offset</td><td class="code-type">u32</td><td><p>First byte read, in bytes.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_PushConstantRange_size" class="code-type">size</td><td class="code-type">u32</td><td><p>Bytes read from <span class="code-inline">offset</span>; zero when no push constant is declared.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_PushConstantRange_stages" class="code-type">stages</td><td class="code-type"><a href="#Vulkan_Shader_StageFlags">Vulkan.Shader.StageFlags</a></td><td><p>Stages that read the range.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_Reflection" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.Reflection</span> <a class="api-item-permalink" href="#Vulkan_Shader_Reflection" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/reflection.swg#L78">src</a></div>
+<p>The resource interface of one SPIR-V shader: its stage, descriptor bindings, push constants and the locations of its inputs and outputs.</p>
+<p><a href="#Vulkan_Shader_Reflection_parse">Vulkan.Shader.Reflection.parse</a> reads the SPIR-V words directly. Bindings are sorted by set, then by binding, and interface variables by location; built-in variables, such as <span class="code-inline">gl_Position</span>, are not listed. A pipeline combines the reflections of its stages with <a href="#Vulkan_Shader_Layout_merge">Vulkan.Shader.Layout.merge</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Reflection</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_Reflection_bindings" class="code-type">bindings</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Vulkan_Shader_Binding">Vulkan.Shader.Binding</a>}</td><td><p>Descriptor bindings, sorted by set and binding.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Reflection_entryPoint" class="code-type">entryPoint</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Name of the first entry point.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Reflection_inputs" class="code-type">inputs</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Vulkan_Shader_InterfaceVariable">Vulkan.Shader.InterfaceVariable</a>}</td><td><p>Input variables with a location, sorted by location.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Reflection_outputs" class="code-type">outputs</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Vulkan_Shader_InterfaceVariable">Vulkan.Shader.InterfaceVariable</a>}</td><td><p>Output variables with a location, sorted by location.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Reflection_pushConstants" class="code-type">pushConstants</td><td class="code-type"><a href="#Vulkan_Shader_PushConstantRange">Vulkan.Shader.PushConstantRange</a></td><td><p>Push-constant range; its size is zero when there is none.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Reflection_stage" class="code-type">stage</td><td class="code-type"><a href="#Vulkan_Shader_Stage">Vulkan.Shader.Stage</a></td><td><p>Stage of the first entry point.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Reflection_workgroupSize" class="code-type">workgroupSize</td><td class="code-type">[3] u32</td><td><p>Local workgroup size of a compute, task or mesh shader.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="Vulkan_Shader_Reflection_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Reflection_parse">parse</a></td><td><p>Reads the resource interface of a SPIR-V module.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_Remap" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.Remap</span> <a class="api-item-permalink" href="#Vulkan_Shader_Remap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/remap.swg#L40">src</a></div>
+<p>Renumbers the descriptor bindings and the interface locations of a SPIR-V module, by name.</p>
+<p>A compiler that numbers resources itself, as shaderc does for <a href="#Vulkan_Shader_Dialect_Implicit">Vulkan.Shader.Dialect.Implicit</a> sources, numbers each stage on its own, so the stages of one pipeline disagree. A remap gives every stage the numbers the pipeline decides, matching names the way a program link does: a uniform or storage block by its block name, any other resource and every interface variable by its variable name. Names a module does not declare are ignored, so one remap serves every stage. Slices are borrowed during the call.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">let</span> blocks: [<span class="SNum">1</span>] <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_BindingAssignment">BindingAssignment</a></span> = [{<span class="SStr">"Frame"</span>, <span class="SNum">0</span>, <span class="SNum">0</span>}]
+<span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_Remap">Remap</a></span>{bindings: blocks}.<span class="SFct">apply</span>(words.<span class="SFct">toSlice</span>())</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Remap</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_Remap_bindings" class="code-type">bindings</td><td class="code-type">[..] const <a href="#Vulkan_Shader_BindingAssignment">Vulkan.Shader.BindingAssignment</a></td><td><p>Set and binding of resources.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Remap_inputs" class="code-type">inputs</td><td class="code-type">[..] const <a href="#Vulkan_Shader_LocationAssignment">Vulkan.Shader.LocationAssignment</a></td><td><p>Locations of input variables.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Remap_outputs" class="code-type">outputs</td><td class="code-type">[..] const <a href="#Vulkan_Shader_LocationAssignment">Vulkan.Shader.LocationAssignment</a></td><td><p>Locations of output variables.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="Vulkan_Shader_Remap_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Remap_apply">apply</a></td><td><p>Rewrites the decorations of <span class="code-inline">words</span> in place; the module keeps its size.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_Source" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.Source</span> <a class="api-item-permalink" href="#Vulkan_Shader_Source" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/source.swg#L34">src</a></div>
+<p>The input of one shader compilation: GLSL text, its stage and its variant definitions.</p>
+<p>Every field is borrowed for the duration of a call. A <a href="#Vulkan_Shader_Cache">Vulkan.Shader.Cache</a> expands the <span class="code-inline">#include "name"</span> lines of the text before it compiles; <a href="#Vulkan_Shader_Compiler_compile">Vulkan.Shader.Compiler.compile</a> alone does not.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Source</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_Source_defines" class="code-type">defines</td><td class="code-type">[..] const <a href="#Vulkan_Shader_Define">Vulkan.Shader.Define</a></td><td><p>Variant definitions, in any order.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Source_dialect" class="code-type">dialect</td><td class="code-type"><a href="#Vulkan_Shader_Dialect">Vulkan.Shader.Dialect</a></td><td><p>Rules the text follows.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Source_entryPoint" class="code-type">entryPoint</td><td class="code-type">string</td><td><p>Name of the entry point function.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Source_features" class="code-type">features</td><td class="code-type">string</td><td><p>Device features that change the compiled code beyond the text; part of the cook key.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Source_fileName" class="code-type">fileName</td><td class="code-type">string</td><td><p>Name reported in diagnostics.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Source_stage" class="code-type">stage</td><td class="code-type"><a href="#Vulkan_Shader_Stage">Vulkan.Shader.Stage</a></td><td><p>Stage the text implements.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Source_text" class="code-type">text</td><td class="code-type">string</td><td><p>GLSL source text.</p>
+</td></tr>
+</tbody>
+</table>
 <section class="api-symbol">
 <div class="api-item api-item-alias"><span id="Vulkan_DeviceResolver" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Vulkan.DeviceResolver</span> <a class="api-item-permalink" href="#Vulkan_DeviceResolver" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/dispatch.swg#L11">src</a></div>
 <p>Resolves an entry point of a device as an untyped address: vkGetDeviceProcAddr.</p>
@@ -5621,7 +6247,7 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Vulkan_PipelineLayout" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Vulkan.PipelineLayout</span> <a class="api-item-permalink" href="#Vulkan_PipelineLayout" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/pipelinelayout.swg#L73">src</a></div>
 <p>The descriptor set layouts and pipeline layout of a pipeline, built from its reflection.</p>
-<p>One descriptor set layout is created per set index of the <a href="std.shader.html#Shader_Layout">Shader.Layout</a>, including empty sets below the highest one, and one push-constant range when the shaders read push constants. The owner destroys the layouts with <a href="#Vulkan_PipelineLayout_destroy">Vulkan.PipelineLayout.destroy</a> before the device.</p>
+<p>One descriptor set layout is created per set index of the <a href="#Vulkan_Shader_Layout">Vulkan.Shader.Layout</a>, including empty sets below the highest one, and one push-constant range when the shaders read push constants. The owner destroys the layouts with <a href="#Vulkan_PipelineLayout_destroy">Vulkan.PipelineLayout.destroy</a> before the device.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">PipelineLayout</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -12374,6 +13000,172 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 </table>
 <h3 id="enumerations">Enumerations</h3>
 <section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Vulkan_Shader_Dialect" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Shader.Dialect</span> <a class="api-item-permalink" href="#Vulkan_Shader_Dialect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/source.swg#L17">src</a></div>
+<p>The rules a GLSL source is written to.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">Dialect</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Dialect_Implicit">Implicit</a></td><td><p>GLSL for Vulkan whose uniform blocks, samplers and interface variables may omit their</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Dialect_Vulkan">Vulkan</a></td><td><p>GLSL for Vulkan: every resource has a set and a binding, every stage interface variable a</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="Vulkan_Shader_Dialect_member-details">Case details</h3>
+<div class="api-member-details">
+<section class="api-member-detail"><h4 id="Vulkan_Shader_Dialect_Implicit"><span class="api-member-name">Implicit</span><a class="api-member-permalink" href="#Vulkan_Shader_Dialect_Implicit" aria-label="Permalink">#</a></h4>
+<p>GLSL for Vulkan whose uniform blocks, samplers and interface variables may omit their bindings and locations. The compiler numbers them itself in each stage, keeps every name, and leaves the numbers to <a href="#Vulkan_Shader_Remap">Vulkan.Shader.Remap</a>, which matches the stages of a pipeline by name.</p>
+</section>
+<section class="api-member-detail"><h4 id="Vulkan_Shader_Dialect_Vulkan"><span class="api-member-name">Vulkan</span><a class="api-member-permalink" href="#Vulkan_Shader_Dialect_Vulkan" aria-label="Permalink">#</a></h4>
+<p>GLSL for Vulkan: every resource has a set and a binding, every stage interface variable a location, and push constants and separate images and samplers are available.</p>
+</section>
+</div>
+<section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Vulkan_Shader_ImageDimension" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Shader.ImageDimension</span> <a class="api-item-permalink" href="#Vulkan_Shader_ImageDimension" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/reflection.swg#L39">src</a></div>
+<p>Dimension of the image a descriptor reads, as SPIR-V declares it.</p>
+<p>Backends bind a default image of the matching view type to a binding nothing else fills.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">ImageDimension</span>: <span class="STpe">u32</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_ImageDimension_Buffer" class="code-type">Buffer</td><td><p>Texel buffer.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ImageDimension_Cube" class="code-type">Cube</td><td><p>Cube of six square faces.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ImageDimension_Image1D" class="code-type">Image1D</td><td><p>One-dimensional image.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ImageDimension_Image2D" class="code-type">Image2D</td><td><p>Two-dimensional image.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ImageDimension_Image3D" class="code-type">Image3D</td><td><p>Three-dimensional image.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ImageDimension_None" class="code-type">None</td><td><p>The resource is not an image.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ImageDimension_Rect" class="code-type">Rect</td><td><p>Rectangle image, addressed by texel coordinates.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ImageDimension_SubpassData" class="code-type">SubpassData</td><td><p>Input attachment.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Vulkan_Shader_Origin" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Shader.Origin</span> <a class="api-item-permalink" href="#Vulkan_Shader_Origin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L29">src</a></div>
+<p>Where <a href="#Vulkan_Shader_Cache_find">Vulkan.Shader.Cache.find</a> or <a href="#Vulkan_Shader_Cache_load">Vulkan.Shader.Cache.load</a> got a shader.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">Origin</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_Origin_Cooked" class="code-type">Cooked</td><td><p>It was compiled by this call.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Origin_Found" class="code-type">Found</td><td><p>A tier held it.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Origin_Missing" class="code-type">Missing</td><td><p>No tier holds it and it was not cooked.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Vulkan_Shader_ResourceKind" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Shader.ResourceKind</span> <a class="api-item-permalink" href="#Vulkan_Shader_ResourceKind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/reflection.swg#L7">src</a></div>
+<p>The kind of resource one descriptor binding holds.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">ResourceKind</span>: <span class="STpe">u32</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_ResourceKind_AccelerationStructure" class="code-type">AccelerationStructure</td><td><p>A ray-tracing acceleration structure.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ResourceKind_CombinedImageSampler" class="code-type">CombinedImageSampler</td><td><p>A sampled image and its sampler, as a GLSL <span class="code-inline">sampler2D</span>.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ResourceKind_InputAttachment" class="code-type">InputAttachment</td><td><p>A render pass attachment read at the same pixel.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ResourceKind_SampledImage" class="code-type">SampledImage</td><td><p>An image read through a separate sampler, as a GLSL <span class="code-inline">texture2D</span>.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ResourceKind_Sampler" class="code-type">Sampler</td><td><p>A sampler alone.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ResourceKind_StorageBuffer" class="code-type">StorageBuffer</td><td><p>A shader storage block.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ResourceKind_StorageImage" class="code-type">StorageImage</td><td><p>An image read and written without sampling, as a GLSL <span class="code-inline">image2D</span>.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ResourceKind_StorageTexelBuffer" class="code-type">StorageTexelBuffer</td><td><p>A formatted buffer read and written, as a GLSL <span class="code-inline">imageBuffer</span>.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ResourceKind_UniformBuffer" class="code-type">UniformBuffer</td><td><p>A uniform block.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_ResourceKind_UniformTexelBuffer" class="code-type">UniformTexelBuffer</td><td><p>A formatted buffer read through a sampler, as a GLSL <span class="code-inline">samplerBuffer</span>.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Vulkan_Shader_Stage" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Shader.Stage</span> <a class="api-item-permalink" href="#Vulkan_Shader_Stage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/stage.swg#L5">src</a></div>
+<p>A programmable stage of a graphics or compute pipeline.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">Stage</span>: <span class="STpe">u32</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_Stage_Compute" class="code-type">Compute</td><td><p>Compute shader.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Stage_Fragment" class="code-type">Fragment</td><td><p>Fragment (pixel) shader.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Stage_Geometry" class="code-type">Geometry</td><td><p>Geometry shader.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Stage_Mesh" class="code-type">Mesh</td><td><p>Mesh shader.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Stage_Task" class="code-type">Task</td><td><p>Task (amplification) shader of a mesh pipeline.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Stage_TessellationControl" class="code-type">TessellationControl</td><td><p>Tessellation control (hull) shader.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Stage_TessellationEvaluation" class="code-type">TessellationEvaluation</td><td><p>Tessellation evaluation (domain) shader.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_Stage_Vertex" class="code-type">Vertex</td><td><p>Vertex shader.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="Vulkan_Shader_Stage_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Stage_name">name</a></td><td><p>Returns the stable lower-case name of the stage, used in cache keys.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Stage_toFlags">toFlags</a></td><td><p>Returns the set that holds only this stage.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Vulkan_Shader_StageFlags" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Shader.StageFlags</span> <a class="api-item-permalink" href="#Vulkan_Shader_StageFlags" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/stage.swg#L22">src</a></div>
+<p>A set of <a href="#Vulkan_Shader_Stage">Vulkan.Shader.Stage</a> values.</p>
+<p>Bit <span class="code-inline">n</span> stands for the stage of value <span class="code-inline">n</span>. The bits match <span class="code-inline">VkShaderStageFlagBits</span> for these stages, so a Vulkan backend converts a set with a cast.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_EnumFlags">EnumFlags</a>]</span>
+<span class="SKwd">enum</span> <span class="SCst">StageFlags</span>: <span class="STpe">u32</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_StageFlags_Compute" class="code-type">Compute</td><td><p>Bit of <a href="#Vulkan_Shader_Stage_Compute">Vulkan.Shader.Stage.Compute</a>.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_StageFlags_Fragment" class="code-type">Fragment</td><td><p>Bit of <a href="#Vulkan_Shader_Stage_Fragment">Vulkan.Shader.Stage.Fragment</a>.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_StageFlags_Geometry" class="code-type">Geometry</td><td><p>Bit of <a href="#Vulkan_Shader_Stage_Geometry">Vulkan.Shader.Stage.Geometry</a>.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_StageFlags_Mesh" class="code-type">Mesh</td><td><p>Bit of <a href="#Vulkan_Shader_Stage_Mesh">Vulkan.Shader.Stage.Mesh</a>.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_StageFlags_Task" class="code-type">Task</td><td><p>Bit of <a href="#Vulkan_Shader_Stage_Task">Vulkan.Shader.Stage.Task</a>.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_StageFlags_TessellationControl" class="code-type">TessellationControl</td><td><p>Bit of <a href="#Vulkan_Shader_Stage_TessellationControl">Vulkan.Shader.Stage.TessellationControl</a>.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_StageFlags_TessellationEvaluation" class="code-type">TessellationEvaluation</td><td><p>Bit of <a href="#Vulkan_Shader_Stage_TessellationEvaluation">Vulkan.Shader.Stage.TessellationEvaluation</a>.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_StageFlags_Vertex" class="code-type">Vertex</td><td><p>Bit of <a href="#Vulkan_Shader_Stage_Vertex">Vulkan.Shader.Stage.Vertex</a>.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-enum"><span id="Vulkan_VkAccelerationStructureBuildTypeKHR" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Vulkan.VkAccelerationStructureBuildTypeKHR</span> <a class="api-item-permalink" href="#Vulkan_VkAccelerationStructureBuildTypeKHR" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/vulkan.khr.swg#L234">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">VkAccelerationStructureBuildTypeKHR</span>: <span class="STpe">s32</span></span></div>
 </section>
@@ -15123,9 +15915,44 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 </table>
 <h3 id="constants">Constants</h3>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Vulkan_LoaderLibraryName" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Vulkan.LoaderLibraryName</span> <a class="api-item-permalink" href="#Vulkan_LoaderLibraryName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/loader.swg#L8">src</a></div>
+<div class="api-item api-item-const"><span id="Vulkan_Shader_Cache_IncludePrefix" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Cache.IncludePrefix</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_IncludePrefix" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L142">src</a></div>
+<p>Prefix of the names of include assets, before the path of the file.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IncludePrefix</span> = <span class="SStr">"include:"</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Vulkan_Shader_CompilerLibraryName" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.CompilerLibraryName</span> <a class="api-item-permalink" href="#Vulkan_Shader_CompilerLibraryName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L14">src</a></div>
+<p>File name of the shaderc library installed with the system packages.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">CompilerLibraryName</span> = <span class="SStr">"libshaderc.so.1"</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Vulkan_Shader_IncludeCooker" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.IncludeCooker</span> <a class="api-item-permalink" href="#Vulkan_Shader_IncludeCooker" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L11">src</a></div>
+<p>The cooker of include files: the text of one file with its own includes expanded, resource <span class="code-inline">text</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IncludeCooker</span> = <span class="SCst"><a href="std.assets.html#namespace_Assets_Cook">Cook</a></span>.<span class="SCst"><a href="std.assets.html#Assets_Cook_Cooker">Cooker</a></span>{name: <span class="SStr">"shader-include"</span>, version: <span class="SNum">1</span>}</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Vulkan_Shader_ShaderCooker" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.ShaderCooker</span> <a class="api-item-permalink" href="#Vulkan_Shader_ShaderCooker" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L7">src</a></div>
+<p>The cooker of compiled shaders: one SPIR-V module per pack, resource <span class="code-inline">spirv</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ShaderCooker</span> = <span class="SCst"><a href="std.assets.html#namespace_Assets_Cook">Cook</a></span>.<span class="SCst"><a href="std.assets.html#Assets_Cook_Cooker">Cooker</a></span>{name: <span class="SStr">"shader"</span>, version: <span class="SNum">1</span>}</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Vulkan_Shader_SpirvMagic" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.SpirvMagic</span> <a class="api-item-permalink" href="#Vulkan_Shader_SpirvMagic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/reflection.swg#L93">src</a></div>
+<p>The SPIR-V magic number, the first word of every module.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SpirvMagic</span> = <span class="SNum">0x07230203_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Vulkan_Shader_TargetEnvironment" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.TargetEnvironment</span> <a class="api-item-permalink" href="#Vulkan_Shader_TargetEnvironment" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/source.swg#L50">src</a></div>
+<p>Target every compilation produces: the Vulkan version and the SPIR-V version, part of each cook key.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">TargetEnvironment</span> = <span class="SStr">"vulkan1.3 spirv1.6"</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Vulkan_Shader_ToolchainFileName" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.ToolchainFileName</span> <a class="api-item-permalink" href="#Vulkan_Shader_ToolchainFileName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L15">src</a></div>
+<p>Name of the file, in a local tier, that lists the compilers whose shaders the tier holds, one identity per line.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ToolchainFileName</span> = <span class="SStr">"shader-toolchains.txt"</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Vulkan_LoaderLibraryName" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Vulkan.LoaderLibraryName</span> <a class="api-item-permalink" href="#Vulkan_LoaderLibraryName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/loader.swg#L13">src</a></div>
 <p>File name of the Vulkan loader installed with the driver.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">LoaderLibraryName</span> = <span class="SStr">"vulkan-1.dll"</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">LoaderLibraryName</span> = <span class="SStr">"libvulkan.so.1"</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Vulkan_VK_API_VERSION_1_0" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Vulkan.VK_API_VERSION_1_0</span> <a class="api-item-permalink" href="#Vulkan_VK_API_VERSION_1_0" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/version.swg#L7">src</a></div>
@@ -15487,6 +16314,83 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 </section>
 <h3 id="functions">Functions</h3>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_canCompile" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.canCompile</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_canCompile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L188">src</a></div>
+<p>Returns whether a compiler is loaded: what no tier holds can be cooked.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">canCompile</span>()-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_compilerError" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.compilerError</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_compilerError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L185">src</a></div>
+<p>Returns why no compiler is available, when the options asked for one; empty otherwise.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">compilerError</span>()-&gt;<span class="STpe">string</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_cook" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.cook</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_cook" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L246">src</a></div>
+<p>Returns the SPIR-V of <span class="code-inline">source</span>: found in a tier, else compiled with the compiler of the cache and published to its writable tiers; missing, with the reason, when no tier holds it and there is no compiler, or when it does not compile.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">cook</span>(source: <span class="SCst"><a href="#Vulkan_Shader_Source">Source</a></span>)-&gt;<span class="SCst"><a href="#Vulkan_Shader_CookedShader">CookedShader</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_cookCache" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.cookCache</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_cookCache" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L206">src</a></div>
+<p>Returns the cook cache under the shaders, for its manifests and its counters.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">cookCache</span>()-&gt;*<span class="SCst"><a href="std.assets.html#namespace_Assets_Cook">Cook</a></span>.<span class="SCst"><a href="std.assets.html#Assets_Cook_Cache">Cache</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_find" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.find</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_find" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L222">src</a></div>
+<p>Returns the SPIR-V of <span class="code-inline">source</span> when a tier holds it, without compiling.</p>
+<p>Runs on the calling thread and runs no other work there: the cost is a few small reads per compiler the keys may name, and a stamp of each included file.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">find</span>(source: <span class="SCst"><a href="#Vulkan_Shader_Source">Source</a></span>)-&gt;<span class="SCst"><a href="#Vulkan_Shader_CookedShader">CookedShader</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.load</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L267">src</a></div>
+<p>Returns the SPIR-V of <span class="code-inline">source</span>, as <a href="#Vulkan_Shader_Cache_cook">Vulkan.Shader.Cache.cook</a> does.</p>
+<p>Fails with the compiler's diagnostics when the source does not compile, and when no tier holds the shader and no compiler is loaded.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">load</span>(source: <span class="SCst"><a href="#Vulkan_Shader_Source">Source</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u32</span>} <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.open</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L149">src</a></div>
+<p>Opens the tiers of <span class="code-inline">options</span>, loads shaderc when <span class="code-inline">compile</span> asks for it, and reads the compilers the local tiers list.</p>
+<p>A missing compiler is not an error: <a href="#Vulkan_Shader_Cache_compilerError">Vulkan.Shader.Cache.compilerError</a> tells why, and only the tiers answer.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">open</span>(options: <span class="SCst"><a href="#Vulkan_Shader_CacheOptions">CacheOptions</a></span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_setCompileObserver" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.setCompileObserver</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_setCompileObserver" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L194">src</a></div>
+<p>Sets an optional observer called immediately before a cache miss reaches the compiler.</p>
+<p>It runs on the compiling thread while the compiler lock is held. The observer must not call back into this cache. Clear it with <span class="code-inline">null</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setCompileObserver</span>(observer: <span class="SKwd">maybe</span> <span class="SKwd">func</span>||())</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_stats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.stats</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_stats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L209">src</a></div>
+<p>Returns the counters of the cache.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">stats</span>()-&gt;<span class="SCst"><a href="#Vulkan_Shader_CacheStats">CacheStats</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_toolchain" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.toolchain</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_toolchain" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L203">src</a></div>
+<p>Returns the identity of the compiler shaders are cooked with, or the first one the local tiers list; empty when there is neither.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toolchain</span>()-&gt;<span class="STpe">string</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Compiler_compile" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.compile</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler_compile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L180">src</a></div>
+<p>Compiles <span class="code-inline">source</span> to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6).</p>
+<p>Fails with a <a href="#Vulkan_Shader_CompileError">Vulkan.Shader.CompileError</a> whose message holds the diagnostics when the source does not compile.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">compile</span>(source: <span class="SCst"><a href="#Vulkan_Shader_Source">Source</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u32</span>} <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Compiler_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.load</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L73">src</a></div>
+<p>Loads shaderc from the Vulkan SDK environment variable, then from a standard Windows SDK installation, and finally asks the platform loader to find the usual library name.</p>
+<p>Fails when the library or one of its entry points is missing.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">load</span>()-&gt;<span class="SCst"><a href="#Vulkan_Shader_Compiler">Compiler</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Compiler_loadFrom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.loadFrom</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler_loadFrom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L120">src</a></div>
+<p>Loads shaderc from <span class="code-inline">path</span>.</p>
+<p>The identity of the compiler combines the SPIR-V version it reports with the SPIR-V generator word and the digest of a probe shader it compiles, so that a different compiler build that changes code generation also changes every cache key.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">loadFrom</span>(path: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Vulkan_Shader_Compiler">Compiler</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Compiler_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.opDrop</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L61">src</a></div>
+<p>Releases the shaderc compiler, then the library.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Vulkan_DeviceTable_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DeviceTable.load</span> <a class="api-item-permalink" href="#Vulkan_DeviceTable_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/dispatch.swg#L412">src</a></div>
 <p>Resolves every entry point of the table.</p>
 <p>Fails with a <a href="#Vulkan_EntryPointError">Vulkan.EntryPointError</a> when a core command is missing.</p>
@@ -15503,6 +16407,12 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 <p>Resolves every entry point of the table.</p>
 <p>Fails with a <a href="#Vulkan_EntryPointError">Vulkan.EntryPointError</a> when a core command is missing.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">load</span>(resolve: <span class="SCst"><a href="#Vulkan_InstanceResolver">InstanceResolver</a></span>, instance: <span class="SCst"><a href="#Vulkan_VkInstance">VkInstance</a></span>)-&gt;<span class="SCst"><a href="#Vulkan_InstanceTable">InstanceTable</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Layout_merge" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Layout.merge</span> <a class="api-item-permalink" href="#Vulkan_Shader_Layout_merge" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/layout.swg#L26">src</a></div>
+<p>Merges the reflections of the stages of one pipeline.</p>
+<p>A binding that several stages declare appears once, with the union of their stages. Fails when two stages declare the same set and binding with a different kind or array size.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">merge</span>(stages: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Vulkan_Shader_Reflection">Reflection</a></span>)-&gt;<span class="SCst"><a href="#Vulkan_Shader_Layout">Layout</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Vulkan_Loader_instanceVersion" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.instanceVersion</span> <a class="api-item-permalink" href="#Vulkan_Loader_instanceVersion" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/loader.swg#L125">src</a></div>
@@ -15537,12 +16447,40 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 <div class="api-item api-item-func"><span id="Vulkan_PipelineLayout_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">PipelineLayout.create</span> <a class="api-item-permalink" href="#Vulkan_PipelineLayout_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/pipelinelayout.swg#L89">src</a></div>
 <p>Creates the descriptor set layouts and the pipeline layout that <span class="code-inline">shaders</span> describes.</p>
 <p>Fails with a <a href="#Vulkan_ResultError">Vulkan.ResultError</a> when the device rejects a layout, or with a <a href="std.core.html#Core_Errors_UnsupportedFormatError">Core.Errors.UnsupportedFormatError</a> for a runtime-sized array with no positive descriptor count or in the push descriptor set. Nothing is left created on failure.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(vkd: <span class="SCst"><a href="#Vulkan_DeviceTable">DeviceTable</a></span>, device: <span class="SCst"><a href="#Vulkan_VkDevice">VkDevice</a></span>, shaders: <span class="SCst">Shader</span>.<span class="SCst"><a href="std.shader.html#Shader_Layout">Layout</a></span>, options: <span class="SCst"><a href="#Vulkan_PipelineLayoutOptions">PipelineLayoutOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Vulkan_PipelineLayout">PipelineLayout</a></span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(vkd: <span class="SCst"><a href="#Vulkan_DeviceTable">DeviceTable</a></span>, device: <span class="SCst"><a href="#Vulkan_VkDevice">VkDevice</a></span>, shaders: <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_Layout">Layout</a></span>, options: <span class="SCst"><a href="#Vulkan_PipelineLayoutOptions">PipelineLayoutOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Vulkan_PipelineLayout">PipelineLayout</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Vulkan_PipelineLayout_destroy" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">PipelineLayout.destroy</span> <a class="api-item-permalink" href="#Vulkan_PipelineLayout_destroy" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/pipelinelayout.swg#L187">src</a></div>
 <p>Destroys the pipeline layout and the descriptor set layouts. Repeated calls have no effect.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">destroy</span>(vkd: <span class="SCst"><a href="#Vulkan_DeviceTable">DeviceTable</a></span>, device: <span class="SCst"><a href="#Vulkan_VkDevice">VkDevice</a></span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Reflection_parse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reflection.parse</span> <a class="api-item-permalink" href="#Vulkan_Shader_Reflection_parse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/reflection.swg#L222">src</a></div>
+<p>Reads the resource interface of a SPIR-V module.</p>
+<p>Fails when the words are not a valid SPIR-V module or declare no entry point. Only the first entry point is described; resources are those of the whole module.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">parse</span>(words: [..] <span class="SKwd">const</span> <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Vulkan_Shader_Reflection">Reflection</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Remap_apply" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Remap.apply</span> <a class="api-item-permalink" href="#Vulkan_Shader_Remap_apply" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/remap.swg#L56">src</a></div>
+<p>Rewrites the decorations of <span class="code-inline">words</span> in place; the module keeps its size.</p>
+<p>Fails when the words are not a SPIR-V module, or when a named resource or variable of the module has no binding or location decoration to rewrite.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">apply</span>(words: [..] <span class="STpe">u32</span>) <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_wordsFromBytes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Shader.wordsFromBytes</span> <a class="api-item-permalink" href="#Vulkan_Shader_wordsFromBytes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/reflection.swg#L99">src</a></div>
+<p>Returns the SPIR-V words held by <span class="code-inline">bytes</span>, in the host byte order.</p>
+<p>Fails when the size is not a multiple of four bytes or the magic number is missing. A module stored in the opposite byte order is swapped.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">wordsFromBytes</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u32</span>} <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Stage_name" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Stage.name</span> <a class="api-item-permalink" href="#Vulkan_Shader_Stage_name" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/stage.swg#L40">src</a></div>
+<p>Returns the stable lower-case name of the stage, used in cache keys.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">name</span>(<span class="STpe">me</span>)-&gt;<span class="STpe">string</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Stage_toFlags" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Stage.toFlags</span> <a class="api-item-permalink" href="#Vulkan_Shader_Stage_toFlags" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/stage.swg#L37">src</a></div>
+<p>Returns the set that holds only this stage.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">toFlags</span>(<span class="STpe">me</span>)-&gt;<span class="SCst"><a href="#Vulkan_Shader_StageFlags">StageFlags</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Vulkan_apiVersionMajor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Vulkan.apiVersionMajor</span> <a class="api-item-permalink" href="#Vulkan_apiVersionMajor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/version.swg#L24">src</a></div>
@@ -15572,8 +16510,8 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Vulkan_descriptorType" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Vulkan.descriptorType</span> <a class="api-item-permalink" href="#Vulkan_descriptorType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/pipelinelayout.swg#L6">src</a></div>
-<p>Returns the Vulkan descriptor type of a resource kind reflected by <a href="std.shader.html#Shader_Reflection">Shader.Reflection</a>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">descriptorType</span>(kind: <span class="SCst">Shader</span>.<span class="SCst"><a href="std.shader.html#Shader_ResourceKind">ResourceKind</a></span>)-&gt;<span class="SCst"><a href="#Vulkan_VkDescriptorType">VkDescriptorType</a></span></span></div>
+<p>Returns the Vulkan descriptor type of a resource kind reflected by <a href="#Vulkan_Shader_Reflection">Vulkan.Shader.Reflection</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">descriptorType</span>(kind: <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_ResourceKind">ResourceKind</a></span>)-&gt;<span class="SCst"><a href="#Vulkan_VkDescriptorType">VkDescriptorType</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Vulkan_enumerate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Vulkan.enumerate</span> <a class="api-item-permalink" href="#Vulkan_enumerate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/loader.swg#L63">src</a></div>
@@ -15594,8 +16532,8 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Vulkan_shaderStages" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Vulkan.shaderStages</span> <a class="api-item-permalink" href="#Vulkan_shaderStages" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/pipelinelayout.swg#L24">src</a></div>
-<p>Returns the Vulkan shader stages of a set of <a href="std.shader.html#Shader_Stage">Shader.Stage</a> values.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">shaderStages</span>(stages: <span class="SCst">Shader</span>.<span class="SCst"><a href="std.shader.html#Shader_StageFlags">StageFlags</a></span>)-&gt;<span class="SCst"><a href="#Vulkan_VkShaderStageFlags">VkShaderStageFlags</a></span></span></div>
+<p>Returns the Vulkan shader stages of a set of <a href="#Vulkan_Shader_Stage">Vulkan.Shader.Stage</a> values.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">shaderStages</span>(stages: <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_StageFlags">StageFlags</a></span>)-&gt;<span class="SCst"><a href="#Vulkan_VkShaderStageFlags">VkShaderStageFlags</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Vulkan_toString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Vulkan.toString</span> <a class="api-item-permalink" href="#Vulkan_toString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/loader.swg#L167">src</a></div>
@@ -15862,6 +16800,7 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 })
 ([
 "n|Vulkan|namespace_Vulkan|",
+"n|Vulkan.Shader|namespace_Vulkan_Shader|",
 "s|Vulkan.DeviceTable|Vulkan_DeviceTable|Device, queue and command-buffer entry points of one device.",
 "v|Vulkan.DeviceTable.vkAcquireNextImage2KHR|Vulkan_DeviceTable_vkAcquireNextImage2KHR|",
 "v|Vulkan.DeviceTable.vkAcquireNextImageKHR|Vulkan_DeviceTable_vkAcquireNextImageKHR|",
@@ -18715,6 +19654,74 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 "v|Vulkan.VkXlibSurfaceCreateInfoKHR.pNext|Vulkan_VkXlibSurfaceCreateInfoKHR_pNext|",
 "v|Vulkan.VkXlibSurfaceCreateInfoKHR.sType|Vulkan_VkXlibSurfaceCreateInfoKHR_sType|",
 "v|Vulkan.VkXlibSurfaceCreateInfoKHR.window|Vulkan_VkXlibSurfaceCreateInfoKHR_window|",
+"s|Vulkan.Shader.Binding|Vulkan_Shader_Binding|One descriptor binding a shader declares.",
+"v|Vulkan.Shader.Binding.binding|Vulkan_Shader_Binding_binding|Binding index inside the set.",
+"v|Vulkan.Shader.Binding.count|Vulkan_Shader_Binding_count|Array size: 1 for one resource, 0 for a runtime-sized array.",
+"v|Vulkan.Shader.Binding.dimension|Vulkan_Shader_Binding_dimension|Dimension of an image resource; None for other resources.",
+"v|Vulkan.Shader.Binding.kind|Vulkan_Shader_Binding_kind|Kind of resource bound.",
+"v|Vulkan.Shader.Binding.name|Vulkan_Shader_Binding_name|Variable name, or the block name of an unnamed block; empty when stripped.",
+"v|Vulkan.Shader.Binding.set|Vulkan_Shader_Binding_set|Descriptor set index.",
+"v|Vulkan.Shader.Binding.stages|Vulkan_Shader_Binding_stages|Stages that declare the binding.",
+"s|Vulkan.Shader.BindingAssignment|Vulkan_Shader_BindingAssignment|Gives one named resource a descriptor set and a binding, for Vulkan.Shader.Remap.",
+"v|Vulkan.Shader.BindingAssignment.binding|Vulkan_Shader_BindingAssignment_binding|Binding index inside the set.",
+"v|Vulkan.Shader.BindingAssignment.name|Vulkan_Shader_BindingAssignment_name|Block name of a uniform or storage block, variable name of any other resource.",
+"v|Vulkan.Shader.BindingAssignment.set|Vulkan_Shader_BindingAssignment_set|Descriptor set index.",
+"s|Vulkan.Shader.Cache|Vulkan_Shader_Cache|Cooks GLSL into SPIR-V through a Assets.Cook.Cache: a compiled shader is an asset like any",
+"s|Vulkan.Shader.CacheOptions|Vulkan_Shader_CacheOptions|Settings of a Vulkan.Shader.Cache.",
+"v|Vulkan.Shader.CacheOptions.compile|Vulkan_Shader_CacheOptions_compile|Whether to load shaderc and cook what no tier holds; otherwise tiers alone answer.",
+"v|Vulkan.Shader.CacheOptions.cook|Vulkan_Shader_CacheOptions_cook|Tiers of the cooked shaders: a local one, a baked set read-only, a shared one.",
+"v|Vulkan.Shader.CacheOptions.includeDirectories|Vulkan_Shader_CacheOptions_includeDirectories|Directories #include \"name\" searches after the directory of the including file.",
+"s|Vulkan.Shader.CacheStats|Vulkan_Shader_CacheStats|Counters of a Vulkan.Shader.Cache.",
+"v|Vulkan.Shader.CacheStats.compiled|Vulkan_Shader_CacheStats_compiled|Shaders compiled.",
+"v|Vulkan.Shader.CacheStats.cook|Vulkan_Shader_CacheStats_cook|Counters of the tiers.",
+"v|Vulkan.Shader.CacheStats.found|Vulkan_Shader_CacheStats_found|Lookups a tier answered.",
+"v|Vulkan.Shader.CacheStats.includes|Vulkan_Shader_CacheStats_includes|Include files cooked.",
+"v|Vulkan.Shader.CacheStats.missing|Vulkan_Shader_CacheStats_missing|Lookups that found nothing and cooked nothing.",
+"s|Vulkan.Shader.CompileError|Vulkan_Shader_CompileError|Reports a shader that did not compile; the message holds the compiler's diagnostics.",
+"v|Vulkan.Shader.CompileError.base|Vulkan_Shader_CompileError_base|Error state; the message holds the diagnostics.",
+"s|Vulkan.Shader.Compiler|Vulkan_Shader_Compiler|Compiles GLSL to SPIR-V at run time through a dynamically loaded shaderc library.",
+"v|Vulkan.Shader.Compiler.identity|Vulkan_Shader_Compiler_identity|Names the compiler and its code generation in cache keys.",
+"s|Vulkan.Shader.CookedShader|Vulkan_Shader_CookedShader|The SPIR-V of a shader and where it came from.",
+"v|Vulkan.Shader.CookedShader.error|Vulkan_Shader_CookedShader_error|Why it is missing or could not be cooked.",
+"v|Vulkan.Shader.CookedShader.origin|Vulkan_Shader_CookedShader_origin|",
+"v|Vulkan.Shader.CookedShader.words|Vulkan_Shader_CookedShader_words|The SPIR-V words; empty when missing.",
+"s|Vulkan.Shader.Define|Vulkan_Shader_Define|A preprocessor definition that selects a shader variant.",
+"v|Vulkan.Shader.Define.name|Vulkan_Shader_Define_name|Macro name.",
+"v|Vulkan.Shader.Define.value|Vulkan_Shader_Define_value|Macro body; empty defines the name without a value.",
+"s|Vulkan.Shader.InterfaceVariable|Vulkan_Shader_InterfaceVariable|One input or output variable of a stage, placed at a location.",
+"v|Vulkan.Shader.InterfaceVariable.location|Vulkan_Shader_InterfaceVariable_location|First location the variable occupies.",
+"v|Vulkan.Shader.InterfaceVariable.name|Vulkan_Shader_InterfaceVariable_name|Variable name; empty when stripped.",
+"s|Vulkan.Shader.Layout|Vulkan_Shader_Layout|The descriptor bindings and push-constant range of a pipeline, merged from its stages.",
+"v|Vulkan.Shader.Layout.bindings|Vulkan_Shader_Layout_bindings|Bindings of every stage, sorted by set and binding.",
+"v|Vulkan.Shader.Layout.pushConstants|Vulkan_Shader_Layout_pushConstants|Union of the push-constant ranges; size zero when none.",
+"v|Vulkan.Shader.Layout.setCount|Vulkan_Shader_Layout_setCount|One more than the highest set index used, or zero.",
+"s|Vulkan.Shader.LocationAssignment|Vulkan_Shader_LocationAssignment|Gives one named input or output variable a location, for Vulkan.Shader.Remap.",
+"v|Vulkan.Shader.LocationAssignment.location|Vulkan_Shader_LocationAssignment_location|First location the variable occupies.",
+"v|Vulkan.Shader.LocationAssignment.name|Vulkan_Shader_LocationAssignment_name|Variable name.",
+"s|Vulkan.Shader.PushConstantRange|Vulkan_Shader_PushConstantRange|The push-constant range a shader or a pipeline reads.",
+"v|Vulkan.Shader.PushConstantRange.offset|Vulkan_Shader_PushConstantRange_offset|First byte read, in bytes.",
+"v|Vulkan.Shader.PushConstantRange.size|Vulkan_Shader_PushConstantRange_size|Bytes read from offset; zero when no push constant is declared.",
+"v|Vulkan.Shader.PushConstantRange.stages|Vulkan_Shader_PushConstantRange_stages|Stages that read the range.",
+"s|Vulkan.Shader.Reflection|Vulkan_Shader_Reflection|The resource interface of one SPIR-V shader: its stage, descriptor bindings, push constants and",
+"v|Vulkan.Shader.Reflection.bindings|Vulkan_Shader_Reflection_bindings|Descriptor bindings, sorted by set and binding.",
+"v|Vulkan.Shader.Reflection.entryPoint|Vulkan_Shader_Reflection_entryPoint|Name of the first entry point.",
+"v|Vulkan.Shader.Reflection.inputs|Vulkan_Shader_Reflection_inputs|Input variables with a location, sorted by location.",
+"v|Vulkan.Shader.Reflection.outputs|Vulkan_Shader_Reflection_outputs|Output variables with a location, sorted by location.",
+"v|Vulkan.Shader.Reflection.pushConstants|Vulkan_Shader_Reflection_pushConstants|Push-constant range; its size is zero when there is none.",
+"v|Vulkan.Shader.Reflection.stage|Vulkan_Shader_Reflection_stage|Stage of the first entry point.",
+"v|Vulkan.Shader.Reflection.workgroupSize|Vulkan_Shader_Reflection_workgroupSize|Local workgroup size of a compute, task or mesh shader.",
+"s|Vulkan.Shader.Remap|Vulkan_Shader_Remap|Renumbers the descriptor bindings and the interface locations of a SPIR-V module, by name.",
+"v|Vulkan.Shader.Remap.bindings|Vulkan_Shader_Remap_bindings|Set and binding of resources.",
+"v|Vulkan.Shader.Remap.inputs|Vulkan_Shader_Remap_inputs|Locations of input variables.",
+"v|Vulkan.Shader.Remap.outputs|Vulkan_Shader_Remap_outputs|Locations of output variables.",
+"s|Vulkan.Shader.Source|Vulkan_Shader_Source|The input of one shader compilation: GLSL text, its stage and its variant definitions.",
+"v|Vulkan.Shader.Source.defines|Vulkan_Shader_Source_defines|Variant definitions, in any order.",
+"v|Vulkan.Shader.Source.dialect|Vulkan_Shader_Source_dialect|Rules the text follows.",
+"v|Vulkan.Shader.Source.entryPoint|Vulkan_Shader_Source_entryPoint|Name of the entry point function.",
+"v|Vulkan.Shader.Source.features|Vulkan_Shader_Source_features|Device features that change the compiled code beyond the text; part of the cook key.",
+"v|Vulkan.Shader.Source.fileName|Vulkan_Shader_Source_fileName|Name reported in diagnostics.",
+"v|Vulkan.Shader.Source.stage|Vulkan_Shader_Source_stage|Stage the text implements.",
+"v|Vulkan.Shader.Source.text|Vulkan_Shader_Source_text|GLSL source text.",
 "e|Vulkan.VkAccelerationStructureBuildTypeKHR|Vulkan_VkAccelerationStructureBuildTypeKHR|",
 "k|Vulkan.VkAccelerationStructureBuildTypeKHR.VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR|Vulkan_VkAccelerationStructureBuildTypeKHR_VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR|",
 "k|Vulkan.VkAccelerationStructureBuildTypeKHR.VK_ACCELERATION_STRUCTURE_BUILD_TYPE_HOST_KHR|Vulkan_VkAccelerationStructureBuildTypeKHR_VK_ACCELERATION_STRUCTURE_BUILD_TYPE_HOST_KHR|",
@@ -20268,6 +21275,51 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 "e|Vulkan.VkVertexInputRate|Vulkan_VkVertexInputRate|",
 "k|Vulkan.VkVertexInputRate.VK_VERTEX_INPUT_RATE_INSTANCE|Vulkan_VkVertexInputRate_VK_VERTEX_INPUT_RATE_INSTANCE|",
 "k|Vulkan.VkVertexInputRate.VK_VERTEX_INPUT_RATE_VERTEX|Vulkan_VkVertexInputRate_VK_VERTEX_INPUT_RATE_VERTEX|",
+"e|Vulkan.Shader.Dialect|Vulkan_Shader_Dialect|The rules a GLSL source is written to.",
+"k|Vulkan.Shader.Dialect.Implicit|Vulkan_Shader_Dialect_Implicit|GLSL for Vulkan whose uniform blocks, samplers and interface variables may omit their",
+"k|Vulkan.Shader.Dialect.Vulkan|Vulkan_Shader_Dialect_Vulkan|GLSL for Vulkan: every resource has a set and a binding, every stage interface variable a",
+"e|Vulkan.Shader.ImageDimension|Vulkan_Shader_ImageDimension|Dimension of the image a descriptor reads, as SPIR-V declares it.",
+"k|Vulkan.Shader.ImageDimension.Buffer|Vulkan_Shader_ImageDimension_Buffer|Texel buffer.",
+"k|Vulkan.Shader.ImageDimension.Cube|Vulkan_Shader_ImageDimension_Cube|Cube of six square faces.",
+"k|Vulkan.Shader.ImageDimension.Image1D|Vulkan_Shader_ImageDimension_Image1D|One-dimensional image.",
+"k|Vulkan.Shader.ImageDimension.Image2D|Vulkan_Shader_ImageDimension_Image2D|Two-dimensional image.",
+"k|Vulkan.Shader.ImageDimension.Image3D|Vulkan_Shader_ImageDimension_Image3D|Three-dimensional image.",
+"k|Vulkan.Shader.ImageDimension.None|Vulkan_Shader_ImageDimension_None|The resource is not an image.",
+"k|Vulkan.Shader.ImageDimension.Rect|Vulkan_Shader_ImageDimension_Rect|Rectangle image, addressed by texel coordinates.",
+"k|Vulkan.Shader.ImageDimension.SubpassData|Vulkan_Shader_ImageDimension_SubpassData|Input attachment.",
+"e|Vulkan.Shader.Origin|Vulkan_Shader_Origin|Where Vulkan.Shader.Cache.find or Vulkan.Shader.Cache.load got a shader.",
+"k|Vulkan.Shader.Origin.Cooked|Vulkan_Shader_Origin_Cooked|It was compiled by this call.",
+"k|Vulkan.Shader.Origin.Found|Vulkan_Shader_Origin_Found|A tier held it.",
+"k|Vulkan.Shader.Origin.Missing|Vulkan_Shader_Origin_Missing|No tier holds it and it was not cooked.",
+"e|Vulkan.Shader.ResourceKind|Vulkan_Shader_ResourceKind|The kind of resource one descriptor binding holds.",
+"k|Vulkan.Shader.ResourceKind.AccelerationStructure|Vulkan_Shader_ResourceKind_AccelerationStructure|A ray-tracing acceleration structure.",
+"k|Vulkan.Shader.ResourceKind.CombinedImageSampler|Vulkan_Shader_ResourceKind_CombinedImageSampler|A sampled image and its sampler, as a GLSL sampler2D.",
+"k|Vulkan.Shader.ResourceKind.InputAttachment|Vulkan_Shader_ResourceKind_InputAttachment|A render pass attachment read at the same pixel.",
+"k|Vulkan.Shader.ResourceKind.SampledImage|Vulkan_Shader_ResourceKind_SampledImage|An image read through a separate sampler, as a GLSL texture2D.",
+"k|Vulkan.Shader.ResourceKind.Sampler|Vulkan_Shader_ResourceKind_Sampler|A sampler alone.",
+"k|Vulkan.Shader.ResourceKind.StorageBuffer|Vulkan_Shader_ResourceKind_StorageBuffer|A shader storage block.",
+"k|Vulkan.Shader.ResourceKind.StorageImage|Vulkan_Shader_ResourceKind_StorageImage|An image read and written without sampling, as a GLSL image2D.",
+"k|Vulkan.Shader.ResourceKind.StorageTexelBuffer|Vulkan_Shader_ResourceKind_StorageTexelBuffer|A formatted buffer read and written, as a GLSL imageBuffer.",
+"k|Vulkan.Shader.ResourceKind.UniformBuffer|Vulkan_Shader_ResourceKind_UniformBuffer|A uniform block.",
+"k|Vulkan.Shader.ResourceKind.UniformTexelBuffer|Vulkan_Shader_ResourceKind_UniformTexelBuffer|A formatted buffer read through a sampler, as a GLSL samplerBuffer.",
+"e|Vulkan.Shader.Stage|Vulkan_Shader_Stage|A programmable stage of a graphics or compute pipeline.",
+"k|Vulkan.Shader.Stage.Compute|Vulkan_Shader_Stage_Compute|Compute shader.",
+"k|Vulkan.Shader.Stage.Fragment|Vulkan_Shader_Stage_Fragment|Fragment (pixel) shader.",
+"k|Vulkan.Shader.Stage.Geometry|Vulkan_Shader_Stage_Geometry|Geometry shader.",
+"k|Vulkan.Shader.Stage.Mesh|Vulkan_Shader_Stage_Mesh|Mesh shader.",
+"k|Vulkan.Shader.Stage.Task|Vulkan_Shader_Stage_Task|Task (amplification) shader of a mesh pipeline.",
+"k|Vulkan.Shader.Stage.TessellationControl|Vulkan_Shader_Stage_TessellationControl|Tessellation control (hull) shader.",
+"k|Vulkan.Shader.Stage.TessellationEvaluation|Vulkan_Shader_Stage_TessellationEvaluation|Tessellation evaluation (domain) shader.",
+"k|Vulkan.Shader.Stage.Vertex|Vulkan_Shader_Stage_Vertex|Vertex shader.",
+"e|Vulkan.Shader.StageFlags|Vulkan_Shader_StageFlags|A set of Vulkan.Shader.Stage values.",
+"k|Vulkan.Shader.StageFlags.Compute|Vulkan_Shader_StageFlags_Compute|Bit of Vulkan.Shader.Stage.Compute.",
+"k|Vulkan.Shader.StageFlags.Fragment|Vulkan_Shader_StageFlags_Fragment|Bit of Vulkan.Shader.Stage.Fragment.",
+"k|Vulkan.Shader.StageFlags.Geometry|Vulkan_Shader_StageFlags_Geometry|Bit of Vulkan.Shader.Stage.Geometry.",
+"k|Vulkan.Shader.StageFlags.Mesh|Vulkan_Shader_StageFlags_Mesh|Bit of Vulkan.Shader.Stage.Mesh.",
+"k|Vulkan.Shader.StageFlags.Task|Vulkan_Shader_StageFlags_Task|Bit of Vulkan.Shader.Stage.Task.",
+"k|Vulkan.Shader.StageFlags.TessellationControl|Vulkan_Shader_StageFlags_TessellationControl|Bit of Vulkan.Shader.Stage.TessellationControl.",
+"k|Vulkan.Shader.StageFlags.TessellationEvaluation|Vulkan_Shader_StageFlags_TessellationEvaluation|Bit of Vulkan.Shader.Stage.TessellationEvaluation.",
+"k|Vulkan.Shader.StageFlags.Vertex|Vulkan_Shader_StageFlags_Vertex|Bit of Vulkan.Shader.Stage.Vertex.",
 "c|Vulkan.LoaderLibraryName|Vulkan_LoaderLibraryName|File name of the Vulkan loader installed with the driver.",
 "c|Vulkan.VK_API_VERSION_1_0|Vulkan_VK_API_VERSION_1_0|Packed version numbers of the core API versions, as VK_API_VERSION_1_x.",
 "c|Vulkan.VK_API_VERSION_1_1|Vulkan_VK_API_VERSION_1_1|",
@@ -20358,6 +21410,13 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 "c|Vulkan.VK_TRUE|Vulkan_VK_TRUE|",
 "c|Vulkan.VK_UUID_SIZE|Vulkan_VK_UUID_SIZE|",
 "c|Vulkan.VK_WHOLE_SIZE|Vulkan_VK_WHOLE_SIZE|",
+"c|Vulkan.Shader.Cache.IncludePrefix|Vulkan_Shader_Cache_IncludePrefix|Prefix of the names of include assets, before the path of the file.",
+"c|Vulkan.Shader.CompilerLibraryName|Vulkan_Shader_CompilerLibraryName|File name of the shaderc library installed with the system packages.",
+"c|Vulkan.Shader.IncludeCooker|Vulkan_Shader_IncludeCooker|The cooker of include files: the text of one file with its own includes expanded, resource",
+"c|Vulkan.Shader.ShaderCooker|Vulkan_Shader_ShaderCooker|The cooker of compiled shaders: one SPIR-V module per pack, resource spirv.",
+"c|Vulkan.Shader.SpirvMagic|Vulkan_Shader_SpirvMagic|The SPIR-V magic number, the first word of every module.",
+"c|Vulkan.Shader.TargetEnvironment|Vulkan_Shader_TargetEnvironment|Target every compilation produces: the Vulkan version and the SPIR-V version, part of each",
+"c|Vulkan.Shader.ToolchainFileName|Vulkan_Shader_ToolchainFileName|Name of the file, in a local tier, that lists the compilers whose shaders the tier holds, one",
 "a|Vulkan.DeviceResolver|Vulkan_DeviceResolver|Resolves an entry point of a device as an untyped address: vkGetDeviceProcAddr.",
 "a|Vulkan.InstanceResolver|Vulkan_InstanceResolver|Resolves an entry point of an instance as an untyped address: vkGetInstanceProcAddr.",
 "a|Vulkan.PFN_vkAcquireNextImage2KHR|Vulkan_PFN_vkAcquireNextImage2KHR|",
@@ -20915,7 +21974,7 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 "f|Vulkan.apiVersionPatch|Vulkan_apiVersionPatch|Returns the patch number of a packed version number, as VK_API_VERSION_PATCH.",
 "f|Vulkan.apiVersionVariant|Vulkan_apiVersionVariant|Returns the variant of a packed version number, as VK_API_VERSION_VARIANT.",
 "f|Vulkan.check|Vulkan_check|Fails with a Vulkan.ResultError when result is an error code.",
-"f|Vulkan.descriptorType|Vulkan_descriptorType|Returns the Vulkan descriptor type of a resource kind reflected by Shader.Reflection.",
+"f|Vulkan.descriptorType|Vulkan_descriptorType|Returns the Vulkan descriptor type of a resource kind reflected by Vulkan.Shader.Reflection.",
 "f|Vulkan.DeviceTable.load|Vulkan_DeviceTable_load|Resolves every entry point of the table.",
 "f|Vulkan.enumerate|Vulkan_enumerate|Runs the two-call enumeration idiom of Vulkan and returns every element.",
 "f|Vulkan.GlobalTable.load|Vulkan_GlobalTable_load|Resolves every entry point of the table.",
@@ -20929,8 +21988,29 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 "f|Vulkan.PipelineLayout.create|Vulkan_PipelineLayout_create|Creates the descriptor set layouts and the pipeline layout that shaders describes.",
 "f|Vulkan.PipelineLayout.destroy|Vulkan_PipelineLayout_destroy|Destroys the pipeline layout and the descriptor set layouts. Repeated calls have no effect.",
 "f|Vulkan.requireEntryPoint|Vulkan_requireEntryPoint|Returns address, or fails with an Vulkan.EntryPointError naming name when it is null.",
-"f|Vulkan.shaderStages|Vulkan_shaderStages|Returns the Vulkan shader stages of a set of Shader.Stage values.",
+"f|Vulkan.shaderStages|Vulkan_shaderStages|Returns the Vulkan shader stages of a set of Vulkan.Shader.Stage values.",
 "f|Vulkan.toString|Vulkan_toString|Returns the text of a fixed-size, zero-terminated name such as deviceName or extensionName.",
+"f|Vulkan.Shader.Cache.canCompile|Vulkan_Shader_Cache_canCompile|Returns whether a compiler is loaded: what no tier holds can be cooked.",
+"f|Vulkan.Shader.Cache.compilerError|Vulkan_Shader_Cache_compilerError|Returns why no compiler is available, when the options asked for one; empty otherwise.",
+"f|Vulkan.Shader.Cache.cook|Vulkan_Shader_Cache_cook|Returns the SPIR-V of source: found in a tier, else compiled with the compiler of the",
+"f|Vulkan.Shader.Cache.cookCache|Vulkan_Shader_Cache_cookCache|Returns the cook cache under the shaders, for its manifests and its counters.",
+"f|Vulkan.Shader.Cache.find|Vulkan_Shader_Cache_find|Returns the SPIR-V of source when a tier holds it, without compiling.",
+"f|Vulkan.Shader.Cache.load|Vulkan_Shader_Cache_load|Returns the SPIR-V of source, as Vulkan.Shader.Cache.cook does.",
+"f|Vulkan.Shader.Cache.open|Vulkan_Shader_Cache_open|Opens the tiers of options, loads shaderc when compile asks for it, and reads the",
+"f|Vulkan.Shader.Cache.setCompileObserver|Vulkan_Shader_Cache_setCompileObserver|Sets an optional observer called immediately before a cache miss reaches the compiler.",
+"f|Vulkan.Shader.Cache.stats|Vulkan_Shader_Cache_stats|Returns the counters of the cache.",
+"f|Vulkan.Shader.Cache.toolchain|Vulkan_Shader_Cache_toolchain|Returns the identity of the compiler shaders are cooked with, or the first one the local",
+"f|Vulkan.Shader.Compiler.compile|Vulkan_Shader_Compiler_compile|Compiles source to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6).",
+"f|Vulkan.Shader.Compiler.load|Vulkan_Shader_Compiler_load|Loads shaderc from the Vulkan SDK environment variable, then from a standard Windows SDK",
+"f|Vulkan.Shader.Compiler.loadFrom|Vulkan_Shader_Compiler_loadFrom|Loads shaderc from path.",
+"f|Vulkan.Shader.Compiler.opDrop|Vulkan_Shader_Compiler_opDrop|Releases the shaderc compiler, then the library.",
+"f|Vulkan.Shader.Layout.merge|Vulkan_Shader_Layout_merge|Merges the reflections of the stages of one pipeline.",
+"f|Vulkan.Shader.Reflection.parse|Vulkan_Shader_Reflection_parse|Reads the resource interface of a SPIR-V module.",
+"f|Vulkan.Shader.Remap.apply|Vulkan_Shader_Remap_apply|Rewrites the decorations of words in place; the module keeps its size.",
+"f|Vulkan.Shader.Stage.name|Vulkan_Shader_Stage_name|Returns the stable lower-case name of the stage, used in cache keys.",
+"f|Vulkan.Shader.Stage.toFlags|Vulkan_Shader_Stage_toFlags|Returns the set that holds only this stage.",
+"f|Vulkan.Shader.wordsFromBytes|Vulkan_Shader_wordsFromBytes|Returns the SPIR-V words held by bytes, in the host byte order.",
+"h|Compile and cache shaders|guide_Compile_and_cache_shaders|",
 ]);
 </script>
 </body>

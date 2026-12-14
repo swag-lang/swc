@@ -163,7 +163,7 @@ private struct ShaderTexts
 // view by a [[Prism.LightGrid]] and shaded with their shadows ([[Prism.ShadowSettings]]); a world
 // with lights is lit by them instead of the headlight.
 //
-// Each material compiles only the shader code it uses: a [[ShaderKey]] gathers its textures,
+// Each material compiles only the shader code it uses: a shader key gathers its textures,
 // features and alpha mode, its primitive's vertex streams and the pass, and the renderer keeps
 // one pipeline per key in a cache, filled for a scene's materials at upload.
 //
@@ -2633,7 +2633,7 @@ impl Renderer
     // A fallback permutation preserves the base color and alpha coverage from the material map
     // and vertex colors. The rest of the material uses the scalar metallic-roughness model.
     // A tool bakes the fallbacks and fixed passes into the shader set a program ships
-    // (`bin/std/modules/prism/tools/bake-shaders.swgs`): with it, a material whose own
+    // (`tools/std/prism/shaders/bake-shaders.swgs`): with it, a material whose own
     // permutation is cooked nowhere draws at once, and a program without a compiler draws every
     // material.
     mtd bakeFallbacks() fail

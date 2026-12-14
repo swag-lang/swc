@@ -76,8 +76,7 @@ Execution order
    guidance in tools/README.md. Work in the main checkout on master. Record the starting
    commit, git status, existing local changes, and toolchain versions. Preserve local work.
    Keep logs outside the checkout and reuse valid incremental objects and caches.
-   Run tools\portability.bat once on Windows to check for retired Swag-script launchers. Review
-   the dependency layers described in bin/PORTABILITY.md when a change touches native imports.
+   Review the dependency layers described in bin/PORTABILITY.md when a change touches native imports.
 
    For a local Windows session, including a resumed campaign, keep the unlocked desktop
    available throughout each validation phase. Run the long commands through

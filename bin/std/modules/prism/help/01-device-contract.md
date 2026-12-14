@@ -125,9 +125,9 @@ queue move the data into buffers ([[Prism.CommandList.copyBuffer]]) and texture 
 Graphics and compute pipelines are immutable objects. Explicit backends compile the formats of
 the images a graphics pipeline draws into, from [[Prism.AttachmentLayout]].
 
-Vulkan takes SPIR-V. The device cooks it through `Shader.Cache`, as an asset of `Assets.Cook`: it
+Vulkan takes SPIR-V. The device cooks it through `Vulkan.Shader.Cache`, as an asset of `Assets.Cook`: it
 looks a stage up in its local tier, in the baked set that ships with a program, built by
-`tools/bake-shaders.swgs`, and in an optional shared tier, then compiles the source with shaderc.
+`tools/std/prism/shaders/bake-shaders.swgs`, and in an optional shared tier, then compiles the source with shaderc.
 shaderc is needed only to develop shaders and for permutations no tier holds: a device runs
 without it from the tiers alone. A pipeline that names fallback stages
 ([[Prism.PipelineDesc]]) draws with them while its own stages cook off the frame. Clip depth runs
@@ -215,7 +215,7 @@ places the tables in set 0:
 | 3 | storage textures | `PRISM_IMAGE`, `prismImage`, with `PRISM_STORAGE_TEXTURES` |
 | 4 | acceleration structures | `PRISM_ACCELERATION_STRUCTURES`, with `PRISM_RAY_QUERY` |
 
-The device compiles each stage through `Shader.Cache`, so a shader that does not compile fails
+The device compiles each stage through `Vulkan.Shader.Cache`, so a shader that does not compile fails
 the creation of its pipeline with the compiler log. The integration tests tagged
 `integration.renderer.vulkan` create these pipelines on the device, under the validation layer,
 and bake a shader set that a device without shaderc then draws from.

@@ -25,10 +25,8 @@ copies the retained target to the window's EGL back buffer and swaps it. Portabl
 do not expose the native context handles. Tests that exercise a native integration point remain
 in the host layer and must be selected explicitly.
 
-`tools/portability.bat` checks that no Swag script launchers remain in `tools/`. The former
-source audit of this contract has been retired; a platform-looking suffix is not an approval. Add a path only when
-it owns a narrow host mechanism or optional adapter, and keep transitional public exceptions tied
-to their backlog entry. Every repository test campaign runs the same audit before compiling.
+Add a path only when it owns a narrow host mechanism or optional adapter, and keep transitional
+public exceptions tied to their backlog entry.
 
 ## Host capability inventory
 

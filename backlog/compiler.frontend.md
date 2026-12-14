@@ -104,7 +104,7 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 
 ### compiler.frontend.014 — Purity, and the pure calls folded with it, depend on which function body finishes first
 
-- Evidence: one Release `swc` building `tools/codegen-benchmark/kernels/swag/fib.swg` six times
+- Evidence: one Release `swc` building `tools/benchmarks/codegen-benchmark/kernels/swag/fib.swg` six times
   with `--rebuild` produced two executables: four folded `fib(42)` into `267914296` (2 ms run),
   two kept the recursive call (1040 ms). `SemaJIT::tryRunConstCall` returns before waiting when
   `supportsConstCallJit` fails, and an unfinished callee is not yet `Pure`. `computePurityFlag`
@@ -154,8 +154,8 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 ### compiler.frontend.019 — Read-only member checks crash on an implementation that is not a struct's
 
 - Evidence: the Linux Release `swc` crashes with SIGSEGV in about half
-  the builds of `std/shader` with its cook-based cache (std.prism.024 Stage 4b), from
-  `swc build --workspace bin/std --workspace-module shader --build-cfg release` after a change to
+  the builds of the original shader module with its cook-based cache (std.prism.024 Stage 4b), from
+  `swc build --workspace bin/std --workspace-module vulkan --build-cfg release` after a change to
   any of its files, and in the tests built over it. The stack is `SymbolStruct::genericRootOrSelf`
   from `inDeclaringType` (`SemaAccess.cpp`, at `impl->symStruct()->genericRootOrSelf()`), from
   `SemaAccess::markUnwritableMemberAccess` and `resolveMemberAccess`. `SymbolImpl::symStruct`
@@ -172,6 +172,6 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: loop the build
   above with the DevMode compiler, whose assertion names the impl and the member, to find why
   the frame holds that impl.
-- Done when: fifty builds of `std/shader` in a row pass, with a semantic test of a read-only
+- Done when: fifty builds of `std/vulkan` in a row pass, with a semantic test of a read-only
   member read from an enum's `impl` and from an interface `impl`.
 - Related: compiler.frontend.001, compiler.frontend.014

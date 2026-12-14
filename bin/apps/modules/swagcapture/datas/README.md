@@ -8,7 +8,7 @@ the SVG path. The adjacent application tile is a separate product asset.
 Regenerate and verify from the repository root:
 
 ```text
-bin/swc.dm.exe run -f bin/apps/modules/swagcapture/tools/rasterize.icons.swgs
+bin/swc.dm.exe run -f tools/apps/swagcapture/rasterize-icons.swgs
 tools/apps.bat dm test swagcapture --test-file icons.rasters.swg
 ```
 

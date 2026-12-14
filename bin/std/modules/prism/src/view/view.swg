@@ -120,7 +120,7 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
 }
 
 // Logs successful shader compilations since `base`. Cache hits are silent.
-internal func reportViewShaders(log: *ViewActivityLog, stats: Shader.CacheStats, base: Shader.CacheStats)
+internal func reportViewShaders(log: *ViewActivityLog, stats: Vulkan.Shader.CacheStats, base: Vulkan.Shader.CacheStats)
 {
     Sync.scopedLock(ref log.mutex)
     let count  = ref log.cooks[cast(u32, ViewCook.Shaders)]
@@ -589,7 +589,7 @@ private impl View
         view.hudOverlay.clear()
         let hudOverlay: IRenderOverlay = ref view.hudOverlay
         var hudState:   ViewHudState
-        var shaderBase: Shader.CacheStats     // Shader counters when the scene was set.
+        var shaderBase: Vulkan.Shader.CacheStats     // Shader counters when the scene was set.
 
         renderer.retainShadowAtlas = true
         renderer.activity          = activity

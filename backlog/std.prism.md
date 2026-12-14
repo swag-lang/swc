@@ -338,7 +338,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.018 — Measure Prism against a ladder of reference scenes and other engines
 
-- Evidence: `tools/render-benchmark` pins 90 scenes of the Khronos glTF-Sample-Assets
+- Evidence: `tools/benchmarks/render-benchmark` pins 90 scenes of the Khronos glTF-Sample-Assets
   repository in `scenes.json` (commit, SHA-256 of every file, licences, required extensions,
   reference image) in seven tiers: conformance, assets, animation, materials, lighting,
   showcase and streaming. `run.py prepare` fetches them into an external corpus. `run.py run`
@@ -496,11 +496,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   has none. Add Filament and Babylon.js as further references. Add an optional tier for large
   published environments (Intel's Sponza with its curtains and ivy, Amazon Lumberyard Bistro,
   other NVIDIA ORCA scenes, McGuire's San Miguel). The benchmark README lists
-  [external sources and Cloud import steps](../tools/render-benchmark/README.md#external-scenes).
+  [external sources and Cloud import steps](../tools/benchmarks/render-benchmark/README.md#external-scenes).
   Add a repeatable forward-transparency campaign for Vitrine, Bistro, Commercial Refrigerator,
   A Beautiful Game, Stained Glass Lamp and ChronographWatch. Pin the original assets, camera
   paths, daylight or punctual-light rigs, exposure and reference settings beside each scene
-  in the [benchmark documentation](../tools/render-benchmark/README.md#forward-transparency).
+  in the [benchmark documentation](../tools/benchmarks/render-benchmark/README.md#forward-transparency).
   Score the affected regions as well as the whole image. Check reversed submission, motion
   and disocclusion. Use Cycles for transport and a real-time reference that supports the
   effect being scored, including off-screen reflections for the glass tests. Record importer
@@ -866,7 +866,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   gold numerals are visible under the glass in the hybrid path. At 640x400, whole-frame FLIP falls
   from 0.0495 to 0.0449 on the plain GLB and from 0.0495 to 0.0456 on the KTX-BasisU variant. The
   vase, hurricane candle holder and commercial refrigerator have the same scores.
-  [ChronographWatch GLB and reference image](../tools/render-benchmark/README.md#modern-material-references)
+  [ChronographWatch GLB and reference image](../tools/benchmarks/render-benchmark/README.md#modern-material-references)
 - The forward glass reflection accumulates the tint and Fresnel transmission of up to two
   thin sheets on the reflected leg. The off-screen panel control retains 79 percent of its
   green radiance through one sheet against 83 percent in Cycles, and 44 percent through two
@@ -1065,7 +1065,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   sphere gave a median error of 4% for the silhouette LTC against 25% for Karis's representative
   point, 8% against 30% for tubes, 1.6% for the sun; the LTC path also gives soft-edged
   highlights and the right one-sided falloff, so the sphere and tube go through it too. The
-  fit is this repository's own (`tools/prism-ltc.py`, four parameters per entry, which keeps
+  fit is this repository's own (`tools/std/prism/fit-ltc.py`, four parameters per entry, which keeps
   grazing views within a few percent where the paper's three-parameter isotropic fit strays by
   20%), committed with its provenance under `src/lighting/tables/`, uploaded as a 64 by 64
   Rgba32Float texture read with `texelFetch` and a manual bilinear blend (half floats underflow
@@ -2050,7 +2050,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   lobe at the same camera and sky, including sky misses and the light returned by second hits.
   The original GLB's black material occlusion maps expose gaps in traced coverage wherever the
   renderer falls back to the environment.
-  [Bistro fixture and public renders](../tools/render-benchmark/README.md#external-scenes)
+  [Bistro fixture and public renders](../tools/benchmarks/render-benchmark/README.md#external-scenes)
   Keep the Vitrine floor under the tabletop as a near-field visibility control in the same
   campaign. Run the existing probe-lit recipe at all three angles and check the same patches
   with probes disabled and after a camera cut. Compare the occluded floor and exposed floor
@@ -2505,7 +2505,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   tests.
 - Decision (baked set): it is not committed. SPIR-V packs are build output, and the set must
   match the renderer's shader text byte for byte, so a committed copy would go stale with any
-  change to a shader and miss silently. `tools/bake-shaders.swgs` produces it at packaging time
+  change to a shader and miss silently. `tools/std/prism/shaders/bake-shaders.swgs` produces it at packaging time
   from the code itself: it opens a device on an empty local tier, creates the renderer, its
   neutral permutations (`Renderer.bakeFallbacks`, every pass, alpha mode, deformation, flat
   normal and coverage combination) and an empty frame at one and four samples, then draws the
@@ -3119,7 +3119,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   orbit see transparent fragments from at least two of the nine object groups. A pixel sees up to
   five groups and nine fragments. Babylon.js shows both films through the front pane. The
   original Prism capture missed them in this layout. The [checked-in fixture and reference
-  views](../tools/render-benchmark/README.md#forward-transparency) cover three orbit angles
+  views](../tools/benchmarks/render-benchmark/README.md#forward-transparency) cover three orbit angles
   with the same daylight panorama and display enclosure in Prism, Babylon.js and Cycles.
 - Measured at one sample per pixel, the original Bistro has up to 223 alpha fragments in the
   oblique street view and 234 in the front view at 640x360. The Stained Glass Lamp has up to six
@@ -3508,22 +3508,21 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 ### std.prism.030 — Ground the Vulkan backend on generated bindings and a shader toolchain
 
 - Evidence: the owner made Vulkan the one backend of Prism and removed OpenGL (Direct3D 12 may
-  follow, MoltenVK for macOS). `std/vulkan` holds bindings generated by `tools/vulkan-bindings.py`
+  follow, MoltenVK for macOS). `std/vulkan` holds bindings generated by `tools/std/vulkan/generate-bindings.py`
   from the Khronos `vk.xml` pinned by tag `v1.4.309` and SHA-256; `Vulkan.Loader` builds global,
-  instance and device dispatch tables, and `Vulkan.PipelineLayout` turns a merged `Shader.Layout`
-  into descriptor set layouts. `std/shader` compiles GLSL to SPIR-V through shaderc loaded at run
+  instance and device dispatch tables, and `Vulkan.PipelineLayout` turns a merged `Vulkan.Shader.Layout`
+  into descriptor set layouts. `Vulkan.Shader` compiles GLSL to SPIR-V through shaderc loaded at run
   time, reflects bindings (with image dimensions), push constants and interface variables,
-  renumbers bindings and locations by name (`Shader.Remap`), and caches binaries on disk.
+  renumbers bindings and locations by name (`Vulkan.Shader.Remap`), and caches binaries on disk.
   `Prism.VulkanDevice` (`src/device/vulkan/`, mapped in its `README.md`) implements the whole
   contract on lavapipe: dynamic rendering, synchronization2, timeline semaphores per queue,
   descriptor indexing tables, depth clip control for -1 to 1 clip depth, a memory sub-allocator,
   deferred destruction, MSAA resolve, mipmaps by blits, timestamps, and a `VkPipelineCache` saved
   beside the SPIR-V cache. Every Prism and Swag Scope test that draws runs on it under the
   validation layer, tag `integration.renderer.vulkan`, and fails on any validation message.
-- Decision: the shader toolchain is its own module, `std/shader`, not part of Prism. It depends
-  on no graphics API, the Vulkan bring-up tests, the Prism device and offline tools all need it,
-  and keeping it out of Prism avoids a cycle between `std/vulkan` and `std/prism`.
-- Decision: Prism GLSL follows `Shader.Dialect.Implicit`: blocks, samplers and varyings may omit
+- Decision: Vulkan owns its shader toolchain under `Vulkan.Shader`. Both its pipeline layout
+  API and the Prism device consume that namespace.
+- Decision: Prism GLSL follows `Vulkan.Shader.Dialect.Implicit`: blocks, samplers and varyings may omit
   bindings and locations, each stage compiles on its own with names kept, and the device remaps
   them by name. glslang's relaxed rules for OpenGL GLSL are not used: they turn the combination
   of a table texture and a table sampler into a new combined sampler, which breaks the tables.
@@ -3534,15 +3533,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Decision on shipping: shaderc is a development dependency. A device opens without it and runs
   from its cook tiers, among them the baked set (`VulkanDeviceOptions.bakedShaders`,
   `SWAG_PRISM_SHADERS`, or `prism-shaders` beside the executable) that
-  `bin/std/modules/prism/tools/bake-shaders.swgs` produces; a material permutation the set lacks
+  `tools/std/prism/shaders/bake-shaders.swgs` produces; a material permutation the set lacks
   draws with the neutral permutation of its pass. This replaced the offline route through
   `SWAG_PRISM_SHADER_SOURCES`, glslangValidator and `tools/shaders.py`, removed with it.
 - Next: package the baked set with Swag Scope; encode the lists of one submission as parallel
   jobs; reversed depth; one `Loader` per process; HLSL or Slang input and DXIL output for
   Direct3D 12; MoltenVK through the portability enumeration extension already generated.
-- Limitation: a module cannot import another module only for its tests (`#import` under
-  `#static if #command == Test` does not build the dependency), so `std/vulkan` imports
-  `std/shader` unconditionally.
 - Done when: Prism renders the showcase scenes through Vulkan on lavapipe and a GPU with zero
   validation messages, and a shipped Swag Scope draws them with no shaderc installed.
 - Related: std.prism.010, std.prism.021, std.prism.029

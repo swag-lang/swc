@@ -10,7 +10,7 @@ integration belongs to [platform.portability.md](platform.portability.md). Reusa
 Complete the formats already registered before adding more. A format counts as readable only when
 its primary content opens in the intended order, navigation works, search or selection works where
 meaningful, large or damaged input remains bounded, and unsupported content is named rather than
-silently omitted. The [fixture matrix](../bin/apps/modules/swagscope/src/tests/datas/README.md)
+silently omitted. The [fixture matrix](../bin/apps/modules/swagscope/src/tests/README.md)
 records named and real-world variants; app.scope.viewers.009 tracks the remaining behavior and
 performance checks per format. Implement every viewer and decoder in Swag without external viewer
 libraries. Ship the built-in readers in one executable, with no separately installed codecs,
@@ -285,7 +285,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.014 — Verify the standalone Windows release
 
 - Evidence: the Linux Release executable opens all registered viewer fixtures with only system
-  libraries in an isolated offline run. The [Windows artifact audit](../tools/scope-release-audit.py)
+  libraries in an isolated offline run. The [Windows artifact audit](../tools/apps/swagscope/audit-release.py)
   checks an otherwise empty staging directory and validates normal and delay-loaded PE imports.
   Its staging command checks a temporary copy before creating a new release directory.
   A 27,330,560-byte Windows x64 Release at `f998fe45dc` passed this audit. Its sole
@@ -476,7 +476,7 @@ unsupported shapes or linked resources. Inspection is bounded to 32 pages, 16 la
 report shows the saved task outline, dates, predecessors and milestone fields with links to their
 source byte ranges. Inspection accepts up to 1 MiB of XML and 256 tasks. The `.mpp` schedule reader
 still needs a redistributable specimen.
-[Fixture attribution](../bin/apps/modules/swagscope/src/tests/datas/THIRDPARTY.md)
+[Fixture attribution](../bin/apps/modules/swagscope/src/tests/README.md#swag-scope-fixture-sources-and-licences)
 
 For CAD, the generated ASCII R12 DXF opens as selectable Text. Its optional Binary report exposes
 the saved 120 x 80 model-space bounds, layers, `LINE`, `ARC`, `CIRCLE`, `TEXT` and `SOLID` with

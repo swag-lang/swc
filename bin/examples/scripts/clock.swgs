@@ -2,7 +2,6 @@
 // https://www.youtube.com/watch?v=ZI1dmHv3MeM&list=PLRqwX-V7Uu6ZiZxtDDRCi6uhfTH4FilpH
 
 #import("gui", location: "swag@std")
-#load("surface.swg")
 
 using Core, Gui, Pixel
 
@@ -50,5 +49,12 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(466, 481, title: "Clock", hook: ref onEvent)
+    var app: Gui.Application
+    let metrics       = Gui.ThemeMetrics{}
+    let captionHeight = cast(s32, metrics.wnd_SmallCaptionCY)
+    let flags         = Gui.SurfaceFlags.SmallCaption | .MinimizeButton | .CloseButton | .Border | .Resizable | .MaximizeButton
+    let surface       = try app.createSurface(100, 100, 466, 481 + captionHeight, flags, hook: ref onEvent)
+    surface.setTitle("Clock")
+    surface.show()
+    app.run()
 }

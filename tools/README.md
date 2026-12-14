@@ -11,6 +11,28 @@ count for their runtime pool and application child compilers. `SWAG_RUNTIME_THRE
 test runtime pool. Other compiled programs manage their own runtime threads.
 Compiler options can be forwarded after the command and module.
 
+## Directory layout
+
+The root contains build, workspace and campaign entry points. Other tools are grouped by purpose:
+
+| Directory | Purpose |
+| --- | --- |
+| `std/core/casefold/` | Generate Core's Unicode case-fold table from its pinned UCD input. |
+| `std/gui/` | Regenerate GUI theme rasters and compressed font resources. |
+| `std/net/` | Run Linux HTTP integration tests with isolated loopback fixtures. |
+| `std/prism/` | Bake Prism shaders, fit lighting tables, and prepare model fixtures. |
+| `std/vulkan/` | Generate Vulkan bindings from the pinned Khronos registry. |
+| `apps/` | Prepare application assets and run application-specific checks. |
+| `help/` | Generate website assets and audit published API pages. |
+| `design/` | Refresh charter images from approved application goldens. |
+| `compiler/` | Check workspace dependency tracking and build determinism. |
+| `benchmarks/` | Benchmarks and their fixtures. |
+| `tagbin-reference/` | Independent TagBin reference codec and vectors. |
+| `tests/` | Test the repository tools. |
+
+Generated outputs stay with the module or application that consumes them. Run source generators
+from the repository root unless their usage says otherwise.
+
 For application iteration, use the default `bin\swc.exe` by omitting `dm` or `-DevMode`. Reserve
 `swc.dm.exe` for debugging compiler problems. `-bc` and `-Configuration` select the compiled
 program configuration independently.
@@ -18,9 +40,8 @@ program configuration independently.
 ## Shared Windows and Linux launchers
 
 Workspace commands and test selection live in `tool.py` and require Python 3.9 or newer.
-The Windows `tests.bat`, `unittests.bat`, and `_tool.bat` entry points delegate to it through
-`python` on PATH. Their existing arguments remain valid; `std.bat`, `apps.bat`, `examples.bat`
-and `reference.bat` keep using `_tool.bat`. On Linux, call the same engine with `python3`:
+Call `tool.py` directly for automation. On Windows, use `python` and the same arguments.
+The workspace and test batch files delegate to this command.
 
 ```sh
 python3 tools/tool.py unittests dm sema
@@ -347,8 +368,8 @@ Use `-bc release` or `-bc devmode` to select a program configuration. `--debug`,
 `scripts.bat smoke` recognizes a script's imports and setup, then runs its native executable
 with the smoke frame budget, isolation arguments, and executable timeout.
 
-`python3 tools/charter-images.py` refreshes the Swag Scope pictures of the Silence charter in
-`backlog/design/silence/imgs/` from the golden renders of `golden/charter.swg` (generated
+`python3 tools/design/refresh-charter-images.py` refreshes the Swag Scope pictures of the Silence charter in
+`docs/design/silence/imgs/` from the golden renders of `golden/charter.swg` (generated
 fixtures, 1280 x 800) and the home golden; run
 `python3 tools/tool.py apps test swagscope --test-file charter.swg --test-tag golden -bc release`
 first. It fails without copying when a golden is missing; `--check` compares only.
@@ -416,7 +437,7 @@ To turn an open model by 20 degrees in Scope, call `run_command` with these argu
   including access pending in the window, busy, canceled, mounted, and unmounted. Enter access
   details in Vault. Ordinary unmount preserves the existing open-handle policy.
 
-`python tools/capture-web.py` runs the Windows browser/video/audio integration for Swag Capture
+`python tools/apps/swagcapture/capture-web.py` runs the Windows browser/video/audio integration for Swag Capture
 on an interactive desktop with Chrome. Use `--browser <executable>` to select its installation.
 It serves the owned `webcapture.webm` fixture over loopback HTTP, records six seconds through
 the native selector and recording HUD, reopens the saved capture, and plays it in the editor.
@@ -449,7 +470,7 @@ use `--max-missed-frames` to gate sustained high-motion capture. The runner keep
 the browser video and its reference sound under that pattern. Keep the Windows desktop
 unlocked and dismiss the screen saver: DXGI cannot duplicate its output while that desktop
 is active, and the full-screen scenario stops after three failed source reads.
-`capture-web-source.py --input <1080p-movie> --output <external-source.mp4> --start 30`
+`tools/apps/swagcapture/capture-web-source.py --input <1080p-movie> --output <external-source.mp4> --start 30`
 prepares an eight-second native-resolution excerpt and reference sound with PyAV and NumPy,
 using the codec's automatic thread selection. One reproducible source is Blender Foundation's
 [Sintel trailer](https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4).
@@ -627,7 +648,7 @@ journey must still finish within its own deadline below 40 seconds.
 For a standalone Windows Scope release, audit the built executable and stage it in a new directory.
 
 ```powershell
-python tools/scope-release-audit.py C:\staging\scope --stage-from C:\build\swagscope.exe
+python tools/apps/swagscope/audit-release.py C:\staging\scope --stage-from C:\build\swagscope.exe
 ```
 
 The parent staging directory must exist. Pass only the directory to recheck a staged release.
@@ -650,14 +671,12 @@ tools/std.bat dm test gui --test-file devicereset.win32.swg --test-tag integrati
 | `unittests.bat [dm] [suite] [options...]` | C++, lexer, parser, semantic, JIT, safety, sanity, native, and workspace input suites |
 | `build.bat [dm] [options...]` | Build the standard library, examples, applications, and reference |
 | `tests.bat [dm] [functional\|goldens\|smoke\|integrations] [options...]` | Run a repository test pass |
-| `integrations.bat [dm] [all\|opengl\|windows\|smoke] [options...]` | Run the integration pass or use the focused OpenGL, Windows host and smoke commands |
-| `portability.bat` | Check that no Swag script launcher remains under `tools/` |
 | `vault.bat [dm]` | Build, launch, and restore the Swag Vault integration |
 
 The former backlog, third-party-notice, and native-import audits are retired. The compiler
 workspace suite still runs its standalone inputs, but no longer performs the repository's custom
-artifact-layout and cache-invalidation probes. The integration launcher accepts one configuration
-per run.
+artifact-layout and cache-invalidation probes. Select integration tests with
+`python tools/tool.py tests integrations` or narrow them with `--test-tag`.
 
 `unittests.bat` applies `-bc` to Swag programs only; internal C++ tests use the DevMode compiler's
 own configuration. Parallel C++ fixtures and their child compilers inherit `--num-cores`.
@@ -677,9 +696,9 @@ consumer. Runner option routing, failure propagation, and fixture ordering are c
 | `setup.bat` | Add this checkout's `bin/` to the user `PATH` and set `SWAG_PATH` |
 | `setup.sh` | Configure Bash or Zsh with this checkout's Linux compiler and `SWAG_PATH` |
 | `package-linux.py` | Stage built Capture or Scope ELF, sibling libraries, desktop entry and icon in a tar archive |
-| `edit-build-benchmark/run.py` | Compare compilers on clean, unchanged and one-edit `core` builds: wall time, peak memory, identity and an unchanged-compiler noise floor |
-| `prism-ltc.py fit` / `prism-ltc.py check` | Fit Prism's GGX table of linearly transformed cosines, or check one against brute-force integration (needs numpy and scipy); provenance in `bin/std/modules/prism/src/lighting/tables/README.md` |
-| `prism-sponza.py` | Convert McGuire's Crytek Sponza OBJ to Prism's GLB load fixture (needs numpy and Pillow); provenance in `bin/std/modules/prism/src/tests/README.md` |
+| `benchmarks/edit-build-benchmark/run.py` | Compare compilers on clean, unchanged and one-edit `core` builds: wall time, peak memory, identity and an unchanged-compiler noise floor |
+| `std/prism/fit-ltc.py fit` / `std/prism/fit-ltc.py check` | Fit Prism's GGX table of linearly transformed cosines, or check one against brute-force integration (needs numpy and scipy); provenance in `bin/std/modules/prism/src/lighting/tables/README.md` |
+| `std/prism/convert-sponza.py` | Convert McGuire's Crytek Sponza OBJ to Prism's GLB load fixture (needs numpy and Pillow); provenance in `bin/std/modules/prism/src/tests/README.md` |
 
 The golden campaign discovers `golden` tags in module case sources under `src/tests/cases/` and skips workspaces
 that declare no golden tests; quoted tags in reference prose do not select a workspace. Its argument

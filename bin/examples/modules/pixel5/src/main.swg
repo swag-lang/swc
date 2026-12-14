@@ -99,7 +99,7 @@ func setImageCard(card: *TextureCard, title, subtitle: string, image: Image, opt
 
 func loadShowcase() fail
 {
-    let loaded = try Image.decode(".jpg", #include("../../../assets/balloon.jpg"))
+    let loaded = try Image.decode(".jpg", #include("../datas/balloon.jpg"))
     let source = normalizeShowcaseImage(loaded)
 
     g_SourceTexture = g_Render.addImage(source)

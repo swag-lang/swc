@@ -801,7 +801,7 @@ SOFTWARE.
 
 `pdfjs-jpx-numcomps-device5.j2k` is the JPEG 2000 image stream from the
 `/D` DeviceN image in Mozilla PDF.js's `test/pdfs/jpx_numcomps.pdf`. The upstream
-PDF is pinned in `tools/pdf-benchmark/fixtures.json` (`pdfjs-jpx_numcomps.pdf`,
+PDF is pinned in `tools/benchmarks/pdf-benchmark/fixtures.json` (`pdfjs-jpx_numcomps.pdf`,
 SHA-256 `fa0e65f443c750bc899fe1601b72e817b8160ceff5ad1db95247ddacd4cb15d4`).
 The JPX stream is extracted without transcoding; its SHA-256 is
 `35bd88b91c0ebcf8ca7fa7c0afddb64cef36f76af02e85cb8b163a1b52b87db1`.

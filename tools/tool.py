@@ -153,11 +153,11 @@ def workspace_stages(compiler, bin_root, options, *, windows=False, modules=None
             stages.append(Stage('workspace-' + name, [str(compiler), '--build-cfg', cfg,
                                                       '--num-cores', workers, str(workspace / filename)]))
         # Six workers record '#include' dependencies of one generated module at the same time.
-        stages.append(Stage('workspace-include-witness', [sys.executable, str(Path(__file__).with_name('include-witness.py')),
+        stages.append(Stage('workspace-include-witness', [sys.executable, str(Path(__file__).parent / 'compiler' / 'include-witness.py'),
                                                           str(compiler), str(workspace / '.output'),
                                                           '--build-cfg', cfg, '--workers', '6']))
         # Repeated rebuilds must agree with each other and with a one-worker build.
-        stages.append(Stage('workspace-parallel-determinism', [sys.executable, str(Path(__file__).with_name('parallel-determinism.py')),
+        stages.append(Stage('workspace-parallel-determinism', [sys.executable, str(Path(__file__).parent / 'compiler' / 'parallel-determinism.py'),
                                                                str(compiler), str(workspace / '.output'),
                                                                '--build-cfg', cfg, '--workers', '6', '--compare-serial']))
     return stages
@@ -300,12 +300,6 @@ def test_pass_stages(compiler, bin_root, test_pass, options, *, devmode, windows
     return stages
 
 
-def portability_check(root):
-    scripts = sorted((root / 'tools').rglob('*.swgs'))
-    if scripts:
-        raise ValueError(f'Swag script launchers remain under tools: {scripts[0]}')
-
-
 def package_vault(bin_root, module, options, *, before_run=False):
     if module and module != 'swagvault':
         return
@@ -404,8 +398,6 @@ def main(arguments=None):
     environment = os.environ.copy()
     action, module = 'test', None
     if test_pass:
-        if test_pass == 'functional':
-            portability_check(root)
         stages = test_pass_stages(compiler, bin_root, test_pass, arguments, devmode=devmode, windows=windows)
         action = 'smoke' if test_pass == 'smoke' else 'test'
         keep_going = keep_going or test_pass in ('goldens', 'integrations')

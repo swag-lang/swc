@@ -29,7 +29,7 @@ backends are the supported architecture. Refresh measurements before using them 
 - Done when: a body-only edit regenerates only the changed function and the functions whose
   code depends on it, for native and JIT builds, including debug and unwind metadata. Clean
   and warm builds produce byte-identical cache entries and reject compiler, target,
-  configuration, ABI, API and optimization changes. The `tools/edit-build-benchmark`
+  configuration, ABI, API and optimization changes. The `tools/benchmarks/edit-build-benchmark`
   workloads show a material win with no measurable clean-build regression.
 - Related: compiler.build.120, compiler.build.119, compiler.build.030.
 
@@ -412,7 +412,7 @@ backends are the supported architecture. Refresh measurements before using them 
   section is located by the code that generated it rather than by the per-worker dump that
   received it, a tie key also carries the arguments of enclosing generic function instances,
   and `earlyReadParams` no longer depends on how far other bodies had progressed.
-  `tools/parallel-determinism.py` (workspace stage) rebuilds a library and its consumer three
+  `tools/compiler/parallel-determinism.py` (workspace stage) rebuilds a library and its consumer three
   times and compares every artifact. With the DevMode compiler, three `gui` rebuilds then differ
   only in `pixel`. Release builds still vary in `writesFields` of
   `render_cpu.update_texture` in `pixel.swg` (one field or the whole context) and in the size

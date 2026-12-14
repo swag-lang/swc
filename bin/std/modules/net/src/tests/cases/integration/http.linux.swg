@@ -17,7 +17,7 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
     Swag.require(error.value() is Errors.OverflowError)
 }
 
-// Run through http.linux.fixture.py, which owns isolated listeners and temporary test roots.
+// Run through tools/std/net/http-fixture.py, which owns isolated listeners and temporary test roots.
 #[Swag.TestTag("integration.network.http")]
 #test
 {

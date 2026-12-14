@@ -242,7 +242,7 @@ no source code, graphics, or fonts from that repository are redistributed.
 - Copyright: Copyright 2015-2025 The Khronos Group Inc.
 - Origin: <https://github.com/KhronosGroup/Vulkan-Docs/blob/v1.4.309/xml/vk.xml>
 - Used by: the Vulkan bindings in `std/modules/vulkan`, generated from `vk.xml` by
-  `tools/vulkan-bindings.py`.
+  `tools/std/vulkan/generate-bindings.py`.
 
 ## Crytek Sponza
 

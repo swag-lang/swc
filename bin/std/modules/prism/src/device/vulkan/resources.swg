@@ -142,7 +142,7 @@ struct VulkanLegacyBinding
 {
     binding:   u32
     uniform:   bool
-    dimension: Shader.ImageDimension
+    dimension: Vulkan.Shader.ImageDimension
     dynamic:   bool
 }
 

@@ -79,7 +79,7 @@ acting on an entry that proposes a boundary change.
     the key never depends on whether the cooker could run. `GraphOptions.concurrent` off runs the
     graph on the caller's thread, for a caller that must not help the pool with unrelated work
     (a frame thread, a cook thread of its own).
-  - Shaders (built, std.prism.024 Stage 4b): `Shader.Cache` is a `Assets.Cook` cache. A stage is an
+  - Shaders (built, std.prism.024 Stage 4b): `Vulkan.Shader.Cache` is a `Assets.Cook` cache. A stage is an
     asset of the `shader` cooker: its key hashes the text, the dialect, the stage, the defines of
     the permutation, the target environment (`vulkan1.3 spirv1.6`), the compiler name and version
     (shaderc and its library version) and the device features that change the prelude
@@ -94,7 +94,7 @@ acting on an entry that proposes a boundary change.
     cook thread, and swaps it in at a later submission under the same handle. A shader is never
     compiled on the frame when a fallback exists; without one it is compiled where it is needed,
     as before. The fallback is the neutral permutation of the pass (`ShaderKey.fallback`), baked
-    with the program (`Renderer.bakeFallbacks`, `tools/bake-shaders.swgs`).
+    with the program (`Renderer.bakeFallbacks`, `tools/std/prism/shaders/bake-shaders.swgs`).
   - Pipelines next (design, not built): `VkPipelineCache` data is a cook layer above shaders,
     keyed by the device identity (`pipelineCacheUUID`, vendor, device and driver version) and by
     the keys of the shaders and the pipeline state it was built from. It belongs in the local

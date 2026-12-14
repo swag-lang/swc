@@ -269,7 +269,7 @@ Repeated file filters form one union and repeated tag filters form another. When
 both kinds are present, a test must match both dimensions. With no tag filter,
 tagged and untagged tests run normally except tags beginning with 'integration.'.
 Those require an explicit '--test-tag' selection and may use a real renderer or
-host window. The repository runs them through 'tools/integrations.bat'.
+host window. The repository selects them with 'python tools/tool.py tests integrations'.
 
 The three '*-only' modes are mutually exclusive. For this reference, keep the
 default JIT and native paths enabled so examples verify both execution engines.

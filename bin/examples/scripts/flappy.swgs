@@ -35,7 +35,6 @@ directly when it owns a normal workspace module.
 */
 // 'swag@std' resolves 'gui' from the standard workspace under SWAG_PATH.
 #import("gui", location: "swag@std")
-#load("surface.swg")
 
 // Import Audio from the same standard workspace.
 #import("audio", location: "swag@std")
@@ -92,7 +91,14 @@ The '#main' hook is the entry point for an executable or script. In script mode,
     // Create one application surface and dispatch its events to 'onEvent'.
     // A smoke run exits after a bounded frame count,
     // which keeps automated example tests non-interactive.
-    try runExample(254, 481, title: "Flappy Bird", hook: ref onEvent, canSize: false)
+    var app: Gui.Application
+    let metrics       = Gui.ThemeMetrics{}
+    let captionHeight = cast(s32, metrics.wnd_SmallCaptionCY)
+    let flags         = Gui.SurfaceFlags.SmallCaption | .MinimizeButton | .CloseButton | .Border
+    let surface       = try app.createSurface(100, 100, 254, 481 + captionHeight, flags, hook: ref onEvent)
+    surface.setTitle("Flappy Bird")
+    surface.show()
+    app.run()
 }
 
 /**

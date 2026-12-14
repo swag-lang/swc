@@ -162,7 +162,10 @@ two commands are listed in
 | [`bin/examples/`](bin/examples) | Scripts and example modules |
 | [`bin/reference/`](bin/reference) | The language reference and the website pages |
 | [`bin/unittests/`](bin/unittests) | Compiler regression tests, by pipeline stage |
-| [`tools/`](tools) | Build, test and packaging launchers for Windows and Linux |
+| [`bin/help/`](bin/help) | Generated documentation site |
+| [`tools/`](tools) | Build, test, packaging, maintenance and benchmarks |
+| [`docs/`](docs) | Design specifications and measurement reports |
+| [`backlog/`](backlog) | Unfinished work, one file per domain |
 
 ## Status
 

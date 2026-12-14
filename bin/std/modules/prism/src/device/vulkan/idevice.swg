@@ -627,7 +627,7 @@ impl IDevice for VulkanDevice
         }
 
         let words = try .compileStage(desc.shaders.glslCompute, .Compute, "compute")
-        let stages: [1] Shader.Reflection = [try Shader.Reflection.parse(words.toSlice())]
+        let stages: [1] Vulkan.Shader.Reflection = [try Vulkan.Shader.Reflection.parse(words.toSlice())]
 
         var pipeline: VulkanPipeline
         defer #fail .destroyPipelineNow(ref pipeline)

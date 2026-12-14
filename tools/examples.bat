@@ -1,3 +1,3 @@
 @echo off
-call "%~dp0_tool.bat" examples %*
+python "%~dp0tool.py" examples %*
 exit /b %errorlevel%

@@ -1,5 +1,4 @@
 #import("gui", location: "swag@std")
-#load("surface.swg")
 
 using Core, Gui, Pixel
 
@@ -181,5 +180,12 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(640, 700, title: "Sliding Puzzle", hook: ref onEvent)
+    var app: Gui.Application
+    let metrics       = Gui.ThemeMetrics{}
+    let captionHeight = cast(s32, metrics.wnd_SmallCaptionCY)
+    let flags         = Gui.SurfaceFlags.SmallCaption | .MinimizeButton | .CloseButton | .Border | .Resizable | .MaximizeButton
+    let surface       = try app.createSurface(100, 100, 640, 700 + captionHeight, flags, hook: ref onEvent)
+    surface.setTitle("Sliding Puzzle")
+    surface.show()
+    app.run()
 }

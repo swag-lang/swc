@@ -268,6 +268,34 @@ impl EnvironmentBaker
     // default argument is compiled where the method is called.
     const HalfMax = 65504.0
 
+    // Every block and sampler a filter pass declares, the environment ones unbound.
+    private const PassBlocks:   [2] string = ["Filter", Environment.UniformBlockName]
+    private const PassSamplers: [5] string = ["source", Environment.SamplerNames[0], Environment.SamplerNames[1], Environment.SamplerNames[2], Environment.SamplerNames[3]]
+
+    // Starts building the pipelines of the passes of a baker on the shared task pool of `device`.
+    internal func preparePipelines(device: *VulkanDevice)
+    {
+        let passes: [5] string = [cast(string, EquirectShader), cast(string, SpecularShader), cast(string, IrradianceShader), cast(string, SheenShader), cast(string, BrdfShader)]
+        for index in passes.count
+        {
+            let withIbl = index == 2
+            let source  = passSource(passes[index], withIbl)
+            device.preparePipeline(passDesc(source, withIbl))
+        }
+    }
+
+    // Returns the description of a filter pass of fragment stage `source`.
+    func passDesc(source: string, withIbl: bool)->PipelineDesc
+    {
+        let blockCount   = withIbl ? PassBlocks.count : 1
+        let samplerCount = withIbl ? PassSamplers.count : 1
+        return {shaders: {cast(string, VertexShader), source},
+                uniformBlocks: PassBlocks[0 until blockCount],
+                samplers: PassSamplers[0 until samplerCount],
+                cullMode: .None,
+                depthTest: false}
+    }
+
     // Creates a baker on `device`: compiles its passes, then integrates the BRDF table, or reads
     // it from the cache directory of `options`.
     func create(device: IDevice, options: EnvironmentBakerOptions = {})->EnvironmentBaker fail
@@ -762,28 +790,26 @@ private impl EnvironmentBaker
         commands.barrier(Barrier.ofTexture(texture, state, .ShaderRead))
     }
 
+    // Returns the fragment stage of a filter pass: the BRDF and filter code, the environment
+    // code with `withIbl`, then `fragment`.
+    func passSource(fragment: string, withIbl: bool)->String
+    {
+        var result = String.from("#version 450\n")
+        result += cast(string, BrdfSource)
+        result += cast(string, FilterSource)
+        if withIbl
+        {
+            result += Environment.glslSource()
+        }
+
+        result += fragment
+        return result
+    }
+
     // Compiles a filter pass drawn by one triangle over its target, reading unit zero.
     mtd createPass(fragment: string, withIbl: bool)->PipelineHandle fail
     {
-        var source = String.from("#version 450\n")
-        source += cast(string, BrdfSource)
-        source += cast(string, FilterSource)
-        if withIbl
-        {
-            source += Environment.glslSource()
-        }
-
-        source += fragment
-
-        // Every block and sampler the source declares is listed, the environment ones unbound.
-        let blocks:   [2] string = ["Filter", Environment.UniformBlockName]
-        let samplers: [5] string = ["source", Environment.SamplerNames[0], Environment.SamplerNames[1], Environment.SamplerNames[2], Environment.SamplerNames[3]]
-        let blockCount           = withIbl ? blocks.count : 1
-        let samplerCount         = withIbl ? samplers.count : 1
-        return try .device.createPipeline({shaders: {cast(string, VertexShader), source},
-                                           uniformBlocks: blocks[0 until blockCount],
-                                           samplers: samplers[0 until samplerCount],
-                                           cullMode: .None,
-                                           depthTest: false})
+        let source = passSource(fragment, withIbl)
+        return try .device.createPipeline(passDesc(source, withIbl))
     }
 }

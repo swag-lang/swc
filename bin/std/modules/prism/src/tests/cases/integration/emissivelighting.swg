@@ -119,6 +119,7 @@ func panelReference(camera: OrbitCamera, size, block: s32)->Array!{f64}
     renderer.settings.screenSpace.enabled = false
     with ref renderer.settings
     {
+        .solarSky.enabled     = false
         .samples              = 1
         .toneMapper           = .Clamp
         .environmentIntensity = 0

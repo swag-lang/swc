@@ -250,7 +250,10 @@ manifest's read times are not compared.
 The launcher stages this checkout's sources, runtime, fixtures and compilers in a new external
 folder. It isolates caches with `TMPDIR`.
 Campaigns reuse dependencies only within that fresh snapshot; focused selections force rebuilds.
-Each compiler invocation has a 900-second timeout (`--timeout` overrides it). Timeout cleanup stops
+Each compiler invocation has a 900-second timeout (`--timeout` overrides it). The test process of
+a workspace module has a 1200-second limit; `--run-timeout` overrides it, for example for the
+whole `integration.renderer.vulkan` selection of `prism` on lavapipe, and then the default
+compiler timeout grows by the same amount. Timeout cleanup stops
 the owned process tree, including native tests that create separate sessions.
 Sources, caches, one log per stage, `plan.json` and `report.json` remain in the printed directory
 on success or failure. `--output-dir` must not exist and must be outside the checkout. Without

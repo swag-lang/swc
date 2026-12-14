@@ -74,6 +74,9 @@ struct VulkanDeviceStats
         shaderCompiles:    u64     // Shaders compiled, on any thread.
         shadersFound:      u64     // Shader lookups a cook tier answered.
         blockingCompiles:  u64     // Shaders compiled on the thread that created a pipeline, which waited for them.
+        preparedPipelines: u32     // Pipelines queued by [[Prism.VulkanDevice.preparePipeline]] and [[Prism.VulkanDevice.prepareComputePipeline]].
+        adoptedPipelines:  u32     // Of them, those a creation took built.
+        awaitedPipelines:  u32     // Of them, those a creation waited for, their job still running.
         fallbackPipelines: u32     // Pipelines created with their fallback shaders, their own being in no tier.
         pendingPipelines:  u32     // Of them, those whose own shaders are cooking now.
         swappedPipelines:  u32     // Pipelines whose cooked shaders replaced the fallback.
@@ -115,7 +118,7 @@ struct GpuMemoryBudgetError
 // parallel jobs, each into a command buffer of its own command pool.
 struct VulkanDevice
 {
-    loader:               Loader
+    loader:               *const Loader     // The loader of the process.
     instance:             VkInstance
     vki:                  InstanceTable
     messenger:            VkDebugUtilsMessengerEXT
@@ -160,6 +163,7 @@ struct VulkanDevice
     pipelineCache:  VkPipelineCache
     cookThread:     Swag.Executor     // Where the shaders of fallback pipelines cook, one at a time.
     cookJobs:       Array!{*VulkanCookJob}
+    preparedJobs:   Array!{*VulkanPreparedPipeline}     // Pipelines prepared on the shared task pool, until a creation takes them.
 
     // The bindless tables: one descriptor set bound by every command buffer.
     bindless:     PipelineLayout     // Layout of set zero and the push constants, from the prelude.
@@ -312,7 +316,7 @@ internal impl VulkanDevice
     // Creates the instance, under the validation layer and its messenger when asked.
     mtd createInstance() fail
     {
-        .loader = try Loader.load()
+        .loader = try Loader.process()
         if .loader.instanceVersion() < VK_API_VERSION_1_3
         {
             fail Swag.SystemError{"the Vulkan loader is older than 1.3"}

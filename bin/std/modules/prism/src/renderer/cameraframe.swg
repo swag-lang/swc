@@ -111,17 +111,19 @@ struct ViewCulling
 impl ViewCulling
 {
     // A view's dependents start after every slot range has been culled and joined in slot order.
+    //
+    // The jobs read the slot count of `world` when they run, so a job before them in the graph
+    // may change the instances; its count at scheduling only chooses how the jobs are spread.
     mtd schedule(graph: *TaskGraph, world: *const RenderWorld, planes: *const CullPlanes, items: *Array!{DrawItem}, profiler: *FrameProfiler, viewCount: u64)->TaskNode
     {
-        let cull  = me
-        let slots = world.slotCount()
-        if slots < RenderWorld.CullBatch * 2
+        let cull = me
+        if world.slotCount() < RenderWorld.CullBatch * 2
         {
-            let body = func|world, planes, items, profiler, slots|(_: TaskJob) fail
+            let body = func|world, planes, items, profiler|(_: TaskJob) fail
             {
                 let mark = profiler.beginJob("cull")
                 items.clear()
-                world.cull(deref planes, 0, slots, items)
+                world.cull(deref planes, 0, world.slotCount(), items)
                 profiler.endJob(mark)
             }
             return viewCount > 1 ? graph.add(body) : graph.addCaller(body)
@@ -129,13 +131,14 @@ impl ViewCulling
 
         // Several cameras already share the pool. Split a lone camera more finely when its
         // normal batches would leave workers idle.
-        let workers   = cast(u64, Swag.workerCount())
-        let share     = (workers + viewCount - 1) / viewCount
-        let batches   = (slots + RenderWorld.CullBatch - 1) / RenderWorld.CullBatch
-        let ranges    = Math.max(batches, Math.min(share, slots / RenderWorld.MinCullBatch))
-        return graph.add(func|cull, world, planes, items, profiler, slots, ranges|(job)
+        let workers = cast(u64, Swag.workerCount())
+        let share   = (workers + viewCount - 1) / viewCount
+        return graph.add(func|cull, world, planes, items, profiler, share|(job)
         {
-            let mark = profiler.beginJob("cull")
+            let mark    = profiler.beginJob("cull")
+            let slots   = world.slotCount()
+            let batches = (slots + RenderWorld.CullBatch - 1) / RenderWorld.CullBatch
+            let ranges  = Math.max(Math.max(batches, Math.min(share, slots / RenderWorld.MinCullBatch)), 1)
             if cull.batches.count < ranges - 1
             {
                 cull.batches.resize(ranges - 1)

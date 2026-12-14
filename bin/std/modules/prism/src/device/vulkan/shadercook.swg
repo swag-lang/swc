@@ -56,6 +56,63 @@ struct VulkanShaderText
     vertex, fragment: String
 }
 
+// A pipeline built on the shared task pool ahead of its creation: its stages are found in a tier
+// or compiled, then the driver builds it. [[Prism.IDevice.createPipeline]] or
+// [[Prism.IDevice.createComputePipeline]] of the same stages and state adopts the result.
+//
+// The device thread owns the job between runs; the pool owns it while its work runs.
+#[Swag.NoCopy]
+struct VulkanPreparedPipeline
+{
+    device:   maybe *VulkanDevice
+    compute:  bool
+    key:      u64        // Hash of the stages, as the device compiles them.
+    vertex:   String     // The vertex stage, or the compute stage; released once built.
+    fragment: String
+    state:    VulkanPipelineState     // What a graphics pipeline is built from besides its shaders.
+    result:   VulkanPipeline
+    built:    bool
+    work:     Swag.Work
+}
+
+impl VulkanPreparedPipeline
+{
+    // Cooks the stages, then builds the pipeline. A failure leaves the job unbuilt: the creation
+    // then cooks the stages itself and reports the error.
+    mtd run()
+    {
+        let device = unwrap .device
+        defer
+        {
+            .vertex.clear()
+            .fragment.clear()
+        }
+
+        if .compute
+        {
+            let words = catch device.shaderCache.load(device.stageSource(.vertex, .Compute, "compute")) orelse Array!{u32}{}
+            if words.isEmpty()
+            {
+                return
+            }
+
+            .result = catch device.buildComputePipeline(words) orelse VulkanPipeline{}
+            .built  = .result.live
+            return
+        }
+
+        var vertex   = catch device.shaderCache.load(device.stageSource(.vertex, .Vertex, "vertex")) orelse Array!{u32}{}
+        var fragment = catch device.shaderCache.load(device.stageSource(.fragment, .Fragment, "fragment")) orelse Array!{u32}{}
+        if vertex.isEmpty() or fragment.isEmpty()
+        {
+            return
+        }
+
+        .result = catch device.buildPipeline(ref .state, ref vertex, ref fragment) orelse VulkanPipeline{}
+        .built  = .result.live
+    }
+}
+
 impl VulkanCookJob
 {
     // Cooks the shaders and builds the pipeline from them, then the variants of the state it lacks.
@@ -116,6 +173,61 @@ impl VulkanCookJob
     }
 }
 
+impl VulkanPipelineState
+{
+    // Returns whether a pipeline built from `me` and one built from `other` are the same.
+    mtd const matches(other: *const VulkanPipelineState)->bool
+    {
+        if .attributes.count != other.attributes.count or
+           .uniformBlocks.count != other.uniformBlocks.count or
+           .samplers.count != other.samplers.count or
+           .variants.count != other.variants.count
+        {
+            return false
+        }
+
+        if .cullMode != other.cullMode or .frontFace != other.frontFace or
+           .depthTest != other.depthTest or .depthWrite != other.depthWrite or .depthCompare != other.depthCompare or
+           .colorWrite != other.colorWrite or .alphaToCoverage != other.alphaToCoverage or .blend != other.blend or
+           .depthBias != other.depthBias or .slopeBias != other.slopeBias
+        {
+            return false
+        }
+
+        for index in .attributes.count
+        {
+            let a = .attributes[index]
+            let b = other.attributes[index]
+            if a.location != b.location or a.format != b.format or a.slot != b.slot or a.offset != b.offset
+            {
+                return false
+            }
+        }
+
+        for index in .uniformBlocks.count where .uniformBlocks[index] != other.uniformBlocks[index]
+        {
+            return false
+        }
+
+        for index in .samplers.count where .samplers[index] != other.samplers[index]
+        {
+            return false
+        }
+
+        for index in .variants.count
+        {
+            let a = .variants[index]
+            let b = other.variants[index]
+            if a.colors != b.colors or a.samples != b.samples or a.depth != b.depth
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+}
+
 impl VulkanPipeline
 {
     // Returns whether the pipeline has the variant of `format`.
@@ -134,20 +246,184 @@ impl VulkanPipeline
 
 public impl VulkanDevice
 {
-    // Waits until the queued shader and pipeline cooks finish.
+    // Waits until the queued shader and pipeline cooks finish, the prepared pipelines
+    // ([[Prism.VulkanDevice.preparePipeline]]) among them.
     //
     // A later frame publishes the cooked pipelines. Tools and tests can wait here explicitly.
     mtd waitForShaderCooks()
     {
+        for job in .preparedJobs
+        {
+            job.work.wait()
+        }
+
         for job in .cookJobs
         {
             job.work.wait()
         }
     }
+
+    // Starts building the pipeline of `desc` on the shared task pool, for a creation later.
+    //
+    // Its stages are found in a tier or compiled, then the driver builds the pipeline, with the
+    // variant of the attachments `desc` states, off the calling thread and in parallel with the
+    // other prepared pipelines. [[Prism.IDevice.createPipeline]] of the same stages and state then
+    // takes the built pipeline, or waits for its job when it is still running, instead of
+    // compiling anything: preparing the fixed passes as soon as the device exists keeps their
+    // compilation off the first frame. A description already prepared and not yet created, or one
+    // the device cannot build, is skipped; its creation reports the error.
+    mtd preparePipeline(desc: PipelineDesc)
+    {
+        if not desc.shaders.glslVertex.count or not desc.shaders.glslFragment.count
+        {
+            return
+        }
+
+        var state = catch .pipelineState(desc)
+        {
+            return
+        }
+        var vertex   = vulkanSource(desc.shaders.glslVertex, .prelude)
+        var fragment = vulkanSource(desc.shaders.glslFragment, .prelude)
+        let key      = preparedKey(vertex, fragment)
+        if .findPrepared(false, key, state)
+        {
+            return
+        }
+
+        let job = .queuePrepared(false, key)
+        job.vertex   = #move vertex
+        job.fragment = #move fragment
+        job.state    = #move state
+        job.work.submit(func|job|() { job.run() }, .Background)
+    }
+
+    // Starts building the compute pipeline of `desc` on the shared task pool, for a creation
+    // later, as [[Prism.VulkanDevice.preparePipeline]] does for a graphics pipeline.
+    mtd prepareComputePipeline(desc: ComputePipelineDesc)
+    {
+        if not desc.shaders.glslCompute.count or not .caps.compute
+        {
+            return
+        }
+
+        var compute = vulkanSource(desc.shaders.glslCompute, .prelude)
+        let key     = preparedKey(compute, "")
+        if .findPrepared(true, key, null)
+        {
+            return
+        }
+
+        let job = .queuePrepared(true, key)
+        job.vertex = #move compute
+        job.work.submit(func|job|() { job.run() }, .Background)
+    }
 }
 
 impl VulkanDevice
 {
+    // Stores `pipeline` under a new handle.
+    mtd addPipeline(pipeline: #move VulkanPipeline)->PipelineHandle
+    {
+        let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
+        .pipelines[id - 1] = #move pipeline
+        return {id}
+    }
+
+    // Builds a compute pipeline from the SPIR-V of its stage.
+    //
+    // Reads only what the device fixed when it opened, so that a job of the shared task pool
+    // builds pipelines while the device thread records and submits.
+    mtd buildComputePipeline(words: Array!{u32})->VulkanPipeline fail
+    {
+        let stages: [1] Vulkan.Shader.Reflection = [try Vulkan.Shader.Reflection.parse(words.toSlice())]
+
+        var result: #returntype
+        defer #fail .destroyPipelineNow(ref result)
+        try checkBindings(stages, ref result.legacy)
+        if result.legacy.count
+        {
+            fail Errors.BadParameterError{"a compute pipeline reads only push constants and the tables"}
+        }
+
+        result.layout  = .bindless.layout
+        result.compute = true
+        result.vertex  = try .createModule(words.toSlice())
+        with var info: VkComputePipelineCreateInfo
+        {
+            .stage  = {stage: .VK_SHADER_STAGE_COMPUTE_BIT, module: result.vertex, pName: "main".buffer}
+            .layout = result.layout
+        }
+
+        try check(.vkd.vkCreateComputePipelines(.device, .pipelineCache, 1, ref info, null, ref result.pipeline), "vkCreateComputePipelines")
+        result.live = true
+        return result
+    }
+
+    // Returns the key of prepared stages: a hash of their text, as the device compiles it.
+    func preparedKey(first, second: string)->u64 => Hash.xxHash64(second, Hash.xxHash64(first))
+
+    // Registers a new prepared pipeline, not yet submitted.
+    mtd queuePrepared(compute: bool, key: u64)->*VulkanPreparedPipeline
+    {
+        let job = Memory.new!{VulkanPreparedPipeline}()
+        job.device  = me
+        job.compute = compute
+        job.key     = key
+        .preparedJobs.add(job)
+        .counters.preparedPipelines += 1
+        return job
+    }
+
+    // Returns the prepared pipeline no creation took yet with stages `key` and `state`, if any.
+    mtd findPrepared(compute: bool, key: u64, state: maybe *const VulkanPipelineState)->maybe *VulkanPreparedPipeline
+    {
+        for job in .preparedJobs where job.compute == compute and job.key == key
+        {
+            if compute or job.state.matches(unwrap state)
+            {
+                return job
+            }
+        }
+
+        return null
+    }
+
+    // Takes the pipeline prepared with stages `key` and `state`, waiting for its job when it is
+    // still running; nothing when none was prepared, or when it could not be built.
+    mtd takePrepared(compute: bool, key: u64, state: maybe *const VulkanPipelineState)->{found: bool, pipeline: VulkanPipeline}
+    {
+        var result: #returntype
+        let job = .findPrepared(compute, key, state)
+        if not job
+        {
+            return result
+        }
+
+        if job.work.isPending()
+        {
+            .counters.awaitedPipelines += 1
+            job.work.wait()
+        }
+
+        if job.built
+        {
+            result.found    = true
+            result.pipeline = #move job.result
+            job.built       = false
+            .counters.adoptedPipelines += 1
+        }
+
+        for index in .preparedJobs.count where .preparedJobs[index] == job
+        {
+            .preparedJobs.removeAt(index)
+            break
+        }
+
+        Memory.delete(job)
+        return result
+    }
+
     // Returns the owned state of `desc`, with the variant of the formats it states.
     mtd pipelineState(desc: PipelineDesc)->VulkanPipelineState fail
     {
@@ -387,6 +663,18 @@ impl VulkanDevice
     // Waits for the cooks in flight, destroys what they built, and stops the cook thread.
     mtd stopCooking()
     {
+        for job in .preparedJobs
+        {
+            job.work.wait()
+            if job.built
+            {
+                .destroyPipelineNow(ref job.result)
+            }
+
+            Memory.delete(job)
+        }
+
+        .preparedJobs.clear()
         for job in .cookJobs
         {
             job.work.wait()

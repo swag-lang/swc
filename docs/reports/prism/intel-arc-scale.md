@@ -311,3 +311,30 @@ view, and rigid terrain with five million triangles. The focused Release tests c
 mirrored pipeline separation and a reused slot whose palette range changes at the same transform.
 The production build also rendered both four-instance animation scenes with a directional light
 and shadow maps, running the shadow, G-buffer and forward passes without validation messages.
+
+## Deformation shader experiments
+
+Two isolated variants used Release control `4974a33ebc` at 1280 × 720, with 150 frames per run
+and the last 120 completed frames retained. Each cell gives median / p95 in milliseconds.
+
+| Variant and workload | Timing | Control A | Variant A | Variant B | Control B |
+|---|---|---:|---:|---:|---:|
+| Unrolled skinning, 1,000 Fox | GPU span | 1.5618 / 6.1191 | 1.4653 / 3.6404 | 1.5315 / 4.0834 | 1.5860 / 3.7397 |
+| Unrolled skinning, 400 Fox with motion | G-buffer | 0.3477 / 2.3638 | 0.3448 / 2.2917 | 0.3305 / 2.3163 | 0.3257 / 2.3365 |
+| Position-only deformation, 1,000 Fox | Depth prepass | 0.7198 / 2.9118 | 0.6941 / 2.8173 | 0.7204 / 2.7569 | 0.7932 / 4.3517 |
+| Position-only deformation, 1,000 Fox | Forward | 0.6641 / 0.8039 | 0.6363 / 2.7115 | 0.6795 / 2.7161 | 0.7162 / 2.5377 |
+| Position-only deformation, 400 Fox with directional shadow | Shadow | 0.2480 / 0.3002 | 0.2500 / 2.1857 | 0.2562 / 0.6413 | 0.2524 / 0.2689 |
+
+Unrolling the four joint influences preserved accumulation order and increased shaderc SPIR-V
+size by 21% for depth and forward and 31% for the G-buffer. The smaller GPU span medians for
+1,000 Fox did not carry over to a consistent frame or G-buffer gain.
+
+Skipping normal and tangent deformation under `PASS_DEPTH` removed the matrix inverse and cut
+depth vertex SPIR-V from 9,220 to 8,080 bytes. The opaque forward and G-buffer binaries from
+shaderc matched the control byte for byte. Forward and prepass timings varied together in the
+depth-only trial. The directional shadow pass took slightly longer. Both variants stayed experimental.
+
+All nine eight-frame Vulkan capture pairs matched byte for byte without validation messages.
+The checks included skinned Fox, morph-only AnimatedMorphCube, and RiggedFigure with a rotated,
+nonuniformly scaled root and animated position and normal morph offsets. The depth variant also
+matched with that rig's vertex-alpha mask, directional shadow and G-buffer motion enabled.

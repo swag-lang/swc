@@ -14,6 +14,14 @@ struct FogTileConstants
     far:         f32
 }
 
+// Push constants of the column reach variant of `shaders/volumetricfog.comp`.
+struct FogReachConstants
+{
+    source:      u32
+    destination: u32
+    size:        [2] u32
+}
+
 // Push constants of the injection variant of `shaders/volumetricfog.comp`.
 struct FogInjectConstants
 {
@@ -29,7 +37,7 @@ struct FogInjectConstants
     extra:         Vector4     // Unit direction toward a light outside the light data, then the far depth of the volume.
     extraRadiance: Vector4     // Scattered share of that light's illuminance, zero for none, then the noise strength.
     ambient:       Vector4     // Irradiance texture entry as bits, scattered share of its average radiance, of the lights, temporal blend.
-    lights:        [4] u32     // Light data entry, shadow atlas entry, flags then local lights per cell from bit 8, column depth entry.
+    lights:        [4] u32     // Light data entry, shadow atlas entry, flags then local lights per cell from bit 8, column reach entry.
     wind:          Vector4     // World-space offset of the density noise, then the scattered share of the probes' radiance.
 }
 
@@ -42,7 +50,7 @@ struct FogIntegrateConstants
     slices:      u32
     size:        [2] u32
     far:         f32
-    tiles:       u32
+    reach:       u32
 }
 
 // Push constants of the composite variant of `shaders/volumetricfog.comp`.
@@ -63,6 +71,7 @@ struct FogComposeConstants
 }
 
 #assert(#sizeof(FogTileConstants) == 36)
+#assert(#sizeof(FogReachConstants) == 16)
 #assert(#sizeof(FogInjectConstants) == 128)
 #assert(#sizeof(FogIntegrateConstants) == 32)
 #assert(#sizeof(FogComposeConstants) == 112)
@@ -71,7 +80,18 @@ const VolumetricFogSource = #include("shaders/volumetricfog.comp")
 
 // Defines of the compute pipelines of `shaders/volumetricfog.comp`, in the order of
 // [[ScreenSpaceLighting.fogPipelines]]; `FogComposeDefine` selects its fragment stage.
-const FogVariants: [3] string = ["#define FOG_TILES\n", "#define FOG_INJECT\n", "#define FOG_INTEGRATE\n"]
+const FogVariants: [6] string = ["#define FOG_TILES\n", "#define FOG_INJECT\n", "#define FOG_INTEGRATE\n",
+                                 "#define FOG_REACH\n", "#define FOG_INJECT\n#define FOG_CACHED_REACH\n",
+                                 "#define FOG_INTEGRATE\n#define FOG_CACHED_REACH\n"]
+const FogTilePipeline = 0
+const FogInjectPipeline = 1
+const FogIntegratePipeline = 2
+const FogReachPipeline = 3
+const FogCachedInjectPipeline = 4
+const FogCachedIntegratePipeline = 5
+
+// A separate 2D dilation pays off at the 128-slice budget, where every column reuses it most.
+const FogSharedReachSlices = 128_u32
 const FogComposeDefine        = "#define FOG_COMPOSE\n"
 
 // Flags of the injection, in the low byte of its third light word.
@@ -206,7 +226,7 @@ impl ScreenSpaceLighting
         // The farthest visible depth of each column, which bounds the cells worth lighting.
         let depths     = graph.createTexture("volumetric fog column depth", {width: columns, height: rows, format: .R32Float, mipmaps: false, storage: true})
         let tileDepths = FogTileConstants{view: .viewDescriptor.index, columns: [columns, rows], size: [width, height], far: far}
-        .fogDispatches[0] = ScreenDispatch.of(.fogPipelines[0], tileDepths, columns * 8, rows * 8)
+        .fogDispatches[0] = ScreenDispatch.of(.fogPipelines[FogTilePipeline], tileDepths, columns * 8, rows * 8)
         .fogDispatches[0].bind(#offsetof(FogTileConstants.depth), gbuffer, .Depth)
         .fogDispatches[0].bind(#offsetof(FogTileConstants.destination), depths, .Storage)
 
@@ -215,6 +235,22 @@ impl ScreenSpaceLighting
         graph.use(measuring, gbuffer, .DepthRead)
         graph.write(measuring, depths)
         recorders.add(ref .fogDispatches[0])
+
+        let sharesReach = slices >= FogSharedReachSlices
+        var reach = depths
+        if sharesReach
+        {
+            // The edge of a visible column filters its neighbours. Dilate the depths once for all slices.
+            reach = graph.createTexture("volumetric fog column reach", {width: columns, height: rows, format: .R32Float, mipmaps: false, storage: true})
+            let reachConstants = FogReachConstants{size: [columns, rows]}
+            .fogDispatches[1] = ScreenDispatch.of(.fogPipelines[FogReachPipeline], reachConstants, columns, rows)
+            .fogDispatches[1].bind(#offsetof(FogReachConstants.source), depths, .Texture)
+            .fogDispatches[1].bind(#offsetof(FogReachConstants.destination), reach, .Storage)
+            let extending = graph.addPass("volumetric fog column reach", .Compute)
+            graph.read(extending, depths)
+            graph.write(extending, reach)
+            recorders.add(ref .fogDispatches[1])
+        }
 
         let history = graph.createHistory("volumetric fog", volume)
         let valid   = historyValid and graph.isHistoryValid(history.previous)
@@ -232,20 +268,21 @@ impl ScreenSpaceLighting
                                         lights: [lighting.lightData, lighting.atlasEntry, flags | (valid ? FogHistory : 0) | (localLights << 8), 0],
                                         wind: {.fogDrift.x, .fogDrift.y, .fogDrift.z, albedo * Math.max(settings.ambient, 0)}}
 
-        .fogDispatches[1]         = ScreenDispatch.of(.fogPipelines[1], inject, columns, rows)
-        .fogDispatches[1].groupsZ = slices
-        .fogDispatches[1].bind(#offsetof(FogInjectConstants.depth), gbuffer, .Depth)
-        .fogDispatches[1].bind(#offsetof(FogInjectConstants.destination), history.current, .Storage)
-        .fogDispatches[1].bind(#offsetof(FogInjectConstants.lights) + 12, depths, .Texture)
+        let injectPipeline        = .fogPipelines[sharesReach ? FogCachedInjectPipeline : FogInjectPipeline]
+        .fogDispatches[2]         = ScreenDispatch.of(injectPipeline, inject, columns, rows)
+        .fogDispatches[2].groupsZ = slices
+        .fogDispatches[2].bind(#offsetof(FogInjectConstants.depth), gbuffer, .Depth)
+        .fogDispatches[2].bind(#offsetof(FogInjectConstants.destination), history.current, .Storage)
+        .fogDispatches[2].bind(#offsetof(FogInjectConstants.lights) + 12, reach, .Texture)
         if valid
         {
-            .fogDispatches[1].bind(#offsetof(FogInjectConstants.history), history.previous, .Texture)
+            .fogDispatches[2].bind(#offsetof(FogInjectConstants.history), history.previous, .Texture)
         }
 
         let injecting = graph.addPass("volumetric fog", .Compute)
         graph.read(injecting, gbuffer)
         graph.use(injecting, gbuffer, .DepthRead)
-        graph.read(injecting, depths)
+        graph.read(injecting, reach)
         if flags & FogLightShadows
         {
             graph.read(injecting, lighting.atlas)
@@ -264,20 +301,21 @@ impl ScreenSpaceLighting
         }
 
         graph.write(injecting, history.current)
-        recorders.add(ref .fogDispatches[1])
+        recorders.add(ref .fogDispatches[2])
 
         let integrated  = graph.createTexture("volumetric fog integration", volume)
         let integration = FogIntegrateConstants{view: .viewDescriptor.index, slices: slices, size: [columns, rows], far: far}
-        .fogDispatches[2] = ScreenDispatch.of(.fogPipelines[2], integration, columns, rows)
-        .fogDispatches[2].bind(#offsetof(FogIntegrateConstants.source), history.current, .Texture)
-        .fogDispatches[2].bind(#offsetof(FogIntegrateConstants.destination), integrated, .Storage)
-        .fogDispatches[2].bind(#offsetof(FogIntegrateConstants.tiles), depths, .Texture)
+        let integratePipeline = .fogPipelines[sharesReach ? FogCachedIntegratePipeline : FogIntegratePipeline]
+        .fogDispatches[3] = ScreenDispatch.of(integratePipeline, integration, columns, rows)
+        .fogDispatches[3].bind(#offsetof(FogIntegrateConstants.source), history.current, .Texture)
+        .fogDispatches[3].bind(#offsetof(FogIntegrateConstants.destination), integrated, .Storage)
+        .fogDispatches[3].bind(#offsetof(FogIntegrateConstants.reach), reach, .Texture)
 
         let integrating = graph.addPass("volumetric fog integration", .Compute)
         graph.read(integrating, history.current)
-        graph.read(integrating, depths)
+        graph.read(integrating, reach)
         graph.write(integrating, integrated)
-        recorders.add(ref .fogDispatches[2])
+        recorders.add(ref .fogDispatches[3])
 
         .fogCompose = {pipeline: .fogComposePipeline, fog: integrated, gbuffer: gbuffer, target: sceneColor,
                        constants: {view: .viewDescriptor.index, slices: slices, size: [width, height], far: far, exposure: lighting.exposure,

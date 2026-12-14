@@ -325,10 +325,11 @@ public impl VulkanDevice
             return
         }
 
-        let job = .queuePrepared(false, key)
+        let job = .newPrepared(false, key)
         job.vertex   = #move vertex
         job.fragment = #move fragment
         job.state    = #move state
+        .queuePrepared(job)
         .startPrepared()
     }
 
@@ -348,8 +349,9 @@ public impl VulkanDevice
             return
         }
 
-        let job = .queuePrepared(true, key)
+        let job = .newPrepared(true, key)
         job.vertex = #move compute
+        .queuePrepared(job)
         .startPrepared()
     }
 }
@@ -397,18 +399,24 @@ impl VulkanDevice
     // Returns the key of prepared stages: a hash of their text, as the device compiles it.
     func preparedKey(first, second: string)->u64 => Hash.xxHash64(second, Hash.xxHash64(first))
 
-    // Registers a new prepared pipeline, not yet submitted.
-    mtd queuePrepared(compute: bool, key: u64)->*VulkanPreparedPipeline
+    // Returns a new prepared pipeline, which the caller fills before it queues it.
+    mtd newPrepared(compute: bool, key: u64)->*VulkanPreparedPipeline
     {
         let job = Memory.new!{VulkanPreparedPipeline}()
         job.device  = me
         job.compute = compute
         job.key     = key
+        return job
+    }
+
+    // Registers the filled prepared pipeline `job`, not yet submitted. A pool thread that finishes
+    // another job submits the next queued one at once, so the job is queued only once complete.
+    mtd queuePrepared(job: *VulkanPreparedPipeline)
+    {
         .preparedLock.lock()
         .preparedJobs.add(job)
         .preparedLock.unlock()
         .counters.preparedPipelines += 1
-        return job
     }
 
     // Submits the prepared pipelines waiting for a slot, oldest first, while the pool has room
@@ -734,15 +742,19 @@ impl VulkanDevice
     // Waits for the cooks in flight, destroys what they built, and stops the cook thread.
     mtd stopCooking()
     {
-        // No prepared job starts once the device stops; the started ones finish.
+        // No prepared job starts once the device stops; the started ones finish. The jobs leave
+        // the list under the lock: a pool thread that finishes a job looks through the list for the
+        // next one, and must not find a job deleted here.
+        var jobs: Array!{*VulkanPreparedPipeline}
         .preparedLock.lock()
-        for job in .preparedJobs
+        swap(ref jobs, ref .preparedJobs)
+        for job in jobs
         {
             job.started = true
         }
 
         .preparedLock.unlock()
-        for job in .preparedJobs
+        for job in jobs
         {
             job.work.wait()
             if job.built
@@ -752,8 +764,6 @@ impl VulkanDevice
 
             Memory.delete(job)
         }
-
-        .preparedJobs.clear()
         for job in .cookJobs
         {
             job.work.wait()

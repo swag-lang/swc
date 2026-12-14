@@ -323,8 +323,8 @@ struct ScreenSpaceLighting
     cutPipeline:          PipelineHandle
     opaqueCopyPipeline:   PipelineHandle
     guidePipeline:        PipelineHandle
-    fogPipelines:         [3] PipelineHandle     // Volumetric fog column depths, injection and integration.
-    fogDispatches:        [3] ScreenDispatch
+    fogPipelines:         [6] PipelineHandle     // Column depths and the two fog paths selected by the slice budget.
+    fogDispatches:        [4] ScreenDispatch
     fogComposePipeline:   PipelineHandle         // Full-screen blend of the volumetric fog over the opaque scene.
     fogCompose:           FogComposePass
     fogClock:             Time.Stopwatch         // Time since the previous fogged frame, which the wind moves the medium by.
@@ -434,11 +434,12 @@ impl ScreenSpaceLighting
     }
 
     // Returns the body of the volumetric fog variant `variant` of [[Prism.FogVariants]]: the
-    // injection reads the probe volume, as the diffuse trace does.
+    // injections read the probe volume, as the diffuse trace does.
     private func fogBody(variant: u64)->String
     {
-        var result = String.from(variant == 1 ? cast(string, ProbeGlueSource) : "")
-        if variant == 1
+        let injection = variant == FogInjectPipeline or variant == FogCachedInjectPipeline
+        var result    = String.from(injection ? cast(string, ProbeGlueSource) : "")
+        if injection
         {
             result += cast(string, ProbesSource)
         }
@@ -545,9 +546,15 @@ impl ScreenSpaceLighting
         let settings = ref frame.screenSpace
         if frame.volumetricFog.enabled
         {
-            // The injection reads the probe volume, as the diffuse trace does.
+            let sharesReach = frame.volumetricFog.slices >= FogSharedReachSlices
             for define, i in FogVariants
             {
+                // The column-depth pipeline serves both paths.
+                if i != FogTilePipeline and (i >= FogReachPipeline) != sharesReach
+                {
+                    continue
+                }
+
                 try ensure(device, ref .fogPipelines[i], cast(string, fogBody(i)), define)
             }
 

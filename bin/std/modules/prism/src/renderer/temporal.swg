@@ -35,9 +35,11 @@ struct TemporalState
     valid:                  bool                  // Whether the previous frame was finished and had this render size.
     outputValid:            bool                  // Whether the previous frame was finished and had this output size.
     finished:               bool                  // Whether the last frame begun was finished.
-    previousRevision:       u64                  // Instance transform revision of the saved snapshot.
+    previousRevision:       u64                   // Instance transform revision of the saved snapshot.
     previousTransforms:     Array!{Matrix4x4}     // Transform of each instance slot in the previous frame.
     previousGenerations:    Array!{u32}           // Generation of each slot in the previous frame, zero for none.
+    previousCursor:         ChangeCursor          // Change log of the world of the snapshot, read up to here.
+    previousChanges:        Array!{u32}           // Slots changed since `previousCursor`.
 }
 
 impl TemporalState
@@ -159,22 +161,37 @@ impl TemporalState
     mtd const reprojection()->Matrix4x4 => .viewProjection.inverted().multiplied(.previousViewProjection)
 
     // Ends the frame begun last: keeps the transform and generation of every instance slot of
-    // `world`, so that the next frame knows where its instances were.
+    // `world`, so that the next frame knows where its instances were. Only the slots the world's
+    // change log names are copied, unless the log does not answer for the snapshot.
     mtd finish(world: *const RenderWorld)
     {
         let revision = world.placementRevision
         if not revision or revision != .previousRevision
         {
             let slots = world.slotCount()
+            let kept  = Math.min(.previousTransforms.count, slots)
+            .previousChanges.clear()
+            let known = kept != 0 and world.changedSlots(.previousCursor, ref .previousChanges)
             .previousTransforms.resize(slots)
             .previousGenerations.resize(slots)
-            if slots
+            if known
             {
-                Memory.copy(unwrap .previousTransforms.buffer, unwrap world.transforms.buffer, slots * #sizeof(Matrix4x4))
-                Memory.copy(unwrap .previousGenerations.buffer, unwrap world.generations.buffer, slots * #sizeof(u32))
+                for slot in .previousChanges where slot < kept
+                {
+                    .previousTransforms[slot]  = world.transforms[slot]
+                    .previousGenerations[slot] = world.generations[slot]
+                }
+            }
+
+            let first = known ? kept : 0
+            if slots > first
+            {
+                Memory.copy(ref .previousTransforms[first], ref world.transforms[first], (slots - first) * #sizeof(Matrix4x4))
+                Memory.copy(ref .previousGenerations[first], ref world.generations[first], (slots - first) * #sizeof(u32))
             }
 
             .previousRevision = revision
+            .previousCursor   = world.changeCursor()
         }
 
         .finished = true

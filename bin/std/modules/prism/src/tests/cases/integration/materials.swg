@@ -100,6 +100,7 @@ func whiteFurnace()->Pixel.Image
 
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
     renderer.settings.toneMapper = .Clamp
     renderer.settings.exposure   = {0.5}
     expect renderer.setEnvironment(whiteFurnace(), {cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 256,
@@ -305,7 +306,8 @@ func fold(flat: bool)->Prism.Scene
 
 // A primitive without normals is shaded flat, as glTF requires: the folded square without
 // normals shows what its two halves show with the normal of each face, and not the normal that
-// shared vertices would blend across the fold.
+// shared vertices would blend across the fold. The headlight, from above and to the left, lights
+// the halves differently; the solar sky is off, since its noon sun would light them alike.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -315,6 +317,7 @@ func fold(flat: bool)->Prism.Scene
 
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
     renderer.settings.headlight = 0.5
 
     var faces            = fold(true)
@@ -342,6 +345,7 @@ func fold(flat: bool)->Prism.Scene
     renderer.settings.screenSpace.enabled  = false
     renderer.settings.headlight            = 2
     renderer.settings.environmentIntensity = 0
+    renderer.settings.solarSky.enabled     = false
     renderer.settings.toneMapper           = .Clamp
 
     var colors: [2] Pixel.Color
@@ -379,6 +383,7 @@ func fold(flat: bool)->Prism.Scene
     renderer.settings.screenSpace.enabled  = false
     renderer.settings.headlight            = 0.2
     renderer.settings.environmentIntensity = 0
+    renderer.settings.solarSky.enabled     = false
     renderer.settings.toneMapper           = .Clamp
 
     let material      = Prism.Material{metallic: 1, roughness: 0.35, anisotropy: {strength: 0.7}}
@@ -418,6 +423,7 @@ func fold(flat: bool)->Prism.Scene
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.screenSpace.enabled  = false
     renderer.settings.environmentIntensity = 0
+    renderer.settings.solarSky.enabled     = false
     renderer.settings.toneMapper = .Clamp
     var plain     = square(Prism.Material{unlit: true, baseColor: {0.48, 0.24, 0.12, 1}})
     let reference = (expect drawn(gpu, ref renderer, ref plain)).pixelColor(32, 32)

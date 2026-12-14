@@ -540,6 +540,18 @@ func openFramedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light
     return window
 }
 
+// Lets the model viewer apply the pointer actions waiting for a pick.
+func finishModelNavigation(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView)
+{
+    for 500 where not view.pointerNavigation.isEmpty()
+    {
+        Threading.Thread.sleep(2_ms)
+        host.runFrames(1)
+    }
+
+    Swag.require(view.pointerNavigation.isEmpty())
+}
+
 // Also paints the initial frame for tests that inspect rendered content or its caches.
 // A temporary file with a fixed name, for a golden whose window shows the name it opened: the
 // picture must not change with a random suffix. Each test deletes the file it wrote.

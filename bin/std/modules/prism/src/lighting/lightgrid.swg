@@ -31,6 +31,7 @@ internal struct LightHeader
     directional:   [16] u32     // Per directional light: light index, first shadow view, cascade count, unused.
     cascadeSplits: [16] f32     // Per directional light, four by four: the far view depth of each cascade.
     shadowAtlas:   Vector4      // One over the atlas size, the atlas size, the PCF radius in texels, the widest soft shadow filter in texels.
+    medium:        Vector4      // Fog that dims directional light: density at the base height, base height, height falloff, reach; zero density for none.
 }
 
 // Push constants of a pipeline that reads the light data, as [[Prism.LightGrid.bind]] sets them.

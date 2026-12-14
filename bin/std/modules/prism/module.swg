@@ -39,6 +39,13 @@ try frame.save("model.png")
 For an interactive viewer, use [[Prism.View.start]] to open the renderer while the source is
 imported, then hand over the scene and request frames as they are needed.
 
+Keep the frame on screen available for picks by passing its serial to
+[[Prism.View.setPresentedFrame]]. When a tool needs the object or depth under the pointer, call
+[[Prism.View.requestPick]] with the pixel coordinates and that serial. Keep the pick serial and poll
+[[Prism.View.takePick]] from the client loop. The result gives the instance, its world-space
+point and its device depth when a surface was hit. Use [[Prism.View.cancelPick]] when the tool
+no longer needs the answer.
+
 [[Prism.Scene.load]] picks an importer from the file content, then from its extension. glTF 2.0
 (`.gltf`, `.glb`) and Wavefront OBJ (`.obj`) are built in. [[Prism.Scene.registerImporter]] adds a
 format the same way `std/pixel` adds an image codec.

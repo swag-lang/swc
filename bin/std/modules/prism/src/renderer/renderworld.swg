@@ -252,6 +252,7 @@ struct RenderWorld
     nodeShown:      Array!{bool}     // Whether the node and its ancestors are visible.
 
     lights: WorldLights     // Lights placed by nodes or added, see `lights.swg`.
+    fogVolumes: WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
 }
 
 impl RenderWorld
@@ -477,7 +478,7 @@ impl RenderWorld
         return result
     }
 
-    // Forgets every instance and mesh.
+    // Forgets every instance, mesh, light and fog volume.
     mtd clear()
     {
         .depthRevision += 1
@@ -511,6 +512,10 @@ impl RenderWorld
         .nodeReached.clear()
         .nodeShown.clear()
         .lights.clear()
+        .fogVolumes.records.clear()
+        .fogVolumes.generations.clear()
+        .fogVolumes.freeSlots.clear()
+        .fogVolumes.liveCount = 0
     }
 }
 

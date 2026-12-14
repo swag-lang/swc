@@ -21,10 +21,10 @@ struct FogInjectConstants
     depth:         u32
     destination:   u32
     history:       u32
-    size:          u32     // Cell columns across, then rows down from bit 16.
-    probeVolume:   u32     // Constants of the probe volume, zero for none.
-    slices:        u32
-    historyValid:  u32
+    size:          u32         // Cell columns across, then rows down from bit 16.
+    probeVolume:   u32         // Constants of the probe volume, zero for none.
+    slices:        u32         // Slices along each column, then the fog volumes from bit 16.
+    volumes:       u32         // Entry of the fog volume data, zero for none.
     medium:        Vector4     // Density, base height, height falloff, anisotropy.
     extra:         Vector4     // Unit direction toward a light outside the light data, then the far depth of the volume.
     extraRadiance: Vector4     // Scattered share of that light's illuminance, zero for none, then the noise strength.
@@ -78,6 +78,11 @@ const FogComposeDefine        = "#define FOG_COMPOSE\n"
 const FogLightData    = 1_u32     // The light data lists the scene's lights.
 const FogLightShadows = 2_u32     // The shadow atlas holds their shadow views.
 const FogLocalShadows = 4_u32     // Local lights read their shadows too.
+const FogHistory      = 8_u32     // The previous frame's cells are valid to blend with.
+
+// Texels of one fog volume in the fog volume data: the three columns of its transform from world
+// space to its own, then its density, edge and shape.
+const FogVolumeTexels = 4_u32
 
 // Longest time between two frames that the wind moves the medium by, so that a hitch does not
 // make it jump.
@@ -97,14 +102,14 @@ struct FogLighting
 }
 
 // The integrated volumetric fog of a frame, as transparent surfaces read it.
-struct FogVolume
+struct IntegratedFog
 {
     volume: GraphResource     // The integrated volume; invalid without fog.
     words:  [4] u32           // [[FrameUniforms.fogVolume]], without the volume's entry, which the pass records.
     view:   Vector4           // [[FrameUniforms.fogView]].
 }
 
-impl FogVolume
+impl IntegratedFog
 {
     // Returns whether the frame has fog.
     mtd const isValid()->bool => .volume.isValid()
@@ -142,7 +147,7 @@ impl ScreenSpaceLighting
     // blended with their reprojected history, their front-to-back integration, and its blend
     // over the opaque scene in `sceneColor`, seen through `camera`. Returns the integrated volume,
     // which transparent surfaces read at their own depth, invalid when the fog is off.
-    mtd declareVolumetricFog(device: IDevice, graph: *RenderGraph, camera: *const CameraFrame, sceneColor: GraphResource, gbuffer: GraphResource, settings: VolumetricFogSettings, lighting: FogLighting, historyValid: bool, recorders: *Array!{IRenderPass})->FogVolume fail
+    mtd declareVolumetricFog(device: IDevice, graph: *RenderGraph, camera: *const CameraFrame, sceneColor: GraphResource, gbuffer: GraphResource, settings: VolumetricFogSettings, lighting: FogLighting, world: *const RenderWorld, historyValid: bool, recorders: *Array!{IRenderPass})->IntegratedFog fail
     {
         if not settings.enabled or not gbuffer.isValid() or not .fogComposePipeline.isValid()
         {
@@ -194,6 +199,7 @@ impl ScreenSpaceLighting
             }
         }
 
+        let volumes     = try .uploadFogVolumes(device, world, camera, far)
         let localLights = Math.min(settings.localLights, 32_u32)
         let noise       = Math.clamp(settings.noiseStrength, 0, 1)
 
@@ -217,13 +223,13 @@ impl ScreenSpaceLighting
         let inject = FogInjectConstants{view: .viewDescriptor.index,
                                         size: columns | (rows << 16),
                                         probeVolume: .probes.volume,
-                                        slices: slices,
-                                        historyValid: cast(u32, valid),
+                                        slices: slices | (volumes << 16),
+                                        volumes: volumes ? .fogVolumeEntry.index : 0,
                                         medium: medium,
                                         extra: {lighting.towardLight.x, lighting.towardLight.y, lighting.towardLight.z, far},
                                         extraRadiance: {extra.x, extra.y, extra.z, noise},
                                         ambient: {cast #bit (f32, entry), ambient, albedo, Math.clamp(settings.temporalBlend, 0, 1)},
-                                        lights: [lighting.lightData, lighting.atlasEntry, flags | (localLights << 8), 0],
+                                        lights: [lighting.lightData, lighting.atlasEntry, flags | (valid ? FogHistory : 0) | (localLights << 8), 0],
                                         wind: {.fogDrift.x, .fogDrift.y, .fogDrift.z, albedo * Math.max(settings.ambient, 0)}}
 
         .fogDispatches[1]         = ScreenDispatch.of(.fogPipelines[1], inject, columns, rows)
@@ -295,6 +301,62 @@ impl ScreenSpaceLighting
         let near       = Math.max(projection[3, 2] / (projection[2, 2] - 1), far * 1e-2)
         return {volume: integrated, words: [0, .linear.index, slices, cast #bit (u32, far)],
                 view: {-view[0, 2], -view[1, 2], -view[2, 2], near}}
+    }
+
+    // Uploads the fog volumes of `world` that reach the fog of `camera`, up to `far` in front of it,
+    // the nearest first, at most [[Prism.MaxFogVolumes]], and returns how many.
+    private mtd uploadFogVolumes(device: IDevice, world: *const RenderWorld, camera: *const CameraFrame, far: f32)->u32 fail
+    {
+        if not world.fogVolumes.liveCount
+        {
+            return 0
+        }
+
+        let eye = camera.view.inverted().transformPoint({0, 0, 0})
+        var nearest: Array!{Vector2}     // Distance to the volume, then its slot.
+        for slot in world.fogVolumes.records.count where world.fogVolumes.records[slot].live
+        {
+            let record   = ref world.fogVolumes.records[slot]
+            let distance = (record.center - eye).length() - record.radius
+            if record.volume.density > 0 and distance < far
+            {
+                nearest.add({distance, cast(f32, slot)})
+            }
+        }
+
+        nearest.sort(func(a, b: Vector2)->s32 => a.x < b.x ? -1 : a.x > b.x ? 1 : 0)
+        let count = cast(u32, Math.min(nearest.count, cast(u64, MaxFogVolumes)))
+        if not count
+        {
+            return 0
+        }
+
+        .fogVolumeTexels.clear()
+        for i in count
+        {
+            let record = ref world.fogVolumes.records[cast(u32, nearest[i].y)]
+            let m      = record.toLocal.m
+            for column in 3
+            {
+                .fogVolumeTexels.add(Vector4{m[0, column], m[1, column], m[2, column], m[3, column]})
+            }
+
+            .fogVolumeTexels.add(Vector4{record.volume.density, Math.clamp(record.volume.edge, 0, 1), cast(f32, record.volume.shape), 0})
+        }
+
+        let bytes = .fogVolumeTexels.count * #sizeof(Vector4)
+        if bytes > .fogVolumeCapacity
+        {
+            device.destroyDescriptor(.fogVolumeEntry)
+            device.destroyBuffer(.fogVolumeBuffer)
+            let capacity = cast(u64, MaxFogVolumes) * FogVolumeTexels * #sizeof(Vector4)
+            .fogVolumeBuffer   = try device.createBuffer(BufferDesc{size: capacity, usage: .Storage}, [])
+            .fogVolumeEntry    = try device.createBufferDescriptor(.fogVolumeBuffer, 0, capacity)
+            .fogVolumeCapacity = capacity
+        }
+
+        try device.writeBuffer(.fogVolumeBuffer, 0, Swag.makeSlice(cast([*] const u8, .fogVolumeTexels.buffer), bytes))
+        return count
     }
 
     // Returns the table entry of the irradiance texture `texture`, made once for each texture.

@@ -202,6 +202,13 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
     var state: ViewerReadingState
     state.capture(ref original, "text", "")
 
+    while not original.retireView()
+    {
+        host.pump()
+        Threading.Thread.sleep(1_ms)
+    }
+    original.destroyWindows()
+
     discard expect File.writeAllText(fileName, "replacement has a different length\n")
     var replacement     = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName)
     let replacementView = assume cast(*PlainText.Panel, replacement.view)

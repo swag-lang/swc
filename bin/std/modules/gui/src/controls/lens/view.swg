@@ -1163,6 +1163,13 @@ impl View
             return
         }
 
+        // An option of a typed command line is written into the line, for its value to follow.
+        if entry.completesOption
+        {
+            discard .completeCommandLine()
+            return
+        }
+
         // A typed command line, its examples and its history run by name, as MCP runs them.
         if .rows[.chosen].section.invocation
         {

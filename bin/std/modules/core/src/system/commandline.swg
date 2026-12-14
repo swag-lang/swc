@@ -3,8 +3,11 @@
 
 using Core.Errors
 
-// Overrides the command-line name associated with a reflected field.
-attr ArgParams(nameAlias: maybe string = null)
+// Overrides the command-line name of a reflected field, or hides the field.
+//
+// A hidden field is out of reach of the command line: no option designates it and
+// [[Core.CommandLine.options]] does not list it.
+attr ArgParams(nameAlias: maybe string = null, hidden: bool = false)
 
 // Selects how [[Core.CommandLine.parse]] treats the tokens that designate no field.
 struct ParseOptions
@@ -296,8 +299,19 @@ struct FieldResult
 {
     public
     {
-        field: maybe *const Swag.TypeField     // Designated field, or null when the option designates none.
-        index: u64 = Swag.U64.Max     // Index of the field in its struct, or [[Swag.U64.Max]] when there is none.
+        field:  maybe *const Swag.TypeField     // Designated field, or null when the option designates none.
+        index:  u64 = Swag.U64.Max     // Index in the outer struct of the field the option reaches through, or [[Swag.U64.Max]] when there is none.
+        offset: u64     // Byte offset of the designated value from the start of the outer struct.
+    }
+}
+
+// An option a struct offers on the command line, found by [[Core.CommandLine.options]].
+struct Option
+{
+    public
+    {
+        name: String     // Option name without its dashes, with a '.' at each nested struct.
+        type: typeinfo = #typeof(bool)     // Type of the value the option sets.
     }
 }
 
@@ -343,28 +357,182 @@ func isSameName(candidate: string, name: string)->bool
 
 // Returns the field of `typeStruct` whose name or [[Core.CommandLine.ArgParams]] alias designates the option `name`.
 //
-// Names are matched like [[Core.CommandLine.isSameName]] does. The result has a null `field`
-// when no field matches.
+// Names are matched like [[Core.CommandLine.isSameName]] does. A name reaches into a nested struct
+// at each '.', so `render.fog` designates the field `fog` of the struct field `render`. The result
+// has a null `field` when no field matches, or when a field on the way is hidden by
+// [[Core.CommandLine.ArgParams]].
 func getField(typeStruct: *const Swag.TypeInfoStruct, name: string)->FieldResult
 {
     var result: #returntype
+    var current = typeStruct
+    var rest    = name
+    for
+    {
+        let dot     = Slice.findLinear(rest, '.'_u8)
+        let segment = dot == Swag.U64.Max ? rest : rest[until dot]
+        let found   = getOwnField(current, segment)
+        if not found.field
+        {
+            return {}
+        }
 
+        if result.index == Swag.U64.Max
+        {
+            result.index = found.index
+        }
+
+        result.offset += found.field.offset
+        if dot == Swag.U64.Max
+        {
+            result.field = found.field
+            return result
+        }
+
+        // Only a struct holds fields of its own; a string is a value.
+        let inner = found.field.pointedType()
+        if not Reflection.isStruct(inner) or inner == #typeof(Core.String)
+        {
+            return {}
+        }
+
+        current = assume cast(*const Swag.TypeInfoStruct, inner)
+        rest    = rest[dot + 1 to]
+    }
+
+    return result
+}
+
+// Returns the field of `typeStruct` itself that `name` designates, unless it is hidden.
+private func getOwnField(typeStruct: *const Swag.TypeInfoStruct, name: string)->FieldResult
+{
+    var result: #returntype
     for ref field, index in typeStruct.fields
     {
-        if isSameName(field.name() orelse "", name)
+        let aliasName = Reflection.attributeValue(field, ArgParams, "nameAlias", cast(maybe string, null))
+        if not isSameName(field.name() orelse "", name) and (aliasName == null or not isSameName(aliasName orelse "", name))
         {
-            result.field = field
-            result.index = index
+            continue
+        }
+
+        if Reflection.attributeValue(field, ArgParams, "hidden", false)
+        {
             return result
+        }
+
+        result.field = field
+        result.index = index
+        return result
+    }
+
+    return result
+}
+
+// Returns whether [[Core.CommandLine.parse]] can store an option value of type `type`.
+func isOptionType(type: maybe typeinfo)->bool
+{
+    let element = Reflection.isDynamicArray(type) ? Reflection.dynamicArrayElementType(type) : type
+    return element == #typeof(Core.String) or
+           Reflection.isInteger(element) or
+           Reflection.isFloat(element) or
+           Reflection.isBool(element) or
+           Reflection.isRune(element) or
+           Reflection.isEnum(element)
+}
+
+// Lists the options that `type` offers, in declaration order, the fields of a nested struct in
+// the place of that struct.
+//
+// A field is listed under its name, or its [[Core.CommandLine.ArgParams]] alias, and left out when
+// that attribute hides it or when [[Core.CommandLine.parse]] cannot store its type.
+func options(type: typeinfo)->Array!{Option}
+{
+    var result: #returntype
+    appendOptions(ref result, type, "")
+    return result
+}
+
+private func appendOptions(result: *Array!{Option}, type: typeinfo, prefix: string)
+{
+    if not Reflection.isStruct(type)
+    {
+        return
+    }
+
+    let typeStruct = assume cast(*const Swag.TypeInfoStruct, type)
+    for ref field in typeStruct.fields
+    {
+        if Reflection.attributeValue(field, ArgParams, "hidden", false)
+        {
+            continue
         }
 
         let aliasName = Reflection.attributeValue(field, ArgParams, "nameAlias", cast(maybe string, null))
-        if aliasName != null and isSameName(aliasName orelse "", name)
+        var name      = String.from(prefix)
+        name.append(aliasName orelse field.name() orelse "")
+        let valueType = field.pointedType() orelse #typeof(u8)
+        if isOptionType(valueType)
         {
-            result.field = field
-            result.index = index
-            return result
+            result.add({name: #move name, type: valueType})
         }
+        else if Reflection.isStruct(valueType)
+        {
+            name.append('.'_u8)
+            appendOptions(result, valueType, name)
+        }
+    }
+}
+
+// Writes what an option of type `type` takes.
+//
+// An enum takes its values separated by '|', a bool `true|false`, a text `text`; any other type
+// is written by its name.
+func valueHelp(type: typeinfo)->String
+{
+    var result: #returntype
+    if Reflection.isBool(type)
+    {
+        result.append("true|false")
+    }
+    else if Reflection.isEnum(type)
+    {
+        let typeEnum = assume cast(*const Swag.TypeInfoEnum, type)
+        for ref value, index in typeEnum.values
+        {
+            if index
+            {
+                result.append('|'_u8)
+            }
+
+            result.append(value.name orelse "")
+        }
+    }
+    else if type == #typeof(Core.String)
+    {
+        result.append("text")
+    }
+    else
+    {
+        result.append(type.name)
+    }
+
+    return result
+}
+
+// Writes one line per option of `type`: `--name` followed by what it takes.
+func optionHelp(type: typeinfo)->String
+{
+    var result: #returntype
+    for option, index in options(type)
+    {
+        if index
+        {
+            result.append('\n'_u8)
+        }
+
+        result.append("--")
+        result.append(option.name)
+        result.append(' '_u8)
+        result.append(valueHelp(option.type))
     }
 
     return result
@@ -454,7 +622,7 @@ func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Resul
         }
 
         let typeField   = field.pointedType() orelse #typeof(u8)
-        let destination = cast([*] u8, st) + field.offset
+        let destination = cast([*] u8, st) + fieldResult.offset
 
         // Bool: Result is true if the option does not have an associated value
         if Reflection.isBool(typeField) and
@@ -482,7 +650,14 @@ func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Resul
             }
 
             catch {
-                remaining = try StrConv.parseValue(destination, typeField, value)
+                if typeField == #typeof(Core.String) and (not value.count or value[0] != '"'_u8)
+                {
+                    deref cast(*String, destination) = String.from(value)
+                }
+                else
+                {
+                    remaining = try StrConv.parseValue(destination, typeField, value)
+                }
             } into errOutcome
 
             let err = errOutcome.value()
@@ -501,7 +676,7 @@ func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Resul
 
             let isStringElement = elementType == Core.String
 
-            // Quote string elements so spaces remain inside their values.
+            // Quote and escape string elements so spaces and path separators remain literal.
             var collectedValues: String
             while argumentIndex + 1 != argumentCount
             {
@@ -511,14 +686,19 @@ func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Resul
                     break
                 }
 
-                var value = nextArg.value
+                let value = nextArg.value
                 if isStringElement
                 {
-                    value = Tokenize.eatQuotes(value)
+                    var escaped = String.from(Tokenize.eatQuotes(value))
+                    escaped.replace('\\'_rune, "\\\\")
+                    escaped.replace('"'_rune, "\\\"")
                     collectedValues.append("\"")
+                    collectedValues.append(escaped.toString())
                 }
-
-                collectedValues.append(value)
+                else
+                {
+                    collectedValues.append(value)
+                }
 
                 if isStringElement
                 {

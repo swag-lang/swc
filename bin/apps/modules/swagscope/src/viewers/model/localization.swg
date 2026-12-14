@@ -31,6 +31,8 @@ struct Texts
     ui_EnableDebugForGrid:         string = "Enable Debug Display to show the grid"
     cmd_ResetCamera:               string = "Recenter Camera"
     cmd_FrameTimings:              string = "Frame Timings"
+    cmd_ShowSettings:              string = "Model Settings"
+    cmd_ChangeSettings:            string = "Change Model Settings"
     ui_FrameTimingCpu:             string = "CPU %{f1} ms"
     ui_FrameTimingGpu:             string = "CPU %{f1} ms · GPU %{f1} ms"
     ui_FrameTimingWaiting:         string = "Waiting for a measured frame."

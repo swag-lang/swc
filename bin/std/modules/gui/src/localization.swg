@@ -94,6 +94,10 @@ struct Strings
         lens_Examples:           string = "Examples"                                       // Section of the lens holding sample command lines of the typed command.
         lens_NeedsArguments:     string = "Arguments needed"                               // Why a typed command line that has no arguments cannot run.
         lens_UnclosedQuote:      string = "Quote not closed"                               // Why a typed command line with an open quote cannot run.
+        lens_UnknownOption:      string = "Unknown option %"                               // Why a typed command line naming an option its command lacks cannot run.
+        lens_InvalidValue:       string = "Invalid value %"                                // Why a typed command line giving an option a value it cannot take cannot run.
+        lens_Options:            string = "Options"                                        // Section of the lens holding the options the typed command line can go on with.
+        lens_Values:             string = "Values"                                         // Section of the lens holding the values the option being typed takes.
         lens_CommandUnavailable: string = "This command is no longer available"            // Why a command line run from the lens found no command to run.
         lens_Line:               string = "line"                                           // What the `:` prefix looks for, at the foot of the lens.
         lens_All:                string = "all sources"                                    // Returns to every source without clearing the query.

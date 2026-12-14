@@ -978,10 +978,10 @@ impl ViewerWindow
     {
         switch id
         {
-        case ViewerCommands.Open, ViewerCommands.Explore, ViewerCommands.Lens,
-             ViewerCommands.About, ViewerCommands.Quit, ViewerCommands.FullScreen,
-             ViewerCommands.Dismiss, ViewerCommands.GeneralOptions, ViewerCommands.ClearHistory,
-             ViewerCommands.OnlineMovies, ViewerCommands.OnlineMusic:
+        case ViewerCommands.Open, ViewerCommands.OpenPlace, ViewerCommands.Explore,
+             ViewerCommands.Lens, ViewerCommands.About, ViewerCommands.Quit,
+             ViewerCommands.FullScreen, ViewerCommands.Dismiss, ViewerCommands.GeneralOptions,
+             ViewerCommands.ClearHistory, ViewerCommands.OnlineMovies, ViewerCommands.OnlineMusic:
             return false
 
         case ViewerCommands.Information:

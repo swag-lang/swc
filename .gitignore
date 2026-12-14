@@ -1,5 +1,8 @@
 bin/*.exe
 !bin/swc.exe
+!bin/swagcapture.exe
+!bin/swagscope.exe
+!bin/swagvault.exe
 bin/*.pdb
 .tmp/
 .output/

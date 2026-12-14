@@ -509,6 +509,126 @@ func readableRecord(json: string)->String
     return result
 }
 
+// Reports whether `token` names an option rather than a value: a dash, then a letter.
+private func isOptionToken(token: string)->bool => token.count >= 2 and token[0] == '-' and not Latin1.isDigit(token[1]) and token[1] != '.'
+
+// Returns the name an option token spells, without its dashes or an attached value.
+private func optionName(token: string)->string
+{
+    var start = 0_u64
+    while start < token.count and token[start] == '-'
+    {
+        start += 1
+    }
+
+    var end = start
+    while end < token.count and token[end] != '=' and token[end] != ':'
+    {
+        end += 1
+    }
+
+    return token[start until end]
+}
+
+// Returns the option of `options` that the option token `token` designates, if any.
+private func findOption(options: [..] const CommandLine.Option, token: string)->maybe *const CommandLine.Option
+{
+    let name = optionName(token)
+    for ref option in options where CommandLine.isSameName(option.name, name)
+    {
+        return option
+    }
+
+    return null
+}
+
+// Reports whether the tokens `arguments` already give the option `name`.
+private func givesOption(arguments: [..] const String, name: string)->bool
+{
+    for argument in arguments where isOptionToken(argument.toString()) and CommandLine.isSameName(name, optionName(argument.toString()))
+    {
+        return true
+    }
+
+    return false
+}
+
+// Returns the first option token of `arguments` that designates no option of `type`, if any.
+private func unknownOption(arguments: [..] const String, type: typeinfo)->maybe string
+{
+    if not Reflection.isStruct(type)
+    {
+        return null
+    }
+
+    let typeStruct = assume cast(*const Swag.TypeInfoStruct, type)
+    for argument in arguments where isOptionToken(argument.toString())
+    {
+        if not CommandLine.getField(typeStruct, optionName(argument.toString())).field
+        {
+            return argument.toString()
+        }
+    }
+
+    return null
+}
+
+// Returns the first value of `arguments` that the option before it cannot take, read by the type
+// of its field in `type`, if any. A text or a list takes any value.
+private func invalidValue(arguments: [..] const String, type: typeinfo)->maybe string
+{
+    if not Reflection.isStruct(type)
+    {
+        return null
+    }
+
+    let typeStruct = assume cast(*const Swag.TypeInfoStruct, type)
+    for argument, index in arguments where isOptionToken(argument.toString())
+    {
+        let token     = argument.toString()
+        let field     = CommandLine.getField(typeStruct, optionName(token)).field
+        let valueType = field?.pointedType()
+        if not valueType or valueType == #typeof(Core.String) or Reflection.isDynamicArray(valueType)
+        {
+            continue
+        }
+
+        // The value is attached to the option, or is the next token; a bool may go without one.
+        let name          = optionName(token)
+        let start         = Slice.findLinear(token, name[0]) + name.count
+        var value: string = ""
+        if start < token.count
+        {
+            value = token[start + 1 to]
+        }
+        else if index + 1 < arguments.count and not isOptionToken(arguments[index + 1].toString())
+        {
+            value = arguments[index + 1].toString()
+        }
+        else
+        {
+            continue
+        }
+
+        var scratch: [4] u64
+        var remaining = value
+        catch
+        {
+            remaining = try StrConv.parseValue(ref scratch, valueType, value)
+        }
+        {
+            return value
+        }
+
+        if remaining.count
+        {
+            return value
+        }
+    }
+
+    return null
+}
+
 // Writes the command `name` and its argument tokens as one command line.
 private func commandLineText(name: string, arguments: [..] const String)->String
 {
@@ -554,16 +674,151 @@ impl View
         let entries = catalog.entries()
         for entry in entries where entry.spec.name == name
         {
-            with let row = .addInvocation(typed, entry.spec.title, entry.spec.argumentHelp, entry.spec.argumentRequired, entry.disabled, entry.reason)
+            let row = .addInvocation(typed, entry.spec.title, entry.spec.argumentHelp, entry.spec.argumentRequired, entry.disabled, entry.reason)
+            with row
             {
                 .bindId        = entry.spec.name
                 .catalogTarget = entry.target
+                if let type = entry.spec.argumentType where not .disabled
+                {
+                    if let unknown = unknownOption(.arguments.toSlice(), type)
+                    {
+                        .disabled = true
+                        .detail   = Format.toString(strings().lens_UnknownOption, unknown)
+                    }
+                    else if let invalid = invalidValue(.arguments.toSlice(), type)
+                    {
+                        .disabled = true
+                        .detail   = Format.toString(strings().lens_InvalidValue, invalid)
+                    }
+                }
+            }
+
+            if let type = entry.spec.argumentType
+            {
+                let ended = line.count != 0 and (line[line.count - 1] == ' ' or line[line.count - 1] == '\t')
+                .addOptionCompletions(row, type, ended)
             }
 
             return true
         }
 
         return false
+    }
+
+    // Adds what the line of `row` can go on with, read from `type`, the struct its command parses
+    // its tokens into: the options that match the option being typed, or the values an enum or a
+    // bool option takes after its name, or every option not given yet once a value ends the line.
+    mtd addOptionCompletions(row: *const Entry, type: typeinfo, ended: bool)
+    {
+        let arguments = row.arguments.toSlice()
+        let options   = CommandLine.options(type)
+        let count     = arguments.count
+        let last      = count ? arguments[count - 1].toString() : ""
+
+        // The option whose value is being typed, and how much of the value is typed.
+        var valueOf: maybe *const CommandLine.Option
+        var partial: string = ""
+        var replace         = false
+        if count and ended and isOptionToken(last)
+        {
+            valueOf = findOption(options.toSlice(), last)
+        }
+        else if count >= 2 and
+                not ended and
+                not isOptionToken(last) and
+                isOptionToken(arguments[count - 2].toString())
+        {
+            valueOf = findOption(options.toSlice(), arguments[count - 2].toString())
+            partial = last
+            replace = true
+        }
+
+        if valueOf and (Reflection.isEnum(valueOf.type) or Reflection.isBool(valueOf.type))
+        {
+            let values = CommandLine.valueHelp(valueOf.type)
+            var section: maybe *Section
+            for value in Tokenize.split(values.toString(), '|'_u8)
+            {
+                if not Utf8.startsWith(value, partial, .Latin1NoCase) or value.count == partial.count
+                {
+                    continue
+                }
+
+                if not section
+                {
+                    section = .results.addSection(strings().lens_Values)
+                    section.invocation = true
+                }
+
+                with let entry = section.addEntry(value)
+                {
+                    .bindId        = row.bindId
+                    .catalogTarget = row.catalogTarget
+                    .monoTitle     = true
+                    .answered      = true
+                    .arguments     = row.arguments
+                    if replace
+                    {
+                        .arguments.removeBack()
+                    }
+
+                    .arguments.add(String.from(value))
+                }
+            }
+
+            return
+        }
+
+        // An option is being named, or the line waits for one.
+        let naming = count and not ended and isOptionToken(last)
+        if not naming and not ended and count
+        {
+            return
+        }
+
+        let typedName = naming ? optionName(last) : ""
+        var section: maybe *Section
+        for ref option in options
+        {
+            if naming
+            {
+                if not match(typedName, option.name).matched or CommandLine.isSameName(option.name, typedName)
+                {
+                    continue
+                }
+            }
+            else if givesOption(arguments, option.name)
+            {
+                continue
+            }
+
+            if not section
+            {
+                section = .results.addSection(strings().lens_Options)
+                section.invocation = true
+            }
+
+            var spelled = String.from("--")
+            spelled.append(option.name)
+            with let entry = section.addEntry(spelled)
+            {
+                .bindId          = row.bindId
+                .catalogTarget   = row.catalogTarget
+                .monoTitle       = true
+                .monoDetail      = true
+                .detail          = CommandLine.valueHelp(option.type)
+                .answered        = true
+                .completesOption = true
+                .arguments       = row.arguments
+                if naming
+                {
+                    .arguments.removeBack()
+                }
+
+                .arguments.add(#move spelled)
+            }
+        }
     }
 
     // Adds the section of the command line `line`, titled `title` with `help` under its label, and
@@ -925,7 +1180,7 @@ impl View
 
         result.append(prefixText(.Action))
         result.append(commandLineText(id, entry.arguments.toSlice()))
-        if entry.arguments.isEmpty()
+        if entry.arguments.isEmpty() or entry.completesOption
         {
             result.append(' '_u8)
         }

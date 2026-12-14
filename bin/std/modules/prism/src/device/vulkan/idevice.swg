@@ -384,7 +384,8 @@ impl IDevice for VulkanDevice
 
     mtd impl targetMemory(desc: TargetDesc)->MemoryRequirements fail
     {
-        let images = try .targetImages(desc, .supportedSamples(Math.max(desc.samples, 1)))
+        let chosen = try .chosenTarget(desc)
+        let images = try .targetImages(chosen, chosen.samples)
         var offsets: Array!{u64}
         return try .layoutImages(images.toSlice(), ref offsets)
     }
@@ -1461,8 +1462,14 @@ internal impl VulkanDevice
             result.add(VulkanImageInfo{info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT})
             if samples > 1
             {
+                // A custom resolve samples the multisampled image of color image zero.
                 info.samples = cast(VkSampleCountFlagBits, samples)
                 info.usage   = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+                if index == 0 and desc.resolve.isValid()
+                {
+                    info.usage |= .VK_IMAGE_USAGE_SAMPLED_BIT
+                }
+
                 result.add(VulkanImageInfo{info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT})
             }
         }
@@ -1518,12 +1525,34 @@ internal impl VulkanDevice
         return result
     }
 
+    // Returns the target the device creates for `desc`: the sample count it supports, and the
+    // custom resolve only where it applies. A device that cannot sample multisampled images of
+    // that count averages the samples instead.
+    mtd chosenTarget(desc: TargetDesc)->TargetDesc fail
+    {
+        var result = desc
+        result.samples = .supportedSamples(Math.max(desc.samples, 1))
+        if desc.resolve.isValid()
+        {
+            if (try .pipeline(desc.resolve)).compute
+            {
+                fail Errors.BadParameterError{"a target resolves its samples with a graphics pipeline"}
+            }
+
+            if result.samples == 1 or not (cast(u32, .limits.sampledImageColorSampleCounts) & result.samples)
+            {
+                result.resolve = {}
+            }
+        }
+
+        return result
+    }
+
     mtd createTargetImpl(desc: TargetDesc, sharedColor: bool, heap: maybe *const VulkanHeap = null, offset: u64 = 0)->TargetHandle fail
     {
         var target: VulkanTarget
-        target.desc         = desc
-        target.desc.samples = .supportedSamples(Math.max(desc.samples, 1))
-        let images = try .targetImages(desc, target.desc.samples)
+        target.desc = try .chosenTarget(desc)
+        let images = try .targetImages(target.desc, target.desc.samples)
         var offsets: Array!{u64}
         if heap
         {

@@ -431,11 +431,11 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     // Measured frames would add a query pool per frame in flight.
     renderer.profiler().setEnabled(false)
 
-    // The baker's four passes, three samplers and BRDF table; the output, background, copy,
-    // downsampling and transmission refresh pipelines; two samplers; four studio environment
+    // The baker's four passes, three samplers and BRDF table; the output, resolve, background,
+    // copy, downsampling and transmission refresh pipelines; two samplers; four studio environment
     // textures; an empty shadow atlas with its comparison and plain samplers; an LTC table and
     // sampler.
-    Swag.require(device.liveCount() == 8 + 5 + 2 + 4 + 5)
+    Swag.require(device.liveCount() == 8 + 6 + 2 + 4 + 5)
 
     // The first frame bakes the studio environment; the following scene warms the renderer's
     // persistent pipelines and render targets before the resource lifecycle is measured.
@@ -485,7 +485,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(NoMaterial))
     expect renderer.upload(ref scene)
     let created = device.liveCount()
-    Swag.require(created == 24 + 2 + 4)
+    Swag.require(created == 25 + 2 + 4)
 
     device.bufferQuota = 3
     var error: Swag.Error
@@ -622,6 +622,59 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     render(ref device, ref renderer, ref scene)
     let single = drawsOf(device.framePasses()[0])
     Swag.require(single.count == 2 and not device.pipeline(single[1].pipeline).alphaToCoverage)
+}
+
+// Returns the target `pass` draws into.
+func passTarget(pass: RecordedSubmission)->TargetHandle
+{
+    for command in pass.commands where command.kind == .BeginPass
+    {
+        return command.target
+    }
+
+    Swag.require(false, "the pass draws into no target")
+    return {}
+}
+
+// A multisampled scene color resolves with the renderer's tone-mapped resolve: the target the
+// forward pass draws into names it, it reads the samples of unit zero and writes one sample, and
+// the output pass reads that target. A single-sampled scene color names no resolve.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    render(ref device, ref renderer, ref scene)
+
+    let passes  = device.framePasses()
+    let forward = passTarget(passes[1])
+    let desc    = device.targetDescs[forward.id - 1]
+    Swag.require(desc.samples == 4 and desc.format == .Rgba16Float and desc.sampled)
+    Swag.require(desc.resolve.id == renderer.resolvePipeline.id)
+
+    let resolve = device.pipeline(renderer.resolvePipeline.id)
+    Swag.require(not resolve.compute and not resolve.depthTest and resolve.blend == .Opaque)
+    Swag.require(resolve.attachments.color == .Rgba16Float and
+                 resolve.attachments.samples == 1 and
+                 not resolve.attachments.depth)
+    Swag.require(resolve.fragment.contains("uniform sampler2DMS samples;"))
+    Swag.require(resolve.fragment.contains("1.0 / (alpha + luma)"))
+
+    var read = false
+    for command in passes.back().commands where command.kind == .SetTargetTexture
+    {
+        read = command.target.id == forward.id
+    }
+
+    Swag.require(read)
+
+    renderer.settings.samples = 1
+    render(ref device, ref renderer, ref scene)
+    let single = device.targetDescs[passTarget(device.framePasses()[1]).id - 1]
+    Swag.require(single.samples == 1 and not single.resolve.isValid())
 }
 
 // Blended surfaces draw from the farthest to the nearest.

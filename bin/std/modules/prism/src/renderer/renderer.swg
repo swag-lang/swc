@@ -214,6 +214,7 @@ struct Renderer
     device:             IDevice
     pipelines:          PipelineCache
     toneMapPipeline:    PipelineHandle
+    resolvePipeline:    PipelineHandle     // Tone-mapped resolve of the multisampled scene color.
     backgroundPipeline: PipelineHandle
     transparentVisibilityPipeline: PipelineHandle
     transparentVisibilityFilterPipeline: PipelineHandle
@@ -327,6 +328,7 @@ impl Renderer
     private const TransmissionRefreshShader = #include("shaders/transmissionrefresh.comp")
     private const FullScreenShader = #include("shaders/fullscreen.vert")
     private const ToneMapShader    = #include("shaders/tonemap.frag")
+    private const ResolveShader    = #include("shaders/sceneresolve.frag")
     private const ProbesSource     = #include("../lighting/shaders/probes.glsl")
     private const ProbesForward    = #include("../lighting/shaders/probesforward.glsl")
     private const ForwardOcclusion = #include("shaders/forwardocclusion.glsl")
@@ -398,6 +400,14 @@ impl Renderer
                                   cullMode: .None,
                                   depthTest: false}
         result.toneMapPipeline = try device.createPipeline(output)
+
+        let resolveSamplers: [1] string = ["samples"]
+        result.resolvePipeline = try device.createPipeline({shaders: {cast(string, FullScreenShader), cast(string, ResolveShader)},
+                                                            samplers: resolveSamplers,
+                                                            cullMode: .None,
+                                                            depthTest: false,
+                                                            depthWrite: false,
+                                                            attachments: {color: .Rgba16Float, samples: 1, depth: false}})
 
         let copySamplers: [1] string = ["sceneColor"]
         let copyBlocks:   [1] string = ["Copy"]
@@ -510,6 +520,7 @@ impl Renderer
 
         .pipelines.release(.device)
         .device.destroyPipeline(.toneMapPipeline)
+        .device.destroyPipeline(.resolvePipeline)
         .device.destroyPipeline(.backgroundPipeline)
         .device.destroyPipeline(.copyPipeline)
         .device.destroyPipeline(.transmissionRefreshPipeline)
@@ -1661,12 +1672,17 @@ impl Renderer
 
         let depthSlot = try .prepareStreamingDepth(world, cameraFrame, camera)
         var depthFeedback, depthReadback: StreamingDepthPass
+
+        // Every reader of the scene color reads its samples resolved with tone-mapped weights,
+        // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.frag).
+        let samples        = Math.max(.settings.samples, 1)
         let sceneColorDesc = TargetDesc{width: width,
                                         height: height,
-                                        samples: Math.max(.settings.samples, 1),
+                                        samples: samples,
                                         format: .Rgba16Float,
                                         sampled: true,
-                                        sampledDepth: depthSlot != null and not screenSpace}
+                                        sampledDepth: depthSlot != null and not screenSpace,
+                                        resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
 
         // One recorder per declared pass, in order: the shadow views first, as the shading passes
         // read the atlas they draw. The passes borrow this frame's locals, so their lists live in

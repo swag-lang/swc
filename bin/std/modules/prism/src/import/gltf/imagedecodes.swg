@@ -10,7 +10,8 @@ using Core
 // meshes meanwhile, and joins them before it returns the scene. A job reads the file of an
 // external image itself and releases the encoded bytes once decoded. Each job writes only its
 // own slots. Jobs start in decreasing order of encoded size, so the largest
-// images do not end the import alone on one worker.
+// images do not end the import alone on one worker. When the import fails or is cancelled
+// before it joins them, the jobs that have not started are skipped.
 #[Swag.NoCopy]
 struct ImageDecodes
 {
@@ -37,9 +38,11 @@ struct ImageSource
 
 impl ImageDecodes
 {
-    // Waits for the jobs, so none outlives the slots it writes, even when the import fails.
+    // Skips the jobs that have not started, then waits for the others, so none outlives the
+    // slots it writes. After `finish`, every job has run already.
     mtd opDrop()
     {
+        .graph.cancel()
         .graph.wait()
     }
 

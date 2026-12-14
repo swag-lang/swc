@@ -415,3 +415,16 @@ acting on an entry that proposes a boundary change.
 - Done when: a document of the NodePerformanceTest shape decodes at 150 MB/s or more in Release,
   with error messages and positions unchanged.
 - Related: std.core.061, std.prism.006
+
+### std.core.069 — Carry the caller's cancellation into task graph jobs
+
+- Evidence: `Swag.isCancelled()` answers for the task that runs the code, but the jobs of a
+  `Core.Threading.TaskGraph` do not inherit the cancellation scope of the task that created the
+  graph. A cancelled glTF import (std.prism.006) is therefore only seen at its own checkpoints:
+  its image decode jobs keep running until they finish, and `join` waits for them.
+- Next: give a graph the cancellation scope of the task that creates it (or an explicit one),
+  make `Swag.isCancelled()` inside its jobs answer for that scope, and skip jobs not yet started
+  once it is cancelled.
+- Done when: a cancelled import whose image jobs are still decoding returns within one job's
+  duration, and a test shows a job observing its creator's cancellation.
+- Related: std.core.064, std.prism.006

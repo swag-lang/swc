@@ -470,18 +470,7 @@ impl IDevice for VulkanDevice
 
     mtd impl readTexture(view: TextureView)->Pixel.Image fail
     {
-        let (texture, width, height) = try .textureView(view)
-        if texture.format.isCompressed()
-        {
-            fail Errors.BadParameterError{"a block-compressed texture cannot be read back"}
-        }
-
-        let bytes  = cast(u64, width) * height * texture.format.bytesPerTexel()
-        let image  = ref texture.image
-        let layer  = arrayLayer(texture.dimension, view)
-        let slot   = view.level * image.faces + layer
-        let state  = image.states[slot]
-        let mapped = try .readImage(image, view.level, layer, width, height, bytes, state, sliceOf(texture.dimension, view))
+        let (texture, width, height, mapped) = try .readView(view)
 
         // Rows come first row first; Pixel.Image stores the bottom row first.
         var result = Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBAF32)
@@ -497,6 +486,12 @@ impl IDevice for VulkanDevice
 
         result.flip()
         return result
+    }
+
+    mtd impl readTextureBytes(view: TextureView, bytes: *Array!{u8}) fail
+    {
+        let (texture, width, height, mapped) = try .readView(view)
+        bytes.add(Swag.makeSlice(cast([*] const u8, mapped), cast(u64, width) * height * texture.format.bytesPerTexel()))
     }
 
     mtd impl createSampler(desc: SamplerDesc)->SamplerHandle fail
@@ -1174,6 +1169,24 @@ internal impl VulkanDevice
 
     // Copies one level and face of `image` into the readback buffer and waits for it; the image
     // returns to `state`.
+    // Reads one level of one face, layer or slice of a texture back into the readback buffer and
+    // returns the texture, the size of the level, and its texels, tightly packed, first row first.
+    mtd readView(view: TextureView)->(*VulkanTexture, u32, u32, [*] u8) fail
+    {
+        let (texture, width, height) = try .textureView(view)
+        if texture.format.isCompressed()
+        {
+            fail Errors.BadParameterError{"a block-compressed texture cannot be read back"}
+        }
+
+        let bytes  = cast(u64, width) * height * texture.format.bytesPerTexel()
+        let image  = ref texture.image
+        let layer  = arrayLayer(texture.dimension, view)
+        let state  = image.states[view.level * image.faces + layer]
+        let mapped = try .readImage(image, view.level, layer, width, height, bytes, state, sliceOf(texture.dimension, view))
+        return (texture, width, height, mapped)
+    }
+
     mtd readImage(image: *VulkanImage, level, face, width, height: u32, bytes: u64, state: ResourceState, z: u32 = 0)->[*] u8 fail
     {
         try .flushUploads()

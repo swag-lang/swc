@@ -170,7 +170,8 @@ impl Parser
         try .importNodes(ref result)
         result.skins      = try .importSkins(ref result)
         result.animations = try .importAnimations(ref result)
-        result.images     = try .imageDecodes.finish(ref result.compressedImages)
+        try checkImportCancellation("glTF")
+        result.images = try .imageDecodes.finish(ref result.compressedImages)
         if .options.deferImageFiles
         {
             result.imageFiles = #move .imageFiles
@@ -354,6 +355,8 @@ impl Parser
         {
             return .buffers[index]
         }
+
+        try checkImportCancellation("glTF")
 
         // A meshopt fallback buffer may have no data: only compressed views refer to it.
         let buffer     = ref .document.buffers[index]
@@ -801,6 +804,7 @@ impl Parser
 
         for image, index in .document.images
         {
+            try checkImportCancellation("glTF")
             if .imageDecodings[index] == .Skipped
             {
                 continue
@@ -1118,6 +1122,7 @@ impl Parser
         var result: #returntype
         for mesh, meshIndex in .document.meshes
         {
+            try checkImportCancellation("glTF")
             var imported: Mesh
             imported.name    = mesh.name
             imported.weights = mesh.weights

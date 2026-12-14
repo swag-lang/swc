@@ -1,0 +1,68 @@
+{
+  "sourceRevision": "86c689f0c3662e579d786f7ac47488ea49c4fb62",
+  "swcBuildNumber": 1193,
+  "configuration": "release",
+  "architecture": "x86_64",
+  "artifacts": [
+    {
+      "path": "bin/swagcapture",
+      "sizeBytes": 21391360,
+      "sha256": "90cd7fa4728c71196d676810e41ea6fa17ea377b6c9e3a5c07a8a734d291fb65"
+    },
+    {
+      "path": "bin/swagcapture.exe",
+      "sizeBytes": 20319744,
+      "sha256": "5cb6ee55285b5ca07c3fb192b1add549060e93564aeca00e6ca2b48667b52647"
+    },
+    {
+      "path": "bin/swagscope",
+      "sizeBytes": 32500712,
+      "sha256": "1d9cbb1634f321c0d59b0f8c344e857732ff37ff0bb4aaad4080539efcef7e58"
+    },
+    {
+      "path": "bin/swagscope.exe",
+      "sizeBytes": 30728192,
+      "sha256": "261b605ac0094b84787597e316f87d2568c4b0aff074989ce53b95a9677de9ee"
+    },
+    {
+      "path": "bin/swagvault",
+      "sizeBytes": 15601384,
+      "sha256": "fdf252fe5b0e67928510b74138d758fb0aa0f29a4e3ecd3fa6c65fedc0c6f2ac"
+    },
+    {
+      "path": "bin/swagvault-LICENCE.md",
+      "sizeBytes": 603,
+      "sha256": "29a7d995d4a27d675776100a3c488101ad22bd309c96ebff0aca006bbc5fd6a8"
+    },
+    {
+      "path": "bin/swagvault-THIRDPARTY.md",
+      "sizeBytes": 39165,
+      "sha256": "39c1f2d9b7e5e331ed7674f83f60f5f1f22aafa160166833b295eae2f73580b7"
+    },
+    {
+      "path": "bin/swagvault-winfsp-x64.dll",
+      "sizeBytes": 200816,
+      "sha256": "3e2bb88e543cebf98fa579382f22032cbc1c64c8082c48eedf99f48a0448de31"
+    },
+    {
+      "path": "bin/swagvault-winfsp-x64.sys",
+      "sizeBytes": 169672,
+      "sha256": "ff10610c75f2aa4ce8686def552dabba370eb1fe2442a654f2552e0b084e5ce6"
+    },
+    {
+      "path": "bin/swagvault.exe",
+      "sizeBytes": 14663680,
+      "sha256": "c3c8754baac6212ecdfcc8c5c9eba66346642103eb56086af72629d711a6f163"
+    },
+    {
+      "path": "bin/swc",
+      "sizeBytes": 80630744,
+      "sha256": "8289418770ef35481e40511e1f242568453d396793e0fa51586d19cf3ca78c85"
+    },
+    {
+      "path": "bin/swc.exe",
+      "sizeBytes": 9744384,
+      "sha256": "6a32139fefd9529b11851fe8a4f4965bcc836922a4c8e2056f659d37502d3537"
+    }
+  ]
+}

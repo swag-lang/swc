@@ -699,14 +699,16 @@ On Windows, `setup` adds this checkout to the user `PATH` and sets `SWAG_PATH`. 
 
 Compiled Release executables are committed only when the user requests publication. Prompt 1
 publishes them on every run: the Windows and Linux compilers are `bin/swc.exe` and `bin/swc`, and
-each shipped application's runnable Release output is copied under
-`bin/apps/release/<windows|linux>/<technical-stem>/`. Preserve required runtime sidecars. Do not
-copy build metadata, caches, test executables, PDB files or installer archives. Build both hosts
+each shipped application's runnable Release executable is copied directly into `bin/`, using
+`<technical-stem>.exe` for Windows and `<technical-stem>` for Linux. Prefix required app-specific
+sidecars with the technical stem. Preserve required runtime sidecars. Do not copy build metadata,
+caches, test executables, PDB files or installer archives. Build both hosts
 from the same committed source revision, then commit the complete compiler-and-app artifact set in
 one commit after both platforms are ready. Never publish only one platform. If a later source fix
 changes compiler or app outputs, rebuild the affected outputs on both hosts before publishing the
 replacement set together. These are repository working artifacts, not official application release
-archives.
+archives. Include `bin/release-manifest.json` with the validated source revision,
+`SWC_BUILD_NUM`, and the size and SHA-256 of every published executable and required sidecar.
 
 On Linux, `python3 tools/tool.py setup --status` reports whether the current Bash or Zsh profile has a setup
 block. Build the compiler first, then run `python3 tools/tool.py setup --install --compiler /absolute/path/to/swc`

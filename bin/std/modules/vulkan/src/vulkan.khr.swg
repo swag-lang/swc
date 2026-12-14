@@ -40,6 +40,8 @@ const VK_KHR_ACCELERATION_STRUCTURE_SPEC_VERSION            = 13_u32
 const VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME          = "VK_KHR_acceleration_structure"
 const VK_KHR_RAY_QUERY_SPEC_VERSION                         = 1_u32
 const VK_KHR_RAY_QUERY_EXTENSION_NAME                       = "VK_KHR_ray_query"
+const VK_KHR_CALIBRATED_TIMESTAMPS_SPEC_VERSION             = 1_u32
+const VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME           = "VK_KHR_calibrated_timestamps"
 const VK_KHR_EXTERNAL_MEMORY_FD_SPEC_VERSION                = 1_u32
 const VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME              = "VK_KHR_external_memory_fd"
 const VK_KHR_EXTERNAL_SEMAPHORE_FD_SPEC_VERSION             = 1_u32
@@ -258,6 +260,18 @@ enum VkAccelerationStructureCompatibilityKHR: s32
 {
     VK_ACCELERATION_STRUCTURE_COMPATIBILITY_COMPATIBLE_KHR   = 0
     VK_ACCELERATION_STRUCTURE_COMPATIBILITY_INCOMPATIBLE_KHR = 1
+}
+
+enum VkTimeDomainKHR: s32
+{
+    VK_TIME_DOMAIN_DEVICE_KHR                    = 0
+    VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR           = 1
+    VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR       = 2
+    VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR = 3
+    VK_TIME_DOMAIN_DEVICE_EXT                    = 0
+    VK_TIME_DOMAIN_CLOCK_MONOTONIC_EXT           = 1
+    VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_EXT       = 2
+    VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_EXT = 3
 }
 
 alias VkExternalMemoryHandleTypeFlagBitsKHR    = VkExternalMemoryHandleTypeFlagBits
@@ -901,6 +915,16 @@ struct VkPhysicalDeviceRayQueryFeaturesKHR
     }
 }
 
+struct VkCalibratedTimestampInfoKHR
+{
+    public
+    {
+        sType:      VkStructureType = .VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR
+        pNext:      maybe *const void
+        timeDomain: VkTimeDomainKHR
+    }
+}
+
 struct VkImportMemoryFdInfoKHR
 {
     public
@@ -1225,6 +1249,10 @@ alias PFN_vkCmdWriteAccelerationStructuresPropertiesKHR     = func(commandBuffer
 alias PFN_vkGetDeviceAccelerationStructureCompatibilityKHR  = func(device: VkDevice, pVersionInfo: maybe *const VkAccelerationStructureVersionInfoKHR, pCompatibility: maybe *VkAccelerationStructureCompatibilityKHR)
 #[Swag.CallingConvention(.C)]
 alias PFN_vkGetAccelerationStructureBuildSizesKHR           = func(device: VkDevice, buildType: VkAccelerationStructureBuildTypeKHR, pBuildInfo: maybe *const VkAccelerationStructureBuildGeometryInfoKHR, pMaxPrimitiveCounts: maybe [*] const u32, pSizeInfo: maybe *VkAccelerationStructureBuildSizesInfoKHR)
+#[Swag.CallingConvention(.C)]
+alias PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR    = func(physicalDevice: VkPhysicalDevice, pTimeDomainCount: maybe *u32, pTimeDomains: maybe [*] VkTimeDomainKHR)->VkResult
+#[Swag.CallingConvention(.C)]
+alias PFN_vkGetCalibratedTimestampsKHR                      = func(device: VkDevice, timestampCount: u32, pTimestampInfos: maybe [*] const VkCalibratedTimestampInfoKHR, pTimestamps: maybe [*] u64, pMaxDeviation: maybe *u64)->VkResult
 #[Swag.CallingConvention(.C)]
 alias PFN_vkGetMemoryFdKHR                                  = func(device: VkDevice, pGetFdInfo: maybe *const VkMemoryGetFdInfoKHR, pFd: maybe *s32)->VkResult
 #[Swag.CallingConvention(.C)]

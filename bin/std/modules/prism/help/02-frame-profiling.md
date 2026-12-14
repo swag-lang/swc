@@ -44,8 +44,10 @@ total, carries a [[Prism.TimingStats]] of its recent frames: minimum, median, 95
 maximum and mean.
 
 [[Prism.FrameTrace]] collects frames into the Trace Event Format that `chrome://tracing` and
-Perfetto open: the jobs on one track per thread, the passes on one track per queue, placed from the
-submission of their frame because the GPU clock is not the CPU one.
+Perfetto open. Jobs appear on one track per thread and passes on one track per queue. When the
+device can sample its clock alongside the CPU's monotonic clock, [[Prism.FrameStats.gpuStart]]
+gives the estimated start of the first GPU pass and the deviation of the clock sample. Otherwise
+the trace uses the frame submission as its GPU start.
 
 ```swag
 var trace: Prism.FrameTrace

@@ -69,20 +69,21 @@ struct FrameStats
 {
     public
     {
-        frameIndex:     u64                    // Number of frames the profiler ended before this one.
-        frameMs:        f64                    // From the end of the previous frame to the end of this one; zero for the first.
-        cpuMs:          f64                    // From the start of the first job to the end of the last.
-        jobsMs:         f64                    // Sum of the frame jobs, those without a parent, that work.
-        waitMs:         f64                    // Sum of the frame jobs that wait.
-        gpuMs:          f64                    // From the start of the first pass to the end of the last.
-        passesMs:       f64                    // Sum of the passes.
-        criticalPathMs: f64                    // Time covered by working frame jobs, then the GPU time.
-        gpuTimed:       bool                   // Whether the passes were timed: the device has timestamps and profiling is on.
-        droppedJobs:    u32                    // Jobs not recorded because the frame held [[Prism.FrameProfiler.MaxJobs]].
-        startNs:        u64                    // Profiler clock at the start of the frame, in nanoseconds.
-        submitNs:       u64                    // Profiler clock when the frame was submitted, in nanoseconds.
-        jobs:           Array!{JobTiming}      // Jobs in the order they started.
-        passes:         Array!{PassTiming}     // Timed passes in the order they ran.
+        frameIndex:     u64                     // Number of frames the profiler ended before this one.
+        frameMs:        f64                     // From the end of the previous frame to the end of this one; zero for the first.
+        cpuMs:          f64                     // From the start of the first job to the end of the last.
+        jobsMs:         f64                     // Sum of the frame jobs, those without a parent, that work.
+        waitMs:         f64                     // Sum of the frame jobs that wait.
+        gpuMs:          f64                     // From the start of the first pass to the end of the last.
+        passesMs:       f64                     // Sum of the passes.
+        criticalPathMs: f64                     // Time covered by working frame jobs, then the GPU time.
+        gpuTimed:       bool                    // Whether the passes were timed: the device has timestamps and profiling is on.
+        droppedJobs:    u32                     // Jobs not recorded because the frame held [[Prism.FrameProfiler.MaxJobs]].
+        startNs:        u64                     // Profiler clock at the start of the frame, in nanoseconds.
+        submitNs:       u64                     // Profiler clock when the frame was submitted, in nanoseconds.
+        gpuStart:       CalibratedTimestamp     // First GPU pass on the CPU clock, when calibrated.
+        jobs:           Array!{JobTiming}       // Jobs in the order they started.
+        passes:         Array!{PassTiming}      // Timed passes in the order they ran.
 
         recentFrame:        TimingStats     // `frameMs` over the recent frames.
         recentCpu:          TimingStats     // `cpuMs` over the recent frames.
@@ -136,6 +137,7 @@ impl FrameStats
         .droppedJobs        = other.droppedJobs
         .startNs            = other.startNs
         .submitNs           = other.submitNs
+        .gpuStart           = other.gpuStart
         .recentFrame        = other.recentFrame
         .recentCpu          = other.recentCpu
         .recentGpu          = other.recentGpu

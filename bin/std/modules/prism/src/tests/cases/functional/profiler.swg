@@ -85,11 +85,11 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 // Parallel work occupies a shared interval on the CPU path, with idle time between groups.
 #test
 {
-    var now: u64
+    var now:    u64
     var device: RecordingDevice
     device.featureSet.timestamps = false
     let gpu: IDevice = ref device
-    var profiler = FrameProfiler.create(func|ref now|()->u64 => now)
+    var profiler     = FrameProfiler.create(func|ref now|()->u64 => now)
     defer profiler.release(gpu)
 
     let first = profiler.beginJob("first")
@@ -117,11 +117,11 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 // round their total below the critical path, even when no CPU work overlaps.
 #test
 {
-    var now: u64
+    var now:    u64
     var device: RecordingDevice
     device.featureSet.timestamps = false
     let gpu: IDevice = ref device
-    var profiler = FrameProfiler.create(func|ref now|()->u64 => now)
+    var profiler     = FrameProfiler.create(func|ref now|()->u64 => now)
     defer profiler.release(gpu)
 
     let first = profiler.beginJob("first")
@@ -281,6 +281,26 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     gpu.destroyTarget(display)
 }
 
+// Trace events use the calibrated GPU origin and fall back to submission when no sample exists.
+#test
+{
+    var stats = FrameStats{startNs: 1_000_000, submitNs: 2_000_000,
+                           gpuStart: {monotonicNs: 3_000_000, maxDeviationNs: 50}}
+    stats.passes.add(PassTiming{name: "aligned", startMs: 0.125, gpuMs: 0.25})
+    var trace: FrameTrace
+    trace.add(ref stats)
+
+    stats.frameIndex     = 1
+    stats.submitNs       = 4_000_000
+    stats.gpuStart       = {}
+    stats.passes[0].name = "estimated"
+    trace.add(ref stats)
+
+    let json = trace.toJson()
+    Swag.require(Utf8.contains(json, #raw """"name":"aligned","cat":"gpu","ph":"X","pid":2,"tid":1,"ts":2125.000"""))
+    Swag.require(Utf8.contains(json, #raw """"name":"estimated","cat":"gpu","ph":"X","pid":2,"tid":1,"ts":3125.000"""))
+}
+
 // Results come back only once the GPU completed the frame, without the profiler waiting for it,
 // and frames are published in order.
 #test
@@ -364,7 +384,10 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 
     let stats = renderer.frameStats()
     Swag.require(renderer.profiler().hasFrameStats() and not stats.gpuTimed)
-    Swag.require(stats.passes.isEmpty() and stats.jobs.count > 0 and stats.criticalPathMs > 0 and stats.criticalPathMs <= stats.jobsMs)
+    Swag.require(stats.passes.isEmpty() and
+                 stats.jobs.count > 0 and
+                 stats.criticalPathMs > 0 and
+                 stats.criticalPathMs <= stats.jobsMs)
     for submission in device.submissions
     {
         Swag.require(submission.queries.isEmpty())

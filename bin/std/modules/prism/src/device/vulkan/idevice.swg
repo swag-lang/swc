@@ -1038,6 +1038,52 @@ impl ITargetTexelReadback for VulkanDevice
     }
 }
 
+impl ITimestampCalibration for VulkanDevice
+{
+    mtd impl calibrateTimestamp(nanoseconds: u64)->CalibratedTimestamp
+    {
+        if not .caps.calibratedTimestamps
+        {
+            return {}
+        }
+
+        let domains: [2] VkCalibratedTimestampInfoKHR = [
+            {timeDomain: .VK_TIME_DOMAIN_DEVICE_KHR}, {timeDomain: .timestampDomain}]
+        var timestamps: [2] u64
+        var deviation:  u64
+        let sample = unwrap .vkd.vkGetCalibratedTimestampsKHR
+        if sample(.device, 2, domains.buffer, timestamps.buffer, ref deviation) != .VK_SUCCESS
+        {
+            return {}
+        }
+
+        let mask    = .queues[0].timestampMask
+        let gpuNs   = cast(f64, timestamps[0] & mask) * .timestampPeriod
+        var deltaNs = cast(f64, nanoseconds) - gpuNs
+        if mask != Swag.U64.Max
+        {
+            // Choose the occurrence nearest the sample, on either side of the wrap.
+            let periodNs = cast(f64, mask + 1) * .timestampPeriod
+            if deltaNs < -periodNs / 2
+            {
+                deltaNs += periodNs
+            }
+            else if deltaNs > periodNs / 2
+            {
+                deltaNs -= periodNs
+            }
+        }
+
+        let cpuNs = cast(f64, monotonicTicksToNanoseconds(timestamps[1])) + deltaNs
+        if cpuNs < 0 or cpuNs >= cast(f64, Swag.U64.Max)
+        {
+            return {}
+        }
+
+        return CalibratedTimestamp{cast(u64, cpuNs), deviation}
+    }
+}
+
 internal impl VulkanDevice
 {
     // Copies one level and face of `image` into the readback buffer and waits for it; the image

@@ -69,6 +69,12 @@ func profiledCube()->Prism.Scene
     Swag.require(sum == stats.passesMs and sum <= stats.gpuMs)
     Swag.require(stats.passMs("forward") > 0 and stats.passMs("output") > 0)
     Swag.require(stats.criticalPathMs >= stats.gpuMs and stats.frameMs > 0)
+    if gpu.features().calibratedTimestamps
+    {
+        Swag.require(stats.gpuStart.isValid())
+        Swag.require(stats.gpuStart.monotonicNs + stats.gpuStart.maxDeviationNs >= stats.startNs)
+        Swag.require(stats.gpuStart.monotonicNs <= renderer.profiler().now() + stats.gpuStart.maxDeviationNs)
+    }
 }
 
 // A view hands out a copy of the measures of its frames, with the jobs of its own thread, and

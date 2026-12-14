@@ -310,9 +310,9 @@ enum CompareOp
 // How a pipeline combines the colors it draws with those of the target.
 enum BlendMode
 {
-    Opaque     // The drawn color replaces the target color.
-    Alpha      // Premultiplied alpha: the target keeps `1 - alpha` of its color and alpha, and the drawn color is added.
-    Additive   // The draw adds its color and alpha to the target.
+    Opaque       // The drawn color replaces the target color.
+    Alpha        // Premultiplied alpha: the target keeps `1 - alpha` of its color and alpha, and the drawn color is added.
+    Additive     // The draw adds its color and alpha to the target.
 }
 
 // Describes the pixels of a texture created by [[Prism.IDevice.createTexture]].
@@ -810,4 +810,37 @@ interface ITargetTexelReadback
     // Waits for the GPU. The result owns tightly packed rows starting with the bottom row.
     // Fails when `target` does not belong to this device or when the transfer fails.
     mtd readTargetTexels(target: TargetHandle)->Array!{u8} fail
+}
+
+// Places a GPU timestamp on the CPU's monotonic clock. The zero value has no sample.
+struct CalibratedTimestamp
+{
+    public
+    {
+        monotonicNs:    u64     // Estimated value on the CPU's monotonic clock, in nanoseconds.
+        maxDeviationNs: u64     // Maximum deviation of the clock sample, in nanoseconds.
+    }
+}
+
+impl CalibratedTimestamp
+{
+    // Reports whether both clocks were sampled together.
+    mtd const isValid()->bool => .maxDeviationNs != 0
+}
+
+// Optional device capability for relating GPU and CPU events.
+interface ITimestampCalibration
+{
+    // Converts a recent graphics queue timestamp from [[Prism.IDevice.readTimestamps]].
+    //
+    // The sample must be within half the queue timestamp's wrap period of the current time.
+    // Returns the zero value when the clock domains cannot be sampled together.
+    mtd calibrateTimestamp(nanoseconds: u64)->CalibratedTimestamp
+}
+
+#[Swag.Inline]
+internal func monotonicTicksToNanoseconds(ticks: u64)->u64
+{
+    let frequency = Time.monotonicFrequency()
+    return (ticks / frequency) * 1_000_000_000 + ((ticks % frequency) * 1_000_000_000) / frequency
 }

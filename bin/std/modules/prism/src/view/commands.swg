@@ -44,6 +44,8 @@ struct FrameTimings
         cpuMs:      f64              // Time from the first CPU job to the end of the last, in milliseconds.
         gpuMs:      f64              // Time across the GPU passes, in milliseconds.
         gpuTimed:   bool             // Whether the GPU supplied measurements.
+        gpuStartNs: u64              // First GPU pass on the CPU's monotonic clock, or zero without calibration.
+        gpuClockDeviationNs: u64     // Maximum deviation of the clock sample, or zero without calibration.
         measured:   bool             // Whether the profiler supplied a frame.
         passes:     Array!{Pass}     // GPU pass times in rendering order.
         jobs:       Array!{Job}      // CPU job times in start order.
@@ -213,6 +215,8 @@ impl ViewCommands
                         let stats   = provider.view.frameStats()
                         var timings = FrameTimings{frameIndex: stats.frameIndex, frameMs: stats.frameMs,
                                                    cpuMs: stats.cpuMs, gpuMs: stats.gpuMs, gpuTimed: stats.gpuTimed,
+                                                   gpuStartNs: stats.gpuStart.monotonicNs,
+                                                   gpuClockDeviationNs: stats.gpuStart.maxDeviationNs,
                                                    measured: stats.submitNs != 0}
                         for pass in stats.passes
                         {

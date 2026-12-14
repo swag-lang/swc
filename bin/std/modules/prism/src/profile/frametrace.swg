@@ -5,9 +5,9 @@ using Core
 // Gathers measured frames into a trace that `chrome://tracing` and Perfetto open.
 //
 // Each frame added puts a `frame` span and its CPU jobs in the process "Prism CPU", one track per
-// thread, and its GPU passes in the process "Prism GPU", one track per queue. The GPU clock is not
-// the CPU clock, so the passes of a frame are placed from its submission
-// ([[Prism.FrameStats.submitNs]]) at their offsets on the GPU. Times are microseconds from the
+// thread, and its GPU passes in the process "Prism GPU", one track per queue. The passes start
+// at [[Prism.FrameStats.gpuStart]] when the clocks are calibrated and at
+// [[Prism.FrameStats.submitNs]] otherwise. Times are microseconds from the
 // start of the first frame added. A frame is added once: adding it again, or an older frame, as
 // when the latest statistics did not change between two renders, adds nothing.
 //
@@ -53,9 +53,10 @@ impl FrameTrace
             .event(job.name, "cpu", 1, job.thread, frameStart + job.startMs * 1000, job.cpuMs * 1000)
         }
 
+        let gpuStart = stats.gpuStart.isValid() ? .microseconds(stats.gpuStart.monotonicNs) : submitted
         for pass in stats.passes
         {
-            .event(pass.name, "gpu", 2, cast(u64, pass.queue) + 1, submitted + pass.startMs * 1000, pass.gpuMs * 1000)
+            .event(pass.name, "gpu", 2, cast(u64, pass.queue) + 1, gpuStart + pass.startMs * 1000, pass.gpuMs * 1000)
         }
     }
 

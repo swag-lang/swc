@@ -2952,15 +2952,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   names, and several jobs worth measuring (view extraction, readback) are not task-graph jobs; a
   mark is cheaper than a hook on every node and leaves `std/core` unchanged. When the frame becomes
   one task graph (std.prism.009), each job body marks itself.
-- Decision: GPU and CPU clocks are not calibrated; a trace places a frame's passes from its
-  submission. Calibrated timestamps (`VK_KHR_calibrated_timestamps`, D3D12
-  `GetClockCalibration`) would place them on the CPU timeline.
+- Evidence: Vulkan calibrated timestamps place GPU passes on the CPU timeline when the device
+  exposes compatible GPU and host clocks. The profiler publishes the maximum deviation and falls
+  back to anchoring the passes at submission when calibration is unavailable. The integration
+  test exercises the calibrated path on Intel Arc with the Vulkan validation layer.
 - Next: a panel in Swag Scope's model viewer (lead, app.scope.model) drawing `View.frameStats`:
   one bar per pass and frame job with its median and p95, frame, CPU, GPU and critical-path
-  medians, and a switch over `View.setProfiling`. Add a `compare` of per-pass times to `run.py`
-  and run the benchmark on a GPU machine. Calibrate timestamps; time copy-queue passes (the copy
-  queue cannot reset queries: reset them from the host instead); add pipeline statistics queries
-  per pass.
+  medians, and a switch over `View.setProfiling`. Run the per-pass benchmark on GPU machines.
+  Calibrate the D3D12 backend when it lands. Time copy-queue passes (the copy queue cannot reset
+  queries: reset them from the host instead), and add pipeline statistics queries per pass.
 - Done when: a benchmark report on a GPU machine gives, per scene, the time of each pass and job,
   and Swag Scope shows them live.
 - Related: std.prism.009, std.prism.018, std.prism.029

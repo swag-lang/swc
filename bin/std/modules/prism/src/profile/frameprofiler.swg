@@ -183,9 +183,7 @@ impl FrameProfiler
             return clock()
         }
 
-        let ticks     = Time.monotonicTicks()
-        let frequency = Time.monotonicFrequency()
-        return (ticks / frequency) * 1_000_000_000 + ((ticks % frequency) * 1_000_000_000) / frequency
+        return monotonicTicksToNanoseconds(Time.monotonicTicks())
     }
 
     // Starts measuring a job of the open frame and returns its mark, to give to
@@ -345,6 +343,7 @@ internal impl FrameProfiler
         stats.submitNs   = end
         stats.frameMs    = .frames ? milliseconds(.frameStart, end) : 0
         stats.gpuTimed   = timed
+        stats.gpuStart   = {}
         stats.gpuMs      = 0
         stats.passesMs   = 0
         .fillJobs(stats, end)
@@ -464,6 +463,21 @@ internal impl FrameProfiler
 
         stats.gpuMs = milliseconds(first, last)
         stats.criticalPathMs += stats.gpuMs
+        if .clock
+        {
+            return
+        }
+
+        if device is ITimestampCalibration as calibrated
+        {
+            let start = calibrated.calibrateTimestamp(first)
+            if start.isValid() and
+               start.monotonicNs + start.maxDeviationNs >= stats.startNs and
+               start.monotonicNs <= .now() + start.maxDeviationNs
+            {
+                stats.gpuStart = start
+            }
+        }
     }
 
     // Copies the jobs of the open frame, ended at `end`, into `stats`, with the CPU totals and the
@@ -474,16 +488,16 @@ internal impl FrameProfiler
         let count = Math.min(begun, cast(u32, .records.count))
         stats.droppedJobs = begun - count
 
-        var first = end
-        var last  = .frameStart
-        var work: [MaxJobs] CpuJobInterval
+        var first     = end
+        var last      = .frameStart
+        var work:               [MaxJobs] CpuJobInterval
         var workCount = 0_u32
-        var longestChild: [MaxJobs] u32
+        var longestChild:       [MaxJobs] u32
         var workTime, waitTime: u64
         for index in count
         {
-            let record = .records[index]
-            let finish = record.end ? record.end : end
+            let record   = .records[index]
+            let finish   = record.end ? record.end : end
             let parent   = record.parent <= count ? record.parent : 0
             let duration = finish - Math.min(record.start, finish)
             let elapsed  = milliseconds(0, duration)
@@ -519,11 +533,11 @@ internal impl FrameProfiler
                 while slot and work[slot - 1].start > record.start
                 {
                     work[slot] = work[slot - 1]
-                    slot -= 1
+                    slot       -= 1
                 }
 
                 work[slot] = {record.start, finish}
-                workCount += 1
+                workCount  += 1
             }
         }
 
@@ -542,7 +556,7 @@ internal impl FrameProfiler
             let start = Math.max(coveredUntil, interval.start)
             if interval.end > start
             {
-                active += interval.end - start
+                active       += interval.end - start
                 coveredUntil = interval.end
             }
         }

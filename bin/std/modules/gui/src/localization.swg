@@ -89,6 +89,11 @@ struct Strings
         lens_Choose:           string = "choose"                                         // What the arrow keys do, at the foot of the lens.
         lens_Go:               string = "go"                                             // What Enter does, at the foot of the lens.
         lens_Stay:             string = "stay"                                           // What Ctrl Enter does on a setting: run it, the lens kept open.
+        lens_Complete:         string = "complete"                                       // What Tab does after `>`: write the chosen command into the input.
+        lens_CommandLine:      string = "Command Line"                                   // Section of the lens holding the command line typed after `>`.
+        lens_Examples:         string = "Examples"                                       // Section of the lens holding sample command lines of the typed command.
+        lens_NeedsArguments:   string = "Arguments needed"                               // Why a typed command line that has no arguments cannot run.
+        lens_UnclosedQuote:    string = "Quote not closed"                               // Why a typed command line with an open quote cannot run.
         lens_Line:             string = "line"                                           // What the `:` prefix looks for, at the foot of the lens.
         lens_All:              string = "all sources"                                    // Returns to every source without clearing the query.
         lens_PreviousResults:  string = "Previous Results"                               // Scrolls toward earlier results.

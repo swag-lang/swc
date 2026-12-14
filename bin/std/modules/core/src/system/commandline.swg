@@ -167,6 +167,130 @@ func splitArguments(args: [..] const string, options: ParseOptions)->Array!{stri
     return result
 }
 
+// Splits a typed command line into its argument tokens.
+//
+// Spaces and tabs separate the tokens. A double quote opens a quoted run that ends at the next
+// unescaped double quote, and a token can mix quoted and unquoted runs, as in `--path="My Files"`.
+// Inside a quoted run, `\"` stands for a double quote and `\\` for one backslash; any other
+// backslash is kept as written, so an unquoted or quoted Windows path needs no escaping. `""`
+// gives an empty token. [[Core.CommandLine.join]] writes tokens back into a line this function
+// splits into the same tokens.
+//
+// Fails with [[Core.Errors.SyntaxError]], positioned at the quote, when a quoted run is not closed.
+//
+// ```swag
+// let tokens = assume CommandLine.tokenize(#raw """scope.open --path "C:\My Files\a.txt" """)
+// Swag.assert(tokens.count == 3 and tokens[2] == #raw """C:\My Files\a.txt""")
+// ```
+func tokenize(line: string)->Array!{String} fail
+{
+    var result: #returntype
+    var token:  String
+    var inToken = false
+    var quoted  = false
+    var opening = 0_u64
+    for var i = 0_u64; i < line.count; i += 1
+    {
+        let c = line[i]
+        if quoted
+        {
+            if c == '"'
+            {
+                quoted = false
+            }
+            else if c == '\\' and i + 1 < line.count and (line[i + 1] == '"' or line[i + 1] == '\\')
+            {
+                i += 1
+                token.append(line[i])
+            }
+            else
+            {
+                token.append(c)
+            }
+
+            continue
+        }
+
+        switch c
+        {
+        case ' ', '\t':
+            if inToken
+            {
+                result.add(#move token)
+                inToken = false
+            }
+
+        case '"':
+            inToken = true
+            quoted  = true
+            opening = i
+
+        default:
+            inToken = true
+            token.append(c)
+        }
+    }
+
+    if quoted
+    {
+        fail SyntaxError{Errors.mkString("missing closing quote"), line: 1, col: opening + 1, seek: opening}
+    }
+
+    if inToken
+    {
+        result.add(#move token)
+    }
+
+    return result
+}
+
+// Writes `tokens` as one command line that [[Core.CommandLine.tokenize]] splits into the same tokens.
+//
+// Tokens are separated by one space. A token that is empty or holds a space, a tab or a double
+// quote is quoted; every other token is written as it is.
+func join(tokens: [..] const string)->String
+{
+    var result: #returntype
+    for token, index in tokens
+    {
+        if index > 0
+        {
+            result.append(' '_u8)
+        }
+
+        var needsQuotes = token.count == 0
+        for c in token where c == ' ' or c == '\t' or c == '"'
+        {
+            needsQuotes = true
+            break
+        }
+
+        if not needsQuotes
+        {
+            result.append(token)
+            continue
+        }
+
+        // A backslash that the closing quote, a quote or another backslash follows would be read
+        // back as an escape; doubling it keeps it.
+        result.append('"'_u8)
+        for c, at in token
+        {
+            let next = at + 1 < token.count ? token[at + 1] : '"'_u8
+            if c == '"' or (c == '\\' and (next == '"' or next == '\\'))
+            {
+                result.append('\\'_u8)
+            }
+
+            result.append(c)
+        }
+
+        result.append('"'_u8)
+    }
+
+    return result
+}
+
 // Locates the field of a struct that an option designates.
 struct FieldResult
 {

@@ -194,3 +194,22 @@ using Swag, Core, Pixel
     host.click(reset)
     Swag.require(lens.query() == "save" and lens.results.prefix == .None)
 }
+
+// A command line, in Encre: the command typed after `>`, its argument help wrapped under the
+// label, and the examples of the window as lines of their own.
+#[Swag.TestTag("golden")]
+#test
+{
+    var received: Array!{String}
+    var host:     Testing.HeadlessHost
+    host.setup(800, 480)
+    lensConsoleHost(ref host, ref received)
+
+    let lens = Lens.View.create(ref host.root)
+    lens.addCommand("File", "test.open")
+    lensConsoleExamples(lens, ref host.root)
+    lens.open(">test.open \"/tmp/my file.txt\"")
+
+    var image = host.renderSettled(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, "lens.commandline.ink")
+}

@@ -3573,12 +3573,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   A column-depth pass skips the cells behind the farthest visible surface. The integrated volume
   is blended over the opaque scene before the transparent stages. Blended surfaces read it at
   their own depth through the frame uniforms.
+  Light reaching a cell is dimmed by the analytic optical depth of the height profile on its way,
+  and the share it lost scatters once more isotropically, an approximation of multiple
+  scattering. Past `maxDistance` the medium goes on analytically to each opaque surface, or to
+  `horizon` for the sky, lit without shadows. The slices start at a hundredth of the far depth.
   The presets vary columns, slices, local lights, local shadows, noise and temporal blend. On
-  lavapipe at 480x270, Sponza's four fog passes take about 4.8 ms at Low, 6.3 at Medium, 9 at
-  High and 31 at UltraHigh, the probe ambient included.
+  lavapipe at 480x270, Sponza's four fog passes take about 6 ms at Low and Medium, 8 at High and
+  28 at UltraHigh, the probe ambient and the distant medium included.
 - Next: add atmospheric transmittance, multiple scattering and aerial perspective after Hillaire
   (2020). Fog the surfaces seen through transmissive glass, which the transmission pass samples
-  from the scene color before the composite. Measure the passes on a discrete GPU.
+  from the scene color before the composite, and blended surfaces past `maxDistance`, which read
+  only the volume. Add local fog volumes (boxes and spheres of extra density). Measure the passes
+  on a discrete GPU.
 - Done when: Sponza shows haze over distance and light shafts through the arcades at noon and in
   the afternoon, with the same atmosphere lighting opaque and transparent surfaces.
 - Related: std.prism.022, std.prism.023, std.prism.031

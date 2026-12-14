@@ -81,6 +81,12 @@ struct BloomSettings
 // shadows when `localShadows` is set. Without lights in the world, the headlight stands in.
 // The surroundings light each cell too: the probe volume's radiance where it covers the cell, so
 // that walls and roofs shade the medium they enclose, and the sky's average radiance elsewhere.
+// Light reaching a cell has crossed the height profile on its way, which dims a sun under a dense
+// layer; the share it lost scatters once more, evenly in every direction, which keeps thick fog
+// bright, as multiple scattering does.
+//
+// Past `maxDistance`, the medium goes on as its height profile to each surface, or to `horizon`
+// for the sky, lit by the directional lights without their shadows, the headlight and the sky.
 struct VolumetricFogSettings
 {
     public
@@ -93,6 +99,7 @@ struct VolumetricFogSettings
         anisotropy:    f32     = 0.65              // Henyey-Greenstein bias toward light, from -0.95 to 0.95.
         ambient:       f32     = 1                 // Scale of the surrounding light the medium scatters, from the probes or the sky.
         maxDistance:   f32     = 120               // Depth of the far end of the volume, in world units.
+        horizon:       f32     = 4000              // Distance to which the medium goes on past `maxDistance`, unshadowed and without noise; zero ends it there.
         tileSize:      u32     = 16                // Scene pixels per cell column along each axis, from 4 to 32.
         slices:        u32     = 64                // Cells along the depth of each column, from 16 to 128.
         temporalBlend: f32     = 0.08              // Minimum current-frame share after reprojection, from 0 to 1.

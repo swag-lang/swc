@@ -48,19 +48,24 @@ struct FogIntegrateConstants
 // Push constants of the composite variant of `shaders/volumetricfog.comp`.
 struct FogComposeConstants
 {
-    fog:      u32
-    depth:    u32
-    view:     u32
-    slices:   u32
-    size:     [2] u32
-    far:      f32
-    exposure: f32
+    fog:           u32
+    depth:         u32
+    view:          u32
+    slices:        u32
+    size:          [2] u32
+    far:           f32
+    exposure:      f32
+    medium:        Vector4     // Density, base height, height falloff, anisotropy.
+    extra:         Vector4     // Unit direction toward a light outside the light data, then the horizon, zero for none.
+    extraRadiance: Vector4     // Scattered share of that light's illuminance, zero for none.
+    ambient:       Vector4     // Irradiance texture entry as bits, scattered share of its average radiance, of the lights.
+    lights:        [4] u32     // Light data entry, unused, flags, unused.
 }
 
 #assert(#sizeof(FogTileConstants) == 36)
 #assert(#sizeof(FogInjectConstants) == 128)
 #assert(#sizeof(FogIntegrateConstants) == 32)
-#assert(#sizeof(FogComposeConstants) == 32)
+#assert(#sizeof(FogComposeConstants) == 112)
 
 const VolumetricFogSource = #include("shaders/volumetricfog.comp")
 
@@ -207,18 +212,19 @@ impl ScreenSpaceLighting
 
         let history = graph.createHistory("volumetric fog", volume)
         let valid   = historyValid and graph.isHistoryValid(history.previous)
-        let inject  = FogInjectConstants{view: .viewDescriptor.index,
-                                         size: columns | (rows << 16),
-                                         probeVolume: .probes.volume,
-                                         slices: slices,
-                                         historyValid: cast(u32, valid),
-                                         medium: {Math.max(settings.density, 0), settings.baseHeight,
-                                                  Math.max(settings.heightFalloff, 0), Math.clamp(settings.anisotropy, -0.95, 0.95)},
-                                         extra: {lighting.towardLight.x, lighting.towardLight.y, lighting.towardLight.z, far},
-                                         extraRadiance: {extra.x, extra.y, extra.z, noise},
-                                         ambient: {cast #bit (f32, entry), ambient, albedo, Math.clamp(settings.temporalBlend, 0, 1)},
-                                         lights: [lighting.lightData, lighting.atlasEntry, flags | (localLights << 8), 0],
-                                         wind: {.fogDrift.x, .fogDrift.y, .fogDrift.z, albedo * Math.max(settings.ambient, 0)}}
+        let medium  = Vector4{Math.max(settings.density, 0), settings.baseHeight,
+                              Math.max(settings.heightFalloff, 0), Math.clamp(settings.anisotropy, -0.95, 0.95)}
+        let inject = FogInjectConstants{view: .viewDescriptor.index,
+                                        size: columns | (rows << 16),
+                                        probeVolume: .probes.volume,
+                                        slices: slices,
+                                        historyValid: cast(u32, valid),
+                                        medium: medium,
+                                        extra: {lighting.towardLight.x, lighting.towardLight.y, lighting.towardLight.z, far},
+                                        extraRadiance: {extra.x, extra.y, extra.z, noise},
+                                        ambient: {cast #bit (f32, entry), ambient, albedo, Math.clamp(settings.temporalBlend, 0, 1)},
+                                        lights: [lighting.lightData, lighting.atlasEntry, flags | (localLights << 8), 0],
+                                        wind: {.fogDrift.x, .fogDrift.y, .fogDrift.z, albedo * Math.max(settings.ambient, 0)}}
 
         .fogDispatches[1]         = ScreenDispatch.of(.fogPipelines[1], inject, columns, rows)
         .fogDispatches[1].groupsZ = slices
@@ -268,7 +274,12 @@ impl ScreenSpaceLighting
         recorders.add(ref .fogDispatches[2])
 
         .fogCompose = {pipeline: .fogComposePipeline, fog: integrated, gbuffer: gbuffer, target: sceneColor,
-                       constants: {view: .viewDescriptor.index, slices: slices, size: [width, height], far: far, exposure: lighting.exposure}}
+                       constants: {view: .viewDescriptor.index, slices: slices, size: [width, height], far: far, exposure: lighting.exposure,
+                                   medium: medium,
+                                   extra: {lighting.towardLight.x, lighting.towardLight.y, lighting.towardLight.z, Math.max(settings.horizon, 0)},
+                                   extraRadiance: {extra.x, extra.y, extra.z, 0},
+                                   ambient: {cast #bit (f32, entry), ambient, albedo, 0},
+                                   lights: [lighting.lightData, 0, flags, 0]}}
         let composing = graph.addPass("volumetric fog composite")
         graph.read(composing, integrated)
         graph.read(composing, gbuffer)
@@ -278,10 +289,10 @@ impl ScreenSpaceLighting
         recorders.add(ref .fogCompose)
 
         // The near depth of the volume, as the shaders find it: the camera's near plane, or a
-        // thousandth of the far depth.
+        // hundredth of the far depth.
         let projection = camera.projection.m
         let view       = camera.view.m
-        let near       = Math.max(projection[3, 2] / (projection[2, 2] - 1), far * 1e-3)
+        let near       = Math.max(projection[3, 2] / (projection[2, 2] - 1), far * 1e-2)
         return {volume: integrated, words: [0, .linear.index, slices, cast #bit (u32, far)],
                 view: {-view[0, 2], -view[1, 2], -view[2, 2], near}}
     }

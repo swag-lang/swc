@@ -1647,6 +1647,7 @@ impl Renderer
         {
             .itemsPerList = me.settings.drawsPerList
             .balancing    = me.settings.balanceLists
+            .aliasing     = me.settings.aliasTransients
             let sceneColor = .createTarget("scene color", sceneColorDesc,
                                            antiAliasing or upscaling or sceneColorDesc.sampledDepth or
                                            (transmits and me.transparentKeys.count > 1 and me.transmissionRefreshPipeline.isValid()))
@@ -2691,6 +2692,11 @@ impl Renderer
     // See [[Prism.FrameProfiler.frameStats]].
     mtd const frameStats()->*const FrameStats => .frameProfiler.frameStats()
 
+    // Returns the memory the transient resources of the last rendered view took.
+    //
+    // A frame of several views reports its last view; the heaps count every view.
+    mtd const transientMemoryStats()->TransientMemoryStats => .graph.memoryStats()
+
     // Creates the pipeline of every neutral permutation the renderer may draw with, so that their
     // shaders are cooked into the tiers of the device.
     //
@@ -3665,7 +3671,7 @@ private impl Renderer
             {
                 lightsJob = profiler.beginJob("lights")
                 let mark  = profiler.beginJob("light grid", lightsJob)
-                renderer.lightGrid.buildWithSun(world, deref view, renderer.frameSun())
+                renderer.lightGrid.buildWithSun(world, deref view, renderer.frameSun(), refineTiles: true)
                 profiler.endJob(mark)
             })
 
@@ -3972,7 +3978,7 @@ private impl Renderer
             try .prepareTracedFrame(world, traced, toLight)
         }
 
-        .globalIllumination.setLighting(ref .rayScene)
+        try .globalIllumination.prepareTrace(.device, ref .rayScene)
         try .globalIllumination.writeConstants(.device)
         return true
     }

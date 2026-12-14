@@ -78,6 +78,11 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   ranges with coalescing, dedicated allocations from 32 MiB. Host-visible blocks stay mapped.
   `Device` memory is `DEVICE_LOCAL`, `Upload` is `HOST_VISIBLE`, `Readback` prefers
   `HOST_CACHED`.
+- Heaps: `createHeap` makes one dedicated `DEVICE_LOCAL` allocation for buffers or images.
+  `bufferMemory`, `textureMemory` and `targetMemory` read requirements without creating anything
+  (`vkGetDevice*MemoryRequirements`); `placeBuffer`, `placeTexture` and `placeTarget` bind at an
+  offset and own no memory. An aliased barrier never skips and adds `ALL_COMMANDS` and
+  `MEMORY_WRITE` to its source scope.
 - Initial data, `writeTexture` and `writeBuffer` go through transient staging memory into an
   upload command buffer, flushed before the next submission or read, with the barriers that order
   it after earlier work and before later work.

@@ -85,6 +85,11 @@ enum BarrierResource
 // levels from `level` and `faceCount` faces from `face`, which count the layers of a 2D array;
 // zero counts cover every remaining one, and a 3D texture has every slice in each level.
 //
+// A placed resource ([[Prism.IDevice.placeTexture]]) shares the memory of its heap with other
+// resources. At its first barrier after another resource used an overlapping range, `aliased`
+// makes the barrier wait for every earlier access to the memory, whatever resource made it; that
+// barrier also discards the content.
+//
 // A barrier whose `fromQueue` differs from its `toQueue` transfers the resource between queues:
 // it is recorded twice, at the end of the last list on `fromQueue` that uses the resource and at
 // the start of the first list on `toQueue`, whose submission waits for the first. Two barriers
@@ -111,6 +116,7 @@ struct Barrier
         fromQueue:      QueueKind    = .Graphics        // Queue that used the resource before.
         toQueue:        QueueKind    = .Graphics        // Queue that uses it after.
         discardContent: bool                            // Whether the content before the barrier may be lost.
+        aliased:        bool                            // Whether the barrier also waits for every earlier access to the memory of the resource, by any resource placed over it.
     }
 }
 

@@ -100,6 +100,30 @@ struct VulkanTexture
     live:         bool
 }
 
+// A heap: one dedicated allocation that placed buffers or images share.
+struct VulkanHeap
+{
+    allocation: VulkanAllocation
+    typeIndex:  u32
+    kind:       HeapKind
+    live:       bool
+}
+
+// The image a texture or one image of a target creates: its creation info, view type and aspect.
+struct VulkanImageInfo
+{
+    info:     VkImageCreateInfo
+    viewType: VkImageViewType
+    aspect:   VkImageAspectFlags
+}
+
+// Where a placed resource binds: a range of a heap.
+struct VulkanPlacement
+{
+    heap:   maybe *const VulkanHeap
+    offset: u64
+}
+
 // A target: the color images passes resolve to, the multisampled images they draw into when it
 // has several samples, and the depth image.
 struct VulkanTarget
@@ -468,6 +492,16 @@ impl VulkanDevice
         return ref .buffers[handle.id - 1]
     }
 
+    mtd heap(handle: HeapHandle, kind: HeapKind)->*VulkanHeap fail
+    {
+        if not handle.id or handle.id > .heaps.count or not .heaps[handle.id - 1].live or .heaps[handle.id - 1].kind != kind
+        {
+            fail Errors.BadParameterError{"the heap handle names no heap of this kind on this device"}
+        }
+
+        return ref .heaps[handle.id - 1]
+    }
+
     mtd texture(handle: TextureHandle)->*VulkanTexture fail
     {
         if not handle.id or handle.id > .textures.count or not .textures[handle.id - 1].live
@@ -549,8 +583,27 @@ impl VulkanDevice
         return (texture, Math.max(image.width >> view.level, 1), Math.max(image.height >> view.level, 1))
     }
 
+    // Returns the memory range `requirements` takes at `placement`, or fails when it does not fit
+    // the heap, its memory type or its alignment.
+    mtd const placedRange(placement: VulkanPlacement, requirements: VkMemoryRequirements)->VulkanAllocation fail
+    {
+        let heap      = unwrap placement.heap
+        let alignment = Math.max(requirements.alignment, 1)
+        if (requirements.memoryTypeBits & (1_u32 << heap.typeIndex)) == 0 or
+           placement.offset % alignment != 0 or
+           placement.offset + requirements.size > heap.allocation.size
+        {
+            fail Errors.BadParameterError{"a placed resource does not fit its heap: its memory type, its alignment or its range"}
+        }
+
+        return VulkanAllocation{memory: heap.allocation.memory, offset: placement.offset, size: requirements.size, placed: true}
+    }
+
     // Creates an image with its memory and its full view; every subresource starts `Undefined`.
-    mtd createImage(info: VkImageCreateInfo, viewType: VkImageViewType, aspect: VkImageAspectFlags, sharedColor: bool = false)->VulkanImage fail
+    //
+    // With a heap in `placement`, the image binds to the heap's memory from its offset instead of
+    // memory of its own.
+    mtd createImage(info: VkImageCreateInfo, viewType: VkImageViewType, aspect: VkImageAspectFlags, sharedColor: bool = false, placement: VulkanPlacement = {})->VulkanImage fail
     {
         var result: VulkanImage
         defer #fail .destroyImage(ref result)
@@ -565,9 +618,17 @@ impl VulkanDevice
         try check(.vkd.vkCreateImage(.device, ref createInfo, null, ref result.image), "vkCreateImage")
         var requirements: VkMemoryRequirements
         .vkd.vkGetImageMemoryRequirements(.device, result.image, ref requirements)
-        result.allocation = sharedColor ?
-                            try .allocateExternalImage(result.image, requirements) :
-                            try .memory.allocate(requirements, .Device, false)
+        if placement.heap
+        {
+            result.allocation = try .placedRange(placement, requirements)
+        }
+        else
+        {
+            result.allocation = sharedColor ?
+                                try .allocateExternalImage(result.image, requirements) :
+                                try .memory.allocate(requirements, .Device, false)
+        }
+
         try check(.vkd.vkBindImageMemory(.device, result.image, result.allocation.memory, result.allocation.offset), "vkBindImageMemory")
 
         result.format  = info.format
@@ -659,7 +720,7 @@ impl VulkanDevice
         var item = garbage
         item.retirement   = .retirement()
         item.afterUploads = .uploads != cast(VkCommandBuffer, 0)
-        for allocation in item.allocations
+        for allocation in item.allocations where not allocation.placed
         {
             .counters.retiringBytes += allocation.size
         }
@@ -753,7 +814,7 @@ impl VulkanDevice
         .vkd.vkDestroyPipelineLayout(.device, garbage.layout, null)
         .vkd.vkDestroyDescriptorSetLayout(.device, garbage.setLayout, null)
         .vkd.vkDestroyQueryPool(.device, garbage.queryPool, null)
-        for allocation in garbage.allocations
+        for allocation in garbage.allocations where not allocation.placed
         {
             .counters.retiringBytes -= allocation.size
             .memory.free(allocation)

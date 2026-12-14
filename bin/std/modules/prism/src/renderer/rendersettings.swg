@@ -308,6 +308,7 @@ struct RenderSettings
         #[Gui.Properties.Category("Performance")]
         drawsPerList: u32 = 2048     // Fewest draws a part of a pass records when a pass of many draws is recorded and translated in parallel parts; zero records every pass whole. With `balanceLists`, only until the pass is measured.
         balanceLists: bool = true     // Whether a measured pass of many draws is cut into parts of equal measured cost, sized to the workers, instead of parts of `drawsPerList` draws.
+        aliasTransients: bool = true     // Whether the transient targets, textures and buffers of a frame whose lifetimes do not overlap share memory, leaving a transient undefined after its last pass; see [[Prism.TransientMemoryStats]].
         #[Gui.Properties.After("neutralLighting")]
         solarSky: SolarSkySettings     // Procedural atmosphere and primary direct sun, enabled by default.
     }

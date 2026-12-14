@@ -170,6 +170,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on Intel Arc at 1280x720, 50–51 million visible triangles took 38–52 ms at the
   median with 100 and 1,024 terrain tiles. Culling, draw preparation and command recording cost
   more CPU time with 1,024 tiles. [Scale report](../docs/reports/prism/intel-arc-scale.md)
+- Evidence: a single-pass opaque terrain prototype took 25.9–26.7 ms at the median for 50 million
+  triangles, against 47.6–47.7 ms with the prepass. Fixed and moving camera captures matched byte
+  for byte under Vulkan validation.
+  [Terrain experiments](../docs/reports/prism/intel-arc-scale.md#terrain-geometry-experiments)
 - Outcome: opaque draw keys sort by pipeline, then primitive. `recordDraws` draws a run of keys
   that differ only by their instance (same primitive, level, crossfade and caster offset) as one
   instanced draw; the vertex stage reads each instance from a per-view, per-frame-slot upload
@@ -283,7 +287,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `tests/cases/integration/encoding.swg` (a pass split in four on a 4x multisampled target gives
   the pixels of the whole pass in order and in parallel; invalid sequences are refused; a lit
   frame with blended surfaces split into parts of seven draws is bit-identical to the whole
-  frame, same draws, at least 24 more lists, no validation message).
+  frame, same draws, at least 24 more lists, no state mismatch, no validation message).
 - Evidence (split passes): Release `prismbench <scene> out.png 640 360 10`, lavapipe, 4 cores
   shared at a load average of 3 to 20 (the machine rebooted mid-campaign), builds alternated
   run by run. NodePerformanceTest `submit` in the quietest runs: 27 to 32 ms before, 20 to 24 ms
@@ -302,8 +306,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `vkQueueSubmit2` path marks the suspension before checking the resumption (their main branch
   fixed the order). The device drops that one message; `submit` checks the rule itself. Remove
   the filter once the installed layer carries the fix.
-- Lead: a steady frame of the encoding test grid with a sun and blended cubes counts one
-  `stateMismatches`, split or not; the plain grid counts none. Find the barrier.
 - Outcome (balanced parts): with `RenderSettings.balanceLists` (on by default), a measured split
   pass is no longer cut every `drawsPerList` draws. `GraphBalance` (`src/renderer/graphbalance.swg`)
   keeps, per pass name and ordinal, the commands recorded per item in sixteen slices of the item
@@ -1088,6 +1090,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on Intel Arc at 1280x720, 10,000 point lights over a 100 m square took 1.07 ms
   median for CPU clustering and 49.20 ms for forward shading. The cluster build is a smaller
   cost than shading at this density. [Scale report](../docs/reports/prism/intel-arc-scale.md)
+- Evidence: finer screen tiles for dense, compact lights cut the forward median by 60–65% at
+  1,000 lights and the 10,000-light forward p95 from 92–103 to about 54 ms on Intel Arc. The
+  two grids produce identical images at two exposures.
+  [Paired runs](../docs/reports/prism/intel-arc-scale.md#adaptive-tiles-for-dense-lighting)
+- Evidence: on Intel Arc the Vulkan point-light share assertion in `integration/lights.swg`
+  fails on both the clustered-light change and its `9d5e403e5d` baseline. Isolate the cause
+  before using that assertion as a hardware photometry reference.
 - Decision: the light data is one upload-memory storage buffer of 16-byte texels (header,
   lights, shadow views, cluster ranges, light indices) indexed through the push constants, the
   same for the opaque, transparent and a future compute resolve; the atlas is a Depth32Float
@@ -3804,6 +3813,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   tested ray budgets. Software traversal produced diffuse bounce. The Cornell comparison failed
   on the same adapter, and the isolated one-triangle query returned a zero result.
   [Ray-query measurements](../docs/reports/prism/intel-arc-ray-queries.md#sponza-diffuse-gi)
+- Evidence: compiling only software traversal for frames without a top-level acceleration
+  structure reduced Sponza's median probe trace by 6.6–7.1% on Intel Arc across two cameras
+  and two ray budgets. The renderer selects the traversal pipeline from the acceleration
+  structure available to the frame.
 - Next: isolate the one-triangle failure on Intel before comparing traversal cost. Measure the
   software path on a ray-query-free device. Add parallax-corrected reflection captures and
   offline-baked probes for static scenes.
@@ -3919,10 +3932,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the G-buffer run on graphics. In a multi-view batch, ray builds read uploads and reuse
   acceleration structures read by earlier views on that queue. On Sponza's atrium at 640x360 High, lavapipe spends
   about 60 ms tracing probes and 51 ms drawing the G-buffer. It exposes one queue.
-  Reuse of transient handles requires matching descriptions and the same queue at handover.
-  Vulkan allocations remain separate even when resource lifetimes do not overlap. On first use
-  of an imported resource the graph starts on the consuming queue. Its wait list covers only
-  producers declared in the same frame; Vulkan uploads run outside that graph on graphics.
+  On first use of an imported resource the graph starts on the consuming queue. Its wait list
+  covers only producers declared in the same frame; Vulkan uploads run outside that graph on graphics.
+- Transient memory is aliased by lifetime: `RenderSettings.aliasTransients` (on by default) places
+  each transient used on one queue in a device heap per queue and kind, at the lowest offset free
+  of resources whose passes overlap. The first barrier of a placed resource discards its content
+  and, where earlier resources shared its memory, waits for every earlier access. Heaps grow by
+  replacement and the replaced heap is destroyed once no pooled resource uses it.
+  `Renderer.transientMemoryStats` reports the bytes of the frame's transients, the bytes live at
+  its busiest pass, the bytes its transients occupy and the heap bytes. At 640x360 on lavapipe,
+  transient bytes fell from 17.1 to 12.9 MB on the vitrine at Medium (busiest pass 11.6 MB), from
+  31.5 to 23.1 MB on the vitrine at High, from 13.7 to 12.5 MB on Sponza at Medium and from 26.6 to
+  22.7 MB on Sponza at High (busiest pass 21.4 MB), with no state mismatch, no validation or
+  synchronization message and no allocation in a steady frame.
 - Evidence: an Intel Arc prototype overlapped the G-buffer with probe relocation and atlas blends
   by 0.65–0.69 ms in the recorded frames, with clean synchronization validation. Its image varied
   between compute runs while the graphics controls matched.
@@ -3930,10 +3952,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Next: validate upload-to-build and previous-frame read-to-rebuild dependencies for the ray
   scene on distinct queue families. Isolate the blend mismatch, including the previous frame's
   reads, before comparing total frame time on hardware.
-  Measure peak transient memory and implement aliasing by lifetime without extending resource
-  usage across frames.
+  Heaps only grow, so a resize keeps the largest heap; resources used on several queues are not
+  placed, and the aliasing wait covers all earlier commands rather than the passes that used the memory.
 - Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on
-  Sponza with all lighting on, and the peak transient memory of a frame is reported and lower.
+  Sponza with all lighting on.
 - Related: std.prism.009, std.prism.026, std.prism.029
 
 ### std.prism.045 — Cut the cost of shading each pixel

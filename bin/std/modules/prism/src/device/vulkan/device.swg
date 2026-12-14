@@ -153,6 +153,7 @@ struct VulkanDevice
     samplers:   Array!{VkSampler}
     queryPools: Array!{VulkanQueryPool}
     structures: Array!{VulkanStructure}
+    heaps:      Array!{VulkanHeap}
 
     shaderCache:    Vulkan.Shader.Cache
     shaderFeatures: String     // Device features in every shader key.
@@ -891,6 +892,11 @@ internal impl VulkanDevice
         for index in .structures.count
         {
             device.destroyAccelerationStructure({cast(u32, index + 1)})
+        }
+
+        for index in .heaps.count
+        {
+            device.destroyHeap({cast(u32, index + 1)})
         }
 
         .collect(true)

@@ -339,3 +339,65 @@ func foggySphere(gpu: IDevice, scene: *const Scene, volumes: u32)->f32 fail
     let fog   = expect foggySphere(gpu, ref scene, 1)
     Swag.require(fog > clear * 1.2, "a fog volume does not add density to the volumetric fog")
 }
+
+// A ground under a sun straight above, in a medium the sky does not light.
+func sunnyGround()->Scene
+{
+    var result = foggyLamp()
+    result.lights[0] = Light{kind: .Directional, intensity: 3}
+    let down = ref result.nodes[1]
+    down.hasMatrix = false
+    down.rotation  = Quaternion.fromAxisAngle({1, 0, 0}, Angle.fromDegrees(-90).radians)
+    return result
+}
+
+// Renders the ground under a layer of fog, the surfaces dimmed by the layer or not, and returns
+// the red code at the center of the image.
+func layeredGround(gpu: IDevice, scene: *const Scene, dims: bool)->u8 fail
+{
+    var renderer = try Renderer.create(gpu)
+    renderer.settings.setQuality(.Medium)
+    renderer.settings.screenSpace.diffuse.enabled = false
+    renderer.settings.autoExposure.enabled        = false
+    renderer.settings.toneMapper                  = .Clamp
+    renderer.settings.environmentIntensity        = 0
+    renderer.settings.solarSky.enabled            = false
+    renderer.settings.volumetricFog.enabled       = true
+    renderer.settings.volumetricFog.density       = 0.4
+    renderer.settings.volumetricFog.heightFalloff = 0.5
+    renderer.settings.volumetricFog.noiseStrength = 0
+    renderer.settings.volumetricFog.ambient       = 0
+    renderer.settings.volumetricFog.dimsSunlight  = dims
+    try renderer.upload(scene)
+    var world: RenderWorld
+    world.extract(scene)
+
+    var camera: OrbitCamera
+    camera.distance    = 3
+    camera.pitch       = Angle.fromDegrees(60)
+    camera.sceneRadius = 12
+    let target = try gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
+    try renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let image = try gpu.readTarget(target)
+    return image.pixelColor(32, 24).r
+}
+
+// With dimsSunlight, a ground under a layer of fog receives the sunlight the layer lets through:
+// less than it does without.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features()) or not gpu.features().volumeTextures
+    {
+        return
+    }
+
+    let scene  = sunnyGround()
+    let bright = expect layeredGround(gpu, ref scene, false)
+    let dimmed = expect layeredGround(gpu, ref scene, true)
+    Swag.require(cast(s32, dimmed) + 10 < cast(s32, bright), "the fog does not dim the sunlight on surfaces")
+}

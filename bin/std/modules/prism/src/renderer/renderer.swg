@@ -3720,6 +3720,12 @@ private impl Renderer
             }
         }
 
+        // Surfaces under the volumetric fog receive the directional light its height profile lets
+        // through, up to the same reach as the fog's own light.
+        let fog = ref .settings.volumetricFog
+        .lightGrid.header.medium = fog.enabled and fog.dimsSunlight and fog.density > 0
+            ? Vector4{fog.density, fog.baseHeight, Math.max(fog.heightFalloff, 0), Math.max(fog.maxDistance, 0.01)}
+            : Vector4{}
         try .lightGrid.upload(.device)
     }
 

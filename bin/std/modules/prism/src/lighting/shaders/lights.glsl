@@ -60,13 +60,14 @@ const uint  LightDisk        = 5u;
 const uint  LightNoShadow    = 0xFFFFFFFFu;
 const float LightPi          = 3.14159265358979;
 
-// The header: the first thirteen texels.
+// The header: the first fourteen texels.
 vec4  lightViewDepthRow()  { return uintBitsToFloat(lightTexel(0u)); }   // dot(vec4(p, 1), row) is the depth of p in front of the camera.
 vec4  lightClusterScale()  { return uintBitsToFloat(lightTexel(1u)); }   // Tiles per pixel in X and Y, then the scale and bias of the slice of a log depth.
 uvec4 lightClusterCounts() { return lightTexel(2u); }                    // Tiles across, tiles down, slices, directional lights.
 uvec4 lightSections()      { return lightTexel(3u); }                    // First texel of the lights, the shadow views, the clusters, the light indices.
 uvec4 lightDirectional(uint slot) { return lightTexel(4u + slot); }      // Light index, first shadow view, cascade count.
 vec4  lightShadowParams()  { return uintBitsToFloat(lightTexel(12u)); }  // One over the atlas size, the atlas size, the filter radius, the widest soft filter, in texels.
+vec4  lightMedium()        { return uintBitsToFloat(lightTexel(13u)); }  // Fog density at the base height, base height, height falloff, reach; zero density for none.
 
 // One light: six texels of the light data.
 struct SceneLight
@@ -775,9 +776,35 @@ vec3 lightShadowView(uint view, vec3 worldPosition, vec3 normal, mat2x3 footprin
     return vec3(lit);
 }
 
+// Returns the transmittance of the volumetric fog's height profile (lightMedium) from
+// `worldPosition` toward a directional light along the unit `towardLight`, over the fog's reach:
+// constant below the base height, decaying exponentially above it, as the fog's own light
+// (renderer/shaders/volumetricfog.comp) finds it.
+float lightMediumTransmittance(vec3 worldPosition, vec3 towardLight)
+{
+    vec4 medium = lightMedium();
+    if (medium.x <= 0.0)
+        return 1.0;
+
+    float distance = medium.w;
+    float below = worldPosition.y - medium.y;
+    float level = 0.0;
+    if (medium.z > 0.0 && below < 0.0)
+    {
+        level = towardLight.y > 0.0 ? min(-below / towardLight.y, distance) : distance;
+        distance -= level;
+        below = 0.0;
+    }
+
+    float rate = medium.z * towardLight.y;
+    float decayed = abs(rate * distance) < 1e-4 ? distance : (1.0 - exp(-rate * distance)) / rate;
+    float density = medium.z > 0.0 ? medium.x * exp(-max(below, 0.0) * medium.z) : medium.x;
+    return exp(-(medium.x * level + density * decayed));
+}
+
 // Returns the fraction of `light` that reaches `worldPosition` past the shadow casters, one
 // without a shadow. Directional shadows select the finest usable window in light space.
-vec3 lightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
+vec3 lightCasterVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
 {
     if (light.shadowView == LightNoShadow)
         return vec3(1.0);
@@ -825,6 +852,15 @@ vec3 lightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 f
     float coverage;
     vec3 lit = lightShadowView(view, worldPosition, normal, footprint, distance, radius, 0.0, coverage);
     return lit.x < 0.0 ? vec3(1.0) : lit;
+}
+
+// Returns the fraction of `light` that reaches `worldPosition` past the shadow casters, one
+// without a shadow, and for a directional light past the fog's height profile. Directional
+// shadows select the finest usable window in light space.
+vec3 lightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
+{
+    float medium = light.kind == LightDirectional ? lightMediumTransmittance(worldPosition, -light.direction) : 1.0;
+    return lightCasterVisibility(light, worldPosition, normal, footprint, viewDepth) * medium;
 }
 
 float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)

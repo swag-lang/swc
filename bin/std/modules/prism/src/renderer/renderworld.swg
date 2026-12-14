@@ -217,7 +217,7 @@ internal impl DrawItem
 // [[Prism.RenderWorld.add]], [[Prism.RenderWorld.setTransform]] and [[Prism.RenderWorld.remove]]
 // change single instances, as simulation or streaming does. The world records the slots each
 // change touches, so whatever mirrors the instances, the renderer's GPU copy or a world on
-// another thread, copies those slots and not the whole world.
+// another thread through a [[Prism.WorldHandoff]], copies those slots and not the whole world.
 // A new instance takes the lowest free slot, and the free slots at the end are dropped, so a
 // world that many instances left walks no long run of empty slots; the handles of the other
 // instances stay valid. The world refers to meshes by their index in the scene it was extracted

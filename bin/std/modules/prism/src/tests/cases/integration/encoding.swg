@@ -489,6 +489,7 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
     let after = device.stats()
     var result: #returntype
     result.stats.draws              = after.draws - before.draws
+    result.stats.drawnInstances     = after.drawnInstances - before.drawnInstances
     result.stats.parallelLists      = after.parallelLists - before.parallelLists
     result.stats.stateMismatches    = after.stateMismatches - before.stateMismatches
     result.stats.validationMessages = after.validationMessages - before.validationMessages
@@ -504,8 +505,8 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
 
 // A frame whose shadow, depth, forward and transparent passes are split into parts of a few
 // draws gives the image of the frame that records each pass whole, bit for bit, with the same
-// draws and barriers, many more lists translated in parallel, and nothing for the validation layer
-// to report.
+// instances drawn (a part boundary may cut an instanced run in two), many more lists translated
+// in parallel, and nothing for the validation layer to report.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -517,7 +518,8 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
     litAndBlended(ref scene, 16)
     let whole = splitFrame(device, ref scene, 0)
     let split = splitFrame(device, ref scene, 7)
-    Swag.require(whole.stats.draws > 64 * 3 and split.stats.draws == whole.stats.draws)
+    Swag.require(whole.stats.drawnInstances > 64 * 3 and split.stats.drawnInstances == whole.stats.drawnInstances)
+    Swag.require(split.stats.draws >= whole.stats.draws)
     Swag.require(split.stats.parallelLists >= whole.stats.parallelLists + 3 * (64 / 7 - 1))
     Swag.require(split.stats.stateMismatches == whole.stats.stateMismatches and split.stats.validationMessages == 0)
     Swag.require(sameImage(split.image, whole.image))

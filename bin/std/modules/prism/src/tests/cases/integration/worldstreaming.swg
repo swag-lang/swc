@@ -104,16 +104,16 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     Swag.require(frontState.occlusion.usable and frontState.occlusion.hidden == HiddenInstances)
     Swag.require(sideState.occlusion.usable and sideState.occlusion.hidden == 0)
     Swag.require(images.images[0].demand == UnseenDemand and images.images[0].residentBytes == 0)
-    let beforeCull = device.stats().draws
+    let beforeCull = device.stats().drawnInstances
     expect renderer.renderViews(ref world, views)
-    let withCull = device.stats().draws - beforeCull
+    let withCull = device.stats().drawnInstances - beforeCull
     Swag.require(frontState.occludedDraws == HiddenInstances and sideState.occludedDraws == 0)
     let culledFront = expect gpu.readTarget(front)
     let culledSide  = expect gpu.readTarget(side)
     expect renderer.resetView(views[0].view)
-    let beforeReference = device.stats().draws
+    let beforeReference = device.stats().drawnInstances
     expect renderer.renderViews(ref world, views)
-    let withoutCull = device.stats().draws - beforeReference
+    let withoutCull = device.stats().drawnInstances - beforeReference
     Swag.require(frontState.occludedDraws == 0 and withoutCull == withCull + 2 * HiddenInstances)
     let unculledFront = expect gpu.readTarget(front)
     let unculledSide  = expect gpu.readTarget(side)
@@ -195,18 +195,18 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     world.placeItem(wall, scaleWall, Matrix4x4.createTranslation({1.9, 0, 1.75}))
     world.notePlacementChange()
     Swag.require(world.depthRevision == revision)
-    let beforePartial = device.stats().draws
+    let beforePartial = device.stats().drawnInstances
     expect renderer.renderViews(ref world, views)
-    let partialDraws = device.stats().draws - beforePartial
+    let partialDraws = device.stats().drawnInstances - beforePartial
     let hiddenPartial = frontState.occludedDraws
     Swag.require(frontState.occlusion.usable and frontState.occlusion.hidden == HiddenInstances and
                  hiddenPartial > 0 and hiddenPartial < HiddenInstances)
     let partlyRevealed = expect gpu.readTarget(front)
     expect renderer.resetView(views[0].view)
-    let beforePartialReference = device.stats().draws
+    let beforePartialReference = device.stats().drawnInstances
     expect renderer.renderViews(ref world, views)
     let partialReference = expect gpu.readTarget(front)
-    Swag.require(device.stats().draws - beforePartialReference == partialDraws + 2 * hiddenPartial)
+    Swag.require(device.stats().drawnInstances - beforePartialReference == partialDraws + 2 * hiddenPartial)
     requireOcclusionFrame(ref partlyRevealed, ref partialReference)
     Swag.require(partlyRevealed.pixels.toSlice() != covered.pixels.toSlice())
 

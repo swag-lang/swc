@@ -313,6 +313,7 @@ impl VulkanDevice
     {
         let counters = ref .counters
         counters.draws              += counts.draws
+        counters.drawnInstances     += counts.drawnInstances
         counters.pipelineBinds      += counts.pipelineBinds
         counters.vertexBufferBinds  += counts.vertexBufferBinds
         counters.indexBufferBinds   += counts.indexBufferBinds
@@ -673,12 +674,15 @@ impl VulkanEncoder
         case .Draw:
             try .prepareDraw()
             .counts.draws += 1
+            .counts.drawnInstances += 1
             vkd.vkCmdDraw(.commands, command.count, 1, command.first, 0)
 
         case .DrawIndexed:
             try .prepareDraw()
+            let instances = command.instances ? command.instances : 1
             .counts.draws += 1
-            vkd.vkCmdDrawIndexed(.commands, command.count, command.instances ? command.instances : 1, command.first, command.baseVertex, 0)
+            .counts.drawnInstances += instances
+            vkd.vkCmdDrawIndexed(.commands, command.count, instances, command.first, command.baseVertex, 0)
 
         case .DrawIndirect, .DrawIndexedIndirect:
             try .prepareDraw()

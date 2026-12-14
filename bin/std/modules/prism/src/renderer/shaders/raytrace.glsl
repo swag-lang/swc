@@ -121,7 +121,8 @@ uint probeSourceSheet = TraceNone;
 bool traceThroughGlass = false;
 TraceHit traceGlassSheet;
 #ifdef TRACE_GLASS_REFLECTION
-float traceSecondGlassDistance;
+TraceHit traceSecondGlassSheet;
+float traceThirdGlassDistance;
 #endif
 #endif
 
@@ -357,17 +358,31 @@ bool traceEarlier(uint instance, uint triangle, TraceHit hit)
 }
 
 #ifdef TRACE_THIN_GLASS
+void traceKeepNearerGlass(inout TraceHit nearest, inout TraceHit candidate)
+{
+    if (candidate.t < nearest.t ||
+        (candidate.t == nearest.t && traceEarlier(candidate.instance, candidate.triangle, nearest)))
+    {
+        TraceHit previous = nearest;
+        nearest = candidate;
+        candidate = previous;
+    }
+}
+
 void traceRememberGlass(TraceHit candidate)
 {
+    traceKeepNearerGlass(traceGlassSheet, candidate);
 #ifdef TRACE_GLASS_REFLECTION
-    // Keep the second distance so the glass pass can reject a path beyond its one-sheet budget,
-    // even when a nearer opaque hit is found after the panes.
-    if (candidate.instance != traceGlassSheet.instance || candidate.t != traceGlassSheet.t)
-        traceSecondGlassDistance = min(traceSecondGlassDistance, max(candidate.t, traceGlassSheet.t));
+    // Keep the two nearest sheets and the distance of the first omitted one. The final opaque
+    // hit decides how many of these sheets are on the reflected leg.
+    if (candidate.instance == TraceNone ||
+        (candidate.instance == traceGlassSheet.instance && candidate.t == traceGlassSheet.t))
+        return;
+
+    traceKeepNearerGlass(traceSecondGlassSheet, candidate);
+    if (candidate.instance != traceSecondGlassSheet.instance || candidate.t != traceSecondGlassSheet.t)
+        traceThirdGlassDistance = min(traceThirdGlassDistance, candidate.t);
 #endif
-    if (candidate.t < traceGlassSheet.t ||
-        (candidate.t == traceGlassSheet.t && traceEarlier(candidate.instance, candidate.triangle, traceGlassSheet)))
-        traceGlassSheet = candidate;
 }
 #endif
 
@@ -819,18 +834,30 @@ vec3 traceFresnel(vec3 f0, float cosine)
 }
 
 #ifdef TRACE_THIN_GLASS
-// A smooth sheet of zero thickness transmits along the original direction. Apply its tint
-// and dielectric transmission only if the pane is before the ray's opaque hit or endpoint.
+// A smooth sheet of zero thickness transmits along the original direction.
+vec3 traceThinSheetTransmission(TraceHit sheet, vec3 direction)
+{
+    TraceSurface glass = traceSurface(sheet, direction);
+    float ior = max(traceMaterialIor(glass.material), 0.0);
+    float f0 = (ior - 1.0) / (ior + 1.0);
+    float fresnel = ior != 1.0 ? traceFresnel(vec3(f0 * f0), abs(dot(glass.normal, direction))).r * clamp(glass.specular, 0.0, 1.0) : 0.0;
+    return clamp(glass.baseColor, 0.0, 1.0) * (1.0 - fresnel);
+}
+
 vec3 traceThinGlassTransmission(float distance, vec3 direction)
 {
     if (traceGlassSheet.instance == TraceNone || traceGlassSheet.t >= distance)
         return vec3(1.0);
 
-    TraceSurface glass = traceSurface(traceGlassSheet, direction);
-    float ior = max(traceMaterialIor(glass.material), 0.0);
-    float f0 = (ior - 1.0) / (ior + 1.0);
-    float fresnel = ior != 1.0 ? traceFresnel(vec3(f0 * f0), abs(dot(glass.normal, direction))).r * clamp(glass.specular, 0.0, 1.0) : 0.0;
-    return clamp(glass.baseColor, 0.0, 1.0) * (1.0 - fresnel);
+#ifdef TRACE_GLASS_REFLECTION
+    vec3 transmission = vec3(1.0);
+    int total = traceSecondGlassSheet.t < distance ? 2 : 1;
+    for (int layer = 0; layer < total; layer++)
+        transmission *= traceThinSheetTransmission(layer == 0 ? traceGlassSheet : traceSecondGlassSheet, direction);
+    return transmission;
+#else
+    return traceThinSheetTransmission(traceGlassSheet, direction);
+#endif
 }
 #endif
 

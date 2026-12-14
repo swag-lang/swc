@@ -787,7 +787,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
                  "the cropped reflection grid loses the panel at the edge of the view")
 }
 
-// The off-screen panel is visible through a second pane on the reflected leg of the ray.
+// The off-screen panel is visible through thin sheets on the reflected leg of the ray.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -818,9 +818,25 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     Swag.require(direct.x > 0.01 and tinted.x > 0.18 * direct.x and tinted.x < 0.29 * direct.x,
                  "the glass reflection loses the panel or its tint through the second pane")
 
-    addSquare(ref scene, 0.28, 0, 2, Angle.fromDegrees(-90).radians, translation: {1.4, 0, 0.51})
+    scene.materials.add(Prism.Material{baseColor: {0.75, 0.4, 0.8, 1}, metallic: 0, roughness: 0, transmission: 1})
+    addSquare(ref scene, 0.28, 0, 3, Angle.fromDegrees(-90).radians, translation: {1.4, 0, 0.51})
     let stacked = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
-    Swag.require(stacked.r < 3, "the glass reflection omits a sheet beyond its transmission budget")
+    let stackedLinear = stacked.toLinear()
+    Swag.require(stackedLinear.x > 0.60 * tinted.x and stackedLinear.x < 0.82 * tinted.x,
+                 "the reflection loses the panel or its combined tint through two thin sheets")
+    swap(ref scene.roots[2], ref scene.roots[3])
+    let reversed = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    Swag.require(reversed == stacked, "submission order changes the tint of the two thin sheets")
+    swap(ref scene.roots[2], ref scene.roots[3])
+
+    addSquare(ref scene, 0.28, 0, 2, Angle.fromDegrees(-90).radians, translation: {1.7, 0, 0.62})
+    let capped = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    Swag.require(capped.r < 3, "the glass reflection omits a sheet beyond its transmission budget")
+    scene.roots.removeBack()
+
+    scene.nodes[3].translation = {2.6, 0, 0.95}
+    let firstOnly = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64).toLinear()
+    Swag.require(Math.abs(firstOnly.x - tinted.x) < 0.002, "a second sheet beyond the hit changes its tint")
     scene.roots.removeBack()
 
     scene.materials[2].transmission = 0

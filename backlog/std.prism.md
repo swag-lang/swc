@@ -858,11 +858,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   from 0.0495 to 0.0449 on the plain GLB and from 0.0495 to 0.0456 on the KTX-BasisU variant. The
   vase, hurricane candle holder and commercial refrigerator have the same scores.
   [ChronographWatch GLB and reference image](../tools/render-benchmark/README.md#modern-material-references)
-- The forward glass reflection uses the same thin-sheet transmission for a single sheet on
-  the reflected leg. The off-screen panel control retains 79 percent of its green radiance
-  through the tinted sheet, against 83 percent in Cycles. Paths with two or more sheets before
-  the hit and paths through rough or thick glass still use the forward fallback. Keep those
-  cases distinct when comparing multiple panes with a fixed ray budget.
+- The forward glass reflection accumulates the tint and Fresnel transmission of up to two
+  thin sheets on the reflected leg. The off-screen panel control retains 79 percent of its
+  green radiance through one sheet against 83 percent in Cycles, and 44 percent through two
+  against 60 percent in Cycles. Paths with three or more sheets before the hit and paths through
+  rough or thick glass still use the forward fallback. Keep those cases distinct when comparing
+  multiple panes with a fixed ray budget.
 - On Mesa lavapipe 25.0.7 the watch clasp's anisotropic base-color fetch returns a non-finite
   value over 1,078 pixels. Those pixels render white even with the environment intensity at zero.
   The same executable and GLB on lavapipe 26.1.6 give black at zero intensity and a finite silver

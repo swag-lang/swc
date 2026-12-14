@@ -161,12 +161,13 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
     vec3 start = traceOffset(receiver.position, receiver.geometric, reflected);
     float reach = uintBitsToFloat(passTables.y);
     traceGlassSheet = TraceHit(reach, TraceNone, 0u, vec2(0.0));
-    traceSecondGlassDistance = reach;
+    traceSecondGlassSheet = traceGlassSheet;
+    traceThirdGlassDistance = reach;
     traceThroughGlass = true;
     TraceHit target = traceHardware(start, reflected, reach, false);
     traceThroughGlass = false;
     bool sky = target.instance == TraceNone;
-    if (traceSecondGlassDistance < target.t ||
+    if (traceThirdGlassDistance < target.t ||
         (sky ? traceGlassSheet.instance == TraceNone : (glassHitFlags(target) & TraceSpecularTransmission) != 0u))
     {
         if (temporal)

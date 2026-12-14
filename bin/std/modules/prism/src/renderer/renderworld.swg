@@ -245,6 +245,7 @@ struct RenderWorld
     deformFirst:    Array!{u32}         // First element of the slot's range.
     deformCapacity: Array!{u32}         // Elements the range holds.
     jointCounts:    Array!{u32}         // Joint matrices of the slot, zero when not skinned.
+    jointSkins:     Array!{u32}         // Skin of the uploaded scene whose inverse bind matrices complete the slot's joint poses, `NoSkin` when the range holds joint matrices.
     weightCounts:   Array!{u32}         // Morph weights of the slot, zero when not morphed.
     deformation:    Array!{Vector4}     // Joint matrices and morph weights of every slot.
 
@@ -388,7 +389,8 @@ impl RenderWorld
     // and `weightCount` morph weights.
     //
     // The joint matrices start as the identity and the weights as zero; set them with
-    // [[Prism.RenderWorld.setJointMatrices]] and [[Prism.RenderWorld.setMorphWeights]], and the box
+    // [[Prism.RenderWorld.setJointMatrices]], or the joint poses with
+    // [[Prism.RenderWorld.setJointPoses]], and [[Prism.RenderWorld.setMorphWeights]], and the box
     // the deformation keeps the mesh in with [[Prism.RenderWorld.setLocalBounds]].
     mtd addDeformed(mesh: u32, transform: Matrix4x4, jointCount, weightCount: u32)->InstanceHandle
     {
@@ -413,6 +415,7 @@ impl RenderWorld
             .deformFirst.add(0)
             .deformCapacity.add(0)
             .jointCounts.add(0)
+            .jointSkins.add(NoSkin)
             .weightCounts.add(0)
 
             // A dropped slot keeps its generation, so its old handles never name the new instance.
@@ -540,6 +543,7 @@ impl RenderWorld
         .deformFirst.clear()
         .deformCapacity.clear()
         .jointCounts.clear()
+        .jointSkins.clear()
         .weightCounts.clear()
         .deformation.clear()
         .deformedNodes.clear()
@@ -740,6 +744,7 @@ internal impl RenderWorld
         .deformFirst.resize(count)
         .deformCapacity.resize(count)
         .jointCounts.resize(count)
+        .jointSkins.resize(count)
         .weightCounts.resize(count)
     }
 

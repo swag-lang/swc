@@ -3,16 +3,18 @@
 // vertices with the same code. `deformVertex` moves a vertex first by its morph targets, then
 // blends it by its joints.
 //
-// Deformation data lives in two arrays of four-float elements, read by element index: the
-// frame's deformation (every instance's joint matrices, three elements each, then its morph
-// weights, four per element) and the primitive's morph offsets. Both are storage buffers of the
-// bindless buffer table, named by the entries in `deformBuffers`.
+// Deformation data lives in arrays of four-float elements, read by element index: the frame's
+// deformation (every instance's joint matrices, three elements each, then its morph weights, four
+// per element), the primitive's morph offsets, and the primitive's joint influences past the first
+// four. All are storage buffers of the bindless buffer table, named by the entries in
+// `deformBuffers`.
 
 BLOCK(2, 1) uniform Deform
 {
     ivec4 deformRange;     // First joint element, joint count, first weight element, morph target count.
     ivec4 morphLayout;     // Vertex count, elements per vertex and target, then the element of the normal and of the tangent offsets, -1 when absent; position offsets come first when present.
-    uvec4 deformBuffers;   // Buffer table entries of the frame's joint matrices and morph weights, then of the position, normal and tangent offsets, per target, then vertex, then of the previous frame's joint matrices and morph weights.
+    uvec4 deformBuffers;   // Buffer table entries of the frame's joint matrices and morph weights, then of the position, normal and tangent offsets, per target, then vertex, then of the previous frame's joint matrices and morph weights, then of the further influences.
+    ivec4 skinLayout;      // Influence sets past the first: four joints, then their four weights, set by set for each vertex.
 };
 
 PRISM_BUFFER(DeformationElements) { vec4 elements[]; } PRISM_BUFFER_INSTANCE(prismDeformationBuffers);
@@ -30,6 +32,24 @@ float morphWeight(uint frameBuffer, int target)
     vec4 weights = deformationElement(frameBuffer, deformRange.z + target / 4);
     int lane     = target % 4;
     return lane == 0 ? weights.x : lane == 1 ? weights.y : lane == 2 ? weights.z : weights.w;
+}
+
+// Adds to the three columns the joint matrices of `joints` weighted by `weights`.
+void addInfluences(uint frameBuffer, vec4 joints, vec4 weights, inout vec4 column0, inout vec4 column1, inout vec4 column2)
+{
+    for (int influence = 0; influence < 4; ++influence)
+    {
+        float weight = weights[influence];
+        if (weight == 0.0)
+        {
+            continue;
+        }
+
+        int joint = deformRange.x + int(joints[influence]) * 3;
+        column0 += weight * deformationElement(frameBuffer, joint);
+        column1 += weight * deformationElement(frameBuffer, joint + 1);
+        column2 += weight * deformationElement(frameBuffer, joint + 2);
+    }
 }
 
 // Moves a vertex by the joint matrices and morph weights of the frame array `frameBuffer`.
@@ -70,18 +90,11 @@ void deformVertexWith(uint frameBuffer, inout vec3 position, inout vec3 normal, 
         vec4 column0 = vec4(0.0);
         vec4 column1 = vec4(0.0);
         vec4 column2 = vec4(0.0);
-        for (int influence = 0; influence < 4; ++influence)
+        addInfluences(frameBuffer, inJoints, inWeights, column0, column1, column2);
+        for (int set = 0; set < skinLayout.x; ++set)
         {
-            float weight = inWeights[influence];
-            if (weight == 0.0)
-            {
-                continue;
-            }
-
-            int joint = deformRange.x + int(inJoints[influence]) * 3;
-            column0 += weight * deformationElement(frameBuffer, joint);
-            column1 += weight * deformationElement(frameBuffer, joint + 1);
-            column2 += weight * deformationElement(frameBuffer, joint + 2);
+            int element = (gl_VertexIndex * skinLayout.x + set) * 2;
+            addInfluences(frameBuffer, deformationElement(deformBuffers.w, element), deformationElement(deformBuffers.w, element + 1), column0, column1, column2);
         }
 
         mat3 linear = mat3(column0.x, column1.x, column2.x,

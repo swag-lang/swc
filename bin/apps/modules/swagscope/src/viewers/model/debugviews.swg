@@ -110,12 +110,11 @@ impl DebugViews
         let placed = placements(scene)
         var frame: Prism.DebugDraw.Frame
         .writeBounds(ref frame, scene, placed)
-        .bounds = .overlay.addBatch(ref frame)
+        .bounds = .overlay.addBatch(ref frame, settings.isOn(.Bounds))
         .writeNormals(ref frame, scene, placed, radius)
-        .normals = .overlay.addBatch(ref frame)
+        .normals = .overlay.addBatch(ref frame, settings.isOn(.Normals))
         .writeWireframe(ref frame, scene, placed)
-        .wireframe = .overlay.addBatch(ref frame)
-        .show(settings)
+        .wireframe = .overlay.addBatch(ref frame, settings.isOn(.Wireframe))
     }
 
     // Removes the batches and the shapes of the scene shown.

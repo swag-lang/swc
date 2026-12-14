@@ -1079,9 +1079,26 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   first frame and retains any opening failure until the workers have retired. In a cold Bistro
   comparison, the asynchronous call returned in 0.3 ms and import finished at 119 ms. The
   waiting call returned in 1.37 s, before starting import.
-- Next: prepare the fixed device and renderer shaders ahead of loading the first scene. The
-  Sponza run compiled 39 stages while preparing the first image. Describe shaders once in a
-  backend-neutral form and generate GLSL, SPIR-V and DXIL from it.
+- Progress: `Renderer.create` prepares the pipeline of every fixed pass the device runs, whatever
+  the settings select (`RendererOptions.preparePipelines`): `VulkanDevice.preparePipeline` and
+  `prepareComputePipeline` cook the stages and build the native pipeline as jobs of the shared
+  task pool, and `createPipeline` or `createComputePipeline` of the same stages and state takes
+  the built pipeline, or waits for its job instead of compiling twice. `Vulkan.Shader.Compiler`
+  keeps one shaderc compiler per concurrent compilation, so the jobs compile in parallel. On
+  lavapipe, the cold Sponza first frame compiled 24 fixed stages and created their native
+  pipelines on the render thread (one probe trace pipeline alone took 279 ms); with the
+  preparation it compiles none (`blockingCompiles`), waits for 4 to 7 jobs still running
+  (`awaitedPipelines`) and adopts 35 of 58 prepared pipelines. The first-frame time stayed within
+  the noise of the shared machine (cold, alternated, three runs each: 2.74 to 3.14 s before, 2.79
+  to 3.33 s after; warm: 2.16 to 3.01 s before, 1.71 to 2.83 s after): at 960×540 in High the
+  frame itself dominates. An integration test checks that frames after the preparation compile
+  nothing on their thread and wait for nothing, and that a second run compiles nothing.
+- Next: state the attachments of the fixed graphics passes (output, copy, background, the
+  environment filters), which still specialize their variant at the first draw: 7 variant misses
+  on the Sponza first frame. Material permutations that depend on the frame's state (fog,
+  ambient occlusion, probes) still compile on the frame path when material pipelines are not
+  deferred. Describe shaders once in a backend-neutral form and generate GLSL, SPIR-V and DXIL
+  from it.
 - Done when: opening every showcase scene compiles nothing on the frame path, and a second run
   loads every pipeline from the cache.
 - Related: std.prism.010, std.prism.011, std.prism.020, std.prism.028
@@ -1120,12 +1137,41 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on Intel Arc the Vulkan point-light share assertion in `integration/lights.swg`
   fails on both the clustered-light change and its `9d5e403e5d` baseline. Isolate the cause
   before using that assertion as a hardware photometry reference.
-- Decision: the light data is one upload-memory storage buffer of 16-byte texels (header,
+- Decision: the light data is an upload-memory storage buffer of 16-byte texels (header,
   lights, shadow views, cluster ranges, light indices) indexed through the push constants, the
-  same for the opaque, transparent and a future compute resolve; the atlas is a Depth32Float
-  texture read through a comparison sampler. A light counts until its illuminance falls below
-  1/4096 of display white after exposure. Depth bias is pipeline state, read when the shadow
-  pipelines compile.
+  same for the opaque, transparent and a future compute resolve; each frame slot keeps its own
+  buffers, one per view drawn in the frame, so an upload never writes what the GPU may still
+  read; the atlas is a Depth32Float texture read through a comparison sampler. A light counts
+  until its illuminance falls below 1/4096 of display white after exposure. Depth bias is
+  pipeline state, read when the shadow pipelines compile and recompiled when the settings
+  change; no draw reads it from a uniform.
+- Decision: `RenderSettings.gpuLightClusters` (off by default) leaves the cluster table and the
+  index list to three compute passes (`src/lighting/shaders/lightclusters.comp`: count, scan,
+  list) recorded as the "light clusters" pass of the render graph. The CPU still gathers the
+  lights, bins their bounds into slices and computes each light's tile rectangle and the tile
+  edges, which divide (2.5 ULP on Vulkan); the GPU repeats only the sphere and plane tests of
+  the CPU build with `precise` arithmetic, in the same order. The CPU build stays as fallback
+  and reference. Release builds may contract the CPU arithmetic into fused multiply-adds, so a
+  light may differ only where it touches a cluster box to within a rounding.
+- Evidence: on lavapipe (`tests/cases/integration/lightgrid.swg`), sixteen random sets of 54 to
+  2491 lights of every kind (one-sided rects and disks included) at three sizes, and the
+  10,000-light city block, list exactly the same lights on the GPU as on the CPU in every
+  cluster (0 boundary differences in 3.7 million entries), and a renderer with 200 lights draws
+  the same image with the setting on as off over two frame slots. For the city block on 16 by 9
+  tiles and four shared, busy cores, two runs gave 2.6 and 6.5 ms for the CPU build, 1.4 and
+  4.2 ms for the CPU part of the GPU build, and 10.6 and 14.4 ms for lavapipe's passes from
+  submission to completion; a hardware measurement is still missing.
+- Decision: a one-sided rect or disk light draws only the cube faces whose quadrant reaches its
+  lit side (`ShadowMaps.litFaces`); the kept faces are a mask in word 15 of its GPU record, and
+  `lights.glsl` and the volumetric fog count the views of the kept faces before the sampled
+  one. A rect facing the ground draws five views; its shadow and the ground beside it match the
+  six-view result on lavapipe, under the caster and on the open ground.
+- Evidence: the sun's cascades blend over the last 7.5% of each window. On lavapipe a roof's
+  shadow edge on the ground, seen across two cascade boundaries (`integration/lights.swg`),
+  sits 0.25 m off its line in the farthest cascade and 0.07 m in the nearer ones; the blend
+  spreads that 0.32 m shift over about ten rows, whose largest row-to-row step is 0.12 m, the
+  texel staircase within the farthest cascade. With the blend removed the edge jumps 0.33 m
+  between two rows and the test fails.
 - Evidence: on Vulkan the light data is a storage buffer of the bindless table (set 0, binding
   2) reached through the prelude's `PRISM_BUFFER` macros, and the atlas a `D32_SFLOAT` image drawn
   by depth-only passes clipped to its tiles. `tests/cases/integration/lights.swg` checks the depth
@@ -1179,19 +1225,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   0.0073, LightVisibility 0.0079, PointLightIntensityTest 0.0120 with its falloff and colors
   matching (its errors are on label text). DiffuseTransmissionPlant's animated firefly lights do
   not move (std.prism.025). Shadows have no reference in this benchmark.
-- Next: run the lighting-tier and Sponza-with-sun scenes on Vulkan, then build the clusters in
-  a compute pass with the CPU build as its reference, keep one light buffer per frame in flight,
-  blend cascades, extend static shadow reuse to mutable render worlds and streamed casters,
-  and put the bias in the shader key. Import IES
-  profiles as a 1D angular texture per light; skip the cube faces behind a one-sided light;
-  replace the isotropic lobe of anisotropic surfaces under area lights with an anisotropic LTC;
-  add textured rect lights (prefiltered emission image) for screens and windows. Where the device
-  has ray queries, trace the sun's shadow through the shared traced scene (std.prism.023), with
-  the penumbra of its 0.53 degree disk and no cascade seams; measure and tune the screen-space
-  contact-shadow pass against the lighting-tier and Sponza scenes. Trace the shadows of area lights
-  the same way where PCSS only approximates their penumbra. Without ray queries, replace the sun's
-  cascades by virtual shadow maps (a sparse page table of 16K by 16K texels, pages drawn when the
-  view first needs them and cached while nothing moves).
+- Next: run the lighting-tier and Sponza-with-sun scenes on Vulkan, measure the GPU cluster
+  build on hardware and turn `gpuLightClusters` on by default where it is faster, extend static
+  shadow reuse to mutable render worlds and streamed casters. Import IES profiles as a 1D
+  angular texture per light; replace the isotropic lobe of anisotropic surfaces under area
+  lights with an anisotropic LTC; add textured rect lights (prefiltered emission image) for
+  screens and windows. Where the device has ray queries, trace the sun's shadow through the
+  shared traced scene (std.prism.023), with the penumbra of its 0.53 degree disk and no cascade
+  seams; measure and tune the screen-space contact-shadow pass against the lighting-tier and
+  Sponza scenes. Trace the shadows of area lights the same way where PCSS only approximates
+  their penumbra. Without ray queries, replace the sun's cascades by virtual shadow maps (a
+  sparse page table of 16K by 16K texels, pages drawn when the view first needs them and cached
+  while nothing moves).
 - Done when: every lighting-tier scene and Sponza under a sun render their shadows on Vulkan
   without acne or swimming as the camera moves, and a scene with ten thousand point lights stays
   within frame budget with the clusters built on the GPU.
@@ -2954,10 +2999,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   node transforms, joint palettes, morph weights and bounds into the `RenderWorld`; an `Animator`
   runs instances in batches of task-graph jobs without steady-state allocation. Deformation data
   lives in one array of the render world, one range per instance (three columns per joint, then
-  the weights), uploaded once per frame; the forward pass selects a `Deformed` pipeline variant
-  whose vertex shader (`forward.deformed.vert`) skins with four influences and adds morph
-  deltas. The array and the morph deltas are storage buffers of the buffer table behind
-  `ElementArray`, indexed through the `Deform` block. Bounds are
+  the weights), uploaded once per frame. An animated instance writes joint poses (joint to node
+  space, `RenderWorld.setJointPoses`); the renderer's palette pass (`shaders/jointpalette.comp`),
+  a compute pass declared before any draw, multiplies each by its inverse bind matrix in place,
+  one workgroup per instance, and a device without compute completes them on the CPU with the
+  same arithmetic (`jointMatrixColumns`). On lavapipe the pass matches that reference within
+  the rounding of its four-term sums (largest difference 9.5e-7 on three foxes). The forward pass
+  selects a `Deformed` pipeline variant whose vertex shader (`forward.deformed.vert`) skins with
+  every influence set (the first four joints as a vertex attribute, `JOINTS_1` to `JOINTS_3`
+  from a storage array of the primitive; `skin-eight-influences.gltf` covers it) and adds morph
+  deltas. The arrays are storage buffers of the buffer table behind `ElementArray`, indexed
+  through the `Deform` block. Bounds are
   conservative: per-joint boxes of the skinned vertices under the posed joints, grown by the
   morph deltas at the current weights. `RenderWorld.extract` poses skinned scenes at rest, so a
   scene without players draws as the importer saw it. A node placed several times
@@ -2968,8 +3020,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   hand-computed keyframes, GPU skinning and morphing equal to the same cube moved by its node,
   and posed frames that differ. AnimatedMorphCube, BrainStem, CesiumMan, Fox, RiggedFigure,
   RecursiveSkeletons, InterpolationTest and MorphStressTest import and render posed at a quarter,
-  half and three quarters of their first clip. The `stress` test animates 1000 Fox instances in
-  about 7.2 ms per frame on a loaded four-core sandbox, with no parallel gain measurable there.
+  half and three quarters of their first clip.
+- Evidence: the `stress` test animates 1000 Fox instances (Release, four shared cores, load
+  average 11 to 14). Three alternating runs before and after the palette pass: 7.57, 5.28 and
+  6.05 ms per frame in jobs (9.11, 7.14, 9.02 on one thread) against 5.71, 6.90 and 6.38 (7.53,
+  8.92, 9.14): the inverse bind product it moves off the CPU, 24 000 matrix products a frame,
+  is below the noise there. One instrumented single-thread run split 9.2 ms into sampling 3.0,
+  blending and the node hierarchy 3.1, placing items 0.2, and joint poses with culling boxes
+  2.8. Sampling stays on the CPU: the boxes culling reads and the items the nodes place need the
+  posed hierarchy on the CPU in the same frame, so sampling on the GPU would add a readback, or
+  GPU culling of deformed instances, to save at most a third of the work.
 - Evidence: the Release scale benchmark on Intel Arc animates and draws 1,000 Fox instances at
   1280x720 in 6.54 ms median and 7.94 ms p95. Pose evaluation takes 1.40 ms and palette upload
   1.02 ms at the median. [Scale report](../docs/reports/prism/intel-arc-scale.md)
@@ -2997,12 +3057,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   scenes and DamagedHelmet kept their image scores exactly.
 - Next: give the render world cameras and reflection probes placed by nodes, as new `NodeItem`
   kinds, so animated cameras and probes follow their nodes (the view takes its camera from the
-  caller today); measure the Animator on an idle machine and against the frame budget; move pose and
-  palette evaluation to a compute pass once the explicit device has storage buffers, keeping the
-  per-instance ranges; skin with more than four influences; read `KHR_animation_pointer` (until
-  then it stays listed in `Scene.ignoredExtensions` and its channels, animated visibility among
-  them, are dropped); compare
-  frames with the glTF Sample Viewer at fixed times in the benchmark.
+  caller today); measure the Animator on an idle machine and against the frame budget, then
+  cut the CPU work the measurement shows (the hierarchy and the joint poses use full 4x4
+  products of affine matrices); read `KHR_animation_pointer` (until then it stays listed in
+  `Scene.ignoredExtensions` and its channels, animated visibility among them, are dropped);
+  compare frames with the glTF Sample Viewer at fixed times in the benchmark.
 - Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
   skinned characters animate within frame budget.
 - Related: std.prism.009
@@ -3141,9 +3200,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   is one indirect draw entry {shape vertices, shapes in the block, first shape vertex, first
   shape}, so one `drawIndirect` still draws a whole group; wire shapes reuse the line expansion of
   the line records, and solid shapes take a flat light from their face normal toward the camera,
-  both sides alike. Faces draw first, under the lines. A change of the registered shapes uploads
-  the buffer again; the one it replaces is destroyed once no frame in flight reads it. Draws use
-  `firstInstance`, which Vulkan exposes as the `drawIndirectFirstInstance` feature.
+  both sides alike. Faces draw first, under the lines. Each part of the buffer keeps room past
+  what it holds: shapes registered later are written after the others in place, and a released
+  shape's range is emptied; only shapes that do not fit go to a new buffer of the live shapes,
+  with half as much room again, and the one it replaces is destroyed once no frame in flight
+  reads it. Draws use `firstInstance`, which Vulkan exposes as the `drawIndirectFirstInstance`
+  feature.
 - Progress: step 2, shapes. `DebugDraw.Shape`, `ShapeMode` (wire, solid, both), `Writer.shape`,
   `box`, `sphere`, `cylinder`, `cone`, `capsule` (a tube and two half spheres) and `disc`, and
   `Overlay.registerShape` and `releaseShape`; `Stats` counts wire and solid shapes. Tests cover
@@ -3160,7 +3222,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   frame or a batch; the draws go kind by kind and depth mode by depth mode, the frame then each
   batch, so a batch adds one indirect draw a group it fills and no pipeline order. A removed
   batch's buffer is destroyed once no frame in flight reads it; releasing the overlay forgets
-  its batches.
+  its batches. `Overlay.placeBatch` gives a batch a transform: its rows follow the block styles
+  in its buffer, a move writes those 48 bytes, and the draws and the culling pass place the
+  batch's scene positions and bounds through them.
 - Progress: step 3, retained batches. `DebugDraw.Batch`, `Overlay.addBatch`, `removeBatch` and
   `showBatch`; `Stats` counts the batches drawn with their records. Tests cover the layout of a
   batch, its single upload, its draws and arguments after the frame's, hiding, removal and its
@@ -3198,16 +3262,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   for the cull pass. In the same report a fractional glyph layout offset varied the integrated
   luminance of the 5 px text by 35%, with the anchor fixed. A snapped-anchor control kept luminance
   stable. [Measurements and workloads](../docs/reports/prism/intel-arc-pixel-cost.md#debug-draw-culling-and-glyph-sampling)
-- Next: add a Vulkan pixel test for line coverage, depth, front and x-ray modes, and text; give
-  pipelines the scene color's attachment layout, which `OverlayContext` does not carry yet.
-  Compare the atlas with mipmaps and measure glyph stability under camera motion. A registered
-  mesh uploads the whole shape buffer again; past a few large meshes, append them in place
-  instead. A batch has no transform of its own yet, so geometry that moves as one is written
-  again. Cull per shape instance when blocks of shapes spread wide. Icons (screen-space images
-  from an atlas) are not done yet.
-  `Overlay.addBatch` adds a batch shown, so Swag Scope hides its views with `showBatch` right
-  after; a visibility argument would close that gap. The per-record write cost and the
-  single-threaded upload copy are the first things to measure again at scale.
+- Evidence: on lavapipe, 5, 7 and 9 px text anchored in the scene keeps exactly the same coverage
+  while the camera moves by quarter pixels over three pixels: the snapped anchor moves the glyphs
+  by whole pixels, so the atlas needs no mipmaps for camera motion (`integration/debug.swg`).
+- Next: add a Vulkan pixel test for line coverage, depth, front and x-ray modes, and text. Cull
+  per shape instance when blocks of shapes spread wide: the cull pass would write a list of the
+  visible instances of each block and the shape vertex shaders read their instance through it,
+  but `DrawPush` already fills the 128 bytes of push constants, so measure the GPU time of
+  off-screen instances first. Icons (screen-space images from an atlas) are not done yet. The
+  per-record write cost and the single-threaded upload copy are the first things to measure again
+  at scale.
 - Done when: Swag Scope shows the grid and its debug views through Vulkan, a test renders debug
   lines over a model and checks coverage and depth, and the renderer has no debug-specific code.
 - Related: std.prism.009, std.prism.026, std.prism.029, std.prism.030, app.scope.model.008
@@ -3641,9 +3705,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `tools/std/prism/shaders/bake-shaders.swgs` produces; a material permutation the set lacks
   draws with the neutral permutation of its pass. This replaced the offline route through
   `SWAG_PRISM_SHADER_SOURCES`, glslangValidator and `tools/shaders.py`, removed with it.
-- Next: package the baked set with Swag Scope; encode the lists of one submission as parallel
-  jobs; reversed depth; one `Loader` per process; HLSL or Slang input and DXIL output for
-  Direct3D 12; MoltenVK through the portability enumeration extension already generated.
+- Decision: every device of a process resolves its tables through `Vulkan.Loader.process`, the one
+  loader of the process.
+- Next: package the baked set with Swag Scope. It needs, first, a name that fits the publication
+  rule of `AGENTS.md` (shipped executables directly in `bin/`, app sidecars prefixed with the
+  stem): the device looks for `prism-shaders` beside the executable, which every Prism
+  application in `bin/` would share, so either the set is one shared Prism sidecar or Swag Scope
+  names `swagscope-prism-shaders` through `VulkanDeviceOptions.bakedShaders`. Second, coverage:
+  the cook key holds the device features of the prelude (storage textures, ray queries), so a
+  set baked on one device misses the stages of a device with other features; the bake must run
+  once per feature combination, or the prelude must stop varying the key. Third, a publication
+  step: bake on each host from the committed sources, and list the set's files with their sizes
+  and SHA-256 in `bin/release-manifest.json`. Then: encode the lists of one submission as
+  parallel jobs; reversed depth; HLSL or Slang input and DXIL output for Direct3D 12; MoltenVK
+  through the portability enumeration extension already generated.
 - Done when: Prism renders the showcase scenes through Vulkan on lavapipe and a GPU with zero
   validation messages, and a shipped Swag Scope draws them with no shaderc installed.
 - Related: std.prism.010, std.prism.021, std.prism.029

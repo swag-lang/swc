@@ -80,8 +80,9 @@ struct SceneLight
     uint  shadowView;       // First shadow view, LightNoShadow without a shadow.
     float spotScale;        // The spot falloff is clamp(cos * spotScale + spotOffset, 0, 1) squared.
     float spotOffset;
-    uint  shadowViewCount;  // Shadow views: one for a spot, six around other local lights, the cascades of a directional light.
-    uint  directionalSlot;  // Index of a directional light among the directional lights.
+    uint  shadowViewCount;  // Shadow views: one for a spot, one per lit cube face around other local lights, the cascades of a directional light.
+    uint  directionalSlot;  // Index of a directional light among the directional lights; for other local lights, shadowFaces.
+    uint  shadowFaces;      // Cube faces with a view, a bit each in the order +X, -X, +Y, -Y, +Z, -Z.
     vec3  axisX;            // Unit axis of a tube, width axis of a rectangle.
     float extentX;          // Sphere or disk radius, half tube length, half width, or sine of the sun's angular radius.
     vec3  axisY;            // Unit height axis of a rectangle.
@@ -111,6 +112,7 @@ SceneLight lightRecord(uint index)
     light.spotOffset      = uintBitsToFloat(t3.y);
     light.shadowViewCount = t3.z;
     light.directionalSlot = t3.w;
+    light.shadowFaces     = t3.w;
     light.axisX           = uintBitsToFloat(t4.xyz);
     light.extentX         = uintBitsToFloat(t4.w);
     light.axisY           = uintBitsToFloat(t5.xyz);
@@ -839,14 +841,19 @@ vec3 lightCasterVisibility(SceneLight light, vec3 worldPosition, vec3 normal, ma
     uint  view      = light.shadowView;
     if (light.kind != LightSpot)
     {
-        // The cube face of the major axis, in the order +X, -X, +Y, -Y, +Z, -Z.
+        // The cube face of the major axis, in the order +X, -X, +Y, -Y, +Z, -Z. A one-sided light
+        // has no view on the faces wholly behind it, where it lights nothing.
         vec3 a = abs(fromLight);
+        uint face;
         if (a.x >= a.y && a.x >= a.z)
-            view += fromLight.x > 0.0 ? 0u : 1u;
+            face = fromLight.x > 0.0 ? 0u : 1u;
         else if (a.y >= a.z)
-            view += fromLight.y > 0.0 ? 2u : 3u;
+            face = fromLight.y > 0.0 ? 2u : 3u;
         else
-            view += fromLight.z > 0.0 ? 4u : 5u;
+            face = fromLight.z > 0.0 ? 4u : 5u;
+        if ((light.shadowFaces & (1u << face)) == 0u)
+            return vec3(1.0);
+        view += uint(bitCount(light.shadowFaces & ((1u << face) - 1u)));
     }
 
     float coverage;

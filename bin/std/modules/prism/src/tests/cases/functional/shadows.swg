@@ -409,8 +409,9 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     Swag.require(Math.abs(ShadowMaps.penumbraTexels(13, 10, tangent, 0.02, false) - 3 * tangent / 0.02) < 1e-5)
 }
 
-// Every local light with a size but a spot takes six views, as a point light does, and the
-// header carries the widest soft filter, or zero when soft shadows are off.
+// Every local light with a size but a spot takes six views, as a point light does, but for the
+// faces wholly behind a one-sided light, and the header carries the widest soft filter, or zero
+// when soft shadows are off.
 #test
 {
     var world: RenderWorld
@@ -428,11 +429,24 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     var settings: ShadowSettings
     settings.localViews = 40
     maps.plan(ref grid, settings, Bounds{min: {-30, -1, -30}, max: {30, 8, 30}})
-    Swag.require(maps.viewCount == 4 * 6 + 1)
+    // The one-sided rectangle faces -Z: its +Z face sees nothing it lights.
+    Swag.require(maps.viewCount == 3 * 6 + 5 + 1)
     for light, index in grid.gpuLights
     {
-        Swag.require(light.words[14] == (index == 4 ? 1 : 6))
+        Swag.require(light.words[14] == (index == 4 ? 1 : index == 2 ? 5 : 6))
     }
+
+    Swag.require(grid.gpuLights[2].words[15] == 0x2F and grid.gpuLights[0].words[15] == 0x3F)
+    let rectFirst = grid.gpuLights[2].words[11]
+    let behind    = maps.views[rectFirst + 4].viewProjection.transformPoint({0, 1, 1})
+    Swag.require(Math.abs(behind.x) < 1 and Math.abs(behind.y) < 1, "the fifth view of the rectangle is not its -Z face")
+
+    // A disk facing down keeps every face but +Y; tilted toward a cube corner, every face sees
+    // some of its lit side; lighting both ways, it keeps them all.
+    let tilted = Vector3{1, -1, 1}.normalized()
+    Swag.require(ShadowMaps.litFaces({kind: .Disk, direction: {0, -1, 0}}) == 0x3B)
+    Swag.require(ShadowMaps.litFaces({kind: .Disk, direction: tilted}) == 0x3F)
+    Swag.require(ShadowMaps.litFaces({kind: .Disk, direction: {0, -1, 0}, twoSided: true}) == 0x3F)
 
     Swag.require(grid.header.shadowAtlas.w == settings.maxPenumbra)
 

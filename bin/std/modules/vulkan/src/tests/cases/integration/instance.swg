@@ -46,3 +46,15 @@ using Core
     Swag.require(extensions.count > 0)
     context.requireValid()
 }
+
+// The loader of the process is loaded once: every call returns the same one, and it reports
+// the version a loader of its own reports.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let first  = expect Vulkan.Loader.process()
+    let second = expect Vulkan.Loader.process()
+    Swag.require(first == second)
+    let own = expect Vulkan.Loader.load()
+    Swag.require(first.instanceVersion() == own.instanceVersion())
+}

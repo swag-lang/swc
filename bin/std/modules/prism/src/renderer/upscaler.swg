@@ -94,12 +94,38 @@ impl Upscaler
 
     private const UpscaleSource = #include("shaders/upscale.comp")
     private const SharpenSource = #include("shaders/sharpen.frag")
+    private const SpatialDefine = "#define SPATIAL\n"
 
     // Reports whether a device with `features` runs the upscalers.
     func supports(features: DeviceFeatures)->bool => ScreenSpaceLighting.supports(features)
 
     // Returns the description of the output color of a frame of `width` by `height` pixels.
     func outputDesc(width, height: u32)->TargetDesc => {width: width, height: height, samples: 1, format: OutputFormat, sampled: true}
+
+    private const SharpenBlocks:   [1] string = ["Sharpen"]
+    private const SharpenSamplers: [1] string = ["sceneColor"]
+
+    // Returns the description of the sharpening pass.
+    private func sharpenDesc(fullScreenVertex: string)->PipelineDesc
+    {
+        return {shaders: {fullScreenVertex, cast(string, SharpenSource)},
+                uniformBlocks: SharpenBlocks,
+                samplers: SharpenSamplers,
+                cullMode: .None,
+                depthTest: false,
+                attachments: {color: OutputFormat, samples: 1}}
+    }
+
+    // Starts building the pipelines of both upscalers and of the sharpening pass on the shared
+    // task pool of `device`.
+    internal func preparePipelines(device: *VulkanDevice, fullScreenVertex: string)
+    {
+        let temporal = ScreenSpaceLighting.source(cast(string, UpscaleSource))
+        let spatial  = ScreenSpaceLighting.source(cast(string, UpscaleSource), SpatialDefine)
+        device.prepareComputePipeline({shaders: {glslCompute: temporal}})
+        device.prepareComputePipeline({shaders: {glslCompute: spatial}})
+        device.preparePipeline(sharpenDesc(fullScreenVertex))
+    }
 
     // A native resolve and an output overlay need neither compute variant.
     mtd prepareUpscale(device: IDevice, temporal: bool) fail
@@ -111,7 +137,7 @@ impl Upscaler
         }
         else if not temporal and not .spatialPipeline.id
         {
-            .spatialPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(cast(string, UpscaleSource), "#define SPATIAL\n")}, pushConstantBytes: bytes})
+            .spatialPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(cast(string, UpscaleSource), SpatialDefine)}, pushConstantBytes: bytes})
         }
     }
 
@@ -122,14 +148,7 @@ impl Upscaler
             return
         }
 
-        let blocks:   [1] string = ["Sharpen"]
-        let samplers: [1] string = ["sceneColor"]
-        .sharpenPipeline = try device.createPipeline({shaders: {fullScreenVertex, cast(string, SharpenSource)},
-                                                      uniformBlocks: blocks,
-                                                      samplers: samplers,
-                                                      cullMode: .None,
-                                                      depthTest: false,
-                                                      attachments: {color: OutputFormat, samples: 1}})
+        .sharpenPipeline = try device.createPipeline(sharpenDesc(fullScreenVertex))
     }
 
     mtd release(device: IDevice)

@@ -474,6 +474,13 @@ impl IDevice for VulkanDevice
         let vertexSource   = .stageSource(vertexText, .Vertex, "vertex")
         let fragmentSource = .stageSource(fragmentText, .Fragment, "fragment")
 
+        // A pipeline prepared from the same stages and state was built off this thread.
+        var prepared = .takePrepared(false, preparedKey(vertexText, fragmentText), ref state)
+        if prepared.found
+        {
+            return .addPipeline(#move prepared.pipeline)
+        }
+
         // The shaders as a tier holds them; else the fallback while they cook; else cooked now.
         var vertex   = .shaderCache.find(vertexSource)
         var fragment = .shaderCache.find(fragmentSource)
@@ -514,14 +521,13 @@ impl IDevice for VulkanDevice
         }
 
         var pipeline = try .buildPipeline(state, ref vertex.words, ref fragment.words)
-        let id       = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
-        .pipelines[id - 1] = #move pipeline
+        let handle   = .addPipeline(#move pipeline)
         if cooking
         {
-            .queueCook(id, #move state, vertexText, fragmentText)
+            .queueCook(handle.id, #move state, vertexText, fragmentText)
         }
 
-        return {id}
+        return handle
     }
 
     mtd impl createComputePipeline(desc: ComputePipelineDesc)->PipelineHandle fail
@@ -531,31 +537,16 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
         }
 
-        let words = try .compileStage(desc.shaders.glslCompute, .Compute, "compute")
-        let stages: [1] Vulkan.Shader.Reflection = [try Vulkan.Shader.Reflection.parse(words.toSlice())]
-
-        var pipeline: VulkanPipeline
-        defer #fail .destroyPipelineNow(ref pipeline)
-        try checkBindings(stages, ref pipeline.legacy)
-        if pipeline.legacy.count
+        // A pipeline prepared from the same stage was built off this thread.
+        let text     = try .stageText(desc.shaders.glslCompute)
+        var prepared = .takePrepared(true, preparedKey(text, ""), null)
+        if prepared.found
         {
-            fail Errors.BadParameterError{"a compute pipeline reads only push constants and the tables"}
+            return .addPipeline(#move prepared.pipeline)
         }
 
-        pipeline.layout  = .bindless.layout
-        pipeline.compute = true
-        pipeline.vertex  = try .createModule(words.toSlice())
-        with var info: VkComputePipelineCreateInfo
-        {
-            .stage  = {stage: .VK_SHADER_STAGE_COMPUTE_BIT, module: pipeline.vertex, pName: "main".buffer}
-            .layout = pipeline.layout
-        }
-
-        try check(.vkd.vkCreateComputePipelines(.device, .pipelineCache, 1, ref info, null, ref pipeline.pipeline), "vkCreateComputePipelines")
-        pipeline.live = true
-        let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
-        .pipelines[id - 1] = #move pipeline
-        return {id}
+        let words = try .loadStage(.stageSource(text, .Compute, "compute"))
+        return .addPipeline(try .buildComputePipeline(words))
     }
 
     mtd impl destroyPipeline(pipeline: PipelineHandle)

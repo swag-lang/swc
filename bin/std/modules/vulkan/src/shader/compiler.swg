@@ -26,13 +26,16 @@ struct CompileError
 // Compiles GLSL to SPIR-V at run time through a dynamically loaded shaderc library.
 //
 // Shipped builds load SPIR-V cooked in advance through a [[Vulkan.Shader.Cache]] and need no compiler. A
-// compiler can be used from one thread at a time; give each worker its own to compile in
-// parallel.
+// compiler can be used from several threads at once: each compilation takes a shaderc compiler
+// no other compilation uses, created on demand and kept for the next one, so that compilations
+// on different threads run in parallel.
 #[Swag.NoCopy]
 struct Compiler
 {
     library: NativeLibrary
-    handle:  maybe *void
+    lock:    Swag.Mutex            // Guards `handles` and `idle`.
+    handles: Array!{*void}         // Every shaderc compiler created, released with the compiler.
+    idle:    Array!{*void}         // Of them, those no compilation uses now.
 
     late initialize:       Shaderc.shaderc_compiler_initialize_fn
     late release:          Shaderc.shaderc_compiler_release_fn
@@ -57,12 +60,12 @@ struct Compiler
 
 impl Compiler
 {
-    // Releases the shaderc compiler, then the library.
+    // Releases the shaderc compilers, then the library.
     mtd opDrop()
     {
-        if .handle
+        for handle in .handles
         {
-            .release(.handle)
+            .release(handle)
         }
     }
 
@@ -152,11 +155,7 @@ impl Compiler
         result.resultMessage    = try symbol!{Shaderc.shaderc_result_get_error_message_fn}(library, "shaderc_result_get_error_message")
         let spirvVersion = try symbol!{Shaderc.shaderc_get_spv_version_fn}(library, "shaderc_get_spv_version")
 
-        result.handle = result.initialize()
-        if not result.handle
-        {
-            fail Swag.SystemError{"shaderc could not create a compiler"}
-        }
+        result.idle.add(try result.createHandle())
 
         // Identify the code generation by what it produces for a fixed probe.
         const Probe = "#version 450\nlayout(location = 0) out vec4 color;\nvoid main() { color = vec4(gl_FragCoord.xy, 0.0, 1.0); }\n"
@@ -206,9 +205,11 @@ impl Compiler
             .addDefine(options, define.name.buffer, define.name.count, define.value.buffer, define.value.count)
         }
 
+        let handle = try .acquire()
+        defer .giveBack(handle)
         var fileName:   String = source.fileName
         var entryPoint: String = source.entryPoint
-        let compiled = .compileToSpirv(unwrap .handle, source.text.buffer, source.text.count, kindOf(source.stage), fileName.buffer, entryPoint.buffer, options)
+        let compiled = .compileToSpirv(handle, source.text.buffer, source.text.count, kindOf(source.stage), fileName.buffer, entryPoint.buffer, options)
         if not compiled
         {
             fail Swag.SystemError{"shaderc could not compile the source"}
@@ -232,6 +233,45 @@ impl Compiler
         result.resize(length / #sizeof(u32))
         Swag.memcpy(result.storage(), bytes, length)
         return result
+    }
+
+    // Creates one more shaderc compiler, released with this one.
+    private mtd createHandle()->*void fail
+    {
+        let handle = .initialize()
+        if not handle
+        {
+            fail Swag.SystemError{"shaderc could not create a compiler"}
+        }
+
+        .lock.lock()
+        defer .lock.unlock()
+        .handles.add(handle)
+        return handle
+    }
+
+    // Takes a shaderc compiler no compilation uses, creating one when every one is busy.
+    private mtd acquire()->*void fail
+    {
+        scope
+        {
+            .lock.lock()
+            defer .lock.unlock()
+            if .idle.count
+            {
+                return .idle.popBack()
+            }
+        }
+
+        return try .createHandle()
+    }
+
+    // Gives back a shaderc compiler `acquire` took.
+    private mtd giveBack(handle: *void)
+    {
+        .lock.lock()
+        defer .lock.unlock()
+        .idle.add(handle)
     }
 
     private func kindOf(stage: Stage)->s32

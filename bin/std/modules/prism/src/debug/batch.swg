@@ -26,6 +26,10 @@ The overlay uploads the records of a batch once, to a buffer of their own in dev
 from then on writes only its indirect arguments each frame: sixteen bytes a block of 256 records.
 A batch draws through the same pipelines and indirect draws as the frames, after them in each
 group, and is counted in their [[Prism.DebugDraw.Stats]].
+
+Geometry that moves as one, such as the collision mesh of a moving body, is written once in its
+own space and placed with [[Prism.DebugDraw.Overlay.placeBatch]]: a move sends the transform to
+the device, and none of the records again.
 */
 struct Batch
 {
@@ -54,48 +58,87 @@ internal impl PackedLayout
     mtd const screenBlockCount()->u32 => cast(u32, .blocks.count) - .groups[SceneGroupCount].start
 }
 
+// The rows of the transform that leaves a batch where it was written.
+#[Swag.NoDoc]
+const UnplacedRows: [3] Vector4 = [{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}]
+
 // A batch added to an overlay, and its copy on the device once uploaded.
+//
+// The rows of the transform that places it follow its block styles, where the shaders read them.
 #[Swag.NoDoc]
 struct RetainedBatch
 {
-    layout:   PackedLayout
-    data:     Array!{u8}     // Its records, block styles and block bounds, until uploaded.
-    stats:    Stats          // What it draws; `bytes` is the size of its upload.
-    visible:  bool = true
+    layout:  PackedLayout
+    data:    Array!{u8}     // Its records, block styles and block bounds, until uploaded.
+    stats:   Stats          // What it draws; `bytes` is the size of its upload.
+    visible: bool        = true
+    rows:    [3] Vector4 = UnplacedRows     // Transform that places it, set under the overlay's lock.
+    moved:   bool     // Whether `rows` changed since the device thread took them.
+
+    // Owned by the device thread.
+    placed:   [3] Vector4 = UnplacedRows     // Transform of the frames declared.
+    shifted:  bool     // Whether `placed` moves the batch.
+    rewrite:  bool     // Whether `placed` must reach the device.
     uploaded: bool
     buffer:   BufferHandle
     records:  Descriptor     // The records, as storage.
-    styles:   Descriptor     // The block styles, as storage.
+    styles:   Descriptor     // The block styles, then the rows of the transform, as storage.
     bounds:   Descriptor     // The bounds the culling tests and the shape of each block, as storage.
 }
 
 impl RetainedBatch
 {
+    // Bytes of the rows of the transform.
+    const PlacementBytes = 48_u64
+
     // Returns the number of blocks.
     mtd const blockCount()->u32 => cast(u32, .layout.blocks.count)
 
-    // Returns where the block styles start, and where the block bounds start, for `blocks`.
-    func stylesOffset(blocks: u64)->u64 => blocks * UploadSlot.BlockBytes
-    func boundsOffset(blocks: u64)->u64 => stylesOffset(blocks) + alignStorage(blocks * UploadSlot.StyleBytes)
+    // Returns the entry of the block styles where the rows of the transform start, zero when the
+    // batch stays where it was written.
+    mtd const placement()->u32 => .shifted ? .blockCount() : 0
+
+    // Returns where the block styles start, where the rows of the transform start, and where the
+    // block bounds start, for `blocks`.
+    func stylesOffset(blocks: u64)->u64    => blocks * UploadSlot.BlockBytes
+    func placementOffset(blocks: u64)->u64 => stylesOffset(blocks) + blocks * UploadSlot.StyleBytes
+    func boundsOffset(blocks: u64)->u64    => stylesOffset(blocks) + alignStorage(blocks * UploadSlot.StyleBytes + PlacementBytes)
 
     // Returns the bytes of a batch of `blocks` blocks.
     func byteCount(blocks: u64)->u64 => boundsOffset(blocks) + blocks * UploadSlot.BoundsBytes
 
-    // Uploads the records, the styles and the bounds once, then forgets the copy in memory.
-    mtd upload(device: IDevice) fail
+    // Uploads the records, the styles, the transform and the bounds once, then forgets the copy
+    // in memory; afterwards writes only the transform, when it moved. Returns the bytes written.
+    mtd upload(device: IDevice)->u64 fail
     {
-        if .uploaded or not .blockCount()
+        let blocks = cast(u64, .blockCount())
+        if not blocks
         {
-            return
+            return 0
         }
 
-        let blocks = cast(u64, .blockCount())
+        let rows = Swag.makeSlice(cast([*] const u8, ref .placed[0]), PlacementBytes)
+        if .uploaded
+        {
+            if not .rewrite
+            {
+                return 0
+            }
+
+            try device.writeBuffer(.buffer, placementOffset(blocks), rows)
+            .rewrite = false
+            return PlacementBytes
+        }
+
+        Memory.copy((unwrap .data.buffer) + placementOffset(blocks), rows.buffer, PlacementBytes)
         .buffer   = try device.createBuffer(BufferDesc{size: .data.count, usage: .Storage}, .data.toSlice())
         .records  = try device.createBufferDescriptor(.buffer, 0, stylesOffset(blocks))
-        .styles   = try device.createBufferDescriptor(.buffer, stylesOffset(blocks), blocks * UploadSlot.StyleBytes)
+        .styles   = try device.createBufferDescriptor(.buffer, stylesOffset(blocks), blocks * UploadSlot.StyleBytes + PlacementBytes)
         .bounds   = try device.createBufferDescriptor(.buffer, boundsOffset(blocks), blocks * UploadSlot.BoundsBytes)
         .uploaded = true
+        .rewrite  = false
         .data     = {}
+        return .stats.bytes
     }
 
     mtd release(device: IDevice)

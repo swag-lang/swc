@@ -4,7 +4,7 @@
 using Core, Core.Math
 
 // A thousand skinned foxes, each playing one of the three clips at its own time, evaluated as
-// task graph jobs into one render world: every frame poses 26 nodes and writes 24 joint matrices
+// task graph jobs into one render world: every frame poses 26 nodes and writes 24 joint poses
 // and a culling box per fox. The frame times of the jobs and of one thread are printed.
 #[Swag.TestTag("stress")]
 #test

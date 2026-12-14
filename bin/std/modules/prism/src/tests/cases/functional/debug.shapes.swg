@@ -347,16 +347,145 @@ func instanceOf(block: *const DebugDraw.Block, index: u32)->DebugDraw.Instance
 
     Swag.require(named >= 4)
 
-    // A released mesh draws nothing, from a new shape buffer; the old one outlives the frames in
-    // flight, then is destroyed.
+    // A released mesh draws nothing: its range is emptied in place.
+    let writes = device.bufferWrites.count
     overlay.releaseShape(floor)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    Swag.require(overlay.library.buffer.id != shapes.id and overlay.library.ranges[floor.id].vertexCount == 0)
-    Swag.require(device.owns(shapes.id, .Buffer))
+    Swag.require(overlay.library.buffer.id == shapes.id and overlay.library.ranges[floor.id].isEmpty())
+    Swag.require(device.bufferWrites.count == writes + 1 and device.bufferWrites[writes].size == DebugDraw.ShapeBuffer.RangeBytes)
+}
+
+// Returns a flat square of `side` by `side` cells, two triangles a cell.
+func floorMesh(side: u32)->{positions: Array!{Vector3}, indices: Array!{u32}}
+{
+    var result: #returntype
+    for z in side + 1
+    {
+        for x in side + 1
+        {
+            result.positions.add(Vector3{cast(f32, x), 0, cast(f32, z)})
+        }
+    }
+
+    for z in side
+    {
+        for x in side
+        {
+            let corner        = z * (side + 1) + x
+            let cell: [6] u32 = [corner, corner + 1, corner + side + 2, corner, corner + side + 2, corner + side + 1]
+            result.indices.add(cell)
+        }
+    }
+
+    return result
+}
+
+// Meshes registered after the shape buffer was written go after the others, in place: a small
+// mesh after a large one uploads its own bytes, not the buffer again. Past the room the buffer
+// keeps, every shape goes to a new buffer, the old one destroyed once no frame in flight reads it.
+#test
+{
+    var scene:     Scene
+    let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    var primitive: Primitive
+    primitive.positions.add(corners)
+    let indices: [3] u32 = [0, 1, 2]
+    primitive.indices.add(indices)
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 16, height: 8})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    let overlay = Memory.new!{DebugDraw.Overlay}()
+    let drawn: IRenderOverlay = overlay
+    defer
+    {
+        drawn.release(gpu)
+        Memory.delete(overlay)
+    }
+
+    let frame  = overlay.begin()
+    var writer = frame.writer()
+    writer.line({0, 0, 0}, {0, 1, 0}, {1, 1, 1, 1})
+    overlay.publish()
+    let overlays: [1] IRenderOverlay = [drawn]
+
+    // Returns the bytes of device memory written into the shape buffer by one frame.
+    func shapeWrites(device: *RecordingDevice, overlay: *DebugDraw.Overlay, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, overlays: [..] const IRenderOverlay)->u64
+    {
+        let first = device.bufferWrites.count
+        expect renderer.render(world, camera, target, {0, 0, 0, 1}, overlays)
+        var result = 0_u64
+        for i in first until device.bufferWrites.count where device.bufferWrites[i].buffer == overlay.library.buffer.id
+        {
+            result += device.bufferWrites[i].size
+        }
+
+        return result
+    }
+
+    // The built-in shapes, then a large mesh: it does not fit, and both go to a new buffer.
+    discard shapeWrites(ref device, overlay, ref renderer, ref world, camera, target, overlays)
+    let builtins = overlay.library.buffer
+    let {positions: largePositions, indices: largeIndices} = floorMesh(64)
+    let large    = overlay.registerShape(largePositions.toSlice(), largeIndices.toSlice())
+    Swag.require(shapeWrites(ref device, overlay, ref renderer, ref world, camera, target, overlays) == 0)
+    let library = overlay.library.buffer
+    Swag.require(library.id != builtins.id and overlay.retired.count == 1)
+    Swag.require(overlay.library.ranges[large.id].vertexCount == 64 * 64 * 2 * 3)
+    let largeBytes = device.bufferDescs[library.id - 1].size
+
+    // Small meshes after it upload their edges, faces and ranges alone, into the same buffer.
+    let {positions: smallPositions, indices: smallIndices} = floorMesh(1)
+    let small      = overlay.registerShape(smallPositions.toSlice(), smallIndices.toSlice())
+    let smallBytes = 4 * 2 * #sizeof(Vector4) + 2 * 3 * #sizeof(Vector4) + DebugDraw.ShapeBuffer.RangeBytes
+    let written    = shapeWrites(ref device, overlay, ref renderer, ref world, camera, target, overlays)
+    Console.printf("debug shapes: a mesh of 2 triangles after one of % uploads % bytes into a buffer of % bytes\n", 64 * 64 * 2, written, largeBytes)
+    Swag.require(overlay.library.buffer.id == library.id and written == smallBytes)
+
+    // The faces of the small mesh land after those of the large one.
+    let range    = overlay.library.ranges[small.id]
+    let contents = device.contents[library.id - 1].toSlice()
+    let faces    = cast([*] const Vector4, contents.buffer + overlay.library.vertexStart())
+    Swag.require(range.firstVertex == overlay.library.ranges[large.id].firstVertex + 64 * 64 * 2 * 3 and range.vertexCount == 2 * 3)
+    for i in 6
+    {
+        let point = faces[range.firstVertex + i]
+        Swag.require(point.y == 0 and point.x <= 1 and point.z <= 1 and point.w == 1)
+    }
+
+    // Two more small meshes and a release, still in place.
+    discard overlay.registerShape(smallPositions.toSlice(), smallIndices.toSlice())
+    discard overlay.registerShape(smallPositions.toSlice(), smallIndices.toSlice())
+    overlay.releaseShape(small)
+    Swag.require(shapeWrites(ref device, overlay, ref renderer, ref world, camera, target, overlays) == 2 * (smallBytes - DebugDraw.ShapeBuffer.RangeBytes) + 3 * DebugDraw.ShapeBuffer.RangeBytes)
+    Swag.require(overlay.library.buffer.id == library.id and overlay.library.ranges[small.id].isEmpty())
+
+    // A second large mesh does not fit: every live shape goes to a new buffer, the released one
+    // left out, and the buffers replaced are destroyed once no frame in flight reads them.
+    discard overlay.registerShape(largePositions.toSlice(), largeIndices.toSlice())
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    Swag.require(overlay.library.buffer.id != library.id and overlay.library.ranges[small.id].isEmpty())
+    Swag.require(overlay.library.vertexCount == overlay.library.ranges[large.id].firstVertex + 2 * 64 * 64 * 2 * 3 + 2 * 2 * 3)
     for 4
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     }
 
-    Swag.require(not device.owns(shapes.id, .Buffer) and overlay.retired.count == 0)
+    Swag.require(not device.owns(library.id, .Buffer) and
+                 not device.owns(builtins.id, .Buffer) and
+                 overlay.retired.count == 0)
 }

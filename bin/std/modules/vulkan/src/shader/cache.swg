@@ -80,7 +80,7 @@ and cooks with its own.
 [[Vulkan.Shader.Cache.find]] only looks up, on the calling thread, and never compiles: a frame uses it
 and draws with a fallback while [[Vulkan.Shader.Cache.load]] cooks on another thread. The cache is
 opened in place, must not move once open, and is safe to use from several threads; compilations
-run one at a time.
+on different threads run in parallel, each with a shaderc compiler of its own.
 
 ```swag
 let tiers: [1] Cook.Tier = [{path: "cache/shaders"}]
@@ -94,7 +94,7 @@ struct Cache
 {
     store:           Cook.Cache
     compiler:        Compiler
-    compilerLock:    Swag.Mutex
+    observerLock:    Swag.Mutex     // Guards the compile observer.
     hasCompiler:     bool
     toolchains:      Array!{String}     // Identities keys may name: the compiler's first, then those the local tiers list.
     directories:     Array!{String}
@@ -189,12 +189,13 @@ impl Cache
 
     // Sets an optional observer called immediately before a cache miss reaches the compiler.
     //
-    // It runs on the compiling thread while the compiler lock is held. The observer must not
-    // call back into this cache. Clear it with `null`.
+    // It runs on the compiling thread, one call at a time while the observer lock is held, and
+    // compilations on several threads call it from each. The observer must not call back into
+    // this cache. Clear it with `null`.
     mtd setCompileObserver(observer: maybe func||())
     {
-        .compilerLock.lock()
-        defer .compilerLock.unlock()
+        .observerLock.lock()
+        defer .observerLock.unlock()
         .compileObserver = observer
     }
 
@@ -418,14 +419,17 @@ internal impl Cache
         fail Errors.InvalidFormatError{"no such shader asset"}
     }
 
-    // Compiles `source`, one compilation at a time.
+    // Compiles `source`; compilations on different threads run in parallel.
     mtd compile(source: Source)->Array!{u32} fail
     {
-        .compilerLock.lock()
-        defer .compilerLock.unlock()
-        if .compileObserver
+        scope
         {
-            .compileObserver()
+            .observerLock.lock()
+            defer .observerLock.unlock()
+            if .compileObserver
+            {
+                .compileObserver()
+            }
         }
 
         return try .compiler.compile(source)

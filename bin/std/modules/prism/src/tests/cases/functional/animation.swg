@@ -151,11 +151,13 @@ func requireRotation(actual, expected: Quaternion)
 
     let primitive = ref scene.meshes[scene.nodes[proxy].mesh].primitives[0]
 
-    // Returns the world position of vertex `vertex` skinned with the joint matrices of `world`.
-    func skinned(world: *RenderWorld, handle: InstanceHandle, primitive: *const Primitive, vertex: u64)->Vector3
+    // Returns the world position of vertex `vertex` skinned with the joint matrices of `world`,
+    // completing joint poses with the inverse bind matrices of `scene` as the renderer does.
+    func skinned(scene: *const Scene, world: *RenderWorld, handle: InstanceHandle, primitive: *const Primitive, vertex: u64)->Vector3
     {
         let data            = world.deformationData()
         let first           = world.deformationOf(handle.slot).joints
+        let skin            = world.jointSkin(handle)
         let position        = primitive.positions[vertex]
         let point           = Vector4{position.x, position.y, position.z, 1}
         let set             = ref primitive.influences[0]
@@ -164,30 +166,38 @@ func requireRotation(actual, expected: Quaternion)
         var result: Vector3
         for influence in 4
         {
-            let joint = first + set.joints[vertex * 4 + influence] * 3
-            result += Vector3{data[joint].dot(point), data[joint + 1].dot(point), data[joint + 2].dot(point)} * weight[influence]
+            let joint   = set.joints[vertex * 4 + influence]
+            let element = first + joint * 3
+            var columns: [3] Vector4 = [data[element], data[element + 1], data[element + 2]]
+            if skin != NoSkin
+            {
+                columns = jointMatrixColumns(columns, jointColumns(scene.skins[skin].inverseBindMatrices[joint]))
+            }
+
+            result += Vector3{columns[0].dot(point), columns[1].dot(point), columns[2].dot(point)} * weight[influence]
         }
 
         return world.transform(handle).transformPoint(result)
     }
 
-    // Extraction alone skins the rest pose.
-    Swag.require(skinned(ref world, handle, primitive, 0).isEqualEpsilon({-0.09163, 1.126, -0.09163}, 0.0002))
-    Swag.require(skinned(ref world, handle, primitive, 100).isEqualEpsilon({-0.04203, 1.126, 0.04203}, 0.0002))
+    // Extraction alone skins the rest pose, with joint matrices.
+    Swag.require(world.jointSkin(handle) == NoSkin)
+    Swag.require(skinned(ref scene, ref world, handle, primitive, 0).isEqualEpsilon({-0.09163, 1.126, -0.09163}, 0.0002))
+    Swag.require(skinned(ref scene, ref world, handle, primitive, 100).isEqualEpsilon({-0.04203, 1.126, 0.04203}, 0.0002))
 
     var instance = AnimationInstance.create(ref rig)
     instance.bind(ref world)
     instance.players.add(AnimationPlayer{clip: 0, time: 0.6, looping: false})
     instance.evaluate(ref world)
-    Swag.require(skinned(ref world, handle, primitive, 0).isEqualEpsilon({-0.09892, 1.12407, -0.09182}, 0.0002))
-    Swag.require(skinned(ref world, handle, primitive, 100).isEqualEpsilon({-0.04407, 1.1247, 0.04202}, 0.0002))
-    Swag.require(skinned(ref world, handle, primitive, 200).isEqualEpsilon({-0.11993, 0.60442, -0.09122}, 0.0002))
+    Swag.require(skinned(ref scene, ref world, handle, primitive, 0).isEqualEpsilon({-0.09892, 1.12407, -0.09182}, 0.0002))
+    Swag.require(skinned(ref scene, ref world, handle, primitive, 100).isEqualEpsilon({-0.04407, 1.1247, 0.04202}, 0.0002))
+    Swag.require(skinned(ref scene, ref world, handle, primitive, 200).isEqualEpsilon({-0.11993, 0.60442, -0.09122}, 0.0002))
 
     // The culling box holds every skinned vertex.
     let box = world.bounds()
     for vertex in primitive.positions.count
     {
-        let point = skinned(ref world, handle, primitive, vertex)
+        let point = skinned(ref scene, ref world, handle, primitive, vertex)
         Swag.require(point.x >= box.min.x - 0.0001 and
                      point.y >= box.min.y - 0.0001 and
                      point.z >= box.min.z - 0.0001)

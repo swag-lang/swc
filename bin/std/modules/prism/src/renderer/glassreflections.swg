@@ -150,11 +150,27 @@ impl GlassReflectionPass
     const GlossyThreshold = 0.1_f32
     const MaxRoughness    = 0.3_f32
 
+    // Returns the compute stage of the filter `sourceCode`.
+    private func filterSource(sourceCode: string)->String
+    {
+        var result = String.from("#version 450\n")
+        result += cast(string, ScreenSource)
+        result += sourceCode
+        return result
+    }
+
+    // Starts building the pipelines of both filters on the shared task pool of `device`.
+    internal func preparePipelines(device: *VulkanDevice)
+    {
+        let history = filterSource(HistorySource)
+        let spatial = filterSource(SpatialSource)
+        device.prepareComputePipeline({shaders: {glslCompute: history}})
+        device.prepareComputePipeline({shaders: {glslCompute: spatial}})
+    }
+
     private func createFilterPipeline(device: IDevice, sourceCode: string)->PipelineHandle fail
     {
-        var source = String.from("#version 450\n")
-        source += cast(string, ScreenSource)
-        source += sourceCode
+        let source = filterSource(sourceCode)
         return try device.createComputePipeline({shaders: {glslCompute: source},
                                                  pushConstantBytes: ScreenDispatch.PushConstantBytes})
     }

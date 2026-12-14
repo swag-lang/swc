@@ -8,7 +8,8 @@ using Core, Core.Math
 // gets `cascadeCount` cascades of `cascadeSize` texels. Point and spot lights then get tiles by
 // how much of the screen they may light, the largest first, from `localMaxSize` down to
 // `localMinSize` texels, until `localViews` views are drawn or the atlas is full; a spot light
-// takes one view, every other local light six, one per cube face around its center. Lights left
+// takes one view, every other local light six, one per cube face around its center, but for the
+// faces wholly behind a one-sided rect or disk light, which lights nothing they see. Lights left
 // out are unshadowed this frame.
 //
 // A light with a size (a sun with an angular diameter, a sphere, tube, rect or disk light) casts
@@ -484,6 +485,34 @@ internal impl ShadowMaps
 
         return gap * radius / texelSize
     }
+
+    // Returns the cube faces around `light`, a bit each in the order +X, -X, +Y, -Y, +Z, -Z, that
+    // see a point it lights: all six, but a one-sided light leaves dark the faces wholly behind
+    // its plane, which passes through the apex of every face.
+    func litFaces(light: RenderLight)->u32
+    {
+        if not light.isOneSided()
+        {
+            return 0x3F
+        }
+
+        // The corner of face `axis` (sign `side`) farthest along the normal `n` reaches
+        // side * n[axis] + |n[other]| + |n[third]|: the face sees the lit side when it is positive.
+        let n: [3] f32 = [light.direction.x, light.direction.y, light.direction.z]
+        var result = 0_u32
+        for face in 6_u32
+        {
+            let axis  = face / 2
+            let side  = face % 2 == 1 ? -1.0 : 1.0
+            let reach = side * n[axis] + Math.abs(n[(axis + 1) % 3]) + Math.abs(n[(axis + 2) % 3])
+            if reach > 1e-6
+            {
+                result |= 1 << face
+            }
+        }
+
+        return result
+    }
 }
 
 private impl ShadowMaps
@@ -691,7 +720,8 @@ private impl ShadowMaps
         for request in .requests
         {
             let record = grid.locals[request.bound]
-            let views  = record.kind == .Spot ? 1_u32 : 6_u32
+            let faces  = record.kind == .Spot ? 1_u32 : litFaces(record)
+            let views  = Math.countOnes(faces)
             if views > budget
             {
                 continue
@@ -704,13 +734,13 @@ private impl ShadowMaps
                 size *= 2
             }
 
-            if views == 6
+            if record.kind != .Spot
             {
                 size = Math.max(size / 2, settings.localMinSize)
             }
 
             let first = cast(u32, grid.shadowViews.count)
-            if not .planLocalViews(grid, settings, record, size, views)
+            if not .planLocalViews(grid, settings, record, size, faces)
             {
                 continue
             }
@@ -718,6 +748,10 @@ private impl ShadowMaps
             let light = grid.localLights[request.bound]
             grid.gpuLights[light].words[11] = first
             grid.gpuLights[light].words[14] = views
+            if record.kind != .Spot
+            {
+                grid.gpuLights[light].words[15] = faces
+            }
             budget -= views
             if budget == 0
             {
@@ -726,10 +760,12 @@ private impl ShadowMaps
         }
     }
 
-    // Allocates `views` tiles of `size` texels, smaller when they do not fit, and adds the views
-    // of `light`. Returns whether the light got all of them.
-    mtd planLocalViews(grid: *LightGrid, settings: ShadowSettings, light: RenderLight, size: u32, views: u32)->bool
+    // Allocates a tile of `size` texels, smaller when they do not fit, for each view of `light`:
+    // the spot's, one bit in `faces`, or the cube faces of `faces`. Adds those views and returns
+    // whether the light got all of them.
+    mtd planLocalViews(grid: *LightGrid, settings: ShadowSettings, light: RenderLight, size: u32, faces: u32)->bool
     {
+        let views = Math.countOnes(faces)
         var tiles: [6] AtlasTile
         var side = size
         while .allocator.capacity(side, views) < views
@@ -767,15 +803,17 @@ private impl ShadowMaps
             return true
         }
 
-        // Cube faces in the order +X, -X, +Y, -Y, +Z, -Z, around the center of the light.
+        // The faces of `faces` in the order +X, -X, +Y, -Y, +Z, -Z, around the center of the light.
         let directions: [6] Vector3 = [{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}]
         let ups:        [6] Vector3 = [{0, 1, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}]
         let projection              = Matrix4x4.createPerspective(2 * Math.atan(tanHalf), 1, near, reach)
         let toDistance              = depthToDistance(projection, true)
-        for face in 6
+        var tile                    = 0
+        for face in 6 where faces & (1 << face)
         {
             let view = Matrix4x4.createLookAt(light.position, light.position + directions[face], ups[face])
-            .addView(grid, settings, view.multiplied(projection), tiles[face], 2 * tanHalf / side, true, toDistance)
+            .addView(grid, settings, view.multiplied(projection), tiles[tile], 2 * tanHalf / side, true, toDistance)
+            tile += 1
         }
 
         return true

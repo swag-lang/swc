@@ -156,11 +156,11 @@ impl DirtyRecords
     }
 }
 
-// One vertex's four strongest joints and their weights, as the deformed pipeline reads them.
+// One vertex's first set of four joints and their weights, as the deformed pipeline reads them.
 struct SkinVertex
 {
     joints:  Vector4     // Joint indices, as exact small integers.
-    weights: Vector4     // Weights adding up to one.
+    weights: Vector4     // Weights; with those of the other sets they add up to one.
 }
 
 // The per-draw constants of the deformed pipeline, in std140 layout.
@@ -168,13 +168,32 @@ struct DeformUniforms
 {
     range:   [4] s32     // First joint element, joint count, first weight element, morph target count.
     layout:  [4] s32     // Vertex count, elements per vertex and target, normal and tangent element or -1.
-    buffers: [4] u32     // Buffer table entries of the frame's array, of the morph offsets, and of the previous frame's array.
+    buffers: [4] u32     // Buffer table entries of the frame's array, of the morph offsets, of the previous frame's array, and of the further influences.
+    skin:    [4] s32     // Influence sets past the first, then unused.
+}
+
+// One skinned instance of a frame whose joint poses the palette pass completes, as
+// `shaders/jointpalette.comp` reads it.
+struct PaletteRecord
+{
+    joints:      u32     // First element of the instance's joints in the frame array.
+    count:       u32     // Joints the pass completes.
+    inverseBind: u32     // First element of the skin's inverse bind matrices.
+    unused:      u32
+}
+
+// Push constants of `shaders/jointpalette.comp`.
+struct PaletteConstants
+{
+    tables: [4] u32     // Buffer table entries of the frame array, the inverse bind matrices and the records, then the record count.
 }
 
 // GPU copy of the deformation data of one primitive.
 struct GpuDeformation
 {
     skin:        BufferHandle     // `SkinVertex` per vertex, or none.
+    influences:  ElementArray     // Joints, then weights, of each influence set past the first, set by set for each vertex.
+    extraSets:   s32     // Influence sets in `influences`.
     offsets:     ElementArray     // Morph offsets, target by target, vertex by vertex.
     targetCount: s32
     layout:      [4] s32     // As `DeformUniforms.layout`.
@@ -183,11 +202,19 @@ struct GpuDeformation
 // What the renderer keeps to draw skinned and morphed primitives: the per-primitive data of the
 // uploaded scene, and the joint matrices and morph weights of the frame and of the frame before.
 //
-// GPU skinning reads four joints per vertex. A vertex with more influences keeps its four
-// heaviest ones, renormalized; no sample of the benchmark ladder needs more. The previous frame's
-// array is what the G-buffer pass deforms a vertex with a second time, for the motion of the
-// surface; it counts only when it has the layout of the current one, so a world whose instances
-// changed since shows no deformation motion for one frame.
+// The render world gives some instances joint poses rather than joint matrices (see
+// [[Prism.RenderWorld.setJointPoses]]). The frame upload lists them, and the palette pass, a
+// compute pass of the frame before any draw, multiplies each pose in place by the inverse bind
+// matrix of its joint, kept on the GPU for every skin of the uploaded scene. Without compute, the
+// upload completes them on the CPU with the same arithmetic (`jointMatrixColumns`).
+//
+// GPU skinning reads the first four joints of a vertex as a vertex attribute, and the sets of four
+// past them (`JOINTS_1` to `JOINTS_3` in glTF) from a storage array of the primitive, so that a
+// vertex keeps every influence it was given.
+//
+// The previous frame's array is what the G-buffer pass deforms a vertex with a second time, for
+// the motion of the surface; it counts only when it has the layout of the current one, so a world
+// whose instances changed since shows no deformation motion for one frame.
 struct DeformationResources
 {
     primitives:       Array!{GpuDeformation}     // Indexed like `Renderer.primitives`.
@@ -196,6 +223,30 @@ struct DeformationResources
     frameElements:    u64              // Elements of `frame` the last upload wrote.
     previousElements: u64              // Elements of `previous` the upload before wrote.
     binding:          u32              // Uniform block binding of `DeformUniforms`.
+
+    // Joint poses the palette pass completes.
+    inverseBinds:    ElementArray              // Inverse bind matrices of every skin of the uploaded scene, three elements each.
+    bindColumns:     Array!{Vector4}           // The same on the CPU.
+    skinFirst:       Array!{u32}               // First element of each skin in `bindColumns`, then their count.
+    palettes:        Array!{PaletteRecord}     // Instances of the last upload whose joints hold poses.
+    paletteTable:    ElementArray              // `palettes` on the GPU.
+    completed:       Array!{Vector4}           // The frame array with its poses completed, without compute.
+    palettePipeline: PipelineHandle            // `shaders/jointpalette.comp`, when the device runs compute.
+    pendingPalettes: u32                       // Records the palette pass completes in `frame` after the last upload.
+}
+
+// Completes the joint poses of the frame array in place, before the passes that draw.
+struct JointPalettePass
+{
+    resources: *const DeformationResources
+}
+
+impl IRenderPass for JointPalettePass
+{
+    mtd impl record(_: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        .resources.recordPalettes(commands)
+    }
 }
 
 // The parts of the deformed forward pipeline that differ from the plain one, kept alive while it
@@ -215,6 +266,13 @@ impl DeformationResources
 
     // Vertex buffer slot of the joint influences, after the plain and extra streams.
     const SkinSlot = 2_u32
+
+    // Source of the palette pass.
+    const PaletteSource = #include("shaders/jointpalette.comp")
+
+    // Most workgroups, one per instance, in one row of the palette pass's dispatch, as
+    // `shaders/jointpalette.comp` counts them.
+    const PaletteRowSize = 65535_u32
 
     // Returns the description of a deformed forward pipeline built from the plain one, whose
     // vertex inputs and blocks it extends; `storage` must outlive the returned
@@ -247,6 +305,11 @@ impl DeformationResources
         {
             let vertices = buildSkinVertices(primitive)
             gpu.skin = try device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, vertices.buffer), vertices.count * #sizeof(SkinVertex)))
+            if primitive.influences.count > 1
+            {
+                try gpu.influences.write(device, buildExtraInfluences(primitive).toSlice())
+                gpu.extraSets = cast(s32, primitive.influences.count - 1)
+            }
         }
 
         if primitive.targets.isEmpty()
@@ -305,6 +368,40 @@ impl DeformationResources
         gpu.layout      = [cast(s32, vertexCount), stride, normalSlot, tangentSlot]
     }
 
+    // Copies the inverse bind matrices of every skin of `scene` to the GPU, replacing those of the
+    // scene uploaded before, and creates the palette pass when the device runs compute.
+    mtd addSkins(device: IDevice, scene: *const Scene) fail
+    {
+        .bindColumns.clear()
+        .skinFirst.clear()
+        for skin in scene.skins
+        {
+            .skinFirst.add(cast(u32, .bindColumns.count))
+            for matrix in skin.inverseBindMatrices
+            {
+                .bindColumns.add(jointColumns(matrix))
+            }
+        }
+
+        .skinFirst.add(cast(u32, .bindColumns.count))
+        if .bindColumns.isEmpty()
+        {
+            return
+        }
+
+        let features = device.features()
+        if features.compute and features.storageBuffers and not .palettePipeline.isValid()
+        {
+            .palettePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, PaletteSource)},
+                                                                 pushConstantBytes: cast(u32, #sizeof(PaletteConstants))})
+        }
+
+        if .palettePipeline.isValid()
+        {
+            try .inverseBinds.write(device, .bindColumns.toSlice())
+        }
+    }
+
     // Reports whether primitive `primitive` is drawn deformed when its instance is.
     mtd const deforms(primitive: u32)->bool
     {
@@ -314,13 +411,95 @@ impl DeformationResources
 
     // Copies the joint matrices and morph weights of `world` for the frame, keeping those of the
     // previous frame.
+    //
+    // The joints that hold poses are listed for the palette pass, or completed here without
+    // compute.
     mtd uploadFrame(device: IDevice, world: *const RenderWorld) fail
     {
         let data = world.deformationData()
         swap(ref .frame, ref .previous)
         .previousElements = .frameElements
         .frameElements    = data.count
+        .pendingPalettes  = 0
+        .listPalettes(world)
+        if .palettes.isEmpty()
+        {
+            try .frame.write(device, data)
+            return
+        }
+
+        if not .palettePipeline.isValid()
+        {
+            try .frame.write(device, .completePalettes(data))
+            return
+        }
+
         try .frame.write(device, data)
+        try .paletteTable.write(device, elementsOf(.palettes.toSlice()))
+        .pendingPalettes = cast(u32, .palettes.count)
+    }
+
+    // Lists the live skinned instances of `world` whose joints hold poses of a skin of the
+    // uploaded scene.
+    mtd listPalettes(world: *const RenderWorld)
+    {
+        .palettes.clear()
+        let skinCount = .skinFirst.isEmpty() ? 0 : cast(u32, .skinFirst.count - 1)
+        if not skinCount
+        {
+            return
+        }
+
+        for slot in world.slotCount()
+        {
+            let skin = world.jointSkins[slot]
+            if skin >= skinCount or not world.jointCounts[slot] or world.meshes[slot] == NoMesh
+            {
+                continue
+            }
+
+            let first = .skinFirst[skin]
+            let count = Math.min(world.jointCounts[slot], (.skinFirst[skin + 1] - first) / 3)
+            .palettes.add(PaletteRecord{world.deformFirst[slot], count, first, 0})
+        }
+    }
+
+    // Returns a copy of `data` with the joints of `palettes` completed, as the palette pass does.
+    mtd completePalettes(data: [..] const Vector4)->[..] const Vector4
+    {
+        .completed.clear()
+        .completed.add(data)
+        for record in .palettes
+        {
+            for joint in record.count
+            {
+                let element              = cast(u64, record.joints + joint * 3)
+                let bind                 = cast(u64, record.inverseBind + joint * 3)
+                let pose:    [3] Vector4 = [.completed[element], .completed[element + 1], .completed[element + 2]]
+                let inverse: [3] Vector4 = [.bindColumns[bind], .bindColumns[bind + 1], .bindColumns[bind + 2]]
+                let columns              = jointMatrixColumns(pose, inverse)
+                .completed[element]     = columns[0]
+                .completed[element + 1] = columns[1]
+                .completed[element + 2] = columns[2]
+            }
+        }
+
+        return .completed.toSlice()
+    }
+
+    // Records the palette pass over the frame array the last upload wrote; the caller places the
+    // barriers around it.
+    mtd const recordPalettes(commands: *CommandList)
+    {
+        if not .pendingPalettes
+        {
+            return
+        }
+
+        let constants = PaletteConstants{[.frame.descriptor.index, .inverseBinds.descriptor.index, .paletteTable.descriptor.index, .pendingPalettes]}
+        commands.setPipeline(.palettePipeline)
+        commands.setPushConstants(constants)
+        commands.dispatch(Math.min(.pendingPalettes, PaletteRowSize), (.pendingPalettes + PaletteRowSize - 1) / PaletteRowSize)
     }
 
     // Returns the buffer table entry of the joint matrices and weights of the previous frame, or of
@@ -344,7 +523,8 @@ impl DeformationResources
         var uniforms: DeformUniforms
         uniforms.range   = [cast(s32, range.joints), skinned ? cast(s32, world.jointCounts[slot]) : 0, cast(s32, range.weights), gpu.offsets.count ? Math.min(gpu.targetCount, cast(s32, world.weightCounts[slot])) : 0]
         uniforms.layout  = gpu.layout
-        uniforms.buffers = [.frame.descriptor.index, gpu.offsets.descriptor.index, .previousDescriptor(), 0]
+        uniforms.buffers = [.frame.descriptor.index, gpu.offsets.descriptor.index, .previousDescriptor(), gpu.influences.descriptor.index]
+        uniforms.skin    = [skinned ? gpu.extraSets : 0, 0, 0, 0]
         commands.setUniforms(.binding, uniforms)
     }
 
@@ -354,10 +534,16 @@ impl DeformationResources
         for ref gpu in .primitives
         {
             device.destroyBuffer(gpu.skin)
+            gpu.influences.release(device)
             gpu.offsets.release(device)
         }
 
         .primitives.clear()
+        .inverseBinds.release(device)
+        .bindColumns.clear()
+        .skinFirst.clear()
+        .palettes.clear()
+        .pendingPalettes = 0
     }
 
     // Releases everything.
@@ -366,57 +552,46 @@ impl DeformationResources
         .release(device)
         .frame.release(device)
         .previous.release(device)
+        .paletteTable.release(device)
+        if .palettePipeline.isValid()
+        {
+            device.destroyPipeline(.palettePipeline)
+            .palettePipeline = {}
+        }
     }
 }
 
-// Returns the four heaviest joints of every vertex of `primitive`, with weights renormalized when
-// lighter ones were dropped.
+// Returns the first influence set of every vertex of `primitive`, as given.
 func buildSkinVertices(primitive: *const Primitive)->Array!{SkinVertex}
 {
     var result: #returntype
     result.resize(primitive.positions.count)
+    let set = ref primitive.influences[0]
     for ref vertex, index in result
     {
-        var joints:  [4] f32
-        var weights: [4] f32
-        for set in primitive.influences
-        {
-            let values         = set.weights[index]
-            let given: [4] f32 = [values.x, values.y, values.z, values.w]
-            for influence in 4 where given[influence] > 0
-            {
-                // Replace the lightest kept influence when this one is heavier.
-                var lightest = 0
-                for slot in 1 until 4 where weights[slot] < weights[lightest]
-                {
-                    lightest = slot
-                }
-
-                if given[influence] > weights[lightest]
-                {
-                    weights[lightest] = given[influence]
-                    joints[lightest]  = set.joints[index * 4 + influence]
-                }
-            }
-        }
-
-        // Renormalize only when influences were dropped, so exact data stays exact.
-        var total: f32
-        var given: f32
-        for slot in 4
-        {
-            total += weights[slot]
-        }
-
-        for set in primitive.influences
-        {
-            let values = set.weights[index]
-            given += values.x + values.y + values.z + values.w
-        }
-
-        let scale = total > 0 and primitive.influences.count > 1 and total < given ? given / total : 1
+        let joints = set.joints[index * 4 until index * 4 + 4]
         vertex.joints  = {joints[0], joints[1], joints[2], joints[3]}
-        vertex.weights = {weights[0] * scale, weights[1] * scale, weights[2] * scale, weights[3] * scale}
+        vertex.weights = set.weights[index]
+    }
+
+    return result
+}
+
+// Returns the joints, then the weights, of the influence sets of `primitive` past the first, set
+// by set for each vertex, as `deformVertex` reads them.
+func buildExtraInfluences(primitive: *const Primitive)->Array!{Vector4}
+{
+    var result: #returntype
+    let sets = primitive.influences.count - 1
+    result.reserve(primitive.positions.count * sets * 2)
+    for index in primitive.positions.count
+    {
+        for set in primitive.influences[1 to]
+        {
+            let joints = set.joints[index * 4 until index * 4 + 4]
+            result.add(Vector4{joints[0], joints[1], joints[2], joints[3]})
+            result.add(set.weights[index])
+        }
     }
 
     return result

@@ -118,6 +118,11 @@ struct RendererOptions
         // While a material's pipelines are pending, frames omit its affected draws and continue.
         deferMaterialPipelines: bool
 
+        // Builds the pipelines of every fixed pass on the shared task pool of a Vulkan device as
+        // soon as the renderer is created, so that the first frame of a scene compiles none of
+        // them ([[Prism.VulkanDevice.preparePipeline]]).
+        preparePipelines: bool = true
+
         // Starts file-backed geometry and image streaming for each uploaded scene.
         //
         // Set to false when the engine selects the resources of active world cells with
@@ -333,6 +338,8 @@ impl Renderer
     private const ProbesForward    = #include("../lighting/shaders/probesforward.glsl")
     private const ForwardOcclusion = #include("shaders/forwardocclusion.glsl")
     private const ForwardGlass     = #include("shaders/glassreflections.glsl")
+    private const ComposeVertex    = #include("shaders/compose.vert")
+    private const ComposeShader    = #include("shaders/compose.frag")
 
     // Layout of an opaque draw sort key, from the most significant bit: the pipeline, the
     // material, then the index of the draw, which keeps the cull order within a material.
@@ -368,6 +375,13 @@ impl Renderer
     // bakes the studio.
     func create(device: IDevice, options: RendererOptions = {})->Renderer fail
     {
+        // The fixed passes cook in parallel from now on: those below wait for their own stages,
+        // and the first frame finds the others cooked.
+        if device is VulkanDevice as vulkan where options.preparePipelines
+        {
+            preparePipelines(vulkan)
+        }
+
         // The renderer owns the cache once it exists; until then, a failure deletes it.
         let cookCache = openCookCache(options.cook)
         var owned     = false
@@ -394,28 +408,9 @@ impl Renderer
             result.deferredPipelines = vulkan
         }
 
-        let output = PipelineDesc{shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
-                                  uniformBlocks: ToneMapPass.UniformBlocks,
-                                  samplers: ToneMapPass.Samplers,
-                                  cullMode: .None,
-                                  depthTest: false}
-        result.toneMapPipeline = try device.createPipeline(output)
-
-        let resolveSamplers: [1] string = ["samples"]
-        result.resolvePipeline = try device.createPipeline({shaders: {cast(string, FullScreenShader), cast(string, ResolveShader)},
-                                                            samplers: resolveSamplers,
-                                                            cullMode: .None,
-                                                            depthTest: false,
-                                                            depthWrite: false,
-                                                            attachments: {color: .Rgba16Float, samples: 1, depth: false}})
-
-        let copySamplers: [1] string = ["sceneColor"]
-        let copyBlocks:   [1] string = ["Copy"]
-        result.copyPipeline = try device.createPipeline({shaders: {cast(string, FullScreenShader), cast(string, CopyShader)},
-                                                         uniformBlocks: copyBlocks,
-                                                         samplers: copySamplers,
-                                                         cullMode: .None,
-                                                         depthTest: false})
+        result.toneMapPipeline = try device.createPipeline(toneMapDesc())
+        result.resolvePipeline = try device.createPipeline(resolveDesc())
+        result.copyPipeline    = try device.createPipeline(copyDesc())
 
         let features = device.features()
         if device is VulkanDevice as vulkan where vulkan.shaders().canCompile() and AlphaResources.supports(features, 1, 1)
@@ -432,17 +427,8 @@ impl Renderer
                                                                                    pushConstantBytes: cast(u32, #sizeof(TransmissionRefreshConstants))})
         }
 
-        var backgroundSource = String.from("#version 450\n")
-        backgroundSource += cast(string, PreludeSource)
-        backgroundSource += Environment.glslSource()
-        backgroundSource += cast(string, #include("../lighting/shaders/sundisk.glsl"))
-        backgroundSource += cast(string, BackgroundShader)
-        result.backgroundPipeline = try device.createPipeline({shaders: {cast(string, BackgroundVertex), backgroundSource},
-                                                               uniformBlocks: ForwardPass.BackgroundUniformBlocks,
-                                                               samplers: ForwardPass.Samplers,
-                                                               cullMode: .None,
-                                                               depthCompare: .LessEqual,
-                                                               depthWrite: false})
+        let backgroundSource = backgroundShader()
+        result.backgroundPipeline = try device.createPipeline(backgroundDesc(backgroundSource))
 
         result.defaultSampler = try device.createSampler({maxAnisotropy: 16})
         result.defaultEntry   = try device.createSamplerDescriptor(result.defaultSampler)
@@ -454,6 +440,174 @@ impl Renderer
 
         result.release()
         return result
+    }
+
+    // Returns the fragment stage of the environment drawn behind the scene.
+    private func backgroundShader()->String
+    {
+        var result = String.from("#version 450\n")
+        result += cast(string, PreludeSource)
+        result += Environment.glslSource()
+        result += cast(string, #include("../lighting/shaders/sundisk.glsl"))
+        result += cast(string, BackgroundShader)
+        return result
+    }
+
+    private const ResolveSamplers:     [1] string = ["samples"]
+    private const CopyBlocks:          [1] string = ["Copy"]
+    private const CopySamplers:        [1] string = ["sceneColor"]
+    private const CompositionBlocks:   [1] string = ["Composition"]
+    private const CompositionSamplers: [1] string = ["viewColor"]
+
+    // Returns the description of the output pass, which tone maps the scene color.
+    private func toneMapDesc()->PipelineDesc
+    {
+        return {shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
+                uniformBlocks: ToneMapPass.UniformBlocks,
+                samplers: ToneMapPass.Samplers,
+                cullMode: .None,
+                depthTest: false}
+    }
+
+    // Returns the description of the tone-mapped resolve of the multisampled scene color.
+    private func resolveDesc()->PipelineDesc
+    {
+        return {shaders: {cast(string, FullScreenShader), cast(string, ResolveShader)},
+                samplers: ResolveSamplers,
+                cullMode: .None,
+                depthTest: false,
+                depthWrite: false,
+                attachments: {color: .Rgba16Float, samples: 1, depth: false}}
+    }
+
+    // Returns the description of the pass that copies the opaque scene for transmission.
+    private func copyDesc()->PipelineDesc
+    {
+        return {shaders: {cast(string, FullScreenShader), cast(string, CopyShader)},
+                uniformBlocks: CopyBlocks,
+                samplers: CopySamplers,
+                cullMode: .None,
+                depthTest: false}
+    }
+
+    // Returns the description of the environment drawn behind the scene, of fragment stage
+    // `fragment`.
+    private func backgroundDesc(fragment: string)->PipelineDesc
+    {
+        return {shaders: {cast(string, BackgroundVertex), fragment},
+                uniformBlocks: ForwardPass.BackgroundUniformBlocks,
+                samplers: ForwardPass.Samplers,
+                cullMode: .None,
+                depthCompare: .LessEqual,
+                depthWrite: false}
+    }
+
+    // Returns the description of the pass that composes views into a destination.
+    private func compositionDesc()->PipelineDesc
+    {
+        return {shaders: {cast(string, ComposeVertex), cast(string, ComposeShader)},
+                uniformBlocks: CompositionBlocks, samplers: CompositionSamplers, cullMode: .None, depthTest: false, depthWrite: false}
+    }
+
+    // Returns the description of the resolve of the exact alpha layers.
+    private func alphaResolveDesc(vertex, fragment: string)->PipelineDesc
+    {
+        return {shaders: {vertex, fragment},
+                cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
+                attachments: {color: .Rgba16Float, samples: 1},
+                pushConstantBytes: cast(u32, #sizeof(AlphaResolveConstants))}
+    }
+
+    // Returns the stages of the exact alpha layers: the compute stage that clears them, then the
+    // vertex and fragment stages of their resolve.
+    private func alphaShaders()->{clear, resolveVertex, resolveFragment: String}
+    {
+        var header = String.from(AlphaShaderHeader)
+        header += cast(string, AlphaLayerSource)
+        var clear = header
+        clear += cast(string, #include("shaders/alphaclear.comp"))
+        var resolveVertex = String.from("#version 450\n")
+        resolveVertex += AlphaResolveConstants.ShaderLayout
+        resolveVertex += cast(string, #include("shaders/alpharesolve.vert"))
+        var resolveFragment = #move header
+        resolveFragment += AlphaResolveConstants.ShaderLayout
+        resolveFragment += cast(string, #include("shaders/alpharesolve.frag"))
+        return {#move clear, #move resolveVertex, #move resolveFragment}
+    }
+
+    // Starts building the pipelines of every fixed pass the device runs on its shared task pool,
+    // whatever the settings of the frames select: the passes of the renderer, of its environment
+    // baker, screen-space lighting, upscaling, post-processing, probe lighting, traces and joint
+    // palettes. A frame that creates one of them then takes it built, or waits for its job, and
+    // compiles nothing. Material permutations and debug views are not fixed passes.
+    internal func preparePipelines(device: *VulkanDevice)
+    {
+        func compute(device: *VulkanDevice, text: string)
+        {
+            device.prepareComputePipeline({shaders: {glslCompute: text}})
+        }
+
+        let features   = device.caps
+        let background = backgroundShader()
+        device.preparePipeline(toneMapDesc())
+        device.preparePipeline(resolveDesc())
+        device.preparePipeline(copyDesc())
+        device.preparePipeline(backgroundDesc(background))
+        device.preparePipeline(compositionDesc())
+        EnvironmentBaker.preparePipelines(device)
+        if device.shaders().canCompile() and AlphaResources.supports(features, 1, 1)
+        {
+            let alpha = alphaShaders()
+            compute(device, alpha.clear)
+            device.preparePipeline(alphaResolveDesc(alpha.resolveVertex, alpha.resolveFragment))
+        }
+
+        if features.compute and features.storageTextures and TextureFormat.Rgba16Float.supportsStorage()
+        {
+            compute(device, cast(string, DownsampleShader))
+            compute(device, cast(string, TransmissionRefreshShader))
+        }
+
+        if features.sampledDepth
+        {
+            compute(device, cast(string, StreamingOcclusion.Source))
+        }
+
+        if features.compute and features.storageBuffers
+        {
+            compute(device, cast(string, DeformationResources.PaletteSource))
+        }
+
+        if PostProcess.isSupported(device)
+        {
+            PostProcess.preparePipelines(device)
+        }
+
+        if ScreenSpaceLighting.supports(features)
+        {
+            ScreenSpaceLighting.preparePipelines(device, cast(string, FullScreenShader))
+            compute(device, cast(string, ScreenContactShadows.source()))
+            GlassReflectionPass.preparePipelines(device)
+        }
+
+        if Upscaler.supports(features)
+        {
+            Upscaler.preparePipelines(device, cast(string, FullScreenShader))
+        }
+
+        if GlobalIllumination.supports(features)
+        {
+            GlobalIllumination.preparePipelines(device)
+            compute(device, cast(string, EmissiveLighting.source()))
+            compute(device, cast(string, TransparentVisibilityPass.traceSource()))
+            compute(device, cast(string, TransparentVisibilityPass.filterSource()))
+            compute(device, cast(string, GlassRefractionPass.source()))
+        }
+
+        if TracedReflections.supports(features)
+        {
+            TracedReflections.preparePipelines(device)
+        }
     }
 
     // Returns the local directory of the cook cache of a renderer created with `options`, empty
@@ -951,6 +1105,7 @@ impl Renderer
         }
 
         .meshFirst.add(cast(u32, .primitives.count))
+        try .deformation.addSkins(.device, scene)
 
         // Build hardware structures for emissive lighting, traced reflections or local visibility
         // on alpha-blended surfaces. Their probe rays use the same structure.
@@ -1297,6 +1452,14 @@ impl Renderer
                                   viewport: {width, height, 0, 0}}
         let pass = PickingPass{renderer: me, world: world, frame: frame}
         var commands: CommandList
+        if .deformation.pendingPalettes
+        {
+            let palettes = .deformation.frame.buffer
+            commands.barrier(Barrier.ofBuffer(palettes, .AnyRead, .ShaderWrite))
+            .deformation.recordPalettes(ref commands)
+            commands.barrier(Barrier.ofBuffer(palettes, .ShaderWrite, .AnyRead))
+        }
+
         pass.recordTarget(.pickingTarget, ref commands)
         try .device.submit(ref commands)
         if .device is ITargetTexelReadback as readback
@@ -1447,11 +1610,7 @@ impl Renderer
 
     private mtd renderView(world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, bounds: maybe *const Bounds, picking: TargetHandle = {}) fail
     {
-        defer #fail
-        {
-            .shadows.retainedViews = 0
-            .lightGrid.staging.clear()
-        }
+        defer #fail .shadows.retainedViews = 0
 
         try .prepareFrameEnvironment(world)
 
@@ -1618,9 +1777,18 @@ impl Renderer
         let slotting = profiler.beginJob("draw slots")
         try .writeDrawSlots(slot, prepared.shadowViews)
         profiler.endJob(slotting)
+        if .lighting and not neutral
+        {
+            let writing = profiler.beginJob("light data")
+            try .writeLightData(slot)
+            profiler.endJob(writing)
+        }
+
         let declaring = profiler.beginJob("declare passes")
 
         var pickingPass:    PickingPass
+        var palettePass     = JointPalettePass{ref .deformation}
+        var clusterPass     = LightClusterPass{grid: ref .lightGrid}
         var depthPass       = DepthPrepass{renderer: me, world: world, frame: frame}
         var gbufferPass     = GBufferPass{renderer: me, world: world, frame: frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
         var forwardPass     = ForwardPass{renderer: me, world: world, frame: frame}
@@ -1683,6 +1851,7 @@ impl Renderer
                                         sampled: true,
                                         sampledDepth: depthSlot != null and not screenSpace,
                                         resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
+        overlayContext.sceneAttachments = {color: sceneColorDesc.format, samples: sceneColorDesc.samples}
 
         // One recorder per declared pass, in order: the shadow views first, as the shading passes
         // read the atlas they draw. The passes borrow this frame's locals, so their lists live in
@@ -1733,6 +1902,24 @@ impl Renderer
                 {
                     graph.read(pass, input)
                 }
+            }
+
+            // Joint poses become joint matrices before any pass draws them.
+            if me.deformation.pendingPalettes
+            {
+                let pass = .addPass("joint palettes", .Compute)
+                .use(pass, .importBuffer("deformation", me.deformation.frame.buffer), .StorageWrite)
+                recorders.add(ref palettePass)
+            }
+
+            // The lights of each cluster, listed on the GPU before any pass reads them; the graph
+            // returns the light data to its resting state right after.
+            if me.lighting and not neutral and me.lightGrid.clustersOnGpu
+            {
+                clusterPass.data = .importBuffer("light data", me.lightGrid.buffer)
+                let pass = .addPass("light clusters", .Compute)
+                .write(pass, clusterPass.data)
+                recorders.add(ref clusterPass)
             }
 
             if picking.isValid()
@@ -2720,10 +2907,7 @@ impl Renderer
 
         if views.count and not .compositionPipeline.isValid()
         {
-            let blocks:   [1] string = ["Composition"]
-            let samplers: [1] string = ["viewColor"]
-            .compositionPipeline = try .device.createPipeline({shaders: {cast(string, #include("shaders/compose.vert")), cast(string, #include("shaders/compose.frag"))},
-                                                               uniformBlocks: blocks, samplers: samplers, cullMode: .None, depthTest: false, depthWrite: false})
+            .compositionPipeline = try .device.createPipeline(compositionDesc())
         }
 
         // A composition has no temporal resources and does not age the view pool.
@@ -3779,12 +3963,13 @@ private impl Renderer
             lightView = {view: frame.view, projection: frame.projection, nearPlane: range.nearPlane,
                          farPlane: range.farPlane, width: frame.width, height: frame.height,
                          exposure: .settings.exposure.scale}
-            let view = ref lightView
-            let grid = jobs.add(func|renderer, profiler, world, view, ref lightsJob|(_)
+            let view   = ref lightView
+            let onGpu  = .settings.gpuLightClusters and .device.features().compute
+            let grid   = jobs.add(func|renderer, profiler, world, view, onGpu, ref lightsJob|(_)
             {
                 lightsJob = profiler.beginJob("lights")
                 let mark  = profiler.beginJob("light grid", lightsJob)
-                renderer.lightGrid.buildWithSun(world, deref view, renderer.frameSun(), refineTiles: true)
+                renderer.lightGrid.buildWithSun(world, deref view, renderer.frameSun(), refineTiles: true, onGpu: onGpu)
                 profiler.endJob(mark)
             })
 
@@ -3904,7 +4089,18 @@ private impl Renderer
         .lightGrid.header.medium = fog.enabled and fog.dimsSunlight and fog.density > 0
             ? Vector4{fog.density, fog.baseHeight, Math.max(fog.heightFalloff, 0), Math.max(fog.maxDistance, 0.01)}
             : Vector4{}
-        try .lightGrid.upload(.device)
+    }
+
+    // Writes the light data of the frame in frame slot `slot`, once the GPU has finished the frame
+    // that last used it, with the pipelines of the GPU cluster build when it lists the clusters.
+    mtd writeLightData(slot: u32) fail
+    {
+        if .lightGrid.clustersOnGpu
+        {
+            try .lightGrid.prepareClusters(.device)
+        }
+
+        try .lightGrid.upload(.device, slot, .frames.frameCount())
     }
 
     // Adds the depth and filter casters culled against `view` to the draw lists of the frame,
@@ -4191,23 +4387,11 @@ private impl Renderer
 
     mtd createAlphaPipelines() fail
     {
-        var header = String.from(AlphaShaderHeader)
-        header += cast(string, AlphaLayerSource)
-        var clearSource = header
-        clearSource += cast(string, #include("shaders/alphaclear.comp"))
-        let clear = try .device.createComputePipeline({shaders: {glslCompute: clearSource},
-                                                       pushConstantBytes: cast(u32, #sizeof(AlphaClearConstants))})
+        let shaders = alphaShaders()
+        let clear   = try .device.createComputePipeline({shaders: {glslCompute: shaders.clear},
+                                                         pushConstantBytes: cast(u32, #sizeof(AlphaClearConstants))})
         defer #fail .device.destroyPipeline(clear)
-        var resolveVertex = String.from("#version 450\n")
-        resolveVertex += AlphaResolveConstants.ShaderLayout
-        resolveVertex += cast(string, #include("shaders/alpharesolve.vert"))
-        var resolveSource = #move header
-        resolveSource += AlphaResolveConstants.ShaderLayout
-        resolveSource += cast(string, #include("shaders/alpharesolve.frag"))
-        .alphaResolvePipeline = try .device.createPipeline({shaders: {resolveVertex, resolveSource},
-                                                           cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
-                                                           attachments: {color: .Rgba16Float, samples: 1},
-                                                           pushConstantBytes: cast(u32, #sizeof(AlphaResolveConstants))})
+        .alphaResolvePipeline = try .device.createPipeline(alphaResolveDesc(shaders.resolveVertex, shaders.resolveFragment))
         .alphaClearPipeline = clear
     }
 

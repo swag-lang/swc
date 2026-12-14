@@ -235,6 +235,14 @@ impl DebugDraw.IEmitter for LineEmitter
                  stats.dropped == 0 and
                  stats.bytes > 0)
 
+    // The pipelines state the attachments of the scene color they draw into.
+    for pipeline in device.pipelines where pipeline.id == overlay.drawer.pipelines[0].id
+    {
+        Swag.require(pipeline.attachments.color == .Rgba16Float and
+                     pipeline.attachments.depth and
+                     pipeline.attachments.samples == Math.max(renderer.settings.samples, 1))
+    }
+
     // Find the pass that draws indirectly.
     var draws: Array!{Command}
     var resumed = false

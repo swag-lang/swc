@@ -122,39 +122,51 @@ func scatteredLights(count: u32)->RenderWorld
     requireClustersWithin(ref grid)
 }
 
-// A stationary frame reuses the device copy. A change to light intensity replaces only
-// the light records, and a fresh buffer receives the whole grid even with identical inputs.
+// Each frame slot has its own buffers of light data, in upload memory: the next frame of a slot
+// rewrites its first buffer, and a second upload of one frame takes another buffer of the slot,
+// so that the GPU never reads what a later upload writes. The mapped words hold the header, the
+// lights, the cluster table and the index list of the build.
 #test
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var world:  RenderWorld
-    let sun = world.addLight(Light{kind: .Directional, intensity: 1}, Matrix4x4.createIdentity())
-    var grid:   LightGrid
+    var world = scatteredLights(50)
+    var grid: LightGrid
     defer grid.release(gpu)
     grid.build(ref world, gridView())
-    expect grid.upload(gpu)
-    let initial = device.bufferWrites.back()
-    let count   = device.bufferWrites.count
-    Swag.require(initial.buffer == grid.buffer.id and initial.offset == 0)
 
-    grid.build(ref world, gridView())
-    expect grid.upload(gpu)
-    Swag.require(device.bufferWrites.count == count)
+    expect grid.upload(gpu, 0, 1)
+    let first = grid.buffer.id
+    expect grid.upload(gpu, 1, 2)
+    let second = grid.buffer.id
+    expect grid.upload(gpu, 0, 3)
+    Swag.require(grid.buffer.id == first and second != first)
+    expect grid.upload(gpu, 0, 3)
+    let third = grid.buffer.id
+    Swag.require(third != first and third != second)
+    expect grid.upload(gpu, 0, 5)
+    Swag.require(grid.buffer.id == first and device.flushes == 5)
 
-    world.setLight(sun, Light{kind: .Directional, intensity: 4})
-    grid.build(ref world, gridView())
-    expect grid.upload(gpu)
-    let changed = device.bufferWrites.back()
-    Swag.require(device.bufferWrites.count == count + 1 and changed.buffer == initial.buffer)
-    Swag.require(changed.offset == LightGrid.HeaderTexels * 16 and changed.size == LightGrid.LightTexels * 16)
-    expect grid.upload(gpu)
-    Swag.require(device.bufferWrites.count == count + 1)
+    let bytes  = expect gpu.mapBuffer(grid.buffer)
+    let words  = cast([*] const u32, bytes.buffer)
+    let header = Swag.makeSlice(cast([*] const u32, ref grid.header), cast(u64, LightGrid.HeaderTexels) * 4)
+    for word, index in header
+    {
+        Swag.require(words[index] == word)
+    }
 
-    grid.release(gpu)
-    expect grid.upload(gpu)
-    let recreated = device.bufferWrites.back()
-    Swag.require(recreated.buffer != initial.buffer and recreated.offset == 0 and recreated.size == initial.size)
+    let clusterWord = cast(u64, grid.header.sections[2]) * 4
+    let indexWord   = cast(u64, grid.header.sections[3]) * 4
+    Swag.require(grid.indices.count > 0)
+    for word, index in grid.clusters
+    {
+        Swag.require(words[clusterWord + index] == word)
+    }
+
+    for word, index in grid.indices
+    {
+        Swag.require(words[indexWord + index] == word)
+    }
 }
 
 // A point a light reaches finds that light in the cluster the shaders compute for it.

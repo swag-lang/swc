@@ -8,7 +8,7 @@ using Core, Core.Math
 // [[Prism.AnimationInstance.create]] allocates every buffer the instance needs, so that posing it
 // allocates nothing. [[Prism.AnimationInstance.evaluate]] samples the players, blends them over
 // the rest pose, computes the world transform of every node from `root`, then moves what the
-// nodes place, mesh instances and lights alike, and writes the joint matrices, morph weights and
+// nodes place, mesh instances and lights alike, and writes the joint poses, morph weights and
 // culling boxes of the deformed instances. It writes into the render world items that
 // [[Prism.AnimationInstance.attach]] added or [[Prism.AnimationInstance.bind]] found.
 // [[Prism.Animator]] evaluates many instances in parallel.
@@ -32,7 +32,7 @@ struct AnimationInstance
     weights:      Array!{f32}                   // Pose: morph weights of every mesh node.
     coverage:     Array!{Vector4}               // Weight of the players that set translation, rotation, scale and morph weights of each node.
     worlds:       Array!{Matrix4x4}             // World transform of each node.
-    palette:      Array!{Matrix4x4}             // Joint matrices of the skin being written.
+    poses:        Array!{Matrix4x4}             // Joint poses of the skin being written.
     samples:      Array!{f32}                   // Morph weights of one sample.
     items:        Array!{NodeItem}              // Render world item of each item of the rig.
 }
@@ -52,7 +52,7 @@ impl AnimationInstance
         result.worlds.resize(nodeCount)
         result.weights.resize(rig.restWeights.count)
         result.samples.resize(rig.restWeights.count)
-        result.palette.resize(rig.maxJoints)
+        result.poses.resize(rig.maxJoints)
         result.items.resize(rig.items.count)
         result.players.reserve(2)
         result.pose()
@@ -331,26 +331,26 @@ private impl AnimationInstance
                 continue
             }
 
-            // A joint matrix takes bind space to the joint's world, then back to the node's space.
+            // A joint pose takes the joint's space to its world, then back to the node's space;
+            // the renderer applies the inverse bind matrix of the joint before it.
             let skin    = ref rig.skins[mesh.skin]
             let inverse = nodeWorld.inverted()
             var bounds: Bounds
             for joint, position in skin.joints
             {
                 let toNode = (joint < .worlds.count ? .worlds[joint] : Matrix4x4.createIdentity()).multiplied(inverse)
-                let matrix = skin.inverseBindMatrices[position].multiplied(toNode)
-                .palette[position] = matrix
+                .poses[position] = toNode
                 if mesh.tightBoxes
                 {
                     bounds.add(rig.jointBoxes[mesh.boxFirst + position].transformed(toNode).toBounds())
                 }
                 else
                 {
-                    bounds.add(morphed.transformed(matrix))
+                    bounds.add(morphed.transformed(skin.inverseBindMatrices[position].multiplied(toNode)))
                 }
             }
 
-            world.setJointMatrices(handle, .palette.toSlice()[0 until skin.joints.count])
+            world.setJointPoses(handle, mesh.skin, .poses.toSlice()[0 until skin.joints.count])
             world.setLocalBounds(handle, bounds)
         }
     }

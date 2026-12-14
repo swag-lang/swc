@@ -33,7 +33,7 @@ impl IRenderPass for ShadowPass
         let tile = .view.tile
         commands.beginDepthPass({graph.texture(.atlas)}, {tile.x, tile.y, tile.size, tile.size})
         commands.setUniforms(ForwardPass.FrameBinding, .frame)
-        recordDraws(.renderer, .world, .view.keys.toSlice()[items.first until items.first + items.count], .Shadow, commands)
+        recordDraws(.renderer, .world, .view.keys.toSlice()[items.first until items.first + items.count], .Shadow, commands, .view.keySlots + items.first)
         commands.endPass()
     }
 }
@@ -55,7 +55,7 @@ impl IRenderPass for ShadowFilterPass
     {
         commands.beginPass(graph.target(.target), {})
         commands.setUniforms(ForwardPass.FrameBinding, .frame)
-        recordDraws(.renderer, .world, .view.filterKeys.toSlice()[items.first until items.first + items.count], .ShadowFilter, commands)
+        recordDraws(.renderer, .world, .view.filterKeys.toSlice()[items.first until items.first + items.count], .ShadowFilter, commands, .view.filterSlots + items.first)
         commands.endPass()
     }
 }

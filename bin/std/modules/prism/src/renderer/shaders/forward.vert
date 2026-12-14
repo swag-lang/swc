@@ -70,7 +70,8 @@ void main()
 #ifdef DEFORMED
     deformVertex(position, normal, tangent);
 #endif
-    DrawRecord draw = drawRecord();
+    prismDrawInstance = drawInstance();
+    DrawRecord draw   = drawRecord();
     vec4 world    = draw.model * vec4(position, 1.0);
 #if defined(PASS_SHADOW) || defined(PASS_SHADOW_FILTER)
     // A caster drawn at a coarser level of detail than the camera's may lie in front of the

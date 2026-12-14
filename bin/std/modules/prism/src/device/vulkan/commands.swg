@@ -678,7 +678,7 @@ impl VulkanEncoder
         case .DrawIndexed:
             try .prepareDraw()
             .counts.draws += 1
-            vkd.vkCmdDrawIndexed(.commands, command.count, 1, command.first, command.baseVertex, 0)
+            vkd.vkCmdDrawIndexed(.commands, command.count, command.instances ? command.instances : 1, command.first, command.baseVertex, 0)
 
         case .DrawIndirect, .DrawIndexedIndirect:
             try .prepareDraw()

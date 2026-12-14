@@ -165,7 +165,9 @@ internal struct ShadowView
     filterSize:     u32
     filtered:       bool     // Kept with the cached projection across frames.
     filterKeys:     Array!{u64}
-    keys:           Array!{u64}     // Draw keys of the casters the renderer draws, sorted by pipeline and material.
+    keys:           Array!{u64}     // Draw keys of the casters the renderer draws, sorted by pipeline and primitive.
+    keySlots:       u32             // Position of `keys` in the frame's draw slot table.
+    filterSlots:    u32             // Position of `filterKeys` in the frame's draw slot table.
     sortScratch:    Array!{u64}     // Shared by the depth and filter sorts of this view.
 }
 

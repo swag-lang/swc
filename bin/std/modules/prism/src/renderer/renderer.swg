@@ -42,7 +42,7 @@ private struct GpuMaterial
 }
 
 // Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.
-private struct DrawPipelines
+internal struct DrawPipelines
 {
     depth:        u32     // In the depth prepass for opaque and masked draws, in a shadow view for casters.
     shading:      u32     // In the pass that shades it.
@@ -168,8 +168,9 @@ private struct ShaderTexts
 // one pipeline per key in a cache, filled for a scene's materials at upload.
 //
 // A frame culls the instances of the world against the view frustum, splits the kept draws into
-// opaque and transparent ones, sorts the opaque draws by pipeline and material and the
-// transparent ones back to front, then runs a graph of passes: one per shadow view, drawing the
+// opaque and transparent ones, sorts the opaque draws by pipeline and primitive, so that a pass
+// draws the instances of one primitive in one instanced call, and the transparent ones back to
+// front, then runs a graph of passes: one per shadow view, drawing the
 // opaque and masked casters culled against it into the shadow atlas, a G-buffer where screen-space
 // lighting or contact shadows are supported, the depth prepass when needed, the screen-space
 // lighting and contact-shadow passes, the forward pass that shades the opaque draws (and draws the
@@ -303,7 +304,7 @@ struct Renderer
     drawPipelines:   Array!{DrawPipelines}     // Pipelines of each kept draw, indexed like `drawItems`.
     pickingTarget:   TargetHandle
     pickingSize:     {width: u32, height: u32}
-    drawKeys:        Array!{u64}     // Opaque draws: pipeline, material, then index in `drawItems`.
+    drawKeys:        Array!{u64}     // Opaque draws: pipeline, primitive, then index in `drawItems`.
     transparentKeys: Array!{u64}     // Transparent draws: distance, farthest first, then index.
     drawSortScratch, transparentSortScratch: Array!{u64}
     drawOccluders: Array!{DrawOccluder}
@@ -332,8 +333,8 @@ impl Renderer
     // material, then the index of the draw, which keeps the cull order within a material.
     internal const PipelineShift = 50_u64
     internal const PipelineMask  = (1_u64 << 14) - 1
-    internal const MaterialShift = 32_u64
-    internal const MaterialMask  = (1_u64 << 18) - 1
+    internal const PrimitiveShift = 32_u64
+    internal const PrimitiveMask  = (1_u64 << 18) - 1
     internal const DrawIndexMask = (1_u64 << 32) - 1
 
     private const ParallelSortDraws = 8192_u64
@@ -1552,6 +1553,9 @@ impl Renderer
         let slot    = try .beginViewFrame()
         profiler.endJob(waiting)
         profiler.beginFrame(.device, slot)
+        let slotting = profiler.beginJob("draw slots")
+        try .writeDrawSlots(slot, prepared.shadowViews)
+        profiler.endJob(slotting)
         let declaring = profiler.beginJob("declare passes")
 
         var pickingPass:    PickingPass
@@ -3376,9 +3380,8 @@ private impl Renderer
         // The shading passes read the light grid from a storage buffer of the bindless table.
         let pass    = key.pass()
         let lights  = .lighting and (pass == .Opaque or pass == .Transparent or pass == .AlphaCapture)
-        var defines = String.from(pass == .AlphaCapture ? AlphaShaderHeader : "#version 450\n")
-
-        defines += cast(string, PreludeSource)
+        let header  = pass == .AlphaCapture ? AlphaShaderHeader : "#version 450\n"
+        var defines = String.from(cast(string, PreludeSource))
         if lights
         {
             defines += "#define PRISM_LIGHTS\n"
@@ -3401,7 +3404,9 @@ private impl Renderer
         }
 
         var result: #returntype
-        result.vertex = defines
+        result.vertex = String.from(header)
+        result.vertex += "#define PRISM_FORWARD_VERTEX\n"
+        result.vertex += defines
         if key.has(ShaderKey.MirroredBit)
         {
             result.vertex += "#define MIRRORED_INSTANCE\n"
@@ -3414,7 +3419,9 @@ private impl Renderer
 
         result.vertex += cast(string, VertexShader)
 
-        result.fragment = defines
+        result.fragment = String.from(header)
+        result.fragment += "#define PRISM_FORWARD_FRAGMENT\n"
+        result.fragment += defines
         if pass == .AlphaCapture
         {
             result.fragment += cast(string, AlphaLayerSource)
@@ -3782,7 +3789,7 @@ private impl Renderer
     }
 
     // Adds the depth and filter casters culled against `view` to the draw lists of the frame,
-    // with their shadow pipelines, and lists them in the view's keys, by pipeline and material.
+    // with their shadow pipelines, and lists them in the view's keys, by pipeline and primitive.
     // Deformed instances cast the shape the camera sees.
     mtd addShadowDraws(world: *const RenderWorld, view: *ShadowView) fail
     {
@@ -3818,7 +3825,7 @@ private impl Renderer
             .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing, level.level, 0, level.offset})
             .shadowTriangles += (level.level == NoLevel ? gpu.indexCount : .meshLevels[level.level].indexCount) / 3
             let key = ((cast(u64, pipeline) & PipelineMask) << PipelineShift) |
-                      ((gpu.material & MaterialMask) << MaterialShift) |
+                      ((cast(u64, item.primitive) & PrimitiveMask) << PrimitiveShift) |
                       index
             if filters
             {
@@ -3830,6 +3837,49 @@ private impl Renderer
                 view.keys.add(key)
             }
         }
+    }
+
+    // Writes the instance of every position of the sorted opaque and shadow lists into the draw
+    // slot table of frame slot `slot`, which instanced draws read: the camera's opaque draws
+    // first, then the casters and the thin casters of each shadow view.
+    mtd writeDrawSlots(slot: u32, shadowViews: u64) fail
+    {
+        var count = .drawKeys.count
+        for index in shadowViews
+        {
+            let view = ref .shadows.views[index]
+            count += view.keys.count + view.filterKeys.count
+        }
+
+        let slots = try .drawSlots.begin(.device, slot, count)
+        if not count
+        {
+            return
+        }
+
+        let items = .drawItems.toSlice()
+        func fill(slots: [..] u32, items: [..] const DrawItem, keys: [..] const u64, first: u64)->u32
+        {
+            for key, position in keys
+            {
+                slots[first + position] = items[key & DrawIndexMask].instance
+            }
+
+            return cast(u32, first)
+        }
+
+        var used = cast(u64, .drawKeys.count)
+        discard fill(slots, items, .drawKeys.toSlice(), 0)
+        for index in shadowViews
+        {
+            let view = ref .shadows.views[index]
+            view.keySlots = fill(slots, items, view.keys.toSlice(), used)
+            used += view.keys.count
+            view.filterSlots = fill(slots, items, view.filterKeys.toSlice(), used)
+            used += view.filterKeys.count
+        }
+
+        try .drawSlots.flush(.device, slot, count)
     }
 
     // The device thread resolves pipelines and assigns draw indices. Each pass then sorts its
@@ -4411,7 +4461,7 @@ private impl Renderer
             }
             else
             {
-                key = ((cast(u64, shading) & PipelineMask) << PipelineShift) | ((material & MaterialMask) << MaterialShift)
+                key = ((cast(u64, shading) & PipelineMask) << PipelineShift) | ((cast(u64, item.primitive) & PrimitiveMask) << PrimitiveShift)
                 .drawKeys.add(key | kept)
             }
 

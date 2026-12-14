@@ -46,6 +46,7 @@ PRISM_PUSH_CONSTANTS
     uint probeDataIndex;     // Data of its probes.
     float levelFade;         // Crossfade of a level of detail: share of pixels drawn, negative for the complement, zero for all (forward.frag).
     float casterOffset;      // World distance a shadow caster moves away from the light (forward.vert).
+    uint drawSlots;          // Instances of an instanced draw, zero for one instance: drawIndex is then the position of the first.
 } prismPush;
 #define PRISM_PUSH_DECLARED 1
 
@@ -58,8 +59,34 @@ struct DrawRecord
 
 PRISM_BUFFER(DrawRecords) { DrawRecord records[]; } PRISM_BUFFER_INSTANCE(prismDrawTables);
 
+// The instance of the draw. An instanced draw reads it from the frame's draw slots, at its first
+// position plus the instance index; the forward vertex stage hands it to the fragment stage.
+#if defined(PRISM_FORWARD_VERTEX)
+PRISM_BUFFER(DrawSlots) { uint slots[]; } PRISM_BUFFER_INSTANCE(prismDrawSlots);
+layout(location = 15) flat out uint prismDrawInstance;
+
+uint drawInstance()
+{
+    if (prismPush.drawSlots == 0u)
+        return prismPush.drawIndex;
+    return prismBuffer(prismDrawSlots, prismPush.drawSlots).slots[prismPush.drawIndex + uint(gl_InstanceIndex)];
+}
+#elif defined(PRISM_FORWARD_FRAGMENT)
+layout(location = 15) flat in uint prismDrawInstance;
+
+uint drawInstance()
+{
+    return prismDrawInstance;
+}
+#else
+uint drawInstance()
+{
+    return prismPush.drawIndex;
+}
+#endif
+
 // Returns the transforms of the draw.
 DrawRecord drawRecord()
 {
-    return prismBuffer(prismDrawTables, prismPush.drawTable).records[prismPush.drawIndex];
+    return prismBuffer(prismDrawTables, prismPush.drawTable).records[drawInstance()];
 }

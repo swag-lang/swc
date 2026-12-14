@@ -695,6 +695,17 @@ that declare no golden tests; quoted tags in reference prose do not select a wor
 
 On Windows, `setup` adds this checkout to the user `PATH` and sets `SWAG_PATH`. Open a new terminal after running it.
 
+## Current Release executables
+
+Compiled Release executables are committed only when the user requests publication. Prompt 1
+publishes them on every run: the Windows and Linux compilers are `bin/swc.exe` and `bin/swc`, and
+each shipped application's runnable Release output is copied under
+`bin/apps/release/<windows|linux>/<technical-stem>/`. Preserve required runtime sidecars. Do not
+copy build metadata, caches, test executables, PDB files or installer archives. Build both hosts
+from the same committed source revision, then commit the verified current artifacts with the
+source changes they represent. These are repository working artifacts, not official application
+release archives.
+
 On Linux, `python3 tools/tool.py setup --status` reports whether the current Bash or Zsh profile has a setup
 block. Build the compiler first, then run `python3 tools/tool.py setup --install --compiler /absolute/path/to/swc`
 or pass a `swc.dm` binary. The script updates only its marked block in `~/.bashrc` or `~/.zshrc`,

@@ -73,6 +73,14 @@ ordinary compiler changes. Change it only for an explicit release or cache-ident
 Because it participates in compiler cache identity, isolate or clear affected caches before
 validating changed compiler behavior against artifacts from an older binary.
 
+Release executables under `bin/` are publishable repository artifacts, but commit them only when
+the user requests artifact publication. Every Prompt 1 repository-health campaign publishes the
+current Release Windows and Linux compilers as `bin/swc.exe` and `bin/swc`, and stages each shipped
+application's current Release output under `bin/apps/release/<windows|linux>/<technical-stem>/`.
+Include files required to run an application, such as published sibling libraries; exclude build
+metadata, test executables, caches, and installer archives. Build both hosts from the same committed
+sources and verify each artifact before committing it.
+
 Before changing code, tests, examples, or build files, read and follow
 [modify-swag-codebase](.agents/skills/modify-swag-codebase/SKILL.md).
 

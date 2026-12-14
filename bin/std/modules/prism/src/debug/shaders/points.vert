@@ -13,12 +13,12 @@ void main()
     uint corner  = vertex - index * RecordVertices;
     uvec4 first  = RECORD(index * 2u);
     uvec4 second = RECORD(index * 2u + 1u);
-    vWorld       = uintBitsToFloat(first.xyz);
+    uvec4 style  = BLOCK_STYLE(index / BlockRecords);
+    bool screen  = isScreen(style);
+    vWorld       = placeRecord(uintBitsToFloat(first.xyz), screen);
     vColor       = unpackUnorm4x8(first.w);
     vShape       = uint(uintBitsToFloat(second.x));
     vSize        = max(uintBitsToFloat(second.w), 1.0);
-    uvec4 style  = BLOCK_STYLE(index / BlockRecords);
-    bool screen  = isScreen(style);
     vFade        = uintBitsToFloat(style.x);
 
     vec4 clip = anchorClip(vWorld, screen);

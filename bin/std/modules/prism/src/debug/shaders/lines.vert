@@ -15,11 +15,14 @@ void main()
     uvec4 second = RECORD(segment * 2u + 1u);
     float width  = max(uintBitsToFloat(second.w), 0.0);
     uvec4 style  = BLOCK_STYLE(segment / BlockRecords);
+    bool screen  = isScreen(style);
     vFade        = uintBitsToFloat(style.x);
     vColor       = unpackUnorm4x8(first.w);
     vWidth       = width;
 
-    LineCorner line = expandLine(uintBitsToFloat(first.xyz), uintBitsToFloat(second.xyz), width, corner, isScreen(style));
+    vec3 a          = placeRecord(uintBitsToFloat(first.xyz), screen);
+    vec3 b          = placeRecord(uintBitsToFloat(second.xyz), screen);
+    LineCorner line = expandLine(a, b, width, corner, screen);
     gl_Position     = line.position;
     vWorld          = line.world;
     vAcross         = line.across;

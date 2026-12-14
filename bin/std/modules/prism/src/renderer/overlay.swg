@@ -7,20 +7,21 @@ struct OverlayContext
 {
     public
     {
-        viewProjection:        Matrix4x4     // World to clip space, for row vectors, jittered as the scene draws.
-        inverseViewProjection: Matrix4x4     // Clip to world space, for row vectors.
-        outputViewProjection:  Matrix4x4     // World to clip space without jitter, for output and screen draws.
-        eye:                   Vector3       // Camera position in world space.
-        nearPlane:             f32           // Distance of the near clip plane from the camera.
-        farPlane:              f32           // Distance of the far clip plane from the camera.
-        exposure:              f32           // Exposure scale the scene color is stored with.
-        width:                 u32           // Width of the scene color, at the render size, in pixels.
-        height:                u32           // Height of the scene color, at the render size, in pixels.
-        outputWidth:           u32           // Width of the output color and of the display, in pixels.
-        outputHeight:          u32           // Height of the output color and of the display, in pixels.
-        frameSlot:             u32           // Slot of the frame among those in flight, below `framesInFlight`.
-        framesInFlight:        u32           // Frames the GPU may still be running; at least one.
-        frameIndex:            u64           // Frames rendered before this one.
+        viewProjection:        Matrix4x4            // World to clip space, for row vectors, jittered as the scene draws.
+        inverseViewProjection: Matrix4x4            // Clip to world space, for row vectors.
+        outputViewProjection:  Matrix4x4            // World to clip space without jitter, for output and screen draws.
+        eye:                   Vector3              // Camera position in world space.
+        nearPlane:             f32                  // Distance of the near clip plane from the camera.
+        farPlane:              f32                  // Distance of the far clip plane from the camera.
+        exposure:              f32                  // Exposure scale the scene color is stored with.
+        width:                 u32                  // Width of the scene color, at the render size, in pixels.
+        height:                u32                  // Height of the scene color, at the render size, in pixels.
+        sceneAttachments:      AttachmentLayout     // Format and samples of the scene color and depth that draw passes keep.
+        outputWidth:           u32                  // Width of the output color and of the display, in pixels.
+        outputHeight:          u32                  // Height of the output color and of the display, in pixels.
+        frameSlot:             u32                  // Slot of the frame among those in flight, below `framesInFlight`.
+        framesInFlight:        u32                  // Frames the GPU may still be running; at least one.
+        frameIndex:            u64                  // Frames rendered before this one.
     }
 }
 

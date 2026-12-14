@@ -336,8 +336,12 @@ func gridOcclusionScene()->Scene
     writer.line({-2, -2, 0}, {0.25, -0.25, 7}, {0, 0, 1, 1}, 3)
     overlay.publish()
 
+    // The pipelines state the scene color they draw into, so that none is specialized when drawn.
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let misses = device.stats().variantMisses
     let overlays: [1] IRenderOverlay = [drawn]
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    Swag.require(device.stats().variantMisses == misses, "a debug pipeline is specialized at its first draw")
     let image = expect gpu.readTarget(target)
 
     let (boxX, boxY) = pixelOf(camera, {0, 0, 0})
@@ -473,5 +477,138 @@ func gridOcclusionScene()->Scene
             let b = full.pixelColor(cast(s32, x), cast(s32, y))
             Swag.require(a.r == b.r and a.g == b.g and a.b == b.b, "culling changes the image")
         }
+    }
+}
+
+// A batch placed by a transform draws where it moved, its records untouched, and the culling
+// tests the moved bounds: blocks written out of view draw once moved into it, and the
+// shapes of the batch move with its lines.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    var scene    = outOfView()
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.toneMapper = .Clamp
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: DebugSize, height: DebugSize})
+    defer gpu.destroyTarget(target)
+
+    var camera: OrbitCamera
+    camera.distance    = 8
+    camera.sceneRadius = 10
+
+    let overlay = Memory.new!{DebugDraw.Overlay}()
+    let drawn: IRenderOverlay = overlay
+    defer
+    {
+        drawn.release(gpu)
+        Memory.delete(overlay)
+    }
+
+    // Enough blocks for the overlay to cull them on the GPU, all far below the view.
+    var frame: DebugDraw.Frame
+    frame.reset({})
+    var writer = frame.writer()
+    for 8 * DebugDraw.BlockRecords
+    {
+        writer.line({-3, -40, 0}, {3, -40, 0}, {0, 0, 1, 1}, 3)
+    }
+
+    writer.shape(DebugDraw.Shape.Box, Matrix4x4.createScale({0.5, 0.5, 0.5}).multiplied(Matrix4x4.createTranslation({0, -38, 0})), {1, 0, 0, 1}, .Solid)
+    let batch = overlay.addBatch(ref frame)
+
+    let overlays: [1] IRenderOverlay = [drawn]
+    let (lowX, lowY)   = pixelOf(camera, {1.5, -2, 0})
+    let (highX, highY) = pixelOf(camera, {1.5, 2, 0})
+    let (boxX, boxY)   = pixelOf(camera, {0, 0, 0})
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let unplaced = expect gpu.readTarget(target)
+    Swag.require(unplaced.pixelColor(lowX, lowY).b == 0 and unplaced.pixelColor(boxX, boxY).r == 0, "a batch out of view is drawn")
+
+    overlay.placeBatch(batch, Matrix4x4.createTranslation({0, 38, 0}))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let placed = expect gpu.readTarget(target)
+    let line   = placed.pixelColor(lowX, lowY)
+    let box    = placed.pixelColor(boxX, boxY)
+    Swag.require(line.b > 60 and line.r < 8 and line.g < 8, "the lines of a placed batch are not drawn where it moved")
+    Swag.require(box.r > 60 and box.g < 8 and box.b < 8, "the shapes of a placed batch are not drawn where it moved")
+
+    overlay.placeBatch(batch, Matrix4x4.createTranslation({0, 42, 0}))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let moved = expect gpu.readTarget(target)
+    Swag.require(moved.pixelColor(lowX, lowY).b == 0 and moved.pixelColor(highX, highY).b > 60, "a batch moved again stays where it was")
+}
+
+// Small text anchored in the scene keeps its coverage while the camera moves by fractions of a
+// pixel: the anchor lands on a pixel corner, so the glyphs move by whole pixels and sample the
+// atlas alike in every frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Steps = 12_u32
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    var scene    = outOfView()
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.toneMapper = .Clamp
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: DebugSize, height: DebugSize})
+    defer gpu.destroyTarget(target)
+
+    let overlay = Memory.new!{DebugDraw.Overlay}()
+    let drawn: IRenderOverlay = overlay
+    defer
+    {
+        drawn.release(gpu)
+        Memory.delete(overlay)
+    }
+
+    let overlays: [1] IRenderOverlay = [drawn]
+    for size in [5.0_f32, 7.0_f32, 9.0_f32]
+    {
+        let frame  = overlay.begin()
+        var writer = frame.writer()
+        writer.text({0, 0, 0}, "Mw#8@", {size: size, align: .Center, vertical: .Middle})
+        overlay.publish()
+
+        // A quarter of a pixel at the target for each step, three pixels in all.
+        var camera  = OrbitCamera{distance: 8, sceneRadius: 10}
+        let pixel   = 2 * camera.distance * Math.tan(camera.verticalFov.radians * 0.5) / cast(f32, DebugSize)
+        var lowest  = Swag.F64.Max
+        var highest = 0.0_f64
+        for step in Steps
+        {
+            camera.target = {cast(f32, step) * pixel * 0.25, cast(f32, step) * pixel * 0.1, 0}
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+            let image = expect gpu.readTarget(target)
+            var total = 0.0_f64
+            for y in image.height
+            {
+                for x in image.width
+                {
+                    let color = image.pixelColor(cast(s32, x), cast(s32, y))
+                    total += cast(f64, cast(u32, color.r) + color.g + color.b)
+                }
+            }
+
+            lowest  = Math.min(lowest, total)
+            highest = Math.max(highest, total)
+        }
+
+        Console.printf("debug text of % px under sub-pixel camera motion: coverage from % to %, % percent apart\n", size, lowest, highest, (highest - lowest) / highest * 100)
+        Swag.require(lowest > 0 and (highest - lowest) <= highest * 0.02, "small text changes its coverage as the camera moves")
     }
 }

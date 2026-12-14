@@ -181,3 +181,35 @@ The control ran 327,548 forward fragment invocations at every stack depth. Singl
 327,548, 650,116, 1,296,064 and 2,589,304 respectively. The GPU span crossed over between
 one and two planes in this fixture. A single-pass policy for opaque views needs to limit shaded
 overdraw or retain the prepass when it cannot.
+
+## Packed joint palettes and morph weights
+
+Instance deformation places palettes back to back in the frame's storage buffer. A Fox needs
+three `vec4` elements per joint for 24 joints. At 1,000 instances the bytes staged and copied
+per frame fell from 16,384,000 to 1,152,000. Current and previous poses use the same layout.
+A reused instance slot keeps its range when its replacement fits.
+
+The Release control `430d5b5e9c` and packed variant ran `characters 150 100` and
+`characters 150 1000` with the Fox fixture at 1280 × 720, following the command above. Each run
+includes a pose update and synchronous readback per frame. Each cell gives median / p95 in
+milliseconds over the last 120 completed frames.
+
+| Fox instances | Run | Deformation upload | Frame | GPU span |
+|---:|---|---:|---:|---:|
+| 100 | Control A | 0.0849 / 0.1175 | 1.8098 / 5.1400 | 0.5405 / 2.6010 |
+| 100 | Packed A | 0.0187 / 0.0295 | 1.7399 / 5.6310 | 0.5552 / 2.6550 |
+| 100 | Packed B | 0.0193 / 0.0300 | 1.7862 / 5.6208 | 0.5380 / 2.7115 |
+| 100 | Control B | 0.1034 / 0.1576 | 1.8934 / 6.8752 | 0.5350 / 2.5258 |
+| 1,000 | Control A | 0.9794 / 1.1487 | 5.6378 / 10.8281 | 1.7327 / 6.7749 |
+| 1,000 | Packed A | 0.0686 / 0.1132 | 4.6389 / 10.2706 | 1.8791 / 7.2307 |
+| 1,000 | Packed B | 0.0664 / 0.0906 | 4.5736 / 8.9789 | 1.8895 / 6.4093 |
+| 1,000 | Control B | 0.9944 / 1.1901 | 5.7406 / 11.0387 | 1.7692 / 6.8395 |
+
+At 1,000 instances, the median frame period fell by about 1 ms. The deformation upload job
+accounts for most of that gain. The GPU span covers the render passes after the upload, and
+its median increased from 1.73–1.77 to 1.88–1.89 ms in this series.
+
+Separate eight-frame Vulkan validation runs matched the final PNG byte for byte for both Fox
+counts. Four Fox instances and AnimatedMorphCube also matched in the G-buffer motion-vector
+view, which reads the previous pose. Vulkan validation reported zero messages. Fourteen focused
+Release tests covered animation, world handoffs and adjacent or reused deformation ranges.

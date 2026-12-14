@@ -23,7 +23,8 @@ impl TransparentVisibilityPass
                                                  pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     }
 
-    mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32, resolution: ScreenSpaceResolution, reach: f32, frame: u32, proxyGuard: bool)->GraphResource
+    mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32, region: TransmissionRegion,
+                resolution: ScreenSpaceResolution, reach: f32, frame: u32, proxyGuard: bool)->GraphResource
     {
         // Full screen-space AO uses half resolution here; the reduced presets use quarter
         // resolution. The cap keeps the ray budget independent of transparent overdraw.
@@ -33,8 +34,13 @@ impl TransparentVisibilityPass
         let rows      = (height + scale - 1) / scale
         .output = graph.createTexture("transparent indirect visibility",
                                       {width: columns, height: rows, format: .Rg16Float, storage: true})
+        // Keep the grid aligned to the full view. The extra texel in the scaled region
+        // includes the neighboring samples read by the forward pass at each edge.
+        let cells = region.downsampled(width, height, columns, rows)
         .constants.passParams    = [columns, rows, frame, proxyGuard ? 1 : 0]
         .constants.passTables[1] = cast #bit (u32, reach)
+        .constants.passTables[2] = cells.left | (cells.top << 16)
+        .constants.passTables[3] = cells.right | (cells.bottom << 16)
         let pass = graph.addPass("transparent indirect visibility", .Compute)
         graph.read(pass, top)
         graph.write(pass, .output)

@@ -3034,6 +3034,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   refractive fragments at 640x400. A bounded compositor needs an overflow strategy for the dense
   cases. In a separate two-plane alpha test, reversing the roots changes 14,020 pixels at
   256x256 in the center-sorted path. The physical front surface switches at the crossing.
+- Next: make the near-field visibility of lit alpha films independent of submission order.
+  Two crossed films in front of two other films and overlapping panes give identical direct
+  renders with reversed roots. Probe lighting alone changes up to two sRGB code values.
+  Enabling near-field visibility produces local differences above 80 code values at 640x400.
+  The grid's primary ray currently uses the stochastic coverage test. Its seed contains
+  the packed instance and triangle indices. Check receiver selection and the visibility rays
+  independently under root reversal and small camera movements.
 - The two alpha films in Vitrine cover 31,963 pixels at 640x400. Of those, 5,528 see both
   films and none see a third alpha fragment. In Bistro, more than two alpha fragments reach
   13,100 of 20,901 covered pixels from the front and 7,864 of 16,546 from the oblique view.

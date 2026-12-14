@@ -48,6 +48,10 @@ void main()
     if (any(greaterThanEqual(cell, passParams.xy)))
         return;
 
-    vec2 visibility = measureVisibility(cell);
+    uvec2 low = uvec2(passTables.z & 0xffffu, passTables.z >> 16u);
+    uvec2 high = uvec2(passTables.w & 0xffffu, passTables.w >> 16u);
+    vec2 visibility = vec2(1.0, 0.0);
+    if (all(greaterThanEqual(cell, low)) && all(lessThan(cell, high)))
+        visibility = measureVisibility(cell);
     imageStore(prismImage(transparentVisibilityOutput, passTables.x), ivec2(cell), vec4(visibility, 0.0, 0.0));
 }

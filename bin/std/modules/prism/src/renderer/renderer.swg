@@ -1438,21 +1438,11 @@ impl Renderer
         let traces   = prepared.traces
         let reflects = prepared.reflects
 
-        var blendVisibility = false
+        var blendVisibility: TransmissionRegion
         if traces and screenSpace and .settings.screenSpace.occlusion.enabled and
            .settings.screenSpace.occlusion.radius > 0 and .rayStructures.isBuilt()
         {
-            for key in .transparentKeys
-            {
-                let primitive = .drawItems[key & DrawIndexMask].primitive
-                let material = .primitives[primitive].material
-                let shader = ShaderKey{.materials[material].key}
-                if shader.alphaMode() == .Blend and not (shader.features() & .Unlit)
-                {
-                    blendVisibility = true
-                    break
-                }
-            }
+            blendVisibility = .blendVisibilityRegion(world, frame.viewProjection, width, height)
         }
 
         .postProcessing = not neutral and
@@ -1663,7 +1653,7 @@ impl Renderer
                 top = me.rayStructures.declare(graph, ref recorders)
             }
 
-            if blendVisibility and top.isValid()
+            if not blendVisibility.isEmpty() and top.isValid()
             {
                 if not me.transparentVisibilityPipeline.isValid()
                 {
@@ -1675,7 +1665,7 @@ impl Renderer
                 let sampleFrame = antiAliasing or temporalUpscaling ? me.globalIllumination.volume.frame : 0
                 blendOcclusion = TransparentVisibilityPass{pipeline: me.transparentVisibilityPipeline,
                                                             constants: me.rayScene.constants()}
-                transparentPass.visibility = blendOcclusion.declare(graph, top, width, height,
+                transparentPass.visibility = blendOcclusion.declare(graph, top, width, height, blendVisibility,
                                                                    occlusion.resolution, occlusion.radius,
                                                                    sampleFrame, streamingMeshes)
                 transparentPass.frame.indirectOcclusion[2] = cast #bit (u32, occlusion.radius)
@@ -3941,6 +3931,54 @@ private impl Renderer
         }
 
         return ready
+    }
+
+    // The visibility grid is read only by lit alpha-blended draws. Bound their footprint so
+    // rays are not needed over empty tiles, leaving the full view for uncertain bounds.
+    mtd const blendVisibilityRegion(world: *const RenderWorld, viewProjection: Matrix4x4,
+                                    width, height: u32)->TransmissionRegion
+    {
+        var low = Vector2{1, 1}
+        var high = Vector2{-1, -1}
+        for key in .transparentKeys
+        {
+            let index = key & DrawIndexMask
+            let item = .drawItems[index]
+            let primitive = ref .primitives[item.primitive]
+            let shader = ShaderKey{.materials[primitive.material].key}
+            if shader.alphaMode() != .Blend or shader.features() & .Unlit
+            {
+                continue
+            }
+
+            let state = .drawPipelines[index]
+            let box = state.level == NoLevel ? primitive.drawBounds : .meshLevels[state.level].drawBounds
+            if .transparentKeys.count > 64 or box.isEmpty() or
+               .pipelines.key(state.shading).has(ShaderKey.DeformedBit)
+            {
+                return TransmissionRegion.full(width, height)
+            }
+
+            let bounds = OccludedDrawBounds.of(box, world.transforms[item.instance], viewProjection)
+            if bounds.nearest <= 0
+            {
+                return TransmissionRegion.full(width, height)
+            }
+
+            low = {Math.min(low.x, bounds.low.x), Math.min(low.y, bounds.low.y)}
+            high = {Math.max(high.x, bounds.high.x), Math.max(high.y, bounds.high.y)}
+            if low.x <= -1 and low.y <= -1 and high.x >= 1 and high.y >= 1
+            {
+                return TransmissionRegion.full(width, height)
+            }
+        }
+
+        if low.x > high.x or low.y > high.y
+        {
+            return {}
+        }
+
+        return TransmissionRegion.projected(low, high, width, height)
     }
 
     // Separated pane bounds need only one shading pass. Compare the projected draw bounds

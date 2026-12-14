@@ -29,6 +29,8 @@ BLOCK(0, 0) uniform Frame
     uvec4 glassExit;         // Refraction texture, sampler, packed origin and strength.
     uvec4 transmissionDepth; // Opaque depth texture and sampler, then nearest pane depth and clip mode.
     uvec4 transparentLayers; // Alpha storage buffer and second pane depth descriptors.
+    uvec4 fogVolume;         // Integrated volumetric fog texture, linear sampler, slices, far depth in float bits.
+    vec4  fogView;           // Unit forward direction of the camera, then the near depth of the fog volume; zero without fog.
 };
 
 // The push constants of a forward draw, as Prism.ForwardConstants packs them. The light data

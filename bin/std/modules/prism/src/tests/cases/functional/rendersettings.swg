@@ -24,7 +24,8 @@
     let presets   = [RenderQuality.Low, .Medium, .High, .UltraHigh]
     let widths    = [960_u32, 1280, 1920, 2560]
     let fogTiles  = [16_u32, 16, 16, 8]
-    let fogSlices = [32_u32, 48, 64, 96]
+    let fogSlices = [32_u32, 48, 64, 128]
+    let fogLights = [0_u32, 4, 8, 16]
     for previous in presets
     {
         for quality, index in presets
@@ -49,6 +50,9 @@
             Swag.require(not settings.volumetricFog.enabled)
             Swag.require(settings.volumetricFog.tileSize == fogTiles[index])
             Swag.require(settings.volumetricFog.slices == fogSlices[index])
+            Swag.require(settings.volumetricFog.localLights == fogLights[index])
+            Swag.require(settings.volumetricFog.localShadows == (index >= 2))
+            Swag.require((settings.volumetricFog.noiseStrength > 0) == (quality != .Low))
         }
     }
 }

@@ -1595,8 +1595,7 @@ impl Renderer
             .itemsPerList = me.settings.drawsPerList
             let sceneColor = .createTarget("scene color", sceneColorDesc,
                                            antiAliasing or upscaling or sceneColorDesc.sampledDepth or
-                                           (transmits and me.transparentKeys.count > 1 and me.transmissionRefreshPipeline.isValid()) or
-                                           (screenSpace and me.settings.volumetricFog.enabled and not neutral))
+                                           (transmits and me.transparentKeys.count > 1 and me.transmissionRefreshPipeline.isValid()))
             let display    = .importTarget("display", target)
             var inputs:       Array!{GraphResource}
             var inputTargets: Array!{TargetHandle}
@@ -1959,6 +1958,41 @@ impl Renderer
             .splitPass(shaded, forwardPass.itemCount())
             recorders.add(ref forwardPass)
 
+            // The medium in front of the opaque scene, blended over it before the overlays and the
+            // transparent surfaces, which apply it at their own depth.
+            if screenSpace and not neutral and me.settings.volumetricFog.enabled and me.device.features().volumeTextures
+            {
+                // The fog scatters the lights of the light grid with their shadows; the headlight
+                // stands in for them in a world without any, as it does for the surfaces.
+                var lighting = FogLighting{sky: me.frameEnvironment, exposure: frame.exposure.x}
+                if me.lighting and me.lightGrid.descriptor.isValid() and me.lightGrid.lightCount()
+                {
+                    lighting.lights    = true
+                    lighting.lightData = me.lightGrid.descriptor.index
+                    if atlas.isValid()
+                    {
+                        lighting.atlas      = atlas
+                        lighting.atlasEntry = me.shadows.atlasEntry.index
+                    }
+                }
+                else
+                {
+                    let headlight = Vector3{frame.lightDirection.x, frame.lightDirection.y, frame.lightDirection.z}
+                    lighting.towardLight   = headlight
+                    lighting.lightRadiance = Vector3{me.settings.headlight, me.settings.headlight, me.settings.headlight}
+                }
+
+                let fog = try me.screenSpace.declareVolumetricFog(me.device, graph, cameraFrame, sceneColor, gbuffer,
+                                                                  me.settings.volumetricFog, lighting, me.temporal.valid,
+                                                                  ref recorders)
+                if fog.isValid()
+                {
+                    transparentPass.fog             = fog.volume
+                    transparentPass.frame.fogVolume = fog.words
+                    transparentPass.frame.fogView   = fog.view
+                }
+            }
+
             // Overlays declare their passes over the opaque scene, before anything is recorded.
             var overlayGraph = OverlayGraph{graph: graph, color: sceneColor,
                                             recorders: ref me.overlayRecorders, output: ref me.overlayOutput, screen: ref me.overlayScreen}
@@ -2255,6 +2289,11 @@ impl Renderer
                     .read(blended, stage.filteredGlass.depth)
                 }
 
+                if stage.fog.isValid()
+                {
+                    .read(blended, stage.fog)
+                }
+
                 // The alpha pass clears the tail attachments when it begins. Record it whole.
                 if not capturesAlpha
                 {
@@ -2276,54 +2315,10 @@ impl Renderer
                 }
             }
 
-            // Integrate the medium after transparent shading so every layer of the scene shares
-            // the same camera-space atmosphere before temporal upscaling.
-            var sceneWithFog = sceneColor
-            if screenSpace and not neutral and me.settings.volumetricFog.enabled and me.device.features().volumeTextures
-            {
-                var fogLightDirection = toLight
-                var fogLightRadiance  = Vector3{me.settings.headlight, me.settings.headlight, me.settings.headlight}
-                var fogLightBrightness = me.settings.headlight
-                var fogShadow: FogSunShadow
-                for gpuIndex, _ in me.lightGrid.directional
-                {
-                    let light = me.lightGrid.gpuLights[gpuIndex]
-                    let radiance = Vector3{cast #bit (f32, light.words[8]),
-                                           cast #bit (f32, light.words[9]),
-                                           cast #bit (f32, light.words[10])}
-                    let brightness = radiance.x + radiance.y + radiance.z
-                    if brightness > fogLightBrightness
-                    {
-                        fogLightDirection  = Vector3{cast #bit (f32, light.words[4]),
-                                                     cast #bit (f32, light.words[5]),
-                                                     cast #bit (f32, light.words[6])} * -1
-                        fogLightRadiance   = radiance
-                        fogLightBrightness = brightness
-
-                        // The light record's shadow views, their count, and its directional slot.
-                        fogShadow = {}
-                        if atlas.isValid() and light.words[11] != Swag.U32.Max
-                        {
-                            fogShadow = {atlas, me.shadows.atlasEntry.index, me.lightGrid.descriptor.index,
-                                         light.words[11], light.words[14], light.words[15]}
-                        }
-                    }
-                }
-
-                let lighting = FogLighting{towardSun: fogLightDirection,
-                                           sunRadiance: fogLightBrightness > 0 ? fogLightRadiance : Vector3{},
-                                           sky: me.frameEnvironment,
-                                           shadow: fogShadow}
-                sceneWithFog = try me.screenSpace.declareVolumetricFog(me.device, graph, sceneColor, gbuffer,
-                                                                       me.settings.volumetricFog, lighting,
-                                                                       width, height, me.temporal.valid,
-                                                                       ref recorders)
-            }
-
             // The lit scene, kept for the next frame's screen-space rays.
             if screenSpace and me.screenSpace.lit.isValid()
             {
-                let litCopy = me.screenSpace.declareLitCopy(ref me.graph, me.copyPipeline, sceneWithFog)
+                let litCopy = me.screenSpace.declareLitCopy(ref me.graph, me.copyPipeline, sceneColor)
                 litCopy.uniforms = copyPass.uniforms
                 recorders.add(litCopy)
             }
@@ -2338,10 +2333,10 @@ impl Renderer
             // temporal upscaler resolves the jitter of the lit scene as it upscales; otherwise
             // temporal anti-aliasing resolves it at the render size, and the spatial upscaler
             // brings the result to the output size.
-            var lit = sceneWithFog
+            var lit = sceneColor
             if temporalUpscaling
             {
-                lit = me.upscaler.declareTemporal(graph, ref me.screenSpace, sceneWithFog, outputWidth, outputHeight, me.temporal.outputValid, me.settings.screenSpace, me.temporal.jitterPhases)
+                lit = me.upscaler.declareTemporal(graph, ref me.screenSpace, sceneColor, outputWidth, outputHeight, me.temporal.outputValid, me.settings.screenSpace, me.temporal.jitterPhases)
                 recorders.add(ref me.upscaler.upscale)
             }
             else
@@ -2349,7 +2344,7 @@ impl Renderer
                 if antiAliasing
                 {
                     lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace,
-                                                             sceneWithFog, width, height, me.temporal.valid)
+                                                             sceneColor, width, height, me.temporal.valid)
                     recorders.add(ref me.screenSpace.antiAliasing)
                 }
 

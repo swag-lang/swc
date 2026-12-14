@@ -323,8 +323,12 @@ struct ScreenSpaceLighting
     cutPipeline:          PipelineHandle
     opaqueCopyPipeline:   PipelineHandle
     guidePipeline:        PipelineHandle
-    fogPipelines:         [3] PipelineHandle     // Volumetric fog injection, integration and composite.
+    fogPipelines:         [3] PipelineHandle     // Volumetric fog column depths, injection and integration.
     fogDispatches:        [3] ScreenDispatch
+    fogComposePipeline:   PipelineHandle         // Full-screen blend of the volumetric fog over the opaque scene.
+    fogCompose:           FogComposePass
+    fogClock:             Time.Stopwatch         // Time since the previous fogged frame, which the wind moves the medium by.
+    fogDrift:             Vector3                // Distance the wind has carried the medium's noise.
     fogIrradiance:        TextureHandle          // Environment irradiance the fog reads its sky light from.
     fogIrradianceEntry:   Descriptor             // Its descriptor in the texture table.
     tracePipelines:       [2] PipelineHandle     // Reflections, then diffuse light.
@@ -452,9 +456,26 @@ impl ScreenSpaceLighting
         let settings = ref frame.screenSpace
         if frame.volumetricFog.enabled
         {
+            // The injection reads the probe volume, as the diffuse trace does.
             for define, i in FogVariants
             {
-                try ensure(device, ref .fogPipelines[i], cast(string, VolumetricFogSource), define)
+                var body = String.from(i == 1 ? cast(string, ProbeGlueSource) : "")
+                if i == 1
+                {
+                    body += cast(string, ProbesSource)
+                }
+
+                body += cast(string, VolumetricFogSource)
+                try ensure(device, ref .fogPipelines[i], cast(string, body), define)
+            }
+
+            if not .fogComposePipeline.id
+            {
+                let composeText = source(cast(string, VolumetricFogSource), FogComposeDefine)
+                .fogComposePipeline = try device.createPipeline({shaders: {fullScreenVertex, composeText},
+                                                                 cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
+                                                                 attachments: {color: .Rgba16Float},
+                                                                 pushConstantBytes: cast(u32, #sizeof(FogComposeConstants))})
             }
         }
 
@@ -551,6 +572,7 @@ impl ScreenSpaceLighting
             releaseOptional(device, pipeline)
         }
 
+        releaseOptional(device, ref .fogComposePipeline)
         releaseOptional(device, ref .guidePipeline)
         releaseOptional(device, ref .gtaoPipeline)
         releaseOptional(device, ref .opaqueCopyPipeline)

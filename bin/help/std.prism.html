@@ -1507,7 +1507,7 @@ world.<span class="SFct">extract</span>(<span class="SKwd">ref</span> catalog)
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_VolumeParameters">Prism.VolumeParameters</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Parameters of the volume a surface bounds, after <span class="code-inline">KHR_materials_volume</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Prism_VolumetricFogSettings">Prism.VolumetricFogSettings</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Participating media in the scene: height-shaped density, detail noise, and light scattered from</p>
+<tr><td class="code-type"><a href="#Prism_VolumetricFogSettings">Prism.VolumetricFogSettings</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Participating media in the scene: height-shaped density, detail noise the wind carries, and</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_VulkanDevice">Prism.VulkanDevice</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The Vulkan 1.3 implementation of <a href="#Prism_IDevice">Prism.IDevice</a>, the one backend of Prism.</p>
 </td></tr>
@@ -3003,7 +3003,7 @@ world.<span class="SFct">extract</span>(<span class="SKwd">ref</span> catalog)
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_VolumeParameters">Prism.VolumeParameters</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Parameters of the volume a surface bounds, after <span class="code-inline">KHR_materials_volume</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Prism_VolumetricFogSettings">Prism.VolumetricFogSettings</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Participating media in the scene: height-shaped density, detail noise, and light scattered from</p>
+<tr><td class="code-type"><a href="#Prism_VolumetricFogSettings">Prism.VolumetricFogSettings</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Participating media in the scene: height-shaped density, detail noise the wind carries, and</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_VulkanDevice">Prism.VulkanDevice</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The Vulkan 1.3 implementation of <a href="#Prism_IDevice">Prism.IDevice</a>, the one backend of Prism.</p>
 </td></tr>
@@ -4467,7 +4467,7 @@ overlay.<span class="SFct">publish</span>()</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_AutoExposure" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.AutoExposure</span> <a class="api-item-permalink" href="#Prism_AutoExposure" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L104">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_AutoExposure" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.AutoExposure</span> <a class="api-item-permalink" href="#Prism_AutoExposure" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L117">src</a></div>
 <p>Exposure metered from the frame itself, as the eye or a camera adapts to the light of a scene.</p>
 <p>A center- and highlight-weighted histogram of the luminance of the frame, from 2^-16 to 2^16 times the exposed value, is averaged in log space between two weighted percentiles, which ignore the darkest and brightest parts. Center weighting favors the subject, and highlight weighting protects bright areas from clipping. The average is mapped to the exposure that <a href="#Prism_Exposure_fromEv100">Prism.Exposure.fromEv100</a> gives for its EV100, clamped and compensated, then approached at <span class="code-inline">adaptationSpeed</span>. The manual <a href="#Prism_RenderSettings_exposure">Prism.RenderSettings.exposure</a> still scales radiance before it is stored, so it should stay within a few stops of the result. Off by default: frames of a still scene do not depend on the frames before them.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">AutoExposure</span></span></div>
@@ -6959,7 +6959,7 @@ loop
 </section>
 </div>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_RenderSettings" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.RenderSettings</span> <a class="api-item-permalink" href="#Prism_RenderSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L247">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_RenderSettings" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.RenderSettings</span> <a class="api-item-permalink" href="#Prism_RenderSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L260">src</a></div>
 <p>How a <a href="#Prism_Renderer">Prism.Renderer</a> lights a scene and turns its light into display colors.</p>
 <p>Surfaces are lit by a terrestrial solar atmosphere by default, or by the renderer's environment (<a href="#Prism_Renderer_setEnvironment">Prism.Renderer.setEnvironment</a>) when the solar sky is disabled. The environment is scaled by <span class="code-inline">environmentIntensity</span> and turned about +Y by <span class="code-inline">environmentRotation</span>. An optional white headlight comes from above and left of the viewer, wherever the camera stands. Scene directional lights are direct sources too; Prism evaluates the four brightest in lighting, shadows and global illumination.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">RenderSettings</span></span></div>
@@ -7006,7 +7006,7 @@ loop
 </td></tr>
 <tr><td id="Prism_RenderSettings_tracedReflections" class="code-type">tracedReflections</td><td class="code-type"><a href="#Prism_TracedReflectionSettings">Prism.TracedReflectionSettings</a></td><td><p>Glossy reflections traced through the scene, beside the screen-space ones (std.prism.023).</p>
 </td></tr>
-<tr><td id="Prism_RenderSettings_volumetricFog" class="code-type">volumetricFog</td><td class="code-type"><a href="#Prism_VolumetricFogSettings">Prism.VolumetricFogSettings</a></td><td><p>Height-shaped participating media in a camera-aligned volume, lit by the sun and the sky.</p>
+<tr><td id="Prism_RenderSettings_volumetricFog" class="code-type">volumetricFog</td><td class="code-type"><a href="#Prism_VolumetricFogSettings">Prism.VolumetricFogSettings</a></td><td><p>Height-shaped participating media in a camera-aligned volume, lit by the scene and its surroundings.</p>
 </td></tr>
 </tbody>
 </table>
@@ -7130,7 +7130,7 @@ loop
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_ResolutionSettings" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.ResolutionSettings</span> <a class="api-item-permalink" href="#Prism_ResolutionSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L151">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_ResolutionSettings" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.ResolutionSettings</span> <a class="api-item-permalink" href="#Prism_ResolutionSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L164">src</a></div>
 <p>The resolution a <a href="#Prism_Renderer">Prism.Renderer</a> renders its scene at, and how it reaches the size of its target.</p>
 <p>The scene passes, from the shadows' screen-space inputs to the transparent pass, run at a render size: the target's width and height times a render scale. The largest render size is a number of pixels, <span class="code-inline">maxPixels</span>, whatever the target's size, so that a frame for a large screen does not shade every one of its pixels: a target of 3840 by 2160 with the default budget of 2560 by 1440 renders at two thirds of its width and height, a target of 1280 by 720 at its own size. <span class="code-inline">maxScale</span> may lower it further, as a share of the target's size. An upscaler (<a href="#Prism_Upscaling">Prism.Upscaling</a>) then reconstructs the frame at the target's size, a sharpening pass restores its contrast, and the passes after it, post-processing, tone mapping, the screen overlays of a HUD and the debug views, work at the target's size. A scale of one renders at the target's size, as without upscaling.</p>
 <p>With <span class="code-inline">dynamic</span>, the render scale follows the frame time between the largest render size and <span class="code-inline">minScale</span> times it (<a href="#Prism_DynamicResolution">Prism.DynamicResolution</a>), so that frames stay within <span class="code-inline">targetMs</span>; otherwise it stays where <a href="#Prism_Renderer_setRenderScale">Prism.Renderer.setRenderScale</a> puts it, the largest by default. The scale moves by steps of <a href="#Prism_DynamicResolution_Step">Prism.DynamicResolution.Step</a>, so that the render size, and with it the transient images and the histories of the scene passes, changes only when a step is crossed. The temporal upscaler keeps its target-sized allocations but starts accumulating again with the new depth grid.</p>
@@ -7500,7 +7500,7 @@ loop
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_SolarSkySettings" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.SolarSkySettings</span> <a class="api-item-permalink" href="#Prism_SolarSkySettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L228">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_SolarSkySettings" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.SolarSkySettings</span> <a class="api-item-permalink" href="#Prism_SolarSkySettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L241">src</a></div>
 <p>Clear-sky daylight at the equinox at 20 degrees north, enabled by default at terrestrial noon. Noon follows the horizontal bearing of the first directional light, or +Z if none has a horizontal bearing. +Y is up.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">SolarSkySettings</span></span></div>
 </section>
@@ -8220,9 +8220,10 @@ loop
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_VolumetricFogSettings" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.VolumetricFogSettings</span> <a class="api-item-permalink" href="#Prism_VolumetricFogSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L74">src</a></div>
-<p>Participating media in the scene: height-shaped density, detail noise, and light scattered from the sun and the sky, held in a volume aligned with the camera frustum.</p>
-<p>The volume has one column of cells per <span class="code-inline">tileSize</span> by <span class="code-inline">tileSize</span> scene pixels and <span class="code-inline">slices</span> cells in depth, spaced exponentially up to <span class="code-inline">maxDistance</span>. Each frame lights every cell at a jittered point and blends it with the cell's reprojected history, integrates the columns front to back, and applies the result to each pixel with one filtered read at its depth. The cost follows the cell count, not the frame size. Requires compute, sampled-depth and volume-texture support; enabling it also asks Prism for the G-buffer when screen-space lighting is off. Sun occlusion uses visible screen depth, so off-screen and translucent blockers do not shadow it.</p>
+<div class="api-item api-item-struct"><span id="Prism_VolumetricFogSettings" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.VolumetricFogSettings</span> <a class="api-item-permalink" href="#Prism_VolumetricFogSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L84">src</a></div>
+<p>Participating media in the scene: height-shaped density, detail noise the wind carries, and light scattered from the scene's lights and the sky, held in a volume aligned with the camera frustum.</p>
+<p>The volume has one column of cells per <span class="code-inline">tileSize</span> by <span class="code-inline">tileSize</span> scene pixels and <span class="code-inline">slices</span> cells in depth, spaced exponentially up to <span class="code-inline">maxDistance</span>. Each frame lights every cell in front of the farthest visible depth of its column at a jittered point and blends it with the cell's reprojected history, integrates the columns front to back, and blends the result over the opaque scene with one filtered read at each pixel's depth, before transparent surfaces, which read it at their own depth; a surface that only transmits shows the fogged scene behind it. The cost follows the cell count, not the frame size, and drops where walls hide the distance. Requires compute, sampled-depth and volume-texture support; enabling it also asks Prism for the G-buffer when screen-space lighting is off.</p>
+<p>Every directional light scatters into each cell, occluded by its shadow cascades, or by the visible screen depth without them, where off-screen and translucent blockers do not shadow it. Up to <span class="code-inline">localLights</span> lights of the cell's cluster in the light grid scatter too, with their shadows when <span class="code-inline">localShadows</span> is set. Without lights in the world, the headlight stands in. The surroundings light each cell too: the probe volume's radiance where it covers the cell, so that walls and roofs shade the medium they enclose, and the sky's average radiance elsewhere.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">VolumetricFogSettings</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -8231,7 +8232,7 @@ loop
 <tbody>
 <tr><td id="Prism_VolumetricFogSettings_albedo" class="code-type">albedo</td><td class="code-type">f32</td><td><p>Share of the extinction that scatters light rather than absorbing it, from 0 to 1.</p>
 </td></tr>
-<tr><td id="Prism_VolumetricFogSettings_ambient" class="code-type">ambient</td><td class="code-type">f32</td><td><p>Scale of the sky light the medium scatters, from the environment's average radiance.</p>
+<tr><td id="Prism_VolumetricFogSettings_ambient" class="code-type">ambient</td><td class="code-type">f32</td><td><p>Scale of the surrounding light the medium scatters, from the probes or the sky.</p>
 </td></tr>
 <tr><td id="Prism_VolumetricFogSettings_anisotropy" class="code-type">anisotropy</td><td class="code-type">f32</td><td><p>Henyey-Greenstein bias toward light, from -0.95 to 0.95.</p>
 </td></tr>
@@ -8243,15 +8244,21 @@ loop
 </td></tr>
 <tr><td id="Prism_VolumetricFogSettings_heightFalloff" class="code-type">heightFalloff</td><td class="code-type">f32</td><td><p>Density decay above <span class="code-inline">baseHeight</span>; zero keeps it uniform.</p>
 </td></tr>
+<tr><td id="Prism_VolumetricFogSettings_localLights" class="code-type">localLights</td><td class="code-type">u32</td><td><p>Most point, spot and area lights each cell scatters, up to 32; zero for none.</p>
+</td></tr>
+<tr><td id="Prism_VolumetricFogSettings_localShadows" class="code-type">localShadows</td><td class="code-type">bool</td><td><p>Whether local lights read their shadow views in the medium.</p>
+</td></tr>
 <tr><td id="Prism_VolumetricFogSettings_maxDistance" class="code-type">maxDistance</td><td class="code-type">f32</td><td><p>Depth of the far end of the volume, in world units.</p>
 </td></tr>
-<tr><td id="Prism_VolumetricFogSettings_noiseStrength" class="code-type">noiseStrength</td><td class="code-type">f32</td><td><p>Density variation from world-space detail noise, from 0 to 1.</p>
+<tr><td id="Prism_VolumetricFogSettings_noiseStrength" class="code-type">noiseStrength</td><td class="code-type">f32</td><td><p>Density variation from world-space detail noise, from 0 to 1; zero skips the noise.</p>
 </td></tr>
 <tr><td id="Prism_VolumetricFogSettings_slices" class="code-type">slices</td><td class="code-type">u32</td><td><p>Cells along the depth of each column, from 16 to 128.</p>
 </td></tr>
 <tr><td id="Prism_VolumetricFogSettings_temporalBlend" class="code-type">temporalBlend</td><td class="code-type">f32</td><td><p>Minimum current-frame share after reprojection, from 0 to 1.</p>
 </td></tr>
 <tr><td id="Prism_VolumetricFogSettings_tileSize" class="code-type">tileSize</td><td class="code-type">u32</td><td><p>Scene pixels per cell column along each axis, from 4 to 32.</p>
+</td></tr>
+<tr><td id="Prism_VolumetricFogSettings_wind" class="code-type">wind</td><td class="code-type"><a href="std.core.html#Core_Math_Vector3">Core.Math.Vector3</a></td><td><p>World units per second the noise drifts by.</p>
 </td></tr>
 </tbody>
 </table>
@@ -8757,7 +8764,7 @@ loop
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Prism_BackgroundMode" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Prism.BackgroundMode</span> <a class="api-item-permalink" href="#Prism_BackgroundMode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L211">src</a></div>
+<div class="api-item api-item-enum"><span id="Prism_BackgroundMode" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Prism.BackgroundMode</span> <a class="api-item-permalink" href="#Prism_BackgroundMode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L224">src</a></div>
 <p>What a frame shows where no surface is drawn.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">BackgroundMode</span></span></div>
 </section>
@@ -9168,7 +9175,7 @@ loop
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Prism_RenderQuality" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Prism.RenderQuality</span> <a class="api-item-permalink" href="#Prism_RenderQuality" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L202">src</a></div>
+<div class="api-item api-item-enum"><span id="Prism_RenderQuality" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Prism.RenderQuality</span> <a class="api-item-permalink" href="#Prism_RenderQuality" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L215">src</a></div>
 <p>A preset that trades frame time for image quality.</p>
 <p><a href="#Prism_RenderSettings_setQuality">Prism.RenderSettings.setQuality</a> applies the preset to the largest render size, in pixels, which the upscaler brings to the target's size (<a href="#Prism_ResolutionSettings">Prism.ResolutionSettings</a>), to multisampling, screen-space effects, volumetric scattering, temporal anti-aliasing and shadow budgets. The device may clamp unsupported sample counts.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">RenderQuality</span></span></div>
@@ -9304,7 +9311,7 @@ loop
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Prism_SolarAtmosphere" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Prism.SolarAtmosphere</span> <a class="api-item-permalink" href="#Prism_SolarAtmosphere" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L218">src</a></div>
+<div class="api-item api-item-enum"><span id="Prism_SolarAtmosphere" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Prism.SolarAtmosphere</span> <a class="api-item-permalink" href="#Prism_SolarAtmosphere" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L231">src</a></div>
 <p>Selects the atmospheric scattering profile of the procedural sky.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">SolarAtmosphere</span></span></div>
 </section>
@@ -9576,7 +9583,7 @@ loop
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Prism_Upscaling" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Prism.Upscaling</span> <a class="api-item-permalink" href="#Prism_Upscaling" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L121">src</a></div>
+<div class="api-item api-item-enum"><span id="Prism_Upscaling" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Prism.Upscaling</span> <a class="api-item-permalink" href="#Prism_Upscaling" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L134">src</a></div>
 <p>How a <a href="#Prism_Renderer">Prism.Renderer</a> brings a frame rendered below the size of its target up to that size (<a href="#Prism_ResolutionSettings">Prism.ResolutionSettings</a>).</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">Upscaling</span></span></div>
 </section>
@@ -9879,7 +9886,7 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">TextureSlotCount</span> = <span class="SNum">20_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Prism_ResolutionSettings_MinScale" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ResolutionSettings.MinScale</span> <a class="api-item-permalink" href="#Prism_ResolutionSettings_MinScale" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L168">src</a></div>
+<div class="api-item api-item-const"><span id="Prism_ResolutionSettings_MinScale" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ResolutionSettings.MinScale</span> <a class="api-item-permalink" href="#Prism_ResolutionSettings_MinScale" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L181">src</a></div>
 <p>Smallest render scale the renderer accepts.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MinScale</span> = <span class="SNum">0.25_</span><span class="STpe">f32</span></span></div>
 </section>
@@ -11660,13 +11667,13 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isValid</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_bakeFallbacks" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.bakeFallbacks</span> <a class="api-item-permalink" href="#Prism_Renderer_bakeFallbacks" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2652">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_bakeFallbacks" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.bakeFallbacks</span> <a class="api-item-permalink" href="#Prism_Renderer_bakeFallbacks" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2647">src</a></div>
 <p>Creates the pipeline of every neutral permutation the renderer may draw with, so that their shaders are cooked into the tiers of the device.</p>
 <p>A fallback permutation preserves the base color and alpha coverage from the material map and vertex colors. The rest of the material uses the scalar metallic-roughness model. A tool bakes the fallbacks and fixed passes into the shader set a program ships (<span class="code-inline">tools/std/prism/shaders/bake-shaders.swgs</span>): with it, a material whose own permutation is cooked nowhere draws at once, and a program without a compiler draws every material.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">bakeFallbacks</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_composeViews" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.composeViews</span> <a class="api-item-permalink" href="#Prism_Renderer_composeViews" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2584">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_composeViews" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.composeViews</span> <a class="api-item-permalink" href="#Prism_Renderer_composeViews" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2579">src</a></div>
 <p>Clears a display target and draws sampled view outputs into its rectangles in order.</p>
 <p>Rectangles use top-left pixel coordinates. Later draws cover earlier ones where they overlap. Each source must be a sampled target distinct from the display target. The targets are borrowed for submission and can subsequently be used by the same device.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">composeViews</span>(target: <span class="SCst"><a href="#Prism_TargetHandle">TargetHandle</a></span>, views: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Prism_ViewComposition">ViewComposition</a></span>, background: <span class="SCst"><a href="std.core.html#Core_Math_Vector4">Vector4</a></span> = {}) <span class="SKwd">fail</span></span></div>
@@ -11683,19 +11690,19 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(device: <span class="SCst"><a href="#Prism_IDevice">IDevice</a></span>, options: <span class="SCst"><a href="#Prism_RendererOptions">RendererOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Prism_Renderer">Renderer</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_createView" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.createView</span> <a class="api-item-permalink" href="#Prism_Renderer_createView" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2433">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_createView" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.createView</span> <a class="api-item-permalink" href="#Prism_Renderer_createView" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2428">src</a></div>
 <p>Creates a view that keeps its rendering history between calls to <a href="#Prism_Renderer_renderViews">Prism.Renderer.renderViews</a>.</p>
 <p>The renderer owns the history until <a href="#Prism_Renderer_destroyView">Prism.Renderer.destroyView</a> or its own destruction. The view borrows a target and other inputs separately for each draw.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">createView</span>()-&gt;<span class="SCst"><a href="#Prism_RenderViewHandle">RenderViewHandle</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_destroyView" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.destroyView</span> <a class="api-item-permalink" href="#Prism_Renderer_destroyView" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2454">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_destroyView" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.destroyView</span> <a class="api-item-permalink" href="#Prism_Renderer_destroyView" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2449">src</a></div>
 <p>Releases a view's rendering history. Its caller-owned targets remain available.</p>
 <p>Repeated destruction of the same handle has no effect.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">destroyView</span>(view: <span class="SCst"><a href="#Prism_RenderViewHandle">RenderViewHandle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_frameStats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.frameStats</span> <a class="api-item-permalink" href="#Prism_Renderer_frameStats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2641">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_frameStats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.frameStats</span> <a class="api-item-permalink" href="#Prism_Renderer_frameStats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2636">src</a></div>
 <p>Returns the last frame measured whose GPU results came back, a few frames after it ran.</p>
 <p>See <a href="#Prism_FrameProfiler_frameStats">Prism.FrameProfiler.frameStats</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">frameStats</span>()-&gt;*<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_FrameStats">FrameStats</a></span></span></div>
@@ -11715,7 +11722,7 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_profiler" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.profiler</span> <a class="api-item-permalink" href="#Prism_Renderer_profiler" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2636">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_profiler" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.profiler</span> <a class="api-item-permalink" href="#Prism_Renderer_profiler" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2631">src</a></div>
 <p>Returns the profiler that measures the frames of the renderer.</p>
 <p>Mark the jobs the program runs for a frame before <a href="#Prism_Renderer_render">Prism.Renderer.render</a>, such as extraction or animation, with it: they count in the frame that <span class="code-inline">render</span> ends.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">profiler</span>()-&gt;*<span class="SCst"><a href="#Prism_FrameProfiler">FrameProfiler</a></span></span></div>
@@ -11739,23 +11746,23 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">renderPicking</span>(world: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_RenderWorld">RenderWorld</a></span>, camera: <span class="SCst"><a href="#Prism_OrbitCamera">OrbitCamera</a></span>, target: <span class="SCst"><a href="#Prism_TargetHandle">TargetHandle</a></span>, background: <span class="SCst"><a href="std.core.html#Core_Math_Vector4">Vector4</a></span>, overlays: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Prism_IRenderOverlay">IRenderOverlay</a></span> = [])-&gt;<span class="SCst"><a href="#Prism_PickingBuffer">PickingBuffer</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_renderScale" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.renderScale</span> <a class="api-item-permalink" href="#Prism_Renderer_renderScale" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2702">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_renderScale" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.renderScale</span> <a class="api-item-permalink" href="#Prism_Renderer_renderScale" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2697">src</a></div>
 <p>Returns the render scale of the next frame: the share of the target's width and height its scene passes render at (<a href="#Prism_ResolutionSettings">Prism.ResolutionSettings</a>).</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">renderScale</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_renderSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.renderSize</span> <a class="api-item-permalink" href="#Prism_Renderer_renderSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2721">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_renderSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.renderSize</span> <a class="api-item-permalink" href="#Prism_Renderer_renderSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2716">src</a></div>
 <p>Returns the size the scene passes of a frame into a target of <span class="code-inline">width</span> by <span class="code-inline">height</span> pixels render at, with the current render scale within the bounds of the settings for that target (<a href="#Prism_ResolutionSettings_forTarget">Prism.ResolutionSettings.forTarget</a>): at least one pixel each way, and the target's size where the device does not upscale.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">renderSize</span>(width, height: <span class="STpe">u32</span>)-&gt;{width: <span class="STpe">u32</span>, height: <span class="STpe">u32</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_renderViews" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.renderViews</span> <a class="api-item-permalink" href="#Prism_Renderer_renderViews" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2487">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_renderViews" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.renderViews</span> <a class="api-item-permalink" href="#Prism_Renderer_renderViews" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2482">src</a></div>
 <p>Renders several cameras of the same world in submission order, using one streaming budget.</p>
 <p>The cameras in this batch set streaming priorities together before any view draws. Each draw uses a distinct live view and a distinct target. Give a producer before its consumers when a view samples another view from this batch. For feedback, use a separate source containing a previous frame. Input slices are borrowed only during this call. An empty batch does nothing. If rendering fails after validation, earlier draws may already have been submitted.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">renderViews</span>(world: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_RenderWorld">RenderWorld</a></span>, views: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Prism_RenderView">RenderView</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_resetView" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.resetView</span> <a class="api-item-permalink" href="#Prism_Renderer_resetView" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2468">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_resetView" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.resetView</span> <a class="api-item-permalink" href="#Prism_Renderer_resetView" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2463">src</a></div>
 <p>Restarts a view's temporal effects and LOD transitions, for example after a camera cut.</p>
 <p>Fails when the handle is invalid or no longer live.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">resetView</span>(view: <span class="SCst"><a href="#Prism_RenderViewHandle">RenderViewHandle</a></span>) <span class="SKwd">fail</span></span></div>
@@ -11831,7 +11838,7 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setMeshUploadBudget</span>(bytes: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_setRenderScale" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setRenderScale</span> <a class="api-item-permalink" href="#Prism_Renderer_setRenderScale" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2711">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_setRenderScale" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.setRenderScale</span> <a class="api-item-permalink" href="#Prism_Renderer_setRenderScale" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L2706">src</a></div>
 <p>Renders the following frames at <span class="code-inline">scale</span> times the target's width and height, rounded to the steps of <a href="#Prism_DynamicResolution_Step">Prism.DynamicResolution.Step</a> within the bounds of <a href="#Prism_RenderSettings_resolution">Prism.RenderSettings.resolution</a>, from the next frame on.</p>
 <p>With <a href="#Prism_ResolutionSettings_dynamic">Prism.ResolutionSettings.dynamic</a>, the frame time moves the scale from there; without it, the scale stays until the next call, or until the settings' bounds exclude it. A scale of zero follows the settings again: their largest scale, or the dynamic one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setRenderScale</span>(scale: <span class="STpe">f32</span>)</span></div>
@@ -11848,7 +11855,7 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">upload</span>(scene: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_Scene">Scene</a></span>, viewSettings: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Prism_RenderSettings">RenderSettings</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_RenderSettings_setQuality" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderSettings.setQuality</span> <a class="api-item-permalink" href="#Prism_RenderSettings_setQuality" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L287">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_RenderSettings_setQuality" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderSettings.setQuality</span> <a class="api-item-permalink" href="#Prism_RenderSettings_setQuality" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L300">src</a></div>
 <p>Sets the rendering and post-processing budgets of <span class="code-inline">quality</span> while preserving exposure and background.</p>
 <p>The preset sets the largest render size, in pixels, and the share of it dynamic resolution may lower it to, without turning dynamic resolution on, and the sharpening of the upscaled frame. A target smaller than the largest render size renders at its own size. All presets enable probe and screen-space diffuse global illumination, subtle bloom at 0.025 and metered exposure; all but Low enable contact shadows. Every preset enables volumetric scattering and selects a ray-march resolution and sample budget appropriate to its frame-time target. Use this before uploading the scene so the renderer can build its traced geometry. Callers may override individual fields afterwards when a scene needs a different tradeoff. Devices clamp multisampling to a supported count.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setQuality</span>(quality: <span class="SCst"><a href="#Prism_RenderQuality">RenderQuality</a></span>)</span></div>
@@ -12007,12 +12014,12 @@ loop
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">transform</span>(instance: <span class="SCst"><a href="#Prism_InstanceHandle">InstanceHandle</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Math_Matrix4x4">Matrix4x4</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_ResolutionSettings_clampScale" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ResolutionSettings.clampScale</span> <a class="api-item-permalink" href="#Prism_ResolutionSettings_clampScale" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L173">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_ResolutionSettings_clampScale" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ResolutionSettings.clampScale</span> <a class="api-item-permalink" href="#Prism_ResolutionSettings_clampScale" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L186">src</a></div>
 <p>Returns <span class="code-inline">scale</span> clamped to what these settings allow: between <span class="code-inline">maxScale</span> and <span class="code-inline">minScale</span> times it, both within 0.25 and 1. <span class="code-inline">maxPixels</span> does not enter: see <a href="#Prism_ResolutionSettings_forTarget">Prism.ResolutionSettings.forTarget</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">clampScale</span>(scale: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_ResolutionSettings_forTarget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ResolutionSettings.forTarget</span> <a class="api-item-permalink" href="#Prism_ResolutionSettings_forTarget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L182">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_ResolutionSettings_forTarget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ResolutionSettings.forTarget</span> <a class="api-item-permalink" href="#Prism_ResolutionSettings_forTarget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L195">src</a></div>
 <p>Returns these settings for a target of <span class="code-inline">width</span> by <span class="code-inline">height</span> pixels: <span class="code-inline">maxScale</span> lowered so that the render size holds at most <span class="code-inline">maxPixels</span> pixels, though not below 0.25.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">forTarget</span>(width, height: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Prism_ResolutionSettings">ResolutionSettings</a></span></span></div>
 </section>
@@ -13456,7 +13463,7 @@ loop
 "v|Prism.RenderSettings.solarSky|Prism_RenderSettings_solarSky|Procedural atmosphere and primary direct sun, enabled by default.",
 "v|Prism.RenderSettings.toneMapper|Prism_RenderSettings_toneMapper|Curve from exposed radiance to display range.",
 "v|Prism.RenderSettings.tracedReflections|Prism_RenderSettings_tracedReflections|Glossy reflections traced through the scene, beside the screen-space ones (std.prism.023).",
-"v|Prism.RenderSettings.volumetricFog|Prism_RenderSettings_volumetricFog|Height-shaped participating media in a camera-aligned volume, lit by the sun and the sky.",
+"v|Prism.RenderSettings.volumetricFog|Prism_RenderSettings_volumetricFog|Height-shaped participating media in a camera-aligned volume, lit by the scene and its surroundings.",
 "s|Prism.RenderView|Prism_RenderView|Renders one camera into a caller-owned target in Prism.Renderer.renderViews.",
 "v|Prism.RenderView.background|Prism_RenderView_background|Display color under uncovered pixels.",
 "v|Prism.RenderView.camera|Prism_RenderView_camera|Camera for this draw.",
@@ -13519,19 +13526,22 @@ loop
 "v|Prism.ViewTexture.material|Prism_ViewTexture_material|Index in the uploaded scene's materials.",
 "v|Prism.ViewTexture.slot|Prism_ViewTexture_slot|The base color or emissive slot.",
 "v|Prism.ViewTexture.target|Prism_ViewTexture_target|Sampled target on the renderer's device.",
-"s|Prism.VolumetricFogSettings|Prism_VolumetricFogSettings|Participating media in the scene: height-shaped density, detail noise, and light scattered from",
+"s|Prism.VolumetricFogSettings|Prism_VolumetricFogSettings|Participating media in the scene: height-shaped density, detail noise the wind carries, and",
 "v|Prism.VolumetricFogSettings.albedo|Prism_VolumetricFogSettings_albedo|Share of the extinction that scatters light rather than absorbing it, from 0 to 1.",
-"v|Prism.VolumetricFogSettings.ambient|Prism_VolumetricFogSettings_ambient|Scale of the sky light the medium scatters, from the environment's average radiance.",
+"v|Prism.VolumetricFogSettings.ambient|Prism_VolumetricFogSettings_ambient|Scale of the surrounding light the medium scatters, from the probes or the sky.",
 "v|Prism.VolumetricFogSettings.anisotropy|Prism_VolumetricFogSettings_anisotropy|Henyey-Greenstein bias toward light, from -0.95 to 0.95.",
 "v|Prism.VolumetricFogSettings.baseHeight|Prism_VolumetricFogSettings_baseHeight|World-space height where the density is density.",
 "v|Prism.VolumetricFogSettings.density|Prism_VolumetricFogSettings_density|Extinction per world unit at baseHeight.",
 "v|Prism.VolumetricFogSettings.enabled|Prism_VolumetricFogSettings_enabled|Whether the renderer integrates the medium.",
 "v|Prism.VolumetricFogSettings.heightFalloff|Prism_VolumetricFogSettings_heightFalloff|Density decay above baseHeight; zero keeps it uniform.",
+"v|Prism.VolumetricFogSettings.localLights|Prism_VolumetricFogSettings_localLights|Most point, spot and area lights each cell scatters, up to 32; zero for none.",
+"v|Prism.VolumetricFogSettings.localShadows|Prism_VolumetricFogSettings_localShadows|Whether local lights read their shadow views in the medium.",
 "v|Prism.VolumetricFogSettings.maxDistance|Prism_VolumetricFogSettings_maxDistance|Depth of the far end of the volume, in world units.",
-"v|Prism.VolumetricFogSettings.noiseStrength|Prism_VolumetricFogSettings_noiseStrength|Density variation from world-space detail noise, from 0 to 1.",
+"v|Prism.VolumetricFogSettings.noiseStrength|Prism_VolumetricFogSettings_noiseStrength|Density variation from world-space detail noise, from 0 to 1; zero skips the noise.",
 "v|Prism.VolumetricFogSettings.slices|Prism_VolumetricFogSettings_slices|Cells along the depth of each column, from 16 to 128.",
 "v|Prism.VolumetricFogSettings.temporalBlend|Prism_VolumetricFogSettings_temporalBlend|Minimum current-frame share after reprojection, from 0 to 1.",
 "v|Prism.VolumetricFogSettings.tileSize|Prism_VolumetricFogSettings_tileSize|Scene pixels per cell column along each axis, from 4 to 32.",
+"v|Prism.VolumetricFogSettings.wind|Prism_VolumetricFogSettings_wind|World units per second the noise drifts by.",
 "s|Prism.WorldPack|Prism_WorldPack|Metadata of a self-contained world pack whose geometry and images can be streamed later.",
 "s|Prism.WorldPackMount|Prism_WorldPackMount|Stable renderer mesh indices assigned when a catalog is mounted.",
 "v|Prism.WorldPackMount.firstMesh|Prism_WorldPackMount_firstMesh|Add a pack-local mesh index to this base for a cell placement.",

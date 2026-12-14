@@ -191,6 +191,7 @@ struct TransparentPass
     paneClip:     PaneClip
     capture:      AlphaResources
     unclipped:    [..] const u64 = []  // Draws wholly behind the panes fill the entire transmission source.
+    fog:          GraphResource     // Integrated volumetric fog, which blended surfaces apply at their depth.
 }
 
 impl TransparentPass
@@ -248,6 +249,11 @@ impl IRenderPass for TransparentPass
         if .rearDepth.isValid()
         {
             frame.transparentLayers[1] = graph.textureDescriptor(.rearDepth).index
+        }
+
+        if .fog.isValid()
+        {
+            frame.fogVolume[0] = graph.textureDescriptor(.fog).index
         }
 
         let target = graph.target(.color)

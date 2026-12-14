@@ -3565,14 +3565,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: `RenderSettings.solarSky` supplies a Preetham clear sky and an attenuated directional
   sun to raster and traced lighting. At noon it follows the first authored directional light's
   bearing. It has no view-dependent atmospheric scattering along the ray to geometry.
-- Evidence: `RenderSettings.volumetricFog` (off by default) keeps height fog in a froxel volume
-  (16-pixel columns, 64 slices at High), lit by the sun through its shadow cascades and by the
-  environment's average radiance, reprojected each frame, integrated front to back and composited
-  over the opaque scene. On lavapipe at 480x270 its three passes take about 6 ms of Sponza's frame.
-  Local lights, the probes and transparent surfaces do not see it, and its noise does not move.
+- Evidence: `RenderSettings.volumetricFog` (off by default) keeps height fog in a froxel volume.
+  The fog is lit by the scene's directional lights through their shadow cascades. It is also lit
+  by the clustered local lights of each cell, eight at High, and their shadow views. Its ambient
+  is the probe volume's radiance, evaluated once per two-by-two block of cells, and the sky's
+  average radiance outside it. Its density noise drifts with `wind`.
+  A column-depth pass skips the cells behind the farthest visible surface. The integrated volume
+  is blended over the opaque scene before the transparent stages. Blended surfaces read it at
+  their own depth through the frame uniforms.
+  The presets vary columns, slices, local lights, local shadows, noise and temporal blend. On
+  lavapipe at 480x270, Sponza's four fog passes take about 4.8 ms at Low, 6.3 at Medium, 9 at
+  High and 31 at UltraHigh, the probe ambient included.
 - Next: add atmospheric transmittance, multiple scattering and aerial perspective after Hillaire
-  (2020). Light the froxels with the clustered local lights and the probes, and let the forward and
-  transparent passes read the integrated volume at their depth instead of the opaque composite.
+  (2020). Fog the surfaces seen through transmissive glass, which the transmission pass samples
+  from the scene color before the composite. Measure the passes on a discrete GPU.
 - Done when: Sponza shows haze over distance and light shafts through the arcades at noon and in
   the afternoon, with the same atmosphere lighting opaque and transparent surfaces.
 - Related: std.prism.022, std.prism.023, std.prism.031

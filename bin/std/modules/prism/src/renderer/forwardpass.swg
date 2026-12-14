@@ -20,6 +20,8 @@ struct FrameUniforms
     glassExit:              [4] u32     // Refraction texture, sampler, packed origin and strength.
     transmissionDepth:     [4] u32     // Opaque depth texture and sampler, then nearest pane depth and pane clip mode.
     transparentLayers:     [4] u32     // Alpha storage, second pane depth, filtered glass radiance and filtered glass depth.
+    fogVolume:             [4] u32     // Integrated volumetric fog texture, linear sampler, slices, then the far depth in float bits.
+    fogView:               Vector4     // Unit forward direction of the camera, then the near depth of the fog volume; zero without fog.
 }
 
 // Where one texture of a material reads: its coordinate set and its `KHR_texture_transform`, as

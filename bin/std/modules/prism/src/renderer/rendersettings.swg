@@ -61,33 +61,45 @@ struct BloomSettings
     }
 }
 
-// Participating media in the scene: height-shaped density, detail noise, and light scattered from
-// the sun and the sky, held in a volume aligned with the camera frustum.
+// Participating media in the scene: height-shaped density, detail noise the wind carries, and
+// light scattered from the scene's lights and the sky, held in a volume aligned with the camera
+// frustum.
 //
 // The volume has one column of cells per `tileSize` by `tileSize` scene pixels and `slices` cells
-// in depth, spaced exponentially up to `maxDistance`. Each frame lights every cell at a jittered
-// point and blends it with the cell's reprojected history, integrates the columns front to back,
-// and applies the result to each pixel with one filtered read at its depth. The cost follows the
-// cell count, not the frame size. Requires compute, sampled-depth and volume-texture support;
-// enabling it also asks Prism for the G-buffer when screen-space lighting is off. The sun is
-// occluded by the shadow cascades of the strongest directional light when it has them, and
-// otherwise by visible screen depth, where off-screen and translucent blockers do not shadow it.
+// in depth, spaced exponentially up to `maxDistance`. Each frame lights every cell in front of the
+// farthest visible depth of its column at a jittered point and blends it with the cell's
+// reprojected history, integrates the columns front to back, and blends the result over the
+// opaque scene with one filtered read at each pixel's depth, before transparent surfaces, which
+// read it at their own depth; a surface that only transmits shows the fogged scene behind it.
+// The cost follows the cell count, not the frame size, and drops where walls hide the distance.
+// Requires compute, sampled-depth and volume-texture support; enabling it also asks Prism for the
+// G-buffer when screen-space lighting is off.
+//
+// Every directional light scatters into each cell, occluded by its shadow cascades, or by the
+// visible screen depth without them, where off-screen and translucent blockers do not shadow it.
+// Up to `localLights` lights of the cell's cluster in the light grid scatter too, with their
+// shadows when `localShadows` is set. Without lights in the world, the headlight stands in.
+// The surroundings light each cell too: the probe volume's radiance where it covers the cell, so
+// that walls and roofs shade the medium they enclose, and the sky's average radiance elsewhere.
 struct VolumetricFogSettings
 {
     public
     {
-        enabled:       bool            // Whether the renderer integrates the medium.
-        density:       f32 = 0.025     // Extinction per world unit at `baseHeight`.
-        baseHeight:    f32             // World-space height where the density is `density`.
-        heightFalloff: f32 = 0.08      // Density decay above `baseHeight`; zero keeps it uniform.
-        albedo:        f32 = 0.9       // Share of the extinction that scatters light rather than absorbing it, from 0 to 1.
-        anisotropy:    f32 = 0.65      // Henyey-Greenstein bias toward light, from -0.95 to 0.95.
-        ambient:       f32 = 1         // Scale of the sky light the medium scatters, from the environment's average radiance.
-        maxDistance:   f32 = 120       // Depth of the far end of the volume, in world units.
-        tileSize:      u32 = 16        // Scene pixels per cell column along each axis, from 4 to 32.
-        slices:        u32 = 64        // Cells along the depth of each column, from 16 to 128.
-        temporalBlend: f32 = 0.08      // Minimum current-frame share after reprojection, from 0 to 1.
-        noiseStrength: f32 = 0.35      // Density variation from world-space detail noise, from 0 to 1.
+        enabled:       bool                        // Whether the renderer integrates the medium.
+        density:       f32     = 0.025             // Extinction per world unit at `baseHeight`.
+        baseHeight:    f32                         // World-space height where the density is `density`.
+        heightFalloff: f32     = 0.08              // Density decay above `baseHeight`; zero keeps it uniform.
+        albedo:        f32     = 0.9               // Share of the extinction that scatters light rather than absorbing it, from 0 to 1.
+        anisotropy:    f32     = 0.65              // Henyey-Greenstein bias toward light, from -0.95 to 0.95.
+        ambient:       f32     = 1                 // Scale of the surrounding light the medium scatters, from the probes or the sky.
+        maxDistance:   f32     = 120               // Depth of the far end of the volume, in world units.
+        tileSize:      u32     = 16                // Scene pixels per cell column along each axis, from 4 to 32.
+        slices:        u32     = 64                // Cells along the depth of each column, from 16 to 128.
+        temporalBlend: f32     = 0.08              // Minimum current-frame share after reprojection, from 0 to 1.
+        noiseStrength: f32     = 0.35              // Density variation from world-space detail noise, from 0 to 1; zero skips the noise.
+        wind:          Vector3 = {0.6, 0, 0.3}     // World units per second the noise drifts by.
+        localLights:   u32     = 8                 // Most point, spot and area lights each cell scatters, up to 32; zero for none.
+        localShadows:  bool    = true              // Whether local lights read their shadow views in the medium.
     }
 }
 
@@ -261,7 +273,7 @@ struct RenderSettings
         globalIllumination:   GlobalIlluminationSettings       // Diffuse indirect light from ray-traced probe volumes.
         screenSpace:          ScreenSpaceSettings              // Ambient occlusion, reflections and diffuse light from the screen (std.prism.023).
         contactShadows:       ContactShadowSettings            // Short screen-space shadows for the brightest directional scene light.
-        volumetricFog:        VolumetricFogSettings            // Height-shaped participating media in a camera-aligned volume, lit by the sun and the sky.
+        volumetricFog:        VolumetricFogSettings            // Height-shaped participating media in a camera-aligned volume, lit by the scene and its surroundings.
         tracedReflections:    TracedReflectionSettings         // Glossy reflections traced through the scene, beside the screen-space ones (std.prism.023).
         resolution:           ResolutionSettings               // Render size below the target's, and how the frame is upscaled to it.
         bloom:                BloomSettings                    // Glow around light brighter than the display.
@@ -319,7 +331,7 @@ impl RenderSettings
         .contactShadows.resolution          = ultra ? .Full : .Half
         // Volumetric fog stays off unless the caller enables it: the presets set only its budgets.
         .volumetricFog.temporalBlend        = ultra ? 0.04 : 0.08
-        .volumetricFog.noiseStrength        = 0.35
+        .volumetricFog.noiseStrength        = low ? 0 : 0.35
         .shadows.enabled                    = not low
         .shadows.softShadows                = advanced
         .shadows.atlasSize                  = advanced ? 4096 : 2048
@@ -342,6 +354,8 @@ impl RenderSettings
             .contactShadows.samples             = 6
             .volumetricFog.tileSize             = 16
             .volumetricFog.slices               = low ? 32 : 48
+            .volumetricFog.localLights          = low ? 0 : 4
+            .volumetricFog.localShadows         = false
             .shadows.localViews                 = 24
             .shadows.maxPenumbra                = 8
 
@@ -357,6 +371,8 @@ impl RenderSettings
             .contactShadows.samples             = 8
             .volumetricFog.tileSize             = 16
             .volumetricFog.slices               = 64
+            .volumetricFog.localLights          = 8
+            .volumetricFog.localShadows         = true
             .shadows.localViews                 = 48
             .shadows.maxPenumbra                = 16
 
@@ -371,7 +387,9 @@ impl RenderSettings
             .screenSpace.reflections.samples    = 8
             .contactShadows.samples             = 12
             .volumetricFog.tileSize             = 8
-            .volumetricFog.slices               = 96
+            .volumetricFog.slices               = 128
+            .volumetricFog.localLights          = 16
+            .volumetricFog.localShadows         = true
             .shadows.localViews                 = 96
             .shadows.maxPenumbra                = 24
         }

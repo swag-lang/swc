@@ -143,8 +143,8 @@ PRISM_PUSH_CONSTANTS
     uint history;
     uint size;           // Cell columns across, then rows down from bit 16.
     uint probeVolume;    // Constants of the probe volume (lighting/shaders/probes.glsl), zero for none.
-    uint slices;
-    uint historyValid;
+    uint slices;         // Slices along each column, then the fog volumes from bit 16.
+    uint volumes;        // Entry of the fog volume data, zero for none.
     vec4 medium;         // Density, base height, height falloff, anisotropy.
     vec4 extra;          // Unit direction toward a light outside the light data, then the far depth of the volume.
     vec4 extraRadiance;  // Scattered share of that light's illuminance, zero for none, then the noise strength.
@@ -293,6 +293,41 @@ uvec2 gridSize()
     return uvec2(pc.size & 0xFFFFu, pc.size >> 16);
 }
 
+// Returns the slices along each column.
+uint fogSlices()
+{
+    return pc.slices & 0xFFFFu;
+}
+
+const uint FogHistory = 8u;   // The previous frame's cells are valid to blend with.
+
+// The fog volumes (renderer/fogvolumes.swg): for each, the three columns of its transform from
+// world space to its own, then its density, edge and shape (0 for a box, 1 for a sphere).
+PRISM_BUFFER(FogVolumeTexels) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(prismFogVolumeBuffers);
+
+// Returns the extinction the fog volumes add at `position`. Each one fades in from its surface
+// over its edge share of the way to its center.
+float volumeExtinction(vec3 position)
+{
+    uint count = pc.slices >> 16;
+    float result = 0.0;
+    vec4 world = vec4(position, 1.0);
+    for (uint i = 0u; i < count; ++i)
+    {
+        uint base = i * 4u;
+        vec3 local = vec3(dot(world, prismBuffer(prismFogVolumeBuffers, pc.volumes).texels[base]),
+                          dot(world, prismBuffer(prismFogVolumeBuffers, pc.volumes).texels[base + 1u]),
+                          dot(world, prismBuffer(prismFogVolumeBuffers, pc.volumes).texels[base + 2u]));
+        vec4 params = prismBuffer(prismFogVolumeBuffers, pc.volumes).texels[base + 3u];
+        vec3 a = abs(local);
+        float distance = params.z < 0.5 ? max(a.x, max(a.y, a.z)) : length(local);
+        if (distance < 1.0)
+            result += params.x * clamp((1.0 - distance) / max(params.y, 1e-3), 0.0, 1.0);
+    }
+
+    return result;
+}
+
 float hashNoise(vec3 p)
 {
     p = fract(p * 0.1031);
@@ -316,15 +351,15 @@ float valueNoise(vec3 p)
 // of value noise that the wind carries, the finer one faster, so the medium drifts and churns.
 float extinctionAt(vec3 position)
 {
-    float heightDensity = profileAt(position.y);
+    float density = profileAt(position.y) + volumeExtinction(position);
     if (pc.extraRadiance.w <= 0.0)
-        return heightDensity;
+        return density;
 
     vec3 drift = pc.wind.xyz;
     float coarse = valueNoise((position - drift) * 0.19);
     float detail = valueNoise((position - drift * 1.7) * 0.71 + 19.17);
     float material = mix(1.0, mix(0.35, 1.65, coarse * 0.7 + detail * 0.3), pc.extraRadiance.w);
-    return heightDensity * material;
+    return density * material;
 }
 
 // Returns whether the light toward `towardLight` reaches `position`, from the visible depth along
@@ -554,7 +589,7 @@ vec3 ambientLight(vec4 probes)
 vec3 cellPosition(ScreenView view, vec2 p, float s, float near, float far)
 {
     vec3 viewRay = fogViewRay(view, p / vec2(gridSize()));
-    float depth = fogSliceDepth(s, float(pc.slices), near, far);
+    float depth = fogSliceDepth(s, float(fogSlices()), near, far);
     return (view.inverseView * vec4(viewRay * depth, 1.0)).xyz;
 }
 
@@ -592,8 +627,8 @@ void main()
             ivec2 local = ivec2(slot & 3u, slot >> 2) * 2;
             float reach = groupReach(local, local + 1);
             vec4 radiance = vec4(0.0);
-            if (all(lessThan(first, gridSize())) && cell.z < pc.slices &&
-                fogSliceDepth(float(cell.z), float(pc.slices), near, far) <= reach)
+            if (all(lessThan(first, gridSize())) && cell.z < fogSlices() &&
+                fogSliceDepth(float(cell.z), float(fogSlices()), near, far) <= reach)
             {
                 float jitter = interleavedGradientNoise(vec2(first) + float(cell.z) * vec2(7.13, 3.71), frame);
                 radiance = probeAmbient(cellPosition(view, vec2(first) + across * 2.0, float(cell.z) + jitter, near, far));
@@ -603,24 +638,24 @@ void main()
         barrier();
     }
 
-    if (any(greaterThanEqual(cell.xy, gridSize())) || cell.z >= pc.slices)
+    if (any(greaterThanEqual(cell.xy, gridSize())) || cell.z >= fogSlices())
         return;
 
     // No pixel reads the cells of a column past their reach: a cell that starts beyond it is left
     // unlit, marked for the history to reject.
-    if (fogSliceDepth(float(cell.z), float(pc.slices), near, far) > groupReach(ivec2(gl_LocalInvocationID.xy), ivec2(gl_LocalInvocationID.xy)))
+    if (fogSliceDepth(float(cell.z), float(fogSlices()), near, far) > groupReach(ivec2(gl_LocalInvocationID.xy), ivec2(gl_LocalInvocationID.xy)))
     {
         imageStore(prismImage(prismVolumesRgba16f, pc.destination), ivec3(cell), vec4(0.0, 0.0, 0.0, -1.0));
         return;
     }
 
     vec3 position = cellPosition(view, vec2(cell.xy) + across, float(cell.z) + along, near, far);
-    float depth = fogSliceDepth(float(cell.z) + along, float(pc.slices), near, far);
+    float depth = fogSliceDepth(float(cell.z) + along, float(fogSlices()), near, far);
     float extinction = extinctionAt(position);
     vec3 ray = normalize(position - view.camera.xyz);
 
     // A cell whose medium is too thin to show, such as one high above the fog layer, needs no light.
-    float thickness = fogSliceDepth(float(cell.z + 1u), float(pc.slices), near, far) - fogSliceDepth(float(cell.z), float(pc.slices), near, far);
+    float thickness = fogSliceDepth(float(cell.z + 1u), float(fogSlices()), near, far) - fogSliceDepth(float(cell.z), float(fogSlices()), near, far);
     vec3 forward = -vec3(view.view[0][2], view.view[1][2], view.view[2][2]);
     bool visible = extinction * thickness > 1e-5 * max(dot(ray, forward), 1e-3);
 
@@ -639,11 +674,11 @@ void main()
     light += ambientLight(probes ? blockAmbient[block.y * 4u + block.x] : vec4(0.0));
 
     vec4 current = vec4(light * extinction, extinction);
-    if (pc.historyValid != 0u)
+    if ((pc.lights.z & FogHistory) != 0u)
     {
         vec3 center = cellPosition(view, vec2(cell.xy) + 0.5, float(cell.z) + 0.5, near, far);
         vec2 uv = previousCoordinates(view, center);
-        float previous = fogSliceOf(previousDepth(view, center), float(pc.slices), near, far) / float(pc.slices);
+        float previous = fogSliceOf(previousDepth(view, center), float(fogSlices()), near, far) / float(fogSlices());
         if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))) && previous < 1.0)
         {
             // A cell left unlit last frame holds a negative extinction: its history is rejected.

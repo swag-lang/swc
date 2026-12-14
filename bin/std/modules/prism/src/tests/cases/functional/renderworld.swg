@@ -206,3 +206,28 @@ func frontPlanes()->CullPlanes
     world.cull(frontPlanes(), 0, world.slotCount(), ref items)
     Swag.require(items.count == 1 and items[0].instance == 3)
 }
+
+// Fog volumes keep stable handles: a removed volume's slot goes to the next one under a new
+// generation, and clearing the world forgets them all.
+#test
+{
+    var world: RenderWorld
+    let first  = world.addFogVolume(FogVolume{density: 0.2}, Matrix4x4.createIdentity())
+    let second = world.addFogVolume(FogVolume{shape: .Sphere}, Matrix4x4.createTranslation({0, 1, 0}))
+    Swag.require(world.fogVolumeCount() == 2)
+    Swag.require(world.containsFogVolume(first) and world.containsFogVolume(second))
+
+    world.setFogVolume(first, FogVolume{density: 0.4, edge: 0.1})
+    world.setFogVolumeTransform(second, Matrix4x4.createScale({3, 3, 3}))
+    world.removeFogVolume(first)
+    Swag.require(not world.containsFogVolume(first))
+    Swag.require(world.fogVolumeCount() == 1)
+
+    let third = world.addFogVolume(FogVolume{}, Matrix4x4.createIdentity())
+    Swag.require(third.slot == first.slot and third.generation != first.generation)
+    Swag.require(not world.containsFogVolume(first) and world.containsFogVolume(third))
+
+    world.clear()
+    Swag.require(world.fogVolumeCount() == 0)
+    Swag.require(not world.containsFogVolume(second) and not world.containsFogVolume(third))
+}

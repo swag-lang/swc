@@ -95,6 +95,9 @@ struct BloomSettings
 //
 // Past `maxDistance`, the medium goes on as its height profile to each surface, or to `horizon`
 // for the sky, lit by the directional lights without their shadows, the headlight and the sky.
+//
+// [[Prism.FogVolume]] regions of a world add their density to the height profile, the nearest
+// [[Prism.MaxFogVolumes]] that reach `maxDistance`.
 struct VolumetricFogSettings
 {
     public

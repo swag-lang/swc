@@ -1983,7 +1983,7 @@ impl Renderer
                 }
 
                 let fog = try me.screenSpace.declareVolumetricFog(me.device, graph, cameraFrame, sceneColor, gbuffer,
-                                                                  me.settings.volumetricFog, lighting, me.temporal.valid,
+                                                                  me.settings.volumetricFog, lighting, world, me.temporal.valid,
                                                                   ref recorders)
                 if fog.isValid()
                 {

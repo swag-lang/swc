@@ -3578,13 +3578,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   and the share it lost scatters once more isotropically, an approximation of multiple
   scattering. Past `maxDistance` the medium goes on analytically to each opaque surface, or to
   `horizon` for the sky, lit without shadows. The slices start at a hundredth of the far depth.
+  `RenderWorld.addFogVolume` adds boxes and spheres of extra density with stable handles. Cells
+  are lit as deep as their column and its neighbors reach, so filtering at a column edge reads lit
+  cells.
   The presets vary columns, slices, local lights, local shadows, noise and temporal blend. On
   lavapipe at 480x270, Sponza's four fog passes take about 6 ms at Low and Medium, 8 at High and
   28 at UltraHigh, the probe ambient and the distant medium included.
 - Next: add atmospheric transmittance, multiple scattering and aerial perspective after Hillaire
   (2020). Fog the surfaces seen through transmissive glass, which the transmission pass samples
   from the scene color before the composite, and blended surfaces past `maxDistance`, which read
-  only the volume. Add local fog volumes (boxes and spheres of extra density). Measure the passes
+  only the volume. Expose fog volumes through `Prism.View` with named commands. Measure the passes
   on a discrete GPU.
 - Done when: Sponza shows haze over distance and light shafts through the arcades at noon and in
   the afternoon, with the same atmosphere lighting opaque and transparent surfaces.

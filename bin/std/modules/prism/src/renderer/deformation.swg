@@ -156,11 +156,11 @@ impl DirtyRecords
     }
 }
 
-// One vertex's four strongest joints and their weights, as the deformed pipeline reads them.
+// One vertex's first set of four joints and their weights, as the deformed pipeline reads them.
 struct SkinVertex
 {
     joints:  Vector4     // Joint indices, as exact small integers.
-    weights: Vector4     // Weights adding up to one.
+    weights: Vector4     // Weights; with those of the other sets they add up to one.
 }
 
 // The per-draw constants of the deformed pipeline, in std140 layout.
@@ -168,7 +168,8 @@ struct DeformUniforms
 {
     range:   [4] s32     // First joint element, joint count, first weight element, morph target count.
     layout:  [4] s32     // Vertex count, elements per vertex and target, normal and tangent element or -1.
-    buffers: [4] u32     // Buffer table entries of the frame's array, of the morph offsets, and of the previous frame's array.
+    buffers: [4] u32     // Buffer table entries of the frame's array, of the morph offsets, of the previous frame's array, and of the further influences.
+    skin:    [4] s32     // Influence sets past the first, then unused.
 }
 
 // One skinned instance of a frame whose joint poses the palette pass completes, as
@@ -191,6 +192,8 @@ struct PaletteConstants
 struct GpuDeformation
 {
     skin:        BufferHandle     // `SkinVertex` per vertex, or none.
+    influences:  ElementArray     // Joints, then weights, of each influence set past the first, set by set for each vertex.
+    extraSets:   s32              // Influence sets in `influences`.
     offsets:     ElementArray     // Morph offsets, target by target, vertex by vertex.
     targetCount: s32
     layout:      [4] s32     // As `DeformUniforms.layout`.
@@ -205,9 +208,9 @@ struct GpuDeformation
 // matrix of its joint, kept on the GPU for every skin of the uploaded scene. Without compute, the
 // upload completes them on the CPU with the same arithmetic (`jointMatrixColumns`).
 //
-// GPU skinning reads four joints per vertex. A vertex with more influences keeps its four
-// heaviest ones, renormalized; no sample of the benchmark ladder needs more. The previous frame's
-// array is what the G-buffer pass deforms a vertex with a second time, for the motion of the
+// GPU skinning reads the first four joints of a vertex as a vertex attribute, and the sets of four
+// past them (`JOINTS_1` to `JOINTS_3` in glTF) from a storage array of the primitive, so that a
+// vertex keeps every influence it was given. The previous frame's array is what the G-buffer pass deforms a vertex with a second time, for the motion of the
 // surface; it counts only when it has the layout of the current one, so a world whose instances
 // changed since shows no deformation motion for one frame.
 struct DeformationResources
@@ -301,6 +304,11 @@ impl DeformationResources
         {
             let vertices = buildSkinVertices(primitive)
             gpu.skin = try device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, vertices.buffer), vertices.count * #sizeof(SkinVertex)))
+            if primitive.influences.count > 1
+            {
+                try gpu.influences.write(device, buildExtraInfluences(primitive).toSlice())
+                gpu.extraSets = cast(s32, primitive.influences.count - 1)
+            }
         }
 
         if primitive.targets.isEmpty()
@@ -509,7 +517,8 @@ impl DeformationResources
         var uniforms: DeformUniforms
         uniforms.range   = [cast(s32, range.joints), skinned ? cast(s32, world.jointCounts[slot]) : 0, cast(s32, range.weights), gpu.offsets.count ? Math.min(gpu.targetCount, cast(s32, world.weightCounts[slot])) : 0]
         uniforms.layout  = gpu.layout
-        uniforms.buffers = [.frame.descriptor.index, gpu.offsets.descriptor.index, .previousDescriptor(), 0]
+        uniforms.buffers = [.frame.descriptor.index, gpu.offsets.descriptor.index, .previousDescriptor(), gpu.influences.descriptor.index]
+        uniforms.skin    = [skinned ? gpu.extraSets : 0, 0, 0, 0]
         commands.setUniforms(.binding, uniforms)
     }
 
@@ -519,6 +528,7 @@ impl DeformationResources
         for ref gpu in .primitives
         {
             device.destroyBuffer(gpu.skin)
+            gpu.influences.release(device)
             gpu.offsets.release(device)
         }
 
@@ -545,54 +555,37 @@ impl DeformationResources
     }
 }
 
-// Returns the four heaviest joints of every vertex of `primitive`, with weights renormalized when
-// lighter ones were dropped.
+// Returns the first influence set of every vertex of `primitive`, as given.
 func buildSkinVertices(primitive: *const Primitive)->Array!{SkinVertex}
 {
     var result: #returntype
     result.resize(primitive.positions.count)
+    let set = ref primitive.influences[0]
     for ref vertex, index in result
     {
-        var joints:  [4] f32
-        var weights: [4] f32
-        for set in primitive.influences
-        {
-            let values         = set.weights[index]
-            let given: [4] f32 = [values.x, values.y, values.z, values.w]
-            for influence in 4 where given[influence] > 0
-            {
-                // Replace the lightest kept influence when this one is heavier.
-                var lightest = 0
-                for slot in 1 until 4 where weights[slot] < weights[lightest]
-                {
-                    lightest = slot
-                }
-
-                if given[influence] > weights[lightest]
-                {
-                    weights[lightest] = given[influence]
-                    joints[lightest]  = set.joints[index * 4 + influence]
-                }
-            }
-        }
-
-        // Renormalize only when influences were dropped, so exact data stays exact.
-        var total: f32
-        var given: f32
-        for slot in 4
-        {
-            total += weights[slot]
-        }
-
-        for set in primitive.influences
-        {
-            let values = set.weights[index]
-            given += values.x + values.y + values.z + values.w
-        }
-
-        let scale = total > 0 and primitive.influences.count > 1 and total < given ? given / total : 1
+        let joints = set.joints[index * 4 until index * 4 + 4]
         vertex.joints  = {joints[0], joints[1], joints[2], joints[3]}
-        vertex.weights = {weights[0] * scale, weights[1] * scale, weights[2] * scale, weights[3] * scale}
+        vertex.weights = set.weights[index]
+    }
+
+    return result
+}
+
+// Returns the joints, then the weights, of the influence sets of `primitive` past the first, set
+// by set for each vertex, as `deformVertex` reads them.
+func buildExtraInfluences(primitive: *const Primitive)->Array!{Vector4}
+{
+    var result: #returntype
+    let sets = primitive.influences.count - 1
+    result.reserve(primitive.positions.count * sets * 2)
+    for index in primitive.positions.count
+    {
+        for set in primitive.influences[1 to]
+        {
+            let joints = set.joints[index * 4 until index * 4 + 4]
+            result.add(Vector4{joints[0], joints[1], joints[2], joints[3]})
+            result.add(set.weights[index])
+        }
     }
 
     return result

@@ -136,6 +136,31 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
     Swag.require(compare(reference, atRest).difference > 40)
 }
 
+// A cube whose vertices each take eight equal influences, four joints at the origin in
+// `JOINTS_0` and four at twice the offset in `JOINTS_1`, renders where the mean of the eight
+// puts it, like the same cube moved by its node: every set counts, not the first four joints.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+
+    let skinned = expect Prism.Scene.load(testFixturePath("skin-eight-influences.gltf"))
+    Swag.require(skinned.meshes[0].primitives[0].influences.count == 2)
+    let bySkin = expect renderFixed(gpu, ref skinned)
+
+    var moved = expect Prism.Scene.load(testFixturePath("skin-eight-influences.gltf"))
+    moved.nodes[0].skin = Prism.NoSkin
+    moved.meshes[0].primitives[0].influences.clear()
+    moved.nodes[0].translation = CubeOffset
+    let reference = expect renderFixed(gpu, ref moved)
+
+    let result = compare(reference, bySkin)
+    Swag.require(result.covered > 200)
+    Swag.require(result.difference <= 2)
+}
+
 // An animated character renders differently at two times of its clip, and every frame of it
 // keeps pixels covered: culling never drops it.
 #[Swag.TestTag("integration.renderer.vulkan")]

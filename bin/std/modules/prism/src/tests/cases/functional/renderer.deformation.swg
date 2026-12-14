@@ -166,34 +166,75 @@ using Core, Core.Math
     Swag.require(device.owns(gpu.offsets.buffer.id, .Buffer) and gpu.offsets.count == RenderWorld.DeformationRow)
 }
 
-// Joint influences keep the four heaviest joints of a vertex, renormalized only when some were
-// dropped.
+// Joint influences keep every set: the first as the vertex attribute, the others in the storage
+// array of the primitive, joints then weights, set by set for each vertex.
 #test
 {
     var primitive: Primitive
     primitive.positions.add(Vector3{})
+    primitive.positions.add(Vector3{1, 0, 0})
     var first, second: SkinInfluences
-    let firstJoints:   [4] u16 = [1, 2, 3, 4]
-    let secondJoints:  [4] u16 = [5, 6, 7, 8]
+    let firstJoints:  [8] u16 = [1, 2, 3, 4, 9, 10, 11, 12]
+    let secondJoints: [8] u16 = [5, 6, 7, 8, 13, 14, 15, 16]
     first.joints.add(firstJoints)
     first.weights.add({0.3, 0.1, 0.2, 0.05})
+    first.weights.add({0.5, 0, 0, 0})
+    second.joints.add(secondJoints)
     second.joints.add(secondJoints)
     second.weights.add({0.25, 0.04, 0.03, 0.03})
+    second.weights.add({0.5, 0, 0, 0})
     primitive.influences.add(#move first)
     primitive.influences.add(#move second)
 
-    let vertices         = buildSkinVertices(ref primitive)
-    let vertex           = vertices[0]
-    let joints:  [4] f32 = [vertex.joints.x, vertex.joints.y, vertex.joints.z, vertex.joints.w]
-    let weights: [4] f32 = [vertex.weights.x, vertex.weights.y, vertex.weights.z, vertex.weights.w]
-    var total:   f32
-    for index in 4
+    let vertices = buildSkinVertices(ref primitive)
+    Swag.require(vertices[0].joints == Vector4{1, 2, 3, 4} and vertices[0].weights == Vector4{0.3, 0.1, 0.2, 0.05})
+    Swag.require(vertices[1].joints == Vector4{9, 10, 11, 12} and vertices[1].weights == Vector4{0.5, 0, 0, 0})
+
+    let extra = buildExtraInfluences(ref primitive)
+    Swag.require(extra.count == 4)
+    Swag.require(extra[0] == Vector4{5, 6, 7, 8} and extra[1] == Vector4{0.25, 0.04, 0.03, 0.03})
+    Swag.require(extra[2] == Vector4{13, 14, 15, 16} and extra[3] == Vector4{0.5, 0, 0, 0})
+}
+
+// A glTF primitive with eight influences per vertex imports both sets; its upload keeps the
+// second in a storage array, and its draws name that array and the number of sets past the first.
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
+    let scene     = expect Scene.load(testFixturePath("skin-eight-influences.gltf"))
+    let primitive = ref scene.meshes[0].primitives[0]
+    Swag.require(primitive.influences.count == 2 and scene.skins[0].joints.count == 8)
+    Swag.require(primitive.influences[1].joints[0] == 4 and primitive.influences[1].weights[0].x == 0.125)
+
+    expect renderer.upload(ref scene)
+    let gpu = ref renderer.deformation.primitives[0]
+    Swag.require(gpu.extraSets == 1 and gpu.influences.count == primitive.positions.count * 2)
+    let stored = cast([*] const Vector4, cast([*] const void, unwrap device.contents[gpu.influences.buffer.id - 1].buffer))
+    Swag.require(stored[0] == Vector4{4, 5, 6, 7} and stored[1] == Vector4{0.125, 0.125, 0.125, 0.125})
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let gpuDevice: IDevice = ref device
+    let target             = expect gpuDevice.createTarget({width: 16, height: 16})
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+
+    var named = 0_u32
+    for submission in device.framePasses()
     {
-        Swag.require(joints[index] == 1 or joints[index] == 2 or joints[index] == 3 or joints[index] == 5)
-        total += weights[index]
+        for command in submission.commands where command.kind == .SetUniforms and command.slot == renderer.deformation.binding
+        {
+            let uniforms = cast(*const DeformUniforms, ref submission.uniforms[command.dataOffset])
+            Swag.require(uniforms.skin[0] == 1 and uniforms.buffers[3] == gpu.influences.descriptor.index)
+            named += 1
+        }
     }
 
-    Swag.require(Math.isEqualEpsilon(total, 1, 0.0001))
+    Swag.require(named != 0)
 }
 
 // A skinned node placed several times deforms every placement with the same pose, each in its

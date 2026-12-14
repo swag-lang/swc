@@ -3040,7 +3040,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   cases. In a separate two-plane alpha test, reversing the roots changes 14,020 pixels at
   256x256 in the center-sorted path. The physical front surface switches at the crossing.
 - One primary query keeps up to two lit blend receivers in front of opaque geometry. A
-  single receiver gets two short visibility rays, and two receivers get one ray each. When
+  single receiver gets both short visibility rays. When
   a third receiver is visible, the primary query retains coverage sampling for the stack.
   The spatial filter follows a placement across slot changes. In the 128-film control,
   keeping only the nearest films lifted the mean of the central patch from 94 to 122 sRGB
@@ -3052,9 +3052,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   queries per active cell. Its extra sample and filtered result use at most 1.10 MiB.
   In the 18-frame two-film orbit with TAA, the mean frame-to-frame luminance step near the
   blocker drops from 6.73 to 3.30 display codes.
-- Next: distribute the two near-field samples more effectively when the receiving films have
-  very different opacities. The rear contact shadow is still noisy when a faint front film
-  takes half the samples. Use the upright blocker between the films to check the tradeoff.
+- Two receivers share the short rays according to their alpha compositing weights. Two
+  comparable contributors get a ray each. A weaker one keeps a fraction of the second ray
+  across a spatial group, with unsampled cells reconstructed by placement and depth. In the
+  18-frame orbit with a 4% foreground film, the mean frame-to-frame luminance step at the rear
+  contact drops from 5.81 to 3.73 display codes with TAA. Reversing submission gives the same
+  frames. All frames of the separate orbit with a 50% foreground film match the previous
+  allocation. The contact remains softer than in Cycles with the same HDR and camera.
+- Next: isolate how much of the remaining contact error comes from applying one visibility
+  value to all directions of indirect light. Compare the blocker under the shared HDR and under
+  a uniform sky, keeping the near-field ray budget fixed.
 - The two alpha films in Vitrine cover 31,963 pixels at 640x400. Of those, 5,528 see both
   films and none see a third alpha fragment. In Bistro, more than two alpha fragments reach
   13,100 of 20,901 covered pixels from the front and 7,864 of 16,546 from the oblique view.

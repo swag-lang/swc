@@ -81,10 +81,12 @@ bool sameVisibilityReceiver(TraceHit a, TraceHit b)
     return a.instance == b.instance && a.t == b.t;
 }
 
-void traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, out TraceHit front, out TraceHit rear)
+void traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, out TraceHit front,
+                              out TraceHit rear, out vec2 opacity)
 {
     front = TraceHit(farDistance, TraceNone, 0u, vec2(0.0));
     rear = front;
+    opacity = vec2(0.0);
     float thirdDistance = farDistance;
     TraceHit sampled = front;
     bool sampledLit = false;
@@ -141,11 +143,13 @@ void traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, ou
                 thirdDistance = rear.t;
                 rear = front;
                 front = hit;
+                opacity = vec2(min(coverage.x, 1.0), opacity.x);
             }
             else if (visibilityReceiverBefore(hit, rear, info))
             {
                 thirdDistance = rear.t;
                 rear = hit;
+                opacity.y = min(coverage.x, 1.0);
             }
             else
                 thirdDistance = min(thirdDistance, distance);
@@ -174,4 +178,16 @@ void traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, ou
         front.instance = TraceNone;
     if (rear.t > limit)
         rear.instance = TraceNone;
+}
+
+// Reserve a ray for each substantial contributor. A layer with less than half the other
+// layer's weight keeps a proportional share of the second ray across the filter's footprint.
+uint frontVisibilitySamples(vec2 opacity, float jitter)
+{
+    float front = opacity.x;
+    float rear = (1.0 - opacity.x) * opacity.y;
+    float weakerShare = 2.0 * min(front, rear) / max(front, rear);
+    if (jitter < weakerShare)
+        return 1u;
+    return front > rear ? 2u : 0u;
 }

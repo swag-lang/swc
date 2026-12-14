@@ -6,7 +6,7 @@
 - Release `prismbench` built with the checkout's Release `swc.exe`. The preset sweep used source revision `123f6a6eec928769c68e42d143129dd38f6e9172`. The resolution, sky, fog and exposure runs used the same revision plus the benchmark controls and the local Vulkan profiler changes under validation in the same campaign.
 - Crytek Sponza is the checked-in `crytek-sponza.glb` (262,267 triangles, 381 meshes, 3 lights, SHA-256 `f899d1eb9ff0694f8912534a3ded9555431c9d63d3a53ff9b3ff5d2412c8016`). Cameras 0 and 1 are the atrium and upper gallery.
 - Pass times come from Vulkan timestamps. Each steady-state case requests 125 frames so shader setup and scene upload at startup fall outside the 120-frame profiler window. Each table cell gives median / p95 in milliseconds. Profiling ran without the Vulkan validation layer.
-- [Per-pass and per-job measurements](intel-arc-pixel-cost.csv) include the complete steady-state Sponza profiles. The driver used for the preset sweep does not emit per-series sample counts, so the CSV leaves those cells blank.
+- [Per-pass and per-job measurements](intel-arc-pixel-cost.csv) include the steady-state Sponza and transparency profiles and the LOD transition summaries. The driver used for the initial preset sweep leaves sample counts blank.
 
 ## Forward and depth at each preset
 
@@ -88,8 +88,77 @@ For glyphs, draw `Measurement 0123456789` in the embedded regular face in white 
 
 Moving the anchor alone changed the displayed position by one pixel at the half-pixel boundary. That control kept peak-to-peak luminance below 0.015% at every size. The fractional layout offset exposed sampling sensitivity, strongest at 5 px for this string. The probe uses Prism's existing atlas without mipmaps and leaves a mipmapped comparison and moving-camera evaluation open.
 
+## Transparency budget boundaries
+
+Each case measured 125 steady frames, with 120 GPU samples per listed pass. AlphaBlendModeTest uses the pinned benchmark corpus GLB (SHA-256 `37c3577d143071b42dd46e9d942b157837eb25c6340112171d7faecaa987b14e`). Use the default orbit with studio lighting and vary the output size and sample count.
+
+```powershell
+& $driver $alpha $image $width $height 125 -samples $samples `
+  -environment-intensity 1 -shadows false -screen-space false
+```
+
+| Target | Samples | Alpha clear | Alpha capture | Alpha resolve | Sorted transparent | GPU span |
+|---|---:|---:|---:|---:|---:|---:|
+| 1920 × 1080 | 1 | 0.350 / 0.420 | 0.101 / 0.112 | 0.384 / 0.472 | — | 1.322 / 1.495 |
+| 1936 × 1089 | 1 | — | — | — | 0.019 / 0.037 | 0.496 / 0.862 |
+| 1920 × 1080 | 4 | — | — | — | 0.186 / 0.328 | 1.044 / 1.546 |
+
+At 16 bytes per pixel, exact alpha storage needs 33,177,600 bytes at 1920 × 1080 and 33,732,864 bytes at 1936 × 1089. The 32 MiB cap selects the sorted path at the larger size. Four samples select the sorted path regardless of that cap.
+
+The mixed suite used an unlit gray wall at `z = -2`, two overlapping panes with half-sizes 0.69 and 1.05 at `z = -0.24` and `0.24`, and 50% alpha cards behind, between and in front of them. The third pane, when present, has half-size 0.8 at `z = 0.1`. The panels and cards face +Z. This follows the layering setup of the [Vulkan transmission integration](../../../bin/std/modules/prism/src/tests/cases/integration/transmission.swg). Render from the origin-facing camera with `-target 0 0 0 -distance 3 -radius 1.4 -yaw 0 -pitch 0 -environment-intensity 0 -shadows false -screen-space false`.
+
+| Scene | Target | Samples | Second transmission depth | Between-panes alpha resolve | Sum of transparency pass medians | GPU span |
+|---|---|---:|---:|---:|---:|---:|
+| Two panes | 1280 × 720 | 1 | 0.050 / 0.054 | 0.161 / 0.170 | 1.659 | 1.917 / 2.326 |
+| Three panes | 1280 × 720 | 1 | 0.059 / 0.065 | 0.164 / 0.181 | 1.728 | 1.998 / 2.500 |
+| Three panes, reversed submission | 1280 × 720 | 1 | 0.058 / 0.062 | 0.160 / 0.171 | 1.707 | 1.960 / 2.434 |
+| Two panes | 1376 × 774 | 1 | — | — | 1.364 | 1.645 / 2.042 |
+| Two panes | 1280 × 720 | 4 | — | — | 0.705 | 1.177 / 1.456 |
+
+Two 32-bit depth images need 7,372,800 bytes at 1280 × 720 and 8,520,192 bytes at 1376 × 774. Crossing 8 MiB switched the renderer to one pane depth with alpha passes on each side. The four-sample case used the sorted blended path and one transmission copy. Both three-pane images matched at all 921,600 pixels after reversing submission. These are small fixed-budget scenes. Dense foliage, tiles, adaptive allocation and glass reflections still need separate measurements.
+
+### Restricting exact alpha clear and resolve to draw bounds
+
+Each exact alpha stage now uses the conservative screen rectangle of the draws it captures. Clears still index the exact-layer buffer using full-frame coordinates, and resolves cover the same rectangle. Uncertain bounds and stages with more than 64 draws use the whole view. The existing layer memory cap and capture behavior still apply.
+
+Release drivers built before and after the change start from `9d5e403e5d27532aac85cb7c4010d97bd4300b2d`. Use the 1920 × 1080 single-sample corpus command and the 1280 × 720 single-sample mixed two-pane command above. For the full-coverage control, keep the same gray wall and replace the panes and cards with one facing white square of half-size four at `z = 0` with alpha 0.5. Run it at 1920 × 1080 with the mixed camera. Warm the shaders once for each executable and case, then run each scene in order before, after, after, before at 125 steady frames. Each GPU series contains 120 samples.
+
+| Workload | Run | GPU span before | GPU span after | Clear and resolve before | Clear and resolve after |
+|---|---|---:|---:|---:|---:|
+| AlphaBlendModeTest | First pair | 1.319 / 1.582 | 0.577 / 0.807 | 0.735 | 0.019 |
+| AlphaBlendModeTest | Second pair | 1.322 / 1.473 | 0.575 / 0.722 | 0.741 | 0.019 |
+| Mixed two panes | First pair | 1.901 / 2.373 | 0.966 / 1.290 | 0.893 | 0.043 |
+| Mixed two panes | Second pair | 1.906 / 2.428 | 0.966 / 1.412 | 0.893 | 0.042 |
+| Full coverage | First pair | 2.255 / 3.305 | 2.191 / 2.793 | 0.924 | 0.894 |
+| Full coverage | Second pair | 2.210 / 2.859 | 2.190 / 2.671 | 0.907 | 0.895 |
+
+GPU spans give median / p95 in milliseconds. Clear and resolve columns sum the medians of their passes. The three workloads produced byte-identical PNGs across all repetitions. Median CPU time to declare passes stayed at 0.004 ms in AlphaBlendModeTest and the full-coverage control. It ranged from 0.006 to 0.007 ms before and 0.007 to 0.008 ms after in the mixed case.
+
+The off-center 193 × 127 integration compared the cropped result against a full-view capture with the Vulkan validation layer and matched every pixel. The wider transmission test file passed 15 cases before stopping at the off-screen red-panel reflection assertion, which runs before the case adds alpha-blended films. A two-object benchmark reproduction of that glass view produced identical images with and without traced reflections on both executables and scheduled no alpha passes.
+
+## Geometry LOD fade
+
+The fixture is a single two-triangle-per-cell 192 × 192 grid spanning `[-1, 1]` in X and Y, 73,728 triangles at full resolution. Its height is `0.035 sin(21x) cos(13y) + 0.04 cos(5y + 6x)`. Use unlit vertex colors with sinusoidal red and blue in opposite phase along `20x + 8y` and green along `7x - 16y`. Run the following at each fade length in the order 0, 8, 8, 0 with a warm cook cache.
+
+```powershell
+& $driver $grid $image 640 360 0 -load Streamed -defer-meshes true `
+  -mesh-level-error 0.5 -yaw 0 -pitch 0 -mesh-fade $fade -mesh-fade-frames true `
+  -pop-factor 8 -orbit-frames 24 -cache-directory $cook
+```
+
+The scratch driver adds timestamps for each frame around `measureLevelChange`, using the profiler's finished frame index and two follow-up renders to collect the last in-flight timings. It was built from `c9ed491876` with the pipeline-statistics changes under validation and the counters off. The camera stays fixed during the change. The reported transition starts when the screen error rises from 0.5 to 4 pixels and ends when the level settles. Each row gives the median and p95 of the GPU span.
+
+| Run | Eight still frames | All transition frames | Frames actively fading | Largest 8 × 8 mean channel change |
+|---|---:|---:|---:|---:|
+| Off A | 0.487 / 0.492 | 0.265 / 0.287 (3) | — | 60.73 codes |
+| Eight frames A | 0.491 / 0.947 | 0.448 / 0.781 (9) | 0.450 / 0.781 (7) | 8.55 codes |
+| Eight frames B | 0.499 / 0.856 | 0.449 / 0.638 (9) | 0.449 / 0.511 (7) | 8.55 codes |
+| Off B | 0.488 / 0.521 | 0.246 / 0.269 (3) | — | 60.73 codes |
+
+The fade draws both levels for seven active frames, 39,168 triangles per frame, then converges to the same 2,304 triangles as the immediate switch. It lowered the peak block-average change by 86%, while the peak single-pixel change stayed at 101 codes. The median GPU span during the active fade was about 0.45 ms against 0.25–0.27 ms during immediate replacement. The small transition samples put each reported p95 at the maximum.
+
 ## Remaining measurements
 
 - The Intel adapter exposes fragment shading rate (pipeline, primitive and attachment), `shaderFloat16`, subgroups with widths from 8 to 32, and mesh shaders. The forward paths in this campaign retain full-rate shading. Variant occupancy, visibility-buffer resolve, mesh shader rasterization and compute rasterization for micro-triangles remain unmeasured.
-- Both Vitrine commands using the pinned Cannon panorama were stopped before they produced a profile, including a retry with GI and traced reflections disabled. Large targets, MSAA, dense Bistro overlap and adaptive layer-budget comparisons still need measurements.
-- LOD transition cost still needs hardware timing.
+- Both Vitrine commands using the pinned Cannon panorama were stopped before they produced a profile, including a retry with GI and traced reflections disabled. Dense Bistro and Vitrine remain open beyond the controlled budget and MSAA cases above.
+- The geometry LOD timings use a single unlit fixture. A busy streamed scene and GI proxy batch tuning remain open.

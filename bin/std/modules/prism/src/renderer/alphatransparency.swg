@@ -1,6 +1,6 @@
 #global internal
 
-using Core
+using Core, Core.Math
 
 const AlphaShaderHeader = "#version 450\n#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require\n#extension GL_EXT_shader_atomic_int64 : require\n"
 const AlphaLayerSource  = #include("shaders/alphalayers.glsl")
@@ -38,14 +38,16 @@ impl AlphaResources
 struct AlphaClearConstants
 {
     layers: u32
-    pixels: u32
+    width:  u32
+    region: TransmissionRegion
 }
 
 struct AlphaClearPass
 {
     pipeline: PipelineHandle
     layers:   GraphResource
-    pixels:   u32
+    width:    u32
+    region:   TransmissionRegion
 }
 
 impl IRenderPass for AlphaClearPass
@@ -53,27 +55,34 @@ impl IRenderPass for AlphaClearPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(AlphaClearConstants{graph.bufferDescriptor(.layers).index, .pixels})
-        commands.dispatch((.pixels + 63) / 64)
+        commands.setPushConstants(AlphaClearConstants{graph.bufferDescriptor(.layers).index, .width, .region})
+        commands.dispatch((.region.right - .region.left + 31) / 32, (.region.bottom - .region.top + 1) / 2)
     }
 }
 
 struct AlphaResolveConstants
 {
-    layers:       u32
-    weights:      u32
-    opticalDepth: u32
-    sampler:      u32
-    width:        u32
+    layers:        u32
+    weights:       u32
+    opticalDepth:  u32
+    sampler:       u32
+    region:        TransmissionRegion
+    width, height: u32
+
+    // The four descriptor indices occupy `inputs` in the same order as the fields above.
+    const ShaderLayout = """
+        PRISM_PUSH_CONSTANTS { uvec4 inputs; uvec4 region; uvec2 size; };
+        """
 }
 
 struct AlphaResolvePass
 {
-    pipeline: PipelineHandle
-    sampler:  Descriptor
-    capture:  AlphaResources
-    target:   GraphResource
-    width:    u32
+    pipeline:      PipelineHandle
+    sampler:       Descriptor
+    capture:       AlphaResources
+    target:        GraphResource
+    region:        TransmissionRegion
+    width, height: u32
 }
 
 impl IRenderPass for AlphaResolvePass
@@ -85,8 +94,51 @@ impl IRenderPass for AlphaResolvePass
         let opticalDepth = graph.textureDescriptor(.capture.opticalDepth)
         commands.resumePass(graph.target(.target))
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(AlphaResolveConstants{layers.index, weights.index, opticalDepth.index, .sampler.index, .width})
-        commands.draw(3)
+        commands.setPushConstants(AlphaResolveConstants{layers.index, weights.index, opticalDepth.index, .sampler.index, .region, .width, .height})
+        commands.draw(6)
         commands.endPass()
+    }
+}
+
+impl Renderer
+{
+    // Both draw groups write the same layers. Unknown bounds use the full view, and large
+    // groups skip projection so clustering many draws does not add another full CPU walk.
+    mtd const alphaCaptureRegion(stage: *const TransparentPass, frame: *const CameraFrame)->TransmissionRegion
+    {
+        let full = TransmissionRegion.full(frame.width, frame.height)
+        if stage.keys.count + stage.unclipped.count > 64
+        {
+            return full
+        }
+
+        var low  = Vector2{1, 1}
+        var high = Vector2{-1, -1}
+        for group in [stage.keys, stage.unclipped]
+        {
+            for key in group
+            {
+                let index = key & DrawIndexMask
+                let item  = .drawItems[index]
+                let state = .drawPipelines[index]
+                let box   = state.level == NoLevel ? .primitives[item.primitive].drawBounds : .meshLevels[state.level].drawBounds
+                if box.isEmpty() or .pipelines.key(state.shading).has(ShaderKey.DeformedBit)
+                {
+                    return full
+                }
+
+                let bounds = OccludedDrawBounds.of(box, stage.world.transforms[item.instance], frame.viewProjection)
+                if bounds.nearest <= 0
+                {
+                    return full
+                }
+
+                low  = {Math.min(low.x, bounds.low.x), Math.min(low.y, bounds.low.y)}
+                high = {Math.max(high.x, bounds.high.x), Math.max(high.y, bounds.high.y)}
+            }
+        }
+
+        let region = TransmissionRegion.projected(low, high, frame.width, frame.height)
+        return region.isEmpty() ? full : region
     }
 }

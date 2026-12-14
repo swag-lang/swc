@@ -14,6 +14,7 @@ enum RecordedKind
     Sampler
     QueryPool
     AccelerationStructure
+    Heap
 }
 
 // States of the resource named by one id: its only state, or the color image of a target, and
@@ -89,6 +90,29 @@ struct RecordingDevice
     bufferQuota:    u32 = Swag.U32.Max              // Buffers created before creation starts to fail.
     structures:     Array!{RecordedStructure}       // Every created acceleration structure, in creation order.
     builds:         u32                             // Acceleration structure builds and updates recorded.
+    heaps:          Array!{RecordedHeap}            // Every created heap, in creation order.
+    placements:     Array!{RecordedPlacement}       // Every placed resource, in placement order.
+    aliasClock:     u64                             // Advances at each barrier of a placed resource.
+    aliasedBarriers: u32                            // Barriers that waited for the earlier users of their memory.
+}
+
+// One heap of a [[RecordingDevice]].
+struct RecordedHeap
+{
+    id:   u32     // Id of its handle.
+    kind: Prism.HeapKind
+    size: u64
+}
+
+// The range of a heap that a placed resource of a [[RecordingDevice]] covers. It outlives the
+// resource, whose last accesses still order the next resource placed over it.
+struct RecordedPlacement
+{
+    id:     u32     // Id of the resource.
+    heap:   u32     // Id of the heap.
+    offset: u64
+    size:   u64
+    stamp:  u64     // Value of the aliasing clock at the last barrier of the resource.
 }
 
 // One range of a buffer written by `writeBuffer` on a [[RecordingDevice]].
@@ -283,10 +307,66 @@ impl RecordingDevice
         .violations.add(message)
     }
 
+    // Returns the placement of the resource `id`, none when it owns its memory.
+    mtd placementOf(id: u32)->maybe *RecordedPlacement
+    {
+        for ref placement in .placements where placement.id == id
+        {
+            return placement
+        }
+
+        return null
+    }
+
+    // Reports whether another resource took memory of the placed `placement` after its last barrier.
+    mtd const isTaken(placement: *const RecordedPlacement)->bool
+    {
+        for other in .placements where other.heap == placement.heap and other.id != placement.id
+        {
+            if other.offset < placement.offset + placement.size and
+               placement.offset < other.offset + other.size and
+               other.stamp > placement.stamp
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Requires the memory of the resource `id`, when placed, to hold it: no resource over the
+    // same range had a barrier since its own.
+    mtd checkResident(id: u32)
+    {
+        if let placement = .placementOf(id)
+        {
+            .check(not .isTaken(placement), "a command uses a placed resource whose memory another resource took")
+        }
+    }
+
+    // Records a resource of `kind` placed in `heap` at `offset`, with `requirements`, in the
+    // undefined state.
+    mtd place(id: u32, heap: Prism.HeapHandle, kind: Prism.HeapKind, offset: u64, requirements: Prism.MemoryRequirements)
+    {
+        var found = false
+        for recorded in .heaps where recorded.id == heap.id
+        {
+            Swag.require(recorded.kind == kind, "a resource is placed in a heap of another kind")
+            Swag.require(offset + requirements.size <= recorded.size, "a placed resource does not fit its heap")
+            found = true
+        }
+
+        Swag.require(found and .owns(heap.id, .Heap), "a resource is placed in an unknown heap")
+        Swag.require(requirements.placeable and offset % requirements.alignment == 0, "a placed resource is misaligned or not placeable")
+        .placements.add(RecordedPlacement{id, heap.id, offset, requirements.size, 0})
+        .states[id - 1] = RecordedState{main: .Undefined, depth: .Undefined}
+    }
+
     // Makes the resource `id` meet `state` for a command: an explicit list must have moved it there,
     // a tracked list moves it.
     mtd use(explicit: bool, id: u32, aspect: Prism.TargetAspect, state: Prism.ResourceState, message: string)
     {
+        .checkResident(id)
         let held  = ref .states[id - 1]
         let place = aspect == .Depth ? ref held.depth : ref held.main
         if not explicit
@@ -328,6 +408,26 @@ impl RecordingDevice
         }
 
         .check(barrier.before == .Undefined or barrier.before == deref place, "a barrier does not start from the state of its resource")
+
+        // A placed resource whose memory another one used since its last barrier waits for that
+        // use and drops what the memory holds.
+        if let placement = .placementOf(id)
+        {
+            if .isTaken(placement)
+            {
+                .check(barrier.aliased, "a placed resource takes memory another resource used, without an aliasing barrier")
+                .check(barrier.discardContent or kind == .Buffer, "a placed image takes memory another resource used, without discarding its content")
+            }
+
+            .aliasClock     += 1
+            placement.stamp = .aliasClock
+        }
+
+        if barrier.aliased
+        {
+            .aliasedBarriers += 1
+        }
+
         deref place = barrier.after
         if barrier.isQueueTransfer()
         {
@@ -365,6 +465,7 @@ impl RecordingDevice
                 let table = .table(slot.kind)
                 Swag.require(index < table.count and table[index].id, "a draw indexes a free descriptor")
                 let entry = table[index]
+                .checkResident(entry.id)
                 let state = .states[entry.id - 1].main
                 switch slot.kind
                 {
@@ -1161,6 +1262,81 @@ impl Prism.IDevice for RecordingDevice
         .targetDescs[id - 1] = desc
         .targetsCreated      += 1
         return {id}
+    }
+
+    mtd impl bufferMemory(desc: Prism.BufferDesc)->Prism.MemoryRequirements fail
+    {
+        Swag.require(desc.size > 0, "an empty buffer is measured")
+        return {(desc.size + 255) & ~255_u64, 256, desc.memory == .Device}
+    }
+
+    mtd impl textureMemory(desc: Prism.TextureDesc)->Prism.MemoryRequirements fail
+    {
+        var full = 1_u32
+        while (Math.max(Math.max(desc.width, desc.height), desc.dimension == .Texture3D ? desc.depth : 1) >> full) != 0
+        {
+            full += 1
+        }
+
+        let levels = desc.levels ? Math.min(desc.levels, full) : (desc.mipmaps ? full : 1)
+        var bytes  = 0_u64
+        for level in levels
+        {
+            let slices = desc.dimension == .Texture3D ? Math.max(desc.depth >> level, 1) : 1
+            bytes += desc.format.byteCount(Math.max(desc.width >> level, 1), Math.max(desc.height >> level, 1)) * desc.imageCount() * slices
+        }
+
+        return {(bytes + 255) & ~255_u64, 256, true}
+    }
+
+    mtd impl targetMemory(desc: Prism.TargetDesc)->Prism.MemoryRequirements fail
+    {
+        let samples = cast(u64, Math.max(desc.samples, 1))
+        var bytes   = cast(u64, desc.width) * desc.height * 4 * samples
+        for color in desc.colorCount
+        {
+            let resolved = desc.colorFormat(color).byteCount(desc.width, desc.height)
+            bytes += samples > 1 ? resolved * (samples + 1) : resolved
+        }
+
+        return {(bytes + 255) & ~255_u64, 256, true}
+    }
+
+    mtd impl createHeap(kind: Prism.HeapKind, size: u64)->Prism.HeapHandle fail
+    {
+        Swag.require(size > 0, "an empty heap is created")
+        let id = .add(.Heap)
+        .heaps.add(RecordedHeap{id, kind, size})
+        return {id}
+    }
+
+    mtd impl destroyHeap(heap: Prism.HeapHandle)
+    {
+        .remove(heap.id, .Heap)
+    }
+
+    mtd impl placeBuffer(desc: Prism.BufferDesc, heap: Prism.HeapHandle, offset: u64)->Prism.BufferHandle fail
+    {
+        let requirements = try .bufferMemory(desc)
+        let handle       = try .createBuffer(desc, [])
+        .place(handle.id, heap, .Buffers, offset, requirements)
+        return handle
+    }
+
+    mtd impl placeTexture(desc: Prism.TextureDesc, heap: Prism.HeapHandle, offset: u64)->Prism.TextureHandle fail
+    {
+        let requirements = try .textureMemory(desc)
+        let handle       = try .createTexture(desc, [])
+        .place(handle.id, heap, .Images, offset, requirements)
+        return handle
+    }
+
+    mtd impl placeTarget(desc: Prism.TargetDesc, heap: Prism.HeapHandle, offset: u64)->Prism.TargetHandle fail
+    {
+        let requirements = try .targetMemory(desc)
+        let handle       = try .createTarget(desc)
+        .place(handle.id, heap, .Images, offset, requirements)
+        return handle
     }
 
     mtd impl targetDesc(target: Prism.TargetHandle)->Prism.TargetDesc fail

@@ -323,10 +323,11 @@ impl VulkanDevice
 
     // Appends to `barriers` what moves levels and faces of `image` to `after`, from the states the
     // device recorded or from `before` when it is given; updates the record unless `record` is
-    // false.
-    mtd transitionImage(barriers: *Array!{VkImageMemoryBarrier2}, image: *VulkanImage, level, levels, face, faces: u32, after: ResourceState, afterStages: ShaderStages, discardContent: bool, before: ResourceState, useBefore: bool = false, record: bool = true)
+    // false. With `aliased`, the barriers also wait for every earlier access to the image's memory.
+    mtd transitionImage(barriers: *Array!{VkImageMemoryBarrier2}, image: *VulkanImage, level, levels, face, faces: u32, after: ResourceState, afterStages: ShaderStages, discardContent: bool, before: ResourceState, useBefore: bool = false, record: bool = true, transfer: bool = false, aliased: bool = false)
     {
-        let next = stateInfo(after, afterStages)
+        let first = barriers.count
+        let next  = stateInfo(after, afterStages)
         for levelIndex in level until level + levels
         {
             for faceIndex in face until face + faces
@@ -338,7 +339,7 @@ impl VulkanDevice
                     image.states[slot] = after
                 }
 
-                if state == after and not after.isWrite() and not discardContent
+                if state == after and not after.isWrite() and not discardContent and not transfer and not aliased
                 {
                     continue
                 }
@@ -358,8 +359,14 @@ impl VulkanDevice
                     .subresourceRange    = {aspectMask: image.aspect, baseMipLevel: levelIndex, levelCount: 1, baseArrayLayer: faceIndex, layerCount: 1}
                 }
 
+                if aliased
+                {
+                    barrier.srcStageMask  |= .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                    barrier.srcAccessMask |= .VK_ACCESS_2_MEMORY_WRITE_BIT
+                }
+
                 // Neighbors that move from the same state merge into one barrier.
-                if barriers.count
+                if barriers.count > first
                 {
                     let last = barriers.backPtr()
                     if last.image == image.image and
@@ -380,8 +387,9 @@ impl VulkanDevice
     }
 
     // Appends to `barriers` what moves `buffer` to `after`, from `before` or from the record;
-    // updates the record unless `record` is false.
-    mtd transitionBuffer(barriers: *Array!{VkBufferMemoryBarrier2}, buffer: *VulkanBuffer, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false, record: bool = true)
+    // updates the record unless `record` is false. With `aliased`, the barrier also waits for every
+    // earlier access to the buffer's memory.
+    mtd transitionBuffer(barriers: *Array!{VkBufferMemoryBarrier2}, buffer: *VulkanBuffer, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false, record: bool = true, transfer: bool = false, aliased: bool = false)
     {
         let state = useBefore ? before : buffer.state
         if record
@@ -389,7 +397,7 @@ impl VulkanDevice
             buffer.state = after
         }
 
-        if state == after and not after.isWrite()
+        if state == after and not after.isWrite() and not transfer and not aliased
         {
             return
         }
@@ -408,13 +416,19 @@ impl VulkanDevice
             .size                = VK_WHOLE_SIZE
         }
 
+        if aliased
+        {
+            barrier.srcStageMask  |= .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+            barrier.srcAccessMask |= .VK_ACCESS_2_MEMORY_WRITE_BIT
+        }
+
         barriers.add(barrier)
     }
 
     // Appends to `barriers` what moves acceleration structure `structure` to `after`, from `before`
     // or from the record: a barrier on the buffer that holds it. Updates the record unless
     // `record` is false.
-    mtd transitionStructure(barriers: *Array!{VkBufferMemoryBarrier2}, structure: *VulkanStructure, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false, record: bool = true)
+    mtd transitionStructure(barriers: *Array!{VkBufferMemoryBarrier2}, structure: *VulkanStructure, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false, record: bool = true, transfer: bool = false)
     {
         let state = useBefore ? before : structure.state
         if record
@@ -422,7 +436,7 @@ impl VulkanDevice
             structure.state = after
         }
 
-        if state == after and not after.isWrite()
+        if state == after and not after.isWrite() and not transfer
         {
             return
         }
@@ -1543,7 +1557,7 @@ impl VulkanEncoder
             {
             case .Buffer:
                 let buffer = try device.buffer(barrier.buffer)
-                device.transitionBuffer(ref buffers, buffer, barrier.after, barrier.afterStages, barrier.before, useBefore, not .explicit)
+                device.transitionBuffer(ref buffers, buffer, barrier.after, barrier.afterStages, barrier.before, useBefore, not .explicit, transfer, barrier.aliased)
 
             case .Texture:
                 let texture = try device.texture(barrier.texture)
@@ -1557,7 +1571,7 @@ impl VulkanEncoder
 
                 let levels = barrier.levelCount ? Math.min(barrier.levelCount, image.levels - level) : image.levels - level
                 let faces  = barrier.faceCount ? Math.min(barrier.faceCount, image.faces - face) : image.faces - face
-                device.transitionImage(ref images, image, level, levels, face, faces, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore, not .explicit)
+                device.transitionImage(ref images, image, level, levels, face, faces, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore, not .explicit, transfer, barrier.aliased)
 
             case .Target:
 
@@ -1567,15 +1581,15 @@ impl VulkanEncoder
                 for index in count
                 {
                     let image = barrier.aspect == .Color ? ref target.colors[index] : ref target.depth
-                    device.transitionImage(ref images, image, 0, 1, 0, 1, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore, not .explicit)
+                    device.transitionImage(ref images, image, 0, 1, 0, 1, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore, not .explicit, transfer, barrier.aliased)
                 }
 
             case .AccelerationStructure:
                 let structure = try device.structure(barrier.structure)
-                device.transitionStructure(ref buffers, structure, barrier.after, barrier.afterStages, barrier.before, useBefore, not .explicit)
+                device.transitionStructure(ref buffers, structure, barrier.after, barrier.afterStages, barrier.before, useBefore, not .explicit, transfer)
             }
 
-            // A barrier the record made unnecessary still orders the queues of a transfer.
+            // A queue-family transfer needs a release and an acquire even in the same state.
             if transfer
             {
                 for index in imageCount until images.count

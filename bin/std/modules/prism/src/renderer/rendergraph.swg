@@ -121,6 +121,14 @@ struct GraphResourceEntry
     importState:  ResourceState     // State an imported resource enters and leaves the frame in.
     state:        GraphState        // State while the frame's barriers are computed.
     lastPass:     u32               // One more than the last live pass whose barriers used it.
+    firstLive:    u32               // One more than the first live pass that uses a transient resource.
+    lastLive:     u32               // One more than the last live pass that uses a transient resource.
+    queues:       u32               // One bit per queue its live passes run on.
+    memory:       MemoryRequirements     // Memory a transient resource takes in a heap.
+    heap:         u32               // One more than the heap a placed resource takes a range of.
+    offset:       u64               // Offset of a placed resource in its heap.
+    aliased:      bool              // Whether the range of a placed resource held another resource before.
+    touched:      u32               // Images the barriers of the frame moved: one for color, two for depth.
 }
 
 // State of one resource as the barriers of the frame leave it.
@@ -157,6 +165,8 @@ struct GraphPassEntry
     items:        u32      // Items of the pass.
     firstList:    u32      // First command list of the pass, in `lists`.
     listCount:    u32      // Command lists of the pass: its parts.
+    firstBound:   u32      // First item bound of its parts, in `bounds`: `listCount + 1` positions.
+    cost:         u32      // One more than the index of the measured cost of the pass in `balance`, zero when unmeasured.
 }
 
 // One resource a pass uses.
@@ -271,6 +281,38 @@ struct PooledResource
     held:        bool                 // Whether a resource of the current frame uses it.
     lastUsed:    u64                  // Frame that last used it.
     state:       GraphState           // State the last frame left it in.
+    heap:        u32                  // One more than the heap it is placed in; zero when it owns its memory.
+    offset:      u64                  // Offset in its heap.
+    size:        u64                  // Bytes of memory it takes.
+}
+
+// A heap the transient resources of one kind and one queue are placed in.
+struct GraphHeap
+{
+    handle:   HeapHandle     // Invalid once destroyed; the slot is reused.
+    kind:     HeapKind
+    queue:    QueueKind
+    size:     u64
+    active:   bool     // Whether new placements go in it; a heap too small for a frame is replaced.
+    released: bool     // Whether a resource placed in it was destroyed, whose accesses no pooled resource records.
+}
+
+// The memory a transient description takes, kept between frames.
+struct GraphMemoryEntry
+{
+    kind:        GraphResourceKind
+    desc:        TargetDesc
+    textureDesc: TextureDesc
+    bufferDesc:  BufferDesc
+    memory:      MemoryRequirements
+    lastUsed:    u64
+}
+
+// A range of a heap that a placed resource takes, while the frame is laid out.
+struct GraphSpan
+{
+    offset: u64
+    end:    u64
 }
 
 // The two textures of a history, kept between frames: one is written each frame, the other holds
@@ -360,10 +402,23 @@ internal impl RenderGraphHistories
 // waits for the accesses of the previous frame; a transient resource never reads the content a
 // previous one left, so that barrier discards it.
 //
+// With [[RenderGraph.aliasing]], transient resources whose lifetimes within the frame do not
+// overlap also share memory: the graph lays out the resources of each queue in a heap of buffers
+// and a heap of images, larger resources first, each at the lowest offset no resource alive at
+// the same time takes, and places a physical resource at that offset. The same frame finds the
+// same layout and the same placed resources again. The first barrier of a placed resource in a
+// frame discards its content and, when another resource used its range before, waits for every
+// earlier access to that memory ([[Prism.Barrier.aliased]]). A resource used on several queues
+// keeps memory of its own. [[RenderGraph.memoryStats]] reports what the frame's transient
+// resources took.
+//
 // A pass of many items, declared with [[RenderGraph.splitPass]], is recorded as several parts of
 // at least [[RenderGraph.itemsPerList]] items each, from parallel jobs, into consecutive command
 // lists that the device runs as one pass: the GPU sees the same draws in the same order, and both
-// the recording and the device's translation of the pass spread over the workers.
+// the recording and the device's translation of the pass spread over the workers. With
+// [[RenderGraph.balancing]], a pass measured in earlier frames is instead cut into parts of equal
+// cost, as many as the frame needs to keep the workers busy ([[GraphBalance]]), and the parts are
+// recorded longest first.
 //
 // With a profiler, the graph marks its compilation, recording and submission as jobs, and times
 // every live pass that does not run on the copy queue with two timestamps: one before the barriers
@@ -401,7 +456,19 @@ struct RenderGraph
     passTickets:   Array!{SubmitTicket}           // Ticket of the submission of each pass.
     tickets:       Array!{SubmitTicket}           // Ticket of each submission of the last execution.
     recordParts:   Array!{{pass, part: u32}}      // Independent pieces to record, indexed like the lists.
+    recordOrder:   Array!{u64}                    // Pieces to record, longest predicted first: ticks above 20 bits, piece below.
+    bounds:        Array!{u32}                    // Item bounds of the parts of each live pass.
+    listTicks:     Array!{u64}                    // Ticks spent recording each list of the execution.
+    listTimings:   Array!{ListTiming}             // Ticks the device spent translating each list of the execution.
+    balance:       GraphBalance                   // Costs of the passes, measured over the frames before.
+    balanced:      bool                           // Whether a pass of the execution was cut by the balance.
     pool:          Array!{PooledResource}
+    heaps:         Array!{GraphHeap}
+    memoryCache:   Array!{GraphMemoryEntry}       // Memory of the transient descriptions of recent frames.
+    placing:       Array!{u32}                    // Placed resources of one heap, while the frame is laid out.
+    spans:         Array!{GraphSpan}              // Ranges taken at the same time as the resource being placed.
+    counted:       Array!{u32}                    // Pooled resources whose memory the statistics counted.
+    stats:         TransientMemoryStats           // Memory of the transient resources of the last execution.
     using history: RenderGraphHistories
     poolFrame:     u64                      // One age for every view submitted in the same frame.
     badRead:       u32                      // One more than the first resource read before any write.
@@ -411,14 +478,26 @@ struct RenderGraph
     statisticsPools: [2] QueryPoolHandle     // Pipeline statistics pools, one per graphics or compute queue.
 
     // Fewest items a part of a split pass records: a pass splits into `items / itemsPerList`
-    // parts, and one of fewer items stays whole. Zero records every pass whole.
+    // parts, and one of fewer items stays whole. Zero records every pass whole. With `balancing`,
+    // this only applies to a pass the graph has not measured yet.
     itemsPerList: u32
+
+    // Whether transient resources whose lifetimes do not overlap share the memory of a heap;
+    // [[Prism.RenderSettings.aliasTransients]] sets it for the frames of a renderer.
+    aliasing: bool
+
+    // Whether a measured split pass is cut into parts of balanced cost ([[GraphBalance]]) rather
+    // than into parts of `itemsPerList` items.
+    balancing: bool
 }
 
 impl RenderGraph
 {
     // Frames a pooled target stays alive unused, enough for a few frames in flight.
     const RetainFrames = 3_u64
+
+    // Bytes a heap's size is a multiple of, so that a slightly larger frame reuses it.
+    const HeapGranularity = 1024_u64 * 1024
 
     mtd opDrop()
     {
@@ -433,7 +512,14 @@ impl RenderGraph
             destroyPooled(device, pooled)
         }
 
+        for heap in .heaps
+        {
+            device.destroyHeap(heap.handle)
+        }
+
         .pool.clear()
+        .heaps.clear()
+        .memoryCache.clear()
         .history.release(device)
     }
 
@@ -773,6 +859,7 @@ impl RenderGraph
         .selectQueues(device.features())
         try .cullPasses()
         try .compile(device)
+        let started   = Time.monotonicTicks()
         let listCount = .layoutLists()
         try .reserveProfileQueries(device)
         .endJob(compiling)
@@ -791,9 +878,10 @@ impl RenderGraph
             // decode or cook an unrelated asset on the render thread.
             let graph = me
             let parts = .recordParts.toSlice()
-            parallel for |graph, parts, recorders, recording| index in parts.count
+            let order = .recordOrder.toSlice()
+            parallel for |graph, parts, order, recorders, recording| index in parts.count
             {
-                let part = ref parts[index]
+                let part = ref parts[order[index] & 0xF_FFFF]
                 graph.recordPart(part.pass, part.part, recorders[part.pass], recording)
             }
         }
@@ -810,12 +898,28 @@ impl RenderGraph
         let submitting = .beginJob("submit")
         try .submit(device)
         .endJob(submitting)
+        .learnCosts(Time.monotonicTicks() - started)
         .swapHistories()
         .trimPool(device)
     }
 
     // Returns the number of targets, textures and buffers the pool holds.
     mtd const pooledCount()->u64 => .pool.count
+
+    // Returns the memory the transient resources of the last execution took.
+    mtd const memoryStats()->TransientMemoryStats => .stats
+
+    // Returns the number of heaps the graph keeps for placed resources.
+    mtd const heapCount()->u64
+    {
+        var result = 0_u64
+        for heap in .heaps where heap.handle.isValid()
+        {
+            result += 1
+        }
+
+        return result
+    }
 
     // Returns the number of histories the graph keeps.
     mtd const historyCount()->u64 => .histories.count
@@ -902,11 +1006,14 @@ private impl RenderGraph
         for ref resource in .resources
         {
             resource.lastPass = 0
+            resource.touched  = 0
             if resource.imported
             {
                 resource.state = {main: resource.importState, depth: .DepthWrite}
             }
         }
+
+        try .layoutMemory(device)
 
         for ref passEntry, passIndex in .passes
         {
@@ -926,7 +1033,16 @@ private impl RenderGraph
                 }
                 else if resource.transient and not resource.pooled
                 {
-                    let entry  = try .acquire(device, resource, passEntry.queue)
+                    var entry: u32
+                    if resource.heap
+                    {
+                        entry = try .acquirePlaced(device, resource, passEntry.queue)
+                    }
+                    else
+                    {
+                        entry = try .acquire(device, resource, passEntry.queue)
+                    }
+
                     let pooled = .pool[entry]
                     resource.pooled   = entry + 1
                     resource.physical = pooled.handle
@@ -949,6 +1065,8 @@ private impl RenderGraph
                 released     = resource.nextRelease
             }
         }
+
+        .countMemory()
 
         // Histories keep the state the frame leaves their textures in.
         for resource in .resources where resource.history and resource.texture.isValid()
@@ -1170,8 +1288,13 @@ private impl RenderGraph
         barrier.afterStages  = stages
 
         // A transient resource never reads what the previous user of its pooled resource left,
-        // nor the current image of a history what it held two frames ago.
-        barrier.discardContent = firstUse and resource.discardFirst
+        // nor the current image of a history what it held two frames ago. The first barrier of
+        // each image of a placed resource also waits for the resources that used its range.
+        let image = aspect == .Depth ? 2_u32 : 1_u32
+        let fresh = (resource.touched & image) == 0
+        resource.touched       |= image
+        barrier.discardContent = fresh and resource.discardFirst
+        barrier.aliased        = fresh and resource.aliased
         if usedQueue != queue
         {
             // Released after the last pass of the other queue, acquired here, and this
@@ -1210,35 +1333,108 @@ private impl RenderGraph
     }
 
     // Gives each live pass its command lists, consecutive in pass order: one, or one per part of
-    // a split pass. Returns the number of lists.
+    // a split pass, with the item bounds of its parts. Returns the number of lists.
     mtd layoutLists()->u64
     {
+        // The predicted cost of the whole frame sets the size of a balanced part.
+        .balance.begin(.passes.toSlice())
+        var total = 0.0_f64
+        for ref passEntry, index in .passes where passEntry.live
+        {
+            passEntry.cost = .balance.costOf(.balance.keys[index]) + 1
+            let cost = .balance.costs[passEntry.cost - 1]
+            total += cost.known ? cost.predict(Math.max(passEntry.items, 1)) : 0
+        }
+
+        let target = .balance.partTicks(total)
+        .balanced = false
         var result = 0_u32
         .recordParts.clear()
+        .recordOrder.clear()
+        .bounds.clear()
         for ref passEntry, index in .passes
         {
-            passEntry.firstList = result
-            passEntry.listCount = 0
+            passEntry.firstList  = result
+            passEntry.listCount  = 0
+            passEntry.firstBound = cast(u32, .bounds.count)
             if not passEntry.live
             {
+                passEntry.cost = 0
                 continue
             }
 
+            let cost     = .balance.costs[passEntry.cost - 1]
+            let balanced = .balancing and cost.known and passEntry.split and .itemsPerList
             passEntry.listCount = 1
-            if passEntry.split and .itemsPerList
+            if balanced
+            {
+                .balanced = true
+                passEntry.listCount = GraphBalance.parts(ref .balance.costs[passEntry.cost - 1], passEntry.items, target)
+            }
+            else if passEntry.split and .itemsPerList
             {
                 passEntry.listCount = Math.max(passEntry.items / .itemsPerList, 1)
             }
 
+            if balanced
+            {
+                cost.cut(passEntry.items, passEntry.listCount, ref .bounds)
+            }
+            else
+            {
+                // Item bounds at `part * items / parts`, in 64 bits: parts differ by one item at most.
+                for part in passEntry.listCount + 1
+                {
+                    .bounds.add(cast(u32, cast(u64, part) * passEntry.items / passEntry.listCount))
+                }
+            }
+
+            // The longest predicted parts are recorded first; items stand for ticks before any measure.
             for part in passEntry.listCount
             {
+                let begin = .bounds[passEntry.firstBound + part]
+                let count = .bounds[passEntry.firstBound + part + 1] - begin
+                let ticks = cost.known ? cast(u64, cost.predict(count)) : count
+                .recordOrder.add((Math.min(ticks, 0xFFF_FFFF_FFFF_u64) << 20) | .recordParts.count)
                 .recordParts.add({cast(u32, index), cast(u32, part)})
             }
 
             result += passEntry.listCount
         }
 
+        Swag.assert(.recordParts.count < 1 << 20, "record fewer than 2^20 parts")
+        .recordOrder.sortReverse()
+        .listTicks.clear()
+        .listTicks.resize(result)
+        .listTimings.clear()
+        .listTimings.resize(result)
         return result
+    }
+
+    // Folds the measured time of every list of the execution into the cost of its pass, and the
+    // `ticks` that recording and submitting took into the tuning of the balance.
+    mtd learnCosts(ticks: u64)
+    {
+        if .balanced
+        {
+            .balance.tuner.measure(cast(f64, ticks))
+        }
+
+        for passEntry in .passes where passEntry.cost
+        {
+            var samples: [GraphBalance.Buckets] GraphCostSample
+            var spent = 0_u64
+            let cost  = ref .balance.costs[passEntry.cost - 1]
+            for part in passEntry.listCount
+            {
+                let list = passEntry.firstList + part
+                spent += .listTicks[list] + .listTimings[list].ticks()
+                GraphPassCost.measure(samples, Math.max(passEntry.items, 1), .bounds[passEntry.firstBound + part],
+                                      Math.max(.bounds[passEntry.firstBound + part + 1], 1), .lists[list].commands.count)
+            }
+
+            cost.fold(samples, spent)
+        }
     }
 
     // Records part `part` of pass `index` into its list: the first part starts with the
@@ -1251,6 +1447,7 @@ private impl RenderGraph
         let first = part == 0
         let last  = part + 1 == entry.listCount
         let job   = .beginJob(entry.name, parent)
+        let start = Time.monotonicTicks()
         list.clear()
         list.declareExplicit()
         if not first
@@ -1280,9 +1477,8 @@ private impl RenderGraph
             list.barriers(.barriers.toSlice()[entry.firstBarrier until entry.firstBarrier + entry.barrierCount])
         }
 
-        // Item boundaries at `part * items / parts`, in 64 bits: parts differ by one item at most.
-        let begin = cast(u32, cast(u64, part) * entry.items / entry.listCount)
-        let end   = cast(u32, cast(u64, part + 1) * entry.items / entry.listCount)
+        let begin = .bounds[entry.firstBound + part]
+        let end   = .bounds[entry.firstBound + part + 1]
         recorder.record(me, list, {begin, end - begin})
 
         if last
@@ -1301,6 +1497,7 @@ private impl RenderGraph
             }
         }
 
+        .listTicks[entry.firstList + part] = Time.monotonicTicks() - start
         .endJob(job)
     }
 
@@ -1485,7 +1682,9 @@ private impl RenderGraph
                 scan += 1
             }
 
-            let ticket = try device.submit(SubmitDesc{queue: queue, lists: .submitted.toSlice(), waits: .waitTickets.toSlice()})
+            let firstList = .passes[index].firstList
+            let timings   = .listTimings.toSlice()[firstList until firstList + .submitted.count]
+            let ticket    = try device.submit(SubmitDesc{queue: queue, lists: .submitted.toSlice(), waits: .waitTickets.toSlice(), timings: timings})
             .tickets.add(ticket)
             for pass in index until last + 1
             {
@@ -1493,6 +1692,324 @@ private impl RenderGraph
             }
 
             index = last + 1
+        }
+    }
+
+    // Returns the memory a transient description takes, from the cache of recent frames or from
+    // `device`.
+    mtd memoryOf(device: IDevice, resource: *const GraphResourceEntry)->MemoryRequirements fail
+    {
+        for ref entry in .memoryCache where entry.kind == resource.kind
+        {
+            var same: bool
+            switch resource.kind
+            {
+            case .Target:  same = sameTarget(entry.desc, resource.desc)
+            case .Texture: same = sameTexture(entry.textureDesc, resource.textureDesc)
+            case .Buffer:  same = sameBuffer(entry.bufferDesc, resource.bufferDesc)
+            default:       break
+            }
+
+            if same
+            {
+                entry.lastUsed = .poolFrame
+                return entry.memory
+            }
+        }
+
+        var memory: MemoryRequirements
+        switch resource.kind
+        {
+        case .Target:  memory = try device.targetMemory(resource.desc)
+        case .Texture: memory = try device.textureMemory(resource.textureDesc)
+        case .Buffer:  memory = try device.bufferMemory(resource.bufferDesc)
+        default:       Swag.assert(false, "the graph measures targets, textures and buffers only")
+        }
+
+        .memoryCache.add(GraphMemoryEntry{kind: resource.kind, desc: resource.desc, textureDesc: resource.textureDesc,
+                                          bufferDesc: resource.bufferDesc, memory: memory, lastUsed: .poolFrame})
+        return memory
+    }
+
+    // Finds the lifetime and the memory of every transient resource of the live passes, and, with
+    // `aliasing`, lays out in a heap of each queue and kind the resources used on that queue
+    // alone: larger first, each at the lowest offset that no resource alive at the same time
+    // takes. Creates a heap when the active one is too small for the layout.
+    mtd layoutMemory(device: IDevice) fail
+    {
+        .stats = {}
+        for ref resource in .resources
+        {
+            resource.firstLive = 0
+            resource.lastLive  = 0
+            resource.queues    = 0
+            resource.heap      = 0
+            resource.aliased   = false
+        }
+
+        for passEntry, passIndex in .passes where passEntry.live
+        {
+            for binding in passEntry.firstBinding until passEntry.firstBinding + passEntry.bindingCount
+            {
+                let resource = ref .resources[.bindings[binding]]
+                if not resource.transient
+                {
+                    continue
+                }
+
+                if not resource.firstLive
+                {
+                    resource.firstLive = cast(u32, passIndex) + 1
+                }
+
+                resource.lastLive = cast(u32, passIndex) + 1
+                resource.queues   |= 1_u32 << cast(u32, passEntry.queue)
+            }
+        }
+
+        for ref resource in .resources where resource.transient and resource.firstLive
+        {
+            resource.memory = try .memoryOf(device, resource)
+            .stats.resources     += 1
+            .stats.resourceBytes += resource.memory.size
+        }
+
+        // The memory alive during each live pass bounds what any layout reaches.
+        for passEntry, passIndex in .passes where passEntry.live
+        {
+            let pass  = cast(u32, passIndex) + 1
+            var alive = 0_u64
+            for resource in .resources where resource.firstLive and resource.firstLive <= pass and pass <= resource.lastLive
+            {
+                alive += resource.memory.size
+            }
+
+            .stats.peakBytes = Math.max(.stats.peakBytes, alive)
+        }
+
+        if not .aliasing
+        {
+            return
+        }
+
+        let queues: [3] QueueKind = [.Graphics, .Compute, .Transfer]
+        let kinds:  [2] HeapKind  = [.Buffers, .Images]
+        for queue in queues
+        {
+            for kind in kinds
+            {
+                .placing.clear()
+                for resource, index in .resources
+                {
+                    if resource.firstLive and
+                       resource.memory.placeable and
+                       resource.queues == 1_u32 << cast(u32, queue) and
+                       (resource.kind == .Buffer) == (kind == .Buffers)
+                    {
+                        .placing.add(cast(u32, index))
+                    }
+                }
+
+                if .placing.count
+                {
+                    try .placeHeap(device, queue, kind)
+                }
+            }
+        }
+    }
+
+    // Lays out the resources of `placing` in the active heap of `queue` and `kind`.
+    mtd placeHeap(device: IDevice, queue: QueueKind, kind: HeapKind) fail
+    {
+        // Larger first, then by first use and declaration: the same frame finds the same layout.
+        for i in 1 until .placing.count
+        {
+            let moving = .placing[i]
+            var j      = i
+            while j > 0 and .placesBefore(moving, .placing[j - 1])
+            {
+                .placing[j] = .placing[j - 1]
+                j -= 1
+            }
+
+            .placing[j] = moving
+        }
+
+        var extent = 0_u64
+        for placed, rank in .placing
+        {
+            let resource  = ref .resources[placed]
+            let alignment = Math.max(resource.memory.alignment, 1)
+
+            // Ranges of the resources placed before it whose lifetimes overlap its own, by offset.
+            .spans.clear()
+            for before in rank
+            {
+                let earlier = .resources[.placing[before]]
+                if earlier.firstLive <= resource.lastLive and resource.firstLive <= earlier.lastLive
+                {
+                    var at = .spans.count
+                    while at > 0 and .spans[at - 1].offset > earlier.offset
+                    {
+                        at -= 1
+                    }
+
+                    .spans.insertAt(at, GraphSpan{earlier.offset, earlier.offset + earlier.memory.size})
+                }
+            }
+
+            var offset = 0_u64
+            for span in .spans
+            {
+                let aligned = (offset + alignment - 1) & ~(alignment - 1)
+                if aligned + resource.memory.size <= span.offset
+                {
+                    break
+                }
+
+                offset = Math.max(offset, span.end)
+            }
+
+            resource.offset = (offset + alignment - 1) & ~(alignment - 1)
+            extent          = Math.max(extent, resource.offset + resource.memory.size)
+        }
+
+        // A heap grows by replacement: the old one goes once no pooled resource is placed in it.
+        var active = .heaps.count
+        for heap, index in .heaps where heap.handle.isValid() and heap.active and heap.kind == kind and heap.queue == queue
+        {
+            active = index
+        }
+
+        if active == .heaps.count or .heaps[active].size < extent
+        {
+            if active != .heaps.count
+            {
+                .heaps[active].active = false
+            }
+
+            let size = (extent + HeapGranularity - 1) & ~(HeapGranularity - 1)
+            let heap = GraphHeap{handle: try device.createHeap(kind, size), kind: kind, queue: queue, size: size, active: true}
+            active = .heaps.count
+            for slot, index in .heaps where not slot.handle.isValid()
+            {
+                active = index
+                break
+            }
+
+            if active == .heaps.count
+            {
+                .heaps.add(heap)
+            }
+            else
+            {
+                .heaps[active] = heap
+            }
+        }
+
+        for placed in .placing
+        {
+            .resources[placed].heap = cast(u32, active) + 1
+        }
+
+        .stats.placed         += cast(u32, .placing.count)
+        .stats.transientBytes += extent
+    }
+
+    // Reports whether resource `a` is laid out before resource `b`.
+    mtd const placesBefore(a, b: u32)->bool
+    {
+        let first  = .resources[a]
+        let second = .resources[b]
+        if first.memory.size != second.memory.size
+        {
+            return first.memory.size > second.memory.size
+        }
+
+        if first.firstLive != second.firstLive
+        {
+            return first.firstLive < second.firstLive
+        }
+
+        return a < b
+    }
+
+    // Returns the index of the pooled resource placed where the layout put `resource`, creating it
+    // when none is free there. Notes whether another resource used its range before.
+    mtd acquirePlaced(device: IDevice, resource: *GraphResourceEntry, queue: QueueKind)->u32 fail
+    {
+        var found = Swag.U32.Max
+        for pooled, index in .pool where not pooled.held and
+                                         pooled.heap == resource.heap and
+                                         pooled.offset == resource.offset and
+                                         pooled.kind == resource.kind
+        {
+            var same: bool
+            switch resource.kind
+            {
+            case .Target:  same = sameTarget(pooled.desc, resource.desc)
+            case .Texture: same = sameTexture(pooled.textureDesc, resource.textureDesc)
+            case .Buffer:  same = sameBuffer(pooled.bufferDesc, resource.bufferDesc)
+            default:       break
+            }
+
+            if same
+            {
+                found = cast(u32, index)
+                break
+            }
+        }
+
+        let heap = .heaps[resource.heap - 1]
+        if found == Swag.U32.Max
+        {
+            // A placed resource starts undefined: its first barrier discards what the memory holds.
+            var pooled = PooledResource{kind: resource.kind, desc: resource.desc, textureDesc: resource.textureDesc, bufferDesc: resource.bufferDesc,
+                                        heap: resource.heap, offset: resource.offset, size: resource.memory.size,
+                                        state: {main: .Undefined, depth: .Undefined, queue: queue}}
+            switch resource.kind
+            {
+            case .Target:  pooled.handle = try device.placeTarget(resource.desc, heap.handle, resource.offset)
+            case .Texture: pooled.texture = try device.placeTexture(resource.textureDesc, heap.handle, resource.offset)
+            case .Buffer:  pooled.buffer = try device.placeBuffer(resource.bufferDesc, heap.handle, resource.offset)
+            default:       Swag.assert(false, "the graph places targets, textures and buffers only")
+            }
+
+            .pool.add(#move pooled)
+            found = cast(u32, .pool.count - 1)
+        }
+
+        // Any other resource that took part of the range, this frame or an earlier one, may still
+        // be accessing it.
+        resource.aliased = heap.released
+        let end = resource.offset + resource.memory.size
+        for other, index in .pool where index != found and other.heap == resource.heap and other.lastUsed
+        {
+            if other.offset < end and resource.offset < other.offset + other.size
+            {
+                resource.aliased = true
+                break
+            }
+        }
+
+        try .hold(device, resource, found)
+        return found
+    }
+
+    // Counts in the statistics the memory of the resources that own theirs, each pooled one once,
+    // and the heaps.
+    mtd countMemory()
+    {
+        .counted.clear()
+        for resource in .resources where resource.pooled and not resource.heap and not .counted.contains(resource.pooled)
+        {
+            .counted.add(resource.pooled)
+            .stats.transientBytes += resource.memory.size
+        }
+
+        for heap in .heaps where heap.handle.isValid()
+        {
+            .stats.heapBytes += heap.size
         }
     }
 
@@ -1533,6 +2050,15 @@ private impl RenderGraph
         return true
     }
 
+    // Reports whether two buffer descriptions create the same buffer.
+    func sameBuffer(a, b: BufferDesc)->bool
+    {
+        return a.size == b.size and
+               a.usage == b.usage and
+               a.memory == b.memory and
+               a.deviceAddress == b.deviceAddress
+    }
+
     // Returns the index of a free pooled resource matching transient `resource`, creating one
     // when none is, with its descriptors when the resource asks for them.
     mtd acquire(device: IDevice, resource: *const GraphResourceEntry, queue: QueueKind)->u32 fail
@@ -1540,7 +2066,7 @@ private impl RenderGraph
         var found = Swag.U32.Max
 
         // On another queue the previous logical lifetime can still be executing.
-        for ref pooled, index in .pool where not pooled.held and pooled.kind == resource.kind and pooled.state.queue == queue
+        for ref pooled, index in .pool where not pooled.held and not pooled.heap and pooled.kind == resource.kind and pooled.state.queue == queue
         {
             var same: bool
             switch resource.kind
@@ -1552,12 +2078,7 @@ private impl RenderGraph
                 same = sameTexture(pooled.textureDesc, resource.textureDesc)
 
             case .Buffer:
-                let have = pooled.bufferDesc
-                let want = resource.bufferDesc
-                same = have.size == want.size and
-                       have.usage == want.usage and
-                       have.memory == want.memory and
-                       have.deviceAddress == want.deviceAddress
+                same = sameBuffer(pooled.bufferDesc, resource.bufferDesc)
 
             default:
                 break
@@ -1596,6 +2117,14 @@ private impl RenderGraph
             found = cast(u32, .pool.count - 1)
         }
 
+        try .hold(device, resource, found)
+        return found
+    }
+
+    // Marks pooled resource `found` as used by `resource` this frame, and writes its descriptors
+    // when the resource asks for them.
+    mtd hold(device: IDevice, resource: *const GraphResourceEntry, found: u32) fail
+    {
         let pooled = ref .pool[found]
         pooled.held     = true
         pooled.lastUsed = .poolFrame
@@ -1621,8 +2150,6 @@ private impl RenderGraph
 
             pooled.described = true
         }
-
-        return found
     }
 
     // Gives the image of a history its texture, creating the textures of the history when it has
@@ -1697,6 +2224,11 @@ private impl RenderGraph
         {
             if .poolFrame - .pool[index].lastUsed >= RetainFrames
             {
+                if .pool[index].heap
+                {
+                    .heaps[.pool[index].heap - 1].released = true
+                }
+
                 destroyPooled(device, ref .pool[index])
                 .pool.removeAt(index)
 
@@ -1706,6 +2238,36 @@ private impl RenderGraph
                 {
                     resource.pooled = cast(u32, index + 1)
                 }
+            }
+            else
+            {
+                index += 1
+            }
+        }
+
+        // A replaced heap goes with the last resource placed in it.
+        for ref heap, heapIndex in .heaps where heap.handle.isValid() and not heap.active
+        {
+            var used = false
+            for pooled in .pool where pooled.heap == heapIndex + 1
+            {
+                used = true
+                break
+            }
+
+            if not used
+            {
+                device.destroyHeap(heap.handle)
+                heap.handle = {}
+            }
+        }
+
+        index = 0
+        while index < .memoryCache.count
+        {
+            if .poolFrame - .memoryCache[index].lastUsed >= RetainFrames
+            {
+                .memoryCache.removeAt(index)
             }
             else
             {

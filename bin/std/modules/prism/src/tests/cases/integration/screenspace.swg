@@ -164,8 +164,10 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     let boxes: [2] ScreenTestBox = [{{-4, -0.2, -4}, {4, 0, 4}}, {{-4, 0, -1.2}, {4, 2, -1}}]
     addBoxes(ref scene, boxes, 0)
 
+    // The depth pyramid is read after the frame, so its memory must not hold later transients.
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = true
+    renderer.settings.aliasTransients     = false
     expect renderer.upload(ref scene)
     renderer.settings.screenSpace.debugView = .AmbientOcclusion
     var world: Prism.RenderWorld

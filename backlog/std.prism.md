@@ -2150,8 +2150,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   blocks that cannot turn bottom-up go up top-down, and the base shader flips their vertical
   texture coordinate while readback reverses their rows. It keeps decoding ETC2 and ASTC on the
   CPU.
-- Next (codecs): speed up the meshopt attribute codec with the byte-shuffle group
-  decode of the reference SIMD path through `Math.Simd`.
 - Decision: streaming is two layers. The generic part is `Assets.Streaming` in `std/assets`, the
   module that also holds the pack format (`Assets.Streaming.Pack`) and cooking (`Assets.Cook`,
   std.assets.001) and depends on nothing but core (threads, files, Zstandard, hashing). It began

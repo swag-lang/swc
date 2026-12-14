@@ -2039,7 +2039,8 @@ private impl RenderGraph
            a.format != b.format or
            a.sampled != b.sampled or
            a.colorCount != b.colorCount or
-           a.sampledDepth != b.sampledDepth
+           a.sampledDepth != b.sampledDepth or
+           a.resolve.id != b.resolve.id
         {
             return false
         }

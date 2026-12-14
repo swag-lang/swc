@@ -641,3 +641,25 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   stored views and operands evaluated under `catch`.
 - Done when: both reduced calls destroy the temporary exactly once on success and failure,
   and native consumers preserve the ownership of stored results and borrowed views.
+
+### compiler.codegen.038 — Open the error scope of a handler the deferred-action scan misses
+
+- Evidence: the Linux Release `swc` crashes with SIGSEGV in about one test build in five of a
+  function that returns a struct literal with `expect` on a fallible call in a field, and on every
+  build of a `std/prism` test that returned `{gpu, vertices: expect gpu.createBuffer(...)}`. The
+  smallest reproducer is a `#test` file whose `create()->Pair` declares
+  `let values: [2] u32 = [1, 2]` and returns `{a: 1, b: expect one(values[0])}`, where `Pair`
+  holds two `u32` and `one(x: u32)->u32 fail` returns `x`.
+  The stack is `SmallVector<CodeGenDeferredAction>::emplace_back` in
+  `CodeGen::registerErrorScopePop` (`CodeGen.cpp`), from
+  `CodeGenFunctionHelpers::emitFallibleWrapperPreNode`. `pushDeferScope` opens no scope while
+  `hasDeferredStatements_` is false, and `registerErrorScopePop` then appends to
+  `deferScopes_.back()` of an empty vector, which only a DevMode assertion checks.
+  `containsDeferredActions`, which sets that flag when it finds `catch`, `expect` or `assume`,
+  follows `resolvedNodeRef`, so a handler under a substituted struct literal is probably not
+  seen. Binding the call to a local first avoids the crash; with `--num-cores 1` eight builds
+  passed.
+- Next: run the reproducer with the DevMode compiler to confirm the assertion, then make the scan
+  see the handler (or the wrapper open its scope whatever the flag says), and add the reproducer
+  to `bin/unittests/native`.
+- Done when: fifty Release builds of the reproducer pass in a row and a suite test covers it.

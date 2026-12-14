@@ -219,6 +219,7 @@ struct Renderer
     device:             IDevice
     pipelines:          PipelineCache
     toneMapPipeline:    PipelineHandle
+    resolvePipeline:    PipelineHandle     // Tone-mapped resolve of the multisampled scene color.
     backgroundPipeline: PipelineHandle
     transparentVisibilityPipeline: PipelineHandle
     transparentVisibilityFilterPipeline: PipelineHandle
@@ -333,6 +334,7 @@ impl Renderer
     private const TransmissionRefreshShader = #include("shaders/transmissionrefresh.comp")
     private const FullScreenShader = #include("shaders/fullscreen.vert")
     private const ToneMapShader    = #include("shaders/tonemap.frag")
+    private const ResolveShader    = #include("shaders/sceneresolve.frag")
     private const ProbesSource     = #include("../lighting/shaders/probes.glsl")
     private const ProbesForward    = #include("../lighting/shaders/probesforward.glsl")
     private const ForwardOcclusion = #include("shaders/forwardocclusion.glsl")
@@ -408,6 +410,7 @@ impl Renderer
         }
 
         result.toneMapPipeline = try device.createPipeline(toneMapDesc())
+        result.resolvePipeline = try device.createPipeline(resolveDesc())
         result.copyPipeline    = try device.createPipeline(copyDesc())
 
         let features = device.features()
@@ -451,6 +454,7 @@ impl Renderer
         return result
     }
 
+    private const ResolveSamplers:     [1] string = ["samples"]
     private const CopyBlocks:          [1] string = ["Copy"]
     private const CopySamplers:        [1] string = ["sceneColor"]
     private const CompositionBlocks:   [1] string = ["Composition"]
@@ -464,6 +468,17 @@ impl Renderer
                 samplers: ToneMapPass.Samplers,
                 cullMode: .None,
                 depthTest: false}
+    }
+
+    // Returns the description of the tone-mapped resolve of the multisampled scene color.
+    private func resolveDesc()->PipelineDesc
+    {
+        return {shaders: {cast(string, FullScreenShader), cast(string, ResolveShader)},
+                samplers: ResolveSamplers,
+                cullMode: .None,
+                depthTest: false,
+                depthWrite: false,
+                attachments: {color: .Rgba16Float, samples: 1, depth: false}}
     }
 
     // Returns the description of the pass that copies the opaque scene for transmission.
@@ -536,6 +551,7 @@ impl Renderer
         let features   = device.caps
         let background = backgroundShader()
         device.preparePipeline(toneMapDesc())
+        device.preparePipeline(resolveDesc())
         device.preparePipeline(copyDesc())
         device.preparePipeline(backgroundDesc(background))
         device.preparePipeline(compositionDesc())
@@ -659,6 +675,7 @@ impl Renderer
 
         .pipelines.release(.device)
         .device.destroyPipeline(.toneMapPipeline)
+        .device.destroyPipeline(.resolvePipeline)
         .device.destroyPipeline(.backgroundPipeline)
         .device.destroyPipeline(.copyPipeline)
         .device.destroyPipeline(.transmissionRefreshPipeline)
@@ -1824,12 +1841,17 @@ impl Renderer
 
         let depthSlot = try .prepareStreamingDepth(world, cameraFrame, camera)
         var depthFeedback, depthReadback: StreamingDepthPass
+
+        // Every reader of the scene color reads its samples resolved with tone-mapped weights,
+        // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.frag).
+        let samples        = Math.max(.settings.samples, 1)
         let sceneColorDesc = TargetDesc{width: width,
                                         height: height,
-                                        samples: Math.max(.settings.samples, 1),
+                                        samples: samples,
                                         format: .Rgba16Float,
                                         sampled: true,
-                                        sampledDepth: depthSlot != null and not screenSpace}
+                                        sampledDepth: depthSlot != null and not screenSpace,
+                                        resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
         overlayContext.sceneAttachments = {color: sceneColorDesc.format, samples: sceneColorDesc.samples}
 
         // One recorder per declared pass, in order: the shadow views first, as the shading passes

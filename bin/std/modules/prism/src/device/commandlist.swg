@@ -164,7 +164,8 @@ impl CommandList
     // Records pipeline statistics for the list into a previously reset query.
     //
     // For a split list, counts work inside the resumed render pass section when present or the
-    // suspended section otherwise.
+    // suspended section otherwise. The custom resolve of a target ([[Prism.TargetDesc]]) is not
+    // counted when it follows the last pass of the list.
     // Create the pool for the list's queue with [[Prism.IPipelineStatistics.createPipelineStatisticsPool]].
     mtd setPipelineStatisticsQuery(pool: QueryPoolHandle, index: u32)
     {

@@ -202,15 +202,17 @@ impl Overlay
     }
 
     // Copies the records of `frame` into a batch drawn every frame from the next one on, until it
-    // is removed, and returns it.
+    // is removed, and returns it; a batch added hidden waits for
+    // [[Prism.DebugDraw.Overlay.showBatch]].
     //
     // Every writer of `frame` must have finished; the frame stays the caller's, and may be reset
     // and written again. Any thread may add a batch.
-    mtd addBatch(frame: *const Frame)->Batch
+    mtd addBatch(frame: *const Frame, visible: bool = true)->Batch
     {
         let batch  = Memory.new!{RetainedBatch}()
         let blocks = cast(u64, frame.blockCount())
-        batch.stats = frameStats(frame)
+        batch.visible = visible
+        batch.stats   = frameStats(frame)
         if blocks
         {
             batch.data.resize(RetainedBatch.byteCount(blocks))

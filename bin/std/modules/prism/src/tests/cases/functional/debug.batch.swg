@@ -42,15 +42,20 @@ using Core, Core.Math
     Swag.require(groups[15].start == 4 and groups[15].count == 1)
     Swag.require(retained.layout.blocks[0].used + retained.layout.blocks[1].used == 300)
 
+    // A batch added hidden waits to be shown.
+    let hidden = overlay.addBatch(ref frame, visible: false)
+    Swag.require(not (unwrap overlay.batches[hidden.id - 1]).visible)
+    overlay.removeBatch(hidden)
+
     // An empty frame makes an empty batch; removing and showing ignore unknown batches.
     var empty: DebugDraw.Frame
     empty.reset({})
     let none = overlay.addBatch(ref empty)
-    Swag.require(none.id == 2 and (unwrap overlay.batches[1]).blockCount() == 0)
+    Swag.require(none.id == 3 and (unwrap overlay.batches[2]).blockCount() == 0)
     overlay.removeBatch({7})
     overlay.showBatch({0}, false)
     overlay.removeBatch(none)
-    Swag.require(overlay.batches[1] == null and overlay.removed.count == 1)
+    Swag.require(overlay.batches[2] == null and overlay.removed.count == 2)
 }
 
 // A batch uploads once to a buffer of its own, and draws every frame after the frame's records,

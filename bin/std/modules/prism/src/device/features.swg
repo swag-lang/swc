@@ -19,6 +19,8 @@ struct DeviceFeatures
         storageBuffers:                    bool            // Buffers that shaders read and write, and their descriptors.
         indirect:                          bool            // Indirect draws and dispatches.
         timestamps:                        bool            // Timestamp queries.
+        calibratedTimestamps:              bool            // GPU timestamps convertible to the CPU's monotonic clock.
+        pipelineStatistics:                bool            // Graphics and compute pipeline statistics queries.
         deviceAddress:                     bool            // GPU addresses of buffers.
         asyncCompute:                      bool            // A compute queue that runs beside the graphics queue.
         transferQueue:                     bool            // A copy queue that runs beside the graphics queue.

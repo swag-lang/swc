@@ -649,16 +649,36 @@ def format_value(value, digits):
 
 
 def format_cost(profile):
-    """Summarizes the median frame cost of a scene: GPU time and its costliest passes, then the CPU."""
+    """Summarizes frame costs and lets readers expand the full GPU pass and CPU job timings."""
     if not profile:
         return ""
-    def top(timings):
-        ranked = sorted(timings.items(), key=lambda item: -item[1]["median"])[:3]
-        return ", ".join(f"{html.escape(name)} {value['median']:.2f}" for name, value in ranked)
-    gpu = (f"GPU {profile['gpu']['median']:.2f} ({top(profile['passes'])})" if profile["gpu_timed"]
-           else "GPU not timed")
-    frame_jobs = {name: value for name, value in profile["jobs"].items() if "/" not in name}
-    return f"{gpu}<br>CPU {profile['cpu']['median']:.2f} ({top(frame_jobs)})"
+
+    def timing(value):
+        return f"{value['median']:.2f} / {value['p95']:.2f}"
+
+    def details(label, timings):
+        ranked = sorted(timings.items(), key=lambda item: -item[1]["median"])
+        if not ranked:
+            return ""
+        entries = "".join(f"<div>{html.escape(name)} {timing(value)}</div>" for name, value in ranked)
+        return f"<details><summary>{label}</summary>{entries}</details>"
+
+    gpu = (f"GPU {timing(profile['gpu'])}{details('GPU passes', profile['passes'])}"
+           if profile["gpu_timed"] else "GPU not timed<br>")
+    counters = ""
+    if samples := profile.get("pipeline_statistics"):
+        queues = {0: "Graphics", 1: "Compute", 2: "Transfer"}
+        labels = {"inputPrimitives": "input primitives", "vertexInvocations": "vertex invocations",
+                  "clippingInvocations": "clipping invocations", "clippingPrimitives": "clipped primitives",
+                  "fragmentInvocations": "fragment invocations", "computeInvocations": "compute invocations"}
+        rows = []
+        for sample in samples:
+            name = html.escape(sample["name"])
+            queue = html.escape(queues.get(sample["queue"], str(sample["queue"])))
+            values = ", ".join(f"{sample['counters'][key]:,} {label}" for key, label in labels.items())
+            rows.append(f"<dt>{name} ({queue})</dt><dd>{values}</dd>")
+        counters = f"<details><summary>Pipeline counters in the last frame</summary><dl>{''.join(rows)}</dl></details>"
+    return f"{gpu}CPU {timing(profile['cpu'])}{details('CPU jobs', profile['jobs'])}{counters}"
 
 
 def write_html(manifest, report, output):
@@ -706,13 +726,13 @@ def write_html(manifest, report, output):
                 + "".join(f"<td data-v='{result.get(t, '')}'>"
                           f"{format_value(result[t] / 1000 if t in result else None, 2)}</td>" for t in TIMES)
                 + f"<td data-v='{result.get('triangles', '')}'>{result.get('triangles', '')}</td>"
-                + f"<td class='why'><small>{format_cost(result.get('profile'))}</small></td>"
+                + f"<td class='why'>{format_cost(result.get('profile'))}</td>"
                 + f"<td class='why'>{failure + '<br>' if failure else ''}<small>requires: {html.escape(extensions) or 'core'}"
                 + (f"; uses: {html.escape(used)}" if used else "") + "</small></td></tr>")
         header = ("<tr><th>Scene</th><th>Prism</th><th>Reference</th><th>FLIP map</th>"
                   "<th class='sort'>FLIP</th><th class='sort'>Covered FLIP</th><th class='sort'>SSIM</th><th class='sort'>PSNR</th><th class='sort'>IoU</th>"
                   "<th class='sort'>Import ms</th><th class='sort'>First frame ms</th><th class='sort'>Median frame ms</th>"
-                  "<th class='sort'>Triangles</th><th>Frame cost ms</th><th>Failure and extensions</th></tr>")
+                  "<th class='sort'>Triangles</th><th>Frame cost ms<br>Median / p95</th><th>Failure and extensions</th></tr>")
         sections.append(f"<h2 id='{tier['name']}'>{html.escape(tier['name'])}</h2><p>{html.escape(tier['description'])} "
                         f"Mean FLIP {format_value(summary['flip'], 4)}, mean SSIM {format_value(summary['ssim'], 4)}, "
                         f"{summary['failed']} of {summary['scenes']} failed"
@@ -1185,6 +1205,16 @@ def result_key(result):
     return (result["scene"], result["variant"])
 
 
+def result_timings(result, passes):
+    timings = {name[:-3]: result[name] / 1000 for name in TIMES if name in result}
+    profile = result.get("profile") or {}
+    if passes and profile.get("gpu_timed"):
+        for name, values in {"total GPU": profile["gpu"], **profile["passes"]}.items():
+            for stat in ("median", "p95"):
+                timings[f"{name} {stat}"] = values[stat]
+    return timings
+
+
 def compare(args):
     """Prints the scenes whose quality or time regressed from `old` to `new`; exits with 1 when any did.
 
@@ -1225,14 +1255,15 @@ def compare(args):
                 regressions.append(change)
             elif better:
                 improvements.append(change)
-        for time_name in TIMES:
-            if result["status"] != "ok" or time_name not in previous or time_name not in result:
+        old_times = result_timings(previous, args.passes)
+        for time_name, now in result_timings(result, args.passes).items():
+            if result["status"] != "ok" or time_name not in old_times:
                 continue
-            was, now = previous[time_name] / 1000, result[time_name] / 1000
+            was = old_times[time_name]
             if now - was > max(args.time * was, args.time_floor):
-                regressions.append(f"{name}: {time_name[:-3]} {was:.2f} ms -> {now:.2f} ms")
+                regressions.append(f"{name}: {time_name} {was:.2f} ms -> {now:.2f} ms")
             elif was - now > max(args.time * was, args.time_floor):
-                improvements.append(f"{name}: {time_name[:-3]} {was:.2f} ms -> {now:.2f} ms")
+                improvements.append(f"{name}: {time_name} {was:.2f} ms -> {now:.2f} ms")
     previous_responses = {(r["fixture"], r["from"], r["to"], r["camera"]): r for r in old.get("responses", [])}
     for response in new.get("responses", []):
         key = (response["fixture"], response["from"], response["to"], response["camera"])
@@ -1253,7 +1284,7 @@ def compare(args):
         print(f"flagged {line}")
     print(f"compared {compared} scenes or views: {len(regressions)} regressions, {len(improvements)} improvements, "
           f"{len(flagged)} flagged")
-    if old.get("platform") != new.get("platform") or old.get("width") != new.get("width"):
+    if any(old.get(key) != new.get(key) for key in ("platform", "width", "height")):
         print("note: the two results come from different platforms or image sizes; times are not comparable")
     if old.get("prism") != new.get("prism"):
         print("note: Prism ran with different settings or validation in the two results")
@@ -1315,6 +1346,7 @@ def main():
     compare_parser.add_argument("--time", type=float, default=0.15, help="largest accepted relative rise of a time")
     compare_parser.add_argument("--time-floor", type=float, default=1.0,
                                 help="time changes below this many milliseconds are ignored")
+    compare_parser.add_argument("--passes", action="store_true", help="compare median and p95 of total GPU time and each GPU pass")
     compare_parser.add_argument("--improvements", action="store_true", help="also print the scenes that improved")
     compare_parser.add_argument("--include-reference-defects", action="store_true",
                                 help="judge the image metrics of scenes whose reference has a known defect as any other")

@@ -2960,15 +2960,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   names, and several jobs worth measuring (view extraction, readback) are not task-graph jobs; a
   mark is cheaper than a hook on every node and leaves `std/core` unchanged. When the frame becomes
   one task graph (std.prism.009), each job body marks itself.
-- Decision: GPU and CPU clocks are not calibrated; a trace places a frame's passes from its
-  submission. Calibrated timestamps (`VK_KHR_calibrated_timestamps`, D3D12
-  `GetClockCalibration`) would place them on the CPU timeline.
+- Evidence: Vulkan calibrated timestamps place GPU passes on the CPU timeline when the device
+  exposes compatible GPU and host clocks. The profiler publishes the maximum deviation and falls
+  back to anchoring the passes at submission when calibration is unavailable. The integration
+  test exercises the calibrated path on Intel Arc with the Vulkan validation layer.
+- Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
+  invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
+  checks split graphics passes, compute-only queues and validation-clean transfer-only copies.
 - Next: a panel in Swag Scope's model viewer (lead, app.scope.model) drawing `View.frameStats`:
   one bar per pass and frame job with its median and p95, frame, CPU, GPU and critical-path
-  medians, and a switch over `View.setProfiling`. Add a `compare` of per-pass times to `run.py`
-  and run the benchmark on a GPU machine. Calibrate timestamps; time copy-queue passes (the copy
-  queue cannot reset queries: reset them from the host instead); add pipeline statistics queries
-  per pass.
+  medians, and a switch over `View.setProfiling`. Run the per-pass benchmark on GPU machines.
+  Calibrate the D3D12 backend when it lands. Time copy-queue passes (the copy queue cannot reset
+  queries: reset them from the host instead).
 - Done when: a benchmark report on a GPU machine gives, per scene, the time of each pass and job,
   and Swag Scope shows them live.
 - Related: std.prism.009, std.prism.018, std.prism.029
@@ -3106,14 +3109,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   text at the bottom left of the view. Tests cover the records, the budget of the normals, the
   batches replaced and released, and the statistics text; the pictures are not checked on a
   GPU yet.
-- Next: run the debug shaders on the Vulkan backend and add a pixel test (line coverage, depth
-  test, front and x-ray modes, text); give pipelines the attachment layout of the scene color,
-  which `OverlayContext` does not carry yet. The glyph shader samples the atlas without mipmaps,
-  so text far below 9 pixels may shimmer; measure it on the GPU first. A registered mesh uploads
-  the whole shape buffer again; past a few large meshes, append them in place instead. A batch
-  has no transform of its own yet, so geometry that moves as one is written again. Measure what
-  culling saves on a GPU with blocks wholly out of view; cull per shape instance as well when
-  blocks of shapes spread wide. Icons (screen-space images from an atlas) are not done yet.
+- Evidence: on Intel Arc, culling wholly off-screen blocks removed 16,400 bytes of indirect
+  arguments per frame and reduced the debug draw median from 0.38–0.40 to 0.02 ms, plus 0.016 ms
+  for the cull pass. In the same report a fractional glyph layout offset varied the integrated
+  luminance of the 5 px text by 35%, with the anchor fixed. A snapped-anchor control kept luminance
+  stable. [Measurements and workloads](../docs/reports/prism/intel-arc-pixel-cost.md#debug-draw-culling-and-glyph-sampling)
+- Next: add a Vulkan pixel test for line coverage, depth, front and x-ray modes, and text; give
+  pipelines the scene color's attachment layout, which `OverlayContext` does not carry yet.
+  Compare the atlas with mipmaps and measure glyph stability under camera motion. A registered
+  mesh uploads the whole shape buffer again; past a few large meshes, append them in place
+  instead. A batch has no transform of its own yet, so geometry that moves as one is written
+  again. Cull per shape instance when blocks of shapes spread wide. Icons (screen-space images
+  from an atlas) are not done yet.
   `Overlay.addBatch` adds a batch shown, so Swag Scope hides its views with `showBatch` right
   after; a visibility argument would close that gap. The per-record write cost and the
   single-threaded upload copy are the first things to measure again at scale.

@@ -151,6 +151,7 @@ struct GraphPassEntry
     firstPost:    u32      // One past the first barrier after the pass, zero when absent.
     lastPost:     u32      // One past the last barrier after the pass.
     query:        u32      // One more than the first of the two queries timing the pass, zero when untimed.
+    statistics:   u32      // One more than the first pipeline statistics query, zero when disabled.
     signal:       bool     // End the submission here to release work on another queue.
     split:        bool     // Whether the pass may be recorded in parts, by ranges of its items.
     items:        u32      // Items of the pass.
@@ -406,6 +407,8 @@ struct RenderGraph
     badRead:       u32                      // One more than the first resource read before any write.
     profiler:      maybe *FrameProfiler     // Measures the executions, when set.
     queryPool:     QueryPoolHandle          // Pool of the timestamps of the execution, invalid when untimed.
+
+    statisticsPools: [2] QueryPoolHandle     // Pipeline statistics pools, one per graphics or compute queue.
 
     // Fewest items a part of a split pass records: a pass splits into `items / itemsPerList`
     // parts, and one of fewer items stays whole. Zero records every pass whole.
@@ -770,12 +773,12 @@ impl RenderGraph
         .selectQueues(device.features())
         try .cullPasses()
         try .compile(device)
-        try .reserveTimestamps(device)
+        let listCount = .layoutLists()
+        try .reserveProfileQueries(device)
         .endJob(compiling)
 
         // Record every live pass into its own lists, one per part, from parallel jobs when there
         // are several.
-        let listCount = .layoutLists()
         if .lists.count < listCount
         {
             .lists.resize(listCount)
@@ -1266,6 +1269,12 @@ private impl RenderGraph
             list.writeTimestamp(.queryPool, entry.query - 1)
         }
 
+        if entry.statistics
+        {
+            let pool = .statisticsPools[cast(u32, entry.queue)]
+            list.setPipelineStatisticsQuery(pool, entry.statistics - 1 + part)
+        }
+
         if first
         {
             list.barriers(.barriers.toSlice()[entry.firstBarrier until entry.firstBarrier + entry.barrierCount])
@@ -1295,15 +1304,16 @@ private impl RenderGraph
         .endJob(job)
     }
 
-    // Gives two queries to each live pass the profiler times, in execution order, and names the
-    // passes to the profiler in that order. The copy queue cannot reset queries: its passes stay
-    // untimed.
-    mtd reserveTimestamps(device: IDevice) fail
+    // Gives each timed pass two timestamps and each measured part its own pipeline statistics query.
+    // The copy queue cannot reset timestamps or count pipeline work.
+    mtd reserveProfileQueries(device: IDevice) fail
     {
         .queryPool = {}
+        Swag.init(ref .statisticsPools, 1)
         for ref passEntry in .passes
         {
-            passEntry.query = 0
+            passEntry.query      = 0
+            passEntry.statistics = 0
         }
 
         let profiler = .profiler
@@ -1313,9 +1323,15 @@ private impl RenderGraph
         }
 
         var timed = 0_u32
+        var statisticsCounts: [2] u32
+        let measureStatistics = profiler.isPipelineStatisticsEnabled() and device.features().pipelineStatistics
         for passEntry in .passes where passEntry.live and passEntry.queue != .Transfer
         {
             timed += 1
+            if measureStatistics
+            {
+                statisticsCounts[cast(u32, passEntry.queue)] += passEntry.listCount
+            }
         }
 
         .queryPool = try profiler.reserveQueries(device, timed)
@@ -1324,12 +1340,28 @@ private impl RenderGraph
             return
         }
 
+        for queue, index in [QueueKind.Graphics, .Compute] where statisticsCounts[index]
+        {
+            .statisticsPools[index] = try profiler.reserveStatistics(device, queue, statisticsCounts[index])
+        }
+
         var query = 0_u32
+        var statisticsNext: [2] u32
         for ref passEntry in .passes where passEntry.live and passEntry.queue != .Transfer
         {
             passEntry.query = query + 1
             query += 2
-            profiler.notePass(passEntry.name, passEntry.queue)
+
+            var measuredParts = 0_u32
+            let queue         = cast(u32, passEntry.queue)
+            if .statisticsPools[queue].isValid()
+            {
+                passEntry.statistics  = statisticsNext[queue] + 1
+                measuredParts         = passEntry.listCount
+                statisticsNext[queue] += measuredParts
+            }
+
+            profiler.notePass(passEntry.name, passEntry.queue, statisticsParts: measuredParts)
         }
     }
 

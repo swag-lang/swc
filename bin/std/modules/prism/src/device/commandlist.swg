@@ -103,6 +103,9 @@ struct CommandList
     resumed:     bool                    // Whether the first pass of the list continues the last pass of the previous list.
     suspended:   bool                    // Whether the next list continues the last pass of the list.
     builds:      u32                     // Acceleration structure builds and updates, which a backend checks in list order with the barriers.
+
+    statisticsPool:  QueryPoolHandle
+    statisticsIndex: u32
 }
 
 impl CommandList
@@ -121,6 +124,9 @@ impl CommandList
         .resumed   = false
         .suspended = false
         .builds    = 0
+
+        .statisticsPool  = {}
+        .statisticsIndex = 0
     }
 
     // Declares that the list states every barrier its commands need, so the device adds none.
@@ -153,6 +159,23 @@ impl CommandList
 
     // Reports whether the next list continues the last pass of the list.
     mtd const isSuspended()->bool => .suspended
+
+    // Records pipeline statistics for the list into a previously reset query.
+    //
+    // For a split list, counts work inside the resumed render pass section when present or the
+    // suspended section otherwise.
+    // Create the pool for the list's queue with [[Prism.IPipelineStatistics.createPipelineStatisticsPool]].
+    mtd setPipelineStatisticsQuery(pool: QueryPoolHandle, index: u32)
+    {
+        .statisticsPool  = pool
+        .statisticsIndex = index
+    }
+
+    // Returns the query this list writes. The zero pool means it records no pipeline statistics.
+    mtd const pipelineStatisticsQuery()->{pool: QueryPoolHandle, index: u32}
+    {
+        return {.statisticsPool, .statisticsIndex}
+    }
 
     // Returns the barriers of a `Barrier` command.
     #[Swag.NoDoc]

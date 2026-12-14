@@ -223,8 +223,10 @@ struct VulkanPipeline
 // A query pool and its size.
 struct VulkanQueryPool
 {
-    pool:  VkQueryPool
-    count: u32
+    pool:       VkQueryPool
+    count:      u32
+    statistics: bool
+    queue:      u32     // Queue index of a pipeline statistics pool.
 }
 
 // A host-visible buffer handed out in pieces: staging for uploads, uniforms of legacy draws, and

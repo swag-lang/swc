@@ -304,21 +304,62 @@ impl GlobalIllumination
     }
 
     // Each stage is the shared probe code followed by its own; the trace starts with the traced scene.
-    private func compile(device: IDevice, define: string, stage: string, traces: bool)->PipelineHandle fail
+    private func stageSource(define: string, stage: string, traces: bool)->String
     {
-        var source = String.from("#version 450\n")
-        source += define
+        var result = String.from("#version 450\n")
+        result += define
         if traces
         {
-            source += cast(string, RayScene.ShaderSource)
+            result += cast(string, RayScene.ShaderSource)
         }
 
-        source += cast(string, ProbeCommonSource)
-        source += cast(string, CacheCommonSource)
-        source += cast(string, ProbesSource)
-        source += stage
+        result += cast(string, ProbeCommonSource)
+        result += cast(string, CacheCommonSource)
+        result += cast(string, ProbesSource)
+        result += stage
+        return result
+    }
+
+    private func compile(device: IDevice, define: string, stage: string, traces: bool)->PipelineHandle fail
+    {
+        let source    = stageSource(define, stage, traces)
         let constants = traces ? #sizeof(TraceConstants) : #sizeof(ProbePushConstants)
         return try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, constants)})
+    }
+
+    // Returns the definitions of the probe trace, which has ray queries only with `rayQuery`.
+    private func traceDefines(rayQuery: bool)->String
+    {
+        // The software path has no query instructions even when its device supports them.
+        var result = String.from("#define PROBE_TRACES\n#define TRACE_THIN_GLASS\n")
+        if not rayQuery
+        {
+            result += "#undef PRISM_RAY_QUERY\n"
+        }
+
+        return result
+    }
+
+    // Starts building the pipelines of every probe pass on the shared task pool of `device`: both
+    // traces where the device has ray queries, the software one otherwise.
+    internal func preparePipelines(device: *VulkanDevice)
+    {
+        func prepare(device: *VulkanDevice, define: string, stage: string, traces: bool)
+        {
+            let text = stageSource(define, stage, traces)
+            device.prepareComputePipeline({shaders: {glslCompute: text}})
+        }
+
+        prepare(device, "", cast(string, ScheduleSource), false)
+        prepare(device, "", cast(string, CacheSource), false)
+        prepare(device, "", cast(string, RelocateSource), false)
+        prepare(device, "#define PROBE_IRRADIANCE\n", cast(string, UpdateSource), false)
+        prepare(device, "", cast(string, UpdateSource), false)
+        prepare(device, cast(string, traceDefines(false)), cast(string, TraceSource), true)
+        if device.caps.rayQuery
+        {
+            prepare(device, cast(string, traceDefines(true)), cast(string, TraceSource), true)
+        }
     }
 
     // Places the cascades using the scene bounds and eye, then counts the frame.
@@ -345,14 +386,7 @@ impl GlobalIllumination
         let pipeline = .traceRayQuery ? ref .rayQueryTrace : ref .pipelines[cast(u32, ProbeStage.Trace)]
         if not pipeline.isValid()
         {
-            // The software path has no query instructions even when its device supports them.
-            const TraceDefines = "#define PROBE_TRACES\n#define TRACE_THIN_GLASS\n"
-            var defines = String.from(TraceDefines)
-            if not .traceRayQuery
-            {
-                defines += "#undef PRISM_RAY_QUERY\n"
-            }
-
+            let defines = traceDefines(.traceRayQuery)
             deref pipeline = try compile(device, defines, cast(string, TraceSource), traces: true)
         }
 

@@ -19,6 +19,7 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
 
 ## Instance and device
 
+- Every device resolves its tables through the one loader of the process, `Vulkan.Loader.process`.
 - Vulkan 1.3 with dynamic rendering, synchronization2, timeline semaphores, descriptor indexing
   (runtime arrays, partially bound, update after bind, update unused while pending, variable
   count, non-uniform indexing), `VK_EXT_depth_clip_control` and host query reset. Buffer device
@@ -67,6 +68,13 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   frames that are read back and must be exact: the test devices and views turn it off. The renderer gives each material permutation the neutral permutation of
   its pass as fallback (`ShaderKey.fallback`). It samples base colors and alpha coverage from the
   same material and vertex data as the specialized pipeline.
+- `VulkanDevice.preparePipeline` and `prepareComputePipeline` build a pipeline on the shared task
+  pool ahead of its creation: its stages are found or compiled (compilations on different
+  threads run in parallel, each with a shaderc compiler of its own), then the driver builds it.
+  `createPipeline` or `createComputePipeline` of the same stages and state takes it built, or
+  waits for its job when it still runs; `stats()` counts the prepared, adopted and awaited
+  pipelines. `Renderer.create` prepares every fixed pass the device runs
+  (`RendererOptions.preparePipelines`), so the first frame of a scene compiles none of them.
 - The baked set is made by `tools/std/prism/shaders/bake-shaders.swgs`, which opens a device on an empty local
   tier, creates the renderer, its neutral permutations (`Renderer.bakeFallbacks`) and an empty
   frame at one and four samples, then draws every glTF scene of an optional directory at both

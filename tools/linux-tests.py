@@ -47,6 +47,11 @@ def plan(args, scratch, compiler, dev_compiler, output_root=None):
         common.append('--rebuild')
     filters = [arg for value in args.test_file for arg in ('--test-file', value)]
     filters += [arg for value in args.test_tag for arg in ('--test-tag', value)]
+    # A workspace module's tests run in one process; module_stage bounds it to twenty minutes
+    # unless the caller gives its own limit, which a large GPU selection on a CPU driver needs.
+    run_timeout = getattr(args, 'run_timeout', None)
+    if run_timeout:
+        filters += ['--run-timeout', str(run_timeout)]
     # A test that needs a capability this host lacks is skipped, never reported as a failure.
     # Exclude it only in modules that declare such a test: a filter that selects zero tests fails.
     missing = {f'needs.{name}' for name, ok in probe_capabilities().items() if not ok}
@@ -198,7 +203,8 @@ def main():
     parser.add_argument('--module', help='select one workspace module')
     parser.add_argument('--test-file', action='append', default=[])
     parser.add_argument('--test-tag', action='append', default=[])
-    parser.add_argument('--timeout', type=int, default=900, help='seconds per compiler invocation (default: 900)')
+    parser.add_argument('--timeout', type=int, help='seconds per compiler invocation (default: 900, or the run timeout plus 900)')
+    parser.add_argument('--run-timeout', type=int, help='seconds for the test process of a workspace module (default: 1200)')
     parser.add_argument('--output-dir', type=Path, help='new external directory for sources, caches, logs and report; retained after the run')
     parser.add_argument('--keep-going', action='store_true', help='continue independent stages after an error')
     parser.add_argument('--dry-run', action='store_true', help='stage inputs and write the command plan without executing tests')
@@ -206,6 +212,13 @@ def main():
     root = Path(__file__).resolve().parent.parent
     if sys.platform != 'linux' or platform.machine() != 'x86_64':
         parser.error('the test host must be Linux x86-64')
+    if args.run_timeout is not None and args.run_timeout <= 0:
+        parser.error('--run-timeout needs a positive number of seconds')
+    if args.run_timeout is not None and args.suite not in (*WORKSPACES, 'workspace', 'dynamic-library'):
+        parser.error('--run-timeout needs a workspace suite')
+    if args.timeout is None:
+        # The compiler invocation builds the module before it runs the tests, so it must outlast them.
+        args.timeout = 900 + (args.run_timeout or 0)
     if args.timeout <= 0:
         parser.error('--timeout needs a positive number of seconds')
     if args.suite in ('all', 'compiler') and not args.dev_compiler:

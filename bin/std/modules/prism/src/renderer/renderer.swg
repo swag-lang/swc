@@ -683,6 +683,11 @@ impl Renderer
             .rayScene.environmentShown = null
         }
 
+        if let released = environment
+        {
+            .screenSpace.forgetFogIrradiance(.device, released.irradiance)
+        }
+
         Memory.delete(environment)
     }
 
@@ -2274,11 +2279,12 @@ impl Renderer
             // Integrate the medium after transparent shading so every layer of the scene shares
             // the same camera-space atmosphere before temporal upscaling.
             var sceneWithFog = sceneColor
-            if screenSpace and not neutral and me.settings.volumetricFog.enabled
+            if screenSpace and not neutral and me.settings.volumetricFog.enabled and me.device.features().volumeTextures
             {
                 var fogLightDirection = toLight
                 var fogLightRadiance  = Vector3{me.settings.headlight, me.settings.headlight, me.settings.headlight}
                 var fogLightBrightness = me.settings.headlight
+                var fogShadow: FogSunShadow
                 for gpuIndex, _ in me.lightGrid.directional
                 {
                     let light = me.lightGrid.gpuLights[gpuIndex]
@@ -2293,18 +2299,25 @@ impl Renderer
                                                      cast #bit (f32, light.words[6])} * -1
                         fogLightRadiance   = radiance
                         fogLightBrightness = brightness
+
+                        // The light record's shadow views, their count, and its directional slot.
+                        fogShadow = {}
+                        if atlas.isValid() and light.words[11] != Swag.U32.Max
+                        {
+                            fogShadow = {atlas, me.shadows.atlasEntry.index, me.lightGrid.descriptor.index,
+                                         light.words[11], light.words[14], light.words[15]}
+                        }
                     }
                 }
 
-                let sunDirection = Vector4{fogLightDirection.x, fogLightDirection.y, fogLightDirection.z, 0}
-                let sunRadiance = fogLightBrightness > 0
-                    ? Vector4{fogLightRadiance.x, fogLightRadiance.y, fogLightRadiance.z, 1}
-                    : Vector4{}
-                sceneWithFog = me.screenSpace.declareVolumetricFog(graph, sceneColor, gbuffer,
-                                                                   me.settings.volumetricFog,
-                                                                   sunDirection, sunRadiance,
-                                                                   width, height, me.temporal.valid,
-                                                                   ref recorders)
+                let lighting = FogLighting{towardSun: fogLightDirection,
+                                           sunRadiance: fogLightBrightness > 0 ? fogLightRadiance : Vector3{},
+                                           sky: me.frameEnvironment,
+                                           shadow: fogShadow}
+                sceneWithFog = try me.screenSpace.declareVolumetricFog(me.device, graph, sceneColor, gbuffer,
+                                                                       me.settings.volumetricFog, lighting,
+                                                                       width, height, me.temporal.valid,
+                                                                       ref recorders)
             }
 
             // The lit scene, kept for the next frame's screen-space rays.

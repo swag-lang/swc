@@ -234,6 +234,7 @@ internal struct ShadowRequest
 internal struct ShadowMaps
 {
     atlas:            TextureHandle
+    atlasEntry:       Descriptor     // Entry of `atlas` in the texture table, for compute passes that read its depths.
     atlasSize:        u32
     allocator:        ShadowAtlas
     views:            Array!{ShadowView}     // Views of the frame, then views kept for their storage.
@@ -262,9 +263,11 @@ internal impl ShadowMaps
             view.releaseFilter(device)
         }
 
+        device.destroyDescriptor(.atlasEntry)
         device.destroyTexture(.atlas)
-        .atlas     = {}
-        .atlasSize = 0
+        .atlas      = {}
+        .atlasEntry = {}
+        .atlasSize  = 0
         .resetCascadeEye()
     }
 
@@ -285,8 +288,9 @@ internal impl ShadowMaps
         }
 
         .release(device)
-        .atlas     = try device.createTexture({width: size, height: size, format: .Depth32Float, mipmaps: false, renderable: true}, [])
-        .atlasSize = size
+        .atlas      = try device.createTexture({width: size, height: size, format: .Depth32Float, mipmaps: false, renderable: true}, [])
+        .atlasEntry = try device.createTextureDescriptor(.atlas)
+        .atlasSize  = size
     }
 
     // Gives shadow views to the lights of `grid`, built from `world`, within the budget of
@@ -435,7 +439,6 @@ internal impl ShadowMaps
             job.graph().precede(cull, join)
         }
     }
-
 }
 
 internal impl ShadowMaps

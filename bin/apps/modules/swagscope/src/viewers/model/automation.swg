@@ -14,6 +14,8 @@ private struct AnimationRequest
 
 impl ModelView
 {
+    // Registers the commands of the view on `catalog`: those of its Prism view, once it has one,
+    // then the two that read and change its settings.
     mtd registerViewCommands(catalog: *Commands.Catalog, label: string) fail
     {
         if .view
@@ -21,6 +23,9 @@ impl ModelView
             .commandProvider.cameraReady = .paintedFrames != 0
             try .commandProvider.register(catalog, .commandTarget, label)
         }
+
+        let strings = texts()
+        try Commands.addSettings(catalog, .commandTarget, label, "scope.model.settings", ref .settings, me, strings.cmd_ShowSettings, strings.cmd_ChangeSettings)
     }
 
     mtd submitCommandCamera()->Prism.CameraChange

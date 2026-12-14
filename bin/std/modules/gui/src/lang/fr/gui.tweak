@@ -79,6 +79,10 @@ lens_CommandLine Ligne de commande
 lens_Examples    Exemples
 lens_NeedsArguments Arguments requis
 lens_UnclosedQuote  Guillemet non fermé
+lens_UnknownOption  Option inconnue %
+lens_InvalidValue  Valeur invalide %
+lens_Options  Options
+lens_Values  Valeurs
 lens_CommandUnavailable  Cette commande n'est plus disponible
 lens_Line        ligne
 lens_Files       fichiers

@@ -94,3 +94,73 @@ func setValue(destination: *s32)->Commands.Binding
     catch catalog.run("view", "test.read") into denied
     Swag.require(denied.value() != null and calls == 0)
 }
+
+struct ViewSettings
+{
+    zoom: s32 = 100
+    fog:  CommandFog
+}
+
+struct CommandFog
+{
+    enabled: bool
+}
+
+struct ViewOwner
+{
+    settings: ViewSettings
+    adopted:  u32
+}
+
+impl Commands.IAdoptSettings for ViewOwner
+{
+    mtd impl adoptSettings(changed: any) fail
+    {
+        if changed is ViewSettings as settings
+        {
+            if settings.zoom <= 0
+            {
+                fail Errors.BadParameterError{"The zoom must be positive"}
+            }
+
+            .settings = deref settings
+            .adopted  += 1
+        }
+    }
+}
+
+// A settings record becomes two commands of its target: one reads it, one changes any of its fields.
+#test
+{
+    var owner:   ViewOwner
+    var catalog: Commands.Catalog
+    let reset:   Commands.Invoke = func|ref owner|(_, _, _) fail { owner.settings = {} }
+    expect catalog.add("view", "View", [Commands.Binding{spec: {name: "test.reset", title: "Reset"}, invoke: reset}])
+    expect Commands.addSettings(ref catalog, "view", "View", "test.settings", ref owner.settings, ref owner, "View Settings", "Change View Settings")
+
+    let entries = catalog.entries("view")
+    Swag.require(entries.count == 3 and entries[2].spec.name == "test.settings.set")
+    Swag.require(entries[2].spec.argumentType == #typeof(ViewSettings))
+    Swag.require(Utf8.contains(entries[2].spec.argumentHelp, "--fog.enabled true|false"))
+
+    expect catalog.run("view", "test.settings.set", ["--fog.enabled", "--zoom", "150"])
+    Swag.require(owner.adopted == 1 and owner.settings.fog.enabled and owner.settings.zoom == 150)
+
+    var failure: Swag.Error
+    catch catalog.run("view", "test.settings.set", ["--zoom", "0"]) into failure
+    Swag.require(failure.value() != null and owner.settings.zoom == 150)
+
+    var zoom: s32
+    expect catalog.run("view", "test.settings.get", [], func|ref zoom|(value) fail
+    {
+        if value is ViewSettings as read
+        {
+            zoom = read.zoom
+        }
+    })
+    Swag.require(zoom == 150)
+
+    // A second record cannot take names the target already binds.
+    catch Commands.addSettings(ref catalog, "view", "View", "test.settings", ref owner.settings, ref owner, "", "") into failure
+    Swag.require(failure.value() != null)
+}

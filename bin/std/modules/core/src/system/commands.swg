@@ -8,11 +8,12 @@ struct Spec
 {
     public
     {
-        name:             string = ""     // Stable identifier accepted by [[Core.Commands.Catalog.run]].
-        title:            string = ""     // Short, readable title.
-        description:      string = ""     // Purpose and observable side effects.
-        argumentHelp:     string = ""     // Meaning and format of the argument tokens.
-        argumentRequired: bool            // Whether at least one argument token is required.
+        name:             string = ""        // Stable identifier accepted by [[Core.Commands.Catalog.run]].
+        title:            string = ""        // Short, readable title.
+        description:      string = ""        // Purpose and observable side effects.
+        argumentHelp:     string = ""        // Meaning and format of the argument tokens.
+        argumentRequired: bool               // Whether at least one argument token is required.
+        argumentType:     maybe typeinfo     // Struct the tokens are parsed into with [[Core.CommandLine.parse]], whose options a presenter can complete.
     }
 }
 
@@ -65,11 +66,12 @@ struct Description
 {
     public
     {
-        name:             String     // Stable identifier.
-        title:            String     // Short, readable title.
-        description:      String     // Purpose and observable side effects.
-        argumentHelp:     String     // Meaning and format of the argument tokens.
-        argumentRequired: bool       // Whether at least one argument token is required.
+        name:             String             // Stable identifier.
+        title:            String             // Short, readable title.
+        description:      String             // Purpose and observable side effects.
+        argumentHelp:     String             // Meaning and format of the argument tokens.
+        argumentRequired: bool               // Whether at least one argument token is required.
+        argumentType:     maybe typeinfo     // Struct the tokens are parsed into, whose options a presenter can complete.
     }
 }
 
@@ -147,10 +149,7 @@ impl Catalog
         registration.bindings.reserve(bindings.count)
         for ref binding in bindings
         {
-            let spec = ref binding.spec
-            registration.bindings.add({spec: {name: spec.name, title: spec.title, description: spec.description,
-                                              argumentHelp: spec.argumentHelp, argumentRequired: spec.argumentRequired},
-                                       disabled: binding.disabled, reason: binding.reason, invoke: binding.invoke})
+            registration.bindings.add(registered(binding))
         }
 
         .registrations.add(#move registration)
@@ -208,4 +207,118 @@ impl Catalog
 
         fail BadParameterError{Errors.mkString(Format.toString("Unknown command target [[%]]", target))}
     }
+}
+
+// Adopts a settings record that a command of [[Core.Commands.addSettings]] changed.
+interface IAdoptSettings
+{
+    // Validates and adopts `changed`, a changed copy of the registered record.
+    //
+    // Makes it the record in force and shows its effect, or fails to leave the record in force
+    // as it is.
+    mtd adoptSettings(changed: any) fail
+}
+
+// Registers the commands that read and change the settings record `record` on `target`.
+//
+// `<prefix>.get` answers with the record. `<prefix>.set` parses its tokens into a copy of the
+// record with [[Core.CommandLine.parse]], one `--name value` per setting, a nested setting
+// named through its struct (`--render.fog true`), and hands the copy to `owner`, which adopts
+// it. Every field is a setting, found by reflection, unless [[Core.CommandLine.ArgParams]]
+// hides it; the help of `<prefix>.set` lists them with the values they take.
+//
+// `target` is added with `label` unless it is registered already, in which case the two
+// commands join its own. `record` and `owner` are borrowed while the catalog holds them.
+// Fails when a name is empty or already bound to the target.
+func addSettings!{T}(catalog: *Catalog, target, label, prefix: string, record: *T, owner: IAdoptSettings, readTitle, changeTitle: string) fail
+{
+    var readName = String.from(prefix)
+    readName.append(".get")
+    var changeName = String.from(prefix)
+    changeName.append(".set")
+
+    var help = String.from("Use --name value for each setting to change:\n")
+    help.append(CommandLine.optionHelp(#typeof(T)))
+
+    let read: Invoke = func|record|(_, arguments, receive) fail
+    {
+        if arguments.count
+        {
+            fail BadParameterError{"Reading settings takes no arguments"}
+        }
+
+        if receive
+        {
+            try receive(deref record)
+        }
+    }
+
+    let change: Invoke = func|record, owner|(_, arguments, _) fail
+    {
+        var changed = deref record
+        discard try CommandLine.parse(ref changed, arguments)
+        try owner.adoptSettings(changed)
+    }
+
+    let bindings: [2] Binding = [{spec: {name: readName, title: readTitle, description: "Answers with every setting and its value."}, invoke: read}, {spec: {name: changeName, title: changeTitle, description: "Changes the named settings and keeps the others.",
+                                                                                                                                                             argumentHelp: help, argumentRequired: true, argumentType: #typeof(T)}, invoke: change}]
+
+    try catalog.join(target, label, bindings)
+}
+
+impl Catalog
+{
+    // Registers `bindings` on `target`, after the operations it already has, or adds the target
+    // with `label` when it is not registered yet. Copies the label and bindings.
+    //
+    // Fails before registration if a command name is empty, repeated, or already bound to the
+    // target.
+    mtd join(target, label: string, bindings: [..] const Binding) fail
+    {
+        for ref current in .registrations where current.id == target
+        {
+            for ref binding, index in bindings
+            {
+                if not binding.spec.name.count
+                {
+                    fail BadParameterError{"A command needs a name"}
+                }
+
+                var taken = false
+                for ref other in bindings[0 until index] where other.spec.name == binding.spec.name
+                {
+                    taken = true
+                }
+
+                for ref other in current.bindings where other.spec.name == binding.spec.name
+                {
+                    taken = true
+                }
+
+                if taken
+                {
+                    fail BadParameterError{Errors.mkString(Format.toString("Command [[%]] is already bound to this target", binding.spec.name))}
+                }
+            }
+
+            for ref binding in bindings
+            {
+                current.bindings.add(registered(binding))
+            }
+
+            return
+        }
+
+        try .add(target, label, bindings)
+    }
+}
+
+// Copies `binding` into the catalog, its description owned.
+private func registered(binding: *const Binding)->RegisteredBinding
+{
+    let spec = ref binding.spec
+    return {spec: {name: spec.name, title: spec.title, description: spec.description,
+                   argumentHelp: spec.argumentHelp, argumentRequired: spec.argumentRequired,
+                   argumentType: spec.argumentType},
+            disabled: binding.disabled, reason: binding.reason, invoke: binding.invoke}
 }

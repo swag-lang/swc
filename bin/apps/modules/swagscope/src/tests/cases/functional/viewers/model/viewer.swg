@@ -301,3 +301,31 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     Swag.require(counts.green > 20 and counts.brown > 20, Format.toString("avocado has % green and % brown samples", counts.green, counts.brown))
 }
+
+// The settings of a model are commands of its view, found by reflection on its settings record:
+// the lens and MCP turn its lighting effects on and off by name.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/avocado.glb"), false)
+    defer host.shutdown()
+    let view = assume cast(*ModelView, window.currentView)
+
+    window.lens.open(">scope.model.settings.set --render.volumetricFog true --render.globalIllumination false")
+    window.lens.runChosen()
+    Swag.require(view.settings.render.volumetricFog and not view.settings.render.globalIllumination)
+    let frame = renderSettings(ref view.settings, view.hasSceneLights, .None)
+    Swag.require(frame.volumetricFog.enabled and not frame.globalIllumination.enabled)
+
+    // The lens offers the nested settings by their path, with the values they take.
+    window.lens.open(">scope.model.settings.set --fog")
+    Swag.require(window.lens.chosenEntry()!.title == "--render.fogDensity" or window.lens.chosenEntry()!.title == "--render.volumetricFog")
+    window.lens.close()
+
+    let reply = expect window.lens.runMcpCommand(#raw """{"name":"scope.model.settings.get"}""")
+    Swag.require(Utf8.contains(reply, #raw """"volumetricFog":true""") and Utf8.contains(reply, #raw """"globalIllumination":false"""))
+    var failure: Swag.Error
+    discard catch window.lens.runMcpCommand(#raw """{"name":"scope.model.settings.set","arguments":["--render.fogDensity","-1"]}""") into failure
+    Swag.require(failure.value() != null and view.settings.render.fogDensity > 0)
+}

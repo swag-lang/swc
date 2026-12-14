@@ -272,3 +272,96 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
     Console.printf("10000 lights, % by % tiles: CPU build % us; GPU build % us on the CPU, then % us from submission to completion\n",
                    grid.tilesX, grid.tilesY, cpuMicros, prepareMicros, gpuLists.micros)
 }
+
+// A renderer that lists its clusters on the GPU draws the same image as one that lists them on the
+// CPU: two hundred point, spot and one-sided rect lights over a ground with a caster, shadowed and
+// soft, over two frames of a frame ring, so each frame slot uploads its own light data.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    const Size = 96_u32
+
+    var scene: Scene
+    var mesh:  Mesh
+    let sides: [2] f32 = [30, 2]
+    for side, index in sides
+    {
+        var square: Primitive
+        let half = side * 0.5
+        let height = cast(f32, index)
+        let corners: [4] Vector3 = [{-half, height, -half}, {half, height, -half}, {half, height, half}, {-half, height, half}]
+        for corner in corners
+        {
+            square.positions.add(corner)
+            square.normals.add({0, 1, 0})
+        }
+
+        let indices: [6] u32 = [0, 2, 1, 0, 3, 2]
+        square.indices.add(indices)
+        mesh.primitives.add(#move square)
+    }
+
+    scene.meshes.add(#move mesh)
+    scene.materials.add(Material{baseColor: {1, 1, 1, 1}, metallic: 0, roughness: 0.6})
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+    var noise = TestNoise{77}
+    let kinds: [3] LightKind = [.Point, .Spot, .Rect]
+    for index in 200
+    {
+        var light = Light{kind: kinds[index % 3],
+                          color: {noise.range(0.2, 1), noise.range(0.2, 1), noise.range(0.2, 1)},
+                          intensity: noise.range(0.5, 4),
+                          range: noise.range(1, 5),
+                          radius: noise.range(0, 0.1),
+                          width: 0.4,
+                          height: 0.4,
+                          outerConeAngle: Angle.fromDegrees(noise.range(20, 70))}
+        light.innerConeAngle = light.outerConeAngle * 0.5
+        scene.lights.add(light)
+        let at   = Vector3{noise.range(-12, 12), noise.range(0.5, 3), noise.range(-12, 12)}
+        var node = Node{light: cast(u32, index), hasMatrix: true}
+        node.matrix = Matrix4x4.createLookAt(at, at + Vector3{noise.range(-1, 1), -1, noise.range(-1, 1)}, {0, 0, 1}).inverted()
+        scene.nodes.add(#move node)
+        scene.roots.add(cast(u32, scene.nodes.count - 1))
+    }
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: Size, height: Size})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 14, pitch: Angle.fromDegrees(50), sceneRadius: 20}
+
+    var images: [2, 2] Pixel.Image
+    for onGpu in 2
+    {
+        var renderer = expect Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled  = false
+        renderer.settings.solarSky.enabled     = false
+        renderer.settings.environmentIntensity = 0
+        renderer.settings.gpuLightClusters     = onGpu == 1
+        expect renderer.upload(ref scene)
+        for frame in 2
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+            images[onGpu, frame] = expect gpu.readTarget(target)
+            Swag.require(renderer.lightGrid.clustersOnGpu == (onGpu == 1))
+        }
+    }
+
+    // At least a tenth of the color bytes are lit; the fourth byte of a pixel is its alpha.
+    var lit = 0_u64
+    for value, index in images[0, 0].pixels where index % 4 != 3
+    {
+        lit += value > 16 ? 1 : 0
+    }
+
+    Swag.require(lit * 40 > images[0, 0].pixels.count * 3, "the lights leave the ground dark")
+    for frame in 2
+    {
+        Swag.require(images[0, frame].pixels.toSlice() == images[1, frame].pixels.toSlice(), "the GPU lists light the ground differently")
+    }
+}

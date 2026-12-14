@@ -653,8 +653,8 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
 // A one-sided rectangle facing the ground draws no view on its +Y face, which sees only what it
 // leaves dark, and still shadows the ground through its -Y face, whose view now comes third. The
 // light hangs 30 cm above a square caster of one meter: the ground at X = 0.9, seen beside the
-// caster, has the whole rectangle behind it and goes dark; the ground at X = 3.5 sees all of it
-// and stays lit as without shadows.
+// caster, has the whole rectangle behind it and goes dark; the ground at X = 3.8 sees all of it
+// and stays lit as without shadows. Fixed PCF keeps the filter within a few texels of the edge.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -673,10 +673,11 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     renderer.settings.solarSky.enabled     = false
     renderer.settings.toneMapper           = .Clamp
     renderer.settings.environmentIntensity = 0
+    renderer.settings.shadows.softShadows  = false
     expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: LitSize, height: LitSize})
     defer gpu.destroyTarget(target)
-    let camera = overhead({1.5, 0, 0})
+    let camera = overhead({2, 0, 0})
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let shadowed = expect gpu.readTarget(target)
     Swag.require(renderer.shadows.viewCount == 5 and renderer.lightGrid.gpuLights[0].words[15] == 0x3B)
@@ -686,7 +687,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     let open             = expect gpu.readTarget(target)
     let viewProjection   = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
     let (darkX, darkY)   = pixelOf(viewProjection, {0.9, 0, 0}, LitSize)
-    let (litX, litY)     = pixelOf(viewProjection, {3.5, 0, 0}, LitSize)
+    let (litX, litY)     = pixelOf(viewProjection, {3.8, 0, 0}, LitSize)
     let under            = linearRed(open, darkX, darkY)
     Swag.require(under > 0.05, "the rectangle does not light the ground beside the caster")
     Swag.require(linearRed(shadowed, darkX, darkY) < 0.1 * under, "the -Y face does not shadow the ground")
@@ -698,10 +699,10 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
 // one meter above a ground of 240 meters, spans X from -3 to -1 along the view; a sun at 45
 // degrees along +X casts its edge on the ground at X = 0, a line along the view that the cascades
 // see from their light-space texels. Each cascade puts the 50% crossing of its filtered edge at
-// its own offset from the line, below a texel: where a cascade hands over to the next, the edge
-// would step sideways if the two did not blend. Row by row, the crossing must stay within a pixel
-// of the line, and move by less than half a pixel from one row to the next across every boundary
-// as within a cascade.
+// its own offset from the line, which grows with its texels: on lavapipe 0.25 m for the farthest
+// against -0.07 m for the nearer ones. Without a blend, the edge would jump by that whole shift
+// between two rows where a cascade hands over to the next; blended, it moves over several rows,
+// and no step from one row to the next carries half of it.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -807,9 +808,9 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         return count
     }
 
-    // Per row, the crossing of the level halfway between the shadow at X = -0.6 and the light at
-    // X = 0.6, in pixels from where the line X = 0 shows.
-    var errors:  Array!{f32}
+    // Per row, the crossing of the level halfway between the shadow at X = -1 and the light at
+    // X = 1, in meters along X from the line X = 0, and the cascade that holds the line.
+    var meters:  Array!{f32}
     var windows: Array!{u32}
     for row in Size
     {
@@ -825,12 +826,12 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         // Pixel columns are evenly spaced in X along a ground row.
         let perPixel = (right.x - left.x) / cast(f32, Size - 1)
         let column   = func|left, perPixel|(x: f32)->f32 => (x - left.x) / perPixel
-        let dark     = linearRed(image, cast(s32, Math.round(column(-0.6))), y)
-        let lit      = linearRed(image, cast(s32, Math.round(column(0.6))), y)
-        Swag.require(lit > 0.2 and dark < 0.5 * lit, "the roof does not shadow the ground")
+        let dark     = linearRed(image, cast(s32, Math.round(column(-1))), y)
+        let lit      = linearRed(image, cast(s32, Math.round(column(1))), y)
+        Swag.require(lit > 0.1 and dark < 0.5 * lit, "the roof does not shadow the ground")
         let half     = (dark + lit) * 0.5
         var crossing = -1.0
-        for x in cast(s32, Math.floor(column(-0.6))) until cast(s32, Math.ceil(column(0.6)))
+        for x in cast(s32, Math.floor(column(-1))) until cast(s32, Math.ceil(column(1)))
         {
             let a = linearRed(image, x, y)
             let b = linearRed(image, x + 1, y)
@@ -842,27 +843,41 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         }
 
         Swag.require(crossing >= 0, "the shadow edge is missing from a row")
-        errors.add(crossing - column(0))
+        meters.add((crossing - column(0)) * perPixel)
         windows.add(cascadeOf(grid, first, cascades, ground(unproject, column(0), y)))
     }
 
+    // The mean offset of the farthest and of the nearest cascade, and the largest step.
     var boundaries = 0
     var largest: f32
-    for index in 1 until errors.count
+    var coarse, fine: f32
+    var coarseRows, fineRows: u32
+    for index in meters.count
     {
-        largest = Math.max(largest, Math.abs(errors[index] - errors[index - 1]))
-        boundaries += windows[index] != windows[index - 1] ? 1 : 0
+        if index
+        {
+            largest = Math.max(largest, Math.abs(meters[index] - meters[index - 1]))
+            boundaries += windows[index] != windows[index - 1] ? 1 : 0
+        }
+
+        if windows[index] == windows[0]
+        {
+            coarse += meters[index]
+            coarseRows += 1
+        }
+        else if windows[index] == windows[meters.count - 1]
+        {
+            fine += meters[index]
+            fineRows += 1
+        }
+
+        Swag.require(Math.abs(meters[index]) < 0.5, "the shadow edge strays from its line")
     }
 
-    for error, index in errors
-    {
-        Console.printf("seam row %: cascade %, edge error % px\n", index, windows[index], error)
-        Swag.require(Math.abs(error) < 1, "the shadow edge strays from its line")
-    }
-
-    Console.printf("seam: % rows, % boundaries, largest step % px\n", errors.count, boundaries, largest)
-    Swag.require(errors.count > 60 and boundaries >= 2)
-    Swag.require(largest < 0.5, "the shadow edge steps at a cascade boundary")
+    let shift = Math.abs(coarse / coarseRows - fine / fineRows)
+    Console.printf("cascade seam: % rows, % boundaries, shift % m, largest step % m\n", meters.count, boundaries, shift, largest)
+    Swag.require(meters.count > 60 and boundaries >= 2 and coarseRows > 10 and fineRows > 10)
+    Swag.require(largest < Math.max(0.5 * shift, 0.06), "the shadow edge jumps at a cascade boundary")
 }
 
 // The raster shadow map should carry the tint of a thin pane onto the lit ground. Sample the

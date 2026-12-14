@@ -43,13 +43,20 @@ impl EmissiveLighting
     // Reports whether `create` made the pass.
     mtd const isCreated()->bool => .pipeline.isValid()
 
+    // Returns the compute stage of the pass.
+    func source()->String
+    {
+        var result = String.from("#version 450\n")
+        result += cast(string, RayScene.ShaderSource)
+        result += cast(string, Shader)
+        return result
+    }
+
     // Compiles the pass on `device`.
     func create(device: IDevice)->EmissiveLighting fail
     {
         var result: #returntype
-        var source = String.from("#version 450\n")
-        source += cast(string, RayScene.ShaderSource)
-        source += cast(string, Shader)
+        let source = EmissiveLighting.source()
         result.pipeline = try device.createComputePipeline({shaders: {glslCompute: source},
                                                             pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
         return result

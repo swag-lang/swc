@@ -74,6 +74,9 @@ struct VulkanDeviceStats
         shaderCompiles:    u64     // Shaders compiled, on any thread.
         shadersFound:      u64     // Shader lookups a cook tier answered.
         blockingCompiles:  u64     // Shaders compiled on the thread that created a pipeline, which waited for them.
+        preparedPipelines: u32     // Pipelines queued by [[Prism.VulkanDevice.preparePipeline]] and [[Prism.VulkanDevice.prepareComputePipeline]].
+        adoptedPipelines:  u32     // Of them, those a creation took built.
+        awaitedPipelines:  u32     // Of them, those a creation waited for, their job still running.
         fallbackPipelines: u32     // Pipelines created with their fallback shaders, their own being in no tier.
         pendingPipelines:  u32     // Of them, those whose own shaders are cooking now.
         swappedPipelines:  u32     // Pipelines whose cooked shaders replaced the fallback.
@@ -160,6 +163,7 @@ struct VulkanDevice
     pipelineCache:  VkPipelineCache
     cookThread:     Swag.Executor     // Where the shaders of fallback pipelines cook, one at a time.
     cookJobs:       Array!{*VulkanCookJob}
+    preparedJobs:   Array!{*VulkanPreparedPipeline}     // Pipelines prepared on the shared task pool, until a creation takes them.
 
     // The bindless tables: one descriptor set bound by every command buffer.
     bindless:     PipelineLayout     // Layout of set zero and the push constants, from the prelude.

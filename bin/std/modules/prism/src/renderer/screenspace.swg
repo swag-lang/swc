@@ -396,6 +396,13 @@ impl ScreenSpaceLighting
     private const DebugSource     = #include("shaders/debugview.frag")
     private const DepthCopySource = #include("shaders/depthcopy.frag")
 
+    // Definitions of the variants of the temporal filter, the resolve and the trace.
+    private const OcclusionTemporal  = "#define TEMPORAL_COLORS false\n#define TEMPORAL_FILTER true\n"
+    private const ReflectionTemporal = "#define REFLECTIONS\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER false\n"
+    private const DiffuseTemporal    = "#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n"
+    private const DiffuseResolve     = "#define INDIRECT_DIFFUSE\n"
+    private const DiffuseTrace       = "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n"
+
     // Reports whether a device with `features` runs the screen-space passes.
     func supports(features: DeviceFeatures)->bool
     {
@@ -424,6 +431,83 @@ impl ScreenSpaceLighting
     {
         let text = ScreenSpaceLighting.source(body, defines)
         return try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+    }
+
+    // Returns the body of the volumetric fog variant `variant` of [[Prism.FogVariants]]: the
+    // injection reads the probe volume, as the diffuse trace does.
+    private func fogBody(variant: u64)->String
+    {
+        var result = String.from(variant == 1 ? cast(string, ProbeGlueSource) : "")
+        if variant == 1
+        {
+            result += cast(string, ProbesSource)
+        }
+
+        result += cast(string, VolumetricFogSource)
+        return result
+    }
+
+    // Returns the body of the diffuse trace, which reads the probe volume.
+    private func diffuseTraceBody()->String
+    {
+        var result = String.from(cast(string, ProbeGlueSource))
+        result += cast(string, ProbesSource)
+        result += cast(string, TraceSource)
+        return result
+    }
+
+    // Returns the description of the pass that composes the volumetric fog over the scene.
+    private func fogComposeDesc(fullScreenVertex, fragment: string)->PipelineDesc
+    {
+        return {shaders: {fullScreenVertex, fragment},
+                cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
+                attachments: {color: .Rgba16Float},
+                pushConstantBytes: cast(u32, #sizeof(FogComposeConstants))}
+    }
+
+    // Returns the description of the pass that copies the depth of a single-sampled frame.
+    private func depthCopyDesc(fullScreenVertex, fragment: string)->PipelineDesc
+    {
+        return {shaders: {fullScreenVertex, fragment},
+                cullMode: .None,
+                depthCompare: .Always,
+                colorWrite: false,
+                attachments: {color: .Rgba16Float, samples: 1},
+                pushConstantBytes: 4}
+    }
+
+    // Starts building the pipelines of every pass but the debug view on the shared task pool of
+    // `device`, whatever the settings select.
+    internal func preparePipelines(device: *VulkanDevice, fullScreenVertex: string)
+    {
+        func prepare(device: *VulkanDevice, body: string, defines: string = "")
+        {
+            let text = ScreenSpaceLighting.source(body, defines)
+            device.prepareComputePipeline({shaders: {glslCompute: text}})
+        }
+
+        prepare(device, cast(string, HzbSource))
+        prepare(device, cast(string, CutSource))
+        for variant in FogVariants.count
+        {
+            prepare(device, cast(string, fogBody(variant)), FogVariants[variant])
+        }
+
+        let composeText   = source(cast(string, VolumetricFogSource), FogComposeDefine)
+        let depthCopyText = source(cast(string, DepthCopySource))
+        device.preparePipeline(fogComposeDesc(fullScreenVertex, composeText))
+        device.preparePipeline(depthCopyDesc(fullScreenVertex, depthCopyText))
+        prepare(device, cast(string, GuideSource))
+        prepare(device, cast(string, TaaSource))
+        prepare(device, cast(string, OpaqueSource))
+        prepare(device, cast(string, GtaoSource))
+        prepare(device, cast(string, TemporalSource), OcclusionTemporal)
+        prepare(device, cast(string, TemporalSource), ReflectionTemporal)
+        prepare(device, cast(string, TraceSource))
+        prepare(device, cast(string, ResolveSource))
+        prepare(device, cast(string, TemporalSource), DiffuseTemporal)
+        prepare(device, cast(string, ResolveSource), DiffuseResolve)
+        prepare(device, cast(string, diffuseTraceBody()), DiffuseTrace)
     }
 
     // Compiles the common pipelines and creates the samplers and the view buffer, once.
@@ -464,23 +548,13 @@ impl ScreenSpaceLighting
             // The injection reads the probe volume, as the diffuse trace does.
             for define, i in FogVariants
             {
-                var body = String.from(i == 1 ? cast(string, ProbeGlueSource) : "")
-                if i == 1
-                {
-                    body += cast(string, ProbesSource)
-                }
-
-                body += cast(string, VolumetricFogSource)
-                try ensure(device, ref .fogPipelines[i], cast(string, body), define)
+                try ensure(device, ref .fogPipelines[i], cast(string, fogBody(i)), define)
             }
 
             if not .fogComposePipeline.id
             {
                 let composeText = source(cast(string, VolumetricFogSource), FogComposeDefine)
-                .fogComposePipeline = try device.createPipeline({shaders: {fullScreenVertex, composeText},
-                                                                 cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
-                                                                 attachments: {color: .Rgba16Float},
-                                                                 pushConstantBytes: cast(u32, #sizeof(FogComposeConstants))})
+                .fogComposePipeline = try device.createPipeline(fogComposeDesc(fullScreenVertex, composeText))
             }
         }
 
@@ -496,12 +570,7 @@ impl ScreenSpaceLighting
         if frame.samples <= 1 and not .depthCopyPipeline.id
         {
             let depthCopyText = source(cast(string, DepthCopySource))
-            .depthCopyPipeline = try device.createPipeline({shaders: {fullScreenVertex, depthCopyText},
-                                                            cullMode: .None,
-                                                            depthCompare: .Always,
-                                                            colorWrite: false,
-                                                            attachments: {color: .Rgba16Float, samples: 1},
-                                                            pushConstantBytes: 4})
+            .depthCopyPipeline = try device.createPipeline(depthCopyDesc(fullScreenVertex, depthCopyText))
         }
 
         if reflects or
@@ -525,12 +594,12 @@ impl ScreenSpaceLighting
         if settings.occlusion.enabled
         {
             try ensure(device, ref .gtaoPipeline, cast(string, GtaoSource))
-            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)], cast(string, TemporalSource), "#define TEMPORAL_COLORS false\n#define TEMPORAL_FILTER true\n")
+            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)], cast(string, TemporalSource), OcclusionTemporal)
         }
 
         if settings.reflections.enabled or reflects
         {
-            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Reflections)], cast(string, TemporalSource), "#define REFLECTIONS\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER false\n")
+            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Reflections)], cast(string, TemporalSource), ReflectionTemporal)
         }
 
         if settings.reflections.enabled
@@ -541,14 +610,11 @@ impl ScreenSpaceLighting
 
         if settings.diffuse.enabled
         {
-            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Diffuse)], cast(string, TemporalSource), "#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n")
-            try ensure(device, ref .resolvePipelines[1], cast(string, ResolveSource), "#define INDIRECT_DIFFUSE\n")
+            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Diffuse)], cast(string, TemporalSource), DiffuseTemporal)
+            try ensure(device, ref .resolvePipelines[1], cast(string, ResolveSource), DiffuseResolve)
             if not .tracePipelines[1].id
             {
-                var diffuseTrace = String.from(cast(string, ProbeGlueSource))
-                diffuseTrace       += cast(string, ProbesSource)
-                diffuseTrace       += cast(string, TraceSource)
-                .tracePipelines[1] = try compute(device, cast(string, diffuseTrace), "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n")
+                .tracePipelines[1] = try compute(device, cast(string, diffuseTraceBody()), DiffuseTrace)
             }
         }
     }

@@ -357,3 +357,61 @@ func drawCooking(cacheDirectory, baked: String, scene: *Prism.Scene)->u32
     Swag.require(drawCooking(cooking, baked, ref scene) != 0)
     Swag.require(drawCooking(cooking, baked, ref scene) == 0)
 }
+
+// Draws three frames of `scene` into a new target.
+func drawFrames(gpu: IDevice, renderer: *Renderer, scene: *const Prism.Scene)
+{
+    var world: RenderWorld
+    world.extract(scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 96, height: 64})
+    defer gpu.destroyTarget(target)
+    for 3
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 1, 1})
+    }
+
+    discard expect gpu.readTarget(target)
+}
+
+// A renderer builds the pipelines of its fixed passes on the shared task pool as soon as it is
+// created: once they are built, frames in High quality, whose material permutations cook off the
+// frame, compile no shader on their thread and take those pipelines built, waiting for none. A
+// second run on the same cache directory finds every shader in it and compiles nothing.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let cache           = freshDirectory("prepared")
+    let empty           = freshDirectory("empty")
+    let all: [2] String = [cache, empty]
+    defer deleteDirectories(all)
+
+    var scene = screenCube()
+    scope
+    {
+        let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty, shaderFallbacks: false})
+        defer closeTestDevice(gpu)
+        var renderer = expect Renderer.create(gpu, {deferMaterialPipelines: true})
+        renderer.settings.setQuality(.High)
+        expect renderer.upload(ref scene)
+        gpu.waitForShaderCooks()
+        let before = gpu.stats()
+        Swag.require(before.preparedPipelines != 0)
+        drawFrames(gpu, ref renderer, ref scene)
+        let after = gpu.stats()
+        Swag.require(after.blockingCompiles == before.blockingCompiles)
+        Swag.require(after.awaitedPipelines == before.awaitedPipelines)
+        Swag.require(after.adoptedPipelines > before.adoptedPipelines)
+    }
+
+    let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty, shaderFallbacks: false})
+    defer closeTestDevice(gpu)
+    var renderer = expect Renderer.create(gpu, {deferMaterialPipelines: true})
+    renderer.settings.setQuality(.High)
+    expect renderer.upload(ref scene)
+    drawFrames(gpu, ref renderer, ref scene)
+    gpu.waitForShaderCooks()
+    Swag.require(gpu.stats().shaderCompiles == 0)
+    Swag.require(gpu.stats().blockingCompiles == 0)
+}

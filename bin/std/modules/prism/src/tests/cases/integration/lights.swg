@@ -692,6 +692,177 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     Swag.require(Math.abs(linearRed(shadowed, litX, litY) - linearRed(open, litX, litY)) < 0.01 * linearRed(open, litX, litY) + 1e-4, "the open ground is darker with shadows")
 }
 
+// Measures the shadow edge of a long roof across the boundaries of the sun's cascades. The roof,
+// one meter above a ground of 240 meters, spans X from -3 to -1 along the view; a sun at 45
+// degrees along +X casts its edge on the ground at X = 0, a line along the view that the cascades
+// see from their light-space texels. Each cascade puts the 50% crossing of its filtered edge at
+// its own offset from the line, below a texel: where a cascade hands over to the next, the edge
+// would step sideways if the two did not blend. Row by row, the crossing must stay within a pixel
+// of the line, and move by less than half a pixel from one row to the next across every boundary
+// as within a cascade.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    const Size = 160_u32
+
+    var scene: Scene
+    var mesh:  Mesh
+    mesh.primitives.add(square(240, 0, {0, 0, -100}))
+    var roof: Primitive
+    let corners: [4] Vector3 = [{-3, 1, -200}, {-1, 1, -200}, {-1, 1, 20}, {-3, 1, 20}]
+    for corner in corners
+    {
+        roof.positions.add(corner)
+        roof.normals.add({0, 1, 0})
+    }
+
+    let indices: [6] u32 = [0, 2, 1, 0, 3, 2]
+    roof.indices.add(indices)
+    mesh.primitives.add(#move roof)
+    scene.meshes.add(#move mesh)
+    scene.materials.add(Material{baseColor: {1, 1, 1, 1}, metallic: 0, roughness: 1})
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+    scene.lights.add(Light{kind: .Directional, intensity: 1})
+    var sunNode = Node{light: 0, hasMatrix: true}
+    sunNode.matrix = Matrix4x4.createLookAt({}, {1, -1, 0}, {0, 1, 0}).inverted()
+    scene.nodes.add(#move sunNode)
+    scene.roots.add(1)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled  = false
+    renderer.settings.solarSky.enabled     = false
+    renderer.settings.toneMapper           = .Clamp
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.samples              = 1
+    with ref renderer.settings.shadows
+    {
+        .atlasSize       = 1024
+        .cascadeSize     = 256
+        .cascadeDistance = 60
+        .cascadeSplit    = 0.5
+    }
+
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: Size, height: Size})
+    defer gpu.destroyTarget(target)
+    var camera = OrbitCamera{target: {0, 0, -14}, distance: 16, pitch: Angle.fromDegrees(25), sceneRadius: 40}
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let image    = expect gpu.readTarget(target)
+    let grid     = ref renderer.lightGrid
+    let first    = grid.header.directional[1]
+    let cascades = grid.header.directional[2]
+    Swag.require(cascades == 4)
+
+    // The ground point under the center of pixel (`x`, `row`), or a point above the ground when
+    // the pixel shows the sky.
+    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let unproject      = viewProjection.inverted()
+    let eye            = camera.position()
+    let axis           = (camera.target - eye).normalized()
+    func ground(unproject: Matrix4x4, x: f32, row: s32)->Vector3
+    {
+        let ndcX = (x + 0.5) * 2 / Size - 1
+        let ndcY = 1 - (cast(f32, row) + 0.5) * 2 / Size
+        let near = unproject.transformPoint({ndcX, ndcY, -1})
+        let far  = unproject.transformPoint({ndcX, ndcY, 1})
+        if far.y >= 0
+        {
+            return {0, 1, 0}
+        }
+
+        return near + (far - near) * (near.y / (near.y - far.y))
+    }
+
+    // The finest cascade whose window, inside the guard band where it blends, holds `point`.
+    func cascadeOf(grid: *const LightGrid, first, count: u32, point: Vector3)->u32
+    {
+        for cascade in count
+        {
+            let words = grid.shadowViews[first + cascade].words
+            var toAtlas: Matrix4x4
+            for i in 16
+            {
+                toAtlas.m[i / 4, i % 4] = cast #bit (f32, words[i])
+            }
+
+            let p     = toAtlas.transformPoint(point)
+            let guard = cast #bit (f32, words[23])
+            if p.x >= cast #bit (f32, words[16]) + guard and
+               p.y >= cast #bit (f32, words[17]) + guard and
+               p.x <= cast #bit (f32, words[18]) - guard and
+               p.y <= cast #bit (f32, words[19]) - guard
+            {
+                return cast(u32, cascade)
+            }
+        }
+
+        return count
+    }
+
+    // Per row, the crossing of the level halfway between the shadow at X = -0.6 and the light at
+    // X = 0.6, in pixels from where the line X = 0 shows.
+    var errors:  Array!{f32}
+    var windows: Array!{u32}
+    for row in Size
+    {
+        let y     = cast(s32, row)
+        let left  = ground(unproject, 0, y)
+        let right = ground(unproject, cast(f32, Size - 1), y)
+        let depth = (left - eye).dot(axis)
+        if left.y > 0.5 or left.x > -1 or right.x < 1 or depth > grid.header.cascadeSplits[cascades - 1] * 0.9
+        {
+            continue
+        }
+
+        // Pixel columns are evenly spaced in X along a ground row.
+        let perPixel = (right.x - left.x) / cast(f32, Size - 1)
+        let column   = func|left, perPixel|(x: f32)->f32 => (x - left.x) / perPixel
+        let dark     = linearRed(image, cast(s32, Math.round(column(-0.6))), y)
+        let lit      = linearRed(image, cast(s32, Math.round(column(0.6))), y)
+        Swag.require(lit > 0.2 and dark < 0.5 * lit, "the roof does not shadow the ground")
+        let half     = (dark + lit) * 0.5
+        var crossing = -1.0
+        for x in cast(s32, Math.floor(column(-0.6))) until cast(s32, Math.ceil(column(0.6)))
+        {
+            let a = linearRed(image, x, y)
+            let b = linearRed(image, x + 1, y)
+            if a < half and b >= half
+            {
+                crossing = cast(f32, x) + (half - a) / (b - a)
+                break
+            }
+        }
+
+        Swag.require(crossing >= 0, "the shadow edge is missing from a row")
+        errors.add(crossing - column(0))
+        windows.add(cascadeOf(grid, first, cascades, ground(unproject, column(0), y)))
+    }
+
+    var boundaries = 0
+    var largest: f32
+    for index in 1 until errors.count
+    {
+        largest = Math.max(largest, Math.abs(errors[index] - errors[index - 1]))
+        boundaries += windows[index] != windows[index - 1] ? 1 : 0
+    }
+
+    for error, index in errors
+    {
+        Console.printf("seam row %: cascade %, edge error % px\n", index, windows[index], error)
+        Swag.require(Math.abs(error) < 1, "the shadow edge strays from its line")
+    }
+
+    Console.printf("seam: % rows, % boundaries, largest step % px\n", errors.count, boundaries, largest)
+    Swag.require(errors.count > 60 and boundaries >= 2)
+    Swag.require(largest < 0.5, "the shadow edge steps at a cascade boundary")
+}
+
 // The raster shadow map should carry the tint of a thin pane onto the lit ground. Sample the
 // ground away from the screen projection of the pane itself.
 #[Swag.TestTag("integration.renderer.vulkan")]

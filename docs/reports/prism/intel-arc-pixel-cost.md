@@ -64,6 +64,31 @@ The four fog pass medians add to 1.565 ms. The GPU span varied by much more betw
 
 Local strength 0.25 changed the image (mean FLIP 0.16219 against local strength 0). That difference measures the operator's strength, and does not determine whether its changes improve highlights and shadows. The strength 0.5 process reached the 40-second limit without a completed frame report. Afternoon views and halo assessment remain open.
 
+### Skipping foreground tone mapping at zero coverage
+
+The output shader can write the display background once it has added any bloom and confirmed zero scene coverage. This skips the local exposure lookup and foreground tone curve for those pixels. Positive coverage keeps the display-space blend, including the contribution from low-opacity geometry.
+
+The Release benchmark used `430d5b5e9c` and the shader change. Both builds used one sample, immediate exposure adaptation, and disabled GI, screen-space effects, contact shadows and upscaler sharpening. All cases used local strength `0.25` and a color background of `(0.16, 0.21, 0.28, 0.5)`. Warm each executable with six frames and measure 125 frames per run in the order before, after, after, before. Each GPU timestamp series contains 120 samples.
+
+- **BoxInterleaved** at 1920 × 1080 used Medium, target `(0, 0, 0)`, distance `3.8`, radius `1`, yaw `−30`, pitch `15`, render scale `1` and bloom off. The output alpha matched the clear background on 90.8% of pixels.
+- **Dense HDR chart** at 2560 × 1440 used UltraHigh, Agx, environment intensity `0`, exposure `1`, target `(0, 0, 0)`, distance `1.8`, radius `2.3`, yaw and pitch `0`, and bloom off. The scene had 35 emissive quads on a seven-by-five grid in the XY plane, spaced `0.68` and `0.49` units, with half-extents `(0.339, 0.244)`. Emissive strengths ranged from `0` to `59000`. Output was opaque on 99.1% of pixels.
+- **Sparse HDR chart** kept the dense chart settings, moved the camera to distance `7`, retained preset bloom and added two emissive quads with opacity `0.001` and `0.5`. The output alpha matched the clear background on 80.2% of pixels.
+
+| Workload | Span | Before A | After A | After B | Before B |
+|---|---|---:|---:|---:|---:|
+| BoxInterleaved | Output | 0.2372 / 0.2694 | 0.1681 / 0.2923 | 0.1648 / 0.1960 | 0.2326 / 0.2772 |
+| | Whole GPU | 0.8198 / 3.2311 | 0.7591 / 3.0716 | 0.7429 / 3.3603 | 0.8053 / 3.8732 |
+| Dense HDR chart | Output | 0.4811 / 0.9362 | 0.4633 / 0.9015 | 0.4664 / 0.4939 | 0.4568 / 0.8992 |
+| | Whole GPU | 1.5723 / 6.7898 | 1.5402 / 4.9836 | 1.5388 / 3.7117 | 1.5303 / 5.8359 |
+| Sparse HDR chart | Output | 0.7901 / 1.0674 | 0.5276 / 0.6416 | 0.5265 / 0.6495 | 0.7182 / 1.0090 |
+| | Whole GPU | 2.2059 / 6.7348 | 1.8739 / 6.0421 | 1.8552 / 6.8935 | 2.0663 / 6.6490 |
+
+Median output time fell 29% on BoxInterleaved and 27–33% on the sparse chart. Both dense-chart medians fell inside the baseline repeat range. The four images matched byte for byte on BoxInterleaved and the dense chart. The sparse chart kept identical alpha in all four captures. Its RGB values varied on repeats of the same executable, with mean absolute differences across RGBA of 0.062 and 0.064 eight-bit codes. The corresponding cross-build differences were 0.059 and 0.081.
+
+The native Vulkan test isolates the output pass with constant bloom data and compares RGBA32Float readback against expected display-space values at coverage `0`, `0.001`, `0.5` and `1`, with bloom off and on. All five Release Vulkan tone mapping and post-process cases passed after rebuilding the module on `a2130f8c61` with the change.
+
+An earlier experiment cached squared luminance and its reciprocal for the local range filter. Its deterministic images matched byte for byte, and the 1440p output medians rose from `0.453–0.467 ms` to `0.495–0.496 ms`.
+
 ### Reusing column reach at 128 fog slices
 
 At 128 slices, injection and integration share a 2D image of the farthest visible depth in each column and its neighbours. The maximum over four of these entries gives the same extent as the depth halo around a two-by-two probe block. The exploratory comparison at 64 slices was mixed, and the extra dispatch outweighed the injection gain in the smaller no-probe case.

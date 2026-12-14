@@ -1216,6 +1216,18 @@ impl Prism.IDevice for RecordingDevice
         return Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBAF32)
     }
 
+    mtd impl readTextureBytes(view: Prism.TextureView, bytes: *Array!{u8}) fail
+    {
+        let format = .texture(view.texture.id).format
+        if format.isCompressed()
+        {
+            fail Errors.BadParameterError{"a block-compressed texture cannot be read back"}
+        }
+
+        let (width, height) = .viewSize(view)
+        bytes.resize(bytes.count + cast(u64, width) * height * format.bytesPerTexel())
+    }
+
     mtd impl createSampler(desc: Prism.SamplerDesc)->Prism.SamplerHandle fail
     {
         Swag.require(desc.maxAnisotropy >= 1, "a sampler has an anisotropy below one")

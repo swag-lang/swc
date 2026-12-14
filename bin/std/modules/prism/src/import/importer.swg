@@ -96,6 +96,22 @@ public struct ImportOptions
     documentPath: string = ""     // File the document was read from, set by `Scene.load`; empty when it was given in memory.
 }
 
+// An import stopped because the work running it was asked to stop ([[Swag.isCancelled]]).
+public struct ImportCancelledError
+{
+    public using base: Swag.BaseError     // Embedded base state.
+}
+
+// Fails with [[Prism.ImportCancelledError]], naming the `format` being read, when the work
+// running the import was asked to stop.
+internal func checkImportCancellation(format: string) fail
+{
+    if Swag.isCancelled()
+    {
+        fail ImportCancelledError{Errors.mkString(Format.toString("% import stopped after a cancellation request", format))}
+    }
+}
+
 // Reads one 3D scene file format into a [[Prism.Scene]].
 //
 // Register an implementation with [[Prism.Scene.registerImporter]]. [[Prism.Scene.load]] then
@@ -118,6 +134,8 @@ public interface ISceneImporter
     //
     // Files the scene refers to are read from `baseDirectory`; when it is null, such a reference
     // fails. The importer enforces `options` and validates every index it stores in the scene.
+    // It observes [[Swag.isCancelled]] between the parts of the file it reads, and fails with
+    // [[Prism.ImportCancelledError]] once the work running it is asked to stop.
     mtd load(bytes: [..] const u8, baseDirectory: maybe string, options: ImportOptions)->Scene fail
 }
 
@@ -290,7 +308,8 @@ public impl Scene
     // The extension breaks ties and is the fallback for content no importer recognizes. Files
     // the scene refers to are read from the directory of `fileName`. Fails with
     // `UnsupportedFormatError` when no importer accepts the file, and with the importer's error
-    // when the file is malformed or exceeds `options`.
+    // when the file is malformed or exceeds `options`. Run as a [[Swag.Task]], the load fails
+    // with [[Prism.ImportCancelledError]] soon after the task is cancelled.
     //
     // With either deferral option enabled, a GLB file is read by range. The input budget then
     // covers the JSON and ranges needed during import. Keep the source files available and

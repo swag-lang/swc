@@ -424,7 +424,7 @@ private func decodeBytes(data: [*] const u8, dataEnd, start: u64, target: [*] u8
         switch version == 0 ? BitsV0[code] : BitsV1[code + control]
         {
         case 0:
-            Memory.clear(output, GroupSize)
+            Math.Simd.store(output, Math.Simd.splat(0_u8))
 
         case 1:
             offset += decodeGroup!{1}(source, output)
@@ -436,7 +436,7 @@ private func decodeBytes(data: [*] const u8, dataEnd, start: u64, target: [*] u8
             offset += decodeGroup!{4}(source, output)
 
         default:
-            Memory.copy(output, source, GroupSize)
+            Math.Simd.store(output, Math.Simd.load(source))
             offset += GroupSize
         }
     }
@@ -444,35 +444,87 @@ private func decodeBytes(data: [*] const u8, dataEnd, start: u64, target: [*] u8
     return offset
 }
 
+// Shuffles that gather the escaped bytes of eight lanes, one per byte of sentinel mask.
+//
+// Lane `i` of a mask with bit `i` set reads the escaped byte counted by the set bits below it;
+// any other lane reads zero (0x80). The eight shuffle bytes are packed in one word, lane 0 lowest.
+private const EscapeShuffles: [256] u64 = #run
+{
+    var shuffles: [256] u64
+    for mask in 256
+    {
+        var shuffle = 0_u64
+        var next    = 0_u64
+        for lane in 8
+        {
+            var entry = 0x80_u64
+            if mask & (1 << lane)
+            {
+                entry = next
+                next  += 1
+            }
+
+            shuffle |= entry << (lane * 8)
+        }
+
+        shuffles[mask] = shuffle
+    }
+
+    return shuffles
+}
+
 // Decodes 16 deltas of `Bits` bits followed by the escaped bytes, and returns the bytes consumed.
 //
 // A code with every bit set is the sentinel of a delta stored as the next escaped byte. Codes of
 // 2 and 4 bits are packed from the most significant bit, codes of 1 bit from the least.
 // The caller guarantees [[GroupDecodeLimit]] readable bytes.
+//
+// The codes are spread one per lane, the sentinel lanes collected as a bit mask, and two
+// [[EscapeShuffles]] halves move every escaped byte to its lane in one byte shuffle.
 #[Swag.Inline, Swag.Safety(.Overflow | .BoundCheck, false)]
 private func decodeGroup!{Bits: u64}(source: [*] const u8, output: [*] u8)->u64
 {
     const Mask      = cast(u8, (1 << Bits) - 1)
     const CodeBytes = Bits * 2
-    var escaped = CodeBytes
-    for i in GroupSize
+
+    // A 1-bit group has no literal codes: its lanes are zero or sentinels, so its codes are the mask.
+    var literals:  Math.Simd.U8x16     // The codes of the lanes that are not sentinels.
+    var sentinels: u32
+    #static if Bits == 1
     {
-        var code: u8
-        #static if Bits == 1
+        sentinels = cast(u32, source[0]) | (cast(u32, source[1]) << 8)
+    }
+    else
+    {
+        // Each step splits every byte in two, high bits first, and a word shift is what the byte
+        // lanes have: the bits it drags in from the next byte are masked away at the end.
+        var codes: Math.Simd.U8x16
+        #static if Bits == 2
         {
-            code = (source[i >> 3] >> (i & 7)) & 1
+            let packed = cast #bit (Math.Simd.U8x16, Math.Simd.splat(cast([*] const u32, source)[0]))
+            let pairs  = Math.Simd.interleaveLow(cast #bit (Math.Simd.U8x16, cast #bit (Math.Simd.U16x8, packed) >> 4), packed)
+            codes = Math.Simd.interleaveLow(cast #bit (Math.Simd.U8x16, cast #bit (Math.Simd.U16x8, pairs) >> 2), pairs)
         }
         else
         {
-            code = (source[(i * Bits) >> 3] >> (8 - Bits - ((i * Bits) & 7))) & Mask
+            let packed = cast #bit (Math.Simd.U8x16, Math.Simd.splat(cast([*] const u64, source)[0]))
+            codes = Math.Simd.interleaveLow(cast #bit (Math.Simd.U8x16, cast #bit (Math.Simd.U16x8, packed) >> 4), packed)
         }
 
-        let isSentinel = code == Mask
-        output[i] = isSentinel ? source[escaped] : code
-        escaped   += isSentinel ? 1 : 0
+        codes &= Math.Simd.splat(Mask)
+        let isSentinel = codes == Math.Simd.splat(Mask)
+        literals  = codes & ~isSentinel
+        sentinels = Math.Simd.bitmask(isSentinel)
     }
 
-    return escaped
+    let low      = sentinels & 0xFF
+    let high     = sentinels >> 8
+    let lowCount = cast(u64, Math.countOnes(low))
+    let shuffle  = Math.Simd.interleaveLow(Math.Simd.splat(EscapeShuffles[low]), Math.Simd.splat(EscapeShuffles[high] + lowCount * 0x0101_0101_0101_0101))
+    let escaped  = Math.Simd.shuffle(Math.Simd.load(source + CodeBytes), cast #bit (Math.Simd.U8x16, shuffle))
+    Math.Simd.store(output, escaped | literals)
+
+    return CodeBytes + lowCount + Math.countOnes(high)
 }
 
 // Decodes the triangle bitstream of mode 1 into `count` indices of `indexSize` bytes.

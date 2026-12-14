@@ -1,0 +1,191 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// Push constants of one recorded draw.
+struct BalancedDraw
+{
+    value: u32
+    pad:   [3] u32
+}
+
+// A pass of `items` draws, numbered by item, whose items from `heavyFrom` on also record four
+// push constant blocks that the draw does not read: they cost three times the commands.
+struct UnevenPass
+{
+    target:    GraphResource
+    heavyFrom: u32
+}
+
+impl IRenderPass for UnevenPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
+    {
+        commands.resumePass(graph.target(.target))
+        for index in items.first until items.first + items.count
+        {
+            if index >= .heavyFrom
+            {
+                for 4
+                {
+                    commands.setPushConstants(BalancedDraw{value: 0xFFFF_FFFF})
+                }
+            }
+
+            commands.setPushConstants(BalancedDraw{value: index})
+            commands.draw(3)
+        }
+
+        commands.endPass()
+    }
+}
+
+// Returns the draw index of every draw of the device's submissions, in order, and the number of
+// draws of each submission.
+func submittedDraws(device: *const RecordingDevice)->{draws: Array!{u32}, perList: Array!{u32}}
+{
+    var result: #returntype
+    for submission in device.submissions
+    {
+        var push  = 0_u64
+        var count = 0_u32
+        for command in submission.commands
+        {
+            switch command.kind
+            {
+            case .SetPushConstants:
+                push = command.dataOffset
+
+            case .Draw:
+                var value: u32
+                Memory.copy(ref value, submission.uniforms.toSlice().buffer + push, 4)
+                result.draws.add(value)
+                count += 1
+
+            default:
+                break
+            }
+        }
+
+        result.perList.add(count)
+    }
+
+    return result
+}
+
+// A measured pass is cut where its commands are evenly shared: a slice of the item range whose
+// items record three times the commands receives a third of the items in a part.
+#test
+{
+    var cost: GraphPassCost
+    for bucket in GraphBalance.Buckets
+    {
+        cost.density[bucket] = bucket < GraphBalance.Buckets / 2 ? 1 : 3
+    }
+
+    // 3200 commands in four parts of 800: the light half in one part, the heavy half in three.
+    var bounds: Array!{u32}
+    cost.cut(1600, 4, ref bounds)
+    let expected: [5] u32 = [0, 800, 1067, 1333, 1600]
+    Swag.require(bounds.count == 5)
+    for value, index in bounds
+    {
+        Swag.require(value == expected[index])
+    }
+
+    // Every part keeps an item, even when the cost lies in a few items.
+    var crowded: GraphPassCost
+    crowded.density[GraphBalance.Buckets - 1] = 1000
+    bounds.clear()
+    crowded.cut(10, 8, ref bounds)
+    Swag.require(bounds.count == 9 and bounds[0] == 0 and bounds[8] == 10)
+    for index in 8
+    {
+        Swag.require(bounds[index + 1] > bounds[index])
+    }
+}
+
+// The tuner settles where the frame costs least, from noisy measures, and follows that point when
+// it moves.
+#test
+{
+    var tuner:  GraphTuner
+    var random: Random.Generator
+    random.seedU32(7)
+    func run(tuner: *GraphTuner, random: *Random.Generator, best: f64, frames: u32)
+    {
+        for frames
+        {
+            let distance = tuner.level - best
+            let noise    = 1 + 0.1 * (random.nextF64() - 0.5)
+            tuner.measure((10 + distance * distance) * noise)
+        }
+    }
+
+    run(ref tuner, ref random, -2, 3000)
+    Swag.require(Math.abs(tuner.kept + 2) <= 0.5)
+
+    run(ref tuner, ref random, 2, 3000)
+    Swag.require(Math.abs(tuner.kept - 2) <= 0.5)
+    Swag.require(tuner.kept >= GraphTuner.Lowest and tuner.kept <= GraphTuner.Highest)
+}
+
+// A graph that balances its split passes cuts a measured pass by its commands: the parts of the
+// heavy half hold fewer items than those of the light half. The parts still run every item once,
+// in order, as one suspended and resumed pass, frame after frame.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    var graph:  RenderGraph
+    defer graph.release(gpu)
+
+    const Items = 1024_u32
+    graph.balancing                = true
+    graph.itemsPerList             = 4096
+    graph.balance.minPartTicks     = 1
+    graph.balance.tuner.level      = GraphTuner.Highest
+    graph.balance.tuner.kept       = GraphTuner.Highest
+    for frame in 7
+    {
+        device.submissions.clear()
+        graph.begin()
+        let shown = graph.importTarget("display", display)
+        var pass  = UnevenPass{shown, Items / 2}
+        let drawn = graph.addPass("uneven")
+        graph.write(drawn, shown)
+        graph.splitPass(drawn, Items)
+        let recorders: [1] IRenderPass = [ref pass]
+        expect graph.execute(gpu, recorders)
+
+        let result = submittedDraws(ref device)
+        Swag.require(result.draws.count == Items)
+        for value, index in result.draws
+        {
+            Swag.require(value == index)
+        }
+
+        let lists = device.submissions.count
+        for submission, index in device.submissions
+        {
+            Swag.require(submission.resumed == (index > 0) and submission.suspended == (index + 1 < lists))
+        }
+
+        // The pass stays whole below `itemsPerList` items until two frames have measured it, the
+        // first one compiling. Then it is balanced: first evenly, as one list shows no more than
+        // the mean of its items, then by the commands its parts revealed.
+        if frame < 2
+        {
+            Swag.require(lists == 1)
+            continue
+        }
+
+        Swag.require(lists >= 2)
+        if frame >= 3
+        {
+            Swag.require(result.perList[0] > result.perList[lists - 1])
+        }
+    }
+}

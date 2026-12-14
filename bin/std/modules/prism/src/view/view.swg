@@ -213,11 +213,14 @@ struct View
     frameSerial:      u64
     framePending:     bool
     drawnMeshRegions: u32
-    failure:          String          // Why the device or the last frame failed.
-    stats:            FrameStats      // Last frame the renderer measured.
-    profiling:        bool = true     // Whether following frames are measured.
-    hudSettings:      ViewHud         // What the view tells over following frames.
-    sceneAt:          u64             // Monotonic milliseconds when the last scene was handed over.
+    failure:          String         // Why the device or the last frame failed.
+    stats:            FrameStats     // Last frame the renderer measured.
+
+    profiling: bool = true     // Whether following frames are measured.
+    pipelineStatistics: bool
+
+    hudSettings: ViewHud     // What the view tells over following frames.
+    sceneAt:     u64         // Monotonic milliseconds when the last scene was handed over.
 
     hud:        DebugDraw.Hud         // The text the view tells over its frames; any thread writes it.
     hudOverlay: DebugDraw.Overlay     // Draws `hud`, after the owner's overlays.
@@ -627,6 +630,16 @@ impl View
         .profiling = enabled
     }
 
+    // Turns per-pass pipeline statistics on or off for subsequent frame requests.
+    //
+    // Enabling the counters also enables timing for those frames. See
+    // [[Prism.FrameProfiler.setPipelineStatistics]] for support and timing effects.
+    mtd setPipelineStatistics(enabled: bool)
+    {
+        Sync.scopedLock(ref .mutex)
+        .pipelineStatistics = enabled
+    }
+
     // Requests a frame and waits for it, for callers that can block.
     //
     // Fails with the renderer's message when the frame cannot be drawn.
@@ -787,6 +800,7 @@ private impl View
             var profiling = true
             var sharedSlot:     u32
             var uploadSettings: RenderSettings
+            var pipelineStatistics = false
             scope
             {
                 Sync.scopedLock(ref view.mutex)
@@ -802,7 +816,11 @@ private impl View
 
                 requested         = view.requested
                 hudState.settings = view.hudSettings
-                profiling         = view.profiling or (view.hudSettings.visible and view.hudSettings.frameRate)
+
+                pipelineStatistics = view.pipelineStatistics
+                profiling = view.profiling or
+                            pipelineStatistics or
+                            (view.hudSettings.visible and view.hudSettings.frameRate)
                 if newScene
                 {
                     view.uploaded      = view.settings
@@ -898,6 +916,7 @@ private impl View
 
             let profiler = renderer.profiler()
             profiler.setEnabled(profiling)
+            profiler.setPipelineStatistics(pipelineStatistics)
 
             var failure: String
             if newScene

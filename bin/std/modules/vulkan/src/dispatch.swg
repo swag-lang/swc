@@ -92,6 +92,7 @@ struct InstanceTable
         vkCreateWaylandSurfaceKHR:                            maybe PFN_vkCreateWaylandSurfaceKHR
         vkGetPhysicalDeviceWaylandPresentationSupportKHR:     maybe PFN_vkGetPhysicalDeviceWaylandPresentationSupportKHR
         vkGetPhysicalDevicePresentRectanglesKHR:              maybe PFN_vkGetPhysicalDevicePresentRectanglesKHR
+        vkGetPhysicalDeviceCalibrateableTimeDomainsKHR:       maybe PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR
         vkCreateDebugUtilsMessengerEXT:                       maybe PFN_vkCreateDebugUtilsMessengerEXT
         vkDestroyDebugUtilsMessengerEXT:                      maybe PFN_vkDestroyDebugUtilsMessengerEXT
         vkSubmitDebugUtilsMessageEXT:                         maybe PFN_vkSubmitDebugUtilsMessageEXT
@@ -145,6 +146,7 @@ impl InstanceTable
         result.vkCreateWaylandSurfaceKHR                        = cast(maybe PFN_vkCreateWaylandSurfaceKHR, resolve(instance, "vkCreateWaylandSurfaceKHR".buffer))
         result.vkGetPhysicalDeviceWaylandPresentationSupportKHR = cast(maybe PFN_vkGetPhysicalDeviceWaylandPresentationSupportKHR, resolve(instance, "vkGetPhysicalDeviceWaylandPresentationSupportKHR".buffer))
         result.vkGetPhysicalDevicePresentRectanglesKHR          = cast(maybe PFN_vkGetPhysicalDevicePresentRectanglesKHR, resolve(instance, "vkGetPhysicalDevicePresentRectanglesKHR".buffer))
+        result.vkGetPhysicalDeviceCalibrateableTimeDomainsKHR   = cast(maybe PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR, resolve(instance, "vkGetPhysicalDeviceCalibrateableTimeDomainsKHR".buffer) orelse resolve(instance, "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT".buffer))
         result.vkCreateDebugUtilsMessengerEXT                   = cast(maybe PFN_vkCreateDebugUtilsMessengerEXT, resolve(instance, "vkCreateDebugUtilsMessengerEXT".buffer))
         result.vkDestroyDebugUtilsMessengerEXT                  = cast(maybe PFN_vkDestroyDebugUtilsMessengerEXT, resolve(instance, "vkDestroyDebugUtilsMessengerEXT".buffer))
         result.vkSubmitDebugUtilsMessageEXT                     = cast(maybe PFN_vkSubmitDebugUtilsMessageEXT, resolve(instance, "vkSubmitDebugUtilsMessageEXT".buffer))
@@ -385,6 +387,7 @@ struct DeviceTable
         vkCmdWriteAccelerationStructuresPropertiesKHR:    maybe PFN_vkCmdWriteAccelerationStructuresPropertiesKHR
         vkGetDeviceAccelerationStructureCompatibilityKHR: maybe PFN_vkGetDeviceAccelerationStructureCompatibilityKHR
         vkGetAccelerationStructureBuildSizesKHR:          maybe PFN_vkGetAccelerationStructureBuildSizesKHR
+        vkGetCalibratedTimestampsKHR:                     maybe PFN_vkGetCalibratedTimestampsKHR
         vkGetMemoryFdKHR:                                 maybe PFN_vkGetMemoryFdKHR
         vkGetMemoryFdPropertiesKHR:                       maybe PFN_vkGetMemoryFdPropertiesKHR
         vkImportSemaphoreFdKHR:                           maybe PFN_vkImportSemaphoreFdKHR
@@ -635,6 +638,7 @@ impl DeviceTable
         result.vkCmdWriteAccelerationStructuresPropertiesKHR    = cast(maybe PFN_vkCmdWriteAccelerationStructuresPropertiesKHR, resolve(device, "vkCmdWriteAccelerationStructuresPropertiesKHR".buffer))
         result.vkGetDeviceAccelerationStructureCompatibilityKHR = cast(maybe PFN_vkGetDeviceAccelerationStructureCompatibilityKHR, resolve(device, "vkGetDeviceAccelerationStructureCompatibilityKHR".buffer))
         result.vkGetAccelerationStructureBuildSizesKHR          = cast(maybe PFN_vkGetAccelerationStructureBuildSizesKHR, resolve(device, "vkGetAccelerationStructureBuildSizesKHR".buffer))
+        result.vkGetCalibratedTimestampsKHR                     = cast(maybe PFN_vkGetCalibratedTimestampsKHR, resolve(device, "vkGetCalibratedTimestampsKHR".buffer) orelse resolve(device, "vkGetCalibratedTimestampsEXT".buffer))
         result.vkGetMemoryFdKHR                                 = cast(maybe PFN_vkGetMemoryFdKHR, resolve(device, "vkGetMemoryFdKHR".buffer))
         result.vkGetMemoryFdPropertiesKHR                       = cast(maybe PFN_vkGetMemoryFdPropertiesKHR, resolve(device, "vkGetMemoryFdPropertiesKHR".buffer))
         result.vkImportSemaphoreFdKHR                           = cast(maybe PFN_vkImportSemaphoreFdKHR, resolve(device, "vkImportSemaphoreFdKHR".buffer))

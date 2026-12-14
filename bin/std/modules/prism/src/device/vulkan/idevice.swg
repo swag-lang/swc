@@ -286,18 +286,7 @@ impl IDevice for VulkanDevice
 
     mtd impl readTexture(view: TextureView)->Pixel.Image fail
     {
-        let (texture, width, height) = try .textureView(view)
-        if texture.format.isCompressed()
-        {
-            fail Errors.BadParameterError{"a block-compressed texture cannot be read back"}
-        }
-
-        let bytes  = cast(u64, width) * height * texture.format.bytesPerTexel()
-        let image  = ref texture.image
-        let layer  = arrayLayer(texture.dimension, view)
-        let slot   = view.level * image.faces + layer
-        let state  = image.states[slot]
-        let mapped = try .readImage(image, view.level, layer, width, height, bytes, state, sliceOf(texture.dimension, view))
+        let (texture, width, height, mapped) = try .readView(view)
 
         // Rows come first row first; Pixel.Image stores the bottom row first.
         var result = Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBAF32)
@@ -313,6 +302,12 @@ impl IDevice for VulkanDevice
 
         result.flip()
         return result
+    }
+
+    mtd impl readTextureBytes(view: TextureView, bytes: *Array!{u8}) fail
+    {
+        let (texture, width, height, mapped) = try .readView(view)
+        bytes.add(Swag.makeSlice(cast([*] const u8, mapped), cast(u64, width) * height * texture.format.bytesPerTexel()))
     }
 
     mtd impl createSampler(desc: SamplerDesc)->SamplerHandle fail
@@ -727,18 +722,8 @@ impl IDevice for VulkanDevice
 
     mtd impl createQueryPool(count: u32)->QueryPoolHandle fail
     {
-        if not count
-        {
-            fail Errors.BadParameterError{"a query pool holds at least one query"}
-        }
-
-        var info = VkQueryPoolCreateInfo{queryType: .VK_QUERY_TYPE_TIMESTAMP, queryCount: count}
-        var pool: VkQueryPool
-        try check(.vkd.vkCreateQueryPool(.device, ref info, null, ref pool), "vkCreateQueryPool")
-        .vkd.vkResetQueryPool(.device, pool, 0, count)
-        let id = allocate(ref .queryPools, func(p: *const VulkanQueryPool)->bool => p.pool == cast(VkQueryPool, 0))
-        .queryPools[id - 1] = {pool, count}
-        return {id}
+        let info = VkQueryPoolCreateInfo{queryType: .VK_QUERY_TYPE_TIMESTAMP, queryCount: count}
+        return try .createNativeQueryPool(ref info, 0)
     }
 
     mtd impl destroyQueryPool(pool: QueryPoolHandle)
@@ -751,6 +736,11 @@ impl IDevice for VulkanDevice
     mtd impl readTimestamps(pool: QueryPoolHandle, first: u32, results: [..] u64) fail
     {
         let owned = try .queryPool(pool)
+        if owned.statistics
+        {
+            fail Errors.BadParameterError{"a timestamp read needs a timestamp query pool"}
+        }
+
         if first + results.count > owned.count
         {
             fail Errors.BadParameterError{"the timestamps read leave the query pool"}
@@ -825,11 +815,15 @@ impl IDevice for VulkanDevice
         }
 
         inParallel = inParallel and commands >= .parallelCommands
+        var timings: [..] ListTiming = desc.timings
+        let timed = timings.count != 0
+        Swag.assert(not timed or desc.timings.count == desc.lists.count, "give one timing per submitted list")
 
         if not inParallel
         {
-            for list in desc.lists
+            for list, index in desc.lists
             {
+                let begin = timed ? Time.monotonicTicks() : 0
                 buffers.add(try .beginCommands(queue))
                 lanes.add(0)
                 var encoder = .encoder(list, queueIndex, buffers.back())
@@ -840,6 +834,10 @@ impl IDevice for VulkanDevice
 
                 try encoder.run()
                 .addCounts(encoder.counts)
+                if timed
+                {
+                    timings[index] = {begin, Time.monotonicTicks()}
+                }
             }
         }
         else
@@ -855,17 +853,34 @@ impl IDevice for VulkanDevice
 
             buffers.resize(desc.lists.count)
 
+            // Jobs start longest first, the number of commands standing for the cost of a list:
+            // the runners that take the last, short lists finish close together.
+            Swag.assert(desc.lists.count <= 0xFFFF, "submit at most 65535 lists at once")
+            .encodeOrder.clear()
+            for list, index in desc.lists
+            {
+                .encodeOrder.add((cast(u64, list.commands.count) << 16) | index)
+            }
+
+            .encodeOrder.sortReverse()
+
             var counts: Array!{VulkanDeviceStats}
             counts.resize(desc.lists.count)
-            var encoding = {device: me, queue, queueIndex, lists: desc.lists,
-                            commands: buffers.toSlice(), counts: counts.toSlice()}
-            try parallel for |ref encoding| index in desc.lists.count
+            var encoding = {device: me, queue, queueIndex, lists: desc.lists, order: .encodeOrder.toSlice(),
+                            commands: buffers.toSlice(), counts: counts.toSlice(), timings: timings}
+            try parallel for |ref encoding| job in desc.lists.count
             {
+                let index    = encoding.order[job] & 0xFFFF
+                let begin    = encoding.timings.count ? Time.monotonicTicks() : 0
                 let commands = try encoding.device.beginCommands(encoding.queue, cast(u32, index))
                 encoding.commands[index] = commands
                 var encoder = encoding.device.encoder(encoding.lists[index], encoding.queueIndex, commands)
                 try encoder.run()
                 encoding.counts[index] = encoder.counts
+                if encoding.timings.count
+                {
+                    encoding.timings[index] = {begin, Time.monotonicTicks()}
+                }
             }
 
             for counted in counts
@@ -947,10 +962,165 @@ impl ITargetTexelReadback for VulkanDevice
     }
 }
 
+impl ITimestampCalibration for VulkanDevice
+{
+    mtd impl calibrateTimestamp(nanoseconds: u64)->CalibratedTimestamp
+    {
+        if not .caps.calibratedTimestamps
+        {
+            return {}
+        }
+
+        let domains: [2] VkCalibratedTimestampInfoKHR = [
+            {timeDomain: .VK_TIME_DOMAIN_DEVICE_KHR}, {timeDomain: .timestampDomain}]
+        var timestamps: [2] u64
+        var deviation:  u64
+        let sample = unwrap .vkd.vkGetCalibratedTimestampsKHR
+        if sample(.device, 2, domains.buffer, timestamps.buffer, ref deviation) != .VK_SUCCESS
+        {
+            return {}
+        }
+
+        let mask    = .queues[0].timestampMask
+        let gpuNs   = cast(f64, timestamps[0] & mask) * .timestampPeriod
+        var deltaNs = cast(f64, nanoseconds) - gpuNs
+        if mask != Swag.U64.Max
+        {
+            // Choose the occurrence nearest the sample, on either side of the wrap.
+            let periodNs = cast(f64, mask + 1) * .timestampPeriod
+            if deltaNs < -periodNs / 2
+            {
+                deltaNs += periodNs
+            }
+            else if deltaNs > periodNs / 2
+            {
+                deltaNs -= periodNs
+            }
+        }
+
+        let cpuNs = cast(f64, monotonicTicksToNanoseconds(timestamps[1])) + deltaNs
+        if cpuNs < 0 or cpuNs >= cast(f64, Swag.U64.Max)
+        {
+            return {}
+        }
+
+        return CalibratedTimestamp{cast(u64, cpuNs), deviation}
+    }
+}
+
+impl IPipelineStatistics for VulkanDevice
+{
+    mtd impl createPipelineStatisticsPool(queue: QueueKind, count: u32)->QueryPoolHandle fail
+    {
+        if not .caps.pipelineStatistics or queue == .Transfer
+        {
+            fail Errors.BadParameterError{"the queue does not support pipeline statistics queries"}
+        }
+
+        let queueIndex = .kindQueue[cast(u32, queue)]
+        var counters   = VkQueryPipelineStatisticFlagBits.VK_QUERY_PIPELINE_STATISTIC_COMPUTE_SHADER_INVOCATIONS_BIT
+        if .queues[queueIndex].graphics
+        {
+            counters |= .VK_QUERY_PIPELINE_STATISTIC_INPUT_ASSEMBLY_PRIMITIVES_BIT |
+                        .VK_QUERY_PIPELINE_STATISTIC_VERTEX_SHADER_INVOCATIONS_BIT |
+                        .VK_QUERY_PIPELINE_STATISTIC_CLIPPING_INVOCATIONS_BIT |
+                        .VK_QUERY_PIPELINE_STATISTIC_CLIPPING_PRIMITIVES_BIT |
+                        .VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT
+        }
+
+        let info = VkQueryPoolCreateInfo{queryType: .VK_QUERY_TYPE_PIPELINE_STATISTICS,
+                                         queryCount: count, pipelineStatistics: counters}
+        return try .createNativeQueryPool(ref info, queueIndex)
+    }
+
+    mtd impl resetPipelineStatistics(pool: QueryPoolHandle, count: u32) fail
+    {
+        let owned = try .queryPool(pool)
+        if not owned.statistics or count > owned.count
+        {
+            fail Errors.BadParameterError{"a reset needs pipeline statistics queries within the pool"}
+        }
+
+        if count
+        {
+            .vkd.vkResetQueryPool(.device, owned.pool, 0, count)
+        }
+    }
+
+    mtd impl readPipelineStatistics(pool: QueryPoolHandle, first: u32, results: [..] PipelineStatistics) fail
+    {
+        let owned = try .queryPool(pool)
+        if not owned.statistics or first + results.count > owned.count
+        {
+            fail Errors.BadParameterError{"a read needs pipeline statistics queries within the pool"}
+        }
+
+        if not results.count
+        {
+            return
+        }
+
+        // Vulkan returns one u64 per enabled counter, in bit order. Compute-only queues
+        // write just the final counter, so leave the graphics counters clear.
+        const Stride        = #sizeof(PipelineStatistics)
+        const ComputeOffset = #offsetof(PipelineStatistics.computeInvocations)
+        #assert(ComputeOffset == 5 * #sizeof(u64))
+        #assert(#offsetof(PipelineStatistics.measured) == 6 * #sizeof(u64))
+        for ref result in results
+        {
+            deref result = {}
+        }
+
+        let offset = .queues[owned.queue].graphics ? 0 : ComputeOffset
+        let bytes  = cast([*] u8, results.buffer) + offset
+        let size   = results.count * Stride - offset
+        let flags  = VkQueryResultFlagBits.VK_QUERY_RESULT_64_BIT
+        try check(.vkd.vkGetQueryPoolResults(.device, owned.pool, first, cast(u32, results.count), size, bytes, Stride, flags), "vkGetQueryPoolResults")
+        for ref result in results
+        {
+            result.measured = true
+        }
+    }
+}
+
 internal impl VulkanDevice
 {
+    mtd createNativeQueryPool(info: *const VkQueryPoolCreateInfo, queue: u32)->QueryPoolHandle fail
+    {
+        if not info.queryCount
+        {
+            fail Errors.BadParameterError{"a query pool holds at least one query"}
+        }
+
+        var pool: VkQueryPool
+        try check(.vkd.vkCreateQueryPool(.device, info, null, ref pool), "vkCreateQueryPool")
+        .vkd.vkResetQueryPool(.device, pool, 0, info.queryCount)
+        let id         = allocate(ref .queryPools, func(p: *const VulkanQueryPool)->bool => p.pool == cast(VkQueryPool, 0))
+        let statistics = info.queryType == .VK_QUERY_TYPE_PIPELINE_STATISTICS
+        .queryPools[id - 1] = {pool, info.queryCount, statistics, queue}
+        return {id}
+    }
+
     // Copies one level and face of `image` into the readback buffer and waits for it; the image
     // returns to `state`.
+    // Reads one level of one face, layer or slice of a texture back into the readback buffer and
+    // returns the texture, the size of the level, and its texels, tightly packed, first row first.
+    mtd readView(view: TextureView)->(*VulkanTexture, u32, u32, [*] u8) fail
+    {
+        let (texture, width, height) = try .textureView(view)
+        if texture.format.isCompressed()
+        {
+            fail Errors.BadParameterError{"a block-compressed texture cannot be read back"}
+        }
+
+        let bytes  = cast(u64, width) * height * texture.format.bytesPerTexel()
+        let image  = ref texture.image
+        let layer  = arrayLayer(texture.dimension, view)
+        let state  = image.states[view.level * image.faces + layer]
+        let mapped = try .readImage(image, view.level, layer, width, height, bytes, state, sliceOf(texture.dimension, view))
+        return (texture, width, height, mapped)
+    }
+
     mtd readImage(image: *VulkanImage, level, face, width, height: u32, bytes: u64, state: ResourceState, z: u32 = 0)->[*] u8 fail
     {
         try .flushUploads()

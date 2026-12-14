@@ -31,7 +31,10 @@ begins the parts with `VK_RENDERING_SUSPENDING_BIT` and `VK_RENDERING_RESUMING_B
 rendering of Vulkan 1.3), so the clear and the multisample resolve happen once and a tiled GPU
 keeps the pass on chip; Direct3D 12 maps them to the suspending and resuming flags of its render
 passes. The render graph splits a pass declared with `RenderGraph.splitPass` into parts of at
-least `RenderSettings.drawsPerList` draws.
+least `RenderSettings.drawsPerList` draws until it has measured the pass; with
+`RenderSettings.balanceLists` it then cuts the pass into parts of equal measured cost, as many as
+the workers and the cost of the frame call for. To measure the translation, the graph passes
+[[Prism.SubmitDesc.timings]], which a device fills with the time it spent on each list.
 
 Each submission returns a [[Prism.SubmitTicket]], a point on the queue's timeline. The CPU polls
 it with [[Prism.IDevice.isComplete]] or blocks on it with [[Prism.IDevice.wait]], and later

@@ -664,12 +664,12 @@ internal impl EnvironmentBaker
         if .cache.enabled()
         {
             var payload: Array!{u8}
-            catch appendTexels(ref payload, .device, {.brdfTable}, desc.format)
+            catch .device.readTextureBytes({.brdfTable}, ref payload)
             {
                 return
             }
 
-            .cache.write(.BrdfTable, key, payload.toSlice())
+            .cache.write(.BrdfTable, key, #move payload)
         }
     }
 
@@ -730,7 +730,7 @@ internal impl EnvironmentBaker
         var payload: Array!{u8}
         payload.reserve(LayoutBytes + IrradianceBytes + cubeBytes(cubes[0], format) + cubeBytes(cubes[1], format) + cubeBytes(cubes[2], format))
         appendValue(ref payload, layoutOf(environment, format))
-        catch appendTexels(ref payload, .device, {environment.irradiance}, .Rgba32Float)
+        catch .device.readTextureBytes({environment.irradiance}, ref payload)
         {
             return
         }
@@ -741,7 +741,7 @@ internal impl EnvironmentBaker
             {
                 for face in 6
                 {
-                    catch appendTexels(ref payload, .device, {cube.texture, level, face}, format)
+                    catch .device.readTextureBytes({cube.texture, level, face}, ref payload)
                     {
                         return
                     }
@@ -749,7 +749,7 @@ internal impl EnvironmentBaker
             }
         }
 
-        .cache.write(.Environment, key, payload.toSlice())
+        .cache.write(.Environment, key, #move payload)
     }
 }
 

@@ -331,6 +331,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     var renderer = expect refractionRenderer(gpu, sky: 0)
     renderer.settings.samples = 1
     renderer.settings.drawsPerList = 1
+    renderer.settings.balanceLists = false
 
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})
@@ -361,6 +362,38 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     let blocked = covered.pixelColor(45, 64)
     Swag.require(blocked.r == 0 and blocked.g == 0 and blocked.b == 0)
     Swag.require(covered.pixelColor(83, 64) == right)
+}
+
+// Resolving an off-center alpha rectangle gives the same pixels as resolving the whole target.
+// The extra transparent square expands the area without contributing any fragments.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().fragmentInt64Atomics or not gpu.features().r16FloatBlend
+    {
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    renderer.settings.samples = 1
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {1, 0, 0, 0.5}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {0, 0, 1, 0.5}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {0, 0, 0, 0}})
+    addSquare(ref scene, 4, -2, 0)
+    addSquare(ref scene, 0.18, 0, 1, translation: {0.75, 0.55, 0})
+    addSquare(ref scene, 0.21, -0.3, 2, translation: {0.7, 0.47, 0})
+    let cropped = expect drawnFromFront(gpu, ref renderer, ref scene, 193, 127)
+    Swag.require(livePasses(ref renderer, "alpha resolve") == 1)
+    Swag.require(cropped.pixelColor(134, 35).r > 80)
+
+    addSquare(ref scene, 4, 0, 3)
+    let full = expect drawnFromFront(gpu, ref renderer, ref scene, 193, 127)
+    Swag.require(cropped.pixels.toSlice() == full.pixels.toSlice())
 }
 
 // Two pairs cross on opposite sides of a tinted pane. The rear pair is tinted after it

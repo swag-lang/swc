@@ -39,6 +39,7 @@ struct VulkanDeviceOptions
         // Counts whole allocator blocks, upload staging and allocations held by queued work.
         // Driver-private memory and memory allocated by other devices are outside this limit.
         memoryBudget: u64
+
         // Bytes of `memoryBudget` reserved for allocations outside streaming uploads.
         renderMemoryReserve: u64
     }
@@ -113,35 +114,36 @@ struct GpuMemoryBudgetError
 // parallel jobs, each into a command buffer of its own command pool.
 struct VulkanDevice
 {
-    loader:           Loader
-    instance:         VkInstance
-    vki:              InstanceTable
-    messenger:        VkDebugUtilsMessengerEXT
-    physical:         VkPhysicalDevice
-    device:           VkDevice
-    vkd:              DeviceTable
+    loader:               Loader
+    instance:             VkInstance
+    vki:                  InstanceTable
+    messenger:            VkDebugUtilsMessengerEXT
+    physical:             VkPhysicalDevice
+    device:               VkDevice
+    vkd:                  DeviceTable
     fragmentInt64Atomics: bool
-    limits:           VkPhysicalDeviceLimits
-    memory:           VulkanMemory
+    limits:               VkPhysicalDeviceLimits
+    memory:               VulkanMemory
     lastStreamingDenials: u64
-    queues:           Array!{VulkanQueue}     // Distinct queues; the first is the graphics queue.
-    kindQueue:        [3] u32     // Queue index of each queue kind.
-    caps:             DeviceFeatures
-    name:             String
-    identity:         String
-    counters:         VulkanDeviceStats
-    options:          VulkanDeviceOptions
-    cacheDirectory:   String
-    sampleCounts:     u32     // Sample counts both color and depth targets support, one bit each.
-    maxAnisotropy:    f32
-    timestampPeriod:  f64
-    deviceAddress:    bool
-    storageImages:    bool         // Storage images in the tables: `storageTextures`.
-    externalImages:   bool         // Platform memory and semaphore exports are available.
-    rayQuery:         bool         // Acceleration structures and ray queries: `rayQuery`.
-    blockFormats:     [3] bool     // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
-    scratchAlignment: u64          // Alignment of the scratch memory of acceleration structure builds.
-    prelude:          String       // Version line and prelude inserted in every stage, for the features of the device.
+    queues:               Array!{VulkanQueue}     // Distinct queues; the first is the graphics queue.
+    kindQueue:            [3] u32     // Queue index of each queue kind.
+    caps:                 DeviceFeatures
+    name:                 String
+    identity:             String
+    counters:             VulkanDeviceStats
+    options:              VulkanDeviceOptions
+    cacheDirectory:       String
+    sampleCounts:         u32     // Sample counts both color and depth targets support, one bit each.
+    maxAnisotropy:        f32
+    timestampPeriod:      f64
+    timestampDomain:      VkTimeDomainKHR     // CPU monotonic domain, or the device domain if unavailable.
+    deviceAddress:        bool
+    storageImages:        bool         // Storage images in the tables: `storageTextures`.
+    externalImages:       bool         // Platform memory and semaphore exports are available.
+    rayQuery:             bool         // Acceleration structures and ray queries: `rayQuery`.
+    blockFormats:         [3] bool     // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
+    scratchAlignment:     u64          // Alignment of the scratch memory of acceleration structure builds.
+    prelude:              String       // Version line and prelude inserted in every stage, for the features of the device.
 
     buffers:    Array!{VulkanBuffer}
     textures:   Array!{VulkanTexture}
@@ -186,6 +188,7 @@ struct VulkanDevice
     // Parallel translation of the lists of one submission.
     encodeLock:       Swag.Mutex     // Guards what jobs share: chunks, descriptor pools, variants, pass views.
     parallelCommands: u64            // Commands a submission holds at least to translate in parallel.
+    encodeOrder:      Array!{u64}    // Lists of a parallel submission, longest first: commands above 16 bits, index below.
 }
 
 impl VulkanDevice
@@ -229,8 +232,8 @@ impl VulkanDevice
     mtd stats()->VulkanDeviceStats
     {
         var result = .counters
-        result.allocatedBytes = .memory.allocatedBytes
-        result.usedBytes      = .memory.usedBytes
+        result.allocatedBytes     = .memory.allocatedBytes
+        result.usedBytes          = .memory.usedBytes
         result.peakAllocatedBytes = .memory.peakAllocatedBytes
         result.budgetDenials      = .memory.budgetDenials
         let shaders = .shaderCache.stats()
@@ -511,7 +514,7 @@ internal impl VulkanDevice
         probe13.pNext = rayExtensions ? ref probeAccel : null
         var probe = VkPhysicalDeviceFeatures2{pNext: ref probe12}
         .vki.vkGetPhysicalDeviceFeatures2(.physical, ref probe)
-        .deviceAddress = probe12.bufferDeviceAddress != 0
+        .deviceAddress        = probe12.bufferDeviceAddress != 0
         .fragmentInt64Atomics = probe.features.shaderInt64 != 0 and
                                 probe.features.fragmentStoresAndAtomics != 0 and
                                 probe12.shaderBufferInt64Atomics != 0
@@ -555,7 +558,7 @@ internal impl VulkanDevice
             .shaderSampledImageArrayNonUniformIndexing     = VK_TRUE
             .shaderStorageBufferArrayNonUniformIndexing    = probe12.shaderStorageBufferArrayNonUniformIndexing
             .bufferDeviceAddress                           = probe12.bufferDeviceAddress
-            .shaderBufferInt64Atomics                       = me.fragmentInt64Atomics ? VK_TRUE : VK_FALSE
+            .shaderBufferInt64Atomics                      = me.fragmentInt64Atomics ? VK_TRUE : VK_FALSE
         }
 
         if .storageImages
@@ -580,6 +583,8 @@ internal impl VulkanDevice
         var features = VkPhysicalDeviceFeatures2{pNext: ref features12}
         features.features.samplerAnisotropy                 = supported.samplerAnisotropy
         features.features.multiDrawIndirect                 = supported.multiDrawIndirect
+        features.features.pipelineStatisticsQuery           = supported.pipelineStatisticsQuery
+        .caps.pipelineStatistics                            = supported.pipelineStatisticsQuery != 0
         features.features.fragmentStoresAndAtomics          = supported.fragmentStoresAndAtomics
         features.features.shaderInt64                       = .fragmentInt64Atomics ? VK_TRUE : VK_FALSE
         features.features.vertexPipelineStoresAndAtomics    = supported.vertexPipelineStoresAndAtomics
@@ -613,6 +618,18 @@ internal impl VulkanDevice
 
         var enabled: Array!{maybe [*] const u8}
         enabled.add(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer)
+        let calibration = hasExtension(extensions, VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) ?
+                          VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME :
+                          VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME
+        if hasExtension(extensions, calibration)
+        {
+            .timestampDomain = .findTimestampDomain()
+            if .timestampDomain != .VK_TIME_DOMAIN_DEVICE_KHR
+            {
+                enabled.add(calibration.buffer)
+            }
+        }
+
         if .rayQuery
         {
             enabled.add(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME.buffer)
@@ -642,6 +659,10 @@ internal impl VulkanDevice
 
         try check(.vki.vkCreateDevice(.physical, ref info, null, ref .device), "vkCreateDevice")
         .vkd = try .loader.loadDevice(.instance, .device)
+        if not .vkd.vkGetCalibratedTimestampsKHR
+        {
+            .timestampDomain = .VK_TIME_DOMAIN_DEVICE_KHR
+        }
 
         var memoryProperties: VkPhysicalDeviceMemoryProperties
         .vki.vkGetPhysicalDeviceMemoryProperties(.physical, ref memoryProperties)
@@ -670,6 +691,41 @@ internal impl VulkanDevice
 
         // Counts need not be contiguous: lavapipe offers 1 and 4, not 2.
         .sampleCounts = cast(u32, properties.limits.framebufferColorSampleCounts & properties.limits.framebufferDepthSampleCounts) | 1
+    }
+
+    mtd findTimestampDomain()->VkTimeDomainKHR
+    {
+        const HostDomain = #os == Swag.TargetOs.Windows ?
+                           VkTimeDomainKHR.VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR :
+                           VkTimeDomainKHR.VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR
+
+        let enumerate = .vki.vkGetPhysicalDeviceCalibrateableTimeDomainsKHR
+        if not enumerate
+        {
+            return .VK_TIME_DOMAIN_DEVICE_KHR
+        }
+
+        var count: u32
+        if enumerate(.physical, ref count, null) != .VK_SUCCESS or not count
+        {
+            return .VK_TIME_DOMAIN_DEVICE_KHR
+        }
+
+        var domains: Array!{VkTimeDomainKHR}
+        domains.resize(count)
+        if enumerate(.physical, ref count, domains.buffer) != .VK_SUCCESS
+        {
+            return .VK_TIME_DOMAIN_DEVICE_KHR
+        }
+
+        var host, device: bool
+        for domain in domains.toSlice()[0 until count]
+        {
+            host   = host or domain == HostDomain
+            device = device or domain == .VK_TIME_DOMAIN_DEVICE_KHR
+        }
+
+        return host and device ? HostDomain : .VK_TIME_DOMAIN_DEVICE_KHR
     }
 
     // Opens the tiers of the cooked shaders, the thread that cooks them, and the pipeline cache.
@@ -757,14 +813,17 @@ internal impl VulkanDevice
                         .VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT
         with ref .caps
         {
-            .name                              = me.name
-            .identity                          = me.identity
-            .compute                           = true
-            .storageBuffers                    = true
-            .fragmentInt64Atomics              = me.fragmentInt64Atomics
-            .maxStorageBufferBytes             = me.limits.maxStorageBufferRange
-            .indirect                          = true
-            .timestamps                        = me.queues[0].timestampMask != 0
+            .name                  = me.name
+            .identity              = me.identity
+            .compute               = true
+            .storageBuffers        = true
+            .fragmentInt64Atomics  = me.fragmentInt64Atomics
+            .maxStorageBufferBytes = me.limits.maxStorageBufferRange
+            .indirect              = true
+            .timestamps            = me.queues[0].timestampMask != 0
+            .calibratedTimestamps  = .timestamps and
+                                     me.timestampDomain != .VK_TIME_DOMAIN_DEVICE_KHR and
+                                     me.queues[me.kindQueue[1]].timestampMask == me.queues[0].timestampMask
             .deviceAddress                     = me.deviceAddress
             .asyncCompute                      = me.kindQueue[1] != 0
             .transferQueue                     = me.kindQueue[2] != 0

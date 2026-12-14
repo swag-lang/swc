@@ -51,6 +51,8 @@ EXTENSIONS = [
     'VK_KHR_deferred_host_operations',
     'VK_KHR_acceleration_structure',
     'VK_KHR_ray_query',
+    'VK_KHR_calibrated_timestamps',
+    'VK_EXT_calibrated_timestamps',
     'VK_KHR_external_memory_fd',
     'VK_KHR_external_semaphore_fd',
     'VK_KHR_external_memory_capabilities',

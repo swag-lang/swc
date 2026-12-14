@@ -170,6 +170,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on Intel Arc at 1280x720, 50–51 million visible triangles took 38–52 ms at the
   median with 100 and 1,024 terrain tiles. Culling, draw preparation and command recording cost
   more CPU time with 1,024 tiles. [Scale report](../docs/reports/prism/intel-arc-scale.md)
+- Evidence: a single-pass opaque terrain prototype took 25.9–26.7 ms at the median for 50 million
+  triangles, against 47.6–47.7 ms with the prepass. Fixed and moving camera captures matched byte
+  for byte under Vulkan validation.
+  [Terrain experiments](../docs/reports/prism/intel-arc-scale.md#terrain-geometry-experiments)
 - Next: build parent clusters that simplify across internal region boundaries while retaining
   the group's outer edges. Prism can already choose between whole-primitive LODs and the
   visible pages of a dense static primitive. Its independent regional LOD chains lock shared

@@ -89,3 +89,36 @@ $fox = "$root/bin/std/modules/prism/src/tests/fixtures/glb/khronos/fox.glb"
 & $driver lights 150 1000
 & $driver characters 150 100 $fox
 ```
+
+## Terrain geometry experiments
+
+Three isolated Release variants used the same Intel Arc and `9d5e403e5d` control. Each timing
+series alternated control, variant, variant, control. Runs drew 150 frames at 1280 × 720, with
+shadow maps, screen-space lighting, validation and pipeline counters disabled. Each timing cell
+gives median / p95 in milliseconds from the last 120 completed frames.
+
+- The position-only opaque depth shader produced a byte-identical terrain PNG under Vulkan
+  validation. At 50 million triangles its depth prepass medians were 22.94 and 23.09 ms against
+  22.94 and 22.98 ms in the control. At 51.2 million triangles the unchanged forward pass varied
+  proportionally more than the prepass, so that comparison could not isolate a speedup.
+- Packing eligible resident indices into 16 bits halved their buffer size and preserved the
+  rendered image on both the narrow and 32-bit fallback fixtures under Vulkan validation. At
+  51.2 million triangles the GPU medians in run order were 28.68, 29.31, 43.32 and 37.07 ms. The
+  variant's GPU p95s reached 66.02 and 258.33 ms against 31.46 and 54.21 ms in the control.
+
+The single-pass prototype drew the same 50 million unmasked triangles in one opaque forward
+pass. It cleared depth at the start of forward, enabled depth writes with `LessEqual`, and
+removed the depth prepass. Both the fixed-camera PNG and the PNG from the last frame of the
+short camera sweep matched the control byte for byte with Vulkan validation enabled. Both
+variants recorded 2,903,836 forward fragment invocations at the end of that sweep.
+
+| Run | Depth prepass | Forward | GPU span | Frame |
+|---|---:|---:|---:|---:|
+| Control A | 21.74 / 22.70 | 24.35 / 25.68 | 45.96 / 48.38 | 47.61 / 50.04 |
+| Single pass A | — | 24.52 / 25.78 | 24.60 / 25.86 | 25.89 / 27.17 |
+| Single pass B | — | 25.09 / 29.03 | 25.17 / 29.10 | 26.66 / 30.33 |
+| Control B | 21.76 / 23.07 | 24.47 / 25.83 | 46.10 / 48.43 | 47.69 / 49.82 |
+
+This establishes a single-pass opportunity for the opaque terrain fixture. A production path
+still needs an eligibility rule for views with depth consumers, masked or fading geometry, and
+workloads that benefit from rejecting overdraw before material shading.

@@ -84,7 +84,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     var page: OptionSheet.Page
     view.describeOptions(ref page)
     let rows = page.rows.toSlice()
-    Swag.require(rows.count == 6)
+    Swag.require(rows.count == 7)
     Swag.require(rows[0].kind == .Link and
                  rows[0].label.text == strings.ui_Light and
                  rows[0].value.text == strings.ui_SceneLighting)
@@ -96,7 +96,10 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     Swag.require(rows[4].kind == .Link and
                  rows[4].label.text == strings.ui_RenderQuality and
                  rows[4].value.text == strings.ui_QualityHigh)
-    Swag.require(rows[5].kind == .Action and rows[5].label.text == strings.cmd_ResetModelOptions)
+    Swag.require(rows[5].kind == .Action and
+                 rows[5].label.text == strings.ui_RendererOptions and
+                 rows[5].closesSheet)
+    Swag.require(rows[6].kind == .Action and rows[6].label.text == strings.cmd_ResetModelOptions)
 
     var inspect: OptionSheet.Page
     rows[1].buildLink(ref inspect)
@@ -158,7 +161,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
         Swag.require(sheet.page.rows[0].selected == 0)
         Swag.require(sheet.page.rows[1].value.text == "12:00")
         Swag.require(sheet.activateRow(labels.ui_SolarTime, 1) and sheet.page.rows[1].value.text == "12:30")
-        let daylight = Viewers.Model.renderSettings(ref view.settings, false, .None)
+        let daylight = Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, .None)
         Swag.require(daylight.solarSky.enabled and
                      daylight.solarSky.hour == 12.5 and
                      daylight.background == .Environment)
@@ -199,7 +202,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
         chooseModelLighting(sheet, labels.ui_SceneLighting)
         sheet.back()
         Swag.require(sheet.activateRow(labels.ui_RenderQuality))
-        Swag.require(sheet.activateRow(labels.ui_QualityMedium) and view.settings.quality == .Medium)
+        Swag.require(sheet.activateRow(labels.ui_QualityMedium) and view.prism.quality == .Medium)
         sheet.close()
     }
 
@@ -220,7 +223,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     Swag.require(view.settings.solarSky and view.settings.solarMinute == 720)
     Swag.require(view.settings.exposureStops == 0 and
                  not view.settings.environmentBackground and
-                 view.settings.quality == .High)
+                 view.prism.quality == .High)
     Swag.require(not view.settings.gridVisible and not view.settings.normalsVisible)
     Swag.require((view.camera.position() - view.initialCamera.position()).length() < 1e-5)
 }
@@ -259,7 +262,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
 
     host.keyPress(.D0)
     Swag.require(view.showsNeutralLighting())
-    Swag.require(Viewers.Model.renderSettings(ref view.settings, false, view.renderView()).neutralLighting)
+    Swag.require(Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, view.renderView()).neutralLighting)
     host.keyPress(.D1)
     Swag.require(not view.showsNeutralLighting())
 
@@ -277,7 +280,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     let strings = Viewers.Model.texts()
     discard runModelLensRow(ref host, view, strings.ui_AmbientOcclusion)
     Swag.require(view.renderView() == .AmbientOcclusion)
-    let ao = Viewers.Model.renderSettings(ref view.settings, false, view.renderView())
+    let ao = Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, view.renderView())
     Swag.require(ao.screenSpace.debugView == .AmbientOcclusion and ao.screenSpace.occlusion.enabled)
 
     discard host.render(window)
@@ -313,10 +316,10 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     Swag.require(found)
     view.sendCommandEvent("scope.model.configure", ["--diagnostic=reflections"])
     Swag.require(view.renderView() == .Reflections and view.diagnostic().name == "reflections")
-    let reflections = Viewers.Model.renderSettings(ref view.settings, false, view.renderView())
+    let reflections = Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, view.renderView())
     Swag.require(reflections.screenSpace.reflections.enabled)
     host.keyPress(.D1)
     Swag.require(view.renderView() == .None)
-    let natural = Viewers.Model.renderSettings(ref view.settings, false, view.renderView())
+    let natural = Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, view.renderView())
     Swag.require(not natural.screenSpace.occlusion.enabled and not natural.screenSpace.reflections.enabled)
 }

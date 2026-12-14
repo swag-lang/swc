@@ -20,7 +20,7 @@ internal impl Properties
     // Both are declared in source, so both go through the text resolver and a field labels
     // itself the same way whether or not it carries an explicit name. A synthetic value
     // carries no type — a section header names itself with a string its caller already
-    // chose, and translating that string a second time is not this grid's business.
+    // chose, so it is shown as given: neither respaced nor translated a second time.
     // Public so custom editors can label their widgets the same way the built-ins do.
     public func itemDisplayName(value: Swag.TypeValue)->String
     {
@@ -30,12 +30,12 @@ internal impl Properties
             return attributeText(attrName)
         }
 
-        let beautified = Utf8.beautifyName(value.name orelse "")
         if value.pointedType == null
         {
-            return beautified
+            return String.from(value.name orelse "")
         }
 
+        let beautified = Utf8.beautifyName(value.name orelse "")
         return resolveText(beautified.toString())
     }
 

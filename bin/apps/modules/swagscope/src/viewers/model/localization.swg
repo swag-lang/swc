@@ -46,8 +46,10 @@ struct Texts
     ui_MotionVectors:              string = "Motion Vectors"
     ui_GraphicsUnavailable:        string = "Unavailable on this graphics device."
     ui_Light:                      string = "Lighting"
-    ui_Inspect:                    string = "Inspect"     // Page of what the model shows: its shading, a property of its surfaces, its bounds and normals.
+    ui_Inspect:                    string = "Inspect"                 // Page of what the model shows: its shading, a property of its surfaces, its bounds and normals.
     ui_Diagnostic:                 string = "Renderer Diagnostic"     // Family of the lens commands that show a buffer of the renderer.
+    ui_ViewOptions:                string = "Current 3D View"         // Section of the options page with the renderer settings of the model shown.
+    ui_RendererOptions:            string = "Renderer Options"        // Row of the viewer's options that opens every renderer setting.
     ui_RenderQuality:              string = "Render Quality"
     ui_QualityLow:                 string = "Low"
     ui_QualityMedium:              string = "Medium"

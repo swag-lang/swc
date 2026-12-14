@@ -46,7 +46,7 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
     if eye
     {
         Swag.check((view.camera.position() - deref eye).length() < 0.01, Format.toString("%: the authored camera was not used", name))
-        let lighting = Viewers.Model.renderSettings(ref view.settings, view.hasSceneLights, .None)
+        let lighting = Viewers.Model.renderSettings(view.prism.render, ref view.settings, view.hasSceneLights, .None)
         Swag.check(view.hasSceneLights and lighting.autoExposure.enabled,
                    Format.toString("%: the authored light rig lost its automatic exposure", name))
         Swag.check(lighting.toneMapper == .AgxPunchy and lighting.environmentIntensity == 0,

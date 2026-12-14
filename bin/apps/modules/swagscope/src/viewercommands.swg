@@ -81,7 +81,7 @@ namespace ViewerCommands
     const FilterFolders     = "scope.explore.filter.folders"
     const OnlineMovies      = "scope.explore.onlineMovies"
     const OnlineMusic       = "scope.explore.onlineMusic"
-    const GeneralOptions    = "scope.generalOptions"
+    const GeneralOptions    = Viewer.GeneralOptionsCommand
     const ChooseMusic       = "scope.explore.chooseMusic"
     const OpenChosen        = "scope.explore.openChosen"
     const ExtractAll        = "scope.explore.extractAll"

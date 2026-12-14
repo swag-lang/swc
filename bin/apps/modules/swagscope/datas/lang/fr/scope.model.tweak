@@ -51,6 +51,8 @@ ui_GraphicsUnavailable Indisponible sur ce périphérique.
 ui_Light          Éclairage
 ui_Inspect        Inspection
 ui_Diagnostic     Diagnostic du rendu
+ui_ViewOptions    Vue 3D affichée
+ui_RendererOptions Options du rendu
 ui_RenderQuality  Qualité de rendu
 ui_QualityLow     Basse
 ui_QualityMedium  Moyenne

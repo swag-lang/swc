@@ -54,6 +54,19 @@ tangent-space normals when there is no available normal map. Both accept strengt
 Texture paths are relative to the MTL library and stay within the model directory. Missing or
 unreadable maps leave the material's color and scalar factors available.
 
+## Show the settings of a view
+
+[[Prism.RenderOptions]] lists every render setting for a [[Gui.Properties]] grid, with a quality
+preset first, and [[Prism.ViewOptions]] edits the settings of one live view. Prism builds the
+rows; the application places them in its own options, a panel or a dialog. A setting marked
+[[Prism.AppliesOnLoad]] never reloads the scene: its row says it applies to the next one.
+
+```swag
+var options: Prism.ViewOptions
+options.bind(view, Prism.RenderOptions.preset(.High))
+grid.addStruct(options, "Renderer")
+```
+
 ## Animate a scene
 
 glTF animations, skins and morph targets import with the scene. [[Prism.View.setAnimation]] poses
@@ -90,6 +103,7 @@ backends report malformed input and driver failures through `fail`.
 
 #import("assets")
 #import("core")
+#import("gui")
 #import("pixel")
 #import("truetype")
 #import("vulkan")

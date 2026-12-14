@@ -1,3 +1,25 @@
+// Returns the shortest fixed-point text that reads back as `value`.
+//
+// Formatting widens an `f32` to `f64` first, which writes the binary error of the narrower type:
+// 0.05 would show as 0.05000000074505806.
+internal func f32Text(value: f32)->String
+{
+    for digits in 13
+    {
+        var spec: String = "%{f"
+        spec += Format.toString("%", digits)
+        spec += "}"
+        let text = Format.toString(spec.toString(), value)
+        let back = catch StrConv.toF32(text.toString()) orelse Swag.F32.NaN
+        if back == value
+        {
+            return text
+        }
+    }
+
+    return Format.toString("%", value)
+}
+
 internal impl Properties
 {
     mtd refreshNative(item: *PropertiesItem)
@@ -38,7 +60,14 @@ internal impl Properties
             func setEd!{T}()
             {
                 let p = cast(*T, unwrap data)
-                item.editBox.setText(Format.toString("%", deref p))
+                #static if T == f32
+                {
+                    item.editBox.setText(f32Text(deref p))
+                }
+                else
+                {
+                    item.editBox.setText(Format.toString("%", deref p))
+                }
             }
 
             item.editBox.invalidate()

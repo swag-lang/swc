@@ -46,7 +46,26 @@ impl ViewerWindow
         }
     }
 
+    // Returns the plugin of the viewer shown, when it has options of its own.
+    mtd activeViewOptions()->{plugin: maybe *Viewer.Plugin, view: maybe *Wnd}
+    {
+        if .currentView == null or .activeChoiceIndex >= .choices.count
+        {
+            return {null, null}
+        }
+
+        let plugin = ref .index.plugins[.choices[.activeChoiceIndex].pluginIndex]
+        if not plugin.viewOptions
+        {
+            return {null, null}
+        }
+
+        return {plugin, .currentView}
+    }
+
     // Creates the searchable general and viewer-owned settings page for the supplied draft.
+    //
+    // The options of the viewer shown come first, so that a viewer which opens the page lands on them.
     mtd createGeneralOptionsDialog(media: *ScopeMediaOptions)->*Dialog
     {
         let dialog = Dialog.create(unwrap .surface, 900, 700, title: appStrings().ui_GeneralOptionsTitle, flags: .Resizable)
@@ -63,14 +82,23 @@ impl ViewerWindow
             .dockStyle = .Center
         }
 
+        let active = .activeViewOptions()
+        if active.plugin and active.plugin.viewOptions
+        {
+            let section = active.plugin.viewOptions(unwrap active.view, grid)
+            if section.count
+            {
+                grid.setSectionIcon(section, .pluginIcon(active.plugin))
+            }
+        }
+
         grid.addStruct(deref media, appStrings().explore_MediaOptions)
         for ref plugin in .index.plugins where plugin.options
         {
             plugin.options(grid, plugin.displayName())
         }
 
-        let mediaSection = unwrap grid.list.selectedLine()
-        grid.setSectionIcon(mediaSection.items[0]!.name.text, .theme().icon(.Settings, themeRowIconSize(.themeMetrics())))
+        grid.setSectionIcon(appStrings().explore_MediaOptions, .theme().icon(.Settings, themeRowIconSize(.themeMetrics())))
         for ref plugin in .index.plugins where plugin.options
         {
             grid.setSectionIcon(plugin.displayName(), .pluginIcon(plugin))
@@ -106,14 +134,22 @@ impl ViewerWindow
         let oldMarkdown = Viewers.MarkdownText.g_ViewerSettings
         let oldMidi     = Viewers.Midi.g_ViewerSettings
         let oldSubtitle = Viewers.Film.g_SubtitleSettings
+        let oldRenderer = Viewers.Model.g_RendererDefaults.options
+        let active      = .activeViewOptions()
         var saved       = false
         defer
         {
             if not saved
             {
-                Viewers.MarkdownText.g_ViewerSettings = oldMarkdown
-                Viewers.Midi.g_ViewerSettings         = oldMidi
-                Viewers.Film.g_SubtitleSettings       = oldSubtitle
+                Viewers.MarkdownText.g_ViewerSettings    = oldMarkdown
+                Viewers.Midi.g_ViewerSettings            = oldMidi
+                Viewers.Film.g_SubtitleSettings          = oldSubtitle
+                Viewers.Model.g_RendererDefaults.options = oldRenderer
+            }
+
+            if active.plugin and active.plugin.endViewOptions
+            {
+                active.plugin.endViewOptions(unwrap active.view, saved)
             }
         }
 

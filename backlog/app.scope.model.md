@@ -67,8 +67,12 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   (indirect diffuse, reflections and their coverage, bent normals, motion vectors, the probe
   views and the instance BVH) are not options: `scope.model.setDiagnostic` names each of them for
   automation, and the lens lists them under Renderer Diagnostic once something is typed, until
-  Prism describes them itself (std.prism.050). The Vulkan tests of the viewer run on Linux under
-  lavapipe.
+  Prism describes them itself (std.prism.050). Every other renderer setting is in Prism's own
+  options: the general options hold the defaults each model opens with, saved with Scope's
+  state, and list the shown model's settings first; the options sheet opens them with Renderer
+  Options. Settings the viewer drives from its light and inspection controls are hidden there,
+  and a setting read on upload waits for the next model instead of reloading the scene. The
+  Vulkan tests of the viewer run on Linux under lavapipe.
 - Next: draw the views with the palette roles of the active theme instead of fixed colors, make
   the normals and wireframe follow a playing animation, build the batches on the import worker
   for very large scenes, and add unlit base color, normals as colors and a UV checker.

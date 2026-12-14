@@ -2,6 +2,14 @@
 
 using Core, Core.Math
 
+// Marks a setting that the renderer reads only when it uploads a scene, such as the probe volumes
+// of global illumination or the traced geometry of reflections.
+//
+// Changing it never reloads a scene: the change applies when the next scene is handed over.
+// [[Prism.ViewOptions]] tells it on the row of each such setting whose value differs from the
+// one the shown scene was uploaded with.
+attr AppliesOnLoad()
+
 // Maps the high-dynamic-range scene colors of a frame to the range a display shows.
 enum ToneMapper
 {
@@ -77,16 +85,16 @@ struct VolumetricFogSettings
 {
     public
     {
-        enabled:          bool                        // Whether the renderer integrates the medium.
-        density:          f32           = 0.025      // Extinction per world unit at `baseHeight`.
-        baseHeight:       f32                       // World-space height where the density is `density`.
-        heightFalloff:    f32           = 0.08       // Density decay above `baseHeight`; zero keeps it uniform.
-        anisotropy:       f32           = 0.65       // Henyey-Greenstein bias toward light, from -0.95 to 0.95.
-        maxDistance:      f32           = 120        // Maximum camera-ray distance through empty space, in world units.
-        resolution:       VolumetricResolution = .Half // Ray-march grid scale before temporal reconstruction.
-        steps:            u32           = 48         // Samples along each ray, from 8 to 96.
-        temporalBlend:    f32           = 0.08       // Minimum current-frame share after reprojection, from 0 to 1.
-        noiseStrength:    f32           = 0.35       // Density variation from world-space detail noise, from 0 to 1.
+        enabled:       bool            // Whether the renderer integrates the medium.
+        density:       f32 = 0.025     // Extinction per world unit at `baseHeight`.
+        baseHeight:    f32             // World-space height where the density is `density`.
+        heightFalloff: f32 = 0.08      // Density decay above `baseHeight`; zero keeps it uniform.
+        anisotropy:    f32 = 0.65      // Henyey-Greenstein bias toward light, from -0.95 to 0.95.
+        maxDistance:   f32 = 120       // Maximum camera-ray distance through empty space, in world units.
+        resolution:    VolumetricResolution = .Half     // Ray-march grid scale before temporal reconstruction.
+        steps:         u32 = 48        // Samples along each ray, from 8 to 96.
+        temporalBlend: f32 = 0.08      // Minimum current-frame share after reprojection, from 0 to 1.
+        noiseStrength: f32 = 0.35      // Density variation from world-space detail noise, from 0 to 1.
     }
 }
 
@@ -248,26 +256,33 @@ struct RenderSettings
 {
     public
     {
-        exposure:             Exposure                         // Camera exposure applied to scene radiance.
-        toneMapper:           ToneMapper     = .PbrNeutral     // Curve from exposed radiance to display range.
-        samples:              u32            = 4               // Samples per pixel of the scene color, for anti-aliasing.
-        background:           BackgroundMode = .Color          // What shows where no surface is drawn.
-        environmentIntensity: f32            = 1               // Scale of the environment's radiance, linear.
-        environmentRotation:  Angle                            // Counter-clockwise turn of the environment about +Y, seen from above.
-        headlight:            f32                              // Irradiance of the headlight on a surface facing it; zero for none.
-        neutralLighting:      bool                             // Inspects base colors with a bright, shadow-free camera light, independent of the scene and exposure.
-        shadows:              ShadowSettings                   // Shadows of the scene's punctual lights.
-        globalIllumination:   GlobalIlluminationSettings       // Diffuse indirect light from ray-traced probe volumes.
-        screenSpace:          ScreenSpaceSettings              // Ambient occlusion, reflections and diffuse light from the screen (std.prism.023).
-        contactShadows:       ContactShadowSettings            // Short screen-space shadows for the brightest directional scene light.
-        volumetricFog:        VolumetricFogSettings             // Height-shaped participating media with temporal ray marching and light scattering.
-        tracedReflections:    TracedReflectionSettings         // Glossy reflections traced through the scene, beside the screen-space ones (std.prism.023).
-        resolution:           ResolutionSettings               // Render size below the target's, and how the frame is upscaled to it.
-        bloom:                BloomSettings                    // Glow around light brighter than the display.
-        autoExposure:         AutoExposure                     // Exposure metered from the frame, instead of `exposure`.
-        emissiveLights:       bool                             // Whether emissive surfaces light the opaque surfaces of the raster frame, through shadow rays; set before uploading the scene.
-        drawsPerList:         u32            = 2048            // Fewest draws a part of a pass records when a pass of many draws is recorded and translated in parallel parts; zero records every pass whole.
-        solarSky:             SolarSkySettings                 // Procedural atmosphere and primary direct sun, enabled by default.
+        #[Gui.Properties.Category("Camera")]
+        exposure:   Exposure           // Camera exposure applied to scene radiance.
+        toneMapper: ToneMapper = .PbrNeutral     // Curve from exposed radiance to display range.
+        samples:    u32        = 4     // Samples per pixel of the scene color, for anti-aliasing.
+        #[Gui.Properties.Category("Environment")]
+        background:           BackgroundMode = .Color     // What shows where no surface is drawn.
+        environmentIntensity: f32 = 1     // Scale of the environment's radiance, linear.
+        environmentRotation:  Angle       // Counter-clockwise turn of the environment about +Y, seen from above.
+        headlight:            f32         // Irradiance of the headlight on a surface facing it; zero for none.
+        neutralLighting:      bool        // Inspects base colors with a bright, shadow-free camera light, independent of the scene and exposure.
+        #[Gui.Properties.Category("Lighting")]
+        shadows:            ShadowSettings                 // Shadows of the scene's punctual lights.
+        globalIllumination: GlobalIlluminationSettings     // Diffuse indirect light from ray-traced probe volumes.
+        screenSpace:        ScreenSpaceSettings            // Ambient occlusion, reflections and diffuse light from the screen (std.prism.023).
+        contactShadows:     ContactShadowSettings          // Short screen-space shadows for the brightest directional scene light.
+        volumetricFog:      VolumetricFogSettings          // Height-shaped participating media with temporal ray marching and light scattering.
+        tracedReflections:  TracedReflectionSettings       // Glossy reflections traced through the scene, beside the screen-space ones (std.prism.023).
+        #[Gui.Properties.Category("Image")]
+        resolution:   ResolutionSettings     // Render size below the target's, and how the frame is upscaled to it.
+        bloom:        BloomSettings          // Glow around light brighter than the display.
+        autoExposure: AutoExposure           // Exposure metered from the frame, instead of `exposure`.
+        #[AppliesOnLoad, Gui.Properties.After("tracedReflections"), Gui.Properties.Description("Applies when a scene is next loaded.")]
+        emissiveLights: bool     // Whether emissive surfaces light the opaque surfaces of the raster frame, through shadow rays; set before uploading the scene.
+        #[Gui.Properties.Category("Performance")]
+        drawsPerList: u32 = 2048     // Fewest draws a part of a pass records when a pass of many draws is recorded and translated in parallel parts; zero records every pass whole.
+        #[Gui.Properties.After("neutralLighting")]
+        solarSky: SolarSkySettings     // Procedural atmosphere and primary direct sun, enabled by default.
     }
 }
 

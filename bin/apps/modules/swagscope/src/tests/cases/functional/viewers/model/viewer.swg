@@ -63,7 +63,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     }
 
     Swag.require(view.nodeCount == 2 and view.meshCount == 2 and view.triangleCount == 20)
-    let daylight = Viewers.Model.renderSettings(ref view.settings, view.hasSceneLights, .None)
+    let daylight = Viewers.Model.renderSettings(view.prism.render, ref view.settings, view.hasSceneLights, .None)
     Swag.require(daylight.solarSky.enabled and
                  daylight.solarSky.hour == 12 and
                  daylight.environmentIntensity == 1)
@@ -203,7 +203,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     let other = assume cast(*ModelView, fresh.view)
     Swag.require(other.settings.solarSky and other.settings.solarMinute == 12 * 60)
     Swag.require(other.settings.exposureStops == 0 and
-                 other.settings.quality == .High and
+                 other.prism.quality == .High and
                  not other.settings.gridVisible)
     Swag.require(not view.settings.solarSky and
                  view.settings.solarMinute == 18 * 60 and

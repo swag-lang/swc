@@ -8,15 +8,18 @@ func viewerPlugin()->Viewer.Plugin
 {
     with var result: #returntype
     {
-        .key          = "model"
-        .staticName   = "3D model"
-        .resolveName  = func()->string => texts().ui_Name
-        .attach       = ref registerTexts
-        .iconAtlas    = viewerIcons()
-        .iconIndex    = cast(s32, ViewerIcons.Model)
-        .create       = ref createViewer
-        .thumbnail    = ref loadThumbnail
-        .smokeFixture = "glb/scene.glb"
+        .key            = "model"
+        .staticName     = "3D model"
+        .resolveName    = func()->string => texts().ui_Name
+        .attach         = ref registerTexts
+        .iconAtlas      = viewerIcons()
+        .iconIndex      = cast(s32, ViewerIcons.Model)
+        .create         = ref createViewer
+        .options        = ref addRendererOptions
+        .viewOptions    = ref addViewOptions
+        .endViewOptions = ref endViewOptions
+        .thumbnail      = ref loadThumbnail
+        .smokeFixture   = "glb/scene.glb"
         for format in Prism.Scene.importableFormats()
         {
             result.addSelectors(format.extensions)
@@ -34,14 +37,74 @@ struct ViewerSettings
     environmentBackground: bool
     exposureStops:         f32
     environmentRotation:   f32
-    solarSky:              bool                       = true
-    solarMinute:           s32                        = SolarTimeNoon
+    solarSky:              bool = true
+    solarMinute:           s32  = SolarTimeNoon
     gridVisible:           bool
     boundsVisible:         bool
     normalsVisible:        bool
     wireframeVisible:      bool
-    quality:               Prism.RenderQuality        = .High
     renderDebugView:       Prism.ProbeDebugView
+}
+
+/*
+The renderer settings every model opens with. The general options edit them, Scope saves them
+with its state, and each view starts from a copy that the options of the view edit live.
+*/
+var g_RendererDefaults: Prism.ViewOptions
+
+private var g_RendererDefaultsReady: bool
+
+// Render settings the viewer derives from its own controls: the light, the exposure, the
+// background and the diagnostics. Their rows stay out of the options, where a change would not
+// show.
+const HostRenderSettings: [?] string = [
+    "exposure", "toneMapper", "background", "neutralLighting", "environmentIntensity",
+    "environmentRotation", "solarSky.enabled", "solarSky.hour", "screenSpace.debugView",
+    "globalIllumination.debugView", "autoExposure.localStrength", "autoExposure.lowPercentile",
+    "autoExposure.highPercentile"]
+
+// Hides the rows of the settings the viewer drives.
+func hideHostSettings(options: *Prism.ViewOptions)
+{
+    for path in HostRenderSettings
+    {
+        catch options.hide(path)
+    }
+}
+
+// Adds the renderer settings every model opens with to the central options page.
+private func addRendererOptions(grid: *PropertiesCtrl, section: string)
+{
+    if not g_RendererDefaultsReady
+    {
+        hideHostSettings(ref g_RendererDefaults)
+        g_RendererDefaultsReady = true
+    }
+
+    grid.addStruct(g_RendererDefaults, section)
+}
+
+// Adds the renderer settings of the model shown to the central options page.
+private func addViewOptions(wnd: *Wnd, grid: *PropertiesCtrl)->string
+{
+    if wnd is ModelView as view where view.view
+    {
+        view.prismBefore = view.prism.options
+        grid.addStruct(view.prism, texts().ui_ViewOptions)
+        return texts().ui_ViewOptions
+    }
+
+    return ""
+}
+
+// Keeps the renderer settings of the model shown, or returns to the ones it had.
+private func endViewOptions(wnd: *Wnd, kept: bool)
+{
+    if wnd is ModelView as view where not kept
+    {
+        view.prism.options = view.prismBefore
+        view.prism.apply()
+    }
 }
 
 enum LightingMode: u8
@@ -331,10 +394,12 @@ private func qualityLabel(quality: Prism.RenderQuality)->string
 }
 
 // Returns how the render thread lights and exposes the frames.
-func renderSettings(settings: *const ViewerSettings, hasSceneLights: bool, displayView: Prism.ScreenSpaceDebugView)->Prism.RenderSettings
+//
+// `base` holds the settings the reader chose in the renderer options; the viewer's own controls
+// override the light, the exposure, the background and the diagnostics.
+func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings, hasSceneLights: bool, displayView: Prism.ScreenSpaceDebugView)->Prism.RenderSettings
 {
-    var result: #returntype
-    result.setQuality(settings.quality)
+    var result = base
     result.neutralLighting       = displayView == .None and settings.neutralLighting
     result.screenSpace.debugView = displayView
     switch displayView
@@ -407,6 +472,8 @@ struct ModelView
     commandProvider:  Prism.ViewCommands
     view:             maybe *Prism.View
     settings:         ViewerSettings                     // A fresh set of controls for each opened model.
+    prism:            Prism.ViewOptions                  // Renderer settings of this view, from `g_RendererDefaults`.
+    prismBefore:      Prism.RenderOptions                // Renderer settings when the options page opened.
     debug:            maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
     grid:             maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
     views:            DebugViews                         // Bounds, normals, wireframe and frame rate over the scene.
@@ -491,6 +558,9 @@ impl ModelView
             .camera          = defaultCamera()
             .initialCamera   = .camera
             .commandTarget   = Guid128.random().toString()
+            .prism.bind(view, g_RendererDefaults.options)
+            hideHostSettings(ref .prism)
+            .prism.sigChanged.add(func|owner = result|(_) { owner.rendererChanged() })
             .commandProvider = {view: view, camera: ref .camera, cameraChanged: func|owner = result|()->Prism.CameraChange
             {
                 return owner.submitCommandCamera()
@@ -580,7 +650,7 @@ impl ModelView
 
     private mtd frameSettings()->Prism.RenderSettings
     {
-        var result = renderSettings(ref .settings, .hasSceneLights, .renderView())
+        var result = renderSettings(.prism.render, ref .settings, .hasSceneLights, .renderView())
         if .automationLighting == "direct"
         {
             result.globalIllumination.enabled      = false
@@ -614,7 +684,9 @@ impl ModelView
         let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
         if density != .hudDensity
         {
-            .view.setHud({scale: density})
+            var hud = .prism.hud
+            hud.scale = density
+            .view.setHud(hud)
             .hudDensity = density
         }
 
@@ -766,6 +838,14 @@ impl ModelView
     {
         let radius = Math.max(.sceneRadius, 1e-3)
         return cast(f32, Math.pow(10.0, Math.floor(Math.log10(cast(f64, radius) * 0.2))))
+    }
+
+    // Draws the scene again with the renderer settings the options changed. A setting read on
+    // upload waits for the next scene: the scene is not loaded again.
+    mtd rendererChanged()
+    {
+        .hudDensity = 0
+        .gridChanged()
     }
 
     mtd gridChanged()
@@ -1036,7 +1116,8 @@ impl ModelView
 
     mtd resetOptions()
     {
-        .settings = {}
+        .settings      = {}
+        .prism.options = g_RendererDefaults.options
         .resetCamera()
         .resetAnimation()
         .views.show(.settings)
@@ -1080,6 +1161,10 @@ impl ModelView
         }
 
         .addPageLink(page, .Quality)
+        page.addAction(texts().ui_RendererOptions,
+                       func|view = me|() { view.sendCommandEvent(Viewer.GeneralOptionsCommand) },
+                       closesSheet: true,
+                       icon: .theme().icon(.Settings, themeRowIconSize(.themeMetrics())))
         page.addCommand(ModelCommands.Reset, me)
     }
 
@@ -1140,7 +1225,7 @@ impl ModelView
             return .clipLabel(.player.clip)
 
         case .Quality:
-            return String.from(.qualityLabel(.settings.quality))
+            return String.from(.qualityLabel(.prism.quality))
         }
     }
 
@@ -1229,7 +1314,7 @@ impl ModelView
         for quality in RenderQualities
         {
             page.addChoice(.qualityLabel(quality),
-                           quality == .settings.quality,
+                           quality == .prism.quality,
                            func|view = me, quality|() { view.sendCommandEvent(ModelTuning, [Viewer.enumOption("quality", quality).toString()]) })
         }
     }
@@ -1243,7 +1328,7 @@ impl ModelView
     // Chooses a Prism render-quality preset and draws the scene again.
     mtd setQuality(quality: Prism.RenderQuality)
     {
-        .settings.quality = quality
+        .prism.select(quality)
         .gridChanged()
     }
 
@@ -1892,7 +1977,7 @@ private impl ModelView
         {
             let title  = Format.toString("% · %", local.ui_RenderQuality, .qualityLabel(quality))
             let option = Viewer.enumOption("quality", quality)
-            entries.addInvocation(ModelTuning, [option.toString()], title, .Options, checked: .settings.quality == quality)
+            entries.addInvocation(ModelTuning, [option.toString()], title, .Options, checked: .prism.quality == quality)
         }
 
         // A view of a renderer buffer that is not an inspection view, offered to whoever

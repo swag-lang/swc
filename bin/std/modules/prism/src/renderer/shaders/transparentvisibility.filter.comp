@@ -162,7 +162,9 @@ vec4 temporalVisibility(vec2 ndc, ivec2 size, vec4 receiver, VisibilityAverage a
                 vec4 result = mix(history, ambient, currentWeight);
                 if (reflected)
                 {
-                    float emissionWeight = historyCoverage == 0.0 ? 1.0 : currentWeight;
+                    // A new hit can follow immediately when the footprint agrees on emission.
+                    // Isolated hits enter with the normal temporal weight instead of flashing.
+                    float emissionWeight = historyCoverage == 0.0 ? max(currentWeight, emissiveCoverage) : currentWeight;
                     result.xyz = mix(history.xyz, ambient.xyz, emissionWeight);
                     emissiveCoverage = mix(historyCoverage, emissiveCoverage, emissionWeight);
                 }

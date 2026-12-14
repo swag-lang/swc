@@ -268,7 +268,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
                              1,    0,    0, 0,
                              1,    0,    0, 0,
                              1,    0,    0, 0,
-                             1,    0,    0, 0]
+                            -2,    3,   13, twoRays]
     let source = expect gpu.createTexture({width: 12, height: 1, format: .Rgba32Float, mipmaps: false},
                                            bytesOf(samples))
     defer gpu.destroyTexture(source)
@@ -279,13 +279,15 @@ func unpackFilteredAmbient(packed: f32)->Vector4
                                                storage: true}, [])
     defer gpu.destroyTexture(placements)
     let priorSample = cast #bit (f32, 0x6500_0020_u32)
+    let openReflection = -cast #bit (f32, 0x7e00_0000_u32)
+    let emissiveReflection = -cast #bit (f32, 0x6699_091f_u32)
     let priorSamples: [24] f32 = [0, 0, priorSample, 1,
                                   0, 0, priorSample, 1,
                                   priorSample, 2, 0, 0,
                                   0, 0, 0, 0,
                                   priorSample, 2, 0, 0,
-                                  0, 0, 0, 0]
-    let priorKeys: [12] f32 = [0, 11, 0, 12, 12, 0, 0, 0, 12, 0, 0, 0]
+                                  openReflection, 2, emissiveReflection, 3]
+    let priorKeys: [12] f32 = [0, 11, 0, 12, 12, 0, 0, 0, 12, 0, 12, 13]
     let prior = expect gpu.createTexture({width: 6, height: 1, format: .Rgba32Float, mipmaps: false}, bytesOf(priorSamples))
     defer gpu.destroyTexture(prior)
     let priorPlacements = expect gpu.createTexture({width: 6, height: 1, format: .Rg32Float, mipmaps: false}, bytesOf(priorKeys))
@@ -330,10 +332,13 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     Swag.require(unpackFilteredAmbient(swapped.x).w == 1)
     Swag.require(unpackFilteredAmbient(texelAt(result, 4, 0).x).w == 1)
     let reflected = texelAt(result, 5, 0)
-    Swag.require(reflected.x < 0 and reflected.y == 2 and reflected.w == 0)
+    Swag.require(reflected.x < 0 and reflected.z < 0 and reflected.y == 2 and reflected.w == 3)
     Swag.require(Math.abs(unpackFilteredAmbient(reflected.x).w - 0.5) < 0.008)
+    // The front emission enters with its measured coverage. The rear emission has left.
     let packed = cast #bit (u32, Math.abs(reflected.x))
-    Swag.require((packed & 0x00ff_ffff) == 0x0099_091f)
+    let cleared = cast #bit (u32, Math.abs(reflected.z))
+    Swag.require((packed & 0x00ff_ffff) == 0x0059_04b3)
+    Swag.require((cleared & 0x00ff_ffff) == 0 and unpackFilteredAmbient(reflected.z).w == 1)
     Swag.require(device.stats().stateMismatches == 0)
 }
 

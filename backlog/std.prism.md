@@ -3107,9 +3107,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   emitter brings the gain down to 0.04 in Prism and zero in Cycles. The orbit matches across
   reversed submission. On software Vulkan, the two visibility passes rise from 2.63 to
   2.98 ms at 800x500 on the emitter control and from 14.10 to 15.08 ms at 640x400 on the
-  128-film metallic stack, whose pixels are identical. The reflected outline still fluctuates
-  with the sparse samples. Next, measure that variation during camera and emitter motion and
-  improve the reconstruction within the two-ray budget.
+  128-film metallic stack, whose pixels are identical.
+- Newly sampled emission enters the history in proportion to its spatial coverage. In the
+  18-frame HDR orbit, aligning the crops to the projected mirror image gives a mean frame
+  step outside the bright stripe of 2.5 display codes, down from 8.5. The stripe retains a
+  decoded luminance gain of 0.33, compared with 0.36 in Cycles. Moving the emitter reduces the
+  old patch's gain to 0.033 on the first frame. The orbit matches across reversed submission.
+  Finer reflected edges still fluctuate. Check reflection hit-distance reprojection within
+  the two-ray budget before raising the sample count.
 - The two alpha films in Vitrine cover 31,963 pixels at 640x400. Of those, 5,528 see both
   films and none see a third alpha fragment. In Bistro, more than two alpha fragments reach
   13,100 of 20,901 covered pixels from the front and 7,864 of 16,546 from the oblique view.

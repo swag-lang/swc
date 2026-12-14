@@ -16,7 +16,7 @@ struct FrameUniforms
     contactShadows:        [4] u32     // Contact visibility texture, directional-light slot, then unused words.
     emissiveLighting:      [4] u32     // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
     indirectOcclusion:     [4] u32     // Transparent visibility texture, sampler and near-field reach in float bits.
-    glassTextures:          [4] u32     // Reflection texture, sampler, packed origin and full grid size.
+    glassTextures:        [4] u32     // Reflection texture, roughness limit in float bits, packed origin and full grid size.
     glassExit:              [4] u32     // Refraction texture, sampler, packed origin and strength.
     transmissionDepth:     [4] u32     // Opaque depth texture and sampler, then nearest pane depth and pane clip mode.
     transparentLayers:     [4] u32     // Alpha storage buffer and second pane depth descriptors.

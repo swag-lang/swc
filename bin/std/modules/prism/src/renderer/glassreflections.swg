@@ -6,6 +6,7 @@ struct GlassReflectionConstants
 {
     trace:       TraceConstants
     localLights: u32
+    sampleFrame: u32
 }
 
 // A world-space hierarchy of point and spot lights for the positions reached by glass rays.
@@ -111,8 +112,8 @@ struct GlassReflectionPass
 
 impl GlassReflectionPass
 {
-    // At higher roughness the lobe needs more than a single mirror sample.
-    const MirrorRoughness = 0.1_f32
+    // Wider lobes use the existing probe and environment fallback.
+    const MaxRoughness = 0.3_f32
 
     // Projects a conservative box of the glass into a grid of at most 320 by 180 cells.
     // Keep an extra cell for the forward pass's filter and use the whole view at the eye plane.
@@ -168,7 +169,7 @@ impl GlassReflectionPass
         .output = graph.createTexture("glass reflections", {width: .extent[0], height: .extent[1], format: .Rgba16Float, storage: true})
         .constants.trace.passParams    = [columns, rows, volume, region[0]]
         .constants.trace.passTables[1] = cast #bit (u32, settings.distance)
-        .constants.trace.passTables[2] = cast #bit (u32, Math.min(settings.maxRoughness, MirrorRoughness))
+        .constants.trace.passTables[2] = cast #bit (u32, Math.min(settings.maxRoughness, MaxRoughness))
         .constants.trace.passTables[3] = region[1]
         let pass = graph.addPass("glass reflections", .Compute)
         graph.read(pass, top)

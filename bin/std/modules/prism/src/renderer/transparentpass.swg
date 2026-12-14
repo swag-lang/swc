@@ -213,7 +213,6 @@ impl IRenderPass for TransparentPass
         if .reflections.isValid()
         {
             frame.glassTextures[0] = graph.textureDescriptor(.reflections).index
-            frame.glassTextures[1] = renderer.defaultEntry.index
         }
 
         if .refraction.isValid()

@@ -1,11 +1,12 @@
-// Resolves the low-resolution mirror samples at the depth of this layer of glass.
+// Resolves the low-resolution samples at the depth of this layer of glass.
 // A sample with no traced hit leaves its share to the forward probe or environment fallback.
-vec4 glassReflection()
+vec4 glassReflection(float roughness)
 {
     if (glassTextures.x == 0u)
         return vec4(0.0);
 
-    ivec2 size = textureSize(prismTexture2D(none, glassTextures.x, glassTextures.y), 0);
+    float limit = uintBitsToFloat(glassTextures.y);
+    ivec2 size = textureSize(prismTextures2D[nonuniformEXT(glassTextures.x)], 0);
     ivec2 origin = ivec2(glassTextures.z & 0xffffu, glassTextures.z >> 16u);
     ivec2 gridSize = ivec2(glassTextures.w & 0xffffu, glassTextures.w >> 16u);
     vec2 cell = gl_FragCoord.xy / viewport.xy * vec2(gridSize) - 0.5;
@@ -14,6 +15,38 @@ vec4 glassReflection()
     float depth = 1.0 / gl_FragCoord.w;
     float tolerance = 0.02 * depth;
     vec4 result = vec4(0.0);
+    vec2 gridStep = viewport.xy / vec2(gridSize);
+    vec2 inverseDepthSlope = vec2(dFdx(gl_FragCoord.w), dFdy(gl_FragCoord.w)) * gridStep;
+    if (roughness > 0.1)
+    {
+        if (roughness >= limit)
+            return vec4(0.0);
+
+        // A two-cell tent reuses nearby samples along the current pane, preserving the share
+        // of rays that miss. Predict inverse depth along the pane before rejecting other layers.
+        for (int y = -1; y <= 2; y++)
+        {
+            for (int x = -1; x <= 2; x++)
+            {
+                ivec2 offset = ivec2(x, y);
+                ivec2 texel = clamp(base + offset, ivec2(0), gridSize - 1) - origin;
+                if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, size)))
+                    continue;
+
+                vec4 tap = texelFetch(prismTextures2D[nonuniformEXT(glassTextures.x)], texel, 0);
+                if (tap.w >= 0.0 || tap.r < 0.0)
+                    continue;
+
+                vec2 delta = vec2(offset) - fraction;
+                vec2 weight = max(vec2(1.0) - 0.5 * abs(delta), vec2(0.0));
+                float inverseDepth = gl_FragCoord.w + dot(inverseDepthSlope, delta);
+                float compatible = clamp(1.0 - abs(tap.w * inverseDepth + 1.0) / 0.02, 0.0, 1.0);
+                result += vec4(tap.rgb, 1.0) * (0.25 * weight.x * weight.y * compatible);
+            }
+        }
+        return result * (1.0 - smoothstep(max(0.1, limit - 0.05), limit, roughness));
+    }
+
     for (uint corner = 0u; corner < 4u; corner++)
     {
         ivec2 offset = ivec2(corner & 1u, corner >> 1u);
@@ -21,7 +54,7 @@ vec4 glassReflection()
         if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, size)))
             continue;
 
-        vec4 tap = texelFetch(prismTexture2D(none, glassTextures.x, glassTextures.y), texel, 0);
+        vec4 tap = texelFetch(prismTextures2D[nonuniformEXT(glassTextures.x)], texel, 0);
         if (tap.w <= 0.0)
             continue;
 

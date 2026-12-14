@@ -26,6 +26,7 @@ PRISM_PUSH_CONSTANTS
     uvec4 passParams;      // Width and height of the frame, frame or sample index, flags.
 #ifdef TRACE_GLASS_LIGHTS
     uint glassLightIndex;
+    uint glassSampleFrame;
 #endif
 };
 

@@ -1728,10 +1728,12 @@ impl Renderer
 
                 let volume = probes.irradiance.isValid() ? me.globalIllumination.probeVolumeIndex() : 0
                 let localLights = try me.glassReflectionLights.prepare(me.device, me.rayScene.frameLocalLights.toSlice())
+                let sampleFrame = antiAliasing or temporalUpscaling ? cast(u32, me.temporal.frameIndex & 4095) : 0
                 glassReflections = GlassReflectionPass{pipeline: me.glassReflectionPipeline,
-                                                       constants: {me.rayScene.constants(), localLights}}
+                                                       constants: {me.rayScene.constants(), localLights, sampleFrame}}
                 transparentPass.reflections = glassReflections.declare(graph, top, probes, volume, width, height,
                                                                        me.settings.tracedReflections, glassBounds, frame.viewProjection)
+                transparentPass.frame.glassTextures[1] = glassReflections.constants.trace.passTables[2]
                 transparentPass.frame.glassTextures[2] = glassReflections.grid[0]
                 transparentPass.frame.glassTextures[3] = glassReflections.grid[1]
                 recorders.add(ref glassReflections)
@@ -2021,6 +2023,8 @@ impl Renderer
 
                 // The second copy includes the rear refraction and any alpha in front of it.
                 rearPane = transparentPass
+                // The reflection grid belongs to the nearest pane.
+                rearPane.reflections = {}
                 rearPane.paneDepth = paneDepth
                 rearPane.paneClip = .RearGlass
                 rearPane.rearDepth = rearDepth

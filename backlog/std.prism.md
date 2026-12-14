@@ -819,6 +819,21 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   drops from 1.87 to 1.40 ms with 128 remote lights added. The single-light pass takes
   1.25 ms in both versions, and a compact group of 129 off-screen lights goes from 2.23 to
   2.27 ms. The two versions produce identical pixels in the four paired workloads.
+- The foremost glass now traces a GGX sample above roughness 0.1 within its existing ray grid.
+  Four neighboring cells cover different strata, which rotate when the view accumulates frames.
+  The forward resolve uses a depth-aware tent for the glossy samples and fades to the probe or
+  environment reflection between roughness 0.25 and 0.30 at the default limit. A missed ray
+  leaves its share to that fallback. The smooth glass keeps its four-tap resolve. The rear pane
+  uses its probe and environment fallback because the grid represents the nearest pane.
+- The direct transmission lobe now requires light behind the glass and beyond the refraction
+  exit. The two placements of the punctual control isolate that lobe from specular reflection.
+  In the off-screen panel view at roughness 0.18, the mean red signal above green and blue in
+  the central patch rises from 0 to 81 display codes. Cycles gives 84 with the same camera and
+  lamp. Finer contours still vary between frames, and dense or rougher glass needs a resolve
+  that can follow the reflected hit through motion.
+- At 800x500 on software Vulkan, the median sum of the glass passes for the roughness 0.18
+  control is 11.20 ms before and 13.62 ms after. For the 32-pane control at 384x384 the sum is
+  220.37 and 208.33 ms. The refrigerator's opaque forward medians are 35.08 and 35.10 ms.
 - Progress: with the G-buffer available, transmission reads its opaque depth at the projected
   exit. A sample in front of the glass falls back to the unobstructed view at the entry pixel.
   The Vulkan regression moves a red card from in front of a clear pane to behind its exit point.

@@ -733,6 +733,12 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     Swag.require(dark.r < 3 and lit.r > 20 and lit.g < 3 and lit.b < 3,
                  "the glass misses the red panel in its reflection")
 
+    scene.materials[0].roughness = 0.18
+    let frosted = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    Swag.require(frosted.r > 20 and frosted.g < 3 and frosted.b < 3,
+                 "the rough glass misses the red panel in its reflection")
+    scene.materials[0].roughness = 0
+
     // At the right edge, the small pane uses a cropped grid whose last workgroup is partial.
     const Width  = 127
     const Height = 129
@@ -830,6 +836,31 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     scene.nodes[source + 1].translation.y = 0
     let spotShadow = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
     Swag.require(spot.r > 30 and spotShadow.r < spot.r / 3, "the glass reflection misses the spot light or its shadow")
+}
+
+// Suppress the reflected lobe to isolate direct transmission through a rough thin pane.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect refractionRenderer(gpu, sky: 0)
+    renderer.settings.headlight = 0
+    renderer.settings.shadows.enabled = false
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{metallic: 0, roughness: 0.24, transmission: 1, specular: {factor: 0}})
+    addSquare(ref scene, 1, 0, 0)
+    scene.lights.add(Prism.Light{kind: .Point, intensity: 25})
+    scene.nodes.add(Prism.Node{light: 0, translation: {0.85, 0, 0.8}})
+    scene.roots.add(1)
+
+    let front = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    scene.nodes[1].translation.z = -0.8
+    let rear = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(64, 64)
+    Console.printf("punctual light through rough glass: front %, rear %\n", front.r, rear.r)
+    Swag.require(front.r < 3 and rear.r > 20, "direct transmission accepts light from the viewer's side of the glass")
 }
 
 // A closed volume can see the lighting environment through its exit surface. The two

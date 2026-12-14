@@ -807,8 +807,6 @@ ScreenLighting screenLighting()
             result.diffuse  = true;
         }
     }
-#elif defined(PASS_TRANSPARENT) && defined(MATERIAL_TRANSMISSION)
-    result.reflection = glassReflection();
 #endif
     return result;
 }
@@ -955,6 +953,9 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     vec3  baseColor = m.baseColor.rgb;
 
     ScreenLighting screen = screenLighting();
+#if defined(PASS_TRANSPARENT) && defined(MATERIAL_TRANSMISSION)
+    screen.reflection = glassReflection(m.perceptualRoughness);
+#endif
     vec3 diffuseNormal = m.bentNormal;
     float nearSpecular = 1.0;
     vec3 nearEmission = vec3(0.0);
@@ -1291,16 +1292,24 @@ vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
 #ifdef MATERIAL_TRANSMISSION
     {
         // Light that crosses the volume reaches the viewer through the refracted lobe.
-        vec3  ray       = volumeTransmissionRay(n, v, m.thickness, m.ior);
-        vec3  through   = normalize(li.toLight - ray);
-        vec3  mirrored  = normalize(through + 2.0 * n * dot(-through, n));
-        vec3  hm        = halfDirection(v, mirrored);
-        float roughness = max(applyIorToRoughness(m.alphaRoughness, m.ior), DirectMinAlpha);
-        float lobe      = distributionGgx(clamp(dot(n, hm), 0.0, 1.0), roughness) * visibilityGgx(clamp(dot(n, mirrored), 0.0, 1.0), nv, roughness);
-        vec3  refracted = li.intensity * baseColor * lobe;
+        vec3 refracted = vec3(0.0);
+        if (dot(m.ng, li.l) < 0.0)
+        {
+            vec3 ray = volumeTransmissionRay(n, v, m.thickness, m.ior);
+            vec3 toLight = li.toLight - ray;
+            if (dot(m.ng, toLight) < 0.0)
+            {
+                vec3  through   = normalize(toLight);
+                vec3  mirrored  = normalize(through + 2.0 * n * dot(-through, n));
+                vec3  hm        = halfDirection(v, mirrored);
+                float roughness = max(applyIorToRoughness(m.alphaRoughness, m.ior), DirectMinAlpha);
+                float lobe      = distributionGgx(clamp(dot(n, hm), 0.0, 1.0), roughness) * visibilityGgx(clamp(dot(n, mirrored), 0.0, 1.0), nv, roughness);
+                refracted = li.intensity * baseColor * lobe;
 #ifdef MATERIAL_VOLUME
-        refracted = applyVolumeAttenuation(refracted, length(ray), m.attenuationColor, m.attenuationDistance);
+                refracted = applyVolumeAttenuation(refracted, length(ray), m.attenuationColor, m.attenuationDistance);
 #endif
+            }
+        }
         diffuse = mix(diffuse, refracted, m.transmissionFactor);
     }
 #endif

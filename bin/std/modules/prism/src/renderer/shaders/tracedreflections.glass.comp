@@ -1,4 +1,4 @@
-// Traces the mirror lobe of the foremost clear surface. The shared grid bounds the number
+// Traces the reflection lobe of the foremost transmitting surface. The shared grid bounds the number
 // of primary and reflection rays independently of the size and overlap of the glass draws.
 layout(local_size_x = 8, local_size_y = 8) in;
 PRISM_IMAGE(rgba16f, image2D, glassReflectionOutput);
@@ -113,15 +113,30 @@ vec4 traceGlassReflection(uvec2 cell)
         (!receiver.front && (traceMaterialFlags(receiver.material) & TraceMaterialDoubleSided) == 0u))
         return vec4(0.0);
 
-    vec3 reflected = reflect(direction, receiver.normal);
+    bool glossy = receiver.roughness > 0.1;
+    float depth = (traceFrame.viewProjection * vec4(receiver.position, 1.0)).w;
+    vec4 miss = glossy ? vec4(-1.0, 0.0, 0.0, -depth) : vec4(0.0);
+    vec3 halfVector = receiver.normal;
+    if (glossy)
+    {
+        mat3 tangent = tangentFrame(receiver.normal);
+        float alpha = receiver.roughness * receiver.roughness;
+        vec3 localView = transpose(tangent) * -direction;
+        // The four taps of the forward lookup cover different strata. Rotate them across frames.
+        uvec2 phase = uvec2(glassSampleFrame, glassSampleFrame >> 1u);
+        vec2 stratum = vec2((cell ^ phase) & 1u);
+        vec2 samplePoint = 0.5 * (stratum + sampleNoise(ivec2(cell), glassSampleFrame, 11u));
+        halfVector = tangent * sampleVisibleNormal(localView, alpha, samplePoint);
+    }
+    vec3 reflected = reflect(direction, halfVector);
     if (dot(reflected, receiver.geometric) <= 0.0)
-        return vec4(0.0);
+        return miss;
 
     traceGuard = vec4(receiver.geometric, 1.0);
     vec3 start = traceOffset(receiver.position, receiver.geometric, reflected);
     TraceHit target = traceHardware(start, reflected, uintBitsToFloat(passTables.y), false);
     if (target.instance == TraceNone || (glassHitFlags(target) & TraceSpecularTransmission) != 0u)
-        return vec4(0.0);
+        return miss;
 
     TraceSurface surface = traceSurface(target, reflected);
     vec3 radiance = vec3(0.0);
@@ -133,7 +148,8 @@ vec4 traceGlassReflection(uvec2 cell)
         radiance = glassDirectLight(surface, -reflected) + reflectedIndirectLight(surface, -reflected);
     }
 
-    float depth = (traceFrame.viewProjection * vec4(receiver.position, 1.0)).w;
+    if (glossy)
+        return vec4(clamp(radiance, vec3(0.0), vec3(60000.0)), -depth);
     return vec4(min(radiance, vec3(60000.0)), depth);
 }
 

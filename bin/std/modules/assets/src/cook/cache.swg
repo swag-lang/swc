@@ -511,6 +511,12 @@ impl Cache
             // A range outside its file, or a file that cannot be read, fails the read and the
             // lookup with it.
             let size = input.size != Swag.U64.Max ? input.size : (stamp.size > input.offset ? stamp.size - input.offset : 0)
+            var identity: Array!{u8}
+            appendValue(ref identity, stamp)
+            appendValue(ref identity, input.offset)
+            appendValue(ref identity, input.size)
+            identity.add(input.path.toSlice())
+
             var job: Array!{u8}
             appendValue(ref job, stamp)
             appendValue(ref job, hashedAt)
@@ -537,7 +543,7 @@ impl Cache
                                        offset: input.offset,
                                        size: Math.max(size, 1),
                                        priority: priority,
-                                       key: Hash.xxHash64(job.toSlice()),
+                                       key: Hash.xxHash64(identity.toSlice()),
                                        decode: hash,
                                        parameters: job.toSlice()}))
         }

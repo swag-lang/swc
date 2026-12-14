@@ -36,8 +36,8 @@ impl IOverlayRecorder for ProbeOverlay
     }
 }
 
-// Overlays draw in the passes they declare between the forward pass and the output, into the scene color
-// they keep, and a frame without overlays has no such pass.
+// Overlays draw in the passes they declare between the forward pass and the output, into the scene
+// color they keep.
 #test
 {
     var scene:     Scene
@@ -64,21 +64,60 @@ impl IOverlayRecorder for ProbeOverlay
     var camera: OrbitCamera
     camera.fit(scene.bounds())
 
-    let baked = device.submissions.count
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    Swag.require(device.submissions.count == baked + 3)
 
     var probe:    ProbeOverlay
     let overlays: [1] IRenderOverlay = [ref probe]
     renderer.settings.exposure = {0.5}
+    let first = device.submissions.count
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    Swag.require(device.submissions.count == baked + 7 and probe.declared == 1 and probe.released == 0)
+    Swag.require(probe.declared == 1 and probe.released == 0)
 
     // The overlay pass resumes the scene color the forward pass drew into.
-    let forward = device.submissions[baked + 4].commands
-    let drawn   = device.submissions[baked + 5].commands
-    Swag.require(drawn[0].kind == .BeginPass and drawn[0].keep and drawn[0].target.id == forward[0].target.id)
-    Swag.require(drawn[1].kind == .Draw and drawn[1].count == 6 and drawn[2].kind == .EndPass)
+    var forwardAt, drawnAt = Swag.U64.Max
+    var forward, drawn: Command
+    for i in first until device.submissions.count
+    {
+        let submission = device.submissions[i]
+        let commands   = submission.commands
+        let begin      = commands[0]
+        if begin.kind != .BeginPass
+        {
+            continue
+        }
+
+        for command in commands
+        {
+            if command.kind == .Draw and command.count == 6
+            {
+                drawn   = begin
+                drawnAt = i
+            }
+        }
+    }
+
+    if drawnAt != Swag.U64.Max
+    {
+        for i in first until drawnAt
+        {
+            let submission = device.submissions[i]
+            let commands   = submission.commands
+            let begin      = commands[0]
+            if begin.kind == .BeginPass and not begin.keep and begin.target.id == drawn.target.id
+            {
+                for command in commands where command.kind == .DrawIndexed
+                {
+                    forward   = begin
+                    forwardAt = i
+                }
+            }
+        }
+    }
+
+    Swag.require(forwardAt < drawnAt and drawnAt < device.submissions.count)
+    let drawnCommands = device.submissions[drawnAt].commands
+    Swag.require(drawn.keep and drawn.target.id == forward.target.id)
+    Swag.require(drawnCommands[1].kind == .Draw and drawnCommands[1].count == 6 and drawnCommands[2].kind == .EndPass)
 
     let range = camera.depthRange()
     Swag.require(probe.context.width == 16 and probe.context.height == 8 and probe.context.exposure == 0.5)

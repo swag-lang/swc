@@ -114,7 +114,7 @@ impl IRenderPass for TransmissionCopyPass
             commands.beginTexturePass({copy}, {})
             commands.setPipeline(.pipeline)
             commands.setUniforms(0, .uniforms)
-            commands.setTexture(0, graph.target(.sceneColor))
+            bindColor(graph, commands, 0, .sceneColor)
             commands.draw(3)
             commands.endPass()
 

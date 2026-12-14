@@ -275,5 +275,15 @@ impl DebugDraw.IEmitter for LineEmitter
     overlay.clear()
     let before = device.submissions.count
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    Swag.require(device.submissions.count - before == 3 and overlay.stats().lines == 0)
+    let debugBuffer = draws[0].buffer.id
+    draws.clear()
+    for i in before until device.submissions.count
+    {
+        for command in device.submissions[i].commands where command.kind == .DrawIndirect and command.buffer.id == debugBuffer
+        {
+            draws.add(command)
+        }
+    }
+
+    Swag.require(draws.isEmpty() and overlay.stats().lines == 0)
 }

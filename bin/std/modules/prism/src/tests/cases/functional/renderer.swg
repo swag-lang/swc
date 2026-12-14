@@ -807,6 +807,44 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     Swag.require(recordedDraws(device)[0].pipeline == plain.id)
 }
 
+// A change of light shape or shadow setting selects the matching forward pipeline for the view.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+    scene.lights.add(Light{kind: .Point})
+    scene.nodes.add(Node{light: 0})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
+    renderer.settings.shadows.enabled     = false
+
+    const PointLightsOnly = "#define PRISM_POINT_LIGHTS_ONLY\n"
+    render(ref device, ref renderer, ref scene)
+    let pointPipeline = recordedDraws(device)[0].pipeline
+    Swag.require(device.pipeline(pointPipeline).fragment.contains(PointLightsOnly))
+
+    scene.lights[0].kind = .Spot
+    render(ref device, ref renderer, ref scene)
+    Swag.require(not device.pipeline(recordedDraws(device)[0].pipeline).fragment.contains(PointLightsOnly))
+
+    scene.lights[0] = Light{kind: .Point, radius: 0.1}
+    render(ref device, ref renderer, ref scene)
+    Swag.require(not device.pipeline(recordedDraws(device)[0].pipeline).fragment.contains(PointLightsOnly))
+
+    scene.lights[0].radius = 0
+    renderer.settings.shadows.enabled = true
+    render(ref device, ref renderer, ref scene)
+    Swag.require(not device.pipeline(recordedDraws(device)[0].pipeline).fragment.contains(PointLightsOnly))
+
+    renderer.settings.shadows.enabled = false
+    render(ref device, ref renderer, ref scene)
+    Swag.require(recordedDraws(device)[0].pipeline == pointPipeline)
+}
+
 // With the solar sky disabled, the first frame without an environment bakes the studio once;
 // a renderer whose caller set an environment before its first frame never bakes the studio.
 #test

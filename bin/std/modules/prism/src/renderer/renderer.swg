@@ -269,6 +269,7 @@ struct Renderer
     lightGrid:          LightGrid                   // Lights of the current frame, by cluster.
     retainShadowAtlas:  bool                        // A View owns the world and invalidates the atlas whenever it poses it.
     punctualOnly:       bool                        // The frame has only punctual lights and a black environment.
+    pointLightsOnly:    bool                        // The frame has only punctual point lights and does not draw shadow maps.
     thinShadows:        bool                        // The uploaded scene includes casters that filter direct light.
     rayStructures:      RayTracingScene             // Acceleration structures of `rayScene`, on devices with ray queries.
     postProcessing:     bool                        // Whether the current frame runs `post`.
@@ -3440,6 +3441,10 @@ private impl Renderer
         if .lighting and shades and not .settings.shadows.enabled
         {
             key.bits |= ShaderKey.NoShadowMapsBit
+            if .pointLightsOnly
+            {
+                key.bits |= ShaderKey.PointLightsOnlyBit
+            }
         }
 
         if let device = .deferredPipelines where pass != .Picking
@@ -3494,6 +3499,11 @@ private impl Renderer
         if lights and key.has(ShaderKey.NoShadowMapsBit)
         {
             defines += "#define PRISM_NO_SHADOW_MAPS\n"
+        }
+
+        if lights and key.has(ShaderKey.PointLightsOnlyBit)
+        {
+            defines += "#define PRISM_POINT_LIGHTS_ONLY\n"
         }
 
         if lights and (key.has(ShaderKey.FilteredLightBit) or key.bits == key.fallback().bits)
@@ -4500,19 +4510,26 @@ private impl Renderer
     mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, picking: bool, advanceLevels: bool = true) fail
     {
         // Coverage and the set of light integrals select the forward pipelines.
-        let multisample  = .settings.samples > 1
-        var punctualOnly = .settings.environmentIntensity == 0 and not .frameSun().live
+        let multisample     = .settings.samples > 1
+        let hasSun          = .settings.solarSky.enabled and not .settings.neutralLighting and .solarSun.live
+        var punctualOnly    = .settings.environmentIntensity == 0 and not hasSun
+        var pointLightsOnly = .lighting and not .settings.neutralLighting and not .settings.shadows.enabled and
+                             not hasSun and world.lightCount() > 0
         for light in world.lights.records where light.live
         {
             if light.extentX > 0 or light.kind == .Tube or light.kind == .Rect or light.kind == .Disk
             {
-                punctualOnly = false
+                punctualOnly    = false
+                pointLightsOnly = false
                 break
             }
+
+            pointLightsOnly = pointLightsOnly and light.kind == .Point
         }
 
-        .multisample  = multisample
-        .punctualOnly = punctualOnly
+        .multisample     = multisample
+        .punctualOnly    = punctualOnly
+        .pointLightsOnly = pointLightsOnly
 
         .drawKeys.clear()
         .transparentKeys.clear()

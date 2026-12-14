@@ -123,6 +123,27 @@ at 1,000 and 10,000 lights and with 100 mixed point, spot, area and directional 
 The production Release build passed 27 focused functional tests and all 15 Vulkan lighting
 tests, including rendered comparisons with shadow maps on and off.
 
+### Specializing forward shaders for punctual point lights
+
+In a view with shadow maps disabled and only punctual point lights, the forward shader reads
+two texels per light for position, range and intensity. The Release A/B build from `4974a33ebc`
+used the previously optimized shadow-map-free shader as its control. Both arms disabled the solar
+sky. Each run rendered 150 frames at 1280 × 720 and retained 120 timing samples.
+
+| Lights | Span | Control A | Specialized A | Specialized B | Control B |
+|---:|---|---:|---:|---:|---:|
+| 1,000 | Forward | 0.54 / 1.01 | 0.41 / 2.18 | 0.41 / 0.67 | 0.53 / 2.35 |
+| | Frame | 1.82 / 4.81 | 1.77 / 5.04 | 1.73 / 4.50 | 1.86 / 4.95 |
+| 10,000 | Forward | 3.65 / 6.03 | 2.47 / 4.77 | 2.43 / 4.89 | 3.70 / 5.96 |
+| | Frame | 6.32 / 9.66 | 5.20 / 8.28 | 5.31 / 8.98 | 6.33 / 9.46 |
+
+The table gives median / p95 in milliseconds. At 10,000 lights, forward medians fell by 32–34%
+and frame medians by 16–18%. All timed PNGs matched byte for byte within each light count.
+Low-exposure captures with Vulkan validation also matched, including a 1,000-light scene with
+environment lighting and the mixed-light control.
+The production Release build passed 28 focused functional tests and all 15 Vulkan lighting
+tests. The pipeline test covers a spot, a sized point and toggling shadow maps in the same renderer.
+
 ## Reproduce
 
 From the checkout on Windows, build the scale driver under an external directory. The terrain

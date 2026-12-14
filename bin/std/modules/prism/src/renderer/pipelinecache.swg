@@ -57,6 +57,7 @@ impl ShaderKey
     const SamplesMask     = 127_u64 << SamplesShift
     const AlphaCaptureBit = 1_u64 << 60      // Extends the pass field for the alpha capture.
     const NoShadowMapsBit = 1_u64 << 61      // Shading with shadow maps disabled for the view.
+    const PointLightsOnlyBit = 1_u64 << 62   // Every light in the unshadowed view is a punctual point light.
 
     // Bits that come from the primitive's vertex streams.
     const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)

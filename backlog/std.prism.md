@@ -3564,11 +3564,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 - Evidence: `RenderSettings.solarSky` supplies a Preetham clear sky and an attenuated directional
   sun to raster and traced lighting. At noon it follows the first authored directional light's
-  bearing. It has no view-dependent atmospheric scattering along the ray to geometry, so
-  Sponza's court shows no light shafts or depth haze.
+  bearing. It has no view-dependent atmospheric scattering along the ray to geometry.
+- Evidence: `RenderSettings.volumetricFog` (off by default) keeps height fog in a froxel volume
+  (16-pixel columns, 64 slices at High), lit by the sun through its shadow cascades and by the
+  environment's average radiance, reprojected each frame, integrated front to back and composited
+  over the opaque scene. On lavapipe at 480x270 its three passes take about 6 ms of Sponza's frame.
+  Local lights, the probes and transparent surfaces do not see it, and its noise does not move.
 - Next: add atmospheric transmittance, multiple scattering and aerial perspective after Hillaire
-  (2020). Add a froxel volume lit by the sun through its shadow map and by the probes, integrated
-  front to back and applied to opaque and transparent surfaces.
+  (2020). Light the froxels with the clustered local lights and the probes, and let the forward and
+  transparent passes read the integrated volume at their depth instead of the opaque composite.
 - Done when: Sponza shows haze over distance and light shafts through the arcades at noon and in
   the afternoon, with the same atmosphere lighting opaque and transparent surfaces.
 - Related: std.prism.022, std.prism.023, std.prism.031

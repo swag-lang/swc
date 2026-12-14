@@ -70,17 +70,18 @@ struct ScreenBinding
 struct ScreenDispatch
 {
     pipeline:     PipelineHandle
-    constants:    [24] u32
+    constants:    [32] u32
     bindings:     [12] ScreenBinding
     bindingCount: u32
     groupsX:      u32
     groupsY:      u32
+    groupsZ:      u32 = 1     // Groups along a third axis, for a pass over a volume.
 }
 
 impl ScreenDispatch
 {
     // Bytes of push constants of every screen-space compute pipeline.
-    const PushConstantBytes = 96_u32
+    const PushConstantBytes = 128_u32
 
     // Returns a dispatch of `pipeline` over `width` by `height` texels, with the push constants
     // `constants`, in groups of eight by eight.
@@ -123,7 +124,7 @@ impl IRenderPass for ScreenDispatch
 
         commands.setPipeline(.pipeline)
         commands.setPushConstants(constants)
-        commands.dispatch(.groupsX, .groupsY)
+        commands.dispatch(.groupsX, .groupsY, .groupsZ)
     }
 }
 

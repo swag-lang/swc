@@ -112,6 +112,7 @@ struct GpuMemoryBudgetError
 // its record of resource states through the barriers of a submission in list order; a submission
 // of several lists then translates them as parallel jobs, each into a command buffer of its own
 // command pool.
+#[Swag.ReflectPublic]
 struct VulkanDevice
 {
     loader:               *const Loader     // The loader of the process.

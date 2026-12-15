@@ -418,6 +418,7 @@ struct FontMapPosition
     character: rune
 }
 
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

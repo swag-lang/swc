@@ -49,6 +49,7 @@ func viewerPlugin()->Viewer.Plugin
 }
 
 // The HTML viewer: the document view and its zoom readout.
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

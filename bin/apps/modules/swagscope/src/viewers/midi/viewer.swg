@@ -92,6 +92,7 @@ internal const KeyboardWidths: [3] f32 = [56, 72, 112]
 private func addViewerOptions(grid: *PropertiesCtrl, section: string) => grid.addStruct(g_ViewerSettings, section)
 
 // Presents a Standard MIDI File as a piano roll, with a track filter and a zoom menu.
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

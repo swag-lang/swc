@@ -863,6 +863,7 @@ private struct TnsFilter
     lpc:       [13] f64
 }
 
+#[Swag.ReflectPublic]
 private struct AacCodec
 {
     using base: Codec

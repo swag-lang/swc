@@ -304,6 +304,7 @@ func readSleb128(bytes: [..] const u8)->VarintRead
 // The view owns the grid the bytes are read in and the compact command group the host places in
 // its action bar. Everything below streams — no part of this view ever holds more than one window
 // of the file.
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

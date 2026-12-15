@@ -187,7 +187,7 @@ struct BaselineBlock
 // Decodes baseline and progressive JPEG image data.
 //
 // The decoder is opaque and reusable only through its public decoding operations.
-#[Opaque]
+#[Opaque, Swag.ReflectPublic]
 internal struct Decoder
 {
     // Decoding state of one image: the entropy-coded bit cursor, the frame and scan tables,

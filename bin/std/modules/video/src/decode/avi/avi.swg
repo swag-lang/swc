@@ -585,6 +585,7 @@ private impl AudioFormat
 // JPEG frame is a complete JPEG image and is decoded by the Pixel image codec, so both modules read
 // the same pictures. A coded stream is driven by the same picture decoders the other containers
 // use. PCM sound chunks remain in file order and stream through their own std/audio cursor.
+#[Swag.ReflectPublic]
 struct Decoder
 {
     internal

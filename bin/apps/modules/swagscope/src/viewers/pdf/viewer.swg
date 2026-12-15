@@ -418,6 +418,7 @@ func detailsText(facts: *const DocumentFacts)->String
 }
 
 // The PDF viewer: the page view, its page and zoom controls, and the document outline.
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd:        Wnd

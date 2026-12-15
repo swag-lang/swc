@@ -352,7 +352,7 @@ internal struct FrameSlot
 // Every frame is measured by the renderer's [[Prism.FrameProfiler]]: each job above, the
 // recording of each pass and the submission on the CPU, each pass on the GPU, and
 // [[Prism.Renderer.frameStats]] reports the last frame whose GPU results came back.
-#[Swag.NoCopy]
+#[Swag.NoCopy, Swag.ReflectPublic]
 struct Renderer
 {
     public settings: RenderSettings     // Lighting, exposure, tone mapping and anti-aliasing of following frames.

@@ -16,6 +16,7 @@ private const WppWaiting = 0x8000_0000_u32
 // The row borrows all picture-wide storage from `owner`, while `worker` owns the arithmetic,
 // prediction, coefficient, and transform scratch that makes reconstruction independent. HEVC
 // lets a row advance once the row above is two coding tree blocks ahead.
+#[Swag.ReflectPublic]
 private struct WppRowJob
 {
     using base:    Swag.Task

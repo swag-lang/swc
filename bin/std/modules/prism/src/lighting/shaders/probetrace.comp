@@ -1,10 +1,11 @@
 // Traces the rays of the probes this frame updates, one invocation per ray, and stores what each
 // brings back: the light the hit surface sends toward the probe, from its emission, the direct
 // light of the scene's lights, and the irradiance the probes give it, which is every further
-// bounce; the environment on a miss. The pass dispatches twice, through the arguments of the
-// schedule: first the probes listed to trace every ray, then, with the target push constant set,
-// the inactive probes listed to trace their fixed rays only, so that they wake up when the scene
-// changes around them.
+// bounce; the environment on a miss. Beside it, the share of that light that does not come from
+// the probes: the emission and the direct light at a hit, the environment on a miss. The pass
+// dispatches twice, through the arguments of the schedule: first the probes listed to trace every
+// ray, then, with the target push constant set, the inactive probes listed to trace their fixed
+// rays only, so that they wake up when the scene changes around them.
 
 // The probe rays and the shadow rays they launch share the scene's traced geometry.
 layout(local_size_x = 32, local_size_y = 1) in;
@@ -108,7 +109,8 @@ void main()
     vec3     emission = vec3(0.0);
     if (hit.instance == TraceNone)
     {
-        result = vec4(placing ? vec3(0.0) : traceEnvironmentRadiance(direction), ProbeMissDistance);
+        emission = placing ? vec3(0.0) : traceEnvironmentRadiance(direction);
+        result = vec4(emission, ProbeMissDistance);
     }
     else
     {
@@ -170,7 +172,10 @@ void main()
                     transmitted += probeSkyRadiance(s.position, -s.geometric, -s.normal, hit.instance, random) * (1.0 - back.a);
                 outgoing += transmittance * transmitted;
             }
-            result = vec4(emission + outgoing + probeDirectRadiance(s, hit.instance, reflectance, transmittance), hit.t);
+            // The emission and the direct light are whole from the first update; only the
+            // bounces the probes give grow as the probes converge.
+            emission += probeDirectRadiance(s, hit.instance, reflectance, transmittance);
+            result = vec4(emission + outgoing, hit.t);
         }
     }
 

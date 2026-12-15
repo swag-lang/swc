@@ -355,8 +355,12 @@ void main()
         }
 
         // Transparent draws have no motion vectors. Store their influence in the
-        // spare weight channel, so a departing surface also releases its history.
-        keep = 1.0 - max(reactive, previousLock.w);
+        // spare weight channel, so a departing surface also releases its history. A transparent
+        // surface that stays where it was, over a still pixel, leaves the history right: it
+        // releases it only as it moves with the pixel, or where its mask changed.
+        float settling = smoothstep(0.0, 0.25, length(motion * renderSize));
+        float moved    = max(settling, smoothstep(0.05, 0.25, abs(reactive - previousLock.w)));
+        keep = 1.0 - max(surfaceReactive, max(reactive, previousLock.w) * moved);
         lifetime *= keep;
         float lock = moving && !holds ? 0.0 : clamp(lifetime * 4.0, 0.0, 1.0);
 

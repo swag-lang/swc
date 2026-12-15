@@ -1,33 +1,15 @@
 // Reconstruction of the surface of one pixel of the visibility buffer (std.prism.028), inserted
-// in the resolve permutations of the forward fragment stage after the prelude.
+// in the resolve permutations of the forward fragment stage after the prelude and
+// visibilitydraws.glsl.
 //
 // The visibility pass stores, at each pixel, the position of the nearest draw in the pass and the
-// triangle of that draw (Prism.VisibilityPass). The resolve fetches the three vertices of the
+// triangle of that draw (Prism.VisibilityPass); a software-rasterized frame names them in its
+// 64-bit buffer instead (Prism.VisibilityRaster). The resolve fetches the three vertices of the
 // triangle from the storage entries of its primitive, rebuilds the perspective-correct
 // barycentrics of the pixel center and their screen derivatives, and fills the inputs the forward
 // stage would have interpolated. The material functions then shade it unchanged: their texture
 // reads take the analytic gradients instead of those of the pixel quad, whose neighbours may lie
 // on other triangles, and their material record is the one of the pixel's draw.
-
-// What the resolve reads of one draw of the visibility pass, as Prism.VisibilityDraw packs it.
-struct VisibilityDraw
-{
-    uint instance;      // Draw record of its instance.
-    uint material;      // Material record.
-    uint vertices;      // Buffer table entries of the first vertex stream, of the indices and of the second stream.
-    uint indices;
-    uint extras;
-    uint extraStride;   // Floats per vertex of the second stream.
-    uint group;         // Resolve permutation that shades it, zero when the forward pass does.
-    uint unused;
-};
-
-PRISM_BUFFER(VisibilityDraws) { VisibilityDraw draws[]; } PRISM_BUFFER_INSTANCE(prismVisibilityDraws);
-PRISM_BUFFER(VisibilityFloats) { float values[]; } PRISM_BUFFER_INSTANCE(prismVisibilityFloats);
-PRISM_BUFFER(VisibilityIndices) { uint values[]; } PRISM_BUFFER_INSTANCE(prismVisibilityIndices);
-
-// Floats of one vertex of the first stream: position, normal, first coordinates, tangent.
-const uint VisibilityVertexFloats = 12u;
 
 // The surface the forward stage would have interpolated (forward.frag).
 vec3 worldPosition;
@@ -150,24 +132,45 @@ vec4 visibilityVec4(uint entry, uint index)
 // Returns false when no draw covers the pixel or another permutation shades its draw.
 bool resolveVisibility()
 {
-    uvec2 stored = texelFetch(prismUTexture2D(prismPush.visibility.x), ivec2(gl_FragCoord.xy), 0).rg;
-    if (stored.x == 0u)
-        return false;
+    // A software-rasterized frame names the surface of each pixel in its 64-bit buffer
+    // (visibilitydraws.glsl), the others in the visibility texture: the draw position stored plus
+    // one, above the bit of the face seen, then the triangle.
+    uint position;
+    uint triangle;
+    if (prismPush.visibilityRaster.x != 0u)
+    {
+        ivec2 pixel  = ivec2(gl_FragCoord.xy);
+        uvec2 stored = prismBuffer(prismVisibilityTexels, prismPush.visibilityRaster.x).texels[uint(pixel.y) * prismPush.visibilityRaster.z + uint(pixel.x)];
+        if (stored.y == VisibilityEmpty)
+            return false;
 
-    // The draw position is stored plus one, above the bit of the face seen.
-    uint           position = (stored.x >> 1) - 1u;
-    VisibilityDraw draw     = prismBuffer(prismVisibilityDraws, prismPush.visibility.y).draws[position];
+        VisibilityTexel texel = visibilityTexel(stored.x, prismPush.visibilityRaster.y, prismPush.visibility.y);
+        position           = texel.position;
+        triangle           = texel.triangle;
+        resolveFrontFacing = texel.front;
+    }
+    else
+    {
+        uvec2 stored = texelFetch(prismUTexture2D(prismPush.visibility.x), ivec2(gl_FragCoord.xy), 0).rg;
+        if (stored.x == 0u)
+            return false;
+
+        position           = (stored.x >> 1) - 1u;
+        triangle           = stored.y;
+        resolveFrontFacing = (stored.x & 1u) != 0u;
+    }
+
+    VisibilityDraw draw = prismBuffer(prismVisibilityDraws, prismPush.visibility.y).draws[position];
     if (draw.group != prismPush.visibility.z)
         return false;
 
-    resolveMaterial    = draw.material;
-    resolveFrontFacing = (stored.x & 1u) != 0u;
+    resolveMaterial = draw.material;
 
     DrawRecord record = prismBuffer(prismDrawTables, prismPush.drawTable).records[draw.instance];
-    uint       first  = stored.y * 3u;
-    uvec3      corner = uvec3(prismBuffer(prismVisibilityIndices, draw.indices).values[first],
-                              prismBuffer(prismVisibilityIndices, draw.indices).values[first + 1u],
-                              prismBuffer(prismVisibilityIndices, draw.indices).values[first + 2u]);
+    uint       first  = triangle * 3u;
+    uvec3      corner = uvec3(prismBuffer(prismVisibilityWords, draw.indices).values[first],
+                              prismBuffer(prismVisibilityWords, draw.indices).values[first + 1u],
+                              prismBuffer(prismVisibilityWords, draw.indices).values[first + 2u]);
 
     vec3 positions[3];
     vec4 clips[3];

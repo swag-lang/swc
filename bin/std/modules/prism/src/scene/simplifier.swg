@@ -50,8 +50,8 @@ struct MeshSimplifier
     edges:      Array!{u64}      // Edges between vertices, as `low << 32 | high`, then the edges of one triangle both ways.
     seamFirsts: Array!{u32}      // First entry of each vertex in `seamEnds`, then the count of entries.
     seamEnds:   Array!{u32}      // Vertices each vertex shares an edge of one triangle with: its seam or border neighbours.
-    ringA:      Array!{u32}
-    ringB:      Array!{u32}
+    ringA:      Array!{u32}      // Neighbours of the vertex being collapsed.
+    ringB:      Array!{u32}      // One for each neighbour not yet seen around the destination, zero elsewhere.
 }
 
 // The quadric of a set of planes, `x^T A x + 2 b.x + c`, and the sum of their weights.
@@ -317,6 +317,7 @@ private impl MeshSimplifier
     mtd buildAdjacency()
     {
         let count = .positions.count
+        .ringB.resize(count)
         .firsts.clear()
         .firsts.resize(count + 1)
         for index in .indices
@@ -478,44 +479,48 @@ private impl MeshSimplifier
     // Returns the triangles around canonical vertex `vertex`.
     mtd const around(vertex: u32)->[..] const u32 => .adjacency.toSlice()[.firsts[vertex] until .firsts[vertex + 1]]
 
-    // Fills `ring` with the canonical vertices that share a triangle with canonical vertex
-    // `vertex`, each once.
-    mtd const ringOf(vertex: u32, ring: *Array!{u32})
-    {
-        ring.clear()
-        for triangle in .around(vertex)
-        {
-            for corner in 3
-            {
-                let other = .canonical[.indices[triangle * 3 + corner]]
-                if other != vertex and not ring.contains(other)
-                {
-                    ring.add(other)
-                }
-            }
-        }
-    }
-
-    // Reports whether collapsing canonical vertex `from` onto canonical vertex `onto` keeps the
-    // surface a surface: the vertices both see are exactly the far corners of the triangles of
-    // their edge.
+    // A collapse needs exactly two incident triangles and two distinct common
+    // neighbours. Mark the source ring by vertex so a wide fan takes linear time.
+    // Keep its list for the touched vertices of a successful collapse.
     mtd keepsTopology(from, onto: u32)->bool
     {
-        .ringOf(from, ref .ringA)
-        .ringOf(onto, ref .ringB)
-        var common = 0_u32
-        for vertex in .ringA where .ringB.contains(vertex)
-        {
-            common += 1
-        }
-
+        .ringA.clear()
         var shared = 0_u32
         for triangle in .around(from)
         {
-            for corner in 3 where .canonical[.indices[triangle * 3 + corner]] == onto
+            for corner in 3
             {
-                shared += 1
+                let vertex = .canonical[.indices[triangle * 3 + corner]]
+                if vertex == onto
+                {
+                    shared += 1
+                }
+
+                if vertex != from and not .ringB[vertex]
+                {
+                    .ringB[vertex] = 1
+                    .ringA.add(vertex)
+                }
             }
+        }
+
+        var common = 0_u32
+        for triangle in .around(onto)
+        {
+            for corner in 3
+            {
+                let vertex = .canonical[.indices[triangle * 3 + corner]]
+                if vertex != onto and .ringB[vertex]
+                {
+                    common += 1
+                    .ringB[vertex] = 0
+                }
+            }
+        }
+
+        for vertex in .ringA
+        {
+            .ringB[vertex] = 0
         }
 
         return shared == 2 and common == 2

@@ -195,7 +195,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   pairs starting at even indices all collided. Hashing the endpoints as a struct and reserving
   the edge table reduced the 320,000-triangle hierarchy build from 29.03 s to 1.77 s
   (median of three runs after the change, Linux Release, four CPU cores). The descriptor and
-  parts kept the same combined hash across all 3,375 clusters. The stress test
+  parts kept the same combined hash across all 3,375 clusters. The final simplification pass
+  alone then took 1.4 s on ten clusters. Marking common neighbours by vertex instead of
+  searching each ring brought the whole hierarchy to 0.37 s with the same hash. The stress test
   `renderer.meshcook.swg` times the hierarchy and the classic levels separately.
 - Next: shrink close-view reads. Try a tighter grouping, such as a graph partition that keeps
   the products of one group together, and smaller coarse pages. Share the vertices of a page

@@ -201,3 +201,28 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
         Swag.require(used.contains(vertexAt(x, 0, x >= 8)) and used.contains(vertexAt(x, Side, x >= 8)))
     }
 }
+
+// A fan has just one movable vertex. A triangle joining rim vertices 1 and 4
+// gives the first collapse a third common neighbour. The next candidate must
+// see a clean ring, even though its predecessor was rejected.
+#test
+{
+    const Rim = 256_u32
+    var positions: Array!{Vector3}
+    var indices:   Array!{u32}
+    positions.add(Vector3{})
+    for i in Rim
+    {
+        let angle = cast(f32, i) * (2 * ConstF32.Pi / Rim)
+        positions.add(Vector3{Math.cos(angle), Math.sin(angle), 0})
+        indices.add([0_u32, cast(u32, i + 1), cast(u32, (i + 1) % Rim + 1)])
+    }
+
+    positions.add(Vector3{2, 0, 0})
+    indices.add([1_u32, 4_u32, Rim + 1])
+    var simplifier = MeshSimplifier.create(positions.toSlice(), indices.toSlice())
+    Swag.require(simplifier.reduce(indices.count - 6, 0))
+    let reduced = simplifier.triangles()
+    Swag.require(reduced.count == indices.count - 6)
+    Swag.require(reduced[0] == 2 and reduced[1] == 3 and reduced[2] == 4)
+}

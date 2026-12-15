@@ -3,7 +3,7 @@
 using Core, Core.Math, Assets
 
 // Collect placements across distinct blocks so each source primitive is read,
-// simplified and remapped once. Only the current primitive needs decoded storage.
+// simplified and remapped once. Disk exports stage a small set of sources at a time.
 internal struct HlodInstance
 {
     group:     u64
@@ -137,8 +137,19 @@ internal func hlodLayout(source: *const Primitive, material: u32)->u64 fail
     return key
 }
 
-private func appendHlod(outputs: [..] HlodOutput, key: u64, source: *const Primitive, instances: [..] const HlodInstance,
-                        ratio, maxError: f32, diskCache: maybe *Cook.Cache) fail
+// Borrow resident geometry from the scene. Keep deferred geometry in the item
+// and resolve its address only after moving the item into the staging array.
+private struct HlodPrepared
+{
+    original:  maybe *const Primitive
+    decoded:   Primitive
+    key:       u64
+    instances: [..] const HlodInstance = []
+    vertices:  Array!{u32}
+    local:     Array!{u32}
+}
+
+private func prepareHlod(item: *HlodPrepared, source: *const Primitive, ratio, maxError: f32)
 {
     let wanted = Math.max(1_u64, cast(u64, cast(f64, source.triangleCount()) * ratio))
     let indices = source.indices.toSlice()
@@ -148,32 +159,70 @@ private func appendHlod(outputs: [..] HlodOutput, key: u64, source: *const Primi
         discard simplified.reduce(wanted * 3, maxError)
         if simplified.triangles().count
         {
-            try emitHlod(outputs, key, source, instances, simplified.triangles(), diskCache)
+            remapHlod(item, source.positions.count, simplified.triangles())
             return
         }
     }
 
-    try emitHlod(outputs, key, source, instances, indices, diskCache)
+    remapHlod(item, source.positions.count, indices)
 }
 
-private func emitHlod(outputs: [..] HlodOutput, key: u64, source: *const Primitive, instances: [..] const HlodInstance,
-                      indices: [..] const u32, diskCache: maybe *Cook.Cache) fail
+private func remapHlod(item: *HlodPrepared, count: u64, indices: [..] const u32)
 {
     // Compact all attribute streams with the same remap, in first-use order.
     var remap: Array!{u32}
-    var vertices, local: Array!{u32}
-    remap.resize(source.positions.count)
+    remap.resize(count)
     for index in indices
     {
         if not remap[index]
         {
-            vertices.add(index)
-            remap[index] = cast(u32, vertices.count)
+            item.vertices.add(index)
+            remap[index] = cast(u32, item.vertices.count)
         }
 
-        local.add(remap[index] - 1)
+        item.local.add(remap[index] - 1)
+    }
+}
+
+// Merge the sorted instance lists by block, visiting sources in cook-key
+// order within each block. Skip gaps without scanning the whole grid.
+private func flushHlod(items: *Array!{HlodPrepared}, outputs: [..] HlodOutput, diskCache: maybe *Cook.Cache) fail
+{
+    while true
+    {
+        var group = Swag.U64.Max
+        for ref item in items where item.instances.count
+        {
+            group = Math.min(group, item.instances[0].group)
+        }
+
+        if group == Swag.U64.Max
+        {
+            break
+        }
+
+        for ref item in items where item.instances.count and item.instances[0].group == group
+        {
+            var count = 1_u64
+            while count < item.instances.count and item.instances[count].group == group
+            {
+                count += 1
+            }
+
+            try emitHlod(outputs, item, item.instances[0 until count], diskCache)
+            item.instances = item.instances[count until item.instances.count]
+        }
     }
 
+    items.clear()
+}
+
+private func emitHlod(outputs: [..] HlodOutput, item: *const HlodPrepared,
+                      instances: [..] const HlodInstance, diskCache: maybe *Cook.Cache) fail
+{
+    let source = item.original orelse ref item.decoded
+    let vertices = item.vertices.toSlice()
+    let local = item.local.toSlice()
     var part: u64
     for instance, index in instances
     {
@@ -183,10 +232,9 @@ private func emitHlod(outputs: [..] HlodOutput, key: u64, source: *const Primiti
             continue
         }
 
-        // Instances of a group are consecutive within a source batch.
         if not index or instances[index - 1].group != instance.group
         {
-            part = output.partFor(key, source.texCoordSets.count)
+            part = output.partFor(item.key, source.texCoordSets.count)
         }
 
         let target = ref output.mesh.primitives[part]
@@ -328,6 +376,10 @@ internal impl HlodBuild
         }
 
         let diskCache: maybe *Cook.Cache = disk and cook.onDemand ? cache : null
+        const MaxStagedBytes = 8 * 1024 * 1024
+        const MaxSources = 16
+        var pending: Array!{HlodPrepared}
+        var stagedBytes: u64
         for ref batch in .batches
         {
             if cache
@@ -352,19 +404,45 @@ internal impl HlodBuild
                     fail Errors.BadParameterError{"HLOD requires a fixed material"}
                 }
 
-                var decoded: Primitive
+                var item = HlodPrepared{original: primitive, instances: batch.instances.toSlice()}
                 var source: *const Primitive = primitive
                 if not primitive.deferred.isEmpty()
                 {
-                    decoded = try readHlodSource(ref primitive.deferred)
-                    source = ref decoded
+                    item.original = null
+                    item.decoded = try readHlodSource(ref primitive.deferred)
+                    source = ref item.decoded
                 }
 
-                let key = try hlodLayout(source, primitive.material)
-                try appendHlod(outputs.toSlice(), key, source, batch.instances.toSlice(), ratio, maxError, diskCache)
+                item.key = try hlodLayout(source, primitive.material)
+                prepareHlod(ref item, source, ratio, maxError)
+                if not diskCache or .groups == 1
+                {
+                    try emitHlod(outputs.toSlice(), ref item, item.instances, diskCache)
+                    continue
+                }
+
+                // Limit the decoded geometry and remap data retained across
+                // sources. The source count also bounds each merge scan.
+                let flags = cast(u32, item.key & 0xFFFF_FFFF)
+                let size = hlodSize(flags, item.decoded.positions.count, item.decoded.indices.count) +
+                           (item.vertices.count + item.local.count) * #sizeof(u32)
+                if pending.count and stagedBytes + size > MaxStagedBytes
+                {
+                    try flushHlod(ref pending, outputs.toSlice(), diskCache)
+                    stagedBytes = 0
+                }
+
+                pending.add(#move item)
+                stagedBytes += size
+                if stagedBytes >= MaxStagedBytes or pending.count == MaxSources
+                {
+                    try flushHlod(ref pending, outputs.toSlice(), diskCache)
+                    stagedBytes = 0
+                }
             }
         }
 
+        try flushHlod(ref pending, outputs.toSlice(), diskCache)
         for ref output in outputs where not output.partCount and output.mesh.primitives.isEmpty()
         {
             fail Errors.BadParameterError{"the HLOD group has no triangles"}

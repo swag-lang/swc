@@ -215,10 +215,36 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `renderer.meshcook.swg` times the hierarchy and the classic levels separately. Stable
   byte passes and reuse of triangle adjacency reduced them further to 308 ms and 387 ms
   respectively. See [CPU cooking measurements](../docs/reports/prism/cooking.md).
-- Next: shrink close-view reads further. Read only the children of a refined group that lie in
-  view (each page part its own chunk, residency per cluster, a group refined when its children
-  in view are resident), or try a tighter grouping, such as a graph partition that keeps the
-  products of one group together. Groups of 4 clusters were tried: the 41,472-triangle waves
+- Outcome: clusters stream one by one. Each cluster is its own pack resource
+  (`clusters.<n>`, its own chunks; hierarchy layout 2, recipe "regions" 4), checked on read
+  against its record. The resident cut keeps a group refined while its parents are refined and
+  each of its children in the frustum is resident or replaced by its refined source group, the
+  greatest such set (`MeshClusterDag.keepResident`, also a fixpoint loop in the GPU cut); 48
+  random partial residencies of the waves stay watertight, on the CPU and, over 6 patterns, on
+  lavapipe. Demand is the children of the root, the clusters the wanted and resident cuts draw,
+  and the children in view of each frontier group, so detail refines step by step. The plan
+  keeps clusters by priority until one does not fit; clusters no view needs stay resident for
+  `MeshStreaming.retention` plans (120) as the least needed. Resident clusters are placed in the
+  shared `ClusterPagePool` (first fit with merged free runs, a chunk freed when empty), uploaded
+  in hierarchy order so siblings stay adjacent; fragmentation only splits merged draws. The GPU
+  cut reads a placement per cluster. Shadow views add their clusters to the next plan.
+- Outcome: the close 64x64 view of the waves reads 104,408 bytes in 11 clusters (the 7 it draws
+  and the 4 children of the root) in 1 draw and 1 index bind, against 829,304 bytes, 89
+  clusters, 4 draws and 3 binds with whole pages. Cold at 256x256: close 109,464 bytes against
+  1,180,632, middle 299,624 against 932,132, grazing 350,376 against 1,559,204 (1 draw against
+  12). Over 60 frames of motion (30 slides, 30 orbit steps) the cluster path read more than
+  pages in three of four views: close 64x64 262,260 against 102,828 (26 loads, at most 7 a
+  frame), close 256x256 372,048 against 560,872, middle 597,256 against 349,492, grazing 939,664
+  against 383,480 (86 loads, at most 18 a frame); cold plus motion stays below pages in all four.
+  Without retention, grazing motion read 1,947,984 bytes. On the 56-group, 434-cluster
+  hierarchy the wanted cut takes 7-10 us and the resident cut with its demand 4.5-8.4 us per
+  instance view (shared 4-core machine). The close shadow cascades cast 17,184 triangles,
+  4,224 of them from clusters; the two far cascades keep classic levels.
+- Next: under motion, prefetch the siblings in view of a needed cluster, or a margin around
+  the frustum, and weigh retention against the budget instead of a fixed plan count. Measure
+  chunk compression on resources of one cluster, compact pool chunks when merged draws split,
+  and time the fixpoint loop of the GPU cut on large scenes. Try a tighter grouping, such as a
+  graph partition that keeps the products of one group together. Groups of 4 clusters were tried: the 41,472-triangle waves
   then gave a cut with an edge shared by three triangles, with the old cut as with the new one,
   before the edge-hash fix of the cook; retest, and find the group that produces it if it stays. Share the vertices of
   a page between its clusters in the pack too: level-zero clusters take 1.84 MB against 1.51 MB

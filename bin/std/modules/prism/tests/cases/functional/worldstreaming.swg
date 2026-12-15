@@ -297,3 +297,52 @@ using Core, Core.Math
     Swag.require(world.instanceCount() == 1)
     requireMatrix(world.transform(replacement), local, 0)
 }
+
+// A resident sibling cannot replace half a proxy while the other sibling loads.
+// Verify the reverse transition too, including a missing and then reloaded proxy.
+#test
+{
+    let path = writeLevelsFile()
+    defer catch File.delete(path.toString())
+    var scene = texturedSquares(2, {})
+    scene.roots.clear()
+    addImageFile(ref scene, path)
+    scene.materials[1].setTexture(.BaseColor, {})
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    let plain: [1] StreamCellPlacement = [{1, Matrix4x4.createIdentity()}]
+    let mapped: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
+    let children: [2] u64 = [11, 12]
+    expect cells.prefetch(10, plain)
+    expect cells.prefetch(11, plain)
+    Swag.require(cells.trySetDetail(10, children, false))
+    let proxy = InstanceHandle{0, world.generations[0]}
+    Swag.require(not cells.trySetDetail(10, children, true))
+    Swag.require(not cells.trySetDetail(10, [], true))
+    Swag.require(not cells.trySetDetail(10, [11, 10], false))
+    expect cells.prefetch(12, mapped)
+    Swag.require(cells.isReady(11) and not cells.isReady(12))
+    Swag.require(not cells.trySetDetail(10, children, true))
+    Swag.require(world.contains(proxy) and world.instanceCount() == 1)
+
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 1)
+    Swag.require(cells.trySetDetail(10, children, true))
+    Swag.require(not world.contains(proxy) and world.instanceCount() == 2 and world.slotCount() == 2)
+    let revision = world.depthRevision
+    Swag.require(cells.trySetDetail(10, children, true) and world.depthRevision == revision)
+    Swag.require(cells.remove(10))
+    Swag.require(not cells.trySetDetail(10, children, false) and world.depthRevision == revision)
+    expect cells.prefetch(10, plain)
+    Swag.require(cells.trySetDetail(10, children, false))
+    Swag.require(world.instanceCount() == 1 and cells.isReady(12))
+    Swag.require(cells.trySetDetail(10, children, true) and world.instanceCount() == 2)
+}

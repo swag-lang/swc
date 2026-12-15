@@ -1140,18 +1140,21 @@ internal func proxyLevelOf(levels: [..] const StreamedMeshLevel, bound: f32)->u3
 internal func aligned(size: u64)->u64 => (size + 15) & ~15_u64
 
 // Appends `view` to `output` as streamed geometry under `head`, whose counts it sets.
-internal func encodeGeometry(output: *Array!{u8}, head: StreamedGeometry, view: GeometryView)
+// With a local vertex map the indices already address that map. Gather both
+// streams directly into the final allocation in first-use order.
+internal func encodeGeometry(output: *Array!{u8}, head: StreamedGeometry, view: GeometryView, vertexOf: [..] const u32 = [])
 {
     var counted = head
-    counted.vertexCount = view.vertices.count
-    counted.extraCount  = view.extras.count
+    let stride = vertexOf.count ? view.extras.count / view.vertices.count : 0
+    counted.vertexCount = vertexOf.count ? vertexOf.count : view.vertices.count
+    counted.extraCount  = vertexOf.count ? vertexOf.count * stride : view.extras.count
     counted.indexCount  = view.indices.count
     counted.padding     = 0
     counted.tailPadding = 0
 
     let base        = output.count
-    let vertexBytes = view.vertices.count * #sizeof(Vertex)
-    let extraBytes  = view.extras.count * #sizeof(f32)
+    let vertexBytes = counted.vertexCount * #sizeof(Vertex)
+    let extraBytes  = counted.extraCount * #sizeof(f32)
     let indexBytes  = view.indices.count * #sizeof(u32)
     let vertexStart = aligned(#sizeof(StreamedGeometry))
     let extraStart  = aligned(vertexStart + vertexBytes)
@@ -1159,8 +1162,24 @@ internal func encodeGeometry(output: *Array!{u8}, head: StreamedGeometry, view: 
     output.resize(base + indexStart + indexBytes)
     let bytes = output.storage() + base
     Memory.copy(bytes, ref counted, #sizeof(StreamedGeometry))
-    Memory.copy(bytes + vertexStart, view.vertices.buffer, vertexBytes)
-    Memory.copy(bytes + extraStart, view.extras.buffer, extraBytes)
+    if vertexOf.count
+    {
+        let strideBytes = stride * #sizeof(f32)
+        for vertex, local in vertexOf
+        {
+            Memory.copy(bytes + vertexStart + local * #sizeof(Vertex), ref view.vertices[vertex], #sizeof(Vertex))
+            if stride
+            {
+                Memory.copy(bytes + extraStart + local * strideBytes, ref view.extras[vertex * stride], strideBytes)
+            }
+        }
+    }
+    else
+    {
+        Memory.copy(bytes + vertexStart, view.vertices.buffer, vertexBytes)
+        Memory.copy(bytes + extraStart, view.extras.buffer, extraBytes)
+    }
+
     Memory.copy(bytes + indexStart, view.indices.buffer, indexBytes)
 }
 

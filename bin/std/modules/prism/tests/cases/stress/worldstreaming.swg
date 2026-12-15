@@ -190,3 +190,62 @@ using Core, Core.Math
     cells.clear()
     Swag.require(not world.instanceCount() and not world.slotCount())
 }
+
+// Repeated handoffs must reuse the same slots. A late missing child cannot disturb
+// the proxy, and selecting the same group twice must not invalidate depth feedback.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Count = 256_u64
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    scene.materials[0].setTexture(.BaseColor, {})
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    let proxy: [1] StreamCellPlacement = [{0, Matrix4x4.createScale({16, 16, 1})}]
+    expect cells.prefetch(0, proxy)
+    cells.setVisible(0, true)
+    var children: [Count] u64
+    for index in Count
+    {
+        children[index] = index + 1
+    }
+
+    let initial = world.depthRevision
+    for id, index in children
+    {
+        let x = cast(f32, index % 16) * 2 - 15
+        let y = cast(f32, index / 16) * 2 - 15
+        let placement: [1] StreamCellPlacement = [{0, Matrix4x4.createTranslation({x, y, 0})}]
+        Swag.require(not cells.trySetDetail(0, children, true))
+        Swag.require(world.depthRevision == initial and world.instanceCount() == 1)
+        expect cells.prefetch(id, placement)
+    }
+
+    for 64
+    {
+        Swag.require(cells.trySetDetail(0, children, true))
+        Swag.require(world.instanceCount() == Count and world.slotCount() == Count)
+        let revision = world.depthRevision
+        Swag.require(cells.trySetDetail(0, children, true) and world.depthRevision == revision)
+        Swag.require(cells.trySetDetail(0, children, false))
+        Swag.require(world.instanceCount() == 1 and world.slotCount() == 1)
+    }
+
+    // The engine can also change a single cell outside the group selection.
+    Swag.require(cells.trySetDetail(0, children, true))
+    cells.setVisible(children[Count - 1], false)
+    Swag.require(world.instanceCount() == Count - 1)
+    Swag.require(cells.trySetDetail(0, children, true) and world.instanceCount() == Count)
+    cells.setVisible(0, true)
+    Swag.require(world.instanceCount() == Count + 1)
+    Swag.require(cells.trySetDetail(0, children, true) and world.instanceCount() == Count)
+
+    cells.clear()
+    Swag.require(not world.instanceCount() and not cells.meshRefs[0])
+}

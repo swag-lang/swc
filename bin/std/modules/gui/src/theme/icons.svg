@@ -410,4 +410,8 @@
     <rect x="2" y="2.5" width="12" height="11" rx="1.5"/>
     <path d="M2.5 8h11"/>
   </g>
+  <g id="PlacePin" transform="translate(120 288) scale(1.5)" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12.5 6.25c0 3-4.5 7.5-4.5 7.5s-4.5-4.5-4.5-7.5a4.5 4.5 0 0 1 9 0z"/>
+    <circle cx="8" cy="6.25" r="1.45"/>
+  </g>
 </svg>

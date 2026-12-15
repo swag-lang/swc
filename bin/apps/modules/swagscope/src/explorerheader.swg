@@ -510,7 +510,7 @@ impl Explorer
         .footLabel.setText(line)
         .footLabel.toolTip = line
         .refreshFreeSpace()
-        let several = .window.workspace != null and .selectionPaths().count > 1
+        let several = .window.workspace != null and .listingMatchesRequest and .selectionPaths().count > 1
         .openLink.setQuietText(text.cmd_OpenChosen)
         .compareLink.setQuietText(text.scene_Compare)
         .openLink.show(several)

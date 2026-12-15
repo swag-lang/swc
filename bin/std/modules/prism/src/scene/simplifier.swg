@@ -559,25 +559,26 @@ private impl MeshSimplifier
         let target = .positions[onto]
         for triangle in .around(from)
         {
-            var corners: [3] Vector3
-            var moved:   [3] Vector3
-            var holds = false
-            for corner in 3
-            {
-                let vertex = .indices[triangle * 3 + corner]
-                let common = .canonical[vertex]
-                holds           = holds or common == onto
-                corners[corner] = .positions[vertex]
-                moved[corner]   = common == from ? target : corners[corner]
-            }
-
-            if holds
+            let a = .indices[triangle * 3]
+            let b = .indices[triangle * 3 + 1]
+            let c = .indices[triangle * 3 + 2]
+            let ca = .canonical[a]
+            let cb = .canonical[b]
+            let cc = .canonical[c]
+            if ca == onto or cb == onto or cc == onto
             {
                 continue
             }
 
-            let before = (corners[1] - corners[0]).cross(corners[2] - corners[0])
-            let after  = (moved[1] - moved[0]).cross(moved[2] - moved[0])
+            // Preserve the original corner order for both cross products.
+            let p = .positions[a]
+            let q = .positions[b]
+            let r = .positions[c]
+            let x = ca == from ? target : p
+            let y = cb == from ? target : q
+            let z = cc == from ? target : r
+            let before = (q - p).cross(r - p)
+            let after  = (y - x).cross(z - x)
             if before.dot(after) <= 0.01 * before.length() * after.length()
             {
                 return true

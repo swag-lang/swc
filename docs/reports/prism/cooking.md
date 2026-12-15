@@ -348,3 +348,15 @@ pack reads and graphics pipeline creation are outside the measurement.
   versus 2.27 ms, 1.65 versus 1.81 ms and 1.23 versus 1.58 ms. Medians
   cover 20 runs each in ABBA order. 29 of 30 four-run comparisons improved,
   with matching candidate and mesh hashes.
+
+## Triangle orientation checks
+
+- Reject triangles containing the destination from the orientation check
+  before loading positions. Use the three corners directly, preserving
+  both cross products' order. A concave fan covers flipped and flattened
+  triangles at all three rotations of the indices.
+- Checking every thirteenth directed candidate on the first three wave
+  levels took 13.17 versus 15.31 ms, 6.54 versus 7.61 ms and 3.60 versus
+  4.01 ms (12-run medians in ABBA order). These timings isolate the check,
+  including candidates the full pass may skip. The decision arrays and
+  all three mesh outputs retained their hashes.

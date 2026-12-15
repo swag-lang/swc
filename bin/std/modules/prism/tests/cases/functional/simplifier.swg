@@ -346,3 +346,35 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     Swag.require(mesh.firsts.toSlice() == Firsts[0 to])
     Swag.require(mesh.adjacency.toSlice() == Neighbours[0 to])
 }
+
+// Moving the center onto rim vertex one would turn over or flatten the
+// triangle on edge 2-3. Vertex two is safe, regardless of corner order.
+#test
+{
+    for variant in 2
+    {
+        let inset = variant ? 1_f32 : 0.25_f32
+        let points: [6] Vector3 = [{0, 0, 0}, {2, 0, 0}, {inset, inset, 0},
+                                   {0, 2, 0}, {-2, 0, 0}, {0, -2, 0}]
+        for rotation in 3
+        {
+            var indices: Array!{u32}
+            for edge in 5
+            {
+                let triangle: [3] u32 = [0, cast(u32, edge + 1), cast(u32, (edge + 1) % 5 + 1)]
+                for corner in 3
+                {
+                    indices.add(triangle[(corner + rotation) % 3])
+                }
+            }
+
+            var mesh = MeshSimplifier.create(points, indices.toSlice())
+            Swag.require(mesh.reduce(9, 0))
+            Swag.require(mesh.triangles().count == 9)
+            for triangle in 3
+            {
+                Swag.require(mesh.triangles()[triangle * 3 + (3 - rotation) % 3] == 2)
+            }
+        }
+    }
+}

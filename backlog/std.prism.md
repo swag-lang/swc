@@ -209,14 +209,33 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   640x360 at 9.5 to 10.0 after and 9.3 to 11.3 before; the grid at 4.9 to 5.5 after and 4.4 to
   5.1 before, in three runs. With overlapping frames, a frame's reported time no longer holds
   the wait for the readback of the frame before.
-- Next: let the device-side preparation of N + 1 (draw preparation, light grid, shadow planning,
-  sort, traced scene) run beside the recording of N. It writes the draw tables, light data and
-  `viewPasses` that N's passes read and uploads through the next submission, so it needs per-slot
-  GPU tables and uploads that ride their own frame. Measure on a device whose GPU runs beside the
-  CPU, or on a CPU-bound frame. Then several views drawn in turn (`renderViews`), which still
-  prepare as a graph of their own inside the swaps of `renderViewRequest` and record and submit
-  in place, and scene extraction, upload and the environment bake, which still run on the view's
-  thread outside the frame's graph, become jobs of the frame's graph.
+- Evidence: when frame N is in flight with the same settings, nothing streams and no caster
+  filters light (`Renderer.preparesEarly`), the draw preparation, light grid, shadow planning and
+  culling and sort of N + 1 start once N has declared its passes (`FrameSlot.declared`), so they
+  run while N records and submits. N's passes read only what they captured at declaration: the
+  draw lists and forward constants (`Renderer.recordedDraws`), whose storage the slot holds while
+  they record (`Renderer.holdDraws`), each shadow view's keys, slots and tile, and the light
+  cluster buffers; the pipeline cache never moves its handles. Each frame writes one of two
+  `DrawTable`s, the other one than N's when it prepares early, so its upload, which rides the
+  next submission, never reaches a table N reads; sequential frames use only the first, and the
+  second costs 128 bytes per instance slot on the GPU and as much CPU staging (2 MiB each for the
+  16 384-cube grid) once frames overlap. The environment, probe volume, screen-space view,
+  deformation, material table, traced scene and passes of N + 1 still wait for N's completion.
+  `cases/functional/renderer.swg` holds N's recording until N + 1 has placed its camera, and
+  checks that the two frames read different draw tables and lists and draw what sequential
+  frames draw. On lavapipe (renderer driven directly, one request in flight, 64x64, load 5) every
+  overlapped frame prepared early; the grid's light grid (1.7 to 5.9 ms) ran inside N's record
+  and submit (8 to 9 ms), and the device-pinned preparation fills the device thread's idle time
+  while the pieces record. Frame rates stay GPU-bound: fox 55 to 61 and grid 3.9 to 5.1 frames
+  per second, before and after alike. A `Prism.View` overlaps only when a request already waits
+  as the frame before ends, which the GPU-bound frames of lavapipe never do.
+- Next: move the deformation and material table uploads and the traced scene of N + 1 beside N's
+  passes with per-slot buffers, as the draw tables are. Then several views drawn in turn
+  (`renderViews`), which still prepare as a graph of their own inside the swaps of
+  `renderViewRequest` and record and submit in place, and scene extraction, upload and the
+  environment bake, which still run on the view's thread outside the frame's graph, become jobs
+  of the frame's graph. Measure on a device whose GPU runs beside the CPU, or on a CPU-bound
+  frame.
 - The built-in passes use the graphics queue. The pool reuses lifetimes in declaration order,
   and the first use of a resource assumes the queue of that pass. Moving compute to a separate
   queue requires dependencies for pool reuse, histories across frames and graphics uploads.

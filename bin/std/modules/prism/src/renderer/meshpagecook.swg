@@ -116,18 +116,23 @@ namespace MeshPageCook
         writer.add(cast(u32, CookedSection.MeshClusters), Resource, [], descriptor.toSlice())
 
         var parts: Array!{[..] const u8}
+        parts.reserve(dag.parts.count)
+        for part in dag.parts
+        {
+            parts.add(part.toSlice())
+        }
+
+        var pages: Array!{Streaming.Pack.ResourceInput}
+        pages.reserve(dag.groups.count)
         for index in dag.groups.count
         {
             let group = dag.groups.count - 1 - index
             let first = dag.groups[group].firstChild
-            parts.clear()
-            for child in first until first + dag.groups[group].childCount
-            {
-                parts.add(dag.parts[child].toSlice())
-            }
-
-            writer.add(cast(u32, CookedSection.MeshClusters), pageName(group), parts.toSlice())
+            let end   = first + dag.groups[group].childCount
+            pages.add({kind: cast(u32, CookedSection.MeshClusters), name: pageName(group), parts: parts.toSlice()[first until end]})
         }
+
+        writer.addBatch(pages.toSlice())
     }
 
     // Returns the descriptor of `dag`.

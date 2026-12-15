@@ -406,3 +406,19 @@ The full timings do not establish a gain including packing. All runs
 produced classic hash `11569696828371942464`, hierarchy hash
 `4591214228383587171` and pack hash `7563025500078820168`. The final
 focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.
+
+## Parallel page copies
+
+- Copy independent page resources in parallel, then register their names
+  in input order. A regression test compares the entire pack with serial
+  adds across overlapping slices, empty resources, duplicate names and
+  reused input storage. Existing callers of the single-resource API keep
+  their copy and replacement semantics.
+- With the wave hierarchy held fixed, 90 packs per version across three
+  ABBA series took 3.92 versus 7.35 ms to add the pages and 32.71 versus
+  35.63 ms including finish (medians, native Linux Release). The updated
+  path won 42 of 45 four-run comparisons for page copies and 37 of 45 for
+  both stages. All 180 packs hashed to `7563025500078820168`. These
+  repeated measurements do not predict first-use allocation costs.
+- Reusing Zstandard scratch across eight chunks saved less than 1 ms in
+  two separate series, with inconsistent wins. That experiment was dropped.

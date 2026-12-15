@@ -407,3 +407,35 @@ func parses(bytes: [..] const u8)->bool
     let read = expect source.readResource("page")
     Swag.require(read.toSlice() == original.toSlice())
 }
+
+// A parallel batch has the same replacement order and owned data as
+// individual adds, including overlapping parts and empty descriptors.
+#test
+{
+    var serial = Streaming.Pack.Writer.create(7, 42)
+    var batch  = Streaming.Pack.Writer.create(7, 42)
+    var data = testBytes(131075, 29, false)
+    let parts: [3] [..] const u8 = [data.toSlice()[0 until 65536], [], data.toSlice()[50000 to]]
+    var inputs: Array!{Streaming.Pack.ResourceInput}
+    serial.add(BufferKind, "page-0", [])
+    batch.add(BufferKind, "page-0", [])
+    batch.addBatch([])
+    for page in 37
+    {
+        let name = Format.toString("page-%", page % 29)
+        let descriptor = data.toSlice()[page until page + 7]
+        let kind = page % 3 ? BufferKind : TextureKind
+        let slices = parts[0 until page % 4]
+        inputs.add({kind: kind, name: name, parts: slices, descriptor: descriptor})
+        serial.add(kind, name.toString(), slices, descriptor)
+    }
+
+    batch.addBatch(inputs.toSlice())
+    inputs.clear()
+    Memory.set(data.storage(), 0, data.count)
+    let expected = serial.finish()
+    let actual   = batch.finish()
+    Swag.require(actual.toSlice() == expected.toSlice())
+    let index = expect Streaming.Pack.Index.parse(actual.toSlice())
+    Swag.require(index.resourceCount() == 29)
+}

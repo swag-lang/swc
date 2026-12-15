@@ -8,6 +8,7 @@ enum CookedSection: u32
     MeshBuffers  = 2     // Levels of detail of one primitive, coarsest first, as vertex streams and indices.
     Environment  = 3     // Cubes and harmonics of one baked environment.
     BrdfTable    = 4     // The split-sum BRDF table of an environment baker.
+    Hlod         = 5     // Static geometry of a regional HLOD block.
     MeshClusters = 6     // Cluster hierarchy of a dense primitive and the pages of its groups.
 }
 

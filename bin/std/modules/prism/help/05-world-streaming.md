@@ -145,6 +145,37 @@ engine IDs even when a parent and child share their origin. Pass those IDs to
 [[Prism.WorldStreaming.advanceDetail]]. Finish a region transition before refining
 its children. Origin changes move all visible levels together.
 
+### Cook HLOD blocks incrementally
+
+[[Prism.Scene.buildHlod]] and [[Prism.Scene.buildHlodLevel]] use the Prism cook
+cache by default. The `prism-hlod` cooker stores one standard asset pack per
+distinct block. Pass the same [[Prism.CookOptions]] to the builder and renderer
+to share their local and shared cache tiers. Both use the same local budget.
+
+```swag
+let options = Prism.CookOptions{directory: "cache", shared: "team-cache"}
+var stats: Assets.Cook.CacheStats
+let blocks = try catalog.buildHlodLevel(leaves.toSlice(), 128,
+    cook: options, cookStats: ref stats)
+```
+
+The key includes the source geometry, material indices, local transforms,
+simplification ratio, error bound and build identity. File inputs use the mesh
+cook's content digests. Moving a source file or relocating a whole block without
+changing its local geometry allows reuse. The builder reconstructs the grid and
+child lists on every call, then simplifies only the sources of missing blocks.
+Changing a texture alone does not change the proxy geometry.
+
+The optional counters describe one call. Check `localHits`, `sharedHits`,
+`misses` and `published` to measure reuse. Disabling mesh cooking bypasses the
+cache. With `onDemand` disabled, a miss still builds the requested mesh but does
+not publish it. A damaged entry is discarded and rebuilt.
+
+Use `storagePath` for a standalone runtime export. It assembles the current
+regional index and geometry from both reused and newly generated blocks.
+Keep exports outside the cache directory. Cache eviction then leaves the game
+files intact. The game can stream these files without access to the build cache.
+
 ### Stream generated HLOD geometry from disk
 
 Write one file per region and level during asset preparation. Use new paths in

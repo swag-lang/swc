@@ -182,6 +182,7 @@ struct TransparentPass
     renderer:      *const Renderer
     world:         *const RenderWorld
     frame:         FrameRecord
+    background:    Vector4                 // Linear backdrop already included in the transmission copy.
     keys:          [..] const u64 = []     // A slice of the sorted transparent draws.
     color:         GraphResource           // Scene color it draws into.
     transmission:  GraphResource           // Copy of the opaque scene, when a draw refracts.
@@ -274,7 +275,9 @@ impl IRenderPass for TransparentPass
 
         if .transmission.isValid()
         {
-            frame.transmissionSource = [graph.textureDescriptor(.transmission).index, renderer.clampEntry.index, 0, 0]
+            func unorm16(value: f32)->u32 => cast(u32, Math.round(Math.clamp(value, 0.0, 1.0) * 65535))
+            frame.transmissionSource = [graph.textureDescriptor(.transmission).index, renderer.clampEntry.index,
+                                        unorm16(.background.x) | (unorm16(.background.y) << 16), unorm16(.background.z)]
         }
 
         let record = graph.writeRecord(commands, frame)

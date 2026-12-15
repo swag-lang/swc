@@ -542,3 +542,44 @@ All runs retained hashes `11569696828371942464` (levels),
 `4591214228383587171` (hierarchy), `7563025500078820168` (pack) and
 `6499695460919615240` (teacup levels). The final focused suites passed
 72 Prism and 54 Assets tests.
+
+## Parallel Morton code generation
+
+For at least 65,536 items, generate keys in independent runs of 4,096
+before the stable sort. On Linux native Release, alternating the old and
+new order functions in the same process (24 samples each, ABBA) gave
+these medians for the wave mesh and prefixes of its triangle list.
+
+| Triangles | Serial generation and sort | Parallel generation and sort | Key hash (both) |
+| ---: | ---: | ---: | ---: |
+| 320,000 | 5.988 ms | 2.741 ms | 4758787944687276183 |
+| 160,000 | 3.100 ms | 1.621 ms | 3307537022662141030 |
+| 80,000 | 1.637 ms | 0.999 ms | 7295787396522175752 |
+
+All 12 paired blocks improved at each size. These timings cover ordering
+alone. The focused suite passed 80 tests including a new check of all
+65,537 keys across tied centers and a partial run. Wave levels, hierarchy,
+page pack and teacup hashes matched the preceding table's reference runs.
+
+## Level-zero clusters
+
+Preallocate the leaves and frontier and fill each Morton run independently.
+Reserve the exact number of indices in each leaf. In the native Release
+wave benchmark, median leaf construction fell from 4.861 to 1.171 ms
+(24 samples per version, all 12 ABBA blocks faster). The hash of frontier
+IDs and ordered leaf indices was 18432582225994768007 in all 48 samples.
+The focused suite passed 84 tests including HLOD cooking. The wave test
+checks 1,666 full leaves and one 128-triangle tail after publication.
+The levels, hierarchy, pack and teacup hashes stayed unchanged.
+
+## Cluster adjacency by triangle
+
+Resolve the three canonical endpoints once per triangle and count the
+three edges in their original order. On the 320,000-triangle wave,
+median partition time fell from 7.092 to 5.598 ms at 1,667 clusters,
+6.739 to 5.102 ms at 839 and 5.440 to 4.529 ms at 426. All eight ABBA
+blocks improved at each of these sizes (16 samples per version, Linux
+native Release). The ordered member hashes matched on all nine frontiers.
+The focused suite passed 85 tests with unchanged cooked hashes, including
+a dense versus sparse byte comparison with one collapsed edge in each
+of the three corner slots.

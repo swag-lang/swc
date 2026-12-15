@@ -35,7 +35,7 @@ struct FrameRecord
     uvec4 environmentSamplers;
     vec4  environmentSun;           // Direction toward the sun and its disk (sundisk.glsl).
     vec4  environmentSunDisk;
-    uvec4 transmissionSource;       // Opaque scene color, mip-chained, and its sampler; zero for none.
+    uvec4 transmissionSource;       // Transmission texture and sampler, then the linear backdrop RGB in UNORM16.
     uvec4 previousTransforms;       // Previous model transform of each instance slot, for the G-buffer pass.
 };
 

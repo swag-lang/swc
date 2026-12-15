@@ -2,18 +2,28 @@
 
 using Core, Core.Math, Assets
 
-// A cluster of the hierarchy of a dense primitive, as its pack lists it.
+// A cluster of the hierarchy of a dense primitive, as its pack lists it. Each cluster streams on
+// its own: a view reads only the clusters it draws, and those that stand in for them while they
+// load (std.prism.012).
 struct MeshCluster
 {
     bounds:     Bounds
     source:     u32     // Group that produced it; `MeshPageCook.NoGroup` for the original surface.
-    group:      u32     // Group it is a child of, whose page holds it.
+    group:      u32     // Group it is a child of.
     indexCount: u32
-    part:       Streaming.Pack.Range     // Its geometry in the page of its group.
-    slot:       u32 = NoLevel            // Entry in Renderer.meshLevels.
+    resource:   u32      // Its geometry in the pack.
+    bytes:      u64      // Bytes of that resource.
+    slot:       u32 = NoLevel     // Entry in Renderer.meshLevels.
+    resident:   bool     // Whether its geometry is on the GPU.
+    wanted:     bool     // Whether a view of the current batch asks for it, or the plan retains it.
+    planned:    bool     // Whether the memory plan of the last batch kept it.
+    priority:   f32
+    needed:     u32     // Plan of the last batch whose views needed it ([[MeshStreaming.plans]]).
+    request:    Streaming.Request
+    place:      ClusterPagePlace     // Where its geometry lies in the page pool, while resident.
 }
 
-// A group of the hierarchy: the clusters it merged are its children, read as one page.
+// A group of the hierarchy: the clusters it merged are its children.
 struct MeshClusterGroup
 {
     center:      Vector3     // Sphere enclosing those of the groups below it, for a cut deciding each group alone.
@@ -24,13 +34,7 @@ struct MeshClusterGroup
     childCount:  u32
     firstParent: u32     // Groups its products are children of, in `MeshClusterDag.parents`.
     parentCount: u32
-    resource:    u32      // Its page in the pack.
-    bytes:       u64      // Bytes of its page.
-    resident:    bool     // Whether all its children are on the GPU.
-    wanted:      bool     // Whether a view of the current batch refines it.
-    planned:     bool     // Whether the memory plan of the last batch kept it.
-    priority:    f32
-    request:     Streaming.Request
+    bytes:       u64     // Bytes of the resources of its children.
 }
 
 // How one view measures the hierarchy of one instance.
@@ -44,7 +48,7 @@ struct MeshClusterView
     pixels:    f32         // Pixels or texels a unit at a distance of one covers.
     scale:     f32         // Largest scale of `transform`.
     error:     f32         // Pixels the error of a drawn cluster may cover; zero for the finest.
-    resident:  bool        // Whether only groups whose page is resident are refined.
+    resident:  bool        // Whether the cut refines only as far as the resident clusters allow.
 }
 
 impl MeshClusterView
@@ -68,11 +72,19 @@ impl MeshClusterView
 //
 // A cut draws each cluster whose parent group is refined and whose producing group is not. A group
 // is refined when the error of what it produced covers more than the view allows where its
-// children lie, or when a group below it is refined, and its page is resident when that is asked.
-// The refined groups are thus closed toward the root: the products of a group never show beside
-// its children, and the cut is watertight wherever residency stops it. Each group is measured
-// on its own children, not on the sphere enclosing those below it, which grows faster than the
-// surface a group covers and would refine coarse groups far from what the view needs.
+// children lie, or when a group below it is refined. The refined groups are thus closed toward the
+// root: the products of a group never show beside its children, and any such set is a watertight
+// cut. Each group is measured on its own children, not on the sphere enclosing those below it,
+// which grows faster than the surface a group covers and would refine coarse groups far from what
+// the view needs.
+//
+// Clusters are resident one by one. When residency is asked, a group stays refined only while
+// every group its products belong to does, and each of its children inside the view is resident
+// or replaced by the refined group that produced it: a missing cluster shows through its resident
+// ancestors, and children out of view or refined further need not be resident at all. The cut is
+// then the largest closed set of wanted groups that holds this, which removing the groups that
+// fail it until none does reaches whatever their order; the GPU's cut ([[GpuClusterCut]]) finds
+// the same set.
 struct MeshClusterDag
 {
     groups:   Array!{MeshClusterGroup}
@@ -80,25 +92,25 @@ struct MeshClusterDag
     parents:  Array!{u32}
 }
 
-// Demand of a shadow view for the page of a group.
-struct MeshPageDemand
+// Demand of a shadow view for a cluster.
+struct MeshClusterDemand
 {
     mesh:     u32
-    group:    u32
+    cluster:  u32
     priority: f32
 }
 
-// A group page the views of a batch refine.
-struct MeshPageLoad
+// A cluster the views of a batch ask for.
+struct MeshClusterLoad
 {
-    mesh:  u32
-    group: u32
-    load:  bool     // Whether the memory plan keeps it.
+    mesh:    u32
+    cluster: u32
+    load:    bool     // Whether the memory plan keeps it.
 }
 
 impl MeshClusterDag
 {
-    // Highest priority of a page, that of the root, which every cut needs.
+    // Highest priority of a cluster, that of the children of the root, which every cut needs.
     const RootPriority = 1e30_f32
 
     mtd const isEmpty()->bool => .groups.isEmpty()
@@ -109,6 +121,24 @@ impl MeshClusterDag
     {
         let entry = .groups[group]
         return .parents.toSlice()[entry.firstParent until entry.firstParent + entry.parentCount]
+    }
+
+    // Returns the children of group `group`, by their numbers from `firstChild` on.
+    mtd const childrenOf(group: u32)->[..] const MeshCluster
+    {
+        let entry = .groups[group]
+        return .clusters.toSlice()[entry.firstChild until entry.firstChild + entry.childCount]
+    }
+
+    // Reports whether every child of group `group` is resident.
+    mtd const isGroupResident(group: u32)->bool
+    {
+        for cluster in .childrenOf(group) where not cluster.resident
+        {
+            return false
+        }
+
+        return true
     }
 
     // Returns the screen pixels the error of what `group` produced covers at the point of its
@@ -162,31 +192,59 @@ impl MeshClusterDag
             }
         }
 
-        // A group whose page or one of whose parents is missing stays coarse; parents first.
-        if not view.resident
+        if view.resident
         {
-            return
+            .keepResident(refine, view.frustum)
+        }
+    }
+
+    // Leaves refined in `refine`, a cut closed toward the root, the groups the resident clusters
+    // allow inside `frustum`, as the hierarchy describes; the others become zero.
+    mtd const keepResident(refine: *Array!{f32}, frustum: Frustum3)
+    {
+        // Removing a group can make its parents and the groups below it fail, so passes repeat
+        // until one removes none. Parents come first, so that a removal reaches below at once.
+        let root    = .root()
+        var removed = true
+        while removed
+        {
+            removed = false
+            for index in .groups.count
+            {
+                let number = root - cast(u32, index)
+                if refine[number] != 0 and not .keepsRefined(refine.toSlice(), number, frustum)
+                {
+                    refine[number] = 0
+                    removed        = true
+                }
+            }
+        }
+    }
+
+    // Reports whether the refined group `group` can stay refined in the cut `refine`: whether the
+    // groups its products belong to are, and each child of it inside `frustum` is resident or
+    // replaced by its refined producer.
+    mtd const keepsRefined(refine: [..] const f32, group: u32, frustum: Frustum3)->bool
+    {
+        for parent in .parentsOf(group) where refine[parent] == 0
+        {
+            return false
         }
 
-        for index in .groups.count
+        for cluster in .childrenOf(group) where not cluster.resident
         {
-            let number = root - cast(u32, index)
-            if refine[number] == 0
+            if cluster.source != MeshPageCook.NoGroup and refine[cluster.source] != 0
             {
                 continue
             }
 
-            var refined = .groups[number].resident
-            for parent in .parentsOf(number) where refine[parent] == 0
+            if frustum.intersects({min: cluster.bounds.min, max: cluster.bounds.max})
             {
-                refined = false
-            }
-
-            if not refined
-            {
-                refine[number] = 0
+                return false
             }
         }
+
+        return true
     }
 
     // Adds to `output` the clusters a cut draws inside `frustum`, and returns their indices.
@@ -212,6 +270,47 @@ impl MeshClusterDag
         }
 
         return result
+    }
+
+    // Adds to `output` the clusters that a view whose wanted cut is `wanted` and whose resident cut
+    // is `resident` needs, the children of the root first and those of each group before those of
+    // the groups below it: every child of the root, so that the view, or the next one anywhere on
+    // the primitive, always has a cut to draw; then, inside `frustum`, the clusters the wanted
+    // cut draws; those the resident cut draws, which stand in for them while they load; and every
+    // child of each group the wanted cut refines and the resident one does not yet, below groups
+    // it does refine, so that the resident cut refines one level further as they arrive. Once the
+    // wanted clusters are resident, the two cuts agree and the view needs only what it draws and
+    // the root: children refined further or out of view are never read.
+    mtd const demand(wanted, resident: [..] const f32, frustum: Frustum3, output: *Array!{u32})
+    {
+        let root = .root()
+        for index in .groups.count
+        {
+            let number = root - cast(u32, index)
+            if wanted[number] == 0
+            {
+                continue
+            }
+
+            var next = resident[number] == 0
+            for parent in .parentsOf(number) where resident[parent] == 0
+            {
+                next = false
+            }
+
+            let group = .groups[number]
+            for child in group.firstChild until group.firstChild + group.childCount
+            {
+                let cluster       = ref .clusters[child]
+                let source        = cluster.source
+                let drawsWanted   = source == MeshPageCook.NoGroup or wanted[source] == 0
+                let drawsResident = resident[number] != 0 and (source == MeshPageCook.NoGroup or resident[source] == 0)
+                if number == root or ((next or drawsWanted or drawsResident) and frustum.intersects({min: cluster.bounds.min, max: cluster.bounds.max}))
+                {
+                    output.add(cast(u32, child))
+                }
+            }
+        }
     }
 }
 
@@ -247,14 +346,13 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
     let groups   = Swag.makeSlice(cast([*] const CookedClusterGroup, descriptor.buffer + #sizeof(CookedClusterHead)), head.groups)
     let clusters = Swag.makeSlice(cast([*] const CookedCluster, descriptor.buffer + #sizeof(CookedClusterHead) + groupBytes), head.clusters)
 
-    // Groups list their children in order, each in its own page of the same parts.
+    // Groups list their children in order, each child in a resource of its own.
     var result:   #returntype
     var products: Array!{u32}
     products.resize(head.groups)
     var indices = 0_u64
     for record, number in groups
     {
-        let page = pack.find(MeshPageCook.pageName(number))
         if record.firstChild != result.clusters.count or
            record.childCount == 0 or
            record.childCount > head.clusters - record.firstChild or
@@ -265,23 +363,23 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
            record.error < 0 or
            not Math.isFinite(record.center.x) or
            not Math.isFinite(record.center.y) or
-           not Math.isFinite(record.center.z) or
-           page == Streaming.Pack.NoResource or
-           pack.resourceKind(page) != cast(u32, CookedSection.MeshClusters) or
-           pack.partCount(page) != record.childCount
+           not Math.isFinite(record.center.z)
         {
             return {}
         }
 
         var group = MeshClusterGroup{center: record.center, radius: record.radius, error: record.error,
-                                     firstChild: record.firstChild, childCount: record.childCount,
-                                     resource: page, bytes: pack.resourceSize(page)}
+                                     firstChild: record.firstChild, childCount: record.childCount}
         for index in record.childCount
         {
-            let cluster = clusters[record.firstChild + index]
-            let part    = pack.part(page, index)
-            if part.size != cluster.bytes or
-               part.size < #sizeof(StreamedGeometry) or
+            let child    = record.firstChild + index
+            let cluster  = clusters[child]
+            let resource = pack.find(MeshPageCook.clusterName(child))
+            if resource == Streaming.Pack.NoResource or
+               pack.resourceKind(resource) != cast(u32, CookedSection.MeshClusters) or
+               pack.partCount(resource) != 1 or
+               pack.resourceSize(resource) != cluster.bytes or
+               cluster.bytes < #sizeof(StreamedGeometry) or
                cluster.reserved != 0 or
                cluster.indexCount == 0 or
                cluster.indexCount % 3 or
@@ -316,8 +414,9 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
                 return {}
             }
 
-            result.clusters.add({bounds: cluster.bounds, source: cluster.source, group: cast(u32, number), indexCount: cluster.indexCount, part: part})
+            result.clusters.add({bounds: cluster.bounds, source: cluster.source, group: cast(u32, number), indexCount: cluster.indexCount, resource: resource, bytes: cluster.bytes})
             group.bounds.add(cluster.bounds)
+            group.bytes += cluster.bytes
         }
 
         result.groups.add(group)
@@ -417,9 +516,9 @@ private impl Renderer
         return dag.drawn(.meshClusterRefine.toSlice(), view.frustum, ref .meshClusterDraws) <= indexLimit
     }
 
-    // Cuts the hierarchy of streamed primitive `meshIndex` as `view` asks, refining only the groups
-    // whose page is resident, and leaves the clusters it draws in `.meshClusterDraws`. False when
-    // the root page is missing: the classic mesh covers the wait.
+    // Cuts the hierarchy of streamed primitive `meshIndex` as `view` asks, as far as its resident
+    // clusters allow, and leaves the clusters it draws in `.meshClusterDraws`. False when the root
+    // cannot refine: the classic mesh covers the wait.
     mtd residentMeshClusters(meshIndex: u32, view: MeshClusterView)->bool
     {
         let dag = ref (unwrap .meshStreaming).meshes[meshIndex].clusters
@@ -436,10 +535,22 @@ private impl Renderer
         return true
     }
 
+    // Leaves in `.meshClusterDemand` the clusters of hierarchy `dag` that a view needs inside
+    // `frustum` ([[MeshClusterDag.demand]]), its wanted cut being in `.meshClusterRefine`, and its
+    // resident cut in `.meshClusterResident`.
+    mtd demandMeshClusters(dag: *const MeshClusterDag, frustum: Frustum3)
+    {
+        .meshClusterResident.clear()
+        .meshClusterResident.add(.meshClusterRefine.toSlice())
+        dag.keepResident(ref .meshClusterResident, frustum)
+        .meshClusterDemand.clear()
+        dag.demand(.meshClusterRefine.toSlice(), .meshClusterResident.toSlice(), frustum, ref .meshClusterDemand)
+    }
+
     // Plans the camera's draws of a dense primitive by a cut of its cluster hierarchy. When the
-    // cut the screen asks for saves enough triangles over the classic level, ask for the pages it
-    // refines, or, with `draw`, draw the cut the resident pages allow: a group whose page is
-    // missing shows through its resident ancestors.
+    // cut the screen asks for saves enough triangles over the classic level, ask for the clusters
+    // it needs, or, with `draw`, draw the cut the resident clusters allow: a missing cluster shows
+    // through its resident ancestors.
     mtd measureMeshClusters(world: *const RenderWorld, item: DrawItem, viewProjection: Matrix4x4, meshIndex: u32, scale: f32, eye: Vector3, pixels: f32, draw: bool = false)->bool
     {
         let streaming = unwrap .meshStreaming
@@ -471,27 +582,24 @@ private impl Renderer
             return true
         }
 
-        // Ancestors are listed first: on a tie of priorities, they are planned first.
+        // A cluster is as needed as its group is refined. Ancestors are listed first: on a tie of
+        // priorities, they are planned first.
         let streamed = ref streaming.meshes[meshIndex]
         let dag      = ref streamed.clusters
-        let root     = dag.root()
-        for index in dag.groups.count
+        .demandMeshClusters(dag, view.frustum)
+        for number in .meshClusterDemand
         {
-            let number = root - cast(u32, index)
-            if .meshClusterRefine[number] == 0
+            let cluster = ref dag.clusters[number]
+            if not cluster.wanted
             {
-                continue
+                streaming.clusterDemand.add({meshIndex, number})
+                cluster.wanted = true
             }
 
-            let group = ref dag.groups[number]
-            if not group.wanted
-            {
-                streaming.pageDemand.add({meshIndex, number})
-                group.wanted = true
-            }
+            cluster.needed = streaming.plans
 
-            let priority = Math.min(.meshClusterRefine[number], MeshClusterDag.RootPriority) * streamed.priority
-            group.priority = Math.max(priority, group.priority)
+            let priority = Math.min(.meshClusterRefine[cluster.group], MeshClusterDag.RootPriority) * streamed.priority
+            cluster.priority = Math.max(priority, cluster.priority)
         }
 
         return true
@@ -499,10 +607,10 @@ private impl Renderer
 
     // Plans the casters of a dense primitive drawn by `item` in shadow view `view` by a cut of its
     // cluster hierarchy, measured in texels of the view with the error of
-    // [[Prism.Renderer.setMeshShadowLevelError]], and leaves the clusters the resident pages allow
-    // in `.meshClusterDraws`. The pages the cut refines stream with the camera's from the next
+    // [[Prism.Renderer.setMeshShadowLevelError]], and leaves the clusters the resident ones allow
+    // in `.meshClusterDraws`. The clusters the view needs stream with the camera's from the next
     // plan. False when the primitive has no hierarchy to cut, when the classic level within the
-    // same error is cheaper, or when the root page is missing: the caster draws a classic level.
+    // same error is cheaper, or when the root cannot refine: the caster draws a classic level.
     mtd shadowMeshClusters(world: *const RenderWorld, view: *const ShadowView, item: DrawItem)->bool
     {
         let streaming = .meshStreaming
@@ -533,27 +641,38 @@ private impl Renderer
 
         // Ancestors first, as the camera lists them.
         let streamed = ref streaming.meshes[meshIndex]
-        let root     = streamed.clusters.root()
-        for index in .meshClusterRefine.count
+        let dag      = ref streamed.clusters
+        .demandMeshClusters(dag, cut.frustum)
+        for number in .meshClusterDemand
         {
-            let number = root - cast(u32, index)
-            let value  = .meshClusterRefine[number]
-            if value > 0
-            {
-                streaming.shadowPages.add({meshIndex, number, Math.min(value, MeshClusterDag.RootPriority) * streamed.priority})
-            }
+            let value = .meshClusterRefine[dag.clusters[number].group]
+            streaming.shadowClusters.add({meshIndex, number, Math.min(value, MeshClusterDag.RootPriority) * streamed.priority})
         }
 
-        return .residentMeshClusters(meshIndex, cut)
+        if .meshClusterResident[dag.root()] == 0
+        {
+            return false
+        }
+
+        .meshClusterDraws.clear()
+        discard dag.drawn(.meshClusterResident.toSlice(), cut.frustum, ref .meshClusterDraws)
+        return true
     }
 
-    mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4)
+    // Replaces the camera's draws of dense primitives by the clusters of a cut of their hierarchy.
+    // With `gpuClusters`, the draws whose cut the GPU can draw go to the GPU's cut
+    // ([[GpuClusterCut]]) instead.
+    mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4, gpuClusters: bool = false)
     {
         .meshPageDrawLevels.clear()
+        .gpuCulling.clusterViews.clear()
+        .gpuCulling.clusterItems.clear()
         if not .meshStreaming or not .meshStreaming.hasClusters
         {
             return
         }
+
+        let onGpu = gpuClusters and (catch .refreshClusterResidency() orelse false)
 
         let streaming = .meshStreaming
         .meshPageDraws.clear()
@@ -565,6 +684,18 @@ private impl Renderer
                 if index != MeshStreaming.NotStreamed
                 {
                     let view = .screenMeasure(world, item.instance, item.primitive, .lodEye, .lodPixels, 1)
+
+                    // The GPU cuts for the undeformed instances; the others draw their cut here.
+                    if view.seen and onGpu and not world.isDeformed(item.instance)
+                    {
+                        if not .queueClusterCut(world, deref item, viewProjection, index, view.scale)
+                        {
+                            .addMeshPageDraw(deref item)
+                        }
+
+                        continue
+                    }
+
                     if view.seen and .measureMeshClusters(world, deref item, viewProjection, index, view.scale, .lodEye, .lodPixels, draw: true)
                     {
                         continue
@@ -580,239 +711,234 @@ private impl Renderer
         .meshPageDraws = #move original
     }
 
-    // Gives the pages the views refine the space left by the existing mesh plan, most needed
-    // first. A page is kept only below kept parents, so ancestors load before descendants.
-    // Pages no view refines are released.
-    mtd pumpMeshPages(streaming: *MeshStreaming, room: u64, spent: *u64) fail
+    // Gives the clusters the views need the space left by the existing mesh plan, most needed
+    // first, until one does not fit: an ancestor is at least as needed as the clusters it stands
+    // in for and listed before them, so it keeps its place before them. A resident cluster no
+    // view needs is retained for `MeshStreaming.retention` plans after the last that needed it,
+    // after every needed cluster, so that a view coming back draws it without reading it again;
+    // the others are released, as are those the plan leaves out. The ready clusters that the
+    // upload budget admits are written in the order of the hierarchy, so that siblings arriving
+    // together lie next to each other in the page pool and draw as one range.
+    mtd pumpMeshClusters(streaming: *MeshStreaming, room: u64, spent: *u64) fail
     {
-        for load in streaming.previousPages
+        for load in streaming.previousDemand
         {
-            let dag = ref streaming.meshes[load.mesh].clusters
-            if not dag.groups[load.group].wanted
+            let dag     = ref streaming.meshes[load.mesh].clusters
+            let cluster = ref dag.clusters[load.cluster]
+            if cluster.wanted
             {
-                .dropMeshGroup(streaming, dag, load.group)
-            }
-        }
-
-        var resident = 0_u64
-        .meshPageKeys.clear()
-        for ref load, number in streaming.pageDemand
-        {
-            let mesh  = ref streaming.meshes[load.mesh]
-            let group = ref mesh.clusters.groups[load.group]
-            load.load     = false
-            group.planned = false
-            if not mesh.pack or mesh.clustersFailed or mesh.priority <= 0
-            {
-                .dropMeshGroup(streaming, ref mesh.clusters, load.group)
                 continue
             }
 
-            if group.resident
+            if cluster.resident and streaming.plans - cluster.needed < streaming.retention
             {
-                resident += group.bytes
+                streaming.clusterDemand.add(load)
+                cluster.wanted = true
+                continue
             }
 
-            .meshPageKeys.add((cast(u64, ~orderedBits(group.priority)) << 32) | number)
+            .dropMeshCluster(streaming, dag, load.cluster)
+        }
+
+        var resident = 0_u64
+        .meshClusterKeys.clear()
+        for ref load, number in streaming.clusterDemand
+        {
+            let mesh    = ref streaming.meshes[load.mesh]
+            let cluster = ref mesh.clusters.clusters[load.cluster]
+            load.load       = false
+            cluster.planned = false
+            if not mesh.pack or mesh.clustersFailed or mesh.priority <= 0
+            {
+                .dropMeshCluster(streaming, ref mesh.clusters, load.cluster)
+                continue
+            }
+
+            if cluster.resident
+            {
+                resident += cluster.place.bytes
+            }
+
+            .meshClusterKeys.add((cast(u64, ~orderedBits(cluster.priority)) << 32) | number)
         }
 
         let classic   = .meshResidentBytes() - resident
         var remaining = classic < .meshMemoryBudget ? Math.min(room, .meshMemoryBudget - classic) : 0
-        Slice.sort(.meshPageKeys.toSlice())
-        for key in .meshPageKeys
+        var full      = false
+        Slice.sort(.meshClusterKeys.toSlice())
+        for key in .meshClusterKeys
         {
-            let load  = ref streaming.pageDemand[key & 0xFFFF_FFFF]
-            let dag   = ref streaming.meshes[load.mesh].clusters
-            let group = ref dag.groups[load.group]
-            var ready = group.bytes <= remaining
-            for parent in dag.parentsOf(load.group) where not dag.groups[parent].planned
+            let load    = ref streaming.clusterDemand[key & 0xFFFF_FFFF]
+            let dag     = ref streaming.meshes[load.mesh].clusters
+            let cluster = ref dag.clusters[load.cluster]
+            full = full or cluster.bytes > remaining
+            if full
             {
-                ready = false
-            }
-
-            if not ready
-            {
-                .dropMeshGroup(streaming, dag, load.group)
+                .dropMeshCluster(streaming, dag, load.cluster)
                 continue
             }
 
-            remaining     -= group.bytes
-            load.load     = true
-            group.planned = true
+            remaining       -= cluster.bytes
+            load.load       = true
+            cluster.planned = true
         }
 
-        for key in .meshPageKeys
+        .meshClusterUploads.clear()
+        for key in .meshClusterKeys
         {
-            let load = streaming.pageDemand[key & 0xFFFF_FFFF]
+            let load = streaming.clusterDemand[key & 0xFFFF_FFFF]
             let mesh = ref streaming.meshes[load.mesh]
             if load.load and not mesh.clustersFailed
             {
-                try .pumpMeshGroup(streaming, mesh, load.group, spent)
+                .pumpMeshCluster(streaming, mesh, load, spent)
+            }
+        }
+
+        Slice.sort(.meshClusterUploads.toSlice())
+        for upload in .meshClusterUploads
+        {
+            let mesh = ref streaming.meshes[cast(u32, upload >> 32)]
+            if not mesh.clustersFailed
+            {
+                try .writeMeshCluster(streaming, mesh, cast(u32, upload & 0xFFFF_FFFF))
             }
         }
     }
 
-    mtd dropMeshGroup(streaming: *MeshStreaming, dag: *MeshClusterDag, number: u32)
+    mtd dropMeshCluster(streaming: *MeshStreaming, dag: *MeshClusterDag, number: u32)
     {
-        let group = ref dag.groups[number]
-        group.planned = false
-        if group.request.isValid()
+        let cluster = ref dag.clusters[number]
+        cluster.planned = false
+        if cluster.request.isValid()
         {
-            streaming.loader.release(group.request)
-            group.request = {}
+            streaming.loader.release(cluster.request)
+            cluster.request = {}
         }
 
-        .releaseMeshGroup(streaming, dag, number)
+        .releaseMeshCluster(streaming, dag, number)
     }
 
-    mtd releaseMeshGroup(streaming: *MeshStreaming, dag: *MeshClusterDag, number: u32)
+    mtd releaseMeshCluster(streaming: *MeshStreaming, dag: *MeshClusterDag, number: u32)
     {
-        let group = ref dag.groups[number]
-        if not group.resident
+        let cluster = ref dag.clusters[number]
+        if not cluster.resident
         {
             return
         }
 
-        for index in group.firstChild until group.firstChild + group.childCount
-        {
-            .releaseLevel(ref .meshLevels[dag.clusters[index].slot])
-        }
-
-        group.resident = false
-        streaming.residentRegions -= group.childCount
+        .releaseLevel(ref .meshLevels[cluster.slot])
+        .meshLevelBytes -= cluster.place.bytes
+        .clusterPages.release(.device, cluster.place)
+        cluster.place             = {}
+        cluster.resident          = false
+        streaming.residentRegions -= 1
+        streaming.releasedRegions += 1
+        .clusterResidencyDirty    = true
     }
 
-    // Reads the page of a group, then writes its children to the GPU at once, so that siblings
-    // are resident together: one set of buffers holds them all, each child a range of indices
-    // after the one before, so that siblings drawn together draw in one call.
-    mtd pumpMeshGroup(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32, spent: *u64) fail
+    // Requests the resource of a cluster the plan keeps, or, once it is read, lists it in
+    // `.meshClusterUploads` when the upload budget admits it.
+    mtd pumpMeshCluster(streaming: *MeshStreaming, mesh: *StreamedMesh, load: MeshClusterLoad, spent: *u64)
     {
-        let dag   = ref mesh.clusters
-        let group = ref dag.groups[number]
-        if group.resident
+        let dag     = ref mesh.clusters
+        let cluster = ref dag.clusters[load.cluster]
+        if cluster.resident
         {
             return
         }
 
-        if not group.request.isValid()
+        if not cluster.request.isValid()
         {
             let pack   = unwrap mesh.pack
             let index  = pack.packIndex()
-            let chunks = index.resourceChunks(group.resource)
+            let chunks = index.resourceChunks(cluster.resource)
             let start  = index.chunk(chunks.first)
 
             let identity: [2] u64 = [index.key, start.fileOffset]
             let key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref identity), #sizeof(identity)), 0xA29B_0418_5EAE_9815)
-            group.request = streaming.loader.request({source: pack,
-                                                      resource: index.resourceName(group.resource),
-                                                      offset: 0,
-                                                      size: group.bytes,
-                                                      priority: MeshStreaming.CoarsePriority + Math.log2(Math.max(group.priority, 1)),
-                                                      key: key})
+            cluster.request = streaming.loader.request({source: pack,
+                                                        resource: index.resourceName(cluster.resource),
+                                                        offset: 0,
+                                                        size: cluster.bytes,
+                                                        priority: MeshStreaming.CoarsePriority + Math.log2(Math.max(cluster.priority, 1)),
+                                                        key: key})
             return
         }
 
-        switch streaming.loader.state(group.request)
+        switch streaming.loader.state(cluster.request)
         {
         case .Failed:
             mesh.clustersFailed = true
-            .dropMeshGroup(streaming, dag, number)
+            .dropMeshCluster(streaming, dag, load.cluster)
 
         case .Ready:
-            if deref spent and deref spent + group.bytes > .meshUploadBudget
+            if deref spent and deref spent + cluster.bytes > .meshUploadBudget
             {
                 return
             }
 
-            // Check every child before writing any.
-            let data   = streaming.loader.data(group.request)
-            var layout = GeometryView{}
-            var valid  = true
-            for index in group.firstChild until group.firstChild + group.childCount
-            {
-                let cluster  = ref dag.clusters[index]
-                let geometry = catch geometryOf(data[cluster.part.offset until cluster.part.offset + cluster.part.size])
-                {
-                    mesh.clustersFailed = true
-                    .dropMeshGroup(streaming, dag, number)
-                    return
-                }
-
-                let head = geometry.head
-                if index == group.firstChild
-                {
-                    layout = geometry.view
-                }
-
-                valid = valid and
-                        head.indexCount == cluster.indexCount and
-                        head.vertexCount <= MeshPageCook.ClusterTriangles * 3 and
-                        head.extraSets <= 3 and
-                        head.extraCount == head.vertexCount * (head.extraSets * 2 + (head.hasColors ? 4 : 0)) and
-                        geometry.view.extraSets == layout.extraSets and
-                        geometry.view.hasColors == layout.hasColors and
-                        geometry.view.flatNormals == layout.flatNormals
-                for vertex in geometry.view.indices where vertex >= geometry.view.vertices.count
-                {
-                    valid = false
-                }
-            }
-
-            if not valid
-            {
-                mesh.clustersFailed = true
-                .dropMeshGroup(streaming, dag, number)
-                return
-            }
-
-            // The children one after the other, their indices moved past the vertices before them.
-            var vertices: Array!{Vertex}
-            var extras:   Array!{f32}
-            var indices:  Array!{u32}
-            for index in group.firstChild until group.firstChild + group.childCount
-            {
-                let cluster  = ref dag.clusters[index]
-                let geometry = try geometryOf(data[cluster.part.offset until cluster.part.offset + cluster.part.size])
-                let base     = cast(u32, vertices.count)
-                vertices.add(geometry.view.vertices)
-                extras.add(geometry.view.extras)
-                for vertex in geometry.view.indices
-                {
-                    indices.add(base + vertex)
-                }
-            }
-
-            layout.vertices = vertices.toSlice()
-            layout.extras   = extras.toSlice()
-            layout.indices  = indices.toSlice()
-            let buffers = try .createGeometry(layout)
-            var first   = 0_u32
-            for index in group.firstChild until group.firstChild + group.childCount
-            {
-                let cluster = ref dag.clusters[index]
-                if cluster.slot == NoLevel
-                {
-                    cluster.slot = cast(u32, .meshLevels.count)
-                    .meshLevels.add(GpuMeshLevel{})
-                }
-
-                let error = cluster.source == MeshPageCook.NoGroup ? 0 : dag.groups[cluster.source].error
-                .meshLevels[cluster.slot] = {vertices: buffers.vertices, extras: buffers.extras, indices: buffers.indices,
-                                             indexCount: cluster.indexCount, firstIndex: first, error: error,
-                                             bytes: index == group.firstChild ? buffers.bytes : 0}
-                first += cluster.indexCount
-            }
-
-            .meshLevelBytes += buffers.bytes
-            deref spent     += group.bytes
-            streaming.bytes += group.bytes
-            group.resident  = true
-            streaming.residentRegions += group.childCount
-            streaming.loader.release(group.request)
-            group.request = {}
+            deref spent += cluster.bytes
+            .meshClusterUploads.add((cast(u64, load.mesh) << 32) | load.cluster)
 
         default:
             break
         }
+    }
+
+    // Checks the geometry of a cluster that was read, then writes it to the page pool.
+    mtd writeMeshCluster(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32) fail
+    {
+        let dag      = ref mesh.clusters
+        let cluster  = ref dag.clusters[number]
+        let geometry = catch geometryOf(streaming.loader.data(cluster.request))
+        {
+            mesh.clustersFailed = true
+            .dropMeshCluster(streaming, dag, number)
+            return
+        }
+
+        // Its streams must be those of the primitive, whose pipelines draw it.
+        let primitive   = .primitives[mesh.primitive]
+        let head        = geometry.head
+        let extraStride = geometry.view.extras.count ? cast(u32, (geometry.view.extraSets * 2 + (geometry.view.hasColors ? 4 : 0)) * #sizeof(f32)) : 0
+        var valid       = head.indexCount == cluster.indexCount and
+                          head.vertexCount <= MeshPageCook.ClusterTriangles * 3 and
+                          head.extraSets <= 3 and
+                          head.extraCount == head.vertexCount * (head.extraSets * 2 + (head.hasColors ? 4 : 0)) and
+                          extraStride == primitive.extraStride and
+                          geometry.view.hasColors == ((primitive.key & ShaderKey.VertexColorBit) != 0) and
+                          geometry.view.flatNormals == ((primitive.key & ShaderKey.FlatNormalBit) != 0)
+        for vertex in geometry.view.indices where vertex >= geometry.view.vertices.count
+        {
+            valid = false
+        }
+
+        if not valid
+        {
+            mesh.clustersFailed = true
+            .dropMeshCluster(streaming, dag, number)
+            return
+        }
+
+        cluster.place = try .clusterPages.place(.device, geometry.view, extraStride)
+        if cluster.slot == NoLevel
+        {
+            cluster.slot = cast(u32, .meshLevels.count)
+            .meshLevels.add(GpuMeshLevel{})
+        }
+
+        let chunk = ref .clusterPages.chunks[cluster.place.chunk]
+        let error = cluster.source == MeshPageCook.NoGroup ? 0 : dag.groups[cluster.source].error
+        .meshLevels[cluster.slot] = {vertices: chunk.vertices, extras: chunk.extras, indices: chunk.indices,
+                                     indexCount: cluster.indexCount, firstIndex: cluster.place.indices.first, error: error}
+
+        .meshLevelBytes           += cluster.place.bytes
+        streaming.bytes           += cluster.bytes
+        cluster.resident          = true
+        streaming.residentRegions += 1
+        streaming.loadedRegions   += 1
+        .clusterResidencyDirty    = true
+        streaming.loader.release(cluster.request)
+        cluster.request = {}
     }
 }

@@ -446,7 +446,10 @@ struct Renderer
     visibilityFrame:                     bool                        // Whether the frame draws its opaque surfaces into the visibility buffer.
     meshFrame:                           bool                        // Whether the frame draws its opaque clusters through the mesh stages.
     visibilityDraws:                     ElementArray                // What the resolve reads of each draw of the frame, by position.
+    visibilityBlocks:                    ElementArray                // The bucket of each block of identifiers past the CPU draws ([[VisibilityPass.LookupBlock]]).
+    visibilityBlockWords:                Array!{u32}                 // Staging of `visibilityBlocks`.
     visibilityRecords:                   Array!{VisibilityDraw}      // Staging of `visibilityDraws`.
+    clusterVisibility:                   Array!{VisibilityStorage}   // Storage entries of the buffers of each chunk of the page pool, once a resolve shaded its clusters.
     visibilityGroups:                    Array!{u32}                 // Pipelines of the resolve permutations of the frame.
     visibilityRaster:                    VisibilityRaster            // Software rasterization of the small triangles of the visibility buffer.
     multisample:                         bool                        // Whether the resolved pipelines of `primitives` assume several samples.
@@ -932,6 +935,13 @@ impl Renderer
         }
 
         .visibilityDraws.release(.device)
+        .visibilityBlocks.release(.device)
+        for ref storage in .clusterVisibility
+        {
+            storage.release(.device)
+        }
+
+        .clusterVisibility.clear()
         .visibilityRaster.release(.device)
         .device.destroyDescriptor(.clampEntry)
         .device.destroySampler(.clampSampler)
@@ -4169,6 +4179,7 @@ internal impl Renderer
                 transparentKeys: .transparentKeys.toSlice(), constants: .forwardConstants(), drawSlots: .drawSlots.entry,
                 deformation: .deformation.captured(), culled: .gpuCulling.captured(),
                 visibilityDraws: .visibilityFrame ? .visibilityDraws.descriptor.index : 0, visibilityGroups: .visibilityGroups.toSlice(),
+                visibilityBlocks: .visibilityFrame ? .visibilityBlocks.descriptor.index : 0,
                 visibilityChunks: .visibilityRaster.chunks.descriptor.index, softwareRaster: .visibilityFrame and .visibilityRaster.active,
                 meshClusters: .meshFrame ? .meshClusters.entry : 0}
     }

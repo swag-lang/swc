@@ -357,15 +357,15 @@ impl WorldStreaming
     mtd const isReady(id: u64)->bool
     {
         let found = .cells.tryFind(id)
-        if not found
-        {
-            return false
-        }
+        return found and .cellReady(ref found.value)
+    }
 
+    private mtd const cellReady(cell: *const StreamCell)->bool
+    {
         let renderer = unwrap .renderer
         if let streaming = renderer.meshStreaming
         {
-            for mesh in found.value.meshes
+            for mesh in cell.meshes
             {
                 for index in renderer.streamedPrimitivesOf(mesh) where index != MeshStreaming.NotStreamed
                 {
@@ -380,7 +380,7 @@ impl WorldStreaming
 
         if let streaming = renderer.imageStreaming
         {
-            for image in found.value.images where not streaming.images[image].residentBytes
+            for image in cell.images where not streaming.images[image].residentBytes
             {
                 return false
             }
@@ -432,34 +432,57 @@ impl WorldStreaming
     // preserves instance handles. Use [[Prism.WorldStreaming.remove]] to retire hidden cells.
     mtd trySetDetail(proxy: u64, children: [..] const u64, detailed: bool)->bool
     {
-        if not children.count or (not detailed and not .isReady(proxy))
+        if not children.count
         {
             return false
         }
 
-        // Check the whole replacement before touching the current representation.
-        for child in children
+        if not detailed
         {
-            if child == proxy or (detailed and not .isReady(child))
+            if not .isReady(proxy)
             {
                 return false
             }
+
+            for child in children where child == proxy
+            {
+                return false
+            }
+
+            for child in children
+            {
+                let found = .cells.tryFind(child)
+                if found and found.value.visible
+                {
+                    .hide(ref found.value)
+                }
+            }
+
+            return .setVisible(proxy, true)
         }
 
-        // Vacate outgoing slots first so the render world can reuse them immediately.
-        if detailed
-        {
-            .setVisible(proxy, false)
-        }
-
+        // Check the whole replacement before touching the current representation.
+        // Repeated selections need only the readiness lookup for each child.
+        var showChildren = false
         for child in children
         {
-            .setVisible(child, detailed)
+            let found = .cells.tryFind(child)
+            if child == proxy or not found or not .cellReady(ref found.value)
+            {
+                return false
+            }
+
+            showChildren = showChildren or not found.value.visible
         }
 
-        if not detailed
+        // Vacate the proxy slots first so the render world can reuse them immediately.
+        .setVisible(proxy, false)
+        if showChildren
         {
-            .setVisible(proxy, true)
+            for child in children
+            {
+                .setVisible(child, true)
+            }
         }
 
         return true

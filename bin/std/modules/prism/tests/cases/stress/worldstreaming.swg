@@ -237,6 +237,15 @@ using Core, Core.Math
         Swag.require(world.instanceCount() == 1 and world.slotCount() == 1)
     }
 
+    // The engine can also change a single cell outside the group selection.
+    Swag.require(cells.trySetDetail(0, children, true))
+    cells.setVisible(children[Count - 1], false)
+    Swag.require(world.instanceCount() == Count - 1)
+    Swag.require(cells.trySetDetail(0, children, true) and world.instanceCount() == Count)
+    cells.setVisible(0, true)
+    Swag.require(world.instanceCount() == Count + 1)
+    Swag.require(cells.trySetDetail(0, children, true) and world.instanceCount() == Count)
+
     cells.clear()
     Swag.require(not world.instanceCount() and not cells.meshRefs[0])
 }

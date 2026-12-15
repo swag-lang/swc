@@ -4290,9 +4290,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   occluder more irregularly), a step offset decorrelated per slice (6.6%), and a thickness
   heuristic on the falloff (no change, the occluders lie within the radius). Four slices reach
   4.7% and three 5.7%, at twice and one and a half times the cost of the search.
-- Next: what remains of the speckle is the clamp of the denoiser at rest; bound it by the
-  measured deviation of the signal over frames rather than by one frame's neighborhood, so that
-  a still occlusion keeps its history while a moving occluder still clears it; and find which
-  pass makes the objects behind the vitrine glass flicker.
+- Evidence: `temporal.comp` now clamps a still visibility history to the box of the frame only
+  when it already left the box the frame before, a state kept beside the history length of the
+  visibility signals. The debug view of the occlusion flickers on 3.2% of the pixels instead of
+  6.5%, and the sphere grid on 0.07%; a cube removed from a floor leaves its contact occlusion
+  one frame longer, then fades as before. Holding two frames reached 2.5% but delays the traced
+  shadow of a moving caster by two frames. Shortening the history instead of clamping reached
+  5.0% and left the contact line for three frames.
+- Evidence: after a removed occluder, the faint visibility left inside the box of the frame, between
+  its low bound and the mean minus the clip deviations, fades over ten frames, before and after.
+- Next: find which pass makes the objects behind the vitrine glass flicker.
 - Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
   and Sponza after convergence stays below two levels of eight bits on every pixel but edges.

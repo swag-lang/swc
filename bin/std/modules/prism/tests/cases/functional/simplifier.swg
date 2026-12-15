@@ -256,6 +256,15 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     }
 
     Swag.require(ties > 0)
+
+    // A second pass must rebuild the byte counts for a shorter candidate list.
+    let remaining = mesh.triangles().count
+    Swag.require(mesh.reduce(remaining - 6, 1))
+    Swag.require(mesh.keys.count == remaining)
+    for index in 1 until mesh.keys.count
+    {
+        Swag.require(mesh.keys[index - 1] < mesh.keys[index])
+    }
 }
 
 // Two closed tetrahedra meet along edge 0-1. Only that edge belongs to four
@@ -269,5 +278,30 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     for locked, vertex in mesh.locked
     {
         Swag.require(locked == (vertex < 2))
+    }
+}
+
+// Morton codes repeat when triangle centers share a cell. Check the original
+// item order on ties on both sides of the radix threshold, reusing scratch.
+#test
+{
+    const Counts: [4] u64 = [1023, 1024, 8193, 1025]
+    var scratch: Array!{u64}
+    for count in Counts
+    {
+        var keys, expected: Array!{u64}
+        for item in count
+        {
+            let code = ((item % 257) * 0x9E37_79B9_u64) & 0x3FFF_FFFF
+            keys.add((code << 32) | item)
+        }
+
+        expected.add(keys.toSlice())
+        expected.sort()
+        sortMeshKeys(keys.toSlice(), ref scratch)
+        for key, index in keys
+        {
+            Swag.require(key == expected[index])
+        }
     }
 }

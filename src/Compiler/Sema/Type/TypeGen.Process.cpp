@@ -218,7 +218,8 @@ SmallVector<TypeRef> TypeGen::computeDeps(TypeManager& tm, Sema& sema, const Typ
 
             appendAttributeDeps(deps, sema, symStruct.attributes());
 
-            for (const SymbolVariable* field : symStruct.fields())
+            SmallVector<SymbolVariable*> filtered;
+            for (const SymbolVariable* field : TypeGenInternal::reflectedFields(filtered, ctx, symStruct))
             {
                 if (!field)
                     continue;

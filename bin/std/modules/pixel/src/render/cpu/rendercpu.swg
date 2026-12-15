@@ -11,7 +11,7 @@ using Swag, Core, Core.Math
 // Every renderer-independent painter operation, including MSDF font effects, blur, and
 // supersampling resolve, is interpreted directly. Custom OpenGL shaders remain specific to
 // [[Pixel.RenderOgl]] and are a programmer error when submitted to this backend.
-#[Swag.NoCopy]
+#[Swag.NoCopy, Swag.ReflectPublic]
 struct RenderCpu
 {
     // Glyph storage and font views owned by this renderer.

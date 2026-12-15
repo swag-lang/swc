@@ -2628,6 +2628,7 @@ private func buildSoundIndex(index: *FileIndex) fail
 // clusters. VP8 frame-rank seeks count the displayed pictures from the first cluster. A low-priority
 // scanner still builds complete sound packet tables in the background. Compressed payloads remain
 // in the file throughout.
+#[Swag.ReflectPublic]
 struct Decoder
 {
     internal

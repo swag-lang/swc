@@ -63,7 +63,7 @@ impl PdfRasterRequest
 
 // The job borrows a resident page. Only this worker prepares its mutable vector geometry.
 // The window can still read text and present previously completed textures.
-#[Swag.NoCopy]
+#[Swag.NoCopy, Swag.ReflectPublic]
 struct PdfRasterJob
 {
     task:    Swag.Task

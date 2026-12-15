@@ -369,3 +369,41 @@ func parses(bytes: [..] const u8)->bool
         Swag.require(data.toSlice() == testBytes(131_075, cast(u32, i), i % 2 == 0).toSlice())
     }
 }
+
+// A page can reuse slices of the same storage. Preserve their order and
+// boundaries even if the caller reuses that storage before finishing.
+#test
+{
+    var writer = Streaming.Pack.Writer.create(7, 42)
+    var data = testBytes(8192, 17, false)
+    var parts: Array!{[..] const u8}
+    var original: Array!{u8}
+    for index in 17
+    {
+        let part = data.toSlice()[index until data.count - index]
+        parts.add(part)
+        original.add(part)
+    }
+
+    writer.add(BufferKind, "page", parts.toSlice())
+    data.clear()
+    data.resize(8192)
+    let bytes = writer.finish()
+    let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+    let page = index.find("page")
+    Swag.require(index.partCount(page) == 17)
+    var offset = 0_u64
+    for part in 17
+    {
+        let range = index.part(page, cast(u32, part))
+        Swag.require(range.offset == offset and range.size == 8192 - part * 2)
+        offset += range.size
+    }
+
+    var memory: Streaming.MemorySource
+    memory.add("pack", bytes.toSlice())
+    var source: Streaming.Pack.Source
+    source.open(index, "pack", ref memory)
+    let read = expect source.readResource("page")
+    Swag.require(read.toSlice() == original.toSlice())
+}

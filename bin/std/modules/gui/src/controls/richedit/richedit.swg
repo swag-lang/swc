@@ -48,6 +48,7 @@ struct RichEditSelectionScope
 }
 
 // Provides a multiline rich-text editor with styling, selection, undo, and pluggable lexing.
+#[Swag.ReflectPublic]
 struct RichEditCtrl
 {
     public

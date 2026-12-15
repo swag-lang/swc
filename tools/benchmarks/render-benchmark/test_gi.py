@@ -173,6 +173,22 @@ class RigTest(unittest.TestCase):
                 self.assertGreaterEqual(len(meshes), 5)
                 self.assertTrue(all(len(mesh["indices"]) == 2 for mesh in meshes))
 
+    def test_skylight_rooms_face_inward(self):
+        manifest = run.load_manifest()
+        center = np.array([0, 1, 0])
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = Path(directory)
+            for name in ("sky-aperture", "sky-sealed"):
+                fixture = next(f for f in manifest["gi"]["fixtures"] if f["name"] == name)
+                scene = run.fixture_scene(manifest, fixture)
+                run.prepare_generated_scene(corpus, scene)
+                entry = corpus / run.scene_key(scene) / scene["entry"]
+                for mesh in gireference.world_primitives(gireference.gltf_document(entry), entry.parent):
+                    a, b, c = mesh["positions"][mesh["indices"]].transpose(1, 0, 2)
+                    inward = center - a
+                    self.assertTrue(np.all(np.sum(np.cross(b - a, c - a) * inward, axis=1) > 0), name)
+                    self.assertTrue(np.all(mesh["normals"] @ inward[0] > 0), name)
+
 
 class ReferenceDefectTest(unittest.TestCase):
     SKINNED = {("RiggedFigure", "glTF-Binary"), ("BrainStem", "glTF-Binary"), ("BrainStem", "glTF-Meshopt"),

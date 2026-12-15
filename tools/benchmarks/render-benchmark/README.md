@@ -69,8 +69,21 @@ Use the material references below when judging more varied glossy and fabric res
 
 The 986 MB measurement in the [Prism backlog](../../../backlog/std.prism.md) used the
 workstation's `amazon-lumberyard-bistro-exterior.glb`. To reuse that input, transfer it to a
-directory outside the Cloud checkout and set `scene` to its absolute path. For a new run with
-the Trillion3D export, download it into the external benchmark directory and verify its digest.
+directory outside the Cloud checkout and set `scene` to its absolute path.
+
+The FBX2glTF exterior stores the foliage cutouts in the base color alpha channel but marks
+the leaf cards opaque. For visual comparisons, produce a separate copy and load that same
+copy in each renderer. Keep the original for performance comparisons because masked,
+double-sided geometry changes the rendering workload.
+
+```sh
+python3 tools/benchmarks/render-benchmark/bistro_foliage.py "$scene" "$bench/bistro-foliage.glb"
+```
+
+The tool expects the six named foliage materials from this export. It sets their alpha mode
+to `MASK` with a cutoff of 0.5 and enables both sides. It preserves the binary payload and
+refuses to overwrite a file. For a new run with the Trillion3D export, download it into the
+external benchmark directory and verify its digest.
 
 ```sh
 scene="$bench/bistro-exterior.glb"

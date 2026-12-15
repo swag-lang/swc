@@ -106,6 +106,32 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
     }
 }
 
+// The original sphere vertices have five higher-index neighbours, exercising
+// overflow. Unreferenced copies force the sparse path without moving any edge.
+#test
+{
+    let sphere = icosphere(3)
+    var shape: Primitive
+    shape.positions.add(sphere.positions.toSlice())
+    shape.normals.add(sphere.positions.toSlice())
+    shape.indices.add(sphere.indices.toSlice())
+    let dense = cookClusters(ref shape)
+    Swag.require(dense.clusters.count > 1)
+    for 3
+    {
+        shape.positions.add(sphere.positions.toSlice())
+        shape.normals.add(sphere.positions.toSlice())
+    }
+
+    let sparse = cookClusters(ref shape)
+    Swag.require(sameBytes(MeshPageCook.descriptorOf(dense).toSlice(), MeshPageCook.descriptorOf(sparse).toSlice()))
+    Swag.require(dense.parts.count == sparse.parts.count)
+    for part, index in dense.parts
+    {
+        Swag.require(sameBytes(part.toSlice(), sparse.parts[index].toSlice()))
+    }
+}
+
 // The hierarchy of a dense primitive keeps its invariants, reduces it far below what independent
 // regions allow, gives watertight cuts at every threshold and with missing pages, cooks the same
 // bytes twice, and is refused once it is inconsistent.

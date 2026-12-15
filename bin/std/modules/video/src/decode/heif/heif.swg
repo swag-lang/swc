@@ -351,7 +351,7 @@ impl Container
         }
         else
         {
-            var decoder: ItemDecoder = {}
+            var decoder: ItemDecoder
             let frame = try decoder.decode(me, item, source, options)
             let color = decoder.color(layout, frame)
             if frame.chromaWidth
@@ -468,7 +468,7 @@ impl Container
             }
             else
             {
-                var decoder: ItemDecoder = {}
+                var decoder: ItemDecoder
                 let frame = try decoder.decode(me, alpha.source, layout, options, opacity: true)
                 frame.writeAlphaRegion(ref mask, 0, 0, 0, 0, mask.width, mask.height)
             }
@@ -1279,7 +1279,7 @@ impl GridDecode
     // Each lane reuses one HEVC decoder and writes only its disjoint output tiles.
     mtd decodeLane(lane: u64) fail
     {
-        var decoder: ItemDecoder = {}
+        var decoder: ItemDecoder
         decoder.decoder.allowWavefrontWorkers = .lanes == 1
         let mask  = .mask
         var previous: maybe *const Item

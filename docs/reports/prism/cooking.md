@@ -85,3 +85,127 @@ pack reads and graphics pipeline creation are outside the measurement.
   across six runs per version. The 12 levels retained the baseline hash
   `5269942665984986832`. This workload favors flat colors. Pixel also checks
   the exact endpoint and index bytes when alpha varies.
+- Checking BC1 error four pixels at a time reduced the same ramp's median
+  from 39.76 to 26.68 ms in a separate comparison (15 warm runs each).
+  The mip hash stayed identical. Both implementations passed the same
+  odd-size tests for acceptance, a large isolated error in the vector
+  or scalar tail, and excessive mean error.
+
+## Planar simplification
+
+- `simplifier.flat.swg` reduces a 400 × 400 grid from 320,000 to 80,000
+  triangles. When candidate keys are already sorted, the simplifier skips
+  the sort and its scratch buffer. Median reduction time over seven runs
+  fell from 125.24 to 110.89 ms. The 240,000 output indices retained hash
+  `5197364616499257773`. The curved waves case retained all three hashes.
+
+## Curved mesh sorting
+
+- On the 320,000-triangle waves, counting all four error bytes together
+  cut the median time inside the classic simplifier's key sort from 41.97
+  to 37.21 ms (six instrumented runs per version, meshes above 50,000
+  positions). This measures the sort alone. The topology and pack hashes
+  stayed unchanged. The sphere test verifies strict key ordering again
+  after the first collapse shortens the candidate list.
+
+## BC1 validation batches
+
+- Scanning 16 alpha bytes per iteration and reducing RGB errors once per
+  4,096 pixels lowered the 2048 × 2048 ramp median from 27.77 to 22.58 ms
+  over 11 warm runs per version. The 12-level hash stayed unchanged.
+  A 17-pixel test moves a single alpha of 254 across every vector lane
+  and the tail to check the BC7 fallback.
+
+## Repeated BC7 blocks
+
+- Within a worker's run, identical consecutive RGBA blocks reuse the previous
+  16 encoded bytes. The 1024 × 1024 horizontal bands in `renderer.bc7cook.swg`
+  fell from 21.568 to 1.715 ms (seven-run medians), retaining mip hash
+  `17614948671058219861`. Repetition is high in this synthetic case.
+  The 24 gallery images measured 271.14 and 270.05 ms, effectively unchanged,
+  with hash `17845985279778170491` in both runs. Pixel checks 130 repeated
+  blocks across worker boundaries and an isolated last-byte difference.
+
+## Loading RGBA blocks
+
+- Reading a complete row of four texels with one vector load leaves only
+  the partial right edge to clamp per pixel. In a separate nine-run comparison
+  the BC1 ramp median fell from 25.510 to 21.439 ms and the repeated BC7 ramp
+  from 1.803 to 1.563 ms. The gallery (274.47 to 265.94 ms) and normal maps
+  (10.15 to 10.11 ms) varied enough that those gains are inconclusive.
+  The hashes matched. Pixel compares widths 5, 6 and 7 to explicitly padded
+  images for BC1, BC4, BC5 and BC7.
+
+## Parallel collapse errors
+
+- Above 65,535 candidates the simplifier evaluates independent runs of
+  8,192 directed edges, then closes gaps in source order. The key buffer
+  now has room for every candidate even when the error limit rejects many.
+  On the waves, median key generation for meshes above 50,000 positions
+  fell from 43.49 to 21.09 ms. The full classic cook went from 422.55 to
+  399.21 ms in the same eight instrumented runs per version. Total times
+  varied considerably. All three wave hashes stayed unchanged.
+- The stress test filters a sphere using exact constant errors, covering
+  empty runs, partial runs and ties. It checks every surviving key against
+  the serial candidate order.
+
+## Parallel neighbour lists
+
+- From 65,536 indices, workers collect and deduplicate targets by source
+  vertex in the idle edge buffer. The waves' median candidate construction
+  time for meshes above 50,000 positions went from 80.80 to 60.61 ms
+  (eight instrumented runs per version). The sphere test compares the full
+  list to directed edges sorted independently from the original triangles.
+  The waves and flat grid retained their reference hashes.
+
+## Spatial ordering
+
+- Morton sorting now shares the simplifier's stable radix passes and uses
+  one scale for the entire bounding box. Ordering the initial 320,000 wave
+  triangles dropped from 12.59 to 6.51 ms (six-run medians including code
+  generation). The sort needs one extra u64 per item for large unsorted
+  inputs. A functional test compares repeated codes against a full sort
+  across the 1,024-item threshold. The cluster and page pack hashes matched.
+
+## Cluster edge ownership
+
+- Dense levels keep the first four higher-index neighbours per vertex in
+  direct storage. Extra edges and sparse levels use the hash table. On the
+  waves, counting shared edges across levels fell from 58.16 to 24.68 ms,
+  with the full hierarchy build going from 307.54 to 265.05 ms (six-run
+  medians). A sphere with five neighbours at its original vertices exercises
+  overflow. Adding unused vertices forces the sparse path and the test checks
+  the descriptor and every page byte against the dense path.
+
+## Incremental group growth
+
+- Adding only the newest member's edge weights cut group growth from
+  1.919 to 0.488 ms across the hierarchy (six-run medians). The reference
+  waves still produce 420 groups and 3,375 clusters.
+
+## Combined mesh comparison
+
+- Using the two mesh source files at `c8f2db8c7d` as the baseline with
+  the same compiler, dependencies and benchmark, the median sum of classic
+  levels, cluster hierarchy and page packing fell from 832.52 to 781.05 ms
+  (6.2%). These are eight warm runs per build after one warm-up, without
+  profiling instrumentation, scene loading or hashing. All three hashes
+  were identical in every run.
+- Individual medians were 423.54 to 423.13 ms for classic levels and
+  323.90 to 279.02 ms for the hierarchy. Packing, whose code did not
+  change, varied widely (43 to 151 ms overall) with medians of 63.52 and
+  82.66 ms. The combined median is computed from each run's total.
+
+## Multipart pack assembly
+
+- Reserving storage for all parts before copying reduced the median for
+  ten calls to `writeDag` with fresh writers from 137.03 to 109.43 ms
+  (six samples per version, excluding compression). A regression test
+  checks boundaries and readback after 17 overlapping input slices are
+  copied and their backing storage is reused.
+- In a final series with all six changes, the same mesh benchmark measured
+  739.59 ms total versus the 832.52 ms baseline (11.2% lower). The separate
+  warm medians were 391.46 ms for levels, 281.35 ms for hierarchy and
+  59.94 ms for packing. Individual stages varied between runs. The difference
+  from the previous series cannot be attributed solely to preallocation.
+  All nine runs retained the original three hashes, including the 15,388,692-byte pack.

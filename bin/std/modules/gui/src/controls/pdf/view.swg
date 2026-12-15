@@ -137,6 +137,7 @@ internal struct PdfCanvas
 // try view.open("document.pdf")
 // view.zoomToFitWidth()
 // ```
+#[Swag.ReflectPublic]
 struct PdfView
 {
     public

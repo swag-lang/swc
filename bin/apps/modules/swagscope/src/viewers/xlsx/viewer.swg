@@ -34,6 +34,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
     return try renderThumbnail(ref sheet, maxSide)
 }
 
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

@@ -28,6 +28,25 @@
 
 SWC_BEGIN_NAMESPACE();
 
+// Only reflection follows this subset. Layout, initialization and lifetime hooks
+// still use every field, and dynamic casts need every using edge regardless of access.
+std::span<SymbolVariable* const> TypeGenInternal::reflectedFields(SmallVector<SymbolVariable*>& filtered, const TaskContext& ctx, const SymbolStruct& owner)
+{
+    for (const AttributeInstance& attribute : owner.attributes().attributes)
+    {
+        if (!attribute.symbol || !attribute.symbol->inSwagNamespace(ctx) || attribute.symbol->name(ctx) != "ReflectPublic")
+            continue;
+
+        for (SymbolVariable* field : owner.fields())
+        {
+            if (field->memberAccess() == MemberAccess::Public || field->isUsingField())
+                filtered.push_back(field);
+        }
+        return filtered.span();
+    }
+    return owner.fields();
+}
+
 namespace
 {
     template<typename T>
@@ -877,9 +896,10 @@ namespace
             return;
         }
 
-        const SymbolStruct& symStruct  = type.payloadSymStruct();
-        const auto&         fields     = symStruct.fields();
-        auto                interfaces = symStruct.interfaces();
+        const SymbolStruct&          symStruct = type.payloadSymStruct();
+        SmallVector<SymbolVariable*> filtered;
+        const auto                   fields     = TypeGenInternal::reflectedFields(filtered, ctx, symStruct);
+        auto                         interfaces = symStruct.interfaces();
         // Interface implementations can finish concurrently. Reflection order must describe
         // declaration identity, not the order in which their semantic jobs completed.
         std::ranges::sort(interfaces, {}, [&](const SymbolImpl* impl) { return impl->symInterface()->getFullScopedName(ctx); });
@@ -1422,10 +1442,12 @@ void TypeGen::wireRelocations(Sema& sema, const TypeGenCache& cache, DataSegment
             const SymbolStruct& symStruct = keyType.payloadSymStruct();
             exportAttributes(sema, cache, storage, entry.offset, offsetof(Runtime::TypeInfoStruct, attributes), symStruct.attributes());
 
-            uint32_t usingIndex = 0;
-            for (uint32_t i = 0; i < symStruct.fields().size(); ++i)
+            uint32_t                     usingIndex = 0;
+            SmallVector<SymbolVariable*> filtered;
+            const auto                   fields = TypeGenInternal::reflectedFields(filtered, ctx, symStruct);
+            for (uint32_t i = 0; i < fields.size(); ++i)
             {
-                const SymbolVariable* field = symStruct.fields()[i];
+                const SymbolVariable* field = fields[i];
                 SWC_ASSERT(field);
 
                 if (!field->attributes().attributes.empty())

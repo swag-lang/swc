@@ -234,3 +234,32 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     Swag.require(streamedMesh(ref renderer, 3).whole and not streamedMesh(ref renderer, 1).whole)
     Swag.require(renderer.meshStreamingStats().drawnTriangles > 0 and streaming.ready.count == 1)
 }
+
+// Nonconsecutive source vertices carry a UV set and a color. Check the
+// complete record against separately assembled streams, including padding.
+#test
+{
+    let shape = spherePrimitive(0)
+    var streams = GeometryStreams.build(ref shape)
+    streams.extraSets = 1
+    streams.hasColors = true
+    for index in streams.vertices.count * 6
+    {
+        streams.extras.add(cast(f32, index) / 128)
+    }
+
+    const Used: [5] u32 = [8, 0, 11, 5, 2]
+    const Local: [9] u32 = [0, 1, 2, 0, 2, 3, 3, 2, 4]
+    var gathered = GeometryStreams{extraSets: 1, hasColors: true}
+    for vertex in Used
+    {
+        gathered.vertices.add(streams.vertices[vertex])
+        gathered.extras.add(streams.extras.toSlice()[vertex * 6 until vertex * 6 + 6])
+    }
+
+    let head = geometryHead(ref shape, streams)
+    var actual, expected: Array!{u8}
+    encodeGeometry(ref expected, head, gathered.view(Local))
+    encodeGeometry(ref actual, head, streams.view(Local), Used)
+    Swag.require(actual.toSlice() == expected.toSlice())
+}

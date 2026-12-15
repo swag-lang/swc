@@ -184,7 +184,7 @@ impl MeshCook
             }
 
             var level: Array!{u8}
-            encodeLevel(ref level, head, streams, extraStride, indices)
+            encodeLevel(ref level, head, streams, indices)
             result.infos.add(CookedMeshLevel{level.count, cast(u32, indices.count), simplifier.error()})
             result.levels.add(#move level)
             previous = indices.count
@@ -301,46 +301,23 @@ func sameVertex(streams: GeometryStreams, a, b: u32, extraStride: u64)->bool
 
 // Encodes the level drawn by `indices` over `streams`: only the vertices it uses, in the order it
 // first uses them.
-func encodeLevel(output: *Array!{u8}, source: StreamedGeometry, streams: GeometryStreams, extraStride: u64, indices: [..] const u32)
+func encodeLevel(output: *Array!{u8}, source: StreamedGeometry, streams: GeometryStreams, indices: [..] const u32)
 {
-    var remap: Array!{u32}
+    var remap, vertexOf, levelIndices: Array!{u32}
     remap.resize(streams.vertices.count)
-    for vertex in remap.count
-    {
-        remap[vertex] = Swag.U32.Max
-    }
-
-    var vertices:     Array!{Vertex}
-    var extras:       Array!{f32}
-    var levelIndices: Array!{u32}
     levelIndices.resize(indices.count)
     for index, position in indices
     {
-        if remap[index] == Swag.U32.Max
+        if not remap[index]
         {
-            remap[index] = cast(u32, vertices.count)
-            vertices.add(streams.vertices[index])
-            if extraStride
-            {
-                extras.add(streams.extras.toSlice()[index * extraStride until (index + 1) * extraStride])
-            }
+            vertexOf.add(index)
+            remap[index] = cast(u32, vertexOf.count)
         }
 
-        levelIndices[position] = remap[index]
+        levelIndices[position] = remap[index] - 1
     }
 
-    var head = source
-    head.vertexCount = vertices.count
-    head.extraCount  = extras.count
-    head.indexCount  = indices.count
-    var view: GeometryView
-    view.vertices    = vertices.toSlice()
-    view.extras      = extras.toSlice()
-    view.indices     = levelIndices.toSlice()
-    view.extraSets   = streams.extraSets
-    view.hasColors   = streams.hasColors
-    view.flatNormals = streams.flatNormals
-    encodeGeometry(output, head, view)
+    encodeGeometry(output, source, streams.view(levelIndices.toSlice()), vertexOf.toSlice())
 }
 
 // Decodes a deferred primitive from its ranges, cooks its levels, publishes them as the pack of

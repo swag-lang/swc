@@ -250,6 +250,100 @@ namespace
         return nullptr;
     }
 
+    // A call that returns a struct or an array by value hands the caller a copy
+    // that nothing else can reach, and that dies with the statement.
+    bool isTemporaryCallResult(Sema& sema, AstNodeRef nodeRef)
+    {
+        const AstNodeRef resolvedRef = resolveNodeRefForCheck(sema, nodeRef);
+        if (sema.node(nodeRef).isNot(AstNodeId::CallExpr) && sema.node(resolvedRef).isNot(AstNodeId::CallExpr))
+            return false;
+        if (sema.isLValue(nodeRef) || sema.isLValueStored(nodeRef) || !sema.isValue(nodeRef))
+            return false;
+
+        const SemaNodeView view = sema.viewType(nodeRef);
+        if (!view.type())
+            return false;
+
+        const TypeInfo& type = view.type()->unwrapAliasTypeOrSelf(sema.ctx());
+        return type.isStructOrAggregateStruct() || type.isArray() || type.isAggregateArray();
+    }
+
+    // Find the call whose returned copy a field or element write would land in.
+    // Selecting through a pointer, a reference or a slice reaches other storage,
+    // and indexing a struct goes through its operators, so the walk stops there.
+    AstNodeRef temporaryAssignmentRoot(Sema& sema, AstNodeRef nodeRef)
+    {
+        bool throughPath = false;
+        while (true)
+        {
+            const AstNodeRef resolvedRef = resolveNodeRefForCheck(sema, nodeRef);
+            if (resolvedRef.isInvalid())
+                return AstNodeRef::invalid();
+
+            const AstNode& node = sema.node(resolvedRef);
+            if (node.is(AstNodeId::ParenExpr))
+            {
+                nodeRef = node.cast<AstParenExpr>().nodeExprRef;
+                continue;
+            }
+
+            const bool isMember = node.is(AstNodeId::MemberAccessExpr);
+            const bool isIndex  = node.is(AstNodeId::IndexExpr) || node.is(AstNodeId::IndexListExpr);
+            if (isMember || isIndex)
+            {
+                AstNodeRef baseRef = AstNodeRef::invalid();
+                if (isMember)
+                    baseRef = node.cast<AstMemberAccessExpr>().nodeLeftRef;
+                else if (node.is(AstNodeId::IndexExpr))
+                    baseRef = node.cast<AstIndexExpr>().nodeExprRef;
+                else
+                    baseRef = node.cast<AstIndexListExpr>().nodeExprRef;
+
+                if (isMember && isSyntheticAutoMemberLeft(sema, baseRef))
+                    return AstNodeRef::invalid();
+
+                const SemaNodeView baseView = sema.viewType(baseRef);
+                if (!baseView.type())
+                    return AstNodeRef::invalid();
+
+                const TypeInfo& baseType = baseView.type()->unwrapAliasTypeOrSelf(sema.ctx());
+                if (baseType.isPointerLikeOrReference() || (isIndex && !baseType.isArray()))
+                    return AstNodeRef::invalid();
+
+                nodeRef     = baseRef;
+                throughPath = true;
+                continue;
+            }
+
+            if (!throughPath || !isTemporaryCallResult(sema, nodeRef))
+                return AstNodeRef::invalid();
+
+            return sema.node(nodeRef).is(AstNodeId::CallExpr) ? nodeRef : resolvedRef;
+        }
+    }
+
+    Result reportTemporaryAssignment(Sema& sema, AstNodeRef leftExprRef, AstNodeRef callRef)
+    {
+        auto diag = SemaError::report(sema, DiagnosticId::sema_err_assign_to_temporary, leftExprRef);
+        diag.removeArgument(Diagnostic::ARG_SYM);
+        diag.removeArgument(Diagnostic::ARG_SYM_FAM);
+        diag.removeArgument(Diagnostic::ARG_A_SYM_FAM);
+
+        // Name the callee from its expression: an inlined call no longer carries it.
+        const Symbol* callee = sema.viewSymbol(sema.node(callRef).cast<AstCallExpr>().nodeExprRef).sym();
+        if (!callee || !callee->isFunction())
+            callee = sema.viewSymbol(callRef).sym();
+        if (callee && callee->isFunction())
+            diag.addArgument(Diagnostic::ARG_SYM, callee->name(sema.ctx()));
+
+        diag.addNote(DiagnosticId::sema_note_temporary_copy_here);
+        diag.last().addArgument(Diagnostic::ARG_TYPE, sema.viewType(callRef).type()->toName(sema.ctx()));
+        diag.last().addSpan(sema.node(callRef).codeRangeWithChildren(sema.ctx(), sema.ast()));
+        diag.report(sema.ctx());
+
+        return Result::Error;
+    }
+
     bool isConstSourceViewImpl(Sema& sema, const SemaNodeView& view)
     {
         if (isConstTypeRef(sema, view.typeRef()))
@@ -1062,6 +1156,11 @@ Result SemaCheck::isAssignable(Sema& sema, AstNodeRef leftExprRef, const SemaNod
         diag.report(sema.ctx());
         return Result::Error;
     }
+
+    // The target selects storage inside a call's returned copy: the write would be lost.
+    const AstNodeRef temporaryRef = temporaryAssignmentRoot(sema, leftExprRef);
+    if (temporaryRef.isValid())
+        return reportTemporaryAssignment(sema, leftExprRef, temporaryRef);
 
     if (!sema.isLValue(leftExprRef) && !sema.isLValueStored(leftExprRef))
     {

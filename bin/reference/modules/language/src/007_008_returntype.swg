@@ -108,3 +108,32 @@ local change under it nor changes what was returned.
 
     Swag.require(counted() == 1)
 }
+
+/**
+# A Returned Value Is a Copy
+A function that returns a struct or an array gives the caller its own copy, and that copy lives
+only until the end of the statement that called the function. Writing a field or an element of
+it would change nothing anyone can read, so `makePoint().x = 1` is rejected, like a call to a
+method that changes its receiver. Return a pointer when the caller must change the original, or
+store the copy in a 'var' to work on it. A pointer or a slice reached through the copy still
+designates other storage, so writing through it stays legal.
+*/
+struct Point
+{
+    x, y: s32
+}
+
+var origin: Point
+
+func originPtr()->*Point => ref origin
+func makePoint()->Point => {1, 2}
+
+#test
+{
+    originPtr().x = 3     // Writes 'origin' through the returned pointer.
+    Swag.require(origin.x == 3)
+
+    var point = makePoint()     // Keeps the copy in storage the program can read.
+    point.y = 4
+    Swag.require(point.y == 4)
+}

@@ -4332,3 +4332,24 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the showcase scenes render on macOS on Apple silicon with zero validation messages,
   and the features MoltenVK lacks fall back as on other devices without them.
 - Related: std.prism.030, std.prism.037
+
+### std.prism.063 — Find the intermittent crash of the parallel culling stress test
+
+- Evidence: one Linux Release run of the Prism workspace tests ended with a segmentation fault
+  (exit code 139) at `tests/cases/stress/culling.swg:43`, while a Vulkan capture loaded every
+  core; nine full runs and 24 runs of that file alone, three and four at once, passed.
+- Next: run the test in a loop under full CPU load, with the parallel culling of `ViewCulling`
+  and `ShadowMaps.cull` built with bounds checks, until it fails, then read the faulting batch.
+- Done when: the cause is fixed and the stress test passes a hundred times in a row under load.
+
+### std.prism.064 — Settle the temporal noise left by the high preset
+
+- Evidence: after the noise reduction of the anti-aliasing, the screen-space denoiser and the
+  probe bootstrap, still frames of the Khronos sphere grid keep a speckle of the half-resolution
+  ambient occlusion on the far sides of the spheres, and sub-pixel highlights the anti-aliasing
+  clips back to the raw frame (a bright glint behind the glass of the vitrine scene follows the
+  jitter sequence); thin features keep no history lock outside the temporal upscaler.
+- Next: give the anti-aliasing the thin-feature lock of `upscale.comp`, and measure whether a
+  spatial pass on the occlusion before its temporal blend removes the speckle.
+- Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
+  and Sponza after convergence stays below two levels of eight bits on every pixel but edges.

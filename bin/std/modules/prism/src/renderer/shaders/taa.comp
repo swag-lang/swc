@@ -24,7 +24,8 @@
 // (the automatic reactive mask of FidelityFX Super Resolution 2), which the pass keeps for the
 // next frame. The larger of the mask now and the mask the previous frame left at the reprojected
 // place raises the weight of the current frame toward one, where the transparent surface is and
-// where it was. The G-buffer pass also marks the surfaces whose look changes without motion, as a
+// where it was, as far as it moves: with the pixel, or across it as the two masks differ. A still
+// pane over a still scene keeps its history, so that what shows through it converges. The G-buffer pass also marks the surfaces whose look changes without motion, as a
 // material that shows a view, in the motion's fourth channel, which raises it the same way.
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -196,14 +197,18 @@ void main()
         // Keep bright subpixel coverage proportional to its radiance at rest. On moving pixels
         // luminance weighting limits flicker as the reprojected samples cross a pixel footprint.
         // Where a transparent surface is or was, or where the G-buffer pass marked the surface
-        // reactive, as a material that shows a view, the current frame weighs more.
-        float shown = max(reactive, surfaceReactive);
-        if ((pc.flags & PreviousReactive) != 0u)
-            shown = max(shown, sampleTexture(pc.reactive, view.samplers.y, previous, 0.0).x);
+        // reactive, as a material that shows a view, the current frame weighs more. A transparent
+        // surface that stays where it was, over a still pixel, leaves the history right: it is
+        // reactive only as it moves with the pixel, or where its mask changed since the previous
+        // frame, as it moves over a still background. Making a still pane reactive would show the
+        // raw jittered frame through all of it.
+        float settling = smoothstep(0.0, 0.25, length(motion * size));
+        float wasShown = (pc.flags & PreviousReactive) != 0u ? sampleTexture(pc.reactive, view.samplers.y, previous, 0.0).x : 0.0;
+        float moved    = max(settling, smoothstep(0.05, 0.25, abs(reactive - wasShown)));
+        float shown    = max(surfaceReactive, max(reactive, wasShown) * moved);
 
         // At rest the history is the running mean of the frames it holds, which converges on
         // the mean of the jitter sequence; in motion the steady weight keeps it responsive.
-        float settling      = smoothstep(0.0, 0.25, length(motion * size));
         float steady        = max(1.0 / samples, mix(1.0 / RestSamples, pc.blend, settling));
         float blend         = mix(steady, 1.0, shown);
         samples = min(samples, 1.0 / blend);

@@ -2340,6 +2340,7 @@ impl Renderer
         deref outputPass       = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
         outputPass.constants.background = background
         outputPass.constants.toneMapper = cast(s32, .settings.toneMapper)
+        outputPass.constants.dither     = displayStep(try .device.targetDesc(target).format)
         copyPass.constants.background   = backgroundRadiance(background, .settings.background == .Environment)
         if overlays.count
         {

@@ -43,7 +43,7 @@ struct ViewStatus
         completedFrame:   u64        // Last request the worker finished, including failed requests.
         startupFailed:    bool       // Whether the renderer failed to open.
         failure:          String     // Startup or frame failure, or an empty string.
-        drawnMeshRegions: u32        // Regional geometry draws in the completed frame, zero before a frame or on failure.
+        drawnMeshRegions: u32        // Cluster draws of dense primitives in the completed frame, zero before a frame or on failure.
         worldHandoffs:    u64        // Hand-offs from attached [[Prism.WorldHandoff]] values applied up to the completed frame.
     }
 }

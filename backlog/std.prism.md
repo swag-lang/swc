@@ -264,8 +264,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   submitted result is identical to single-threaded recording.
 - Evidence: recording now runs per pass in parallel jobs (`RenderGraph.execute`), but the device
   translates the lists of one submission on the submitting thread, one `VkCommandBuffer` per list
-  from one command pool per queue. After the encoder stopped writing a descriptor set per draw
-  (std.prism.029), `submit` is 119 ms median on NodePerformanceTest against 14 ms of recording.
+  from one command pool per queue. After the encoder stopped writing a descriptor set per draw,
+  `submit` is 119 ms median on NodePerformanceTest against 14 ms of recording.
 - Next: translate the lists of a submission in parallel jobs of the task graph, each into its own
   command buffer from a command pool per worker. The device state the encoder mutates must first
   become per job: transient memory and descriptor pools per worker, and the resource state record
@@ -1619,6 +1619,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   path for probe rays returned almost no bounce for Crytek Sponza on Intel Arc 101.8860, while
   the compute traversal passed the test with the same cameras and lights. A masked candidate
   uses the same alpha test in both traversals.
+- Open: hardware ray queries on Windows, Intel Arc Graphics driver 32.0.101.8860, Release
+  (2026-12-12). The one-triangle ray query in `src/tests/cases/integration/lighting.swg` read back
+  zeros for both the known hit and the known miss. The control shader that wrote a constant to the
+  same output returned that constant. The failure reproduced with validation disabled and with the
+  builds submitted and completed before dispatch. In `tracedreflections.swg`, a metal floor showed
+  no red reflection of the off-screen emissive slab. Changing only that ray to the GPU software
+  BVH gave mean RGB (248, 72, 72) at the expected reflection, with the control patch still gray.
+  The slab test also failed before the Sponza material update. The cause within the hardware query
+  path remains open. The one-triangle test then built and traced in a list whose barriers the
+  device derived; it now states them itself, so rerun it on that driver first.
 - Decision: a probe ray that hits a surface brings its emission plus its diffuse light: the punctual
   lights with traced shadows, the probes themselves (every further bounce), and the environment
   times one minus the probes' coverage; one-sided back faces store a negative distance a fifth of
@@ -3129,7 +3139,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   queries: reset them from the host instead).
 - Done when: a benchmark report on a GPU machine gives, per scene, the time of each pass and job,
   and Swag Scope shows them live.
-- Related: std.prism.009, std.prism.018, std.prism.029
+- Related: std.prism.009, std.prism.018
 
 ### std.prism.027 — Keep debug drawing apart from the renderer
 
@@ -3286,7 +3296,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   at scale.
 - Done when: Swag Scope shows the grid and its debug views through Vulkan, a test renders debug
   lines over a model and checks coverage and depth, and the renderer has no debug-specific code.
-- Related: std.prism.009, std.prism.026, std.prism.029, std.prism.030, app.scope.model.008
+- Related: std.prism.009, std.prism.026, std.prism.030, app.scope.model.008
 
 ### std.prism.028 — Render opaque and transparent surfaces through separate paths
 
@@ -3551,164 +3561,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Related: std.prism.009, std.prism.020, std.prism.022
 
-### std.prism.029 — Shape the device contract for explicit backends
-
-- Evidence: the device contract was shaped by OpenGL: implicit states, uniform blocks and
-  samplers bound by name, one submission per list, no queues, no compute, no fences. The owner
-  then removed OpenGL from Prism: Vulkan 1.3 is the one backend (`Prism.VulkanDevice`,
-  std.prism.030), and Direct3D 12 may follow behind the same contract.
-- Decision on recording: `Prism.CommandList` stays the portable recorder. It is plain data, so
-  any job of the task graph records into its own list without touching the device, and the
-  device translates lists at submission. `submit(SubmitDesc)` takes an ordered run of lists for
-  one queue and returns a `SubmitTicket`.
-- Decision on queues: `QueueKind` has graphics, compute and transfer. A device without a
-  separate queue runs that kind on the graphics queue (`DeviceFeatures.asyncCompute`,
-  `transferQueue`). Tickets are timeline values per queue; a submission waits on tickets of other
-  queues.
-- Decision on states: every resource has a `ResourceState`, and a `Barrier` moves it from one
-  state to another with stage masks, an optional queue ownership transfer and a discard flag.
-  A list either is tracked, and the device inserts the barriers it needs, or declares itself
-  explicit, and carries every barrier itself. The render graph records explicit lists: it
-  derives states from declared usages, emits a barrier on a state change, after a write, when new
-  shader stages read, and on a queue change; it returns imported resources to their import state
-  and keeps the state of pooled targets across frames. The first use of a transient discards its
-  content.
-- Decision on binding: bindless tables of textures, samplers and buffers. Index 0 is null in each.
-  Shaders receive indices and small constants through push constants, at most 128 bytes of
-  scalars, vectors and matrices, and reach the tables through the macros of the Prism prelude
-  (`PRISM_PUSH_CONSTANTS`, `prismTexture2D`, `prismTextureCube`, `PRISM_BUFFER`, `prismBuffer`).
-  The OpenGL emulation (`DescriptorSlot`, the `PrismPushConstants` block at binding 30) was
-  removed with OpenGL, and so were `ShaderLanguage`, `BindlessModel` and the SPIR-V fields of
-  `ShaderSources`: shaders are GLSL 4.50.
-- Decision on buffers: `BufferDesc` with usage flags (vertex, index, uniform, storage, indirect,
-  copy), a memory kind (device, upload, readback) with map, flush and invalidate, and device
-  addresses where supported. `writeBuffer` replaces bytes of device memory in submission order,
-  as `writeTexture` does for textures. `UploadRing` streams data through one mapped upload buffer
-  split into a region per frame in flight; `FrameRing` waits for the tickets of the frame it
-  reuses.
-- Decision on pipelines: immutable graphics and compute pipelines, with the attachment layout
-  fixed in the description so they can be built ahead of time and cached (std.prism.021).
-- Decision on the lighting of the explicit backends: the contract carries what screen-space and
-  probe global illumination, reflections, ray-traced shadows and temporal denoisers need, behind
-  feature flags (`storageTextures`, `rayQuery`, `volumeTextures`, `arrayTextures`, `sampledDepth`,
-  `maxColorImages`): lighting formats (`R8`, `R16Float`, `R32Float`, `Rg32Float`, `R32Uint`,
-  `Rg11B10Float`, `Rgb10A2`); 3D textures and 2D arrays with a `layer` in `TextureView`; storage
-  textures with one `StorageTexture` descriptor per level, kept by Vulkan in `GENERAL` so that
-  `ShaderRead` and `ShaderWrite` only order accesses; targets and texture passes of up to four
-  color images, which change state together, with a descriptor per color image and a sampled
-  depth image; acceleration structures (bottom level from vertex and index buffers, top level from
-  64-byte `AccelerationInstance` records), built and updated by command lists, in the states
-  `AccelerationInput`, `AccelerationWrite` and `AccelerationRead`, traced by ray queries through
-  the fifth table.
-- Open on Windows, Intel Arc Graphics driver 32.0.101.8860, Release (2026-12-12). The
-  one-triangle ray query in `src/tests/cases/integration/lighting.swg` read back zeros for
-  both the known hit and the known miss. The control shader that wrote a constant to the same
-  output returned that constant. The failure reproduced with validation disabled and with the
-  builds submitted and completed before dispatch. In `tracedreflections.swg`, a metal floor
-  showed no red reflection of the off-screen emissive slab. Changing only that ray to the GPU
-  software BVH gave mean RGB (248, 72, 72) at the expected reflection, with the control patch
-  still gray. The slab test also failed before the Sponza material update. The cause within
-  the hardware query path remains open.
-- Decision on the shaders of these techniques: they are ordinary Prism shaders. The prelude gains
-  the 3D, array and integer texture arrays, and, only on a device with the feature, the storage
-  image macros (`PRISM_STORAGE_TEXTURES`, `PRISM_IMAGE`, `prismImage`) and the ray query ones
-  (`PRISM_RAY_QUERY`, `PRISM_ACCELERATION_STRUCTURES`, under `#version 460`). A shared include
-  file and a separate validation script were dropped for this: the device compiles every stage
-  through the shader cache, and the Vulkan integration tests run them under the validation layer.
-- Decision on the render graph for these techniques: it creates and pools transient textures and
-  buffers with their descriptors, imports persistent textures and acceleration structures with a
-  state, keeps histories (two textures swapped each frame, the previous one valid after a frame
-  wrote it and invalid after a resize or `resetHistories`), writes textures as storage from compute
-  passes, and orders builds and traces with the acceleration structure usages.
-- Progress: the Vulkan device implements the lighting contract and reports it per device; Mesa
-  25.2 lavapipe reports every feature, with four color images. `integration.renderer.vulkan`
-  covers, under the validation layer, a compute shader storing into float and integer storage
-  textures read back and then sampled, a texture pass of two outputs, a target of two color images
-  whose color image one and sampled depth a later pass reads, 3D and array sampling and per-layer
-  readback and writes, and a bottom and top level built, traced by a ray query, then updated in an
-  explicit list. The recording device and the functional tests cover the states and the render
-  graph additions.
-- Limit: the graph tracks one state per resource, not per level: a pass that writes the levels of
-  a texture in several dispatches orders them itself with `ShaderWrite` to `ShaderWrite` barriers,
-  and leaves the texture in the state the graph gave it.
-- Limit: index zero of the storage texture and acceleration structure tables is left empty, since
-  a null storage image has no format that fits every declaration and a null acceleration
-  structure needs `nullDescriptor`; shaders must not read it.
-- Limit: an imported resource first used on a queue other than graphics is treated as shared;
-  the graph emits no ownership transfer for it.
-- Evidence (encoding cost): on NodePerformanceTest (10 000 draws, 10 000 materials, one shadowed
-  light, 640x360, lavapipe) the `submit` job took 453 ms median per frame while recording the
-  passes took 14 ms. gdb samples of the submit thread sat in `vkAllocateDescriptorSets` (an `mmap`
-  per set on lavapipe) and in the allocations of `vkCmd*` calls: every draw of every pass
-  allocated and wrote a set-1 descriptor set (29 writes in the forward pass), and bound its
-  vertex buffer once per attribute and its index buffer again.
-- Outcome (encoding cost): set-1 uniform blocks are `UNIFORM_BUFFER_DYNAMIC`, so a set is written
-  only when a texture unit, the set layout or a block size changes, and a draw that only moves
-  its uniform data rebinds the same set with other offsets; the encoder records pipeline, vertex
-  buffer and index buffer binds only when they change. `VulkanDeviceStats` counts draws, binds
-  and set writes, and `tests/cases/integration/encoding.swg` checks that N draws of one material
-  write one set and bind each buffer once, and that four times the draws add no set write or bind.
-  `submit` on NodePerformanceTest went from 453 ms to 119 ms median (frame 2.86 s to 1.77 s),
-  Sponza from 5.9 ms to 0.55 ms (frame 417 ms to 174 ms), DamagedHelmet from 0.13 ms to 0.10 ms;
-  frames are identical. Command (release prismbench, `VK_DRIVER_FILES` set to lavapipe):
-  `prismbench <scene> out.png 640 360 20`.
-- Outcome (bindless forward draws): the forward, depth prepass, shadow and transparent pipelines
-  read what changes per draw through the tables. Each draw pushes `Prism.ForwardConstants` (light
-  data, draw table, material table, instance and material indices); the vertex stage reads the
-  instance's `DrawRecord` (model and normal matrices) from the frame's draw table, a storage
-  buffer written once per frame from the render world; the shaders read the `MaterialRecord`
-  from the material table, written when the materials change, and sample each map through the
-  texture and sampler table entries the record holds (`materialMap` in `material.glsl`). The
-  `Material` and `Draw` uniform blocks and the 19 material samplers are gone; set 1 then kept only
-  what a pass binds once (frame, environment, transmission source, light textures), which the
-  outcome below moved to records and the tables as well. The guard
-  in `tests/cases/integration/encoding.swg` now requires four times the draws of one material to
-  add only draws and pushes: no set written or bound. On NodePerformanceTest `submit` went from
-  132 ms to 67 ms median, frame from 1.92 s to 1.11 s (lavapipe pass times also drop: shadow 760
-  to 451 ms, forward 500 to 360 ms); Sponza `submit` 0.52 to 0.29 ms, frame 291 to 220 ms;
-  DamagedHelmet `submit` 0.13 to 0.08 ms. Frames are bit-identical on the three scenes.
-- Remaining encoding cost: about 1 us per recorded Vulkan command on lavapipe (a push, a draw and,
-  per mesh, a vertex and an index bind), on one thread: parallel translation (std.prism.014). The
-  draw table uploads only the range of records that changed since the last frame; an open world
-  later builds the draw list on the GPU (std.prism.012).
-- Outcome (renderer off the name-bound path, 2026-12-14): no pipeline of the renderer lists a
-  uniform block or a sampler, and no pass calls `setUniforms` or `setTexture`. The full-screen
-  passes (tone mapping, copy, sharpen, post source, composition) push their sources as table
-  entries (`ColorSource`); the environment filters push `FilterConstants`; the forward family
-  (depth prepass, G-buffer, forward and background, shadows, transparency, transmission depth,
-  picking) writes a `FrameRecord` per pass into a record of the render graph
-  (`RenderGraph.writeRecord`, `GraphRecords`: per-part slots of an upload buffer, one buffer
-  table entry each, reused once the submissions that read them complete) and pushes its entry
-  with every draw. The environment reaches `ibl.glsl` as an `EnvironmentRecord`
-  (`EnvironmentBaker.record` replaces `bind`), the light textures through header texel 14 of the
-  light data (`prismTexture2DShadow` joins the prelude), deformation as push constants after the
-  forward constants, and the previous transforms of G-buffer draws from a table written per
-  frame. The debug grid reads its constants from a buffer per frame slot. `createBuffer(usage,
-  data)` and `submit(commands)` are gone from `IDevice`. Evidence: prismbench renders its eleven
-  reference scenes (gallery, lighting, layering, car paint with screen-space and sharpening,
-  attenuation, fox, fog, morph, points, vitrine with traced reflections and GI, panorama)
-  bit-identical before and after on lavapipe, fog within its known one-code noise; the Prism
-  functional suite passes. The migration exposed a race in the Vulkan device's prepared pipelines
-  (a job visible to the pool before its stages were set, and jobs deleted while still listed),
-  fixed with it.
-- Outcome (name-bound path removed): shaders read push constants and the tables only. A target
-  with a custom resolve keeps a texture table entry of its multisampled color image zero (the
-  prelude gains `prismTexture2DMS`), and the device pushes its index as
-  `Prism.ResolveConstants` before the resolve triangle. The device tests drive their own
-  shaders through push constants and table entries; `PipelineDesc.uniformBlocks` and `samplers`,
-  `CommandList.setUniforms` and `setTexture`, the set-1 layouts, transient descriptor pools and
-  the staged copy of each list's data are gone, and a pipeline whose stages declare any other
-  resource fails to create. Tracked lists now move only the resources their commands name: they
-  cannot see what shaders read through the tables.
-- Next: write the lighting passes against this contract (std.prism.023). Make the tracked
-  submissions outside the render graph explicit (the environment baker, the picking frame of
-  `Renderer`, and the device tests that rely on tracking), then remove the tracked-list path. Stream textures and meshes through `UploadRing`
-  on the transfer queue (std.prism.024).
-- Done when: the renderer runs through this contract with push constants and the tables only,
-  and the tracked-list path is gone.
-- Related: std.prism.009, std.prism.010, std.prism.012, std.prism.014, std.prism.021,
-  std.prism.024, std.prism.026, std.prism.028
-
 ### std.prism.030 — Ground the Vulkan backend on generated bindings and a shader toolchain
 
 - Evidence: the owner made Vulkan the one backend of Prism and removed OpenGL (Direct3D 12 may
@@ -3756,7 +3608,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   through the portability enumeration extension already generated.
 - Done when: Prism renders the showcase scenes through Vulkan on lavapipe and a GPU with zero
   validation messages, and a shipped Swag Scope draws them with no shaderc installed.
-- Related: std.prism.010, std.prism.021, std.prism.029
+- Related: std.prism.010, std.prism.021
 
 ### std.prism.031 — Light scenes with emissive surfaces at interactive rates
 
@@ -3776,7 +3628,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   transparent surfaces.
 - Done when: scenes with thousands of emissive triangles light opaque and transparent surfaces
   at interactive frame times on a mid-range GPU.
-- Related: std.prism.019, std.prism.020, std.prism.022, std.prism.023, std.prism.029
+- Related: std.prism.019, std.prism.020, std.prism.022, std.prism.023
 
 ### std.prism.032 — Light outdoor scenes with a physical sky, aerial perspective and fog
 
@@ -4109,7 +3961,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   placed, and the aliasing wait covers all earlier commands rather than the passes that used the memory.
 - Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on
   Sponza with all lighting on.
-- Related: std.prism.009, std.prism.026, std.prism.029
+- Related: std.prism.009, std.prism.026
 
 ### std.prism.045 — Cut the cost of shading each pixel
 
@@ -4311,7 +4163,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   and the cook cache without restarting the host.
 - Done when: a deliberately hung test pass is named in the report, and Swag Scope shows the
   scene again after the device is recreated.
-- Related: std.prism.026, std.prism.029
+- Related: std.prism.026
 
 ### std.prism.058 — Pace frames and bound the latency from input to display
 
@@ -4371,4 +4223,4 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   limits) through the existing device features, and present to a Metal layer.
 - Done when: the showcase scenes render on macOS on Apple silicon with zero validation messages,
   and the features MoltenVK lacks fall back as on other devices without them.
-- Related: std.prism.029, std.prism.030, std.prism.037
+- Related: std.prism.030, std.prism.037

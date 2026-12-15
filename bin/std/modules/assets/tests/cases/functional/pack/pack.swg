@@ -496,3 +496,32 @@ func parses(bytes: [..] const u8)->bool
     Swag.require(index.partCount(0) == 5)
     Swag.require(index.part(0, 4).size == Limit + 18)
 }
+
+// Empty tables occupy no bytes, including in an index with many descriptors
+// but no payload. The header must describe the exact extent of the file.
+#test
+{
+    var writer = Streaming.Pack.Writer.create(17, 31)
+    let empty = writer.finish()
+    Swag.require(empty.count == Streaming.Pack.HeaderSize)
+    let initial = expect Streaming.Pack.Index.parse(empty.toSlice())
+    Swag.require(initial.resourceCount() == 0 and initial.chunkCount() == 0)
+    for item in 1025
+    {
+        let name = Format.toString("cluster-%", item)
+        writer.add(item % 2 == 0 ? TextureKind : BufferKind, name.toString(), [], name.toSlice())
+    }
+
+    let file = writer.finish()
+    let index = expect Streaming.Pack.Index.parse(file.toSlice())
+    Swag.require(index.resourceCount() == 1025 and index.sectionCount() == 2)
+    let size = expect Streaming.Pack.Index.indexSize(file.toSlice())
+    Swag.require(index.chunkCount() == 0 and size == file.count)
+    for item in 1025
+    {
+        let name = Format.toString("cluster-%", item)
+        let resource = index.find(name.toString())
+        Swag.require(resource != Streaming.Pack.NoResource)
+        Swag.require(index.descriptor(resource) == name.toSlice())
+    }
+}

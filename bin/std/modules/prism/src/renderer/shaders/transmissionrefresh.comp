@@ -21,6 +21,7 @@ void main()
         return;
 
     vec4 scene = texelFetch(prismTexture2D(none, sourceIndex, samplerIndex), ivec2(pixel), 0);
-    vec4 light = vec4(scene.rgb + (1.0 - clamp(scene.a, 0.0, 1.0)) * background.rgb, 1.0);
+    float coverage = clamp(scene.a, 0.0, 1.0);
+    vec4 light = vec4(scene.rgb + (1.0 - coverage) * background.rgb, coverage);
     imageStore(prismImage(transmissionImages, destinationIndex), ivec2(pixel), light);
 }

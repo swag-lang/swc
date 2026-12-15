@@ -17,5 +17,6 @@ out vec4 fragment;
 void main()
 {
     vec4 scene = texelFetch(sceneColor, ivec2(gl_FragCoord.xy), 0);
-    fragment   = vec4(scene.rgb + (1.0 - clamp(scene.a, 0.0, 1.0)) * background.rgb, 1.0);
+    float coverage = clamp(scene.a, 0.0, 1.0);
+    fragment = vec4(scene.rgb + (1.0 - coverage) * background.rgb, coverage);
 }

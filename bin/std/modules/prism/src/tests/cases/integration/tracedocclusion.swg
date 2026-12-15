@@ -3,44 +3,6 @@
 
 using Core, Core.Math
 
-// Adds a mesh of one axis-aligned box from `low` to `high`, with flat normals, and a node placing it.
-func addOcclusionBox(scene: *Prism.Scene, low, high: Vector3)
-{
-    var primitive: Prism.Primitive
-    let normals:   [6] Vector3 = [{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}]
-    for normal in normals
-    {
-        // Two axes across the face, ordered so that their cross product is the normal.
-        var u = Vector3{normal.y + normal.z, 0, normal.x}
-        if normal.y != 0
-        {
-            u = {0, 0, normal.y}
-        }
-
-        let v      = normal.cross(u)
-        let center = (low + high) * 0.5
-        let half   = (high - low) * 0.5
-        let first  = cast(u32, primitive.positions.count)
-        for corner in 4
-        {
-            let su: f32 = (corner == 1 or corner == 2) ? 1 : -1
-            let sv: f32 = corner >= 2 ? 1 : -1
-            let p       = normal + u * su + v * sv
-            primitive.positions.add(center + Vector3{p.x * half.x, p.y * half.y, p.z * half.z})
-            primitive.normals.add(normal)
-        }
-
-        let indices: [6] u32 = [first, first + 1, first + 2, first, first + 2, first + 3]
-        primitive.indices.add(indices)
-    }
-
-    var mesh: Prism.Mesh
-    mesh.primitives.add(#move primitive)
-    scene.meshes.add(#move mesh)
-    scene.nodes.add(Prism.Node{mesh: cast(u32, scene.meshes.count - 1)})
-    scene.roots.add(cast(u32, scene.nodes.count - 1))
-}
-
 // Returns the mean red of the five by five pixels around the pixel where `camera` sees `point`
 // in a `width` by `height` image, from 0 to 255.
 func occlusionAt(image: Pixel.Image, camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->f32
@@ -95,8 +57,8 @@ func occlusionAt(image: Pixel.Image, camera: Prism.OrbitCamera, point: Vector3, 
 
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{baseColor: {0.8, 0.8, 0.8, 1}, roughness: 0.9})
-    addOcclusionBox(ref scene, {-6, -0.2, -6}, {6, 0, 6})
-    addOcclusionBox(ref scene, {-6, Height, -6}, {6, Height + 0.1, 0})
+    addBoxNode(ref scene, {-6, -0.2, -6}, {6, 0, 6})
+    addBoxNode(ref scene, {-6, Height, -6}, {6, Height + 0.1, 0})
 
     // The occlusion traces the scene in frames that trace it for the reflections.
     var renderer = expect Prism.Renderer.create(gpu)

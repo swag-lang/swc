@@ -51,6 +51,10 @@ struct Options
     screenReflections:    bool = true                        // Whether screen-space reflection rays run when screen-space lighting is on.
     tracedReflections:    bool                               // Whether reflections are traced through the scene too, with `-screen-space`, where the device traces rays.
     tracedOcclusion:      bool                               // Whether the ambient occlusion traces the scene instead of searching the depth, with `-screen-space`, in frames that trace it.
+    tracedShadows:        bool                               // Whether the brightest directional light's shadow is traced in place of its shadow map, with `-screen-space`, in frames that trace the scene.
+    tracedShadowRays:     u32 = 1                            // Rays per texel and frame of a traced shadow.
+    tracedShadowHalf:     bool                               // Whether a traced shadow casts its rays at half resolution.
+    directScreenShadows:  bool                               // Whether a rig's direct frames keep the screen's shadows, contact or traced, with `-screen-space`: its light passes are off and the probe volume traces the scene without lighting it.
     emissiveLights:       bool                               // Whether emissive triangles light opaque surfaces through ReSTIR.
     samples:              u32 = 4                            // Samples per pixel of the scene color.
     antiAliasing:         bool                               // Whether temporal anti-aliasing resolves a jittered frame, with `-screen-space`.
@@ -187,6 +191,7 @@ func renderSettings(options: Options)->Prism.RenderSettings
     result.screenSpace.diffuse.enabled     = result.screenSpace.diffuse.enabled and options.screenDiffuse
     result.screenSpace.reflections.enabled = result.screenSpace.reflections.enabled and options.screenReflections
     result.screenSpace.occlusion.traced    = options.tracedOcclusion
+    result.shadows.traced                  = {enabled: options.tracedShadows, rays: options.tracedShadowRays, resolution: options.tracedShadowHalf ? .Half : .Full}
     result.volumetricFog.enabled           = options.fog
 
     if options.localStrength >= 0
@@ -990,6 +995,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.screenSpace.diffuse.enabled     = settings.screenSpace.diffuse.enabled and options.screenDiffuse
     settings.screenSpace.reflections.enabled = settings.screenSpace.reflections.enabled and options.screenReflections
     settings.screenSpace.occlusion.traced    = options.tracedOcclusion
+    settings.shadows.traced                  = {enabled: options.tracedShadows, rays: options.tracedShadowRays, resolution: options.tracedShadowHalf ? .Half : .Full}
     if options.screenRoughness >= 0
     {
         settings.tracedReflections.screenRoughness = options.screenRoughness
@@ -1062,6 +1068,19 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
             settings.globalIllumination.enabled = false
             settings.screenSpace.enabled        = false
             settings.emissiveLights             = false
+            if options.directScreenShadows and options.screenSpace
+            {
+                // The screen's shadows stay: its passes run without their light, and the probe
+                // volume traces the scene without lighting it, so that a traced shadow runs too.
+                settings.screenSpace.enabled             = true
+                settings.screenSpace.occlusion.enabled   = false
+                settings.screenSpace.reflections.enabled = false
+                settings.screenSpace.diffuse.enabled     = false
+                settings.tracedReflections.enabled       = false
+                settings.globalIllumination.enabled      = options.gi
+                settings.globalIllumination.intensity    = 0
+            }
+
             settings.toneMapper = .PbrNeutral
             settings.exposure   = {options.exposure}
             renderer.settings   = settings

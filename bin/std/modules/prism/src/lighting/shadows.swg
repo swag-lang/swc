@@ -37,6 +37,33 @@ struct ShadowSettings
         filterRadius:    f32  = 1        // Spacing of the filter taps, in shadow texels.
         softShadows:     bool = true     // Whether sized lights cast contact-hardening soft shadows.
         maxPenumbra:     f32  = 16       // Widest radius of a soft shadow filter, in shadow texels.
+        traced:          TracedShadowSettings     // Shadow of the brightest directional light traced through the scene, in place of its shadow map.
+    }
+}
+
+// Shadow rays from the visible surfaces toward the brightest directional light, through the traced
+// scene, in place of its shadow map and of its contact shadows on the opaque surfaces.
+//
+// Each texel casts `rays` rays toward points of the sun's disk, drawn uniformly over its angular
+// size ([[Prism.Light.angularDiameter]]), so that a sized sun casts a penumbra as wide as its
+// disk projects; the shared temporal denoiser of the screen-space signals accumulates them, and
+// starts again when the light turns by more than its angular radius. The rays run in frames that
+// trace the scene for another pass (traced reflections, the probe volume or emissive lighting)
+// with screen-space lighting on and shadows enabled; other frames keep the shadow map. The
+// shadow map is still drawn: it shadows the transparent surfaces, the fog, and the edges of
+// multisampled surfaces whose pixel holds another surface.
+//
+// Masked and blended surfaces cover the rays as they cover the traced passes' rays, and a clear
+// thin pane passes the light it transmits, averaged over its color. A surface that transmits
+// diffuse light blocks the rays as an opaque one does.
+struct TracedShadowSettings
+{
+    public
+    {
+        enabled:    bool          // Whether frames trace the shadow, where the device can; off by default.
+        resolution: ScreenSpaceResolution = .Full     // Resolution of the rays; the denoiser upsamples them.
+        rays:       u32 = 1       // Rays per texel and frame, from 1 to 16.
+        distance:   f32 = 100     // Longest ray, in meters: casters beyond it cast no shadow.
     }
 }
 

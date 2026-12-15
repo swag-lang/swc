@@ -1865,14 +1865,27 @@ impl Renderer
         let retainShadows        = prepared.retainShadows
         let shadowViews          = prepared.shadowViews
 
-        var contactDirection       = Vector3{}
-        var contactDirectionalSlot = Swag.U32.Max
-        var contactBrightness      = 0_f32
-        if screenSpace and
+        let emissive = prepared.emissive
+        let traces   = prepared.traces
+        let reflects = prepared.reflects
+
+        // The brightest directional light gets contact shadows, or a traced shadow in place of its
+        // shadow map in frames that trace the scene for another pass.
+        let tracesShadow = screenSpace and
+                           .lighting and
+                           .settings.shadows.enabled and
+                           .settings.shadows.traced.enabled and
+                           (emissive or reflects or traces)
+        let contacts = screenSpace and
            .lighting and
            .settings.contactShadows.enabled and
            .settings.contactShadows.strength > 0 and
            .settings.contactShadows.maxDistance > 0
+        var contactDirection       = Vector3{}
+        var contactRadius          = 0_f32
+        var contactDirectionalSlot = Swag.U32.Max
+        var contactBrightness      = 0_f32
+        if tracesShadow or contacts
         {
             for gpuIndex, slot in .lightGrid.directional
             {
@@ -1882,20 +1895,17 @@ impl Renderer
                 {
                     let travel = Vector3{cast #bit (f32, light.words[4]), cast #bit (f32, light.words[5]), cast #bit (f32, light.words[6])}
                     contactDirection       = travel * -1
+                    contactRadius          = cast #bit (f32, light.words[19])
                     contactDirectionalSlot = cast(u32, slot)
                     contactBrightness      = brightness
                 }
             }
 
-            if contactDirectionalSlot != Swag.U32.Max
+            if contactDirectionalSlot != Swag.U32.Max and not tracesShadow
             {
                 try .contactShadows.prepare(.device)
             }
         }
-
-        let emissive = prepared.emissive
-        let traces   = prepared.traces
-        let reflects = prepared.reflects
 
         var blendVisibility: TransmissionRegion
         if traces and
@@ -2328,7 +2338,14 @@ impl Renderer
                 let tracesOcclusion = screenSettings.occlusion.traced and (emissive or reflects or traces)
                 me.screenSpace.occlusionTracing = tracesOcclusion ? ScreenOcclusionTracing{true, me.rayScene.constants(), top} : ScreenOcclusionTracing{}
                 forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, screenSettings, gbuffer, width, height, me.temporal.valid)
-                if contactDirectionalSlot != Swag.U32.Max
+                if contactDirectionalSlot != Swag.U32.Max and tracesShadow
+                {
+                    let tracing = ScreenShadowTracing{true, me.rayScene.constants(), top, contactDirection, contactRadius}
+                    forwardPass.screenLighting.contactLightSlot = contactDirectionalSlot
+                    forwardPass.screenLighting.contactShadows   = me.screenSpace.declareTracedShadow(ref me.graph, screenSettings, me.settings.shadows.traced, tracing, width, height)
+                    forwardPass.screenLighting.tracedShadow     = true
+                }
+                else if contactDirectionalSlot != Swag.U32.Max
                 {
                     forwardPass.screenLighting.contactLightSlot = contactDirectionalSlot
                     forwardPass.screenLighting.contactShadows   = me.contactShadows.declare(ref me.graph, gbuffer, me.settings.contactShadows, contactDirection, me.screenSpace.viewDescriptor.index, width, height, ref me.screenSpace.dispatches)

@@ -3,7 +3,8 @@
 
 using Core, Core.Math
 
-// Builders of the meshes and documents the simplification and mesh streaming tests read.
+// Builders of the meshes, scenes and documents the simplification, mesh streaming and traced
+// lighting tests read.
 
 // A unit sphere subdivided from an icosahedron `levels` times: closed, consistently oriented, each
 // position held by one vertex.
@@ -314,4 +315,43 @@ func writeFacesDocument(files: *DocumentFiles, faces: [..] const DocumentFace, c
                                views,
                                bytes.count)
     return files.write("faces.gltf", json.toSlice())
+}
+
+// Adds a mesh of one axis-aligned box from `low` to `high`, with flat normals and the first
+// material, and a node placing it.
+func addBoxNode(scene: *Prism.Scene, low, high: Vector3)
+{
+    var primitive: Prism.Primitive
+    let normals:   [6] Vector3 = [{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}]
+    for normal in normals
+    {
+        // Two axes across the face, ordered so that their cross product is the normal.
+        var u = Vector3{normal.y + normal.z, 0, normal.x}
+        if normal.y != 0
+        {
+            u = {0, 0, normal.y}
+        }
+
+        let v      = normal.cross(u)
+        let center = (low + high) * 0.5
+        let half   = (high - low) * 0.5
+        let first  = cast(u32, primitive.positions.count)
+        for corner in 4
+        {
+            let su: f32 = (corner == 1 or corner == 2) ? 1 : -1
+            let sv: f32 = corner >= 2 ? 1 : -1
+            let p       = normal + u * su + v * sv
+            primitive.positions.add(center + Vector3{p.x * half.x, p.y * half.y, p.z * half.z})
+            primitive.normals.add(normal)
+        }
+
+        let indices: [6] u32 = [first, first + 1, first + 2, first, first + 2, first + 3]
+        primitive.indices.add(indices)
+    }
+
+    var mesh: Prism.Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Prism.Node{mesh: cast(u32, scene.meshes.count - 1)})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
 }

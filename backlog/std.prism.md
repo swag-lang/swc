@@ -3886,11 +3886,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   supplies that fallback. After a translation and turn at 960x540 High, smooth pixels
   changing by over 10% between the moving frame and the settled view fell from 1.24% to
   0.019%. The same regression after a slow orbit measured 0.078%.
-- Next: add traced shadows for the directional light through the shared denoiser, in place of the
-  shadow map for the light the contact shadows select, and score direct and full error on Sponza's
-  arcade and gallery. Measure traced occlusion and the shared passes on a GPU with hardware ray
-  queries before deciding its default; a spatial pass should be retried only against a metric
-  that sees the residual noise, such as frame-to-frame flicker after a camera cut.
+- Evidence: the optional traced sun shadow (`ShadowSettings.traced`) replaces the shadow map and
+  contact shadows of the brightest directional light in frames that trace the scene. It samples the
+  sun's angular disk, lets thin panes transmit, and denoises through the shared temporal pass,
+  whose history restarts when the light turns by more than its angular radius. An analytic Vulkan
+  test checks the penumbra of a slab edge against the integrated sun disk within 0.05. On lavapipe
+  at 640x360, noon rig, 120 frames with probes, screen-space lighting and traced reflections, one
+  ray per pixel moves direct FLIP from 0.00067 to 0.00037 in the arcade, from 0.00031 to 0.00011 in
+  the gallery and from 0.0167 to 0.0136 on the floor view, where shadow-map light leaks vanish;
+  floor relative error falls from 0.0341 to 0.0325 and the afternoon gallery from 0.164 to 0.157.
+  The trace and its history cost 48-61 ms while the sun's cascades (85-92 ms) are still drawn for
+  transparents, fog and multisampled edges, so frames grow from 668 to 704 ms and it stays off by
+  default. `prismbench -traced-shadows true -direct-screen-shadows true` reproduces the scores.
+- Rejected: tracing at half resolution cut the trace from 37 to 12 ms but raised the floor view's
+  direct relative error to 0.0240, worse than the shadow map. Keeping the history when the sun
+  moved left floor indirect error at 0.358 instead of 0.325 sixteen frames after the move, because
+  edge pixels whose neighborhood straddles the shadow cannot be clipped.
+- Next: skip the traced light's cascades when no transparent surface, fog or multisampled edge
+  reads them, so the traced shadow replaces the map's cost as well as its result. Carry colored
+  glass and diffuse-transmission filtering through the shadow rays. Measure traced occlusion,
+  traced shadows and the shared passes on a GPU with hardware ray queries before deciding their
+  defaults; a spatial pass should be retried only against a metric that sees the residual noise,
+  such as frame-to-frame flicker after a camera cut.
 - Done when: the screen and traced signals share one denoiser, Sponza's scores are no worse than
   with the separate filters, and the passes cost less in total.
 - Related: std.prism.023, std.prism.031

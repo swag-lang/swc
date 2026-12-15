@@ -169,3 +169,29 @@ using Core, Core.Math
     Swag.require(world.transforms[2].m[3, 0] == 128 and world.cellFades[2] == 0.5)
     Swag.require(cells.advanceDetail(10, [11, 12], true, 0.125))
 }
+
+// Identical blocks can be separated by unrelated cells. A different material or
+// a small local displacement must keep its own mesh, even at extreme grid origins.
+#test
+{
+    var scene = texturedSquares(2, {})
+    var leaves: [4] HlodCell
+    leaves[0].origin = {Swag.S32.Min, 0}
+    leaves[1].origin = {-2, 0}
+    leaves[2].origin = {0, 0}
+    leaves[3].origin = {Swag.S32.Max - 1, 0}
+    for ref leaf in leaves
+    {
+        leaf.placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    }
+
+    leaves[1].placements[0].mesh = 1
+    leaves[2].placements[0].transform = Matrix4x4.createTranslation({0.125, 0, 0})
+    let blocks = expect scene.buildHlodLevel(leaves, 128, ratio: 1)
+    Swag.require(blocks.count == 4 and scene.meshes.count == 5)
+    Swag.require(blocks[0].placements[0].mesh == 2 and blocks[3].placements[0].mesh == 2)
+    Swag.require(blocks[1].placements[0].mesh == 3 and blocks[2].placements[0].mesh == 4)
+    Swag.require(blocks[3].children[0] == 3 and blocks[3].origin.x == Swag.S32.Max - 1)
+    Swag.require(scene.meshes[3].primitives[0].material == 1)
+    Swag.require(scene.meshes[4].primitives[0].positions[0].x == scene.meshes[2].primitives[0].positions[0].x + 0.125)
+}

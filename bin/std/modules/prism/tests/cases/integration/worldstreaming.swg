@@ -517,9 +517,16 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let left:   [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({-0.5, 0, 0}))}]
     let right:  [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({0.5, 0, 0}))}]
     let sources: [2] StreamCellPlacement = [left[0], right[0]]
-    var generated = expect scene.buildHlod(sources, ratio: 1)
-    generated.primitives[0].material = 0
-    scene.meshes.add(#move generated)
+    var leaves: [2] HlodCell
+    leaves[1].origin = {2, 0}
+    for ref leaf in leaves
+    {
+        leaf.placements.add(sources)
+    }
+
+    let blocks = expect scene.buildHlodLevel(leaves, 1, ratio: 1)
+    Swag.require(blocks.count == 2 and scene.meshes.count == 3)
+    scene.meshes[2].primitives[0].material = 0
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
@@ -608,4 +615,40 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let restored = expect gpu.readTarget(target)
     Swag.require(restored.pixels.toSlice() == reference.pixels.toSlice())
+
+    // The neighbor uses the same proxy mesh. Its GPU draw must stay fully
+    // covered while the first instance moves to the per-draw fade path.
+    expect cells.setGridOrigin({}, 1)
+    expect cells.prefetchHlod(3, ref blocks[1])
+    cells.setVisible(0, false)
+    cells.setVisible(3, true)
+    var bounds = squareBounds(0)
+    bounds.add({3, 1, 0})
+    camera.fit(bounds)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let neighbor = expect gpu.readTarget(target)
+    cells.setVisible(0, true)
+    Swag.require(not cells.advanceDetail(0, children, true, 0.125))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let mixed = expect gpu.readTarget(target)
+    var stable, transitioning: u32
+    for y in 64
+    {
+        for x in 64
+        {
+            let before = neighbor.pixelColor(cast(s32, x), cast(s32, y))
+            let after  = mixed.pixelColor(cast(s32, x), cast(s32, y))
+            if before.r > before.b
+            {
+                Swag.require(after.r > after.b)
+                stable += 1
+            }
+            else if after.b > after.r
+            {
+                transitioning += 1
+            }
+        }
+    }
+
+    Swag.require(stable > 64 and transitioning > 32)
 }

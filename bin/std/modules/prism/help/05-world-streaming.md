@@ -117,7 +117,9 @@ For an existing grid, supply one [[Prism.HlodCell]] per occupied base cell, with
 placements local to its lower X and Z boundaries. [[Prism.Scene.buildHlodLevel]]
 groups adjacent nodes into aligned two-by-two blocks. It visits the supplied cells
 and skips empty space. Build the next level from its result, keeping the base cell
-size constant.
+size constant. Repeated blocks can share a proxy mesh within one call. Use a stable
+order for children and placements so identical local transforms and mesh indices
+match. Keep separate streaming IDs for the instances of a shared mesh.
 
 ```swag
 // leaves is an Array!{Prism.HlodCell} from a regional spatial index.

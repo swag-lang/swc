@@ -53,12 +53,21 @@ using Core, Core.Math
         for ref node in parents
         {
             Swag.require(node.children.count == 4 and node.level == level + 1)
+            Swag.require(node.placements[0].mesh == level + 1)
         }
 
         nodes = #move parents
     }
 
-    Swag.require(nodes.count == 1 and scene.meshes.count == 1366)
+    Swag.require(nodes.count == 1 and scene.meshes.count == 7)
+    // Without reuse each of the six levels stores all 8,192 triangles.
+    var stored: u64
+    for ref proxy, index in scene.meshes where index
+    {
+        stored += proxy.primitives[0].triangleCount()
+    }
+
+    Swag.require(stored == 10_920)
     let mesh = ref scene.meshes[nodes[0].placements[0].mesh]
     Swag.require(mesh.primitives.count == 1 and mesh.primitives[0].triangleCount() == 8192)
     let size = mesh.primitives[0].bounds().size()

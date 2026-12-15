@@ -10,7 +10,9 @@ using Core, Core.Math
 // Casters are the draws culling kept against the view's frustum, drawn with the forward
 // pipelines of [[ShadingPass.Shadow]] through `recordDraws`: depth only, both faces, the depth
 // bias of [[Prism.ShadowSettings]], masked materials tested against their cutoff, and skinned or
-// morphed instances deformed as the camera sees them.
+// morphed instances deformed as the camera sees them. When the GPU culls the view's casters
+// ([[ShadowCulling]]), the pass then draws each of its buckets with one indirect draw, one item a
+// bucket.
 //
 // The pass takes the casters of its view when it is declared, so that the preparation of the
 // next frame may plan and cull the shadow views again while it records.
@@ -18,17 +20,18 @@ struct ShadowPass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
-    keys:     [..] const u64     // The casters of the view, sorted.
-    slots:    u32                // Position of `keys` in the frame's draw slot table.
-    tile:     AtlasTile          // Tile of the view in the atlas.
-    frame:    FrameRecord        // Constants of the frame, the view's transform in place of the camera's.
-    atlas:    GraphResource      // Shadow atlas it draws into.
+    keys:     [..] const u64        // The casters of the view, sorted.
+    slots:    u32                   // Position of `keys` in the frame's draw slot table.
+    tile:     AtlasTile             // Tile of the view in the atlas.
+    frame:    FrameRecord           // Constants of the frame, the view's transform in place of the camera's.
+    atlas:    GraphResource         // Shadow atlas it draws into.
+    culled:   ShadowCulledDraws     // The casters of the view culled on the GPU.
 }
 
 impl ShadowPass
 {
-    // Returns the items of the pass: its casters.
-    mtd const itemCount()->u32 => cast(u32, .keys.count)
+    // Returns the items of the pass: its casters, then the buckets of those culled on the GPU.
+    mtd const itemCount()->u32 => cast(u32, .keys.count + .culled.buckets.count)
 }
 
 impl IRenderPass for ShadowPass
@@ -37,7 +40,16 @@ impl IRenderPass for ShadowPass
     {
         commands.beginDepthPass({graph.texture(.atlas)}, {.tile.x, .tile.y, .tile.size, .tile.size})
         let record = graph.writeRecord(commands, .frame)
-        recordDraws(.renderer, .world, .keys[items.first until items.first + items.count], .Shadow, commands, record, .slots + items.first)
+        let keys   = .keys.count
+        let first  = Math.min(cast(u64, items.first), keys)
+        let end    = cast(u64, items.first) + items.count
+        recordDraws(.renderer, .world, .keys[first until Math.min(end, keys)], .Shadow, commands, record, .slots + cast(u32, first))
+        if end > keys
+        {
+            let buckets = .culled.buckets[Math.max(cast(u64, items.first), keys) - keys until end - keys]
+            recordShadowCulledDraws(.renderer, .culled, buckets, commands, record)
+        }
+
         commands.endPass()
     }
 }
@@ -49,7 +61,7 @@ struct ShadowFilterPass
     renderer: *const Renderer
     world:    *const RenderWorld
     keys:     [..] const u64     // The thin casters of the view, sorted.
-    slots:    u32                // Position of `keys` in the frame's draw slot table.
+    slots:    u32     // Position of `keys` in the frame's draw slot table.
     frame:    FrameRecord
     target:   GraphResource
 }

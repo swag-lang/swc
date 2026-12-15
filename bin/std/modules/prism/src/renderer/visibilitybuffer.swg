@@ -7,7 +7,7 @@ using Core, Core.Math
 // as `shaders/visibilitydraws.glsl` declares it.
 struct VisibilityDraw
 {
-    instance:    u32     // Draw record of its instance; unused for a bucket.
+    instance:    u32     // Draw record of its instance; for a bucket, the word of the culled buffer where the slots of its instances or clusters start.
     material:    u32     // Material record.
     vertices:    u32     // Buffer table entry of the first vertex stream.
     indices:     u32     // Buffer table entry of the indices.
@@ -17,8 +17,8 @@ struct VisibilityDraw
     firstChunk:  u32     // First chunk of its triangles in a software-rasterized frame ([[VisibilityRaster]]).
     triangles:   u32     // Triangles of its primitive, for a draw the resolve shades.
     flags:       u32     // `Mirrored` and `DoubleSided`.
-    firstEntry:  u32     // Of a bucket, its first entry in the lists of the culled buffer ([[VisibilityPass]]).
-    unused:      u32
+    firstEntry:  u32     // Of a bucket, the first identifier of its instances or clusters past the CPU draws ([[VisibilityPass]]).
+    commands:    u32     // Of a bucket of clusters, the word of the culled buffer where the indirect arguments of its draws start; zero otherwise.
 }
 
 #assert(#sizeof(VisibilityDraw) == 3 * #sizeof(Vector4))
@@ -36,7 +36,7 @@ struct VisibilityResolveConstants
     forward:    ForwardConstants
     visibility: [4] u32     // Texture of the visibility buffer, buffer table entry of its draws, permutation, CPU draws.
     raster:     [4] u32     // 64-bit buffer (zero without software rasterization), chunks, width, unused.
-    culled:     [4] u32     // Buffer table entry of the culled buffer, word of its first list, entries of the first lists, buckets.
+    culled:     [4] u32     // Buffer table entries of the culled buffer and of the bucket of each block of identifiers, entries of the first lists, buckets.
 }
 
 #assert(#sizeof(VisibilityResolveConstants) <= 128)
@@ -54,6 +54,33 @@ struct VisibilityStorage
 
 impl VisibilityStorage
 {
+    // Makes the entries follow the vertex streams `vertices` and `extras` and the indices
+    // `indices`, and reports whether they do.
+    mtd follow(device: IDevice, vertices, indices, extras: BufferHandle)->bool
+    {
+        if .buffers.isValid() and .buffers.id == vertices.id
+        {
+            return true
+        }
+
+        .release(device)
+        .vertices = catch device.createBufferDescriptor(vertices, 0, 0) orelse Descriptor{}
+        .indices  = catch device.createBufferDescriptor(indices, 0, 0) orelse Descriptor{}
+        if extras.isValid()
+        {
+            .extras = catch device.createBufferDescriptor(extras, 0, 0) orelse Descriptor{}
+        }
+
+        if not .vertices.isValid() or not .indices.isValid() or (extras.isValid() and not .extras.isValid())
+        {
+            .release(device)
+            return false
+        }
+
+        .buffers = vertices
+        return true
+    }
+
     // Releases the entries.
     mtd release(device: IDevice)
     {
@@ -79,10 +106,14 @@ impl VisibilityStorage
 // culled buffer, past the CPU draws: the first lists, then the second lists of occlusion, which
 // repeat their layout. The resolve finds the bucket of an entry among the bucket records that
 // follow the CPU draws in [[VisibilityDraw]], by their first entries, and its instance in the
-// list. With 31 bits of identifier, a frame names `MaxIds` CPU draws and entries; the culling
-// filter keeps the entries of both lists within `MaxCulledIds` before the camera culls
-// ([[Renderer.cullFilter]]), and a frame whose CPU draws overflow the rest leaves the visibility
-// buffer ([[Renderer.leaveVisibilityBuffer]]). A triangle of a draw takes the 32 bits of its own word.
+// list. A frame whose clusters the GPU cuts ([[GpuClusterCut]]) names them in the same way: each
+// bucket of clusters owns as many identifiers as draws it may hold, and the identifier of a draw
+// names its instance slot and the arguments that give its first index in the chunk of the page
+// pool, from which the resolve fetches its triangle. With 31 bits of identifier, a frame names
+// `MaxIds` CPU draws and entries; the culling filter keeps the entries of both lists within
+// `MaxCulledIds` before the camera culls ([[Renderer.cullFilter]]), and a frame whose CPU draws
+// and entries or clusters overflow the rest leaves the visibility buffer
+// ([[Renderer.leaveVisibilityBuffer]]). A triangle of a draw takes the 32 bits of its own word.
 //
 // When the frame culls in two phases, the pass draws the CPU draws and the first lists, the
 // pyramid of the second phase reduces its depth, and a `second` pass draws the second lists.
@@ -106,6 +137,9 @@ impl VisibilityPass
 
     // Entries of both lists of the buckets that the identifiers name at most.
     const MaxCulledIds = 1_u64 << 30
+
+    // Identifiers past the CPU draws of one block of the lookup from an identifier to its bucket.
+    const LookupBlock = 64_u64
 
     // Returns the description of the visibility buffer of a view of `width` by `height` pixels.
     func targetDesc(width, height: u32)->TargetDesc => {width: width, height: height, format: Format, sampled: true, sampledDepth: true}
@@ -180,7 +214,7 @@ func recordVisibilityResolve(renderer: *const Renderer,
     constants.forward.frameRecord = frameRecord
     constants.visibility          = [visibility, draws.visibilityDraws, 0, cast(u32, draws.keys.count)]
     constants.raster              = [texels, draws.visibilityChunks, width, 0]
-    constants.culled              = [culled.entry, culled.lists, culled.entries, cast(u32, culled.buckets.count)]
+    constants.culled              = [culled.entry, draws.visibilityBlocks, culled.entries, cast(u32, culled.buckets.count)]
     for pipeline, group in draws.visibilityGroups
     {
         constants.visibility[2] = cast(u32, group + 1)
@@ -213,29 +247,21 @@ impl Renderer
     mtd visibilityStorage(gpu: *GpuPrimitive)->maybe *const VisibilityStorage
     {
         let storage = ref gpu.visibility
-        if storage.buffers.isValid() and storage.buffers.id == gpu.vertices.id
+        return storage.follow(.device, gpu.vertices, gpu.indices, gpu.extras) ? storage : null
+    }
+
+    // Returns the storage entries of the buffers of chunk `chunk` of the page pool, making them
+    // when the buffers changed, or null when the device cannot make them.
+    mtd clusterVisibilityStorage(chunk: u32)->maybe *const VisibilityStorage
+    {
+        if .clusterVisibility.count <= chunk
         {
-            return storage
+            .clusterVisibility.resize(chunk + 1)
         }
 
-        storage.release(.device)
-        storage.vertices = catch .device.createBufferDescriptor(gpu.vertices, 0, 0) orelse Descriptor{}
-        storage.indices  = catch .device.createBufferDescriptor(gpu.indices, 0, 0) orelse Descriptor{}
-        if gpu.extras.isValid()
-        {
-            storage.extras = catch .device.createBufferDescriptor(gpu.extras, 0, 0) orelse Descriptor{}
-        }
-
-        if not storage.vertices.isValid() or
-           not storage.indices.isValid() or
-           (gpu.extras.isValid() and not storage.extras.isValid())
-        {
-            storage.release(.device)
-            return null
-        }
-
-        storage.buffers = gpu.vertices
-        return storage
+        let pages   = ref .clusterPages.chunks[chunk]
+        let storage = ref .clusterVisibility[chunk]
+        return storage.follow(.device, pages.vertices, pages.indices, pages.extras) ? storage : null
     }
 
     // Writes what the resolve reads of each opaque draw of the frame, by position in `drawKeys`,
@@ -304,6 +330,8 @@ impl Renderer
             .visibilityRecords.add(draw)
         }
 
+        // A bucket of clusters fetches them from the buffers of its chunk of the page pool, at the
+        // first index of the arguments of each draw.
         let culling = ref .gpuCulling
         for bucket in culling.buckets
         {
@@ -311,14 +339,52 @@ impl Renderer
             if bucket.resolve != PipelineCache.Missing
             {
                 draw = resolved(me, ref .primitives[bucket.primitive], bucket.resolve)
+                if bucket.chunk != ClusterPagePool.NoChunk
+                {
+                    let storage = .clusterVisibility[bucket.chunk]
+                    draw.vertices    = storage.vertices.index
+                    draw.indices     = storage.indices.index
+                    draw.extras      = storage.extras.index
+                    draw.extraStride = .clusterPages.chunks[bucket.chunk].extraStride / cast(u32, #sizeof(f32))
+                    draw.commands    = bucket.arguments
+                }
             }
 
-            draw.firstEntry = bucket.position - culling.lists
+            draw.instance   = bucket.position
+            draw.firstEntry = bucket.entry
             .visibilityRecords.add(draw)
+        }
+
+        // The bucket of the first identifier of each block, from which the resolve looks for the
+        // bucket of an identifier among the few that start in its block.
+        let buckets = culling.buckets.toSlice()
+        let blocks  = ref .visibilityBlockWords
+        blocks.clear()
+        if buckets.count
+        {
+            let last  = buckets[buckets.count - 1]
+            let limit = last.chunk != ClusterPagePool.NoChunk ? cast(u64, last.entry) + last.capacity : cast(u64, culling.entries)
+            var owner = 0_u64
+            for block in (limit + VisibilityPass.LookupBlock - 1) / VisibilityPass.LookupBlock
+            {
+                let first = block * VisibilityPass.LookupBlock
+                while owner + 1 < buckets.count and buckets[owner + 1].entry <= first
+                {
+                    owner += 1
+                }
+
+                blocks.add(cast(u32, owner))
+            }
+        }
+
+        while blocks.count % 4 or blocks.isEmpty()
+        {
+            blocks.add(0)
         }
 
         let elements = Swag.makeSlice(cast([*] const Vector4, cast(*void, .visibilityRecords.toSlice().buffer)), .visibilityRecords.count * 3)
         try .visibilityDraws.write(.device, elements)
+        try .visibilityBlocks.write(.device, Swag.makeSlice(cast([*] const Vector4, cast(*void, blocks.toSlice().buffer)), blocks.count / 4))
         try .visibilityRaster.write(.device)
     }
 

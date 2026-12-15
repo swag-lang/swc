@@ -62,6 +62,7 @@ Camera coordinates are in metres with Y up. Angles are vertical fields of view i
 | `gi-bleed` | (0, 1.05, 3.8) toward (0, 0.95, -0.35), 40° |
 | `gi-divider` | (1.45, 1.05, 0.78) toward (0.58, 0.85, -0.5), 43° |
 | `macro-maquette` | Small-scale probe coverage |
+| `salon-panels`, `salon-cove`, `salon-ribbons` | Identical lounge with ceiling panels, concealed uplights or vertical strips. Turn off the environment and headlight to isolate emission and diffuse bounces. |
 | `depot-model`, `depot`, `depot-hangar` | The same side-lit storage hall at 0.1×, 1× and 10× scale. Each camera keeps the same framing at 58°. Use an HDR environment without local lights to compare indirect lighting across scales. |
 | `light-well-oculus`, `light-well-colonnade`, `light-well-blackout` | Same gallery under an open, slatted or sealed roof. The camera looks down -Z from (0, 1.45, 3.55) at 58°. Use only environment lighting to check for leaks at the ceiling. |
 | `probe-vestibule`, `probe-gallery`, `probe-terrace` | Same geometry, looking down -Z from (0, 1.45, z) at 58°. Move z from 3 through -5 to -13 in one scene to test temporal adaptation. |

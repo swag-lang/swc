@@ -2104,14 +2104,19 @@ impl Renderer
                               farPlane: range.farPlane, width: cameraFrame.width, height: cameraFrame.height,
                               exposure: .settings.exposure.scale}
 
-        // The shadow planning needs to know, before the traced scene is prepared, whether the frame
-        // traces it and whether the fog reads the shadow maps.
+        // The shadow planning needs to know, before the traced scene is prepared and before the
+        // probe volume of the frame begins, whether the frame traces it and whether the fog reads
+        // the shadow maps.
+        let screenSpace = cameraFrame.screenSpace
+        let traced      = .tracesEmissive() or
+                          (.wantsGlobalIllumination() and .rayScene.uploaded) or
+                          .tracesReflections()
         prepared.tracesShadow = screenSpace and
                                 .lighting and
                                 not neutral and
                                 .settings.shadows.enabled and
                                 .settings.shadows.traced.enabled and
-                                (.tracesEmissive() or .tracesProbes() or .tracesReflections())
+                                traced
         prepared.fogShadows = screenSpace and
                               not neutral and
                               .settings.volumetricFog.enabled and
@@ -4834,10 +4839,7 @@ private impl Renderer
     // it. The shading passes read it, so their pipelines are resolved again when that changes.
     mtd prepareGlobalIllumination(eye: Vector3, bounds: Bounds) fail
     {
-        let wanted = .settings.globalIllumination.enabled and
-                     .lighting and
-                     GlobalIllumination.isSupported(.device)
-        if wanted
+        if .wantsGlobalIllumination()
         {
             try .globalIllumination.prepare(.device, .settings.globalIllumination)
             .globalIllumination.beginFrame(.settings.globalIllumination, eye, bounds)
@@ -4863,6 +4865,15 @@ private impl Renderer
             try .rayStructures.prepareFrame(.device, ref .rayScene)
             try .rayScene.useStructures(.device, .rayStructures.frameTop())
         }
+    }
+
+    // Whether a frame without neutral lighting runs the probe volume: when the settings ask for
+    // it, the renderer lights the scene and the device supports it.
+    mtd const wantsGlobalIllumination()->bool
+    {
+        return .settings.globalIllumination.enabled and
+               .lighting and
+               GlobalIllumination.isSupported(.device)
     }
 
     // Whether the probe volume of the frame traces the scene: when it is on and the scene was

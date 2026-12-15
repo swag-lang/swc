@@ -4476,3 +4476,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   (0–255, images reduced to 240 × 180). The gallery improves from 4.56 to 4.24 on the way out.
 - Done when: the return no longer brightens the vestibule compared with the initial view,
   while the gallery and the chessboard on the 20 m floor retain their indirect light.
+
+### std.prism.067 — Check the remaining sky tint on exposed silk folds
+
+- Next: compare the top folds of Specular Silk Pouf under Cannon Exterior in the companion
+  benchmark's `render-benchmark/reports/fabric/report.html`. Check the Charlie filter against
+  the receiving hemisphere before changing its visibility for open surfaces.
+- Evidence: on foreground pixels the mean absolute RGB error against Cycles goes from 6.06
+  to 6.08 (0–255) outdoors, while the side-window scene improves from 3.27 to 2.42.
+- Done when: repeated views agree within render noise outdoors and the cloth still darkens
+  with the window sealed.

@@ -497,3 +497,74 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let restored = expect gpu.readTarget(target)
     Swag.require(restored.pixels.toSlice() == reference.pixels.toSlice())
 }
+
+// A red proxy covers both blue half-squares until the complete replacement is available.
+// Every covered pixel must survive switching in either direction.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var scene = texturedSquares(2, {})
+    scene.roots.clear()
+    for ref material in scene.materials
+    {
+        material.setTexture(.BaseColor, {})
+    }
+
+    scene.materials[0].baseColor = {1, 0, 0, 1}
+    scene.materials[1].baseColor = {0, 0, 1, 1}
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
+    renderer.settings.toneMapper          = .Clamp
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+
+    let half = Matrix4x4.createScale({0.5, 1, 1})
+    let coarse: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
+    let left:   [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({-0.5, 0, 0}))}]
+    let right:  [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({0.5, 0, 0}))}]
+    let children: [2] u64 = [1, 2]
+    expect cells.prefetch(0, coarse)
+    Swag.require(cells.trySetDetail(0, children, false))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let reference = expect gpu.readTarget(target)
+    expect cells.prefetch(1, left)
+    Swag.require(not cells.trySetDetail(0, children, true))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let pending = expect gpu.readTarget(target)
+    Swag.require(pending.pixels.toSlice() == reference.pixels.toSlice())
+
+    expect cells.prefetch(2, right)
+    Swag.require(cells.trySetDetail(0, children, true))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let detail = expect gpu.readTarget(target)
+    var covered = 0
+    for y in 64
+    {
+        for x in 64
+        {
+            let before = reference.pixelColor(cast(s32, x), cast(s32, y))
+            let after  = detail.pixelColor(cast(s32, x), cast(s32, y))
+            if before.r > before.b
+            {
+                Swag.require(after.b > after.r)
+                covered += 1
+            }
+        }
+    }
+
+    Swag.require(covered > 256)
+    Swag.require(cells.trySetDetail(0, children, false))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let restored = expect gpu.readTarget(target)
+    Swag.require(restored.pixels.toSlice() == reference.pixels.toSlice())
+}

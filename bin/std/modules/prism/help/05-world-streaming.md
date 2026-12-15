@@ -85,6 +85,35 @@ lose precision, call [[Prism.WorldStreaming.setGridOrigin]] between frames and m
 camera, lights and non-grid objects into the same coordinate system. A change waits for
 in-flight frames and restarts temporal effects, so avoid shifting the origin every frame.
 
+## Switch a distant proxy and its children together
+
+Give a distant region one proxy cell with a simplified mesh covering the same area as
+its children. Supply the proxy geometry and the child IDs from the engine's spatial
+index. Reserve distinct IDs for each level of the hierarchy.
+
+Show the proxy as soon as it is ready. Prefetch the children while approaching and
+call [[Prism.WorldStreaming.trySetDetail]] between frames. A pending or missing child
+leaves the proxy visible. The reverse switch keeps the children visible until the
+proxy is ready. List the entire group on each call, including children whose requests
+were cancelled. Let this operation control visibility for the group.
+
+```swag
+let proxy = 100_u64
+let children: [4] u64 = [101, 102, 103, 104]
+// The engine has registered the proxy and started prefetching the children.
+if cells.trySetDetail(proxy, children, true)
+{
+    // Keep the proxy requested for a quick return, or release it under pressure.
+    cells.remove(proxy)
+}
+```
+
+If the proxy was released, prefetch it again before switching back. Retain the
+current selection between two distance thresholds to avoid repeated changes near
+a boundary. For example, request detail below 200 meters and return to the proxy
+above 250 meters. Budget for both representations during the handoff. The switch
+takes effect in a single frame and does not cross-fade the meshes.
+
 ## Prioritize the cameras in the next frame
 
 [[Prism.Renderer.render]] and [[Prism.Renderer.renderViews]] measure the camera draws that

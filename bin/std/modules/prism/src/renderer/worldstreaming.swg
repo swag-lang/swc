@@ -421,6 +421,50 @@ impl WorldStreaming
         return true
     }
 
+    // Switches between one proxy cell and its detailed cells when the replacement is ready.
+    //
+    // With `detailed` set, every child must pass [[Prism.WorldStreaming.isReady]]. Otherwise
+    // only the proxy must be ready. Returns false without changing visibility if any required
+    // cell is missing or still loading, if `children` is empty or if it includes `proxy`.
+    //
+    // Call between frames with the complete group. A successful switch hides the outgoing
+    // cells and shows the replacement, keeping both sets requested. Repeating the selection
+    // preserves instance handles. Use [[Prism.WorldStreaming.remove]] to retire hidden cells.
+    mtd trySetDetail(proxy: u64, children: [..] const u64, detailed: bool)->bool
+    {
+        if not children.count or (not detailed and not .isReady(proxy))
+        {
+            return false
+        }
+
+        // Check the whole replacement before touching the current representation.
+        for child in children
+        {
+            if child == proxy or (detailed and not .isReady(child))
+            {
+                return false
+            }
+        }
+
+        // Vacate outgoing slots first so the render world can reuse them immediately.
+        if detailed
+        {
+            .setVisible(proxy, false)
+        }
+
+        for child in children
+        {
+            .setVisible(child, detailed)
+        }
+
+        if not detailed
+        {
+            .setVisible(proxy, true)
+        }
+
+        return true
+    }
+
     // Releases `id` and its instances, returning whether it was registered.
     #[Swag.Discardable]
     mtd remove(id: u64)->bool

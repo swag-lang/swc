@@ -182,7 +182,14 @@ void main()
     // it at the center would also mix in the adjacent pixels before the temporal average.
     float moving = smoothstep(0.0, 1.0, length(motion * size));
     if (valid)
-        current = mix(fetchTexel(pc.color, p, 0), current, moving);
+    {
+        // In motion the current color is read at the unjittered center with a Catmull-Rom filter,
+        // bounded by the neighborhood so that its lobes do not ring: a bilinear read would average
+        // up to four texels and soften every frame the history then keeps.
+        vec4 sharp = sampleCatmullRom(pc.color, view.samplers.y, uv + view.jitter.xy * 0.5, size);
+        sharp = max(fromYCoCg(clamp(toYCoCg(sharp), low, high)), vec4(0.0));
+        current = mix(fetchTexel(pc.color, p, 0), sharp, moving);
+    }
     vec4 result = current;
     float samples = 1.0;
     // A thin feature locks its texel for about one jitter sequence after it was last seen there:
@@ -278,8 +285,12 @@ void main()
         // Keep bright subpixel coverage proportional to its radiance at rest. On moving pixels
         // luminance weighting limits flicker as the reprojected samples cross a pixel footprint.
         // At rest the history is the running mean of the frames it holds, which converges on
-        // the mean of the jitter sequence; in motion the steady weight keeps it responsive.
-        float steady        = max(1.0 / samples, mix(1.0 / RestSamples, pc.blend, settling));
+        // the mean of the jitter sequence; in motion the steady weight keeps it responsive. Each
+        // frame resamples a moving history, which blurs it: it keeps less as the motion grows, as
+        // the temporal upscaler does, so that a moving texture stays sharp.
+        float travelled     = length(motion * size);
+        float motionBlend   = min(pc.blend * (1.0 + 0.125 * travelled), 0.5);
+        float steady        = max(1.0 / samples, mix(1.0 / RestSamples, motionBlend, settling));
         float blend         = mix(steady, 1.0, shown);
         samples = min(samples, 1.0 / blend);
         vec3 luminance = vec3(0.2126, 0.7152, 0.0722);

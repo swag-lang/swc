@@ -4348,7 +4348,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   screen-space denoiser and the probe bootstrap, still frames of the Khronos sphere grid keep a
   speckle of the half-resolution ambient occlusion on the far sides of the spheres, and objects
   seen through the glass of the vitrine scene still flicker on 0.3% of the pixels.
-- Next: measure whether a spatial pass on the occlusion before its temporal blend removes the
-  speckle, and which pass makes the objects behind the vitrine glass flicker.
+- Evidence: the speckle comes from the box clamp of `temporal.comp` at rest. When the two slices
+  of every half-resolution texel of a three by three neighborhood miss a nearby occluder in the
+  same frame, the neighborhood shows no deviation and clamps a converged visibility back to one,
+  which then decays over many frames. Without the clamp at rest, the debug view of the occlusion
+  flickers on 2.2% of the pixels instead of 8.7%; relaxing the clamp would make the occlusion and
+  the traced shadow, which share the denoiser, trail behind moving objects.
+- Next: lower the frame-to-frame variance of the horizon search at its source (a blue-noise or
+  low-discrepancy sequence of slice angles over the neighborhood and the frames, or more slices
+  at half resolution), then measure the debug view again; and find which pass makes the objects
+  behind the vitrine glass flicker.
 - Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
   and Sponza after convergence stays below two levels of eight bits on every pixel but edges.

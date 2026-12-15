@@ -119,7 +119,7 @@ struct AntiAliasingSettings
     public
     {
         enabled:   bool          // Whether frames are jittered and resolved over time; off by default.
-        blend:     f32 = 0.1     // Weight of the current frame in a steady state of motion, from 0 to 1; a still pixel averages up to 64 frames.
+        blend:     f32 = 0.1     // Weight of the current frame in a steady state of slow motion, from 0 to 1, raised by an eighth per texel a pixel moves each frame up to 0.5; a still pixel averages up to 64 frames.
         clipGamma: f32 = 1       // Deviations of the current neighborhood the history may stay from its mean: lower ghosts less and flickers more.
         transparencyResponse: f32 = 4     // Gain from the change transparent surfaces make to a pixel's tone-mapped color to the weight of the current frame there; zero turns the reactive mask off.
     }

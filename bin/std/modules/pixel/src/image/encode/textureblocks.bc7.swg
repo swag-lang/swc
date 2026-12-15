@@ -97,6 +97,38 @@ func bc7PartitionMasks()->[64] u16
     return result
 }
 
+// A split and its complement are equivalent, so the distance is at most eight.
+// Reading each distance from its lowest bit preserves partition order on ties.
+func closestPartitions(clusters: u16)->[8] s32
+{
+    var buckets: [9] u64
+    for partition in 64
+    {
+        let differ = Math.countOnes(clusters ^ Bc7PartitionMasks[partition])
+        buckets[Math.min(differ, 16 - differ)] |= 1_u64 << partition
+    }
+
+    var result: #returntype
+    var slot = 0_u64
+    for bucket in buckets
+    {
+        var remaining = bucket
+        while remaining
+        {
+            result[slot] = cast(s32, Math.trailingZeros(remaining))
+            slot += 1
+            if slot == result.count
+            {
+                return result
+            }
+
+            remaining &= remaining - 1
+        }
+    }
+
+    return result
+}
+
 // Returns the texel whose index of subset `subset` of `partition` lacks its high bit: the first
 // texel for the first subset, the one the partition table marks for the second.
 #[Swag.Inline]
@@ -552,52 +584,29 @@ impl Bc7Block
     // whose two lines have the least residual variance.
     mtd const bestPartition!{COUNT: s32}(line: Bc7Line)->Bc7Partition
     {
-        const Shortlist = 8
-        let clusters = .clusterMask!{COUNT}(line)
-        var shortlist: [Shortlist] s32
-        var misses:    [Shortlist] u32
-        for slot in Shortlist
-        {
-            misses[slot] = Swag.U32.Max
-        }
-
-        for partition in 64
-        {
-            // Either cluster may be the second subset.
-            let differ = cast(u32, Math.countOnes(clusters ^ Bc7PartitionMasks[partition]))
-            let miss   = Math.min(differ, 16 - differ)
-
-            // Insert it among the shortlist, which stays sorted.
-            var slot = Shortlist
-            while slot > 0 and miss < misses[slot - 1]
-            {
-                if slot < Shortlist
-                {
-                    misses[slot]    = misses[slot - 1]
-                    shortlist[slot] = shortlist[slot - 1]
-                }
-
-                slot -= 1
-            }
-
-            if slot < Shortlist
-            {
-                misses[slot]    = miss
-                shortlist[slot] = partition
-            }
-        }
-
+        let shortlist = closestPartitions(.clusterMask!{COUNT}(line))
         var result: #returntype
         var bestError = Swag.F32.Max
         for partition in shortlist
         {
             let second = Bc7PartitionMasks[partition]
-            let lines  = [.line!{0, COUNT}(~second), .line!{0, COUNT}(second)]
-            let error  = lines[0].variance + lines[1].variance
+            let first  = .line!{0, COUNT}(~second)
+            // Variances are nonnegative and equal scores keep the earlier partition.
+            if first.variance >= bestError
+            {
+                continue
+            }
+
+            let other = .line!{0, COUNT}(second)
+            let error = first.variance + other.variance
             if error < bestError
             {
                 bestError = error
-                result    = {index: partition, lines: lines}
+                result    = {index: partition, lines: [first, other]}
+                if error == 0
+                {
+                    break
+                }
             }
         }
 

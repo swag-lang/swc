@@ -37,6 +37,22 @@ using Core
         pagesHash = Hash.xxHash64(part.toSlice(), pagesHash)
     }
 
+    var finest = 0_u64
+    for cluster in dag.clusters where cluster.source == MeshPageCook.NoGroup
+    {
+        finest += cluster.indexCount
+    }
+
+    Swag.require(finest == shape.indices.count)
+
+    // The waves use platform trigonometry. When the classic levels match the
+    // reference geometry, every page must match the pre-optimization cook as well.
+    if levelsHash == 11569696828371942464_u64
+    {
+        Swag.require(dag.clusters.count == 3375)
+        Swag.require(pagesHash == 4591214228383587171_u64)
+    }
+
     Console.printf("% levels in % us, hash %\n", mesh.levels.count, levelsTime, levelsHash)
     Console.printf("% clusters in % us, hash %\n", dag.clusters.count, watch.elapsedMicroseconds(), pagesHash)
 }

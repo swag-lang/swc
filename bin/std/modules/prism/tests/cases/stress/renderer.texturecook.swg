@@ -7,7 +7,7 @@ using Core
 #[Swag.TestTag("stress")]
 #test
 {
-    func measure(size: s32, count: u64)
+    func measure(size: s32, count, expectedHash: u64)
     {
         var image = Pixel.Image.create(size, size, .RGBA8)
         for ref byte, index in image.pixels
@@ -32,9 +32,10 @@ using Core
             hash = Hash.xxHash64(level.toSlice(), hash)
         }
 
+        Swag.require(hash == expectedHash)
         Console.printf("% sRGB textures of % x % in % us, hash %\n", count, size, size, watch.elapsedMicroseconds(), hash)
     }
 
-    measure(32, 1000)
-    measure(4096, 3)
+    measure(32, 1000, 5356450669469175072)
+    measure(4096, 3, 15543533818190774529)
 }

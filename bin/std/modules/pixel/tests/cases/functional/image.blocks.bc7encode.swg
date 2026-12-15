@@ -111,6 +111,7 @@ func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
 
     let image   = makeImage(16, 8, ref twoGradients)
     let encoded = expect CompressedTextureSource.encode(image, .BC7)
+    Swag.require(Hash.xxHash64(encoded.data()[0 until 16]) == 15579781326189887197_u64)
     for block in 8
     {
         let mode = blockMode(encoded.data(), block)
@@ -139,6 +140,7 @@ func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
 
     let image   = makeImage(8, 8, ref crossedRamps)
     let encoded = expect CompressedTextureSource.encode(image, .BC7)
+    Swag.require(Hash.xxHash64(encoded.data()[0 until 16]) == 7750436750708246703_u64)
     for block in 4
     {
         let mode = blockMode(encoded.data(), block)
@@ -177,4 +179,27 @@ func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
     var error: Swag.Error
     discard catch CompressedTextureSource.encode(gradientImage(4, 4), .BC3) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
+}
+
+// Compare every possible cluster split against a full sort by distance then partition.
+// This includes equal distances at the shortlist boundary and complementary splits.
+#test
+{
+    for split in 65536
+    {
+        var ranked: [64] u32
+        for partition in 64
+        {
+            let differ = Math.countOnes(cast(u16, split) ^ TextureBlocks.Bc7PartitionMasks[partition])
+            let misses = Math.min(differ, 16 - differ)
+            ranked[partition] = cast(u32, misses * 64 + partition)
+        }
+
+        Slice.sort(ranked[0 to])
+        let actual = TextureBlocks.closestPartitions(cast(u16, split))
+        for partition, index in actual
+        {
+            Swag.require(partition == cast(s32, ranked[index] % 64))
+        }
+    }
 }

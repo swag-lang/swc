@@ -682,8 +682,9 @@ private impl Renderer
         streaming.residentRegions -= group.childCount
     }
 
-    // Reads the page of a group, then writes each of its children to the GPU at once, so that
-    // siblings are resident together.
+    // Reads the page of a group, then writes its children to the GPU at once, so that siblings
+    // are resident together: one set of buffers holds them all, each child a range of indices
+    // after the one before, so that siblings drawn together draw in one call.
     mtd pumpMeshGroup(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32, spent: *u64) fail
     {
         let dag   = ref mesh.clusters
@@ -724,7 +725,9 @@ private impl Renderer
             }
 
             // Check every child before writing any.
-            let data = streaming.loader.data(group.request)
+            let data   = streaming.loader.data(group.request)
+            var layout = GeometryView{}
+            var valid  = true
             for index in group.firstChild until group.firstChild + group.childCount
             {
                 let cluster  = ref dag.clusters[index]
@@ -735,38 +738,58 @@ private impl Renderer
                     return
                 }
 
-                let head  = geometry.head
-                var valid = head.indexCount == cluster.indexCount and
-                            head.vertexCount <= MeshPageCook.ClusterTriangles * 3 and
-                            head.extraSets <= 3 and
-                            head.extraCount == head.vertexCount * (head.extraSets * 2 + (head.hasColors ? 4 : 0))
+                let head = geometry.head
+                if index == group.firstChild
+                {
+                    layout = geometry.view
+                }
+
+                valid = valid and
+                        head.indexCount == cluster.indexCount and
+                        head.vertexCount <= MeshPageCook.ClusterTriangles * 3 and
+                        head.extraSets <= 3 and
+                        head.extraCount == head.vertexCount * (head.extraSets * 2 + (head.hasColors ? 4 : 0)) and
+                        geometry.view.extraSets == layout.extraSets and
+                        geometry.view.hasColors == layout.hasColors and
+                        geometry.view.flatNormals == layout.flatNormals
                 for vertex in geometry.view.indices where vertex >= geometry.view.vertices.count
                 {
                     valid = false
                 }
-
-                if not valid
-                {
-                    mesh.clustersFailed = true
-                    .dropMeshGroup(streaming, dag, number)
-                    return
-                }
             }
 
-            var written = group.firstChild
-            defer #fail
+            if not valid
             {
-                for index in group.firstChild until written
-                {
-                    .releaseLevel(ref .meshLevels[dag.clusters[index].slot])
-                }
+                mesh.clustersFailed = true
+                .dropMeshGroup(streaming, dag, number)
+                return
             }
 
+            // The children one after the other, their indices moved past the vertices before them.
+            var vertices: Array!{Vertex}
+            var extras:   Array!{f32}
+            var indices:  Array!{u32}
             for index in group.firstChild until group.firstChild + group.childCount
             {
                 let cluster  = ref dag.clusters[index]
                 let geometry = try geometryOf(data[cluster.part.offset until cluster.part.offset + cluster.part.size])
-                let buffers  = try .createGeometry(geometry.view)
+                let base     = cast(u32, vertices.count)
+                vertices.add(geometry.view.vertices)
+                extras.add(geometry.view.extras)
+                for vertex in geometry.view.indices
+                {
+                    indices.add(base + vertex)
+                }
+            }
+
+            layout.vertices = vertices.toSlice()
+            layout.extras   = extras.toSlice()
+            layout.indices  = indices.toSlice()
+            let buffers = try .createGeometry(layout)
+            var first   = 0_u32
+            for index in group.firstChild until group.firstChild + group.childCount
+            {
+                let cluster = ref dag.clusters[index]
                 if cluster.slot == NoLevel
                 {
                     cluster.slot = cast(u32, .meshLevels.count)
@@ -775,11 +798,12 @@ private impl Renderer
 
                 let error = cluster.source == MeshPageCook.NoGroup ? 0 : dag.groups[cluster.source].error
                 .meshLevels[cluster.slot] = {vertices: buffers.vertices, extras: buffers.extras, indices: buffers.indices,
-                                             indexCount: cluster.indexCount, error: error, bytes: buffers.bytes}
-                .meshLevelBytes += buffers.bytes
-                written         += 1
+                                             indexCount: cluster.indexCount, firstIndex: first, error: error,
+                                             bytes: index == group.firstChild ? buffers.bytes : 0}
+                first += cluster.indexCount
             }
 
+            .meshLevelBytes += buffers.bytes
             deref spent     += group.bytes
             streaming.bytes += group.bytes
             group.resident  = true

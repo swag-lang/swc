@@ -361,6 +361,35 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
         Swag.require(close.loader.bytesRead - coarse.loader.bytesRead < mesh.levels[0].bytes, "the close view read more than the finest level")
         Swag.require(close.residentRegions * 2 < dag.clusters.count)
 
+        // The clusters of one page share its buffers: the shading pass binds each page drawn once,
+        // and siblings that follow each other draw as one range.
+        var drawnPages: HashTable!{u32, u32}
+        for cluster in dag.clusters where cluster.slot != NoLevel
+        {
+            for level in renderer.meshPageDrawLevels where level == cluster.slot
+            {
+                discard drawnPages.findOrAdd(cluster.group)
+            }
+        }
+
+        var draws, binds = 0_u64
+        for command in device.lastPassInto(.Rgba16Float).commands
+        {
+            switch command.kind
+            {
+            case .DrawIndexed:    draws += 1
+            case .SetIndexBuffer: binds += 1
+            default: break
+            }
+        }
+
+        if run == 0
+        {
+            Console.printf("close cluster view: % pages drawn, % draw calls, % index buffers bound\n", drawnPages.count, draws, binds)
+        }
+
+        Swag.require(draws <= close.drawnRegions and binds == drawnPages.count)
+
         // The root page is planned first; damaging it later makes the hierarchy fail.
         let demand       = (unwrap renderer.meshStreaming).pageDemand[0]
         let index        = (unwrap mesh.pack).packIndex()

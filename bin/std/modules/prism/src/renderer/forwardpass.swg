@@ -238,7 +238,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
     let pipelines  = pass == .Shadow and renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline   = Swag.U32.Max
     var primitive  = Swag.U32.Max
-    var boundLevel = NoLevel
+    var indexBound = BufferHandle{}
     var constants  = draws.constants
     constants.frameRecord = frameRecord
     for key, position in keys
@@ -273,6 +273,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         var extras     = gpu.extras
         var indices    = gpu.indices
         var indexCount = gpu.indexCount
+        var firstIndex = 0_u32
         if state.level != NoLevel
         {
             let level = ref renderer.meshLevels[state.level]
@@ -280,9 +281,10 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
             extras     = level.extras
             indices    = level.indices
             indexCount = level.indexCount
+            firstIndex = level.firstIndex
         }
 
-        if item.primitive != primitive or state.level != boundLevel
+        if item.primitive != primitive or indices.id != indexBound.id
         {
             commands.setVertexBuffer(0, vertices, cast(u32, #sizeof(Vertex)))
             if extras.isValid()
@@ -292,7 +294,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
 
             commands.setIndexBuffer(indices, .U32)
             primitive  = item.primitive
-            boundLevel = state.level
+            indexBound = indices
         }
 
         let deformed = pipelines.key(drawn).has(ShaderKey.DeformedBit)
@@ -313,9 +315,55 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
             commands.setPushConstants(constants)
         }
 
-        commands.drawIndexed(indexCount, instances: run)
-        skipped = run - 1
+        // Clusters of one page drawn one after the other draw as one range.
+        var merged = 1_u32
+        if run == 1 and state.level != NoLevel
+        {
+            let range = adjacentClusters(renderer, draws, keys, position, state, indices, firstIndex + indexCount)
+            indexCount += range.indexCount
+            merged     = range.draws
+        }
+
+        commands.drawIndexed(indexCount, firstIndex, instances: run)
+        skipped = run - 1 + merged - 1
     }
+}
+
+// Returns how many draws from `keys[first]` on draw the clusters of the same instance that follow
+// each other in `indices` from index `end` on, with the same state, and their indices past the
+// first draw, so that they draw as one range.
+func adjacentClusters(renderer: *const Renderer, draws: *const FrameDraws, keys: [..] const u64, first: u64, state: DrawPipelines, indices: BufferHandle, end: u32)->{draws: u32, indexCount: u32}
+{
+    let item   = draws.items[keys[first] & Renderer.DrawIndexMask]
+    var next   = first + 1
+    var finish = end
+    while next < keys.count
+    {
+        let index = keys[next] & Renderer.DrawIndexMask
+        let other = draws.pipelines[index]
+        if other.level == NoLevel or
+           draws.items[index].id() != item.id() or
+           other.fade != state.fade or
+           other.casterOffset != state.casterOffset or
+           other.depth != state.depth or
+           other.shading != state.shading or
+           other.gbuffer != state.gbuffer or
+           other.picking != state.picking
+        {
+            break
+        }
+
+        let level = ref renderer.meshLevels[other.level]
+        if level.indices.id != indices.id or level.firstIndex != finish
+        {
+            break
+        }
+
+        finish += level.indexCount
+        next   += 1
+    }
+
+    return {cast(u32, next - first), finish - end}
 }
 
 // Returns how many draws from `keys[first]` on draw `primitive` with the same state, so that

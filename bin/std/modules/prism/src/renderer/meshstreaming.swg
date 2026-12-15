@@ -129,6 +129,7 @@ internal struct GpuMeshLevel
     extras:     BufferHandle
     indices:    BufferHandle
     indexCount: u32
+    firstIndex: u32     // Its first index in `indices`, which the clusters of one page share.
     error:      f32     // How far its surface may lie from level zero, in the primitive's local units.
     bytes:      u64     // Bytes of its buffers.
     drawBounds: WorldBox
@@ -1763,12 +1764,18 @@ internal impl Renderer
     }
 
     // Releases the buffers of level entry `slot`.
+    // Releases the buffers of a level. A level without bytes shares the buffers of another, the
+    // first cluster of its page, which owns them: it only forgets them.
     mtd releaseLevel(slot: *GpuMeshLevel)
     {
-        .device.destroyBuffer(slot.vertices)
-        .device.destroyBuffer(slot.extras)
-        .device.destroyBuffer(slot.indices)
-        .meshLevelBytes -= slot.bytes
+        if slot.bytes
+        {
+            .device.destroyBuffer(slot.vertices)
+            .device.destroyBuffer(slot.extras)
+            .device.destroyBuffer(slot.indices)
+            .meshLevelBytes -= slot.bytes
+        }
+
         slot.vertices   = {}
         slot.extras     = {}
         slot.indices    = {}

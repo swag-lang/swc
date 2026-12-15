@@ -231,13 +231,22 @@ float materialAlphaCutoff()
     return matDielectric.z;
 }
 
-// The companion carries the filtered Z and uses the same sampling state as the BC5 plane.
 vec3 decodeNormalMap(vec3 mapped, vec2 uv, int slot)
 {
+    // The companion carries the filtered Z and uses the same sampling state as the BC5 plane.
     uint normalZ = uint(matTextures[slot * 2 + 1].w);
     if (normalZ != 0u && (uint(matEmissive.w) & (1u << uint(slot))) == 0u)
     {
         mapped.b = materialTexture(prismTexture2D(none, normalZ, MATERIAL_RECORD.maps[slot].y), uv).r;
+    }
+
+    // A two-channel normal map has zero blue, including in cooked packs whose source
+    // had no Z channel. Reconstruct the outward Z from XY. RGB normal maps encode an
+    // outward Z at or above 0.5 and keep that value, including after mip filtering.
+    if (mapped.b == 0.0)
+    {
+        vec2 xy = mapped.rg * 2.0 - 1.0;
+        mapped.b = 0.5 + 0.5 * sqrt(max(1.0 - dot(xy, xy), 0.0));
     }
     return mapped;
 }

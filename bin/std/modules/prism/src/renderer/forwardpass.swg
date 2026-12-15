@@ -421,24 +421,43 @@ func sameDraws(draws: *const FrameDraws, keys: [..] const u64, first: u64, primi
 // with a multisampled scene color they write coverage with alpha to coverage, so their edges are
 // anti-aliased, and without it they discard below the cutoff. The pass clears the scene color
 // to zero, which the output pass reads as no coverage.
+//
+// When the frame culls occluded instances in two phases ([[GpuCulling]]), a `second` pass
+// resumes the first after the second phase and draws the second lists of the buckets: the
+// instances the first phase left out that the depth pyramid did not hide.
 struct DepthPrepass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
     frame:    FrameRecord
     color:    GraphResource     // Scene color whose depth it writes.
+    second:   bool              // Whether it draws the second lists of the buckets alone.
 }
 
 impl DepthPrepass
 {
-    // Returns the items of the pass: its draws, then the buckets of the instances culled on the GPU.
-    mtd const itemCount()->u32 => cast(u32, .renderer.drawKeys.count + .renderer.gpuCulling.buckets.count)
+    // Returns the items of the pass: its draws, then the buckets of the instances culled on the
+    // GPU; the buckets alone for the `second` pass.
+    mtd const itemCount()->u32
+    {
+        let buckets = cast(u32, .renderer.gpuCulling.buckets.count)
+        return .second ? buckets : cast(u32, .renderer.drawKeys.count) + buckets
+    }
 }
 
 impl IRenderPass for DepthPrepass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
+        if .second
+        {
+            commands.resumePass(graph.target(.color))
+            let record = graph.writeRecord(commands, .frame)
+            recordCulledDraws(.renderer, secondItems(ref .renderer.recordedDraws, items), .Depth, commands, record, second: true)
+            commands.endPass()
+            return
+        }
+
         commands.beginPass(graph.target(.color), {0, 0, 0, 0})
         let record = graph.writeRecord(commands, .frame)
         let draws  = ref .renderer.recordedDraws

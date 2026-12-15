@@ -133,6 +133,7 @@ modifier requires explicit case coverage without a 'default' arm.
 | 'NoCopy()' | Forbid copying a struct |
 | 'Signal()' | Type the callbacks of a struct field with the struct that owns it |
 | 'Opaque()' | Hide a struct's contents from exported module APIs |
+| 'ReflectPublic()' | Reflect public fields and all 'using' fields of a struct |
 | 'ExportType(what: ExportWhat)' | Export selected runtime reflection data |
 | 'Strict()' | Keep an alias distinct for implicit-conversion purposes |
 

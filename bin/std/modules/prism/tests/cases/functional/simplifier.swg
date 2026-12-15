@@ -256,6 +256,15 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     }
 
     Swag.require(ties > 0)
+
+    // A second pass must rebuild the byte counts for a shorter candidate list.
+    let remaining = mesh.triangles().count
+    Swag.require(mesh.reduce(remaining - 6, 1))
+    Swag.require(mesh.keys.count == remaining)
+    for index in 1 until mesh.keys.count
+    {
+        Swag.require(mesh.keys[index - 1] < mesh.keys[index])
+    }
 }
 
 // Two closed tetrahedra meet along edge 0-1. Only that edge belongs to four
@@ -270,4 +279,70 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     {
         Swag.require(locked == (vertex < 2))
     }
+}
+
+// Morton codes repeat when triangle centers share a cell. Check the original
+// item order on ties on both sides of the radix threshold, reusing scratch.
+#test
+{
+    const Counts: [4] u64 = [1023, 1024, 8193, 1025]
+    var scratch: Array!{u64}
+    for count in Counts
+    {
+        var keys, expected: Array!{u64}
+        for item in count
+        {
+            let code = ((item % 257) * 0x9E37_79B9_u64) & 0x3FFF_FFFF
+            keys.add((code << 32) | item)
+        }
+
+        expected.add(keys.toSlice())
+        expected.sort()
+        sortMeshKeys(keys.toSlice(), ref scratch)
+        for key, index in keys
+        {
+            Swag.require(key == expected[index])
+        }
+    }
+}
+
+// A page group of unique positions must keep the same locks, collapses
+// and errors as the general position grouping path.
+#test
+{
+    let sphere = icosphere(3)
+    let points = sphere.positions.toSlice()
+    let indices = sphere.indices.toSlice()
+    var locks: Array!{bool}
+    locks.resize(points.count)
+    for vertex in points.count
+    {
+        locks[vertex] = vertex % 23 == 0
+    }
+
+    var reference = MeshSimplifier.withPositions(points)
+    reference.initTriangles(indices, locks.toSlice())
+    var group = MeshSimplifier.createUnique(points, indices, locks.toSlice())
+    for 2
+    {
+        let target = reference.triangles().count / 6 * 3
+        Swag.require(reference.reduce(target, 0.5))
+        Swag.require(group.reduce(target, 0.5))
+        Swag.require(group.triangles() == reference.triangles())
+        Swag.require(group.error() == reference.error())
+    }
+}
+
+// Row offsets must include unused positions and the empty row of a seam
+// copy. Both copies contribute triangles in source order to vertex zero.
+#test
+{
+    const Points: [7] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {2, 2, 2},
+                                 {0, 0, 0}, {0, 0, 1}, {3, 3, 3}]
+    const Input: [12] u32 = [4, 2, 1, 1, 2, 5, 0, 5, 2, 4, 0, 1]
+    const Firsts: [8] u32 = [0, 2, 4, 7, 7, 7, 9, 9]
+    const Neighbours: [9] u32 = [0, 2, 0, 1, 0, 1, 2, 1, 2]
+    let mesh = MeshSimplifier.create(Points, Input)
+    Swag.require(mesh.firsts.toSlice() == Firsts[0 to])
+    Swag.require(mesh.adjacency.toSlice() == Neighbours[0 to])
 }

@@ -151,7 +151,11 @@ impl MeshSimplifier
     // which the simplifier reads until it is dropped. Triangles whose corners share a position
     // are left out.
     func create(positions: [..] const Vector3, indices: [..] const u32)->MeshSimplifier
-        => createLocked(positions, indices, [])
+    {
+        var result = withPositions(positions)
+        result.initTriangles(indices, [])
+        return result
+    }
 
     // Returns the current triangles, three indices of source vertices each.
     mtd const triangles()->[..] const u32 => .indices.toSlice()
@@ -180,11 +184,37 @@ impl MeshSimplifier
 
 internal impl MeshSimplifier
 {
-    // Also locks every position marked by the caller, including all its attribute wedges.
-    func createLocked(positions: [..] const Vector3, indices: [..] const u32, locked: [..] const bool)->MeshSimplifier
+    // Cookers can use the canonical positions to decide whether to weld
+    // identical attributes before supplying the triangles.
+    func withPositions(positions: [..] const Vector3)->MeshSimplifier
     {
         var result = MeshSimplifier{positions: positions}
         result.groupPositions()
+        return result
+    }
+
+    // The caller has already established that every position is distinct.
+    func createUnique(positions: [..] const Vector3, indices: [..] const u32, locked: [..] const bool)->MeshSimplifier
+    {
+        var result = MeshSimplifier{positions: positions}
+        result.canonical.resize(positions.count)
+        result.wedges.resize(positions.count)
+        result.locked.resize(positions.count)
+        for vertex in positions.count
+        {
+            result.canonical[vertex] = cast(u32, vertex)
+            result.wedges[vertex]    = NoWedge
+        }
+
+        result.indices.reserve(indices.count)
+        result.initTriangles(indices, locked)
+        return result
+    }
+
+    // Also locks every position marked by the caller, including its attribute wedges.
+    mtd initTriangles(indices: [..] const u32, locked: [..] const bool)
+    {
+        let positions = .positions
         for triangle in indices.count / 3
         {
             let a = indices[triangle * 3]
@@ -195,36 +225,34 @@ internal impl MeshSimplifier
                 continue
             }
 
-            let ca = result.canonical[a]
-            let cb = result.canonical[b]
-            let cc = result.canonical[c]
+            let ca = .canonical[a]
+            let cb = .canonical[b]
+            let cc = .canonical[c]
             if ca != cb and cb != cc and ca != cc
             {
-                result.indices.add(a)
-                result.indices.add(b)
-                result.indices.add(c)
+                .indices.add(a)
+                .indices.add(b)
+                .indices.add(c)
             }
         }
 
-        result.lockBorders()
+        .lockBorders()
         for fixed, vertex in locked where fixed
         {
-            result.locked[result.canonical[vertex]] = true
+            .locked[.canonical[vertex]] = true
         }
 
-        result.quadrics.resize(positions.count)
-        for triangle in result.indices.count / 3
+        .quadrics.resize(positions.count)
+        for triangle in .indices.count / 3
         {
-            let a       = result.indices[triangle * 3]
-            let b       = result.indices[triangle * 3 + 1]
-            let c       = result.indices[triangle * 3 + 2]
+            let a       = .indices[triangle * 3]
+            let b       = .indices[triangle * 3 + 1]
+            let c       = .indices[triangle * 3 + 2]
             let quadric = SimplifyQuadric.of(positions[a], positions[b], positions[c])
-            result.quadrics[result.canonical[a]].add(quadric)
-            result.quadrics[result.canonical[b]].add(quadric)
-            result.quadrics[result.canonical[c]].add(quadric)
+            .quadrics[.canonical[a]].add(quadric)
+            .quadrics[.canonical[b]].add(quadric)
+            .quadrics[.canonical[c]].add(quadric)
         }
-
-        return result
     }
 }
 
@@ -328,26 +356,21 @@ private impl MeshSimplifier
             .firsts[.canonical[index] + 1] += 1
         }
 
+        .cursors.resize(count)
+        var start = 0_u32
         for vertex in count
         {
-            .firsts[vertex + 1] += .firsts[vertex]
+            .cursors[vertex] = start
+            start += .firsts[vertex + 1]
+            .firsts[vertex + 1] = start
         }
 
         .adjacency.resize(.indices.count)
-        .cursors.resize(count)
-        for vertex in count
+        for index, offset in .indices
         {
-            .cursors[vertex] = .firsts[vertex]
-        }
-
-        for triangle in .indices.count / 3
-        {
-            for corner in 3
-            {
-                let vertex = .canonical[.indices[triangle * 3 + corner]]
-                .adjacency[.cursors[vertex]] = cast(u32, triangle)
-                .cursors[vertex] += 1
-            }
+            let vertex = .canonical[index]
+            .adjacency[.cursors[vertex]] = cast(u32, offset / 3)
+            .cursors[vertex] += 1
         }
     }
 
@@ -574,6 +597,12 @@ private impl MeshSimplifier
         }
 
         let count = .positions.count
+        if .indices.count >= 65536
+        {
+            .parallelCandidates()
+            return
+        }
+
         .candidates.clear()
         .collapse.resize(count)
         for vertex in count
@@ -613,46 +642,157 @@ private impl MeshSimplifier
         }
     }
 
-    // Keys already arrive in candidate order. Four stable byte passes on the
-    // error preserve that tie break. Seam construction has finished with the
-    // edge buffer, and the even pass count leaves the result in keys.
-    mtd sortKeys()
+    // Each incident triangle contributes at most two targets. The edge
+    // buffer has room for both u32 indices in one u64 per adjacency entry.
+    mtd parallelCandidates()
     {
-        if .keys.count < 1024
+        const Run = 1024_u64
+        let count = .positions.count
+        let runs = (count + Run - 1) / Run
+        .edges.resize(.indices.count)
+        let targets = cast([*] u32, .edges.storage())
+        let sizes   = .cursors.storage()
+        let mesh    = me
+        var offsets: Array!{u64}
+        offsets.resize(runs)
+        let starts = offsets.storage()
+        parallel for |mesh, targets, sizes, count, starts| run in runs
         {
-            Slice.sort(.keys.toSlice())
+            var subtotal = 0_u64
+            let first = run * Run
+            for from in first until Math.min(first + Run, count)
+            {
+                sizes[from] = 0
+                if mesh.locked[from]
+                {
+                    continue
+                }
+
+                let row = targets + cast(u64, mesh.firsts[from]) * 2
+                var end = 0_u64
+                // Locked rows were skipped. An unlocked position without a
+                // wedge has only one vertex, so every other corner is eligible.
+                let single = mesh.wedges[from] == NoWedge
+                for triangle in mesh.around(cast(u32, from))
+                {
+                    for corner in 3
+                    {
+                        let onto = mesh.indices[cast(u64, triangle) * 3 + corner]
+                        if single ? onto != from : (mesh.canonical[onto] != from and mesh.canMove(cast(u32, from), onto))
+                        {
+                            row[end] = onto
+                            end += 1
+                        }
+                    }
+                }
+
+                if not end
+                {
+                    continue
+                }
+
+                Slice.sort(Swag.makeSlice(row, end))
+                var kept = 1_u32
+                for index in 1 until end where row[index] != row[kept - 1]
+                {
+                    row[kept] = row[index]
+                    kept += 1
+                }
+
+                sizes[from] = kept
+                subtotal += kept
+            }
+
+            starts[run] = subtotal
+        }
+
+        // Assign each run a disjoint output range in source order.
+        // Equal errors must keep their original tie break.
+        var total = 0_u64
+        for run in runs
+        {
+            let size = starts[run]
+            starts[run] = total
+            total += size
+        }
+
+        .candidates.resize(total)
+        let output = .candidates.storage()
+        parallel for |mesh, targets, sizes, count, starts, output| run in runs
+        {
+            let first = run * Run
+            var at = starts[run]
+            for from in first until Math.min(first + Run, count) where sizes[from]
+            {
+                let row = targets + cast(u64, mesh.firsts[from]) * 2
+                for index in sizes[from]
+                {
+                    output[at] = (from << 32) | row[index]
+                    at += 1
+                }
+            }
+        }
+    }
+
+    // Keep eligible keys in candidate order within the assigned range.
+    mtd const writeKeys(first, end: u64, limit: f64, output: [*] u64)->u64
+    {
+        var kept = 0_u64
+        for index in first until end
+        {
+            let candidate = .candidates[index]
+            let from  = cast(u32, candidate >> 32)
+            let onto  = cast(u32, candidate & 0xFFFF_FFFF)
+            let error = .quadrics[from].error(.positions[onto])
+            if error <= limit
+            {
+                let bits = cast #bit (u32, cast(f32, error))
+                output[kept] = (cast(u64, bits) << 32) | index
+                kept += 1
+            }
+        }
+
+        return kept
+    }
+
+    mtd buildKeys(limit: f64)
+    {
+        const Run = 8192_u64
+        let count = .candidates.count
+        .keys.resize(count)
+        let output = .keys.storage()
+        if count < 8 * Run
+        {
+            let kept = .writeKeys(0, count, limit, output)
+            .keys.resize(kept)
             return
         }
 
-        .edges.resize(.keys.count)
-        var source = .keys.toSlice()
-        var output = .edges.toSlice()
-        for digit in 4
+        // Adjacency no longer needs its cursors. Record one survivor count
+        // per independent run, then close gaps in order to preserve ties.
+        let runs = (count + Run - 1) / Run
+        .cursors.growResize(runs)
+        let sizes = .cursors.storage()
+        let mesh  = me
+        parallel for |mesh, output, sizes, count, limit| run in runs
         {
-            let shift = 32 + digit * 8
-            var offsets: [256] u64
-            for key in source
-            {
-                offsets[(key >> shift) & 255] += 1
-            }
-
-            var start = 0_u64
-            for ref offset in offsets
-            {
-                let count = deref offset
-                deref offset = start
-                start += count
-            }
-
-            for key in source
-            {
-                let bucket = (key >> shift) & 255
-                output[offsets[bucket]] = key
-                offsets[bucket] += 1
-            }
-
-            swap(ref source, ref output)
+            let first = run * Run
+            sizes[run] = cast(u32, mesh.writeKeys(first, Math.min(first + Run, count), limit, output + first))
         }
+
+        var kept = 0_u64
+        for run in runs
+        {
+            let first = run * Run
+            if kept != first and sizes[run]
+            {
+                Memory.copyOverlapping(output + kept, output + first, sizes[run] * #sizeof(u64))
+            }
+
+            kept += sizes[run]
+        }
+
+        .keys.resize(kept)
     }
 
     // Makes one pass of collapses that touch no common triangle, cheapest first, until the mesh
@@ -662,25 +802,13 @@ private impl MeshSimplifier
     {
         .buildSeams()
         .buildCandidates()
-        .keys.clear()
-        for candidate, index in .candidates
-        {
-            let from  = cast(u32, candidate >> 32)
-            let onto  = cast(u32, candidate & 0xFFFF_FFFF)
-            let error = .quadrics[from].error(.positions[onto])
-            if error <= limit
-            {
-                let bits = cast #bit (u32, cast(f32, error))
-                .keys.add((cast(u64, bits) << 32) | index)
-            }
-        }
-
+        .buildKeys(limit)
         if .keys.isEmpty()
         {
             return false
         }
 
-        .sortKeys()
+        sortMeshKeys(.keys.toSlice(), ref .edges)
         let count = .positions.count
         .touched.clear()
         .touched.resize(count)
@@ -763,5 +891,58 @@ private impl MeshSimplifier
         .indices.resize(kept)
         .firsts.clear()
         return true
+    }
+}
+
+// The low word is the original item index, already in increasing order.
+// Four stable passes on the high word (error or Morton code) preserve
+// that tie break and leave the sorted result in the original slice.
+internal func sortMeshKeys(keys: [..] u64, scratch: *Array!{u64})
+{
+    if Slice.isSorted(keys)
+    {
+        return
+    }
+
+    if keys.count < 1024
+    {
+        Slice.sort(keys)
+        return
+    }
+
+    scratch.resize(keys.count)
+    var source = keys
+    var output = scratch.toSlice()
+
+    // A scatter only permutes keys, so one scan can count all four bytes.
+    var counts: [4, 256] u64
+    for key in source
+    {
+        counts[0, (key >> 32) & 255] += 1
+        counts[1, (key >> 40) & 255] += 1
+        counts[2, (key >> 48) & 255] += 1
+        counts[3, key >> 56] += 1
+    }
+
+    for digit in 4
+    {
+        let shift = 32 + digit * 8
+        var offsets = counts[digit]
+        var start = 0_u64
+        for ref offset in offsets
+        {
+            let count = deref offset
+            deref offset = start
+            start += count
+        }
+
+        for key in source
+        {
+            let bucket = (key >> shift) & 255
+            output[offsets[bucket]] = key
+            offsets[bucket] += 1
+        }
+
+        swap(ref source, ref output)
     }
 }

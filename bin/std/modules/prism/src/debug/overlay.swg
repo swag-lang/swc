@@ -52,7 +52,7 @@ of a frame or a batch is one indirect draw over its blocks, in one pass of the r
 reads the buffers as storage and as indirect arguments. The overlay draws nothing on a device
 without storage buffers and indirect draws.
 */
-#[Swag.NoCopy]
+#[Swag.NoCopy, Swag.ReflectPublic]
 struct Overlay
 {
     mutex:     Swag.Mutex     // Guards the frame exchange, the budget, the emitters and the stats.

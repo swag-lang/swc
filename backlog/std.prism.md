@@ -247,9 +247,34 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   under load to separate. At 4,096 cubes the jobs summed 0.27–0.40 ms against 0.22–0.38 ms.
   On lavapipe, the forward and screen-space paths draw byte-identical images and the same
   visible draws with and without GPU culling, before and after moves, removals and additions.
-- Next: test the depth pyramid in a second culling phase: draw the instances visible last frame,
-  build the pyramid, then cull the rest against it and draw those found visible. The compute
-  pass tests the frustum only, so hidden instances are still rasterized in the depth prepass.
+- Outcome: with GPU culling, `RenderSettings.gpuOcclusion` (on by default) culls in two phases
+  against a depth pyramid. Each view keeps one visibility word per slot (slot generation and a
+  visible bit). The first phase draws in the depth prepass or the G-buffer pass the instances in
+  the frustum that were visible the frame before. An "occlusion depth pyramid" pass reduces that
+  depth to min and max levels (`hzb.comp` under `HZB_OCCLUSION`, reading single or multisampled
+  depth). An "instance occlusion" pass tests every slot in the frustum against it (the 8 box
+  corners, at most 2x2 texels of the level covering the box), writes the words, and fills second
+  lists that a second depth prepass or G-buffer pass draws before shading. A box crossing the near
+  plane counts as visible. The first frame, a resized or regrown slot table, `resetView` or
+  `restart`, and a frame without occlusion draw every instance in the first phase. A reused slot
+  carries a new generation, so its old word does not match. The forward path with MSAA needs
+  sampled multisampled depth (`DeviceFeatures.sampledDepthSamples`; Vulkan now allows it for the
+  counts the device reports). On lavapipe, a wall in front of 1,200 spheres of about 3,072
+  triangles (640x360, forward, mean of 10 frames, noisy) drew 1 of 1,202 instances against 1,096
+  without occlusion. The GPU frame went from 621 to 19.7 ms with 4 samples (depth prepass 254 to
+  3.5 ms; pyramid 4.6 ms, occlusion test 0.13 ms, second prepass 2.4 ms) and from 377 to
+  10.9 ms with 1 sample. An earlier run gave 1,002–1,022 against 55–69 ms with 4 samples and
+  511–530 against 15.8–16.5 ms with 1 sample. A lavapipe test (`gpuocclusion.swg`) moves a
+  camera around a wall over 12 frames, on the forward path with 4 and 1 samples and on the
+  screen-space path. Its images are byte-identical to frustum-only GPU culling and to the CPU
+  path, before and after moves, removals, additions and a restart. With history, the first phase
+  drew 13 of 173 instances in the frustum, and turning the camera brought 4 to 54 instances
+  into the second phase.
+- Next: the screen-space path with MSAA and devices without sampled depth fall back to the
+  frustum test. Occlusion tests whole instances, not primitives or clusters, and shadow views are
+  not occlusion-culled. With MSAA, the second depth prepass resolves the depth again. A camera
+  cut that the caller does not signal with `resetView` or `restart` stays correct but draws its
+  first frame mostly in the second phase. Measure on Intel Arc and with the cluster hierarchy.
 - Next: bring the remaining draws to the GPU: LOD selection and crossfades, deformed instances,
   streamed meshes and their residency demand, shadow views, and transparent meshes, whose order
   would need a GPU sort. Visible lists fill in atomic order, not slot order, so coplanar
@@ -3852,10 +3877,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   meter spacing, while the error in the change when the lamp moves is 0.629. Halving the spacing
   at the same ray budget and probe count brings this response error down to 0.300, at the cost of
   halving the volume's reach on each axis. A single energy ratio hides this spatial error.
-- Evidence: `sky-sealed` still measures an absolute luminance error of 0.0285 with one-meter
-  spacing and 0.0159 with half-meter spacing. In a diagnostic that removes sky contributions
-  from probe rays that miss the scene, the one-meter error falls to 0.0002. The remaining leak
-  travels through the probe field, from probes that can see the sky to the enclosed surfaces.
 - Evidence: in the documented oblique Bistro view, matched lighting at 640x360 gives mean
   linear luminance 4.5 times Cycles on the Italian cypress and 8.7 times on the hedge. The
   masonry on the same shaded side is 5 to 15 % brighter. Isolating the directional sun leaves
@@ -4431,3 +4452,37 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   a textured thickness, still flickers in a plume beside it.
 - Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
   and Sponza after convergence stays below two levels of eight bits on every pixel but edges.
+
+### std.prism.065 — Check small rough-metal reflection differences after the larger lighting gaps
+
+- Next: when revisiting metal reflections, repeat the fixed-camera pairs in the companion
+  benchmark's `render-benchmark/reports/silhouettes/report.html` with warm pipelines. Compare
+  the painted metal and terrace crops against repeated captures of the same build before
+  attributing a visible change to the dominant reflection direction.
+- Evidence: mean absolute luma error against Cycles (0–255) changed from 2.892 to 2.932 on
+  Clear Coat Car Paint, 8.760 to 8.812 on Bistro terrace and 11.784 to 11.785 on the scooter.
+  The rough sphere contour control improved from 19.67 to 15.36. The report includes the
+  source fixtures, camera settings and the 15% outer ring used for that control.
+- Done when: repeated captures show no reproducible visible loss, or the affected highlights
+  match Cycles more closely without losing the rough sphere contours.
+
+### std.prism.066 — Reduce residual light in the vestibule after returning from outside
+
+- Next: in the companion benchmark's `render-benchmark/reports/night/report.html`, compare
+  frames 48 and 400 with probe coverage and irradiance displayed at the inner door. Separate
+  the light stored by the middle cascade from the contribution of the newly positioned grid.
+- Evidence: on the same 16 m walk, the vestibule at rest after the return has a mean absolute
+  RGB error against Cycles of 2.38 with automatic placement and 1.56 at a fixed meter
+  (0–255, images reduced to 240 × 180). The gallery improves from 4.56 to 4.24 on the way out.
+- Done when: the return no longer brightens the vestibule compared with the initial view,
+  while the gallery and the chessboard on the 20 m floor retain their indirect light.
+
+### std.prism.067 — Check the remaining sky tint on exposed silk folds
+
+- Next: compare the top folds of Specular Silk Pouf under Cannon Exterior in the companion
+  benchmark's `render-benchmark/reports/fabric/report.html`. Check the Charlie filter against
+  the receiving hemisphere before changing its visibility for open surfaces.
+- Evidence: on foreground pixels the mean absolute RGB error against Cycles goes from 6.06
+  to 6.08 (0–255) outdoors, while the side-window scene improves from 3.27 to 2.42.
+- Done when: repeated views agree within render noise outdoors and the cloth still darkens
+  with the window sealed.

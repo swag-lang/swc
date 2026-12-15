@@ -8,6 +8,7 @@ private const StructureCommand = "scope.json.goToNode"
 
 private struct StructureOptions { index: u64 }
 
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

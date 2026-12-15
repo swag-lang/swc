@@ -40,29 +40,75 @@ using Core
 // repeated entries and distances tied between two palette indices.
 #test
 {
-    var slot = 0_u64
-    for span in 256
+    for mode in 2
     {
-        let endpoints: [2] u8 = [cast(u8, span), 0]
-        var palette: [8] u8
-        TextureBlocks.alphaPalette(ref palette, endpoints.buffer)
-        for value in 0 to span
+        let inner = mode == 1
+        var slot = 0_u64
+        for span in (inner ? 254 : 256)
         {
-            var bestError = Swag.S32.Max
-            var bestIndex = 0_u64
-            for code, index in palette
+            var endpoints: [2] u8 = [cast(u8, span), 0]
+            if inner
             {
-                let delta = cast(s32, value) - code
-                if delta * delta < bestError
-                {
-                    bestError = delta * delta
-                    bestIndex = index
-                }
+                endpoints = [1, cast(u8, span + 1)]
             }
 
-            let fit = TextureBlocks.Bc4Fits[slot]
-            Swag.require((fit & 7) == bestIndex and (fit >> 3) == bestError)
-            slot += 1
+            var palette: [8] u8
+            TextureBlocks.alphaPalette(ref palette, endpoints.buffer)
+            for value in 0 to span
+            {
+                var bestError = Swag.S32.Max
+                var bestIndex = 0_u64
+                for code, index in palette
+                {
+                    let delta = cast(s32, value) + (inner ? 1 : 0) - code
+                    if delta * delta < bestError
+                    {
+                        bestError = delta * delta
+                        bestIndex = index
+                    }
+                }
+
+                let fit = inner ? TextureBlocks.Bc4InnerFits[slot] : TextureBlocks.Bc4Fits[slot]
+                Swag.require((fit & 7) == bestIndex and (fit >> 3) == bestError)
+                slot += 1
+            }
         }
+    }
+}
+
+// A constant channel selects index zero even if other channels vary.
+// The next block needs both reserved extremes and all six inner codes.
+#test
+{
+    const Values: [8] u8 = [0, 55, 65, 75, 85, 95, 105, 255]
+    var pixels: [16] u32
+    var bytes: [8] u8
+    for sample in 256
+    {
+        for index in 16
+        {
+            pixels[index] = cast(u32, (sample << 16) | index)
+        }
+
+        TextureBlocks.encodeBc4Block!{16}(pixels, bytes.buffer)
+        Swag.require(bytes[0] == sample and bytes[1] == sample)
+        for index in 2 until 8
+        {
+            Swag.require(bytes[index] == 0)
+        }
+    }
+
+    for index in 16
+    {
+        pixels[index] = cast(u32, Values[index % 8]) << 8
+    }
+
+    TextureBlocks.encodeBc4Block!{8}(pixels, bytes.buffer)
+    Swag.require(bytes[0] == 55 and bytes[1] == 105)
+    let bits = TextureBlocks.loadAlphaBits(bytes.buffer) >> 16
+    const Codes: [8] u64 = [6, 0, 2, 3, 4, 5, 1, 7]
+    for index in 16
+    {
+        Swag.require(((bits >> (index * 3)) & 7) == Codes[index % 8])
     }
 }

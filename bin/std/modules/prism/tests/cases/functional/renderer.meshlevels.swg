@@ -234,3 +234,91 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     Swag.require(streamedMesh(ref renderer, 3).whole and not streamedMesh(ref renderer, 1).whole)
     Swag.require(renderer.meshStreamingStats().drawnTriangles > 0 and streaming.ready.count == 1)
 }
+
+// Nonconsecutive source vertices carry a UV set and a color. Check the
+// complete record against separately assembled streams, including padding.
+#test
+{
+    let shape = spherePrimitive(0)
+    var streams = GeometryStreams.build(ref shape)
+    streams.extraSets = 1
+    streams.hasColors = true
+    for index in streams.vertices.count * 6
+    {
+        streams.extras.add(cast(f32, index) / 128)
+    }
+
+    const Used: [5] u32 = [8, 0, 11, 5, 2]
+    const Local: [9] u32 = [0, 1, 2, 0, 2, 3, 3, 2, 4]
+    var gathered = GeometryStreams{extraSets: 1, hasColors: true}
+    for vertex in Used
+    {
+        gathered.vertices.add(streams.vertices[vertex])
+        gathered.extras.add(streams.extras.toSlice()[vertex * 6 until vertex * 6 + 6])
+    }
+
+    let head = geometryHead(ref shape, streams)
+    var actual, expected: Array!{u8}
+    encodeGeometry(ref expected, head, gathered.view(Local))
+    encodeGeometry(ref actual, head, streams.view(Local), Used)
+    Swag.require(actual.toSlice() == expected.toSlice())
+}
+
+// Two source vertices share a position and all base attributes. Weld them
+// only if the extra stream also matches, keeping the first local index.
+#test
+{
+    let shape = spherePrimitive(0)
+    var streams = GeometryStreams.build(ref shape)
+    streams.vertices[9] = streams.vertices[3]
+    streams.extraSets = 1
+    streams.extras.resize(streams.vertices.count * 2)
+    var positions: Array!{Vector3}
+    for vertex in streams.vertices
+    {
+        positions.add(vertex.position)
+    }
+
+    const Full: [6] u32 = [9, 5, 7, 3, 7, 1]
+    const Map: [5] u32 = [9, 5, 7, 3, 1]
+    const Local: [6] u32 = [0, 1, 2, 3, 2, 4]
+    var subset: Array!{Vector3}
+    for vertex in Map
+    {
+        subset.add(positions[vertex])
+    }
+
+    for variant in 2
+    {
+        streams.extras[9 * 2 + 1] = cast(f32, variant)
+        let full = weldedSimplifier(positions.toSlice(), streams.view(Full), [])
+        let page = weldedSimplifier(subset.toSlice(), streams.view(Local), [], Map)
+        Swag.require(full.triangles().count == 6 and page.triangles().count == 6)
+        Swag.require(full.triangles()[0] == (variant ? 9 : 3))
+        Swag.require(page.triangles()[3] == (variant ? 3 : 0))
+    }
+}
+
+// A third copy can match the second and differ from the first. Entering
+// the general path must also preserve a weld found earlier at vertex zero.
+#test
+{
+    let shape = spherePrimitive(0)
+    var streams = GeometryStreams.build(ref shape)
+    streams.vertices[2] = streams.vertices[0]
+    streams.vertices[8] = streams.vertices[4]
+    streams.vertices[9] = streams.vertices[4]
+    streams.extraSets = 1
+    streams.extras.resize(streams.vertices.count * 2)
+    streams.extras[4 * 2] = 1
+    var positions: Array!{Vector3}
+    for vertex in streams.vertices
+    {
+        positions.add(vertex.position)
+    }
+
+    const Input: [6] u32 = [2, 4, 1, 9, 1, 3]
+    const Expected: [6] u32 = [0, 4, 1, 8, 1, 3]
+    let mesh = weldedSimplifier(positions.toSlice(), streams.view(Input), [])
+    Swag.require(mesh.triangles() == Expected[0 to])
+}

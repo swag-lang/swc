@@ -203,6 +203,7 @@ struct ExplorerTemporary
 // field in place. A quiet foot under the listing counts what it holds and what is chosen. The
 // online media choices — everything else is an entry of the window's lens, and the item chosen
 // is described in the window's sheet.
+#[Swag.ReflectPublic]
 struct Explorer
 {
     using wnd: Wnd

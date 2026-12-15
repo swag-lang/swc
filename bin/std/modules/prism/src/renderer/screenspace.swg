@@ -31,6 +31,8 @@ struct HzbConstants
     levels:      u32
     sourceSize:  [2] u32
     size:        [2] u32
+    samples:     u32     // Samples of the depth the occlusion culling pyramid reduces ([[GpuCulling]]).
+    sampler:     u32     // Sampler table entry it reads a single-sampled depth with.
 }
 
 // Push constants of `shaders/gtao.comp`.

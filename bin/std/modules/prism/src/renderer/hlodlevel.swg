@@ -1,0 +1,149 @@
+#global public
+
+using Core, Core.Math
+
+// One occupied node of a sparse HLOD grid. All levels share the base grid origin.
+struct HlodCell
+{
+    public
+    {
+        origin:     WorldCell                     // Lowest X and Z in base cells, aligned to the node width.
+        level:      u8                            // Width is two to this power in base cells. Leaves start at zero.
+        placements: Array!{StreamCellPlacement}   // Mesh placements relative to the node origin.
+        children:   Array!{u64}                   // Indices into the level used to generate this node.
+    }
+}
+
+// Compare only packed mesh indices and matrix elements, with no padding.
+#assert(#sizeof(StreamCellPlacement) == #sizeof(u32) + 16 * #sizeof(f32))
+
+private func placementBytes(placements: [..] const StreamCellPlacement)->[..] const u8
+{
+    return Swag.makeSlice(cast([*] const u8, placements.buffer), placements.count * #sizeof(StreamCellPlacement))
+}
+
+private func collectHlodPlacements(parent: *const HlodCell, cells: [..] const HlodCell, cellSize: u32, placements: *Array!{StreamCellPlacement})
+{
+    placements.clear()
+    for index in parent.children
+    {
+        let child = ref cells[index]
+        let dx = cast(f32, child.origin.x - parent.origin.x) * cast(f32, cellSize)
+        let dz = cast(f32, child.origin.z - parent.origin.z) * cast(f32, cellSize)
+        for placement in child.placements
+        {
+            var local = StreamCellPlacement{placement.mesh, placement.transform}
+            local.transform.m[3, 0] += dx
+            local.transform.m[3, 2] += dz
+            placements.add(local)
+        }
+    }
+}
+
+impl Scene
+{
+    // Groups occupied cells in aligned two-by-two blocks and appends their proxy meshes.
+    //
+    // Supply one level at a time, before renderer upload. Use the same nonzero base
+    // cell size as [[Prism.WorldStreaming.setGridOrigin]] throughout. Parents appear
+    // in first encounter order. Feed the returned nodes to the next call for a coarser
+    // level. Blocks with identical ordered mesh indices and bitwise identical local
+    // transforms can share a proxy mesh. Each node keeps its own origin and children.
+    // Only occupied nodes are visited, even across gaps spanning billions of cells.
+    //
+    // Fails with BadParameterError for empty input, repeated or misaligned origins,
+    // mixed levels, levels above 30 or an exhausted mesh index range. Geometry settings
+    // and errors follow [[Prism.Scene.buildHlod]]. A failure leaves the scene unchanged.
+    mtd buildHlodLevel(cells: [..] const HlodCell, cellSize: u32, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max)->Array!{HlodCell} fail
+    {
+        if not cells.count or not cellSize or cells[0].level > 30
+        {
+            fail Errors.BadParameterError{"invalid HLOD grid size or level"}
+        }
+
+        let level = cells[0].level
+        let width = 1_u32 << level
+        let mask  = width - 1
+        var seen: HashSet!{u64}
+        var groups: HashTable!{u64, u64}
+        var parents: Array!{HlodCell}
+        for ref cell, index in cells
+        {
+            let x = cast #bit (u32, cell.origin.x)
+            let z = cast #bit (u32, cell.origin.z)
+            if cell.level != level or not cell.placements.count or ((x | z) & mask) or seen.contains(cell.origin.id())
+            {
+                fail Errors.BadParameterError{"invalid or duplicate HLOD cell"}
+            }
+
+            discard seen.add(cell.origin.id())
+            let origin = WorldCell{cast #bit (s32, x & ~width), cast #bit (s32, z & ~width)}
+            let key = origin.id()
+            if not groups.contains(key)
+            {
+                groups.add(key, parents.count)
+                parents.add(HlodCell{origin, level + 1})
+            }
+
+            let group = unwrap groups.tryFind(key)
+            parents[group.value].children.add(index)
+        }
+
+        // Keep only a representative parent index per layout. Reconstruct its
+        // local transforms on a hash hit to verify equality without retaining a
+        // second copy of the entire level. Collisions can only miss a reuse.
+        var generated: Array!{Mesh}
+        var layouts: HashTable!{u64, u64}
+        var placements, candidate: Array!{StreamCellPlacement}
+        for index in parents.count
+        {
+            collectHlodPlacements(ref parents[index], cells, cellSize, ref placements)
+            let bytes = placementBytes(placements.toSlice())
+            let key   = Hash.xxHash64(bytes)
+            if let found = layouts.tryFind(key)
+            {
+                let first = ref parents[found.value]
+                collectHlodPlacements(first, cells, cellSize, ref candidate)
+                if placementBytes(candidate.toSlice()) == bytes
+                {
+                    let shared = first.placements[0]
+                    parents[index].placements.add(shared)
+                    continue
+                }
+            }
+            else
+            {
+                layouts.add(key, index)
+            }
+
+            if .meshes.count + generated.count >= NoMesh
+            {
+                fail Errors.BadParameterError{"too many HLOD meshes"}
+            }
+
+            let mesh = cast(u32, .meshes.count + generated.count)
+            generated.add(try .buildHlod(placements.toSlice(), ratio, maxError))
+            parents[index].placements.add(StreamCellPlacement{mesh, Matrix4x4.createIdentity()})
+        }
+
+        for ref mesh in generated
+        {
+            .meshes.add(#move deref mesh)
+        }
+
+        return parents
+    }
+}
+
+impl WorldStreaming
+{
+    // Prefetches a grid node with an engine-assigned key unique across all levels.
+    //
+    // A parent and its first child may share their origin. Give each a distinct ID
+    // for [[Prism.WorldStreaming.advanceDetail]]. Registration and errors follow
+    // [[Prism.WorldStreaming.prefetchCell]].
+    mtd prefetchHlod(id: u64, cell: *const HlodCell) fail
+    {
+        try .registerCell(id, cell.placements.toSlice(), true, cell.origin)
+    }
+}

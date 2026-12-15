@@ -11,6 +11,7 @@ private struct StructureOptions
     attribute: bool
 }
 
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

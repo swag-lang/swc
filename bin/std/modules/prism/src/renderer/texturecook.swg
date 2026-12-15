@@ -199,7 +199,11 @@ impl TextureCook
                 result.vulkanBc7 = not bytes.isEmpty()
             }
 
-            if bytes.isEmpty()
+            if format == .Bc5
+            {
+                bytes = try Pixel.CompressedTextureSource.encodeNormalPlanes(deref level)
+            }
+            else if bytes.isEmpty()
             {
                 let blocks = try encodeCookedBlocks(level, format)
                 if format == .Bc1 and not (try withinBc1Error(level, blocks))
@@ -208,11 +212,6 @@ impl TextureCook
                 }
 
                 bytes.add(blocks.data())
-                if format == .Bc5
-                {
-                    let blue = try encodeNormalZ(level)
-                    bytes.add(blue.data())
-                }
             }
 
             result.levels.add(#move bytes)
@@ -246,11 +245,26 @@ impl TextureCook
     }
 }
 
+private const CookRgbMask = cast(Simd.U8x16, [255_u8, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0])
+
 // BC1 is only tried on images with fully opaque source pixels.
 private func opaqueRgba(image: *const Pixel.Image)->bool
 {
     let bytes = image.pixels.toSlice()
-    for pixel in cast(u64, image.width) * cast(u64, image.height) where bytes[pixel * 4 + 3] != 255
+    let count = cast(u64, image.width) * cast(u64, image.height)
+    let aligned = count - count % 16
+    for group in aligned / 16
+    {
+        let start = bytes.buffer + group * 64
+        let first = Simd.load(start) & Simd.load(start + 16)
+        let last  = Simd.load(start + 32) & Simd.load(start + 48)
+        if Simd.bitwiseAnd((first & last) | CookRgbMask) != 255
+        {
+            return false
+        }
+    }
+
+    for pixel in aligned until count where bytes[pixel * 4 + 3] != 255
     {
         return false
     }
@@ -264,29 +278,8 @@ private func encodeCookedBlocks(level: *const Pixel.Image, format: TextureFormat
     {
     case .Bc1: return try Pixel.CompressedTextureSource.encode(deref level, .BC1)
     case .Bc4: return try Pixel.CompressedTextureSource.encode(deref level, .BC4)
-    case .Bc5: return try Pixel.CompressedTextureSource.encode(deref level, .BC5)
     default:   return try Pixel.CompressedTextureSource.encode(deref level, .BC7)
     }
-}
-
-// BC5 carries the filtered X and Y. BC4 carries the filtered Z at the same resolution so
-// bilinear and mip filtering preserve the mean direction and its length across both planes.
-private func encodeNormalZ(level: *const Pixel.Image)->Pixel.CompressedTextureSource fail
-{
-    var blue   = Pixel.Image.create(level.width, level.height, .RGBA8)
-    let target = blue.pixels.storage()
-    let source = level.pixels.toSlice()
-    for y in cast(u64, level.height)
-    {
-        let row = y * cast(u64, level.rowStride)
-        let out = target + y * cast(u64, blue.rowStride)
-        for x in cast(u64, level.width)
-        {
-            out[x * 4] = source[row + x * 4 + 2]
-        }
-    }
-
-    return try Pixel.CompressedTextureSource.encode(blue, .BC4)
 }
 
 // Samples complete, aligned blocks across a large image. A sample that violates the
@@ -335,7 +328,35 @@ private func withinBc1Error(source: *const Pixel.Image, encoded: Pixel.Compresse
     let b       = decoded.pixels.toSlice()
     let count   = cast(u64, source.width) * cast(u64, source.height)
     var squared = 0_u64
-    for pixel in count
+    // Evaluate four RGBA texels at a time, excluding alpha from both error bounds.
+    // Reduce once per batch. Even 1024 * 12 * 255 squared fits in s32.
+    const Groups = 1024_u64
+    let aligned = count - count % 4
+    for batch in (aligned / 4 + Groups - 1) / Groups
+    {
+        var excess: Simd.U8x16
+        var sums:   Simd.S32x4
+        let first = batch * Groups
+        for group in first until Math.min(first + Groups, aligned / 4)
+        {
+            let x = Simd.load(a.buffer + group * 16)
+            let y = Simd.load(b.buffer + group * 16)
+            let delta = (Simd.subSaturating(x, y) | Simd.subSaturating(y, x)) & CookRgbMask
+            excess |= Simd.subSaturating(delta, Simd.splat(32_u8))
+            let low  = cast #bit(Simd.S16x8, Simd.widenLow(delta))
+            let high = cast #bit(Simd.S16x8, Simd.widenHigh(delta))
+            sums += Simd.mulAddPairs(low, low) + Simd.mulAddPairs(high, high)
+        }
+
+        if Simd.bitwiseOr(excess)
+        {
+            return false
+        }
+
+        squared += cast(u64, Simd.sum(sums))
+    }
+
+    for pixel in aligned until count
     {
         for channel in 3
         {

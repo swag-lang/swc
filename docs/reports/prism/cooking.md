@@ -76,3 +76,275 @@ The Vulkan stress test `shader.keys.swg` registers a 4,096-line CRLF shader
 16 times. The median of five runs fell from 93.58 to 5.62 ms. The test compares
 each key with the LF source. This times registration alone. Shader compilation,
 pack reads and graphics pipeline creation are outside the measurement.
+
+## Opaque BC1
+
+- `renderer.bc1cook.swg` times a 2048 × 2048 stepped gray ramp with flat
+  blocks and mixed mip levels. Writing equal RGB565 endpoints directly on
+  constant RGB blocks reduced median CPU cook time from 61.33 to 38.99 ms
+  across six runs per version. The 12 levels retained the baseline hash
+  `5269942665984986832`. This workload favors flat colors. Pixel also checks
+  the exact endpoint and index bytes when alpha varies.
+- Checking BC1 error four pixels at a time reduced the same ramp's median
+  from 39.76 to 26.68 ms in a separate comparison (15 warm runs each).
+  The mip hash stayed identical. Both implementations passed the same
+  odd-size tests for acceptance, a large isolated error in the vector
+  or scalar tail, and excessive mean error.
+
+## Planar simplification
+
+- `simplifier.flat.swg` reduces a 400 × 400 grid from 320,000 to 80,000
+  triangles. When candidate keys are already sorted, the simplifier skips
+  the sort and its scratch buffer. Median reduction time over seven runs
+  fell from 125.24 to 110.89 ms. The 240,000 output indices retained hash
+  `5197364616499257773`. The curved waves case retained all three hashes.
+
+## Curved mesh sorting
+
+- On the 320,000-triangle waves, counting all four error bytes together
+  cut the median time inside the classic simplifier's key sort from 41.97
+  to 37.21 ms (six instrumented runs per version, meshes above 50,000
+  positions). This measures the sort alone. The topology and pack hashes
+  stayed unchanged. The sphere test verifies strict key ordering again
+  after the first collapse shortens the candidate list.
+
+## BC1 validation batches
+
+- Scanning 16 alpha bytes per iteration and reducing RGB errors once per
+  4,096 pixels lowered the 2048 × 2048 ramp median from 27.77 to 22.58 ms
+  over 11 warm runs per version. The 12-level hash stayed unchanged.
+  A 17-pixel test moves a single alpha of 254 across every vector lane
+  and the tail to check the BC7 fallback.
+
+## Repeated BC7 blocks
+
+- Within a worker's run, identical consecutive RGBA blocks reuse the previous
+  16 encoded bytes. The 1024 × 1024 horizontal bands in `renderer.bc7cook.swg`
+  fell from 21.568 to 1.715 ms (seven-run medians), retaining mip hash
+  `17614948671058219861`. Repetition is high in this synthetic case.
+  The 24 gallery images measured 271.14 and 270.05 ms, effectively unchanged,
+  with hash `17845985279778170491` in both runs. Pixel checks 130 repeated
+  blocks across worker boundaries and an isolated last-byte difference.
+
+## Loading RGBA blocks
+
+- Reading a complete row of four texels with one vector load leaves only
+  the partial right edge to clamp per pixel. In a separate nine-run comparison
+  the BC1 ramp median fell from 25.510 to 21.439 ms and the repeated BC7 ramp
+  from 1.803 to 1.563 ms. The gallery (274.47 to 265.94 ms) and normal maps
+  (10.15 to 10.11 ms) varied enough that those gains are inconclusive.
+  The hashes matched. Pixel compares widths 5, 6 and 7 to explicitly padded
+  images for BC1, BC4, BC5 and BC7.
+
+## Parallel collapse errors
+
+- Above 65,535 candidates the simplifier evaluates independent runs of
+  8,192 directed edges, then closes gaps in source order. The key buffer
+  now has room for every candidate even when the error limit rejects many.
+  On the waves, median key generation for meshes above 50,000 positions
+  fell from 43.49 to 21.09 ms. The full classic cook went from 422.55 to
+  399.21 ms in the same eight instrumented runs per version. Total times
+  varied considerably. All three wave hashes stayed unchanged.
+- The stress test filters a sphere using exact constant errors, covering
+  empty runs, partial runs and ties. It checks every surviving key against
+  the serial candidate order.
+
+## Parallel neighbour lists
+
+- From 65,536 indices, workers collect and deduplicate targets by source
+  vertex in the idle edge buffer. The waves' median candidate construction
+  time for meshes above 50,000 positions went from 80.80 to 60.61 ms
+  (eight instrumented runs per version). The sphere test compares the full
+  list to directed edges sorted independently from the original triangles.
+  The waves and flat grid retained their reference hashes.
+
+## Spatial ordering
+
+- Morton sorting now shares the simplifier's stable radix passes and uses
+  one scale for the entire bounding box. Ordering the initial 320,000 wave
+  triangles dropped from 12.59 to 6.51 ms (six-run medians including code
+  generation). The sort needs one extra u64 per item for large unsorted
+  inputs. A functional test compares repeated codes against a full sort
+  across the 1,024-item threshold. The cluster and page pack hashes matched.
+
+## Cluster edge ownership
+
+- Dense levels keep the first four higher-index neighbours per vertex in
+  direct storage. Extra edges and sparse levels use the hash table. On the
+  waves, counting shared edges across levels fell from 58.16 to 24.68 ms,
+  with the full hierarchy build going from 307.54 to 265.05 ms (six-run
+  medians). A sphere with five neighbours at its original vertices exercises
+  overflow. Adding unused vertices forces the sparse path and the test checks
+  the descriptor and every page byte against the dense path.
+
+## Incremental group growth
+
+- Adding only the newest member's edge weights cut group growth from
+  1.919 to 0.488 ms across the hierarchy (six-run medians). The reference
+  waves still produce 420 groups and 3,375 clusters.
+
+## Combined mesh comparison
+
+- Using the two mesh source files at `c8f2db8c7d` as the baseline with
+  the same compiler, dependencies and benchmark, the median sum of classic
+  levels, cluster hierarchy and page packing fell from 832.52 to 781.05 ms
+  (6.2%). These are eight warm runs per build after one warm-up, without
+  profiling instrumentation, scene loading or hashing. All three hashes
+  were identical in every run.
+- Individual medians were 423.54 to 423.13 ms for classic levels and
+  323.90 to 279.02 ms for the hierarchy. Packing, whose code did not
+  change, varied widely (43 to 151 ms overall) with medians of 63.52 and
+  82.66 ms. The combined median is computed from each run's total.
+
+## Multipart pack assembly
+
+- Reserving storage for all parts before copying reduced the median for
+  ten calls to `writeDag` with fresh writers from 137.03 to 109.43 ms
+  (six samples per version, excluding compression). A regression test
+  checks boundaries and readback after 17 overlapping input slices are
+  copied and their backing storage is reused.
+- In a final series with all six changes, the same mesh benchmark measured
+  739.59 ms total versus the 832.52 ms baseline (11.2% lower). The separate
+  warm medians were 391.46 ms for levels, 281.35 ms for hierarchy and
+  59.94 ms for packing. Individual stages varied between runs. The difference
+  from the previous series cannot be attributed solely to preallocation.
+  All nine runs retained the original three hashes, including the 15,388,692-byte pack.
+
+## Four-way BC7 palette search
+
+- For two- and three-bit indices the encoder evaluates four palette colors
+  together. Each distance carries its index in the low three bits so equal
+  distances still select the first entry. The scalar test covers RGB, RGBA
+  and alpha alone, including constant endpoints and subset masks.
+- Seven-run medians fell from 286.37 to 274.97 ms on the 24 gallery images
+  and from 35.08 to 32.58 ms on a 512 × 512 mixed-alpha noise image.
+  Hashes stayed at `17845985279778170491` and `6860012585361413954`
+  respectively. The repeated ramp hash also matched.
+
+## Direct mode 6 packing
+
+- Pack the two fixed 64-bit words directly for BC7 mode 6. Pixel verifies
+  both parity configurations across the word boundary and the shortened
+  anchor index against explicit bytes. All four Prism BC7 hashes matched.
+- In nine-run comparisons the final code measured 261.95 versus 267.93 ms
+  on the gallery and 23.85 versus 25.55 ms on a smooth 1024 × 1024 gradient
+  (hash `9023408317051338840`). The gains are small relative to wall-time
+  variation. Separate trials of forced parity lookup, deferred projection
+  division and deriving subset means by subtraction did not improve the
+  15-run medians and were discarded.
+
+## Cluster publication buffers
+
+- Reserve capacity for the local vertex map and streams before visiting
+  indices. The remapped indices fit in a fixed array of 576 entries.
+  Publishing the 3,375 wave clusters took 10.18 ms versus 16.00 ms
+  (eight-run medians, including bounds and encoding). All mesh hashes matched.
+  A full cluster of disjoint triangles checks all 576 local indices, positions
+  and colors after reversing the input order through spatial sorting.
+
+## Gathering classic levels
+
+- Keep only source vertex IDs and local indices while remapping coarse
+  levels, then copy vertices and extra attributes directly to their final
+  aligned ranges. The median sum of the seven coarse-level encodes on the
+  waves fell from 15.16 to 8.31 ms (11 runs each, excluding simplification).
+  The same approach did not improve cluster publication, which retains its
+  existing buffers. A functional test compares the full record against
+  manually gathered streams with UVs and colors. All mesh hashes matched.
+
+## Reusing position groups
+
+- Group positions before welding attributes. When every position is unique,
+  the original indices already describe the welded mesh. Groups with seams
+  compare the source streams via local vertex IDs instead of copying streams.
+  On the waves (11 runs), classic levels measured 336.66 versus 376.76 ms
+  and hierarchy building 265.38 versus 270.01 ms. Classic timings varied
+  substantially, and the smaller hierarchy difference is inconclusive.
+- The regression case checks matching and differing UVs on duplicate
+  positions, with local and global vertex orders reversed. All three mesh
+  fingerprints remained unchanged.
+
+## Paired UV seams
+
+- For a position held by two vertices, compare their attribute bytes
+  directly. Allocate a remap only on a match and use the general hash
+  path for larger groups. The regression test covers a third vertex
+  matching the second, following a weld onto index zero.
+- In `renderer.seamcook.swg` a 401-vertex UV split on the 320,000-triangle
+  waves took 44.97 versus 56.56 ms to prepare through initial quadrics
+  (15-run medians, excluding simplification). The index hash stayed
+  `13856913390891824304`. Individual runs were noisy.
+
+## Fused normal planes
+
+- Read each 4 by 4 block once, writing the BC5 red and green plane and
+  then the BC4 blue plane into their final ranges in a single allocation.
+  This removes the temporary blue image and a second parallel dispatch.
+- The six gallery normals with all mip levels took 8.64 ms versus 12.08 ms
+  (11-run medians, native Linux Release). All runs produced
+  `8235600438108238386`. A 131 by 9 image crosses a worker run boundary
+  and tests both partial edges against separate BC5 and BC4 encodes, for
+  RGBA8 and converted BGR8 inputs.
+
+## BC4 channel bounds and inner palettes
+
+- Pack the 16 samples for SIMD min and max. Constant channels select index
+  zero. Find inner endpoints only when the first fit has an error and the
+  block includes 0 or 255. A second 65,792-byte table handles the six inner
+  codes. Tests compare every reachable span with the decoder, including ties,
+  and cover all constant values and both reserved codes.
+- In 21 runs per version, the six gallery normals took 6.53 versus 9.10 ms
+  after the fused-plane change. All hashes were `8235600438108238386`.
+  An isolated alternating comparison of 65,521 blocks (seven runs per
+  version) took 1.70 versus 3.55 ms for constants, 2.84 versus 3.53 ms
+  for ramps, 3.10 versus 4.03 ms for steps of 71 modulo 256 and 5.48
+  versus 8.91 ms for ramps with one forced 255. All four fingerprints
+  matched. Without the inner table the last case was slightly slower.
+
+## Page groups with distinct positions
+
+- If all local vertices are the first source vertex at their position, they
+  have distinct positions. Skip the second position hash table in those
+  groups. Keep the general weld for any other group. Reserve the local
+  arrays from the triangle count and the output indices from each cut.
+- The full wave hierarchy took 240.76 versus 244.74 ms (60 runs each in
+  one executable, alternating in ABBA order across three invocations).
+  The new version won 23 of 30 four-run comparisons by total time. This
+  is a small gain. The hierarchy hash remained `4591214228383587171`
+  and separate runs also matched the classic and page pack hashes.
+- A locked icosphere test compares two successive reductions with the
+  general path, checking the exact triangle sequence and reported error.
+
+## Triangle adjacency offsets
+
+- Compute each row's write cursor and the next row's offset in a single
+  prefix scan. Fill the rows in index order. A regression test checks
+  empty rows, duplicate positions, a rejected triangle and incident order.
+- On the waves, building adjacency took 3.50 versus 3.70 ms initially,
+  1.72 versus 1.80 ms after one reduction and 0.89 versus 0.93 ms after
+  two. These are medians of 20 runs per version per level in ABBA order.
+  The new version won 27 of 30 four-run groups. Offsets and triangles
+  had identical hashes at every level. Using shifted offsets as cursors
+  instead slowed the initial build and was discarded.
+
+## Parallel candidates away from seams
+
+- Once locked vertices are excluded, a position without a wedge only
+  needs a comparison against the source vertex. Keep both seam checks
+  for paired vertices. The seam stress test now checks exact targets at
+  the split and the use of the correct copy by a neighbouring vertex.
+- Parallel candidate construction on the waves took 2.19 versus 2.82 ms,
+  1.99 versus 2.52 ms and 1.71 versus 1.97 ms on the first three levels
+  (20-run medians per version, ABBA order). All 30 four-run comparisons
+  favoured the shortcut. Candidate and mesh fingerprints matched.
+
+## Parallel emission of directed edges
+
+- Count candidates within each 1,024-vertex run as workers finish their
+  rows. Prefix sums across runs give workers disjoint ranges for emission
+  in source order. This costs eight bytes per run. A sphere with 2,048
+  unused vertices tests empty runs and the complete remapped edge order.
+- On the same three wave levels the parallel candidate stage took 1.91
+  versus 2.27 ms, 1.65 versus 1.81 ms and 1.23 versus 1.58 ms. Medians
+  cover 20 runs each in ABBA order. 29 of 30 four-run comparisons improved,
+  with matching candidate and mesh hashes.

@@ -118,7 +118,7 @@ internal struct SuspendedClipMask
 // context does not provide coherent ordering; call
 // [[Pixel.RenderOgl.supportsAdvancedBlending]] after `init` before selecting one on
 // a context whose driver capabilities are not known.
-#[Swag.NoCopy]
+#[Swag.NoCopy, Swag.ReflectPublic]
 struct RenderOgl
 {
     public

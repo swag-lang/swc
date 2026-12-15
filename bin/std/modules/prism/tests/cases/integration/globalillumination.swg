@@ -108,6 +108,49 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     return result
 }
 
+// The red cloth is black under its sheen. It sees only the ceiling, even with a bright sky.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+    let camera = giCamera({}, 1.2)
+    var pixels: [2] Pixel.Color
+    for glow, index in [0_f32, 4_f32]
+    {
+        var scene = cornellRoom(glow)
+        scene.materials[0] = Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 1, ior: 1,
+                                      sheen: {color: {1, 0, 0}, roughness: 0.8}}
+        var renderer = expect giRenderer(gpu, [6, 6, 6], 0.5)
+        renderer.settings.emissiveLights = false
+        renderer.settings.environmentIntensity = glow == 0 ? 1 : 0
+        var sky = uniformEnvironment(1)
+        expect renderer.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16,
+                                              irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
+        expect renderer.upload(ref scene)
+        var world: RenderWorld
+        world.extract(ref scene)
+        for 24
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        pixels[index] = (expect gpu.readTarget(target)).pixelColor(GiSize / 2, GiSize / 2)
+    }
+
+    Console.printf("cloth red under sky % and ceiling %\n", pixels[0].r, pixels[1].r)
+    Swag.require(pixels[0].r < 5, "the sky lights the sheen through a closed ceiling")
+    Swag.require(pixels[1].r > 20 and pixels[1].g < 5, "the sheen loses the indirect light from the ceiling")
+}
+
 // An emitter outside a closed room lights its floor only when the ceiling transmits. The
 // emitter is geometry, so there is no punctual light or environment for the probes to sample.
 #[Swag.TestTag("integration.renderer.vulkan")]

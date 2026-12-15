@@ -45,6 +45,20 @@ impl Writer
     {
         var resource = WriterResource{kind: kind, name: String.from(name)}
         resource.descriptor.add(descriptor)
+        // A cluster page or mip chain already knows the size of every part.
+        // Allocate its contiguous payload once before copying the first slice.
+        if parts.count > 1
+        {
+            var total = 0_u64
+            for part in parts
+            {
+                total += part.count
+            }
+
+            resource.parts.reserve(parts.count)
+            resource.bytes.reserve(total)
+        }
+
         for part in parts
         {
             resource.parts.add(part.count)

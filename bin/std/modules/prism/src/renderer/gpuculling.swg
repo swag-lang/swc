@@ -50,6 +50,7 @@ struct CullFilter
     primitives: [..] const bool = []     // Whether the GPU draws each primitive of an undeformed instance.
     meshes:     [..] const bool = []     // Whether it draws every primitive of each mesh.
     revision:   u64                      // Changes when the two lists do.
+    clusters:   bool                     // Whether the frame cuts the camera's cluster hierarchies on the GPU ([[GpuClusterCut]]).
 }
 
 // The instance slots whose draws the camera culls on the CPU while the GPU culls the others:
@@ -169,6 +170,9 @@ struct CullBucket
     arguments:       u32     // Word where its indirect arguments start.
     secondPosition:  u32     // Word where the instances of its second list start, with occlusion.
     secondArguments: u32     // Word where the arguments of its second list start, with occlusion.
+    chunk:           u32 = ClusterPagePool.NoChunk     // For clusters the GPU cut, the chunk of the page pool they draw from.
+    count:           u32     // For clusters, the word holding the count of its draws,
+    capacity:        u32     // and the most draws it holds.
 }
 
 // The draws a frame culls on the GPU, as its passes record them ([[FrameDraws]]).
@@ -275,6 +279,15 @@ struct GpuCulling
     visibilityDescriptor: Descriptor
     visibilityCapacity:   u64      // Slots the words hold.
     history:              bool     // Whether the words hold the visibility of the view's frame before.
+
+    // The cut of cluster hierarchies on the GPU, whose buckets replace those of the instances when
+    // the frame cuts (std.prism.012).
+    clusters:     bool     // Whether the buckets of the current frame are those of the cut.
+    cut:          GpuClusterCut
+    cutPass:      ClusterCutPass
+    clusterViews: Array!{ClusterCutView}     // The views the current frame cuts,
+    clusterItems: Array!{ClusterCutItem}     // and the draw of each.
+    gate:         HashTable!{u64, bool}      // Whether each draw cut before draws clusters rather than its classic level.
 }
 
 // The buffers of one frame slot: the culling input, in upload memory, which the CPU writes, and
@@ -309,6 +322,11 @@ impl GpuCulling
     // Returns the draws of the current frame for its passes; none when the frame has no bucket.
     mtd const captured()->CulledDraws
     {
+        if .clusters
+        {
+            return {.buckets.toSlice(), .cut.output(), .cut.frames[.cut.current].outputDescriptor.index}
+        }
+
         if .buckets.isEmpty()
         {
             return {}
@@ -369,6 +387,11 @@ impl GpuCulling
         .pyramid.clear()
         .occludes = false
         .releaseVisibility(device)
+        .cut.release(device)
+        .clusters = false
+        .clusterViews.clear()
+        .clusterItems.clear()
+        .gate.clear()
     }
 }
 
@@ -517,6 +540,25 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
         }
 
         let gpu = ref renderer.primitives[bucket.primitive]
+        if bucket.chunk != ClusterPagePool.NoChunk
+        {
+            // Each cluster is one draw from the chunk, whose first instance is its place in the
+            // slots of the bucket.
+            let pages = ref renderer.clusterPages.chunks[bucket.chunk]
+            commands.setVertexBuffer(0, pages.vertices, cast(u32, #sizeof(Vertex)))
+            if pages.extras.isValid()
+            {
+                commands.setVertexBuffer(1, pages.extras, gpu.extraStride)
+            }
+
+            commands.setIndexBuffer(pages.indices, .U32)
+            constants.drawIndex     = bucket.position
+            constants.materialIndex = gpu.material
+            commands.setPushConstants(constants)
+            commands.drawIndexedIndirectCount(draws.culled.buffer, cast(u64, bucket.arguments) * #sizeof(u32), draws.culled.buffer, cast(u64, bucket.count) * #sizeof(u32), bucket.capacity)
+            continue
+        }
+
         commands.setVertexBuffer(0, gpu.vertices, cast(u32, #sizeof(Vertex)))
         if gpu.extras.isValid()
         {
@@ -554,7 +596,13 @@ impl Renderer
                        not .imageStreaming and
                        not .meshStreaming and
                        not .cullPrimitives.isEmpty()
-        return {active, .cullPrimitives.toSlice(), .cullMeshes.toSlice(), .cullRevision}
+        let clusters = settings.gpuCulling and
+                       not picking and
+                       not .visibilityBufferFor(settings) and
+                       .meshStreaming and
+                       .meshStreaming.hasClusters and
+                       .clusterCutFeatures()
+        return {active, .cullPrimitives.toSlice(), .cullMeshes.toSlice(), .cullRevision, clusters}
     }
 
     // Decides which primitives of the uploaded scene the GPU culls and draws: those the opaque
@@ -617,6 +665,13 @@ impl Renderer
         culling.buckets.clear()
         culling.occludes = false
         culling.history  = false
+        culling.clusters = false
+        if frame.gpuClusters
+        {
+            try .prepareClusterDraws(slot, screenSpace)
+            return
+        }
+
         let table = .drawTable()
         if not frame.gpuCulling or not world.slotCount() or table.cullRecords.count != world.slotCount()
         {
@@ -818,6 +873,11 @@ impl Renderer
     mtd declareInstanceCulling(graph: *RenderGraph, recorders: *Array!{IRenderPass})->GraphResource
     {
         let culling = ref .gpuCulling
+        if culling.clusters
+        {
+            return .declareClusterCut(graph, recorders)
+        }
+
         if culling.buckets.isEmpty()
         {
             return {}

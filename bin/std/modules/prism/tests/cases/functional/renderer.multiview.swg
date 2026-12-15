@@ -341,7 +341,93 @@ impl IRenderOverlay for SlotOverlay
     Swag.require(device.submissions.count == submissions)
     let skipped = unwrap renderer.views[views[1].view.slot - 1].state
     Swag.require(skipped.frameProfiler.recordCount.load() == skipped.frameProfiler.frameFirst)
+
+    // The view whose draw failed gave its state back.
+    Swag.require(renderer.enteredView.state == null and not renderer.activeView.isValid())
     left.failDraw = false
     expect renderer.renderViews(ref world, views)
     Swag.require(right.threadId == callerId)
+}
+
+// Views drawn in turn prepare, record and submit as jobs of the batch's graph, as the frames of a
+// renderer's own view do: with a device thread, the passes of each view record in pieces on the
+// pool, never on the device thread, which submits them once they are all recorded.
+#test
+{
+    var deviceThread: u64
+    var probe:        Swag.Work
+    var executor:     Swag.Executor
+    executor.start()
+    defer executor.close()
+    probe.submit(func|ref deviceThread|() { deviceThread = Env.Process.currentThreadId() }, executor: ref executor)
+    probe.wait()
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.deviceThread = ref executor
+    var scene = screenCube()
+    scene.lights.add(Light{kind: .Directional, intensity: 3})
+    scene.nodes.add(Node{light: 0})
+    scene.roots.add(1)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let first  = expect gpu.createTarget({width: 32, height: 24})
+    let second = expect gpu.createTarget({width: 24, height: 24})
+    defer
+    {
+        gpu.destroyTarget(second)
+        gpu.destroyTarget(first)
+    }
+
+    var main = OrbitCamera{}
+    main.fit(scene.bounds())
+    var side = main
+    side.orbit(Angle.fromDegrees(75), Angle.fromDegrees(10))
+    var settings: RenderSettings
+    settings.samples             = 1
+    settings.screenSpace.enabled = false
+    let views: [2] RenderView = [
+        {view: renderer.createView(), camera: main, target: first,  settings: settings},
+        {view: renderer.createView(), camera: side, target: second, settings: settings}]
+    for 2
+    {
+        expect renderer.renderViews(ref world, views)
+    }
+
+    for request in views
+    {
+        let state  = unwrap renderer.views[request.view.slot - 1].state
+        let jobs   = state.frameProfiler.frameStats().jobs
+        var record = 0_u32
+        var submit = 0_u32
+        for job, index in jobs
+        {
+            if job.name == "record" and not job.parent
+            {
+                record = cast(u32, index + 1)
+            }
+            else if job.name == "submit" and not job.parent
+            {
+                submit = cast(u32, index + 1)
+            }
+        }
+
+        Swag.require(record != 0 and submit != 0)
+        var pieces = 0_u32
+        var lastEnd: f64
+        for job in jobs where job.parent == record
+        {
+            Swag.require(job.thread != deviceThread, job.name)
+            lastEnd = Math.max(lastEnd, job.endMs)
+            pieces += 1
+        }
+
+        Swag.require(pieces > 1)
+        Swag.require(jobs[submit - 1].thread == deviceThread and jobs[submit - 1].startMs >= lastEnd)
+    }
+
+    Swag.require(renderer.enteredView.state == null and not renderer.activeView.isValid())
 }

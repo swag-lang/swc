@@ -1244,16 +1244,16 @@ impl IOverlayRecorder for HoldingOverlay
     }
 }
 
-// Returns the buffers of the draw tables the draws of `submissions` read, in order, each run of
-// draws reading the same table once.
-func drawTablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmission)->Array!{u32}
+// Returns the buffers of the draw tables, or of the material tables, the draws of `submissions`
+// read, in order, each run of draws reading the same table once.
+func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmission, materials: bool)->Array!{u32}
 {
     var result: #returntype
     for submission in submissions
     {
         for draw in drawsOf(submission)
         {
-            let table = entryId(device, .Buffer, draw.constants.drawTable)
+            let table = entryId(device, .Buffer, materials ? draw.constants.materialTable : draw.constants.drawTable)
             if result.isEmpty() or result.back() != table
             {
                 result.add(table)
@@ -1318,8 +1318,15 @@ func drawTablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmi
     let tables = renderer.drawTables[0].buffer.buffer.id
     let other  = renderer.drawTables[1].buffer.buffer.id
     Swag.require(tables != 0 and other != 0 and tables != other)
-    let frames = drawTablesOf(device, device.submissions.toSlice()[first until device.submissions.count])
+    let frames = tablesOf(device, device.submissions.toSlice()[first until device.submissions.count], false)
     Swag.require(frames.count == 3 and frames[0] == tables and frames[1] == other and frames[2] == tables)
+
+    // So did they from the material table of their slot.
+    let materials      = renderer.materialBuffers[0].buffer.id
+    let otherMaterials = renderer.materialBuffers[1].buffer.id
+    Swag.require(materials != 0 and otherMaterials != 0 and materials != otherMaterials)
+    let read = tablesOf(device, device.submissions.toSlice()[first until device.submissions.count], true)
+    Swag.require(read.count == 3 and read[0] == materials and read[1] == otherMaterials and read[2] == materials)
 
     // The lists the passes of the last two frames recorded are held by their slots.
     Swag.require(renderer.frameSlots[0].keys.toSlice().buffer != renderer.frameSlots[1].keys.toSlice().buffer)
@@ -1366,7 +1373,105 @@ func drawTablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmi
     renderer.finishFrames()
     let last = ref renderer.frameSlots[renderer.frameSlot]
     Swag.require(not last.early and last.table == 0 and renderer.drawTableSlot == 0)
-    Swag.require(not renderer.drawTables[1].buffer.buffer.isValid())
+    Swag.require(not renderer.drawTables[1].buffer.buffer.isValid() and not renderer.materialBuffers[1].buffer.isValid())
+}
+
+// Returns the buffers of the joint matrices, then of the previous frame's, that the deformed
+// draws of `submissions` read, in order, each run of draws reading the same arrays once.
+func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSubmission)->Array!{{frame: u32, previous: u32}}
+{
+    var result: #returntype
+    for submission in submissions
+    {
+        for command in submission.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(DeformedConstants)
+        {
+            var constants: DeformedConstants
+            Memory.copy(ref constants, (unwrap submission.uniforms.buffer) + command.dataOffset, #sizeof(DeformedConstants))
+            let frame    = entryId(device, .Buffer, constants.deform.buffers[0])
+            let previous = entryId(device, .Buffer, constants.deform.buffers[2])
+            if result.isEmpty() or result.back().frame != frame or result.back().previous != previous
+            {
+                result.add({frame, previous})
+            }
+        }
+    }
+
+    return result
+}
+
+// While the passes of an animated frame record, the next frame uploads its joint matrices into an
+// array that frame reads neither as its own nor as its previous: overlapping frames use three
+// arrays, each frame reading as its previous the one the frame before drew with, where frames
+// drawn one after the other use two.
+#test
+{
+    let scene = expect Scene.load(testFixturePath("khronos/fox.glb"))
+    let rig   = AnimationRig.create(ref scene)
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.deviceThread = ref executor
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var fox = AnimationInstance.create(ref rig)
+    fox.players.add(AnimationPlayer{clip: 0, time: 0.5})
+    fox.attach(ref world)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+
+    var cameras: [3] OrbitCamera
+    cameras[0].fit(world.bounds())
+    for index in 1 until 3
+    {
+        cameras[index] = cameras[index - 1]
+        cameras[index].yaw += Angle.fromDegrees(10)
+    }
+
+    // The passes of frame one wait for the preparation of frame two.
+    var overlay = HoldingOverlay{renderer: ref renderer, eye: cameras[2].position(), hold: 2}
+    let overlays: [1] IRenderOverlay = [ref overlay]
+    let first   = device.submissions.count
+    let prepare = func(_: Threading.TaskJob) fail {}
+    let completed: func||(string) = func(failure: string) { Swag.require(failure == "", failure) }
+    for frame in 3
+    {
+        expect renderer.renderPrepared(ref world, prepare, {camera: cameras[frame], target: target, settings: renderer.settings,
+                                                            background: {0, 0, 0, 1}, overlays: overlays}, completed)
+    }
+
+    renderer.finishFrames()
+    Swag.require(overlay.overlapped)
+    Swag.require(renderer.frameSlots[0].early and renderer.frameSlots[1].early)
+
+    var arrays: [3] u32
+    for array, index in renderer.deformation.arrays
+    {
+        arrays[index] = array.elements.buffer.id
+        Swag.require(arrays[index] != 0)
+    }
+
+    let frames = deformationsOf(device, device.submissions.toSlice()[first until device.submissions.count])
+    Swag.require(frames.count == 3)
+    Swag.require(frames[0].frame == arrays[1] and frames[1].frame == arrays[2] and frames[2].frame == arrays[0])
+    Swag.require(frames[1].previous == frames[0].frame and frames[2].previous == frames[1].frame)
+
+    // Frames drawn one after the other alternate between two arrays.
+    let start = device.submissions.count
+    for frame in 2
+    {
+        expect renderer.render(ref world, cameras[frame], target, {0, 0, 0, 1})
+    }
+
+    let sequential = deformationsOf(device, device.submissions.toSlice()[start until device.submissions.count])
+    Swag.require(sequential.count == 2 and sequential[0].frame == arrays[2] and sequential[1].frame == arrays[0])
+    Swag.require(sequential[0].previous == frames[2].frame and sequential[1].previous == sequential[0].frame)
 }
 
 // A frame that goes on while the next one prepares bakes the studio environment of a renderer

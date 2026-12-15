@@ -417,7 +417,7 @@ const LevelBytes = 262_144_u64
 
     // After the upload, the material tables are written one changed record at a time, or two
     // neighbors when both images changed in a frame: never the default material's record.
-    let table  = renderer.materialBuffer.buffer.id
+    let table  = renderer.materialBuffers[renderer.drawTableSlot].buffer.id
     let traced = renderer.rayScene.materialArray.buffer.id
     Swag.require(renderer.rayScene.uploaded and renderer.rayScene.materials.count == 3)
     var written: [2] u32

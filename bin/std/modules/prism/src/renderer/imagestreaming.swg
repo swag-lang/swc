@@ -1191,7 +1191,7 @@ internal impl Renderer
             .materials[material].maps[slot].texture        = entry
             .materialTable[material].maps[slot].texture    = entry
             .materialTable[material].textures[slot].row1.w = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
-            .materialsDirty.mark(material)
+            .markMaterial(material)
             if .rayScene.uploaded
             {
                 .rayScene.retexture(material, slot, entry)

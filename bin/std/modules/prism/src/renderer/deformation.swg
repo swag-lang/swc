@@ -215,37 +215,77 @@ struct GpuDeformation
 // The previous frame's array is what the G-buffer pass deforms a vertex with a second time, for
 // the motion of the surface; it counts only when it has the layout of the current one, so a world
 // whose instances changed since shows no deformation motion for one frame.
+//
+// A frame writes one of three arrays: the one the frame before last wrote, or, when the frame
+// before may still be drawn, the one that frame reads neither as its own nor as its previous, so
+// that the upload never reaches an array a frame in flight reads. Frames drawn one after the other
+// use two of them; the third is created once frames overlap. The passes of a frame read the
+// arrays it captured once its upload was done ([[DeformationFrame]]).
 struct DeformationResources
 {
-    primitives:       Array!{GpuDeformation}     // Indexed like `Renderer.primitives`.
-    frame:            ElementArray     // Every instance's joint matrices and weights.
-    previous:         ElementArray     // The same, as the previous frame uploaded them.
-    frameElements:    u64              // Elements of `frame` the last upload wrote.
-    previousElements: u64              // Elements of `previous` the upload before wrote.
+    primitives: Array!{GpuDeformation}     // Indexed like `Renderer.primitives`.
+    arrays:     [3] DeformationArray       // The frame arrays, written in turn.
+    current:    u32                        // Array of the last upload.
+    previous:   u32 = 1                    // Array of the upload before.
 
     // Joint poses the palette pass completes.
     inverseBinds:    ElementArray              // Inverse bind matrices of every skin of the uploaded scene, three elements each.
     bindColumns:     Array!{Vector4}           // The same on the CPU.
     skinFirst:       Array!{u32}               // First element of each skin in `bindColumns`, then their count.
     palettes:        Array!{PaletteRecord}     // Instances of the last upload whose joints hold poses.
-    paletteTable:    ElementArray              // `palettes` on the GPU.
     completed:       Array!{Vector4}           // The frame array with its poses completed, without compute.
     palettePipeline: PipelineHandle            // `shaders/jointpalette.comp`, when the device runs compute.
-    pendingPalettes: u32                       // Records the palette pass completes in `frame` after the last upload.
+}
+
+// One frame's joint matrices and morph weights on the GPU, and the joint poses its palette pass
+// completes.
+struct DeformationArray
+{
+    elements: ElementArray     // Every instance's joint matrices and weights.
+    palettes: ElementArray     // The records of the palette pass.
+    count:    u64              // Elements the last upload wrote.
+    pending:  u32              // Records the palette pass completes after the last upload.
+}
+
+// The deformation of one frame as its passes read it, captured once its upload was done, so that
+// the next frame may upload its own while these passes record.
+struct DeformationFrame
+{
+    buffer:   BufferHandle     // The joint matrices and weights of the frame.
+    frame:    u32              // Buffer table entry of `buffer`.
+    previous: u32              // Buffer table entry of the previous frame's array, or `frame` when its layout differs.
+    palettes: u32              // Buffer table entry of the records of the palette pass.
+    binds:    u32              // Buffer table entry of the inverse bind matrices.
+    pending:  u32              // Records the palette pass completes in `buffer`.
 }
 
 // Completes the joint poses of the frame array in place, before the passes that draw.
 struct JointPalettePass
 {
-    resources: *const DeformationResources
+    pipeline: PipelineHandle
+    frame:    DeformationFrame
 }
 
 impl IRenderPass for JointPalettePass
 {
     mtd impl record(_: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
-        .resources.recordPalettes(commands)
+        recordPalettes(commands, .pipeline, .frame)
     }
+}
+
+// Records the palette pass of `frame` with `pipeline`; the caller places the barriers around it.
+func recordPalettes(commands: *CommandList, pipeline: PipelineHandle, frame: DeformationFrame)
+{
+    if not frame.pending
+    {
+        return
+    }
+
+    let constants = PaletteConstants{[frame.frame, frame.binds, frame.palettes, frame.pending]}
+    commands.setPipeline(pipeline)
+    commands.setPushConstants(constants)
+    commands.dispatch(Math.min(frame.pending, DeformationResources.PaletteRowSize), (frame.pending + DeformationResources.PaletteRowSize - 1) / DeformationResources.PaletteRowSize)
 }
 
 // The parts of the deformed forward pipeline that differ from the plain one, kept alive while it
@@ -402,33 +442,56 @@ impl DeformationResources
     }
 
     // Copies the joint matrices and morph weights of `world` for the frame, keeping those of the
-    // previous frame.
+    // previous frame. With `inFlight`, the frame before may still be drawn: the upload takes the
+    // array that frame reads neither as its own nor as its previous.
     //
     // The joints that hold poses are listed for the palette pass, or completed here without
     // compute.
-    mtd uploadFrame(device: IDevice, world: *const RenderWorld) fail
+    mtd uploadFrame(device: IDevice, world: *const RenderWorld, inFlight: bool = false) fail
     {
-        let data = world.deformationData()
-        swap(ref .frame, ref .previous)
-        .previousElements = .frameElements
-        .frameElements    = data.count
-        .pendingPalettes  = 0
+        let next = inFlight ? 3 - .current - .previous : .previous
+        .previous = .current
+        .current  = next
+
+        let data  = world.deformationData()
+        let array = ref .arrays[next]
+        array.count   = data.count
+        array.pending = 0
         .listPalettes(world)
         if .palettes.isEmpty()
         {
-            try .frame.write(device, data)
+            try array.elements.write(device, data)
             return
         }
 
         if not .palettePipeline.isValid()
         {
-            try .frame.write(device, .completePalettes(data))
+            try array.elements.write(device, .completePalettes(data))
             return
         }
 
-        try .frame.write(device, data)
-        try .paletteTable.write(device, elementsOf(.palettes.toSlice()))
-        .pendingPalettes = cast(u32, .palettes.count)
+        try array.elements.write(device, data)
+        try array.palettes.write(device, elementsOf(.palettes.toSlice()))
+        array.pending = cast(u32, .palettes.count)
+    }
+
+    // Returns the array of the last upload.
+    mtd const frameArray()->*const DeformationArray => ref .arrays[.current]
+
+    // Returns the arrays the passes of the frame of the last upload read.
+    mtd const captured()->DeformationFrame
+    {
+        let frame    = ref .arrays[.current]
+        let previous = ref .arrays[.previous]
+        let entry    = frame.elements.descriptor.index
+        var result: #returntype
+        result.buffer   = frame.elements.buffer
+        result.frame    = entry
+        result.previous = previous.count == frame.count and previous.elements.descriptor.isValid() ? previous.elements.descriptor.index : entry
+        result.palettes = frame.palettes.descriptor.index
+        result.binds    = .inverseBinds.descriptor.index
+        result.pending  = frame.pending
+        return result
     }
 
     // Lists the live skinned instances of `world` whose joints hold poses of a skin of the
@@ -479,32 +542,10 @@ impl DeformationResources
         return .completed.toSlice()
     }
 
-    // Records the palette pass over the frame array the last upload wrote; the caller places the
-    // barriers around it.
-    mtd const recordPalettes(commands: *CommandList)
-    {
-        if not .pendingPalettes
-        {
-            return
-        }
-
-        let constants = PaletteConstants{[.frame.descriptor.index, .inverseBinds.descriptor.index, .paletteTable.descriptor.index, .pendingPalettes]}
-        commands.setPipeline(.palettePipeline)
-        commands.setPushConstants(constants)
-        commands.dispatch(Math.min(.pendingPalettes, PaletteRowSize), (.pendingPalettes + PaletteRowSize - 1) / PaletteRowSize)
-    }
-
-    // Returns the buffer table entry of the joint matrices and weights of the previous frame, or of
-    // this frame's when the previous frame's do not have its layout.
-    mtd const previousDescriptor()->u32
-    {
-        return .previousElements == .frameElements and .previous.descriptor.isValid() ? .previous.descriptor.index : .frame.descriptor.index
-    }
-
     // Records the vertex buffer of a deformed draw of primitive `primitive` by instance `slot` of
-    // `world`, whose plain vertex buffer is `vertices`, and returns the constants the draw pushes.
-    // Instanced draws read their ranges from the draw table.
-    mtd const bind(commands: *CommandList, world: *const RenderWorld, slot: u32, primitive: u32, vertices: BufferHandle, instanced: bool)->DeformUniforms
+    // `world`, whose plain vertex buffer is `vertices`, and returns the constants the draw pushes,
+    // which read the arrays of `frame`. Instanced draws read their ranges from the draw table.
+    mtd const bind(commands: *CommandList, world: *const RenderWorld, slot: u32, primitive: u32, vertices: BufferHandle, instanced: bool, frame: DeformationFrame)->DeformUniforms
     {
         let gpu = ref .primitives[primitive]
 
@@ -526,7 +567,7 @@ impl DeformationResources
         }
 
         uniforms.layout  = gpu.layout
-        uniforms.buffers = [.frame.descriptor.index, gpu.offsets.descriptor.index, .previousDescriptor(), gpu.influences.descriptor.index]
+        uniforms.buffers = [frame.frame, gpu.offsets.descriptor.index, frame.previous, gpu.influences.descriptor.index]
         uniforms.skin    = [skinned ? gpu.extraSets : 0, 0, 0, 0]
         return uniforms
     }
@@ -546,16 +587,23 @@ impl DeformationResources
         .bindColumns.clear()
         .skinFirst.clear()
         .palettes.clear()
-        .pendingPalettes = 0
+        for ref array in .arrays
+        {
+            array.pending = 0
+        }
     }
 
     // Releases everything.
     mtd destroy(device: IDevice)
     {
         .release(device)
-        .frame.release(device)
-        .previous.release(device)
-        .paletteTable.release(device)
+        for ref array in .arrays
+        {
+            array.elements.release(device)
+            array.palettes.release(device)
+            array.count = 0
+        }
+
         if .palettePipeline.isValid()
         {
             device.destroyPipeline(.palettePipeline)

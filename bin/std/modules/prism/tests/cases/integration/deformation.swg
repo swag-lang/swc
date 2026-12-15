@@ -274,8 +274,8 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     Swag.require(renderer.deformation.palettes.count == 3)
 
     // Read back the frame array the passes drew with.
-    let frame    = renderer.deformation.frame
-    let size     = renderer.deformation.frameElements * #sizeof(Vector4)
+    let frame    = renderer.deformation.frameArray().elements
+    let size     = renderer.deformation.frameArray().count * #sizeof(Vector4)
     let readback = expect gpu.createBuffer(Prism.BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
     defer gpu.destroyBuffer(readback)
     var commands: Prism.CommandList

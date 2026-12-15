@@ -27,7 +27,7 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 
     // The frame array is a storage buffer holding three columns per joint in the buffer table.
-    let frame = renderer.deformation.frame
+    let frame = renderer.deformation.frameArray().elements
     Swag.require(device.owns(frame.buffer.id, .Buffer) and
                  frame.descriptor.kind == .Buffer and
                  frame.descriptor.index != 0)
@@ -75,7 +75,7 @@ using Core, Core.Math
     expect renderer.upload(ref plain)
     Swag.require(renderer.deformation.primitives.isEmpty())
     Swag.require(not device.owns(skin, .Buffer))
-    Swag.require(device.owns(renderer.deformation.frame.buffer.id, .Buffer))
+    Swag.require(device.owns(renderer.deformation.frameArray().elements.buffer.id, .Buffer))
 }
 
 // Each view's shadow pipeline has its own cache index. Its skinned casters
@@ -328,14 +328,14 @@ using Core, Core.Math
 
     // One record per animated fox; the fox at rest holds joint matrices and needs none.
     let resources = ref renderer.deformation
-    Swag.require(resources.pendingPalettes == 2 and resources.palettes.count == 2)
+    Swag.require(resources.frameArray().pending == 2 and resources.palettes.count == 2)
     for record in resources.palettes
     {
         Swag.require(record.count == 24 and record.inverseBind == 0)
     }
 
     Swag.require(resources.palettes[0].joints != resources.palettes[1].joints)
-    let table = cast([*] const PaletteRecord, cast([*] const void, unwrap device.contents[resources.paletteTable.buffer.id - 1].buffer))
+    let table = cast([*] const PaletteRecord, cast([*] const void, unwrap device.contents[resources.frameArray().palettes.buffer.id - 1].buffer))
     Swag.require(table[1].joints == resources.palettes[1].joints)
 
     // The dispatch, one workgroup per record, precedes every deformed draw of the frame.
@@ -399,7 +399,7 @@ using Core, Core.Math
     let gpu: IDevice = ref device
     let target       = expect gpu.createTarget({width: 16, height: 16})
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    Swag.require(renderer.deformation.pendingPalettes == 0 and renderer.deformation.palettes.count == 1)
+    Swag.require(renderer.deformation.frameArray().pending == 0 and renderer.deformation.palettes.count == 1)
 
     var meshNode = Swag.U32.Max
     for node, index in scene.nodes where node.mesh != NoMesh
@@ -407,7 +407,7 @@ using Core, Core.Math
         meshNode = cast(u32, index)
     }
 
-    let frame   = cast([*] const Vector4, cast([*] const void, unwrap device.contents[renderer.deformation.frame.buffer.id - 1].buffer))
+    let frame   = cast([*] const Vector4, cast([*] const void, unwrap device.contents[renderer.deformation.frameArray().elements.buffer.id - 1].buffer))
     let first   = renderer.deformation.palettes[0].joints
     let skin    = ref scene.skins[0]
     let inverse = fox.nodeWorld(meshNode).inverted()

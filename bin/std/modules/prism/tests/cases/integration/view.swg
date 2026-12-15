@@ -106,6 +106,49 @@ func frameEqualitySettings()->Prism.RenderSettings
     Swag.require(tiny.width == 1 and tiny.height == 1)
 }
 
+// A new scene and a new environment are extracted, uploaded and baked by the first jobs of the
+// frame that draws them: the upload and the bake on the device thread, which submits the frame,
+// the extraction beside them on another thread. The view gets them with the request while its
+// renderer opens, so that one frame takes them all.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let view = expect Prism.View.start(shaderFallbacks: false)
+    defer Prism.View.close(view)
+    view.setRenderSettings(frameEqualitySettings())
+    view.setProfiling(true)
+
+    var scene = triangleScene()
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    view.setScene(#move scene)
+    view.setEnvironment(Prism.Environment.studioImage())
+    let frame = expect view.render(camera, 40, 30, {0, 0, 0, 1})
+    Swag.require(frame.pixelColor(20, 15).argb != Pixel.Argb.Black)
+
+    // The measures of a frame come back with a later one.
+    var threads: [4] u64     // Of the upload, the bake, the extraction and the submission.
+    for 4 where threads[0] == 0
+    {
+        for job in view.frameStats().jobs where not job.parent
+        {
+            switch job.name
+            {
+            case "upload":      threads[0] = job.thread
+            case "environment": threads[1] = job.thread
+            case "extract":     threads[2] = job.thread
+            case "submit":      threads[3] = job.thread
+            default:            break
+            }
+        }
+
+        discard expect view.render(camera, 40, 30, {0, 0, 0, 1})
+    }
+
+    Swag.require(threads[0] != 0 and threads[1] != 0 and threads[2] != 0)
+    Swag.require(threads[0] == threads[3] and threads[1] == threads[3] and threads[2] != threads[3])
+}
+
 // A frame the device cannot allocate fails alone: the next frame renders normally.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

@@ -447,8 +447,10 @@ struct RayScene
     keptTriangles:   u64
 
     // Placement and emissive tables are reusable across views of the same world.
-    preparedPlacement: u64
-    preparedOffsets:   bool
+    preparedPlacement:  u64      // Placement revision the instance and light tables hold; zero to build them again.
+    preparedOffsets:    bool
+    unwrittenLights:    bool     // Whether the light tables wait to be copied to the GPU.
+    unwrittenInstances: bool     // Whether the instance tables wait to be copied to the GPU.
     tlasNodes:         Array!{BvhNode}
     instances:         Array!{TracedInstance}
     instanceBoxes:     Array!{Bounds}
@@ -542,7 +544,9 @@ impl RayScene
         .materialsDirty = {}
         .tlasNodeArray.release(device)
         .tlasNodes.clear()
-        .preparedPlacement = 0
+        .preparedPlacement  = 0
+        .unwrittenLights    = false
+        .unwrittenInstances = false
         .instanceBoxes.clear()
         .instances.clear()
         .ordered.clear()
@@ -788,6 +792,124 @@ impl RayScene
 
 internal impl RayScene
 {
+    // Builds the view-independent ray instances and emissive lights of `world` when their inputs
+    // changed since the last build, on the CPU alone; [[RayScene.writePlacements]] copies them to
+    // the GPU. A frame builds them while the passes of the frame before record, which read none of
+    // them.
+    mtd place(world: *const RenderWorld)
+    {
+        let revision = world.placementRevision
+        if revision != 0 and revision == .preparedPlacement and .offsets == .preparedOffsets
+        {
+            return
+        }
+
+        // Publish only once all tables are built.
+        .preparedPlacement = 0
+
+        // The records may stay identical after a placement revision, for example after moving a light.
+        // Compare both inputs exactly: a rotation can preserve the box but change the hit.
+        var changed = .tlasNodes.isEmpty()
+        var count   = 0_u64
+        .lights.clear()
+        .lightWeights.clear()
+        var coverageSeeds: Array!{u32}
+        for slot in world.slotCount()
+        {
+            let mesh = world.meshes[slot]
+            if mesh == NoMesh
+            {
+                continue
+            }
+
+            let transform = world.transforms[slot]
+            let toWorld   = affineRows(transform)
+
+            // The rows of the normal matrix are the inverse's columns for the shader.
+            let inverse = world.normalMatrices[slot].m
+            let toObject: [3] Vector4 = [{inverse[0, 0], inverse[0, 1], inverse[0, 2], inverse[0, 3]},
+                                         {inverse[1, 0], inverse[1, 1], inverse[1, 2], inverse[1, 3]},
+                                         {inverse[2, 0], inverse[2, 1], inverse[2, 2], inverse[2, 3]}]
+            let skin  = world.jointCounts[slot] != 0 ? SkinDeformation : 0_u8
+            let morph = world.weightCounts[slot] != 0 ? MorphDeformation : 0_u8
+            for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
+            {
+                var instance = TracedInstance{toWorld: toWorld, toObject: toObject, primitive: cast(u32, primitive)}
+                if .hasBlendedMaterials and .materials[.primitives[primitive].material].flags & BlendedFlag
+                {
+                    if coverageSeeds.isEmpty()
+                    {
+                        coverageSeeds = placementCoverageSeeds(world)
+                    }
+
+                    instance.coverageSeed = coverageSeeds[slot]
+                }
+
+                if .offsets and .errors[primitive] > 0
+                {
+                    instance.offset = .errors[primitive] * largestScale(transform)
+                }
+
+                instance.deforming = cast(u32, (.deformation[primitive] & (skin | morph)) != 0)
+                if not .emission[primitive].isEmpty()
+                {
+                    .addLights(cast(u32, primitive), transform)
+                }
+
+                let box = world.primitiveBoxes[primitive].transformed(transform).toBounds()
+                if count == .instances.count
+                {
+                    .instances.add(instance)
+                    .instanceBoxes.add(box)
+                    changed = true
+                }
+                else if changed or
+                        Memory.compare(ref .instances[count], ref instance, #sizeof(TracedInstance)) != 0 or
+                        Memory.compare(ref .instanceBoxes[count], ref box, #sizeof(Bounds)) != 0
+                {
+                    .instances[count]     = instance
+                    .instanceBoxes[count] = box
+                    changed = true
+                }
+
+                count += 1
+            }
+        }
+
+        if changed or count != .instances.count
+        {
+            .instances.resize(count)
+            .instanceBoxes.resize(count)
+            .tlasNodes.clear()
+            discard buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
+            .ordered.clear()
+            .ordered.reserve(Math.max(count, 1))
+            for index in .instanceOrder
+            {
+                .ordered.add(.instances[index])
+            }
+
+            if .ordered.isEmpty()
+            {
+                .ordered.add(TracedInstance{})
+            }
+
+            .instanceRevision += 1
+            .unwrittenInstances = true
+        }
+
+        .lightTable.build(.lightWeights.toSlice())
+        if .lights.isEmpty()
+        {
+            .lights.add(EmissiveTriangle{})
+            .lightTable.entries.add(AliasEntry{})
+        }
+
+        .unwrittenLights   = true
+        .preparedPlacement = revision
+        .preparedOffsets   = .offsets
+    }
+
     // Replaces a single material slot, including when several slots read the same placeholder.
     mtd retexture(index, slot, texture: u32)
     {
@@ -1010,125 +1132,40 @@ internal impl RayScene
 
 private impl RayScene
 {
-    // Updates view-independent ray instances and emissive lights when their inputs change.
+    // Updates view-independent ray instances and emissive lights when their inputs change, and
+    // copies them to the GPU.
     mtd preparePlacements(device: IDevice, world: *const RenderWorld) fail
     {
-        let revision = world.placementRevision
-        if revision != 0 and revision == .preparedPlacement and .offsets == .preparedOffsets
+        .place(world)
+        try .writePlacements(device)
+    }
+
+    // Copies to the GPU the instance and light tables [[RayScene.place]] built since the last copy.
+    mtd writePlacements(device: IDevice) fail
+    {
+        if not .unwrittenLights
         {
             return
         }
 
-        // The upload can fail after modifying the cache. Publish only once all tables are ready.
-        .preparedPlacement = 0
-
-        // The records may stay identical after a placement revision, for example after moving a light.
-        // Compare both inputs exactly: a rotation can preserve the box but change the hit.
-        var changed = .tlasNodes.isEmpty()
-        var count   = 0_u64
-        .lights.clear()
-        .lightWeights.clear()
-        var coverageSeeds: Array!{u32}
-        for slot in world.slotCount()
+        // A failed copy builds the tables again before the next frame can use them.
+        defer #fail
         {
-            let mesh = world.meshes[slot]
-            if mesh == NoMesh
-            {
-                continue
-            }
-
-            let transform = world.transforms[slot]
-            let toWorld   = affineRows(transform)
-
-            // The rows of the normal matrix are the inverse's columns for the shader.
-            let inverse = world.normalMatrices[slot].m
-            let toObject: [3] Vector4 = [{inverse[0, 0], inverse[0, 1], inverse[0, 2], inverse[0, 3]},
-                                         {inverse[1, 0], inverse[1, 1], inverse[1, 2], inverse[1, 3]},
-                                         {inverse[2, 0], inverse[2, 1], inverse[2, 2], inverse[2, 3]}]
-            let skin  = world.jointCounts[slot] != 0 ? SkinDeformation : 0_u8
-            let morph = world.weightCounts[slot] != 0 ? MorphDeformation : 0_u8
-            for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
-            {
-                var instance = TracedInstance{toWorld: toWorld, toObject: toObject, primitive: cast(u32, primitive)}
-                if .hasBlendedMaterials and .materials[.primitives[primitive].material].flags & BlendedFlag
-                {
-                    if coverageSeeds.isEmpty()
-                    {
-                        coverageSeeds = placementCoverageSeeds(world)
-                    }
-
-                    instance.coverageSeed = coverageSeeds[slot]
-                }
-
-                if .offsets and .errors[primitive] > 0
-                {
-                    instance.offset = .errors[primitive] * largestScale(transform)
-                }
-
-                instance.deforming = cast(u32, (.deformation[primitive] & (skin | morph)) != 0)
-                if not .emission[primitive].isEmpty()
-                {
-                    .addLights(cast(u32, primitive), transform)
-                }
-
-                let box = world.primitiveBoxes[primitive].transformed(transform).toBounds()
-                if count == .instances.count
-                {
-                    .instances.add(instance)
-                    .instanceBoxes.add(box)
-                    changed = true
-                }
-                else if changed or
-                        Memory.compare(ref .instances[count], ref instance, #sizeof(TracedInstance)) != 0 or
-                        Memory.compare(ref .instanceBoxes[count], ref box, #sizeof(Bounds)) != 0
-                {
-                    .instances[count]     = instance
-                    .instanceBoxes[count] = box
-                    changed = true
-                }
-
-                count += 1
-            }
+            .preparedPlacement = 0
+            .tlasNodes.clear()
         }
 
-        if changed or count != .instances.count
+        if .unwrittenInstances
         {
-            .instances.resize(count)
-            .instanceBoxes.resize(count)
-            .tlasNodes.clear()
-            discard buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
-            .ordered.clear()
-            .ordered.reserve(Math.max(count, 1))
-            for index in .instanceOrder
-            {
-                .ordered.add(.instances[index])
-            }
-
-            if .ordered.isEmpty()
-            {
-                .ordered.add(TracedInstance{})
-            }
-
-            // A failed upload must retry before the next frame can reuse this hierarchy.
-            defer #fail .tlasNodes.clear()
             try .tlasNodeArray.write(device, elementsOf(.tlasNodes.toSlice()))
             try .instanceArray.write(device, elementsOf(.ordered.toSlice()))
-            .instanceRevision += 1
-        }
-
-        .lightTable.build(.lightWeights.toSlice())
-        if .lights.isEmpty()
-        {
-            .lights.add(EmissiveTriangle{})
-            .lightTable.entries.add(AliasEntry{})
+            .unwrittenInstances = false
         }
 
         try .lightArray.write(device, elementsOf(.lights.toSlice()))
         try .lightTableArray.write(device, elementsOf(.lightTable.entries.toSlice()))
-        .preparedPlacement = revision
-        .preparedOffsets   = .offsets
+        .unwrittenLights = false
     }
-
     // Authored nodes keep their identity when roots or siblings are submitted in another order.
     // Use the handle for placements created directly, which have no authored node.
     func placementCoverageSeeds(world: *const RenderWorld)->Array!{u32}

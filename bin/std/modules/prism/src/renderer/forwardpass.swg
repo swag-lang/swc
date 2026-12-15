@@ -215,6 +215,7 @@ internal struct FrameDraws
     transparentKeys: [..] const u64 = []               // Transparent draws, sorted.
     constants:       ForwardConstants             // The tables the draws read.
     drawSlots:       u32                          // Entry of the frame's draw slot table, or zero.
+    deformation:     DeformationFrame             // The joint matrices and morph weights the deformed draws read.
 }
 
 // Records the draws listed in `keys` with the pipeline each draw has for one pass.
@@ -304,7 +305,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         constants.drawPosition  = slots != DrawSlotTable.None ? slots + cast(u32, position) : 0
         if deformed
         {
-            let deform = renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices, instanced: run > 1)
+            let deform = renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices, run > 1, draws.deformation)
             commands.setPushConstants(DeformedConstants{constants, deform})
         }
         else

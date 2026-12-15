@@ -210,6 +210,23 @@ internal struct ViewPasses
     filterTargets:        Array!{GraphResource}
 }
 
+// The jobs that upload what the passes of a view read besides its draws.
+private struct ViewUploads
+{
+    uploads: Threading.TaskNode     // The deformation and the material table.
+    places:  Threading.TaskNode     // The instances and lights of the traced scene, on the CPU.
+    trace:   Threading.TaskNode     // The traced scene of the frame, the job the passes wait for.
+}
+
+// A view of several drawn in turn whose state the renderer holds while the jobs of its draw run
+// ([[Prism.Renderer.enterView]]).
+private struct EnteredView
+{
+    state:   maybe *RenderViewState     // Where the view's state goes back; null when no view is held.
+    request: maybe *const RenderView
+    bound:   u64                        // Textures of `request` bound to materials.
+}
+
 // Where the jobs of a stage of a frame go: into a graph the caller runs, or spawned by a running
 // job of the frame's graph, so that the stage needs no graph of its own.
 private struct FrameJobs
@@ -335,11 +352,11 @@ struct Renderer
 
     using viewState:     RenderViewState
     frameJobs:           Threading.TaskGraph     // The frame of several views drawn in turn.
+    enteredView:         EnteredView             // The view of that frame whose state the renderer holds.
     frameSlots:          [2] FrameSlot           // The frames of the renderer's own view: the last one and the one before.
     frameSlot:           u32                     // Slot of the last frame.
     lastMeasure:         FrameMeasure            // The frame the profiler published last, once the last frame joined.
     dropRetainedShadows: bool                    // Whether the next frame draws the shadows it would retain again.
-    preparationJobs:     Threading.TaskGraph     // The preparation of a view drawn without the frame's graph.
     deviceThread:        maybe *Swag.Executor    // Runs the device jobs of a frame; null for the thread that renders.
     viewPreparation:     ViewPreparation         // What the preparation of the view being drawn hands to its passes.
     viewPasses:          maybe *ViewPasses       // The passes of the view being drawn, once a view was.
@@ -397,10 +414,10 @@ struct Renderer
     defaultMaterial:                     u32
     streamingProxyBound:                 f32  = -1
     defaultEntry:                        Descriptor                  // Sampler table entry of `defaultSampler`.
-    materialBuffer:                      ElementArray                // `materialTable` on the GPU, read by the forward shaders.
-    materialsDirty:                      DirtyRecords                // Records of `materialTable` that `materialBuffer` does not hold yet.
+    materialBuffers:                     [2] ElementArray            // `materialTable` on the GPU, read by the forward shaders, by table slot.
+    materialsDirty:                      [2] DirtyRecords            // Records of `materialTable` that each of `materialBuffers` does not hold yet.
     drawTables:                          [2] DrawTable               // The draw table of the last frame, and the one the frame before may read.
-    drawTableSlot:                       u32                         // Which of `drawTables` the last frame wrote.
+    drawTableSlot:                       u32                         // Which of `drawTables` and `materialBuffers` the last frame wrote.
     previousDraws:                       ElementArray                // Previous model transform of each draw of the frame, by position, for the G-buffer pass.
     previousModels:                      Array!{Matrix4x4}           // Staging of `previousDraws`.
     multisample:                         bool                        // Whether the resolved pipelines of `primitives` assume several samples.
@@ -846,7 +863,11 @@ impl Renderer
         .device.destroyDescriptor(.defaultEntry)
         .device.destroySampler(.defaultSampler)
         .device.destroyPipeline(.streamDepth)
-        .materialBuffer.release(.device)
+        for ref buffer in .materialBuffers
+        {
+            buffer.release(.device)
+        }
+
         for ref table in .drawTables
         {
             table.release(.device)
@@ -909,7 +930,7 @@ impl Renderer
 
     // Makes the environment of `image` and `options` current, baking it unless it is kept. A frame
     // calls it from its own jobs once the frame before has completed, so it waits for no frame.
-    private mtd useEnvironment(image: Pixel.Image, options: EnvironmentOptions) fail
+    internal mtd useEnvironment(image: Pixel.Image, options: EnvironmentOptions) fail
     {
         // Environments kept besides the one in use; each holds a few megabytes of cubes.
         const Kept = 4_u64
@@ -1029,7 +1050,12 @@ impl Renderer
     mtd release()
     {
         .finishFrames()
+        .releaseScene()
+    }
 
+    // Releases the GPU copy of the uploaded scene, which no frame in flight may read.
+    private mtd releaseScene()
+    {
         .streamTrim  = false
         .thinShadows = false
         .viewState.resetGeometry(.device)
@@ -1130,7 +1156,7 @@ impl Renderer
         .materialTable.clear()
         .materials.add(.gpuMaterial(null, {}))
         .materialTable.add(MaterialRecord.from({}))
-        .materialsDirty.markAll()
+        .markMaterials()
     }
 
     // Copies the geometry, images, samplers and materials of `scene` to the GPU, replacing the
@@ -1166,8 +1192,17 @@ impl Renderer
     // the scene data and borrows the settings for this call.
     mtd upload(scene: *const Scene, viewSettings: [..] const RenderSettings) fail
     {
-        .release()
-        defer #fail .release()
+        .finishFrames()
+        try .uploadScene(scene, viewSettings)
+    }
+
+    // Uploads `scene` as [[Prism.Renderer.upload]] does, without waiting for the frames in flight,
+    // which must read nothing of the scene it replaces: a frame calls it from the job it runs
+    // before the others ([[Prism.Renderer.renderPrepared]]), once the frame before has completed.
+    internal mtd uploadScene(scene: *const Scene, viewSettings: [..] const RenderSettings = []) fail
+    {
+        .releaseScene()
+        defer #fail .releaseScene()
         .post.resetExposure()
         try .globalIllumination.cache.clear(.device)
 
@@ -1573,21 +1608,30 @@ impl Renderer
     // renders or [[Prism.Renderer.finishFrames]], before the device jobs of the next frame start.
     // Without `completed`, the frame is drawn and submitted before the call returns. `world` and
     // the target of `request` must stay until `completed` is called.
-    internal mtd renderPrepared(world: *const RenderWorld, prepareWorld: func||(Threading.TaskJob) fail, request: RenderView, completed: maybe func||(string) = null) fail
+    //
+    // `prepareScene`, when given, is a job that uses the device, run beside `prepareWorld` as the
+    // other first job of the frame's graph, once the frames in flight have completed: it may upload
+    // a scene ([[Prism.Renderer.uploadScene]]) or bake an environment
+    // ([[Prism.Renderer.useEnvironment]]), which the jobs that follow it read. Every other job of the
+    // frame follows both, and the call returns once it has run.
+    internal mtd renderPrepared(world: *const RenderWorld, prepareWorld: func||(Threading.TaskJob) fail, request: RenderView, completed: maybe func||(string) = null,
+                                prepareScene: maybe func||(Threading.TaskJob) fail = null) fail
     {
         let desc = try .device.targetDesc(request.target)
-        try .renderFrame(world, request, desc, prepareWorld: prepareWorld, completed: completed)
+        try .renderFrame(world, request, desc, prepareWorld: prepareWorld, completed: completed, prepareScene: prepareScene)
     }
 
     // Renders `request` as [[Prism.Renderer.renderPicking]] does, after `prepareWorld`, when given,
-    // brought `world` up to date as the first job of the frame's graph.
-    internal mtd renderPickingPrepared(world: *const RenderWorld, prepareWorld: maybe func||(Threading.TaskJob) fail, request: RenderView)->PickingBuffer fail
+    // brought `world` up to date as the first job of the frame's graph, beside `prepareScene`, as
+    // [[Prism.Renderer.renderPrepared]] runs them.
+    internal mtd renderPickingPrepared(world: *const RenderWorld, prepareWorld: maybe func||(Threading.TaskJob) fail, request: RenderView,
+                                       prepareScene: maybe func||(Threading.TaskJob) fail = null)->PickingBuffer fail
     {
         if .device is ITargetTexelReadback as readback
         {
             let camera = request.camera
             let desc   = try .device.targetDesc(request.target)
-            try .renderFrame(world, request, desc, true, prepareWorld)
+            try .renderFrame(world, request, desc, true, prepareWorld, prepareScene: prepareScene)
             let reading = .frameProfiler.beginWait("picking readback")
             defer .frameProfiler.endJob(reading)
             let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, desc.width) / desc.height))
@@ -1633,8 +1677,7 @@ impl Renderer
         let frame = FrameRecord{viewProjection: tileProjection, cameraPosition: {eye.x, eye.y, eye.z, 1},
                                 viewport: {width, height, 0, 0}}
         let pass = PickingPass{renderer: me, world: world, frame: frame}
-        .recordedDraws = {items: .drawItems.toSlice(), pipelines: .drawPipelines.toSlice(), keys: .drawKeys.toSlice(),
-                          transparentKeys: .transparentKeys.toSlice(), constants: .forwardConstants(), drawSlots: .drawSlots.entry}
+        .recordedDraws = .capturedDraws()
 
         // The draws read the frame record through the buffer table, as in a graph's records.
         let recordBytes = Swag.makeSlice(cast([*] const u8, ref frame), #sizeof(FrameRecord))
@@ -1643,12 +1686,12 @@ impl Renderer
         let recordEntry = try .device.createBufferDescriptor(record, 0, #sizeof(FrameRecord))
         defer .device.destroyDescriptor(recordEntry)
         var commands: CommandList
-        if .deformation.pendingPalettes
+        let deformation = .recordedDraws.deformation
+        if deformation.pending
         {
-            let palettes = .deformation.frame.buffer
-            commands.barrier(Barrier.ofBuffer(palettes, .AnyRead, .ShaderWrite))
-            .deformation.recordPalettes(ref commands)
-            commands.barrier(Barrier.ofBuffer(palettes, .ShaderWrite, .AnyRead))
+            commands.barrier(Barrier.ofBuffer(deformation.buffer, .AnyRead, .ShaderWrite))
+            recordPalettes(ref commands, .deformation.palettePipeline, deformation)
+            commands.barrier(Barrier.ofBuffer(deformation.buffer, .ShaderWrite, .AnyRead))
         }
 
         // The pass clears the target it finds at rest, after whatever drew into it or read it.
@@ -1673,24 +1716,28 @@ impl Renderer
 
     // Builds and runs the graph of a frame in the next frame slot. With `prepareWorld`, the graph
     // opens with it, and every job that reads `world` waits for it: those jobs read the counts of
-    // the world when they run, not when the graph is built.
+    // the world when they run, not when the graph is built. With `prepareScene`, the graph opens
+    // with it too, on the device thread, and every other job waits for both.
     //
     // The jobs that do not use the device (world update, camera, culling, lighting bounds) read
     // and write only the frame's slot, so they run while the frame before is still drawn. A job
     // on the calling thread then completes that frame and hands this frame its settings; the jobs
-    // that use what the frame before also uses (streaming, the draw table, the environment, the
-    // uploads, the traced scene and the passes) start after it. See
-    // [[Prism.Renderer.renderPrepared]] for `completed`.
+    // that use what the frame before also uses (streaming, the environment, the probe volume, the
+    // traced scene's tables and the passes) start after it. See [[Prism.Renderer.renderPrepared]]
+    // for `completed`.
     //
     // The preparation of the draws, the light grid and the shadow views writes only the lists the
-    // renderer hands to the passes of a frame once they are declared ([[Renderer.holdDraws]]). When
-    // the frame before is in flight with the same settings, and nothing streams, it starts as soon
-    // as that frame has declared its passes, so it runs while they record and submit; otherwise it
-    // follows the draw table, as the other device jobs do.
-    private mtd renderFrame(world: *const RenderWorld, request: RenderView, desc: TargetDesc, picking = false, prepareWorld: maybe func||(Threading.TaskJob) fail = null, completed: maybe func||(string) = null) fail
+    // renderer hands to the passes of a frame once they are declared ([[Renderer.holdDraws]]), and
+    // the draw table, the deformation and the material table of the frame go to tables of its
+    // slot ([[Renderer.drawTableSlot]]). When the frame before is in flight with the same settings,
+    // and nothing streams, they start as soon as that frame has declared its passes, with the
+    // placement of the traced scene's instances, so they run while those passes record and submit;
+    // otherwise they follow streaming, as the other device jobs do.
+    private mtd renderFrame(world: *const RenderWorld, request: RenderView, desc: TargetDesc, picking = false, prepareWorld: maybe func||(Threading.TaskJob) fail = null, completed: maybe func||(string) = null,
+                            prepareScene: maybe func||(Threading.TaskJob) fail = null) fail
     {
         let overlapped = completed != null and .deviceThread != null and not picking
-        if not overlapped
+        if not overlapped or prepareScene
         {
             .finishFrames()
         }
@@ -1729,11 +1776,17 @@ impl Renderer
         let frame    = ref slot.camera
         let profiler = ref .frameProfiler
 
-        // A small world is prepared on the calling thread, which would wait for a worker anyway.
-        var worldReady: Threading.TaskNode
+        // A small world is prepared on the calling thread, which would wait for a worker anyway,
+        // beside what the scene asks of the device.
+        var worldReady, sceneReady: Threading.TaskNode
         if prepareWorld
         {
             worldReady = world.slotCount() >= RenderWorld.CullBatch ? graph.add(prepareWorld) : graph.addCaller(prepareWorld)
+        }
+
+        if prepareScene
+        {
+            sceneReady = jobs.device(prepareScene)
         }
 
         let cull = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1)
@@ -1784,7 +1837,7 @@ impl Renderer
         let table    = .scheduleDrawTable(graph, world, profiler, slot.table)
         let prepared = .scheduleViewPreparation(jobs, world, input, frame, picking)
         let view     = jobs.device(func|renderer, world, frame|(_) fail { try renderer.beginView(world, frame) })
-        let finished = .scheduleViewUploads(jobs, world, frame, prepared, view)
+        let uploads  = .scheduleViewUploads(jobs, world, frame, prepared, slot.early)
         let draw     = jobs.device(func|renderer, world, input, frame, slot, picking|(job) fail
         {
             defer #fail renderer.shadows.retainedViews = 0
@@ -1801,8 +1854,11 @@ impl Renderer
         jobs.precede(table, view)
         jobs.precede(begin, view)
         jobs.precede(view, draw)
-        jobs.precede(finished, draw)
+        jobs.precede(uploads.trace, draw)
         jobs.precede(prepared.sort, draw)
+        jobs.precede(table, uploads.uploads)
+        jobs.precede(begin, uploads.places)
+        jobs.precede(view, uploads.trace)
         for node in prepared.first where node.isValid()
         {
             jobs.precede(begin, node)
@@ -1815,6 +1871,7 @@ impl Renderer
         {
             jobs.precede(begin, handover)
             jobs.precede(begin, table)
+            jobs.precede(uploads.places, streaming)
             jobs.precede(prepared.lists, view)
             jobs.precede(prepared.sort, view)
         }
@@ -1834,13 +1891,13 @@ impl Renderer
             jobs.precede(lightingBounds, handover)
         }
 
-        if worldReady.isValid()
+        for ready in [worldReady, sceneReady] where ready.isValid()
         {
-            jobs.precede(worldReady, cull)
-            jobs.precede(worldReady, handover)
+            jobs.precede(ready, cull)
+            jobs.precede(ready, handover)
             if lightingBounds.isValid()
             {
-                jobs.precede(worldReady, lightingBounds)
+                jobs.precede(ready, lightingBounds)
             }
         }
 
@@ -2053,22 +2110,6 @@ impl Renderer
         }
 
         return world.slotCount() >= RenderWorld.CullBatch ? graph.add(work) : graph.addCaller(work)
-    }
-
-    // Draws one view from its culled draws in place, as several views drawn in turn do: begins
-    // its preparation, runs it as a graph of its own on the calling thread, then declares, records
-    // and submits its passes before it returns.
-    private mtd renderView(world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, bounds: maybe *const Bounds) fail
-    {
-        defer #fail .shadows.retainedViews = 0
-        .beginPreparation(request, cameraFrame, bounds)
-        try .beginView(world, cameraFrame)
-        let jobs = ref .preparationJobs
-        defer jobs.reset()
-        let prepared = .scheduleViewPreparation({graph: jobs}, world, request, cameraFrame, false)
-        discard .scheduleViewUploads({graph: jobs}, world, cameraFrame, prepared)
-        try jobs.run()
-        try .drawView({}, world, request, cameraFrame, {})
     }
 
     // Begins the preparation of a view: its frame record, what its probes and shadows enclose, the
@@ -2342,7 +2383,7 @@ impl Renderer
         let glassSpatial         = ref passes.glassSpatial
         let glassRefraction      = ref passes.glassRefraction
         let outputPass           = ref passes.outputPass
-        deref palettePass      = JointPalettePass{ref .deformation}
+        deref palettePass      = JointPalettePass{.deformation.palettePipeline, .deformation.captured()}
         deref clusterPass      = LightClusterPass.of(ref .lightGrid)
         deref depthPass        = DepthPrepass{renderer: me, world: world, frame: frame}
         deref gbufferPass      = GBufferPass{renderer: me, world: world, frame: frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
@@ -2448,10 +2489,10 @@ impl Renderer
             }
 
             // Joint poses become joint matrices before any pass draws them.
-            if me.deformation.pendingPalettes
+            if palettePass.frame.pending
             {
                 let pass = .addPass("joint palettes", .Compute)
-                .use(pass, .importBuffer("deformation", me.deformation.frame.buffer), .StorageWrite)
+                .use(pass, .importBuffer("deformation", palettePass.frame.buffer), .StorageWrite)
                 recorders.add(palettePass)
             }
 
@@ -3307,8 +3348,7 @@ impl Renderer
 
         // The passes record the draws as they are now, and the shadow views the frame draws stay
         // valid for the next frame unless it fails, which the next frame's planning reads.
-        .recordedDraws = {items: .drawItems.toSlice(), pipelines: .drawPipelines.toSlice(), keys: .drawKeys.toSlice(),
-                          transparentKeys: .transparentKeys.toSlice(), constants: .forwardConstants(), drawSlots: .drawSlots.entry}
+        .recordedDraws = .capturedDraws()
         .shadows.retainedViews = retainShadows ? shadowViews : 0
 
         let tracing = emissive or reflects or traces
@@ -3501,25 +3541,56 @@ impl Renderer
                 .frameJobs.precede(cull, streaming)
             }
 
-            let draw = .addDeviceJob(jobs, func|renderer, world, input, state, frame, region, ref submitted|(_) fail
+            // The view takes the renderer's state, prepares its draws, records and submits its
+            // passes as jobs of the frame, then gives the state back.
+            let viewJobs = FrameJobs{graph: jobs, executor: .deviceThread}
+            let enter    = .addDeviceJob(jobs, func|renderer, world, input, state, frame, region|(_) fail
             {
-                try renderer.renderViewRequest(world, input, state, frame, region)
+                try renderer.enterView(input, state)
+                renderer.beginPreparation(input, frame, region)
+                try renderer.beginView(world, frame)
+            })
+            let prepared = .scheduleViewPreparation(viewJobs, world, input, frame, false)
+            let uploads  = .scheduleViewUploads(viewJobs, world, frame, prepared, false)
+            let draw     = .addDeviceJob(jobs, func|renderer, world, input, frame|(job) fail
+            {
+                try renderer.drawView(job, world, input, frame, {})
+            })
+            let leave = .addDeviceJob(jobs, func|renderer, ref submitted|(_)
+            {
+                renderer.leaveView(false)
                 submitted += 1
             })
-            .frameJobs.precede(cull, draw)
+
+            .frameJobs.precede(cull, enter)
             if region
             {
-                .frameJobs.precede(lightingBounds, draw)
+                .frameJobs.precede(lightingBounds, enter)
             }
 
-            // Views share GPU tables and may sample the targets of earlier draws.
-            .frameJobs.precede(previous, draw)
-            previous = draw
+            for node in prepared.first where node.isValid()
+            {
+                .frameJobs.precede(enter, node)
+            }
+
+            .frameJobs.precede(enter, uploads.uploads)
+            .frameJobs.precede(enter, uploads.places)
+            .frameJobs.precede(prepared.sort, draw)
+            .frameJobs.precede(uploads.trace, draw)
+            .frameJobs.precede(draw, leave)
+
+            // Views share the renderer's state and GPU tables, and may sample the targets of
+            // earlier draws: each one starts once the one before has submitted its passes.
+            .frameJobs.precede(previous, enter)
+            previous = leave
         }
 
         defer .frameJobs.reset()
         defer #fail
         {
+            // A view whose jobs failed gives its state back here.
+            .leaveView(true)
+
             // A cancelled view can already have culling marks from this batch.
             for index in submitted until views.count
             {
@@ -3895,11 +3966,20 @@ internal impl Renderer
         try .previousDraws.write(.device, elements)
     }
 
+    // Returns the draws as they are now, as the passes that record read them once the next frame
+    // may prepare its own ([[Renderer.recordedDraws]]).
+    mtd const capturedDraws()->FrameDraws
+    {
+        return {items: .drawItems.toSlice(), pipelines: .drawPipelines.toSlice(), keys: .drawKeys.toSlice(),
+                transparentKeys: .transparentKeys.toSlice(), constants: .forwardConstants(), drawSlots: .drawSlots.entry,
+                deformation: .deformation.captured()}
+    }
+
     mtd const forwardConstants()->ForwardConstants
     {
         var result: #returntype
         result.drawTable     = .drawTables[.drawTableSlot].buffer.descriptor.index
-        result.materialTable = .materialBuffer.descriptor.index
+        result.materialTable = .materialBuffers[.drawTableSlot].descriptor.index
         if .lighting
         {
             result.lightData   = .lightGrid.descriptor.index
@@ -4013,41 +4093,15 @@ private impl Renderer
         }
     }
 
-    mtd renderViewRequest(world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *const CameraFrame, bounds: maybe *const Bounds) fail
+    // Gives the renderer the state of the view of `request`, its settings and the textures it binds
+    // to materials, until [[Prism.Renderer.leaveView]].
+    mtd enterView(request: *const RenderView, state: *RenderViewState) fail
     {
         swap(ref .viewState, state)
         swap(ref .graph.history, ref .viewState.histories)
-        .activeView = request.view
-        .settings   = request.settings
-        defer
-        {
-            .activeView       = {}
-            .frameEnvironment = null
-            swap(ref .graph.history, ref .viewState.histories)
-            swap(ref .viewState, state)
-        }
-
-        defer #fail
-        {
-            .graph.resetHistories()
-            .viewState.restart()
-        }
-
-        var bound = 0_u64
-        defer
-        {
-            .targetTextures = []
-            for input in request.textures[0 until bound]
-            {
-                let material = input.material
-                let slot     = cast(u32, input.slot)
-                .materialTable[material].maps[slot] = .materials[material].maps[slot]
-                .materialTable[material].emissive.w = 0
-                .materials[material].viewTextures   = 0
-                .materialsDirty.mark(material)
-            }
-        }
-
+        .activeView  = request.view
+        .settings    = request.settings
+        .enteredView = {state: state, request: request}
         for input in request.textures
         {
             var found = .viewDescriptors.tryFind(input.target.id)
@@ -4058,15 +4112,49 @@ private impl Renderer
 
             let material = input.material
             let slot     = cast(u32, input.slot)
-            bound += 1
+            .enteredView.bound += 1
             .materials[material].viewTextures   |= 1_u64 << slot
             .materialTable[material].emissive.w = cast(f32, .materials[material].viewTextures)
             .materialTable[material].maps[slot] = {found.value.index, .clampEntry.index}
-            .materialsDirty.mark(material)
+            .markMaterial(material)
         }
 
         .targetTextures = request.textures
-        try .renderView(world, request, frame, bounds)
+    }
+
+    // Gives back the state of the view the renderer holds, if any, and unbinds its textures. A view
+    // whose draw `failed` restarts its histories.
+    mtd leaveView(failed: bool)
+    {
+        let state = .enteredView.state
+        if not state
+        {
+            return
+        }
+
+        if failed
+        {
+            .graph.resetHistories()
+            .viewState.restart()
+        }
+
+        .targetTextures = []
+        let request = unwrap .enteredView.request
+        for input in request.textures[0 until .enteredView.bound]
+        {
+            let material = input.material
+            let slot     = cast(u32, input.slot)
+            .materialTable[material].maps[slot] = .materials[material].maps[slot]
+            .materialTable[material].emissive.w = 0
+            .materials[material].viewTextures   = 0
+            .markMaterial(material)
+        }
+
+        .activeView       = {}
+        .frameEnvironment = null
+        .enteredView      = {}
+        swap(ref .graph.history, ref .viewState.histories)
+        swap(ref .viewState, state)
     }
 
     mtd beginStreamingFrame(profiler: *FrameProfiler, viewDemandOnly: bool) fail
@@ -4109,13 +4197,35 @@ private impl Renderer
         record.maps = gpu.maps
         .materials.add(gpu)
         .materialTable.add(record)
-        .materialsDirty.markAll()
+        .markMaterials()
     }
 
-    // Writes material edits and the texture bindings of the active view.
+    // Marks record `material` of the material table as changed, in each table that exists: a table
+    // created later writes every record.
+    mtd markMaterial(material: u64)
+    {
+        for ref dirty, slot in .materialsDirty where .materialBuffers[slot].count
+        {
+            dirty.mark(material)
+        }
+    }
+
+    // Marks every record of the material table as changed.
+    mtd markMaterials()
+    {
+        for ref dirty in .materialsDirty
+        {
+            dirty.markAll()
+        }
+    }
+
+    // Writes material edits and the texture bindings of the active view into the material table
+    // of the last frame's slot ([[Renderer.drawTableSlot]]), which the frame before does not read
+    // when it may still be drawn.
     mtd uploadMaterialTable() fail
     {
-        try .materialsDirty.write(.device, ref .materialBuffer, elementsOf(.materialTable.toSlice()), #sizeof(MaterialRecord) / #sizeof(Vector4))
+        let slot = .drawTableSlot
+        try .materialsDirty[slot].write(.device, ref .materialBuffers[slot], elementsOf(.materialTable.toSlice()), #sizeof(MaterialRecord) / #sizeof(Vector4))
     }
 
     // Returns the draw table of the last frame, which the next frame writes too unless the last
@@ -4601,24 +4711,41 @@ private impl Renderer
         return result
     }
 
-    // Adds to `jobs` what the passes of the view read besides its draws, once `after`, when given,
-    // has run: the deformation and the material table, which follow the camera draws, and the
-    // traced scene, which follows the lights. The passes of the frame before read them too, so
-    // `after` follows its completion when it may still be in flight. Returns the job the passes
-    // wait for.
-    mtd scheduleViewUploads(jobs: FrameJobs, world: *const RenderWorld, frame: *const CameraFrame, prepared: PreparationJobs, after: Threading.TaskNode = {})->Threading.TaskNode
+    // Adds to `jobs` what the passes of the view read besides its draws: the deformation and the
+    // material table, which follow the camera draws, and the traced scene, whose instances and
+    // lights are placed on any worker and whose tables and constants follow the lights.
+    //
+    // The deformation and the material table go to arrays and tables of the frame's slot, which
+    // the passes of a frame still in flight, when `inFlight`, do not read; the uploads must follow
+    // the job that chose that slot ([[Renderer.drawTableSlot]]). The placement writes only what the
+    // passes of the frame before do not read. The traced scene must follow the beginning of the
+    // view ([[Renderer.beginView]]), whose environment and probe volume it reads, and which follows
+    // the completion of the frame before: its tables and constants are those the passes of that
+    // frame read.
+    mtd scheduleViewUploads(jobs: FrameJobs, world: *const RenderWorld, frame: *const CameraFrame, prepared: PreparationJobs, inFlight: bool)->ViewUploads
     {
         let renderer = me
         let profiler = ref .frameProfiler
-        let uploads  = jobs.device(func|renderer, profiler, world|(_) fail
+        var result: #returntype
+        result.uploads = jobs.device(func|renderer, profiler, world, inFlight|(_) fail
         {
             let deforming = profiler.beginJob("deformation upload")
-            try renderer.deformation.uploadFrame(renderer.device, world)
+            try renderer.deformation.uploadFrame(renderer.device, world, inFlight)
             profiler.endJob(deforming)
 
             let drawing = profiler.beginJob("material table upload")
             try renderer.uploadMaterialTable()
             profiler.endJob(drawing)
+        })
+
+        result.places = jobs.pool(func|renderer, profiler, world|(_)
+        {
+            if renderer.rayScene.uploaded
+            {
+                let mark = profiler.beginJob("traced placements")
+                renderer.rayScene.place(world)
+                profiler.endJob(mark)
+            }
         })
 
         let preparation = ref .viewPreparation
@@ -4645,15 +4772,12 @@ private impl Renderer
             }
         })
 
-        if after.isValid()
-        {
-            jobs.precede(after, uploads)
-        }
-
-        jobs.precede(prepared.draws, uploads)
-        jobs.precede(uploads, trace)
+        result.trace = trace
+        jobs.precede(prepared.draws, result.uploads)
+        jobs.precede(result.uploads, trace)
+        jobs.precede(result.places, trace)
         jobs.precede(prepared.lists, trace)
-        return trace
+        return result
     }
 
     // Returns the cascades the frame draws for the directional light whose shadow it traces.

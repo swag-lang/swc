@@ -1024,7 +1024,10 @@ private impl View
                 profiler.setPipelineStatistics(pipelineStatistics)
             }
 
+            // A new scene is extracted and uploaded, and a new environment baked, by the first jobs
+            // of the next frame, or here when no frame runs them.
             var failure: String
+            var work:    ViewSceneWork
             if newScene
             {
                 for ref rendered in output.published.recent
@@ -1037,48 +1040,30 @@ private impl View
                 output.shaderBase = shaderCompileCount(device)
                 scene             = #move deref newScene
                 Memory.delete(newScene)
-                let extracting = profiler.beginJob("extract")
-                worlds.extracted.extract(ref scene)
-                profiler.endJob(extracting)
-
-                let uploading = profiler.beginJob("upload")
-                renderer.settings = uploadSettings
-                catch renderer.upload(ref scene) as error
-                {
-                    failure = Format.toString("cannot upload the scene: %", Errors.message(error))
-                }
-
-                profiler.endJob(uploading)
-
-                worlds.rig  = AnimationRig.create(ref scene)
-                worlds.pose = AnimationInstance.create(ref worlds.rig)
-                worlds.pose.bind(ref worlds.extracted)
-                worlds.posed = false
+                work.scene    = ref scene
+                work.settings = uploadSettings
             }
 
             // Bake the new environment, or go back to the studio.
             if relight
             {
-                var options: EnvironmentOptions
+                work.relight = true
                 if newEnvironment.pixels.isEmpty()
                 {
-                    newEnvironment = Environment.studioImage()
-                    options        = Renderer.StudioOptions
+                    work.environment = Environment.studioImage()
+                    work.options     = Renderer.StudioOptions
                 }
-
-                catch renderer.setEnvironment(newEnvironment, options) as error
+                else
                 {
-                    failure = Format.toString("cannot use the environment: %", Errors.message(error))
+                    work.environment = #move newEnvironment
                 }
-            }
-
-            if (newScene or relight) and view.fallbacks and fallbacksChanged(vulkan, ref output.swappedPipelines)
-            {
-                renderer.dropRetainedShadows = true
             }
 
             if not requested
             {
+                work.extract(ref worlds, profiler)
+                discard work.apply(ref renderer, view, vulkan, ref output.swappedPipelines)
+
                 // No next frame comes to publish the frame whose copy waits: publish it now.
                 renderer.finishFrames()
                 if output.published.waiting
@@ -1132,7 +1117,7 @@ private impl View
                 {
                     catch
                     {
-                        try renderViewRequest(ref renderer, ref worlds, mirrored, view, slot.target, request, drawn.toSlice(), ref frame.picking, null)
+                        try renderViewRequest(ref renderer, ref worlds, mirrored, view, slot.target, request, drawn.toSlice(), ref frame.picking, null, ref work, vulkan, ref output)
                         try vulkan.transferSharedTarget(slot, true)
                         sharedFrame = {sharedSlot, export}
                     } as error
@@ -1169,12 +1154,24 @@ private impl View
                     // while the next one prepares.
                     overlapped = not request.picking
                     let completed: func||(string) = func|view, vulkan, ref renderer, ref output|(failure: string) { output.complete(view, ref renderer, vulkan, failure) }
-                    try renderViewRequest(ref renderer, ref worlds, mirrored, view, target, request, drawn.toSlice(), ref frame.picking, overlapped ? completed : null)
+                    try renderViewRequest(ref renderer, ref worlds, mirrored, view, target, request, drawn.toSlice(), ref frame.picking, overlapped ? completed : null, ref work, vulkan, ref output)
                 } as error
                 {
                     overlapped     = false
                     frame.readback = false
                     failure        = Format.toString("cannot render the scene: %", Errors.message(error))
+                }
+            }
+
+            // What the scene asked of the renderer goes on when no frame ran it.
+            if not work.isDone()
+            {
+                renderer.finishFrames()
+                work.extract(ref worlds, profiler)
+                let unapplied = work.apply(ref renderer, view, vulkan, ref output.swappedPipelines)
+                if failure.isEmpty()
+                {
+                    failure = unapplied
                 }
             }
 
@@ -1494,21 +1491,123 @@ private func pickRenderedFrame(renderer: *Renderer, worlds: *ViewWorlds, mirrore
 }
 
 // Renders the same view to a shared or local target, publishing its optional editor snapshot.
-// The frame's graph first brings the world of its slot up to date. With `completed`, the frame
+// The frame's graph first brings the world of its slot up to date, after extracting a new scene
+// `work` names, and runs what `work` asks of the device beside it. With `completed`, the frame
 // goes on once this returns, and completes with `completed` while the next frame prepares.
-private func renderViewRequest(renderer: *Renderer, worlds: *ViewWorlds, mirrored: bool, view: *View, target: TargetHandle, request: FrameRequest, overlays: [..] const IRenderOverlay, picking: *PickingBuffer, completed: maybe func||(string)) fail
+private func renderViewRequest(renderer: *Renderer, worlds: *ViewWorlds, mirrored: bool, view: *View, target: TargetHandle, request: FrameRequest, overlays: [..] const IRenderOverlay,
+                               picking: *PickingBuffer, completed: maybe func||(string), work: *ViewSceneWork, vulkan: *VulkanDevice, output: *ViewOutput) fail
 {
     let slot    = worlds.nextSlot()
     let world   = ref worlds.slots[slot].world
-    let prepare = func|worlds, view, renderer, mirrored, slot|(_: Threading.TaskJob) fail { worlds.prepare(view, renderer, mirrored, slot) }
-    let frame   = RenderView{camera: request.camera, target: target, settings: request.settings, background: request.background, overlays: overlays}
+    let prepare = func|worlds, view, renderer, mirrored, slot, work|(_: Threading.TaskJob) fail
+    {
+        work.extract(worlds, renderer.profiler())
+        worlds.prepare(view, renderer, mirrored, slot)
+    }
+
+    var prepareScene: maybe func||(Threading.TaskJob) fail
+    if work.asksDevice()
+    {
+        prepareScene = func|work, renderer, view, vulkan, output|(_: Threading.TaskJob) fail
+        {
+            let failure = work.apply(renderer, view, vulkan, ref output.swappedPipelines)
+            if not failure.isEmpty()
+            {
+                fail Swag.SystemError{Errors.mkString(failure)}
+            }
+        }
+    }
+
+    let frame = RenderView{camera: request.camera, target: target, settings: request.settings, background: request.background, overlays: overlays}
     if request.picking
     {
-        deref picking = try renderer.renderPickingPrepared(world, prepare, frame)
+        deref picking = try renderer.renderPickingPrepared(world, prepare, frame, prepareScene)
     }
     else
     {
-        try renderer.renderPrepared(world, prepare, frame, completed)
+        try renderer.renderPrepared(world, prepare, frame, completed, prepareScene)
+    }
+}
+
+// What a new scene and a new environment ask of the renderer of a [[Prism.View]] before the next
+// frame: the extraction of the scene, which the frame runs in its world job, and its upload and
+// the environment's bake, which the frame runs as a job of the device beside it. What no frame
+// ran, the view's thread runs in place.
+private struct ViewSceneWork
+{
+    scene:       maybe *const Scene     // The scene to extract and upload, or null.
+    settings:    RenderSettings         // The settings `scene` uploads with.
+    environment: Pixel.Image            // The environment to bake, when `relight`.
+    options:     EnvironmentOptions
+    relight:     bool
+    extracted:   bool     // Whether `scene` was extracted.
+    applied:     bool     // Whether the upload and the bake ran.
+}
+
+private impl ViewSceneWork
+{
+    // Reports whether the upload or the bake has yet to run.
+    mtd const asksDevice()->bool => (.scene != null or .relight) and not .applied
+
+    // Reports whether everything asked has run.
+    mtd const isDone()->bool => not .asksDevice() and (.scene == null or .extracted)
+
+    // Extracts the new scene, if any, into the world `worlds` poses.
+    mtd extract(worlds: *ViewWorlds, profiler: *FrameProfiler)
+    {
+        let scene = .scene
+        if not scene or .extracted
+        {
+            return
+        }
+
+        let extracting = profiler.beginJob("extract")
+        worlds.extracted.extract(scene)
+        profiler.endJob(extracting)
+        worlds.rig  = AnimationRig.create(scene)
+        worlds.pose = AnimationInstance.create(ref worlds.rig)
+        worlds.pose.bind(ref worlds.extracted)
+        worlds.posed = false
+        .extracted   = true
+    }
+
+    // Uploads the new scene and bakes the new environment, once no frame reads what they replace,
+    // and returns why they failed, or an empty string.
+    mtd apply(renderer: *Renderer, view: *View, vulkan: *VulkanDevice, swappedPipelines: *u32)->String
+    {
+        .applied = true
+        var result: #returntype
+        if let scene = .scene
+        {
+            let uploading = renderer.profiler().beginJob("upload")
+            renderer.settings = .settings
+            catch renderer.uploadScene(scene) as error
+            {
+                result = Format.toString("cannot upload the scene: %", Errors.message(error))
+            }
+
+            renderer.profiler().endJob(uploading)
+        }
+
+        if .relight
+        {
+            let baking = renderer.profiler().beginJob("environment")
+            catch renderer.useEnvironment(.environment, .options) as error
+            {
+                result = Format.toString("cannot use the environment: %", Errors.message(error))
+            }
+
+            renderer.profiler().endJob(baking)
+        }
+
+        // A completed shader cook can replace a mask fallback meanwhile. Redraw its depth before
+        // trusting tiles produced by the previous pipeline.
+        if view.fallbacks and fallbacksChanged(vulkan, swappedPipelines)
+        {
+            renderer.shadows.retainedViews = 0
+        }
+
+        return result
     }
 }
 

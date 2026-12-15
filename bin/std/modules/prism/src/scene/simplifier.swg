@@ -902,45 +902,14 @@ private impl MeshSimplifier
         .keys.resize(kept)
     }
 
-    // Makes one pass of collapses that touch no common triangle, cheapest first, until the mesh
-    // would reach `target` indices or the next collapse costs more than `limit`, a squared error.
-    // Returns whether it collapsed anything.
-    mtd pass!{Shared: bool}(target: u64, limit: f64)->bool
+    // Consume either preordered pairs or the candidate IDs in the sorted keys.
+    mtd selectCollapses!{Shared: bool, Ordered: bool}(removable: u64, ordered: [..] const u64)->bool
     {
-        if .firsts.isEmpty()
-        {
-            .buildAdjacency!{Shared}()
-        }
-
-        #static if Shared
-        {
-            .buildSeams()
-        }
-
-        .buildCandidates!{Shared}()
-        .buildKeys(limit)
-        if .keys.isEmpty()
-        {
-            return false
-        }
-
-        sortMeshKeys(.keys.toSlice(), ref .edges)
-        let count = .positions.count
-        .touched.clear()
-        .touched.resize(count)
-        .collapse.resize(count)
-        for vertex in count
-        {
-            .collapse[vertex] = cast(u32, vertex)
-        }
-
-        // A collapse of a vertex inside the surface removes the two triangles of its edge.
-        let removable = (.indices.count - target + 2) / 3
         var removed   = 0_u64
         var collapsed = false
-        for key in .keys
+        for index in .keys.count
         {
-            let candidate = .candidates[key & 0xFFFF_FFFF]
+            let candidate = Ordered ? ordered[index] : .candidates[.keys[index] & 0xFFFF_FFFF]
             let from      = cast(u32, candidate >> 32)
             let vertex    = cast(u32, candidate & 0xFFFF_FFFF)
             let onto      = .representative!{Shared}(vertex)
@@ -980,6 +949,75 @@ private impl MeshSimplifier
             }
         }
 
+        return collapsed
+    }
+
+    // Makes one pass of collapses that touch no common triangle, cheapest first, until the mesh
+    // would reach `target` indices or the next collapse costs more than `limit`, a squared error.
+    // Returns whether it collapsed anything.
+    mtd pass!{Shared: bool}(target: u64, limit: f64)->bool
+    {
+        if .firsts.isEmpty()
+        {
+            .buildAdjacency!{Shared}()
+        }
+
+        #static if Shared
+        {
+            .buildSeams()
+        }
+
+        .buildCandidates!{Shared}()
+        .buildKeys(limit)
+        if .keys.isEmpty()
+        {
+            return false
+        }
+
+        sortMeshKeys(.keys.toSlice(), ref .edges)
+        let count = .positions.count
+        .touched.clear()
+        .touched.resize(count)
+        .collapse.resize(count)
+        for vertex in count
+        {
+            .collapse[vertex] = cast(u32, vertex)
+        }
+
+        // A collapse of a vertex inside the surface removes the two triangles of its edge.
+        let removable = (.indices.count - target + 2) / 3
+
+        // Gather in parallel into the idle radix scratch. Short passes
+        // may stop after just a few keys. Equal costs already preserve
+        // the original candidate order, so neither case needs a copy.
+        let tied = .keys[0] >> 32 == .keys.back() >> 32
+        var ordered: [..] const u64 = []
+        if tied and .keys.count == .candidates.count
+        {
+            ordered = .candidates.toSlice()
+        }
+        else if not tied and .keys.count >= 131072 and removable >= .indices.count / 24
+        {
+            .edges.growResize(.keys.count)
+            let sorted = .keys.toSlice()
+            let pairs  = .candidates.toSlice()
+            let output = .edges.storage()
+            const Run = 4096_u64
+            parallel for |sorted, pairs, output| run in (sorted.count + Run - 1) / Run
+            {
+                let start = run * Run
+                for index in start until Math.min(start + Run, sorted.count)
+                {
+                    output[index] = pairs[sorted[index] & 0xFFFF_FFFF]
+                }
+            }
+
+            ordered = .edges.toSlice()[0 until sorted.count]
+        }
+
+        let collapsed = ordered.count
+                        ? .selectCollapses!{Shared, true}(removable, ordered)
+                        : .selectCollapses!{Shared, false}(removable, [])
         if not collapsed
         {
             return false

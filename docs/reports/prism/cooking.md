@@ -720,3 +720,31 @@ small relative to run variation. All 48 runs matched on wave levels
 (5269942665984986832). Both sRGB reference hashes passed in every run.
 After restoring the uninstrumented sources, the focused suites passed
 101 Prism and 56 Assets tests.
+
+## Collapse pairs in processing order
+
+Gather pairs in parallel into the radix scratch when a large reduction
+has at least 131,072 eligible keys and requests at least an eighth of
+the faces. Short passes retain indirect lookup. If every candidate
+qualifies with the same error, consume the original list directly.
+The first prototype branched per candidate and slowed the flat grid.
+Specializing the loop restored the gain.
+
+On native Release, 20 samples per variant in ABBA order gave the
+following medians. Wave selection includes the gather and spans all
+eight levels. The flat and sphere measurements time reduction to a
+quarter of the source indices after creation.
+
+| Stage | Before | After | Faster blocks |
+| --- | ---: | ---: | ---: |
+| Wave selection | 118.884 ms | 109.742 ms | 10/10 |
+| Wave classic cook | 244.855 ms | 233.654 ms | 10/10 |
+| Flat grid reduction | 63.956 ms | 62.179 ms | 9/10 |
+| Sphere reduction | 26.209 ms | 25.729 ms | 9/10 |
+
+All 102 focused Prism tests passed. The sphere test checks the ordered
+pairs against the original keys. The wave hash stayed 11569696828371942464.
+The flat and seam stress tests now hash every byte of the u32 indices,
+correcting a prefix-only cast. The full flat grid hash is 6984984519810683798,
+the sphere benchmark hash is 5747301538977483349 and the seam input and
+prepared triangles agree at 14920622817892713493.

@@ -652,6 +652,13 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     Swag.require(sharp < 0.07, "a point sun casts a soft shadow")
     Swag.require(Math.abs(wide - expected) < 0.07, "the penumbra of the sun's disk has the wrong width")
 
+    // A single 128-texel map spans the 20-meter ground. At 45 degrees a
+    // bilinear edge spans about 0.22 meters from 10% to 90% coverage.
+    let coarse = ShadowSettings{atlasSize: 128, cascadeSize: 128, cascadeCount: 1}
+    let close  = expect renderLinear(gpu, ref hard, camera, size: Size, maps: coarse)
+    let width  = penumbraWidth(close, viewProjection, 1, 2.2)
+    Swag.require(width < 0.32, "a magnified hard shadow spreads over multiple shadow texels")
+
     // When the penumbra cannot exceed the minimum filter, the sized
     // emitter keeps its lighting but its shadow must match fixed PCF.
     var limited = ShadowSettings{maxPenumbra: 1}

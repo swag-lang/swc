@@ -693,60 +693,6 @@ private impl MeshSimplifier
         }
     }
 
-    // Keys already arrive in candidate order. Four stable byte passes on the
-    // error preserve that tie break. Seam construction has finished with the
-    // edge buffer, and the even pass count leaves the result in keys.
-    mtd sortKeys()
-    {
-        // On planar surfaces the errors often tie across the entire pass.
-        if Slice.isSorted(.keys.toSlice())
-        {
-            return
-        }
-
-        if .keys.count < 1024
-        {
-            Slice.sort(.keys.toSlice())
-            return
-        }
-
-        .edges.resize(.keys.count)
-        var source = .keys.toSlice()
-        var output = .edges.toSlice()
-
-        // A scatter only permutes keys, so one scan can count all four bytes.
-        var counts: [4, 256] u64
-        for key in source
-        {
-            counts[0, (key >> 32) & 255] += 1
-            counts[1, (key >> 40) & 255] += 1
-            counts[2, (key >> 48) & 255] += 1
-            counts[3, key >> 56] += 1
-        }
-
-        for digit in 4
-        {
-            let shift = 32 + digit * 8
-            var offsets = counts[digit]
-            var start = 0_u64
-            for ref offset in offsets
-            {
-                let count = deref offset
-                deref offset = start
-                start += count
-            }
-
-            for key in source
-            {
-                let bucket = (key >> shift) & 255
-                output[offsets[bucket]] = key
-                offsets[bucket] += 1
-            }
-
-            swap(ref source, ref output)
-        }
-    }
-
     // Keep eligible keys in candidate order within the assigned range.
     mtd const writeKeys(first, end: u64, limit: f64, output: [*] u64)->u64
     {
@@ -821,7 +767,7 @@ private impl MeshSimplifier
             return false
         }
 
-        .sortKeys()
+        sortMeshKeys(.keys.toSlice(), ref .edges)
         let count = .positions.count
         .touched.clear()
         .touched.resize(count)
@@ -904,5 +850,58 @@ private impl MeshSimplifier
         .indices.resize(kept)
         .firsts.clear()
         return true
+    }
+}
+
+// The low word is the original item index, already in increasing order.
+// Four stable passes on the high word (error or Morton code) preserve
+// that tie break and leave the sorted result in the original slice.
+internal func sortMeshKeys(keys: [..] u64, scratch: *Array!{u64})
+{
+    if Slice.isSorted(keys)
+    {
+        return
+    }
+
+    if keys.count < 1024
+    {
+        Slice.sort(keys)
+        return
+    }
+
+    scratch.resize(keys.count)
+    var source = keys
+    var output = scratch.toSlice()
+
+    // A scatter only permutes keys, so one scan can count all four bytes.
+    var counts: [4, 256] u64
+    for key in source
+    {
+        counts[0, (key >> 32) & 255] += 1
+        counts[1, (key >> 40) & 255] += 1
+        counts[2, (key >> 48) & 255] += 1
+        counts[3, key >> 56] += 1
+    }
+
+    for digit in 4
+    {
+        let shift = 32 + digit * 8
+        var offsets = counts[digit]
+        var start = 0_u64
+        for ref offset in offsets
+        {
+            let count = deref offset
+            deref offset = start
+            start += count
+        }
+
+        for key in source
+        {
+            let bucket = (key >> shift) & 255
+            output[offsets[bucket]] = key
+            offsets[bucket] += 1
+        }
+
+        swap(ref source, ref output)
     }
 }

@@ -157,3 +157,12 @@ pack reads and graphics pipeline creation are outside the measurement.
   (eight instrumented runs per version). The sphere test compares the full
   list to directed edges sorted independently from the original triangles.
   The waves and flat grid retained their reference hashes.
+
+## Spatial ordering
+
+- Morton sorting now shares the simplifier's stable radix passes and uses
+  one scale for the entire bounding box. Ordering the initial 320,000 wave
+  triangles dropped from 12.59 to 6.51 ms (six-run medians including code
+  generation). The sort needs one extra u64 per item for large unsorted
+  inputs. A functional test compares repeated codes against a full sort
+  across the 1,024-item threshold. The cluster and page pack hashes matched.

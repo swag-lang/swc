@@ -280,3 +280,28 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
         Swag.require(locked == (vertex < 2))
     }
 }
+
+// Morton codes repeat when triangle centers share a cell. Check the original
+// item order on ties on both sides of the radix threshold, reusing scratch.
+#test
+{
+    const Counts: [4] u64 = [1023, 1024, 8193, 1025]
+    var scratch: Array!{u64}
+    for count in Counts
+    {
+        var keys, expected: Array!{u64}
+        for item in count
+        {
+            let code = ((item % 257) * 0x9E37_79B9_u64) & 0x3FFF_FFFF
+            keys.add((code << 32) | item)
+        }
+
+        expected.add(keys.toSlice())
+        expected.sort()
+        sortMeshKeys(keys.toSlice(), ref scratch)
+        for key, index in keys
+        {
+            Swag.require(key == expected[index])
+        }
+    }
+}

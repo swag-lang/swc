@@ -629,14 +629,8 @@ namespace MeshPageCook
         return (bits | (bits << 2)) & 0x0924_9249
     }
 
-    // Returns the Morton code of `point` within `bounds`. Every axis has the scale of the longest
-    // one, so that runs of codes stay compact on a thin surface.
-    private func mortonCode(point: Vector3, bounds: Bounds)->u32
+    private func mortonCode(offset: Vector3, scale: f64)->u32
     {
-        let box    = bounds.size()
-        let side   = Math.max(box.x, Math.max(box.y, box.z))
-        let scale  = side > 0 ? 1023 / cast(f64, side) : 0
-        let offset = point - bounds.min
         let x      = cast(u32, Math.clamp(cast(f64, offset.x) * scale, 0, 1023))
         let y      = cast(u32, Math.clamp(cast(f64, offset.y) * scale, 0, 1023))
         let z      = cast(u32, Math.clamp(cast(f64, offset.z) * scale, 0, 1023))
@@ -650,6 +644,10 @@ namespace MeshPageCook
     {
         var result: #returntype
         let count = indices.count ? indices.count / 3 : points.count
+        // Use the longest axis for all points to keep thin surfaces compact.
+        let box   = bounds.size()
+        let side  = Math.max(box.x, Math.max(box.y, box.z))
+        let scale = side > 0 ? 1023 / cast(f64, side) : 0
         result.resize(count)
         for item in count
         {
@@ -666,10 +664,11 @@ namespace MeshPageCook
                 center = points[item]
             }
 
-            result[item] = (cast(u64, mortonCode(center, bounds)) << 32) | item
+            result[item] = (cast(u64, mortonCode(center - bounds.min, scale)) << 32) | item
         }
 
-        result.sort()
+        var scratch: Array!{u64}
+        sortMeshKeys(result.toSlice(), ref scratch)
         return result
     }
 

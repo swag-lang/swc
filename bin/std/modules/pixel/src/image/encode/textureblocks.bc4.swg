@@ -5,6 +5,53 @@
 
 using Core, Core.Math
 
+// Subtracting the lower endpoint translates the entire eight-value palette
+// without changing interpolation rounding. Row n holds the n + 1 possible
+// offsets in a span of n, with the index in three bits and squared error above.
+private func buildBc4Fits()->[32896] u16
+{
+    var result: #returntype
+    const Weights: [8] s32 = [7, 0, 6, 5, 4, 3, 2, 1]
+    var slot = 0_u64
+    for span in 256
+    {
+        for value in 0 to span
+        {
+            var best = Swag.S32.Max
+            for weight, index in Weights
+            {
+                let delta = cast(s32, value) - cast(s32, span) * weight / 7
+                let score = (delta * delta << 3) | cast(s32, index)
+                best = Math.min(best, score)
+            }
+
+            result[slot] = cast(u16, best)
+            slot += 1
+        }
+    }
+
+    return result
+}
+
+const Bc4Fits = #run buildBc4Fits()
+
+private func fitBc4Range!{SHIFT: u32}(pixels: [16] u32, high, low: u8)->{bits: u64, error: s32}
+{
+    let span = cast(u32, high) - low
+    let row  = span * (span + 1) / 2
+    var result: #returntype
+    result.bits = cast(u64, high) | (cast(u64, low) << 8)
+    for pixel, texel in pixels
+    {
+        let value = (pixel >> SHIFT) & 255
+        let fit   = Bc4Fits[row + value - low]
+        result.error += cast(s32, fit >> 3)
+        result.bits  |= cast(u64, fit & 7) << (16 + 3 * texel)
+    }
+
+    return result
+}
+
 // Fits the given endpoints using the same interpolation as the decoder.
 private func fitBc4!{SHIFT: u32}(pixels: [16] u32, first, second: u8)->{bits: u64, error: s32}
 {
@@ -57,7 +104,7 @@ func encodeBc4Block!{SHIFT: u32}(pixels: [16] u32, target: [*] u8)
         }
     }
 
-    var fit = fitBc4!{SHIFT}(pixels, high, low)
+    var fit = fitBc4Range!{SHIFT}(pixels, high, low)
     if fit.error and (low == 0 or high == 255) and innerLow <= innerHigh
     {
         let alternate = fitBc4!{SHIFT}(pixels, innerLow, innerHigh)

@@ -166,31 +166,60 @@ func expandBc7Code(code, bits, bit: s32)->s32
     return expanded | (expanded >> width)
 }
 
+// Two consecutive decoded codes change places at their midpoint, always
+// an integer or half integer. At the midpoint itself the lower code wins.
+// Store the code and its decoded byte together for the endpoint error.
+private func buildBc7Codes()->[4, 3, 511] u16
+{
+    var result: #returntype
+    for bits in 5_s32 to 8
+    {
+        for bit in -1_s32 to 1
+        {
+            if bits == 8 and bit >= 0
+            {
+                continue
+            }
+
+            var code  = 0
+            var value = expandBc7Code(code, bits, bit)
+            for step in 0_s32 to 510
+            {
+                if code + 1 < (1 << bits)
+                {
+                    let next = expandBc7Code(code + 1, bits, bit)
+                    if step > value + next
+                    {
+                        code += 1
+                        value = next
+                    }
+                }
+
+                result[bits - 5, bit + 1, step] = cast(u16, code | (value << 8))
+            }
+        }
+    }
+
+    return result
+}
+
+private const Bc7Codes = #run buildBc7Codes()
+
 // Quantizes the channels `FIRST` to `FIRST + COUNT` of `value` to codes of `bits` bits with
 // parity bit `bit` (none when negative), each code the one that decodes closest; returns the
 // squared distance of the decoded endpoint.
 func quantizeBc7Channels!{FIRST: s32, COUNT: s32}(value: [4] f32, bits, bit: s32, codes: *[4] s32)->f32
 {
-    let top      = (1 << bits) - 1
-    let steps    = cast(f32, (1 << (bit >= 0 ? bits + 1 : bits)) - 1)
     var distance = 0_f32
     for channel in FIRST until FIRST + COUNT
     {
-        // The rounded estimate is within one code of the closest.
-        let scaled = value[channel] * steps / 255
-        let guess  = cast(s32, Math.round(bit >= 0 ? (scaled - cast(f32, bit)) / 2 : scaled))
-        var best   = Swag.F32.Max
-        for code in Math.max(guess - 1, 0) to Math.min(guess + 1, top)
-        {
-            let delta = cast(f32, expandBc7Code(code, bits, bit)) - value[channel]
-            if delta * delta < best
-            {
-                best = delta * delta
-                (deref codes)[channel] = code
-            }
-        }
-
-        distance += best
+        let step  = Math.ceilS32(value[channel] * 2)
+        let pair  = Bc7Codes[bits - 5, bit + 1, step]
+        let delta = cast(f32, pair >> 8) - value[channel]
+        (deref codes)[channel] = cast(s32, pair & 255)
+        // Preserve the separate rounding of each squared error before summing.
+        // A fused multiply-add can change the winning parity on a near tie.
+        distance += cast(f32, cast(f64, delta) * cast(f64, delta))
     }
 
     return distance
@@ -382,20 +411,19 @@ impl Bc7Block
             }
 
             var aa, ab, bb: f32
-            var ax, bx:     [4] f32
-            for texel in 16 where (mask >> texel) & 1
+            var ax, bx:     Simd.F32x4
+            var remaining = cast(u32, mask)
+            while remaining
             {
+                let texel = Math.trailingZeros(remaining)
+                remaining &= remaining - 1
                 let b = cast(f32, weights[(deref indices)[texel]]) / 64
                 let a = 1 - b
                 aa += a * a
                 ab += a * b
                 bb += b * b
-                for channel in FIRST until FIRST + COUNT
-                {
-                    let value = cast(f32, .texels[texel * 4 + channel])
-                    ax[channel] += a * value
-                    bx[channel] += b * value
-                }
+                ax += .colors[texel] * a
+                bx += .colors[texel] * b
             }
 
             let determinant = aa * bb - ab * ab
@@ -410,7 +438,13 @@ impl Bc7Block
                 high[channel] = Math.clamp((bx[channel] * aa - ax[channel] * ab) / determinant, 0, 255)
             }
 
-            var refit      = quantize!{FIRST, COUNT}(low, high, bits, parity, forcedBit)
+            // The same quantized endpoints give exactly the same palette and indices.
+            let refit = quantize!{FIRST, COUNT}(low, high, bits, parity, forcedBit)
+            if refit == deref endpoints
+            {
+                break
+            }
+
             var refitIndex = deref indices
             let refitError = .index!{FIRST, COUNT, INDEXBITS}(mask, refit, bits, ref refitIndex)
             if refitError >= error

@@ -1123,6 +1123,12 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
                                                       min(nearSpecular, m.nearSpecularVisibility), nearEmissiveCoverage) : vec3(0.0);
     specular = screen.reflection.rgb + (specular + nearEmission) * (1.0 - screen.reflection.a);
 
+#ifdef HAS_NORMAL_MAP
+    // A tilted normal can send a reflection beneath the unperturbed surface.
+    // Fade that lobe below the horizon without dimming a flat grazing mirror.
+    float horizon = clamp(1.0 + dot(reflect(-v, specularNormal), m.ng), 0.0, 1.0);
+    specular *= horizon * horizon;
+#endif
     vec3 metal      = iblGgxReflectance(nv, m.perceptualRoughness, m.ggxAlbedo, baseColor, 1.0) * specular;
     vec3 dielectric = mix(diffuse, specular, iblGgxReflectance(nv, m.perceptualRoughness, m.ggxAlbedo, m.f0Dielectric, m.specularWeight));
 #ifdef MATERIAL_IRIDESCENCE

@@ -702,3 +702,62 @@ const LevelBytes = 262_144_u64
                  streaming.raises[0].first == 1 and
                  streaming.raises[1].image == 0)
 }
+
+// Exercise every pair of byte values, varying the other two samples
+// independently across channels. Compare with scalar halfway rounding.
+#test
+{
+    var image = Pixel.Image.create(512, 512, .RGBA8)
+    for y in 256
+    {
+        for x in 256
+        {
+            let at = (y * 2 * 512 + x * 2) * 4
+            for channel in 4
+            {
+                image.pixels[at + channel] = cast(u8, x)
+                image.pixels[at + 4 + channel] = cast(u8, y)
+                image.pixels[at + 2048 + channel] = cast(u8, (x * channel) & 255)
+                image.pixels[at + 2052 + channel] = cast(u8, (y + 73 * channel) & 255)
+            }
+        }
+    }
+
+    let curve = SrgbCurve.create()
+    let result = halve(ref image, ref curve, true)
+    for y in 256
+    {
+        for x in 256
+        {
+            let at = (y * 2 * 512 + x * 2) * 4
+            for channel in 3
+            {
+                let i = at + channel
+                let sum = curve.toLinear[image.pixels[i]] + curve.toLinear[image.pixels[i + 4]] +
+                          curve.toLinear[image.pixels[i + 2048]] + curve.toLinear[image.pixels[i + 2052]]
+                let expected = curve.toCode[cast(u64, Math.round(sum * 1024))]
+                Swag.require(result.pixels[(y * 256 + x) * 4 + channel] == expected)
+            }
+        }
+    }
+}
+
+// Check the last pixel of each complete alpha batch, the first of the
+// next batch, the partial SIMD batch and the scalar tail.
+#test
+{
+    var cook = TextureCook.create(true, .Bc7, linearLight: false)
+    cook.candidate = .Bc1
+    var image = Pixel.Image.create(529, 1, .RGBA8)
+    Memory.set(image.pixels.storage(), 255, image.pixels.count)
+    for pixel in [255_u32, 256, 511, 512, 527, 528]
+    {
+        image.pixels[pixel * 4 + 3] = 254
+        let changed = expect cook.cook(image)
+        Swag.require(changed.format == .Bc7)
+        image.pixels[pixel * 4 + 3] = 255
+    }
+
+    let opaque = expect cook.cook(image)
+    Swag.require(opaque.format == .Bc1)
+}

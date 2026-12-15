@@ -1,0 +1,215 @@
+#global private
+
+using Core, Core.Math, Assets
+
+// Two independently cooked blocks. A changed placement invalidates just one
+// block, even when both use the same source. A warm export survives cache removal.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "release.hlod")
+    files.names.add("release.hlod")
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    let options = CookOptions{directory: cache, racyWindow: 0}
+    var stats: Cook.CacheStats
+    var scene = texturedSquares(2, {})
+    var leaves: [2] HlodCell
+    leaves[1].origin = {2, 0}
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    leaves[1].placements.add(StreamCellPlacement{0, Matrix4x4.createTranslation({4, 0, 0})})
+    leaves[1].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
+    let cold = expect scene.buildHlodLevel(leaves, 128, ratio: 1, cook: options, cookStats: ref stats)
+    Swag.require(stats.misses == 2 and stats.published == 2 and not stats.localHits)
+    let warm = expect scene.buildHlodLevel(leaves, 128, ratio: 1, cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 2 and not stats.misses and not stats.published)
+    Swag.require(cold[0].placements[0].mesh == 2 and warm[0].placements[0].mesh == 4)
+    Swag.require(scene.meshes[5].primitives.count == 2 and scene.meshes[5].primitives[1].material == 1)
+    Swag.require(scene.meshes[5].primitives[0].positions[0].x == 3)
+
+    leaves[1].placements[0].transform = Matrix4x4.createTranslation({8, 0, 0})
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 1 and stats.misses == 1 and stats.published == 1)
+    Swag.require(scene.meshes[7].primitives[0].positions[0].x == 7)
+    scene.meshes[1].primitives[0].positions[0].y = -3
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 1 and stats.misses == 1)
+    Swag.require(scene.meshes[9].primitives[1].positions[0].y == -3)
+    let exported = expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 2 and not stats.misses)
+    Swag.require(scene.meshes[exported[0].placements[0].mesh].primitives[0].positions.isEmpty())
+    expect Directory.delete(cache, true)
+    let mesh = expect scene.buildHlod(exported[1].placements.toSlice(), ratio: 1, cook: {enabled: false})
+    Swag.require(mesh.primitives.count == 2 and mesh.primitives[1].positions[0].y == -3)
+}
+
+// Deferred sources are identified by their content and recipe, independent of
+// the source directory. Invalid entries are repaired through the standard cache.
+#test
+{
+    var files = documentFiles()
+    var copy = documentFiles()
+    let first = writeSpheresDocument(ref files, 1, 2)
+    let second = writeSpheresDocument(ref copy, 1, 2)
+    let source = expect Scene.load(first.toString(), {deferMeshBuffers: true})
+    let other = expect Scene.load(second.toString(), {deferMeshBuffers: true})
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    let options = CookOptions{directory: cache, racyWindow: 0}
+    var stats: Cook.CacheStats
+    let placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
+    let cold = expect source.buildHlod(placements, cook: options, cookStats: ref stats)
+    Swag.require(stats.published == 1 and stats.misses == 1)
+    let warm = expect other.buildHlod(placements, cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 1 and not stats.misses)
+    Swag.require(cold.primitives[0].indices.toSlice() == warm.primitives[0].indices.toSlice())
+    let packs = expect Directory.enumerateFiles(cache, ".swagpack")
+    Swag.require(packs.count == 1)
+    discard expect File.writeAllText(packs[0].fullName, "damaged")
+    let repaired = expect other.buildHlod(placements, cook: options, cookStats: ref stats)
+    Swag.require(stats.published == 1 and repaired.primitives[0].indices.toSlice() == cold.primitives[0].indices.toSlice())
+    discard expect other.buildHlod(placements, cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 1 and not stats.published)
+    discard expect other.buildHlod(placements, ratio: 0.5, cook: options, cookStats: ref stats)
+    Swag.require(stats.misses == 1)
+    discard expect other.buildHlod(placements, maxError: 0.01, cook: options, cookStats: ref stats)
+    Swag.require(stats.misses == 1)
+    discard expect other.buildHlod(placements, cook: {directory: cache, meshes: false}, cookStats: ref stats)
+    Swag.require(not stats.localHits and not stats.published and not stats.misses)
+}
+
+// Two build machines share geometry. A read-only consumer copies the pack
+// locally, then builds an edited block without publishing when onDemand is off.
+#test
+{
+    let first = cookDirectory()
+    defer catch Directory.delete(first, true)
+    let second = cookDirectory()
+    defer catch Directory.delete(second, true)
+    let shared = cookDirectory()
+    defer catch Directory.delete(shared, true)
+    let scene = texturedSquares(1, {})
+    var placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
+    var stats: Cook.CacheStats
+    discard expect scene.buildHlod(placements, cook: {directory: first, shared: shared}, cookStats: ref stats)
+    Swag.require(stats.published == 1)
+    let options = CookOptions{directory: second, shared: shared, sharedAccess: .Read, onDemand: false}
+    discard expect scene.buildHlod(placements, cook: options, cookStats: ref stats)
+    Swag.require(stats.sharedHits == 1 and not stats.localHits)
+    discard expect scene.buildHlod(placements, cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 1 and not stats.sharedHits)
+    placements[0].transform = Matrix4x4.createTranslation({5, 0, 0})
+    for 2
+    {
+        let local = expect scene.buildHlod(placements, cook: options, cookStats: ref stats)
+        Swag.require(stats.misses == 1 and not stats.published and not stats.sharedPublished)
+        Swag.require(local.primitives[0].positions[0].x == 4)
+    }
+}
+
+// Disk builds keep only a reference to each cached block. Combining that
+// reference with a fresh block must reproduce an uncached export byte for byte.
+#test
+{
+    var files = documentFiles()
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    let options = CookOptions{directory: cache}
+    var stats: Cook.CacheStats
+    var scene = texturedSquares(2, {})
+    var leaves: [2] HlodCell
+    leaves[1].origin = {2, 0}
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    leaves[0].placements.add(StreamCellPlacement{1, Matrix4x4.createTranslation({4, 0, 0})})
+    leaves[1].placements.add(StreamCellPlacement{1, Matrix4x4.createTranslation({8, 0, 0})})
+    discard expect scene.buildHlod(leaves[0].placements.toSlice(), ratio: 1, cook: options)
+    scope
+    {
+        var build: HlodBuild
+        expect build.addGroup(scene.meshes.count, leaves[0].placements.toSlice())
+        let planned = expect build.finish(ref scene, 1, Swag.F32.Max, options, ref stats, disk: true)
+        Swag.require(planned[0].partCount == 2 and planned[0].mesh.primitives.isEmpty())
+    }
+
+    let reference = Path.combine(files.directory, "direct.hlod")
+    let mixed = Path.combine(files.directory, "mixed.hlod")
+    let warm = Path.combine(files.directory, "warm.hlod")
+    files.names.add("direct.hlod")
+    files.names.add("mixed.hlod")
+    files.names.add("warm.hlod")
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: reference.toString(), cook: {enabled: false})
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: mixed.toString(), cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 1 and stats.published == 1)
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: warm.toString(), cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 2 and not stats.misses)
+    let directBytes = expect File.readAllBytes(reference.toString())
+    let mixedBytes = expect File.readAllBytes(mixed.toString())
+    let warmBytes = expect File.readAllBytes(warm.toString())
+    Swag.require(directBytes.toSlice() == mixedBytes.toSlice() and mixedBytes.toSlice() == warmBytes.toSlice())
+}
+
+// A valid index can still point to damaged geometry. The deferred read must
+// discard its partial file, rebuild the block and publish a usable export.
+#test
+{
+    var files = documentFiles()
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    let options = CookOptions{directory: cache}
+    var stats: Cook.CacheStats
+    var scene = texturedSquares(1, {})
+    var leaves: [1] HlodCell
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, cook: options)
+    let packs = expect Directory.enumerateFiles(cache, ".swagpack")
+    Swag.require(packs.count == 1)
+    let path = packs[0].fullName
+    let index = expect Streaming.Pack.Index.load(path)
+    var bytes = expect File.readAllBytes(path)
+    bytes[index.chunk(0).fileOffset] ^= 1
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+
+    let dest = Path.combine(files.directory, "repaired.hlod")
+    files.names.add("repaired.hlod")
+    let restored = expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: dest.toString(), cook: options, cookStats: ref stats)
+    Swag.require(stats.published == 1)
+    let proxy = expect scene.buildHlod(restored[0].placements.toSlice(), ratio: 1, cook: {enabled: false})
+    Swag.require(proxy.primitives[0].indices.count == 6)
+    let entries = expect Directory.enumerateFiles(files.directory, ".tmp")
+    Swag.require(entries.isEmpty())
+}
+
+// The last source can contribute several primitives and several placements.
+// A cold disk build must publish a complete block once and drop its geometry.
+#test
+{
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    let options = CookOptions{directory: cache}
+    var stats: Cook.CacheStats
+    var scene = texturedSquares(3, {})
+    scene.meshes[1].primitives.add(scene.meshes[2].primitives[0])
+    let placements: [3] StreamCellPlacement = [
+        {0, Matrix4x4.createIdentity()},
+        {1, Matrix4x4.createTranslation({4, 0, 0})},
+        {1, Matrix4x4.createTranslation({8, 0, 0})}]
+    var build: HlodBuild
+    expect build.addGroup(scene.meshes.count, placements)
+    expect build.addGroup(scene.meshes.count, placements[0 until 1])
+    let owned = expect build.finish(ref scene, 1, Swag.F32.Max, {directory: cache, onDemand: false}, ref stats, disk: true)
+    Swag.require(stats.misses == 2 and not stats.published)
+    Swag.require(owned[0].mesh.primitives.count == 3 and owned[1].mesh.primitives.count == 1)
+
+    let cold = expect build.finish(ref scene, 1, Swag.F32.Max, options, ref stats, disk: true)
+    Swag.require(stats.misses == 2 and stats.published == 2 and not stats.localHits)
+    for ref block, index in cold
+    {
+        Swag.require(block.mesh.primitives.isEmpty() and block.partCount == owned[index].mesh.primitives.count)
+        Swag.require(File.exists(block.cachePath.toString()))
+    }
+
+    let warm = expect scene.buildHlod(placements, ratio: 1, cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 1 and not stats.published)
+    Swag.require(warm.primitives.count == 3 and warm.primitives[2].indices.count == 12)
+    Swag.require(warm.primitives[2].positions[4].x == 7)
+}

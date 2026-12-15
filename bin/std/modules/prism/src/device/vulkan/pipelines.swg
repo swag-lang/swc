@@ -177,6 +177,18 @@ impl VulkanDevice
         return vulkanSource(text, .prelude)
     }
 
+    // Returns a task or mesh stage of Prism GLSL as the device compiles it: the device's version
+    // line, the mesh shader extension and the prelude, then the text.
+    mtd meshStageText(text: string)->String fail
+    {
+        if not .meshShaders
+        {
+            fail Errors.BadParameterError{"the device has no mesh shaders"}
+        }
+
+        return vulkanSource(text, .meshPrelude)
+    }
+
     // Returns the cook source of a stage whose text [[VulkanDevice.stageText]] returned.
     mtd stageSource(glsl: string, stage: Vulkan.Shader.Stage, fileName: string)->Vulkan.Shader.Source
     {
@@ -278,9 +290,28 @@ impl VulkanDevice
     // Compiles the variant of `pipeline` for a pass of these formats.
     mtd createVariant(pipeline: *VulkanPipeline, colors: VulkanPassFormats, samples: u32, depth: bool)->VkPipeline fail
     {
-        let stages: [2] VkPipelineShaderStageCreateInfo = [
-            {stage: .VK_SHADER_STAGE_VERTEX_BIT,   module: pipeline.vertex,   pName: "main".buffer},
-            {stage: .VK_SHADER_STAGE_FRAGMENT_BIT, module: pipeline.fragment, pName: "main".buffer}]
+        // A mesh pipeline runs its task stage, when it has one, and its mesh stage in place of the
+        // vertex stage, and reads no vertex input.
+        let meshed = pipeline.mesh != cast(VkShaderModule, 0)
+        var stages: [3] VkPipelineShaderStageCreateInfo
+        var stageCount = 0_u32
+        if meshed
+        {
+            if pipeline.task != cast(VkShaderModule, 0)
+            {
+                stages[stageCount] = {stage: .VK_SHADER_STAGE_TASK_BIT_EXT, module: pipeline.task, pName: "main".buffer}
+                stageCount += 1
+            }
+
+            stages[stageCount] = {stage: .VK_SHADER_STAGE_MESH_BIT_EXT, module: pipeline.mesh, pName: "main".buffer}
+        }
+        else
+        {
+            stages[stageCount] = {stage: .VK_SHADER_STAGE_VERTEX_BIT, module: pipeline.vertex, pName: "main".buffer}
+        }
+
+        stages[stageCount + 1] = {stage: .VK_SHADER_STAGE_FRAGMENT_BIT, module: pipeline.fragment, pName: "main".buffer}
+        stageCount += 2
 
         // One binding per vertex buffer slot the attributes read; strides are dynamic.
         var bindings:   Array!{VkVertexInputBindingDescription}
@@ -388,10 +419,8 @@ impl VulkanDevice
         with var info: VkGraphicsPipelineCreateInfo
         {
             .pNext               = ref rendering
-            .stageCount          = 2
+            .stageCount          = stageCount
             .pStages             = stages.buffer
-            .pVertexInputState   = ref vertexInput
-            .pInputAssemblyState = ref assembly
             .pViewportState      = ref viewport
             .pRasterizationState = ref raster
             .pMultisampleState   = ref multisample
@@ -399,6 +428,12 @@ impl VulkanDevice
             .pColorBlendState    = ref blend
             .pDynamicState       = ref dynamic
             .layout              = pipeline.layout
+        }
+
+        if not meshed
+        {
+            info.pVertexInputState   = ref vertexInput
+            info.pInputAssemblyState = ref assembly
         }
 
         var result: VkPipeline
@@ -443,18 +478,25 @@ impl VulkanDevice
 
         // The version line and the prelude every stage starts with, for the features of the device.
         // The features also enter every shader key, apart from the text they select.
-        .shaderFeatures = Format.toString("storageImages=% rayQuery=%", .storageImages, .rayQuery)
-        .prelude        = String.from(.rayQuery ? "#version 460\n" : "#version 450\n")
-        .prelude        += VulkanPrelude
+        // The task and mesh stages declare their extension before the declarations.
+        let version = .rayQuery ? "#version 460\n" : "#version 450\n"
+        var body    = String.from(VulkanPrelude)
         if .storageImages
         {
-            .prelude += VulkanImagePrelude
+            body += VulkanImagePrelude
         }
 
         if .rayQuery
         {
-            .prelude += VulkanRayQueryPrelude
+            body += VulkanRayQueryPrelude
         }
+
+        .shaderFeatures = Format.toString("storageImages=% rayQuery=%", .storageImages, .rayQuery)
+        .prelude        = String.from(version)
+        .prelude        += body
+        .meshPrelude    = String.from(version)
+        .meshPrelude    += "#extension GL_EXT_mesh_shader : require\n"
+        .meshPrelude    += body
 
         var probe = .prelude
         if .storageImages
@@ -479,7 +521,15 @@ impl VulkanDevice
             reflections[index] = try Vulkan.Shader.Reflection.parse(words.toSlice())
         }
 
-        let layout = try Vulkan.Shader.Layout.merge(reflections)
+        // The task and mesh stages see the tables and the push constants as the others do. They
+        // are added to the layout rather than probed, so that a program whose baked shaders hold no
+        // mesh stage still opens.
+        var layout = try Vulkan.Shader.Layout.merge(reflections)
+        if .meshShaders
+        {
+            layout.addStages(.Task | .Mesh)
+        }
+
         var counts: Array!{RuntimeDescriptorCount}
         var sizes:  Array!{VkDescriptorPoolSize}
         for binding in layout.bindings

@@ -410,3 +410,96 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     let pages = canonicalMeshPositions!{true}(points)
     Swag.require(pages.toSlice() == Merged[0 to])
 }
+
+// Alternate the attribute copy used by each strip. Every interior row is
+// a seam, and each side must keep exactly its two horizontal neighbours.
+#test
+{
+    const Side = 12_u32
+    const Stride = Side + 1
+    const Plane = Stride * Stride
+    var points: Array!{Vector3}
+    for 2
+    {
+        for y in Stride
+        {
+            for x in Stride
+            {
+                points.add(Vector3{cast(f32, x), cast(f32, y), 0})
+            }
+        }
+    }
+
+    var indices: Array!{u32}
+    for y in Side
+    {
+        for x in Side
+        {
+            let a = (y % 2) * Plane + y * Stride + x
+            let b = a + Stride
+            indices.add([a, a + 1, b + 1, a, b + 1, b])
+        }
+    }
+
+    var mesh = MeshSimplifier.create(points.toSlice(), indices.toSlice())
+    Swag.require(mesh.reduce(indices.count - 6, 0))
+    for copy in 2
+    {
+        for y in 1_u32 until Side
+        {
+            for x in 1_u32 until Side
+            {
+                let vertex = copy * Plane + y * Stride + x
+                let start = mesh.seamFirsts[vertex]
+                Swag.require(mesh.seamFirsts[vertex + 1] == start + 2)
+                Swag.require(mesh.seamEnds[start] == vertex - 1)
+                Swag.require(mesh.seamEnds[start + 1] == vertex + 1)
+            }
+        }
+    }
+
+    Swag.require(mesh.reduce(indices.count / 2, 0))
+    Swag.require(mesh.error() == 0)
+}
+
+// Invalid, degenerate and trailing corners are skipped in both paths.
+// A caller lock must still apply to the same position.
+#test
+{
+    const Points: [6] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0},
+                                 {0, 0, 1}, {2, 2, 2}, {2, 2, 2}]
+    const Faces: [12] u32 = [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]
+    const Input: [20] u32 = [0, 2, 1, 0, 1, 3, 2, 2, 3, 1, 2, 3, 9, 2, 0, 2, 0, 3, 0, 1]
+    const Locks: [4] bool = [false, true, false, false]
+    for count in [4_u64, 6]
+    {
+        var mesh = MeshSimplifier.withPositions(Points[0 until count])
+        mesh.initTriangles(Input, Locks)
+        Swag.require(mesh.triangles() == Faces[0 to])
+        Swag.require(mesh.locked.toSlice()[0 until 4] == Locks[0 to])
+        Swag.require(mesh.quadrics[0].w > 0)
+    }
+}
+
+// Count only retained faces, using canonical IDs for split positions and
+// face numbers in the compacted index buffer. Vertex 3 is never referenced.
+#test
+{
+    const Points: [6] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0},
+                                 {5, 5, 5}, {0, 0, 1}, {0, 0, 0}]
+    const Input: [17] u32 = [0, 1, 5, 5, 1, 2, 4, 7, 2, 0, 2, 4, 1, 4, 5, 2, 0]
+    const Offsets: [7] u32 = [0, 3, 5, 7, 7, 9, 9]
+    const Adjacent: [9] u32 = [0, 1, 2, 0, 2, 0, 1, 1, 2]
+    let rejected = MeshSimplifier.create(Points, Input[0 until 5])
+    Swag.require(rejected.triangles().count == 0 and rejected.adjacency.isEmpty())
+    Swag.require(rejected.firsts.count == Points.count + 1)
+    for offset in rejected.firsts
+    {
+        Swag.require(offset == 0)
+    }
+
+    let mesh = MeshSimplifier.create(Points, Input)
+    Swag.require(mesh.triangles().count == 9)
+    Swag.require(mesh.firsts.toSlice() == Offsets[0 to])
+    Swag.require(mesh.adjacency.toSlice() == Adjacent[0 to])
+}

@@ -66,6 +66,22 @@ impl Layout
         return result
     }
 
+    // Makes every binding and the push constants visible to `stages` as well, such as the task and
+    // mesh stages of a device that shares one layout with pipelines whose stages no reflection
+    // merged covered.
+    mtd addStages(stages: StageFlags)
+    {
+        for ref binding in .bindings
+        {
+            binding.stages |= stages
+        }
+
+        if .pushConstants.size
+        {
+            .pushConstants.stages |= stages
+        }
+    }
+
     private mtd find(set, binding: u32)->maybe *Binding
     {
         for ref existing in .bindings where existing.set == set and existing.binding == binding

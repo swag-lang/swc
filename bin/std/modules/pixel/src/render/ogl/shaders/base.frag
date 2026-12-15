@@ -255,32 +255,38 @@ vec4 samplePaint(vec2 paintPos, vec2 uv)
     if(paintType < 2.5)
         return sampleTexture(paintPos, uv);
 
+    // Share the stop lookup across all gradient shapes. Drivers can inline the
+    // entire interval search at each call site.
+    float t;
     if(paintType < 3.5)
     {
         vec2  axis = gradientEnd - gradientStart;
         float len2 = dot(axis, axis);
-        float t    = len2 <= 0.000001 ? 0.0 : dot(paintPos - gradientStart, axis) / len2;
-        return sampleGradientStops(t);
+        t = len2 <= 0.000001 ? 0.0 : dot(paintPos - gradientStart, axis) / len2;
     }
-
-    if(paintType < 4.5)
+    else if(paintType < 4.5)
     {
-        vec2  delta  = paintPos - gradientStart;
-        vec2  local  = vec2(dot(delta, radialTransform.xy), dot(delta, radialTransform.zw));
+        vec2 delta = paintPos - gradientStart;
+        vec2 local = vec2(dot(delta, radialTransform.xy), dot(delta, radialTransform.zw));
         if(any(notEqual(radialFocus.xy, vec2(0.0))))
         {
-            float t = radialFocalPosition(local);
-            return t < 0.0 ? vec4(0.0) : sampleGradientStops(t);
+            t = radialFocalPosition(local);
+            if(t < 0.0)
+                return vec4(0.0);
         }
-
-        float radius = max(gradientRadius.y - gradientRadius.x, 0.000001);
-        float t      = (length(local) - gradientRadius.x) / radius;
-        return sampleGradientStops(t);
+        else
+        {
+            float radius = max(gradientRadius.y - gradientRadius.x, 0.000001);
+            t = (length(local) - gradientRadius.x) / radius;
+        }
+    }
+    else
+    {
+        float span = gradientAngles.y - gradientAngles.x;
+        span = abs(span) <= 0.000001 ? 6.28318530718 : span;
+        float angle = atan(paintPos.y - gradientStart.y, paintPos.x - gradientStart.x);
+        t = (angle - gradientAngles.x) / span;
     }
 
-    float span  = gradientAngles.y - gradientAngles.x;
-    span        = abs(span) <= 0.000001 ? 6.28318530718 : span;
-    float angle = atan(paintPos.y - gradientStart.y, paintPos.x - gradientStart.x);
-    float t     = (angle - gradientAngles.x) / span;
     return sampleGradientStops(t);
 }

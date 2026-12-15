@@ -35,7 +35,7 @@ struct FrameRecord
     uvec4 environmentSamplers;
     vec4  environmentSun;           // Direction toward the sun and its disk (sundisk.glsl).
     vec4  environmentSunDisk;
-    uvec4 transmissionSource;       // Opaque scene color, mip-chained, and its sampler; zero for none.
+    uvec4 transmissionSource;       // Transmission texture and sampler, then the linear backdrop RGB in UNORM16.
     uvec4 previousTransforms;       // Previous model transform of each instance slot, for the G-buffer pass.
 };
 
@@ -66,6 +66,10 @@ PRISM_PUSH_CONSTANTS
 #endif
 #ifdef PRISM_VISIBILITY_PUSH
     uvec4 visibility;        // Visibility buffer texture, buffer table entry of its draws, permutation resolved, then an unused word (Prism.VisibilityResolveConstants).
+    uvec4 visibilityRaster;  // Buffer table entries of the 64-bit visibility buffer, zero without software rasterization, and of its chunks, then its width and an unused word.
+#endif
+#ifdef PRISM_MESH_PUSH
+    uvec4 meshClusters;      // Buffer table entry of the frame's clusters, first record of the run, its length, then an unused word (Prism.MeshForwardConstants).
 #endif
 } prismPush;
 #define PRISM_PUSH_DECLARED 1
@@ -119,6 +123,14 @@ uint drawInstance()
     if (prismPush.drawSlots == 0u)
         return prismPush.drawIndex;
     return prismBuffer(prismDrawSlots, prismPush.drawSlots).slots[prismPush.drawIndex + uint(gl_InstanceIndex)];
+}
+#elif defined(PRISM_FORWARD_MESH)
+// A mesh stage reads the instance of each cluster from its record and hands it to each vertex.
+layout(location = 15) flat out uint prismDrawInstance[];
+
+uint drawInstance()
+{
+    return prismPush.drawIndex;
 }
 #elif defined(PRISM_FORWARD_FRAGMENT)
 layout(location = 15) flat in uint prismDrawInstance;

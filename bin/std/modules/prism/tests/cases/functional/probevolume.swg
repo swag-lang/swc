@@ -106,6 +106,40 @@ using Core, Core.Math
     Swag.require(volume.origins[0][2] < origin[2])
 }
 
+// A narrow view down a deep hall must cover the far wall even with a small field of view.
+// The outer grid changes scale after a sustained move and invalidates only its own tiles.
+#test
+{
+    var volume: ProbeVolume
+    volume.setLayout({})
+    let room = ProbeFocus{{0, 0, -6}, 8, 4, 6}
+    let hall = ProbeFocus{{0, 0, -120}, 32, 24, 120}
+    volume.adapt(room)
+    volume.follow({})
+    var before, after: GpuProbeVolume
+    volume.fillConstants(ref before, {}, 1)
+    volume.adapt(hall)
+    Swag.require(volume.spacing[2] == 4)
+    for 8
+    {
+        volume.adapt(hall)
+        volume.follow({})
+    }
+
+    volume.fillConstants(ref after, {}, 2)
+    Swag.require(volume.spacing[2] > 4 and volume.spacing[1] == 1)
+    Swag.require(before.cascades[22] != after.cascades[22] and before.cascades[14] == after.cascades[14])
+    let first = cast(f32, volume.origins[2][2]) * volume.spacing[2]
+    Swag.require(first < hall.center.z and first + 15 * volume.spacing[2] > 0)
+    for 8
+    {
+        volume.adapt(room)
+        volume.follow({})
+    }
+
+    Swag.require(volume.spacing[2] == 4 and not volume.needsLayout({}))
+}
+
 // Probe updates use the software BVH when ray queries are unavailable, but still need compute
 // shaders, storage buffers and storage textures.
 #test

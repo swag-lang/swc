@@ -109,3 +109,52 @@ using Core, Core.Math
         }
     }
 }
+
+// A regional index with 1,024 distinct proxies. Reopen it with no source meshes
+// and rebuild one far block from just its own range.
+#[Swag.TestTag("stress")]
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "far.hlod")
+    files.names.add("far.hlod")
+    scope
+    {
+        let source = writeSpheresDocument(ref files, 1, 2)
+        var catalog = expect Scene.load(source.toString(), {deferMeshBuffers: true})
+        var leaves: Array!{HlodCell}
+        for index in 4096
+        {
+            let x = Swag.S32.Max - 63 + cast(s32, index % 64)
+            let z = Swag.S32.Min + cast(s32, index / 64)
+            var leaf = HlodCell{WorldCell{x, z}}
+            let transform = Matrix4x4.createTranslation({0, cast(f32, index) * 0.125, 0})
+            leaf.placements.add(StreamCellPlacement{0, transform})
+            leaves.add(#move leaf)
+        }
+
+        let built = expect catalog.buildHlodLevel(leaves.toSlice(), 128, storagePath: path.toString())
+        Swag.require(built.count == 1024 and catalog.meshes.count == 1025)
+    }
+
+    var scene: Scene
+    var limited: Swag.Error
+    discard catch scene.loadHlodLevel(path.toString(), 128, maxIndexBytes: 4096) into limited
+    Swag.require(not limited.isEmpty() and scene.meshes.isEmpty())
+    let blocks = expect scene.loadHlodLevel(path.toString(), 128)
+    Swag.require(blocks.count == 1024 and scene.meshes.count == 1024)
+    var payload: u64
+    for ref mesh in scene.meshes
+    {
+        let part = ref mesh.primitives[0]
+        Swag.require(part.positions.isEmpty() and part.indices.isEmpty() and part.deferred.ranges.count == 1)
+        payload += part.deferred.ranges[0].size
+    }
+
+    let first = ref scene.meshes[0].primitives[0].deferred.ranges[0]
+    Swag.require(first.offset * 32 < payload)
+    let last = ref blocks[1023]
+    Swag.require(last.origin.x == Swag.S32.Max - 1 and last.origin.z == Swag.S32.Min + 62)
+    let mesh = expect scene.buildHlod(last.placements.toSlice(), ratio: 1)
+    Swag.require(mesh.primitives[0].bounds().min.y > 490)
+}

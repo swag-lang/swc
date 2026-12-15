@@ -18,8 +18,8 @@ enum ProbeDebugView
 // Diffuse indirect light comes from volumes of irradiance probes around the camera, after Dynamic
 // Diffuse Global Illumination (Majercik et al., 2019 and 2021). Each cascade is a grid of
 // `probeCounts` probes. With `probeSpacing` zero, the renderer concentrates the finest grid
-// on surfaces in view, between one centimeter and one meter per cell. With multiple grids the
-// outermost keeps its reach as the view changes. A positive value fixes the finest spacing
+// on surfaces in view, between one centimeter and one meter per cell. With three or more grids
+// the last grid expands to reach distant surfaces. A positive value fixes the finest spacing
 // in meters and each successive grid doubles it. The grids are centered
 // on the scene on axes where it fits, or scrolled by whole probes along larger axes as the
 // camera moves. A frame traces `raysPerProbe` rays from
@@ -126,6 +126,8 @@ internal struct ProbeVolume
     automatic:    bool
     level:        u32             // Number of halvings from the initial spacing of the focused grid.
     pendingLevel: u32
+    outerLevel:   u32             // Doublings of the last grid to cover distant visible surfaces.
+    pendingOuter: u32
     stableFrames: u32
     origins:      [4] [3] s32     // World grid coordinate of the first probe of each cascade.
     frame:        u32             // Frames since the layout was set.
@@ -185,6 +187,9 @@ internal impl ProbeVolume
         .automatic    = false
         .baseSpacing  = wanted.probeSpacing
         .level        = 0
+        .pendingLevel = 0
+        .outerLevel   = 0
+        .pendingOuter = 0
         .stableFrames = 0
         for cascade in MaxCascades
         {
@@ -213,7 +218,7 @@ internal impl ProbeVolume
     // Fit the center of the image with room for interpolation. Use discrete
     // scales and insist on a sustained change outside the current scale's
     // dead band. Keep a camera grid at the scene pitch when there are at
-    // least three cascades, and never rescale the outermost grid.
+    // least three cascades. Expand the last grid for views wider than its footprint.
     mtd adapt(focus: ProbeFocus)
     {
         .focus = focus
@@ -244,9 +249,32 @@ internal impl ProbeVolume
             pitch *= 2
         }
 
-        if level != .pendingLevel
+        var outer = .outerLevel
+        let last = .cascadeCount - 1
+        if .cascadeCount >= 3 and .counts[2] > 4
+        {
+            // Reserve interpolation cells at both ends. Include depth for narrow views
+            // down a hall where the center can lie well beyond the camera grid.
+            let span = Math.max(focus.width, focus.depth) / cast(f32, Math.min(.counts[0], .counts[2]) - 4)
+            let required = Math.max(span, vertical)
+            var coarse = .spacing[last]
+            while outer < 16 and required > coarse
+            {
+                outer += 1
+                coarse *= 2
+            }
+
+            while outer and required < coarse * 0.4
+            {
+                outer -= 1
+                coarse *= 0.5
+            }
+        }
+
+        if level != .pendingLevel or outer != .pendingOuter
         {
             .pendingLevel = level
+            .pendingOuter = outer
             .stableFrames = 0
         }
 
@@ -258,6 +286,11 @@ internal impl ProbeVolume
 
         .level      = level
         .spacing[0] = Math.max(0.01, .baseSpacing / cast(f32, 1 << level))
+        if .cascadeCount >= 3
+        {
+            .outerLevel    = outer
+            .spacing[last] = .baseSpacing * cast(f32, 1 << (last + outer))
+        }
     }
 
     // Pins each axis that can cover `bounds` with a full interpolation cell on both ends.
@@ -272,7 +305,12 @@ internal impl ProbeVolume
         for cascade in .cascadeCount
         {
             let spacing        = .spacing[cascade]
-            let target = .focus.width > 0 and cascade == 0 ? .focus.center : eye
+            var target = .focus.width > 0 and cascade == 0 ? .focus.center : eye
+            if .outerLevel and cascade + 1 == .cascadeCount and .focus.width > 0
+            {
+                target = (eye + .focus.center) * 0.5
+            }
+
             let point: [3] f32 = [target.x, target.y, target.z]
             for axis in 3
             {
@@ -480,7 +518,8 @@ internal impl ProbeVolume
 
             result.cascades[base + 4] = cast #bit (u32, .spacing[cascade])
             result.cascades[base + 5] = cast #bit (u32, 1 / Math.max(.spacing[cascade], 1e-6))
-            result.cascades[base + 6] = cascade == 0 ? .level << 24 : 0
+            let scale = cascade == 0 ? .level : (cascade + 1 == .cascadeCount ? .outerLevel : 0)
+            result.cascades[base + 6] = scale << 24
             result.cascades[base + 7] = cast #bit (u32, .baseSpacing)
         }
     }

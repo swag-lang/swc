@@ -215,10 +215,58 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `renderer.meshcook.swg` times the hierarchy and the classic levels separately. Stable
   byte passes and reuse of triangle adjacency reduced them further to 308 ms and 387 ms
   respectively. See [CPU cooking measurements](../docs/reports/prism/cooking.md).
-- Next: shrink close-view reads further. Read only the children of a refined group that lie in
-  view (each page part its own chunk, residency per cluster, a group refined when its children
-  in view are resident), or try a tighter grouping, such as a graph partition that keeps the
-  products of one group together. Groups of 4 clusters were tried: the 41,472-triangle waves
+- Outcome: with `RenderSettings.gpuCulling` while meshes stream, the camera's cluster cut runs on
+  the GPU (`gpuclustercut.swg`, `shaders/clustercut.comp`). `ClusterCutTables` holds every
+  hierarchy as flat group, parent and cluster records, and per mesh one residency word per group
+  (resident and every ancestor resident) and a placement (first index, pool chunk) per cluster;
+  a page arriving or leaving rewrites only its mesh's words. One workgroup per (instance, view)
+  computes each group's own value, raises parents level by level with `atomicMax`, forces the
+  root, and appends the drawn clusters. Pages go to `ClusterPagePool`, shared chunk buffers of
+  128 Ki vertices and 512 Ki indices per vertex layout with first-fit runs, so each drawn cluster
+  becomes one record of an indexed indirect draw with a count (`DrawIndexedIndirectCount`,
+  `DeviceFeatures.indirectCount`, which also needs `drawIndirectFirstInstance`) per primitive,
+  mirroring and chunk, drawn by the depth prepass, the G-buffer pass and the forward pass. The
+  "fewer than two thirds of the classic level's indices" rule uses wanted indices the GPU counts
+  and the CPU reads back when the frame slot completes, so it lags by the frames in flight; an
+  instance not yet measured draws clusters, and one keeping its classic level is still measured.
+  Deformed instances, page demand (`measureMeshDemand`), shadow casters, picking and the
+  visibility buffer keep the CPU cut. On lavapipe, `clustercut.swg` compares 168 views of the
+  waves under 5 residency patterns with the CPU: in devmode all 47,040 group values are
+  bit-equal; in release 360 differ by at most about 1e-6 relative, because the release preset
+  contracts the CPU's multiply-adds, and all 30,402 drawn clusters and the 136 mixed cuts are
+  equal. `clusterdraws.swg` draws the waves close at full detail and at 1.5 units with a
+  one-pixel error after streaming settles: images are byte-identical to the CPU cluster path
+  (21 cluster draws on the CPU side) and no cluster is drawn by the CPU. Cost was not measured.
+- Outcome: clusters stream one by one. Each cluster is its own pack resource
+  (`clusters.<n>`, its own chunks; hierarchy layout 2, recipe "regions" 4), checked on read
+  against its record. The resident cut keeps a group refined while its parents are refined and
+  each of its children in the frustum is resident or replaced by its refined source group, the
+  greatest such set (`MeshClusterDag.keepResident`, also a fixpoint loop in the GPU cut); 48
+  random partial residencies of the waves stay watertight, on the CPU and, over 6 patterns, on
+  lavapipe. Demand is the children of the root, the clusters the wanted and resident cuts draw,
+  and the children in view of each frontier group, so detail refines step by step. The plan
+  keeps clusters by priority until one does not fit; clusters no view needs stay resident for
+  `MeshStreaming.retention` plans (120) as the least needed. Resident clusters are placed in the
+  shared `ClusterPagePool` (first fit with merged free runs, a chunk freed when empty), uploaded
+  in hierarchy order so siblings stay adjacent; fragmentation only splits merged draws. The GPU
+  cut reads a placement and a residency bit per cluster. Shadow views add their clusters to the next plan.
+- Outcome: the close 64x64 view of the waves reads 104,408 bytes in 11 clusters (the 7 it draws
+  and the 4 children of the root) in 1 draw and 1 index bind, against 829,304 bytes, 89
+  clusters, 4 draws and 3 binds with whole pages. Cold at 256x256: close 109,464 bytes against
+  1,180,632, middle 299,624 against 932,132, grazing 350,376 against 1,559,204 (1 draw against
+  12). Over 60 frames of motion (30 slides, 30 orbit steps) the cluster path read more than
+  pages in three of four views: close 64x64 262,260 against 102,828 (26 loads, at most 7 a
+  frame), close 256x256 372,048 against 560,872, middle 597,256 against 349,492, grazing 939,664
+  against 383,480 (86 loads, at most 18 a frame); cold plus motion stays below pages in all four.
+  Without retention, grazing motion read 1,947,984 bytes. On the 56-group, 434-cluster
+  hierarchy the wanted cut takes 7-10 us and the resident cut with its demand 4.5-8.4 us per
+  instance view (shared 4-core machine). The close shadow cascades cast 17,184 triangles,
+  4,224 of them from clusters; the two far cascades keep classic levels.
+- Next: under motion, prefetch the siblings in view of a needed cluster, or a margin around
+  the frustum, and weigh retention against the budget instead of a fixed plan count. Measure
+  chunk compression on resources of one cluster, compact pool chunks when merged draws split,
+  and time the fixpoint loop of the GPU cut on large scenes. Try a tighter grouping, such as a
+  graph partition that keeps the products of one group together. Groups of 4 clusters were tried: the 41,472-triangle waves
   then gave a cut with an edge shared by three triangles, with the old cut as with the new one,
   before the edge-hash fix of the cook; retest, and find the group that produces it if it stays. Share the vertices of
   a page between its clusters in the pack too: level-zero clusters take 1.84 MB against 1.51 MB
@@ -226,9 +274,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Merge cluster draws of a page across instances and pages (one arena per primitive and
   multi-draw indirect) once the forward cluster path meets the GPU-culled draw list.
   Measure cut error and page residency under camera motion on the close chessboard view of
-  Vitrine before moving cut selection, depth-pyramid occlusion (std.prism.023) and indirect
-  draw generation to compute. The data is ready for that: flat group and cluster tables,
-  parents as index runs, and one range per page. Measure the visibility-buffer resolve, mesh shaders where available, and compute
+  Vitrine, and the GPU cut's cost against the CPU's on a large scene and on Intel Arc. Move page
+  demand to the GPU (read back the refine values of each view instead of measuring on the CPU),
+  cut shadow casters and deformed instances there, test clusters against the depth pyramid, and
+  bound bucket capacity, which today reserves every cluster of every view for each chunk. Count
+  GPU cluster draws in the frame statistics, which see only the CPU's. Measure the visibility-buffer resolve, mesh shaders where available, and compute
   rasterization for subpixel triangles against the current forward passes (std.prism.028).
 - Outcome: with `RenderSettings.gpuCulling` (off by default) the draw table keeps a GPU copy of
   each slot's world box, mesh and mirroring, written from the world change log, with the local
@@ -312,6 +362,29 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   instances are logged when their counts grow. Freed slots in the middle of the arrays stay
   until reused: moving instances would need a handle-to-slot indirection, worth it only if a
   measured scene keeps many holes.
+- Outcome: with `RenderSettings.meshShaders` (off by default) on a device with
+  `VK_EXT_mesh_shader` (`DeviceFeatures.meshShaders`; Mesa 25.2 lavapipe has it), the depth
+  prepass and the opaque forward pass draw the opaque clusters of streamed meshes through task and
+  mesh stages: a run of consecutive cluster draws with one pipeline and material is one
+  `drawMeshTasks`. A task invocation tests a cluster's box against the frustum and launches one
+  mesh workgroup per meshlet of at most 64 triangles; the mesh stage reads vertices and indices
+  from storage entries of the page buffers and writes the outputs of `forward.vert`, so the
+  fragment stage is unchanged. The records come from the CPU cut. The device gained mesh pipelines
+  (`ShaderSources.glslTask`, `glslMesh`) and `drawMeshTasks`, `drawMeshTasksIndirect`,
+  `drawMeshTasksIndirectCount`. On lavapipe the 41,472-triangle waves drawn through the mesh
+  stages equal the indexed frame pixel for pixel (`meshshaders.swg`). Measured on lavapipe (a CPU
+  implementation; 4 cores shared with other test runs, load about 15, so the times are noisy),
+  640x480, mean of 40 frames: 9 clusters (1,728 triangles) took 9 draws indexed against 5,
+  GPU 124 ms against 138 ms (prepass 37.5 against 41.4 ms), profiled CPU jobs 0.71 against
+  0.95 ms; 41 clusters (7,872 triangles) took 23 draws against 5, GPU 210 against 211 ms
+  (prepass 56.7 against 65.3 ms), CPU jobs 2.37 against 2.26 ms. Lavapipe runs the task and mesh
+  stages on the CPU, so these say nothing about GPU hardware.
+- Next: mesh shaders. The task stage tests the frustum only: the cooked clusters carry no normal
+  cone, and the depth pyramid is not read. Frames with screen-space lighting or a visibility
+  buffer, deformed and crossfading draws, shadow views and the G-buffer pass keep indexed draws.
+  Feed the task stage from the GPU cut (`drawMeshTasksIndirectCount`) instead of CPU records,
+  and measure on hardware with more clusters in view; the larger-view run on lavapipe did not
+  settle within the test's time and was stopped.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
 - Evidence (lavapipe, 4 shared cores, load 10 to 14, 640x360, [report](../docs/reports/prism/lavapipe-clusters.md),
@@ -3705,6 +3778,39 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   temporal stability of contact shading on blended surfaces and of small reflected highlights,
   including layers with different motion. Coordinate motion and history changes with
   std.prism.034 and reserve a bounded path for the effects in std.prism.047.
+- Outcome (visibility buffer, software rasterization): `RenderSettings.softwareRaster` (off by
+  default; needs the visibility buffer, compute, indirect draws and 64-bit buffer atomics)
+  rasterizes small triangles in compute (`src/renderer/visibilityraster.swg`,
+  `shaders/visibilityraster.comp`). Each pixel of a 64-bit buffer holds the window depth bits
+  in its high word and a payload in its low word (a 25-bit chunk of 64 triangles of one draw,
+  the 6-bit triangle in the chunk and the face seen), and `atomicMin` keeps the nearest, the
+  first draw on a depth tie as the hardware `Less` test does. The compute pass takes the
+  triangles of undeformed, unmasked draws the resolve shades, culls those outside one plane
+  of the frustum and the back faces of single-sided ones, and rasterizes the triangles whose
+  box of pixel centers holds at most 32 of them (`VisibilityRaster.smallPixels`) with 8
+  subpixel bits and the top-left rule, with the depth the hardware writes in clip-control
+  [-1, 1]. Triangles that cross a plane of the frustum or are larger are appended to a tail
+  that one indirect draw adds to the `visibility` pass, beside the masked and other draws it
+  keeps; a merge folds that pass into the 64-bit buffer, a depth copy writes its depth into
+  the scene color, and the resolve reads the 64-bit buffer.
+  `tests/cases/integration/visibilityraster.swg` renders each fixture forward, through the
+  hardware visibility buffer and through software rasterization at thresholds of 0, 32 and
+  2^20 pixel centers, at 160x120 on lavapipe under the validation layer (zero messages): the
+  textured cube, NormalTangentMirrorTest, the masked fixture, the negative-scale fixture, the
+  rigged figure and a dense scene of 298,114 triangles (a faceted sphere of 147,456 triangles
+  with one color per triangle, a double-sided sphere, a mirrored copy and a wall) match the
+  hardware visibility buffer bit for bit at every threshold; at 32, the tail holds 64 of 5,240
+  triangles of NormalTangentMirrorTest and 2 of the dense scene.
+- Evidence (software rasterization, lavapipe, 640x480, 4 shared cores, two alternating runs
+  of 10 frames per mode, medians of GPU timestamps, hardware against software): dense scene,
+  `visibility` 116.0 and 130.8 ms against 2.1 and 2.4 ms plus 27.8 and 11.6 ms of compute
+  rasterization and 1.8 and 2.4 ms of merge, whole frame 420 and 357 ms against 266 and 174
+  ms; MetalRoughSpheresNoTextures, 538.9 and 548.2 ms against 3.1 and 1.9 plus 45.1 and 42.1
+  plus 3.5 and 1.9 ms, frame 878 and 867 against 418 and 405 ms; NormalTangentMirrorTest, 7.7
+  and 3.9 ms against 2.5 and 2.6 plus 1.1 and 1.0 plus 2.7 and 1.9 ms; Sponza, 66.5 and 78.0
+  ms against 22.4 and 28.6 plus 8.9 and 11.3 plus 1.5 and 4.3 ms, frame 332 and 392 against
+  333 and 430 ms, within the noise of the forward pass. Lavapipe rasterizes on the CPU, so
+  these numbers say little of a GPU, where the hardware rasterizer is far faster.
 - Next (visibility buffer): measure the prototype on a GPU, where the extra fixed cost of the
   `Rg32Uint` pass and depth copy should be small. Classify pixels into tiles per resolve
   permutation in compute so each pixel is read once, then resolve in compute. Let the G-buffer
@@ -3717,6 +3823,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   does not cull on the GPU today (`Renderer.cullFilter`), because its texels name draws by their
   position in the CPU draw list: draw the culled buckets into the buffer instead, naming a pixel
   by its bucket and its index in the bucket's visible list, so that both settings combine.
+- Next (software rasterization): measure it on a GPU and pick `smallPixels` there. The exact
+  match rests on lavapipe's 8 subpixel bits and depth interpolation; check other drivers,
+  whose subpixel precision and depth plane evaluation may differ by one bit, and read the
+  precision from `VkPhysicalDeviceLimits.subPixelPrecisionBits`. Rasterize deformed draws,
+  mesh levels and streamed cluster pages from their deformed or paged buffers, and masked
+  draws with a coverage lookup. Cull in compute against the two-phase occlusion pyramid,
+  bin triangles per tile instead of one thread per triangle, and drop the merge by having the
+  hardware tail write the 64-bit buffer from its fragments. Clip near-plane triangles in
+  compute. Frames past 2^25 chunks fall back to the hardware pass. Within the tail, coplanar
+  ties resolve in the order its triangles were appended, not in draw order.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Evidence (visibility buffer on Vitrine, lavapipe, 4 shared cores, load 10 to 14, 640x360,
@@ -3984,6 +4100,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   structure reduced Sponza's median probe trace by 6.6–7.1% on Intel Arc across two cameras
   and two ray budgets. The renderer selects the traversal pipeline from the acceleration
   structure available to the frame.
+- Evidence: on Windows Intel Arc at `18170bd97a`, the Vulkan integration test in
+  `globalillumination.swg` reached the hardware traversal of the emissive room and failed
+  at `vkQueueSubmit2`. The same call failed with the cell-relative distance atlas.
+  Validation reported a timeline value of 18446744073709551615 before signal 44.
+  The software traversal and the synthetic visibility checks passed on both versions.
 - Next: isolate the one-triangle failure on Intel before comparing traversal cost. Measure the
   software path on a ray-query-free device. Add parallax-corrected reflection captures and
   offline-baked probes for static scenes.
@@ -4496,8 +4617,23 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   far plane rebuilt with the inverse of the jittered transform; its rounding gave a still view a
   motion of 0.01 to 0.05 texel over most of the sky, in rings. They now reproject the direction of
   the view ray, and a still sky has no motion.
-- Next: the transmission glass of the candle holder of the vitrine, which absorbs strongly through
-  a textured thickness, still flickers in a plume beside it.
+- Evidence: the plume beside the candle holder of the vitrine came from the screen-space diffuse
+  light, not from the glass: rays from the wall that hit the holder in front of it give a coverage
+  whose rectification fired nearly every frame. The resolve reuses the rays of neighboring texels,
+  so one frame's neighborhood deviates less than the frame's noise, and each clipping cut the
+  history length. A still texel of the diffuse light now also lets its history stay within the
+  noise measured over its frames (the mean distance of the history to the frame, over about eight
+  frames, kept beside the history length). The plume flickers on 1.1% of its pixels instead of
+  6.9%, and Sponza after convergence on 0.13% instead of 0.60%, with the same converged image.
+  Measured and rejected: the same for the reflections (fireflies at the plinth of the vitrine
+  stayed in the history), a widening capped at twice the deviation of the neighborhood (2.4%), and
+  no hit-distance weight in the neighborhood (no change).
+- Evidence: cf6e63f0 applies the near visibility of the screen-space occlusion to the sky part of
+  a probe reflection. On the smooth floor of the vitrine, which reflects a bright sky, the noise of
+  the occlusion and of its bent-normal cone at the foot of the plinth now flickers in the
+  reflection: 4.8% of a band of pixels along that edge, none before it.
+- Next: settle that band, as a filtered near visibility for smooth reflections or a visibility
+  the probe reflection reads from the denoised occlusion only.
 - Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
   and Sponza after convergence stays below two levels of eight bits on every pixel but edges.
 
@@ -4537,12 +4673,68 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.068 — Match the decorated porcelain under diffuse transmission
 
-- Next: reconstruct the diffuse transmission lobe of the Khronos teacup in Cycles using the
-  alpha channel of each packed material texture. Check the printed flowers and the saucer
-  against this reference before tuning either the backlight or the occlusion.
-- Evidence: the default Blender import omits the extension. The mean RGB difference on the
-  object changes from 35.01 to 35.29 out of 255 when separating the two hemispheres. The
+- Next: compare rear probe visibility at the rim and the decorated wall across the three
+  teacup views. Check transitions between the two finest grids.
+- Evidence: `render-benchmark/reports/porcelain/report.html` reconstructs the missing Cycles
+  lobe with both packed alpha maps and approximate Fresnel. Reducing the rear visibility
+  offset lowered object RGB mean absolute error from 34.43 to 20.80 out of 255 in the
+  three-quarter view but left a bright rim and interior patches. The experiment was reverted. The
   controlled paper panels in `render-benchmark/reports/paper/report.html` use explicit Cycles
   translucent nodes. Unreal 5.9 reports that its importer ignores the extension.
 - Done when: both renderers use the same transmission maps and the remaining difference in
   contrast is explained or corrected without darkening backlit paper beside a front occluder.
+
+### std.prism.069 — Recover the exit direction of curved glass
+
+- Next: compare the second interface of the USD shader ball with the direction inside
+  the volume. Check thickness-map attenuation separately from the lighting at the exit.
+- Evidence: in `render-benchmark/reports/glass-exits/report.html`, lighting bent rays over
+  a solid background reduces foreground RGB mean absolute error against Cycles from 15.76
+  to 9.75 on amber and 36.00 to 30.87 on the candle holder. The shader ball edges brighten
+  too much (40.84 to 42.56 out of 255). Sunglasses change from 36.12 to 36.20 and retain a
+  separate iridescence hue discrepancy. Their coated lenses have no volume thickness.
+- Done when: both the base and silhouette of the ball approach Cycles without losing the
+  amber improvement or showing sky through a wall.
+
+### std.prism.070 — Make the rear glass refresh match a complete copy on Intel Arc
+
+- Next: capture each mip before the foreground pane draws. Compare the first modified
+  level and its synchronization against a complete copy on the same frame.
+- Evidence: `integration/transmission.swg` compares a 131 × 127 view of an offset rear
+  pane behind rough glass. The equality check failed before the backdrop change and
+  again after it. Two instrumented runs differed at 332 and 556 pixels, with green errors
+  up to 108 out of 255. A full compute dispatch passed once. Expanding just the base level
+  or just the mip chain did not fix the comparison. Keep the existing equality assertion.
+- Done when: repeated runs on Intel Arc match the full copy byte for byte with the
+  regional dispatch enabled on odd-sized targets.
+
+### std.prism.071 — Check grazing light at the junction of the roof and the side walls
+
+- Next: compare the visibility moments of probes beside the upper ends of the columns
+  with the ray distances to the roof. Check both wall normals at the same corner.
+- Evidence: `render-benchmark/reports/light-well/report.html` compares the same room under
+  three roofs. Fading probes behind the receiver reduced full-image RGB mean absolute
+  error against Cycles from 9.42 to 5.08 with an opening, 9.00 to 4.69 with slats and
+  8.08 to 2.63 out of 255 with a solid roof. A faint band remains at the top corners.
+  The opaque paper lattice control moved from 0.47 to 0.48. The two translucent controls,
+  silk room, chair and leather sofa all moved closer to Cycles.
+  Limiting depth variance subsequently lowered the three room errors to 4.35, 3.85 and
+  1.72. The sealed room still has isolated bright corners. The lattice improved to 0.30,
+  while the side-lit silk control moved from 2.27 to 2.34.
+- Done when: the sealed room remains dark under the exterior HDRI at the ceiling and
+  along both side walls without losing indirect lighting through the open roof.
+
+### std.prism.072 — Keep indirect light consistent on beams at different scene scales
+
+- Next: isolate the extra blue light under the ceiling in the 1.2 m and 12 m depots.
+  Inspect visibility across the thin beams and the bright patch near the right crate
+  in the 120 m hall. Check the transition while the outer grid changes scale.
+- Evidence: `render-benchmark/reports/depot/report.html` uses identical framing and an
+  exterior HDRI for a uniformly scaled scene. Expanding the last cascade lowered the
+  120 m view's full-frame RGB mean absolute error against Cycles from 65.88 to 3.23
+  out of 255. The two smaller images stayed byte-identical at 6.42 and 5.63 respectively.
+  In `render-benchmark/reports/beam-visibility/report.html`, storing the distance moments
+  in cell units and bounding their variance reduced these to 2.49 and 3.60. The hangar
+  moved from 3.233 to 3.234. A thin blue edge remains beneath the middle beam.
+- Done when: all three views show comparable indirect light below the roof and the
+  far wall remains shaded as the camera moves between near and distant surfaces.

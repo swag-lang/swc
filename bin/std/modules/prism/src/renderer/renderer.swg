@@ -57,6 +57,9 @@ internal struct DrawPipelines
     picking:      u32 = PipelineCache.Missing     // In the optional editor pass.
     visibility:   u32 = PipelineCache.Missing     // In the visibility buffer, for opaque and masked draws, when the frame has one.
     resolve:      u32 = PipelineCache.Missing     // In the resolve of the visibility buffer that shades it, instead of the forward pass.
+    software:     bool                            // Rasterized in software with the small triangles of the visibility buffer, out of the visibility pass ([[VisibilityRaster]]).
+    meshDepth:    u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, in the depth prepass, for a cluster drawn through the mesh stages.
+    meshShading:  u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, in the opaque forward pass, with `meshDepth`.
 }
 
 // The second draw of a draw in a crossfade, added once the camera's draws are compacted.
@@ -156,6 +159,8 @@ private struct ShaderTexts
 {
     vertex:   String
     fragment: String
+    task:     String     // Task stage of a mesh permutation.
+    mesh:     String     // Mesh stage of a mesh permutation, instead of `vertex`.
 }
 
 // What the preparation of a view hands to the job that draws its passes.
@@ -190,6 +195,7 @@ internal struct ViewPasses
     secondGBufferPass:    GBufferPass      // or with `gbufferPass` ([[GpuCulling]]).
     forwardPass:          ForwardPass
     visibilityPass:       VisibilityPass
+    visibilityRaster:     VisibilityRasterPasses
     overlayContext:       OverlayContext
     copyPass:             TransmissionCopyPass
     transparentPass:      TransparentPass
@@ -385,6 +391,7 @@ struct Renderer
 
     device:                              IDevice
     pipelines:                           PipelineCache
+    meshPipelines:                       PipelineCache               // Mesh-stage permutations of `pipelines`, under the same keys ([[MeshClusterTable]]).
     toneMapPipeline:                     PipelineHandle
     resolvePipeline:                     PipelineHandle     // Tone-mapped resolve of the multisampled scene color.
     backgroundPipeline:                  PipelineHandle
@@ -435,9 +442,11 @@ struct Renderer
     instanceCullPipelines:               [2] PipelineHandle          // `shaders/instancecull.comp`: reset and culling, created by the first frame that culls on the GPU.
     occlusionPyramidPipeline:            PipelineHandle              // `shaders/hzb.comp` for the occlusion culling of instances, created by the first frame that occludes.
     visibilityFrame:                     bool                        // Whether the frame draws its opaque surfaces into the visibility buffer.
+    meshFrame:                           bool                        // Whether the frame draws its opaque clusters through the mesh stages.
     visibilityDraws:                     ElementArray                // What the resolve reads of each draw of the frame, by position.
     visibilityRecords:                   Array!{VisibilityDraw}      // Staging of `visibilityDraws`.
     visibilityGroups:                    Array!{u32}                 // Pipelines of the resolve permutations of the frame.
+    visibilityRaster:                    VisibilityRaster            // Software rasterization of the small triangles of the visibility buffer.
     multisample:                         bool                        // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:                         DeformationResources        // Skinning and morphing data of the primitives and of the frame.
     frames:                              FrameRing                   // Frames the GPU may still run, whose slot the overlays index.
@@ -473,7 +482,14 @@ struct Renderer
     meshPageDrawLevels:                  Array!{u32}
     meshClusterRefine:                   Array!{f32}
     meshClusterDraws:                    Array!{u32}
-    meshPageKeys:                        Array!{u64}
+    meshClusterResident:                 Array!{f32}
+    meshClusterDemand:                   Array!{u32}
+    meshClusterKeys:                     Array!{u64}
+    meshClusterUploads:                  Array!{u64}                  // Clusters read and admitted by the upload budget, by mesh then number.
+    clusterPages:                        ClusterPagePool              // Geometry of the resident clusters of the cluster hierarchies (std.prism.012).
+    clusterTables:                       ClusterCutTables             // Their hierarchies and residency, on the GPU.
+    clusterResidencyDirty:               bool                         // A cluster came or went since the residency was last written.
+    poolClusterPages:                    bool                         // Whether a frame of the scene cut on the GPU, so that the GPU keeps the residency.
     meshLevelBytes:                      u64                          // Bytes of the buffers of `meshLevels`.
     meshLevelError:                      f32  = 1                     // Screen pixels the error of a drawn level of detail may cover.
     meshShadowError:                     f32  = 1                     // Shadow texels the error of a caster's level of detail may cover.
@@ -515,6 +531,9 @@ impl Renderer
     private const ComposeVertex    = #include("shaders/compose.vert")
     private const ComposeShader    = #include("shaders/compose.frag")
     private const VisibilitySource = #include("shaders/visibility.glsl")
+    private const MeshClustersSource = #include("shaders/meshclusters.glsl")
+    private const TaskShader         = #include("shaders/forward.task")
+    private const MeshShader         = #include("shaders/forward.mesh")
 
     // Layout of an opaque draw sort key, from the most significant bit: the pipeline, the
     // material, then the index of the draw, which keeps the cull order within a material.
@@ -862,6 +881,7 @@ impl Renderer
         }
 
         .pipelines.release(.device)
+        .meshPipelines.release(.device)
         .device.destroyPipeline(.toneMapPipeline)
         .device.destroyPipeline(.resolvePipeline)
         .device.destroyPipeline(.backgroundPipeline)
@@ -906,6 +926,7 @@ impl Renderer
         }
 
         .visibilityDraws.release(.device)
+        .visibilityRaster.release(.device)
         .device.destroyDescriptor(.clampEntry)
         .device.destroySampler(.clampSampler)
         .deformation.destroy(.device)
@@ -1147,6 +1168,10 @@ impl Renderer
 
         .meshLevels.clear()
         .meshLevelBytes = 0
+        .clusterPages.releaseAll(.device)
+        .clusterTables.release(.device)
+        .clusterResidencyDirty = false
+        .poolClusterPages      = false
 
         for texture, index in .colorTextures
         {
@@ -1515,13 +1540,21 @@ impl Renderer
             .addMaterial(scene, material, firstImage, firstSampler)
         }
 
+        .appendStreamedMeshes(scene, firstMaterial, scene.materials.count, source)
+    }
+
+    // Pack meshes use the new materials of the pack. HLOD regions bind to the
+    // original scene's material slots and read ordinary file ranges.
+    internal mtd appendStreamedMeshes(scene: *const Scene, firstMaterial: u32, materialCount: u64, source: maybe Streaming.ISource)
+    {
+        let firstPrimitive = cast(u32, .primitives.count)
         discard .meshFirst.popBack()
         for mesh in scene.meshes
         {
             .meshFirst.add(cast(u32, .primitives.count))
             for primitive in mesh.primitives
             {
-                let material = primitive.material < scene.materials.count ? firstMaterial + primitive.material : .defaultMaterial
+                let material = primitive.material < materialCount ? firstMaterial + primitive.material : .defaultMaterial
                 .primitives.add(GpuPrimitive{material: material, center: primitive.bounds().center()})
                 .primitives.backPtr().pipelines = Unresolved
                 .deformation.primitives.add({})
@@ -1842,7 +1875,9 @@ impl Renderer
             sceneReady = jobs.device(prepareScene)
         }
 
-        let cull = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, .cullFilter(ref input.settings, picking))
+        let filter = .cullFilter(ref input.settings, picking)
+        .poolClusterPages = .poolClusterPages or filter.clusters
+        let cull = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, filter)
         var lightingBounds: Threading.TaskNode
         if .needsLightingBounds(ref input.settings, true)
         {
@@ -2105,7 +2140,8 @@ impl Renderer
 
         let useWorkers = viewCount > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
         let prepare    = useWorkers ? graph.add(body) : graph.addCaller(body)
-        frame.gpuCulling = filter.active
+        frame.gpuCulling  = filter.active
+        frame.gpuClusters = filter.clusters
         let cull = state.culling.schedule(graph, world, ref frame.planes, items, ref state.frameProfiler, viewCount, filter)
         graph.precede(prepare, cull)
         return cull
@@ -2394,6 +2430,7 @@ impl Renderer
         profiler.beginFrame(.device, slot)
         let slotting = profiler.beginJob("draw slots")
         try .writeDrawSlots(slot, prepared.shadowViews)
+        try .writeMeshClusters(slot)
         try .prepareCulledDraws(world, cameraFrame, slot, screenSpace)
         try .prepareShadowCulledDraws(world, slot, shadowViews)
         profiler.endJob(slotting)
@@ -2455,7 +2492,8 @@ impl Renderer
         deref forwardPass      = ForwardPass{renderer: me, world: world, frame: frame}
         deref visibilityPass   = VisibilityPass{renderer: me, world: world, frame: frame}
         deref copyPass         = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
-        deref transparentPass  = TransparentPass{renderer: me, world: world, frame: frame}
+        copyPass.constants.background = backgroundRadiance(background, .settings.background == .Environment)
+        deref transparentPass  = TransparentPass{renderer: me, world: world, frame: frame, background: copyPass.constants.background}
         deref overlappingBack  = deref transparentPass
         deref overlappingFront = deref transparentPass
         deref betweenPanes     = deref transparentPass
@@ -2465,7 +2503,6 @@ impl Renderer
         outputPass.constants.background = background
         outputPass.constants.toneMapper = cast(s32, .settings.toneMapper)
         outputPass.constants.dither     = displayStep(try .device.targetDesc(target).format)
-        copyPass.constants.background   = backgroundRadiance(background, .settings.background == .Environment)
         if overlays.count
         {
             let range = camera.depthRange()
@@ -2774,15 +2811,23 @@ impl Renderer
             // The visibility buffer, when the frame has one, holds the draw and triangle of each
             // opaque pixel (std.prism.028).
             var visibility: GraphResource
+            var raster:     VisibilityRasterFrame
             if me.visibilityFrame and sceneColorDesc.samples == 1
             {
-                visibility = .createTarget("visibility buffer", VisibilityPass.targetDesc(width, height), descriptors: true)
+                visibility            = .createTarget("visibility buffer", VisibilityPass.targetDesc(width, height), descriptors: true)
+                raster                = try me.declareVisibilityRaster(graph, recorders, ref passes.visibilityRaster, frame, width, height)
                 visibilityPass.target = visibility
+                visibilityPass.tail   = raster.tail
                 let drawn = .addPass("visibility")
                 readViewTextures(graph, drawn, inputs.toSlice())
                 .write(drawn, visibility)
+                readVisibilityTail(graph, drawn, raster)
                 .splitPass(drawn, visibilityPass.itemCount())
                 recorders.add(visibilityPass)
+                if raster.isValid()
+                {
+                    me.declareVisibilityMerge(graph, recorders, ref passes.visibilityRaster, visibility, raster)
+                }
             }
 
             // Opaque: visibility first, then shading of what stays visible. A single-sampled scene
@@ -2791,6 +2836,10 @@ impl Renderer
             if gbuffer.isValid() and sceneColorDesc.samples == 1
             {
                 recorders.add(me.screenSpace.declareDepthCopy(graph, gbuffer, sceneColor))
+            }
+            else if raster.isValid()
+            {
+                recorders.add(me.declareVisibilityDepth(graph, ref passes.visibilityRaster, raster, sceneColor))
             }
             else if visibility.isValid()
             {
@@ -2939,8 +2988,9 @@ impl Renderer
                 }
             }
 
-            forwardPass.color      = sceneColor
-            forwardPass.visibility = visibility
+            forwardPass.color            = sceneColor
+            forwardPass.visibility       = visibility
+            forwardPass.visibilityRaster = raster
             let shaded = .addPass("forward")
             readViewTextures(graph, shaded, inputs.toSlice())
             readCulledDraws(graph, shaded, culled)
@@ -2948,6 +2998,10 @@ impl Renderer
             if visibility.isValid()
             {
                 .read(shaded, visibility)
+            }
+            if raster.isValid()
+            {
+                .read(shaded, raster.texels)
             }
             if atlas.isValid()
             {
@@ -3988,7 +4042,7 @@ internal impl Renderer
         let needsDemand = .hasStreamingDemand()
         return .addDeviceJob(graph, func|renderer, world, views, frames, profiler, needsDemand, viewDemandOnly|(_) fail
         {
-            renderer.meshStreaming?.resetPageDemand()
+            renderer.meshStreaming?.resetClusterDemand()
             if needsDemand
             {
                 let measuring = profiler.beginJob("streaming demand")
@@ -4091,7 +4145,9 @@ internal impl Renderer
         return {items: .drawItems.toSlice(), pipelines: .drawPipelines.toSlice(), keys: .drawKeys.toSlice(),
                 transparentKeys: .transparentKeys.toSlice(), constants: .forwardConstants(), drawSlots: .drawSlots.entry,
                 deformation: .deformation.captured(), culled: .gpuCulling.captured(),
-                visibilityDraws: .visibilityFrame ? .visibilityDraws.descriptor.index : 0, visibilityGroups: .visibilityGroups.toSlice()}
+                visibilityDraws: .visibilityFrame ? .visibilityDraws.descriptor.index : 0, visibilityGroups: .visibilityGroups.toSlice(),
+                visibilityChunks: .visibilityRaster.chunks.descriptor.index, softwareRaster: .visibilityFrame and .visibilityRaster.active,
+                meshClusters: .meshFrame ? .meshClusters.entry : 0}
     }
 
     mtd const forwardConstants()->ForwardConstants
@@ -4493,8 +4549,9 @@ private impl Renderer
         return index
     }
 
-    // Returns the forward shaders of `key`.
-    mtd forwardShaders(key: ShaderKey)->ShaderTexts
+    // Returns the forward shaders of `key`, with task and mesh stages instead of the vertex stage
+    // when `mesh` is set.
+    mtd forwardShaders(key: ShaderKey, mesh = false)->ShaderTexts
     {
         // The shading passes read the light grid from a storage buffer of the bindless table.
         let pass    = key.pass()
@@ -4546,7 +4603,33 @@ private impl Renderer
                 result.fragment += "#define MIRRORED_INSTANCE\n"
             }
 
+            result.fragment += cast(string, VisibilityRaster.DrawsSource)
             result.fragment += cast(string, VisibilitySource)
+        }
+        else if mesh
+        {
+            // The task stage culls the clusters of a run and the mesh stage places their meshlets
+            // as the vertex stage does (shaders/forward.task, shaders/forward.mesh).
+            var stage = String.from("#define PRISM_MESH_PUSH\n")
+            stage += defines
+            if key.has(ShaderKey.MirroredBit)
+            {
+                stage += "#define MIRRORED_INSTANCE\n"
+            }
+
+            stage += cast(string, MeshClustersSource)
+            result.task = String.from(header)
+            result.task += "#define PRISM_FORWARD_TASK\n"
+            result.task += stage
+            result.task += cast(string, TaskShader)
+            result.mesh = String.from(header)
+            result.mesh += "#define PRISM_FORWARD_MESH\n"
+            result.mesh += stage
+            result.mesh += cast(string, MeshShader)
+            result.fragment = String.from(header)
+            result.fragment += "#define PRISM_FORWARD_FRAGMENT\n"
+            result.fragment += "#define PRISM_MESH_PUSH\n"
+            result.fragment += defines
         }
         else
         {
@@ -4617,14 +4700,14 @@ private impl Renderer
     //
     // Interactive Vulkan views queue the variant for its attachments. Devices using fallbacks
     // can draw from a baked neutral shader pair ([[ShaderKey.fallback]]).
-    mtd compile(pipelineKey: ShaderKey)->PipelineHandle fail
+    mtd compile(pipelineKey: ShaderKey, mesh = false)->PipelineHandle fail
     {
         let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask}
         let deferredSamples = cast(u32, (pipelineKey.bits & ShaderKey.SamplesMask) >> ShaderKey.SamplesShift)
         let pass            = key.pass()
-        let shaders         = .forwardShaders(key)
+        let shaders         = .forwardShaders(key, mesh)
         var neutral: ShaderTexts
-        if key.fallback().bits != key.bits
+        if not mesh and key.fallback().bits != key.bits
         {
             neutral = .forwardShaders(key.fallback())
         }
@@ -4731,6 +4814,17 @@ private impl Renderer
             desc.attachments = {color: .Rgba16Float, samples: deferredSamples}
         }
 
+        // The mesh permutation fetches its vertices itself, from the cluster records
+        // (shaders/meshclusters.glsl), and is created at once.
+        if mesh
+        {
+            desc.shaders           = {glslTask: shaders.task, glslMesh: shaders.mesh, glslFragment: shaders.fragment}
+            desc.fallback          = {}
+            desc.attributes        = []
+            desc.pushConstantBytes = #sizeof(MeshForwardConstants)
+            return try .device.createPipeline(desc)
+        }
+
         if key.has(ShaderKey.DeformedBit)
         {
             var storage: DeformedPipelineDesc
@@ -4796,7 +4890,7 @@ private impl Renderer
             renderer.lodPixels = viewPixels(camera, frame.outputHeight)
             let mark = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
-            renderer.expandClusterDraws(world, frame.viewProjection)
+            renderer.expandClusterDraws(world, frame.viewProjection, frame.gpuClusters)
             try renderer.prepareDraws(world, eye, forward, picking, frame.screenSpace)
             renderer.cullOccludedDraws(world, frame, picking)
         })
@@ -5688,6 +5782,8 @@ private impl Renderer
         .punctualOnly    = punctualOnly
         .pointLightsOnly = pointLightsOnly
         .visibilityFrame = .supportsVisibilityBuffer()
+        let softwareRaster = .visibilityFrame and .softwareRasterFor(ref .settings)
+        .meshFrame       = .meshClustersFor(ref .settings, screenSpace)
 
         .drawKeys.clear()
         .transparentKeys.clear()
@@ -5752,6 +5848,20 @@ private impl Renderer
             let pick = picking ? try .pipelineFor(gpu, .Picking, mirrored, deformed, cellFade != 0) : PipelineCache.Missing
             .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level, fading ? -choice.fade : cellFade, 0, pick, visibility})
 
+            // An opaque cluster small enough for the meshlets of one mesh draw takes the mesh stages
+            // in the depth prepass and the forward pass alike.
+            if .meshFrame and
+               not transparent and
+               not deformed and
+               not fading and
+               level != NoLevel and
+               .meshLevels[level].indexCount <= MeshClusterTable.MaxIndices
+            {
+                let state = .drawPipelines.backPtr()
+                state.meshDepth   = try .meshPipelineFor(depth)
+                state.meshShading = try .meshPipelineFor(shading)
+            }
+
             // The resolve shades the draws whose triangles it can fetch: the buffers of an
             // undeformed primitive, drawn whole. The others keep their forward shading.
             if visibility != PipelineCache.Missing and
@@ -5763,7 +5873,10 @@ private impl Renderer
                 let resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored, false)
                 if try .materialPipelineReady(resolve, ref .pipelines)
                 {
-                    .drawPipelines.backPtr().resolve = resolve
+                    // Masked coverage needs the material's alpha: it stays on the hardware.
+                    let state = .drawPipelines.backPtr()
+                    state.resolve  = resolve
+                    state.software = softwareRaster and ShaderKey{.materials[material].key}.alphaMode() != .Mask
                 }
             }
 

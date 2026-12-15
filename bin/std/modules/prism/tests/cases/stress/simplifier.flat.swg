@@ -30,8 +30,8 @@ using Core, Core.Math
     Swag.require(mesh.reduce(indices.count / 4, 0))
     watch.stop()
     let triangles = mesh.triangles()
-    let hash = Hash.xxHash64(cast([..] const u8, triangles))
-    Swag.require(triangles.count == 240000 and hash == 5197364616499257773)
+    let hash = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, triangles.buffer), triangles.count * #sizeof(u32)))
+    Swag.require(triangles.count == 240000 and hash == 6984984519810683798)
     Console.printf("flat grid in % us, % indices, hash %\n", watch.elapsedMicroseconds(), triangles.count, hash)
 }
 
@@ -132,5 +132,81 @@ using Core, Core.Math
         expected.sort()
         sortMeshKeys(keys.toSlice(), ref scratch)
         Swag.require(keys.toSlice() == expected.toSlice())
+    }
+}
+
+// An unused pair of coincident points forces the general reduction path
+// without changing the surface. Compare the serial and parallel passes.
+#[Swag.TestTag("stress")]
+#test
+{
+    for depth in [3_u32, 6]
+    {
+        let sphere = icosphere(depth)
+        var points: Array!{Vector3}
+        points.add(sphere.positions.toSlice())
+        points.add(Vector3{3, 4, 5})
+        points.add(Vector3{3, 4, 5})
+        var direct = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
+        var shared = MeshSimplifier.create(points.toSlice(), sphere.indices.toSlice())
+        for 2
+        {
+            let target = direct.triangles().count / 6 * 3
+            Swag.require(direct.reduce(target, 0.5))
+            Swag.require(shared.reduce(target, 0.5))
+            Swag.require(direct.triangles() == shared.triangles())
+            Swag.require(direct.error() == shared.error())
+            Swag.require(direct.candidates.toSlice() == shared.candidates.toSlice())
+        }
+    }
+}
+
+// With inconsistent winding, an edge can occur twice in the same direction.
+// Each source still needs both other corners of every incident triangle.
+// Repeated corners must disappear before building the adjacency.
+#[Swag.TestTag("stress")]
+#test
+{
+    let sphere = icosphere(6)
+    var indices: Array!{u32}
+    for triangle in sphere.indices.count / 3
+    {
+        let a = sphere.indices[triangle * 3]
+        let b = sphere.indices[triangle * 3 + 1]
+        let c = sphere.indices[triangle * 3 + 2]
+        if triangle % 2
+        {
+            indices.add([a, c, b])
+        }
+        else
+        {
+            indices.add([a, b, c])
+            indices.add([a, b, a])
+        }
+    }
+
+    var original = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
+    var changed = MeshSimplifier.create(sphere.positions.toSlice(), indices.toSlice())
+    Swag.require(changed.triangles().count == sphere.indices.count and sphere.indices.count >= 65536)
+    Swag.require(original.reduce(sphere.indices.count - 6, 1))
+    Swag.require(changed.reduce(sphere.indices.count - 6, 1))
+    Swag.require(original.candidates.count == sphere.indices.count)
+    Swag.require(changed.candidates.toSlice() == original.candidates.toSlice())
+}
+
+// A large first pass has many different costs. The scratch rows must
+// follow key order even across worker boundaries and tied errors.
+#[Swag.TestTag("stress")]
+#test
+{
+    let sphere = icosphere(6)
+    var mesh = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
+    let count = sphere.indices.count
+    Swag.require(mesh.reduce(count - count / 8, 1))
+    Swag.require(mesh.keys.count == count and count >= 131072)
+    Swag.require(mesh.keys[0] >> 32 != mesh.keys.back() >> 32)
+    for key, index in mesh.keys
+    {
+        Swag.require(mesh.edges[index] == mesh.candidates[key & 0xFFFF_FFFF])
     }
 }

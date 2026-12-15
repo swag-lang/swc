@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math
+using Core, Core.Math, Assets
 
 // Collect placements across distinct blocks so each source primitive is read,
 // simplified and remapped once. Only the current primitive needs decoded storage.
@@ -19,6 +19,11 @@ internal struct HlodBatch
 internal struct HlodOutput
 {
     mesh:        Mesh
+    key:         Cook.Key
+    cached:      bool
+    cachePath:   String     // Disk exports defer cache hits until their turn to write.
+    partCount:   u64
+    remaining:   u64        // Primitive instances still needed before disk publication.
     firstLayout: u64
     others:      HashTable!{u64, u64}
 }
@@ -93,7 +98,7 @@ private func readHlodSource(file: *const PrimitiveFile)->Primitive fail
     return try file.decode(ranges.toSlice())
 }
 
-private func hlodLayout(source: *const Primitive, material: u32)->u64 fail
+internal func hlodLayout(source: *const Primitive, material: u32)->u64 fail
 {
     let count = source.positions.count
     if not count or not source.indices.count or source.indices.count % 3 or
@@ -132,7 +137,8 @@ private func hlodLayout(source: *const Primitive, material: u32)->u64 fail
     return key
 }
 
-private func appendHlod(outputs: [..] HlodOutput, key: u64, source: *const Primitive, instances: [..] const HlodInstance, ratio, maxError: f32) fail
+private func appendHlod(outputs: [..] HlodOutput, key: u64, source: *const Primitive, instances: [..] const HlodInstance,
+                        ratio, maxError: f32, diskCache: maybe *Cook.Cache) fail
 {
     let wanted = Math.max(1_u64, cast(u64, cast(f64, source.triangleCount()) * ratio))
     let indices = source.indices.toSlice()
@@ -142,15 +148,16 @@ private func appendHlod(outputs: [..] HlodOutput, key: u64, source: *const Primi
         discard simplified.reduce(wanted * 3, maxError)
         if simplified.triangles().count
         {
-            try emitHlod(outputs, key, source, instances, simplified.triangles())
+            try emitHlod(outputs, key, source, instances, simplified.triangles(), diskCache)
             return
         }
     }
 
-    try emitHlod(outputs, key, source, instances, indices)
+    try emitHlod(outputs, key, source, instances, indices, diskCache)
 }
 
-private func emitHlod(outputs: [..] HlodOutput, key: u64, source: *const Primitive, instances: [..] const HlodInstance, indices: [..] const u32) fail
+private func emitHlod(outputs: [..] HlodOutput, key: u64, source: *const Primitive, instances: [..] const HlodInstance,
+                      indices: [..] const u32, diskCache: maybe *Cook.Cache) fail
 {
     // Compact all attribute streams with the same remap, in first-use order.
     var remap: Array!{u32}
@@ -171,6 +178,11 @@ private func emitHlod(outputs: [..] HlodOutput, key: u64, source: *const Primiti
     for instance, index in instances
     {
         let output = ref outputs[instance.group]
+        if output.cached
+        {
+            continue
+        }
+
         // Instances of a group are consecutive within a source batch.
         if not index or instances[index - 1].group != instance.group
         {
@@ -220,6 +232,15 @@ private func emitHlod(outputs: [..] HlodOutput, key: u64, source: *const Primiti
             target.indices.add(first + local[start + (mirrored ? 2 : 1)])
             target.indices.add(first + local[start + (mirrored ? 1 : 2)])
         }
+
+        if diskCache
+        {
+            output.remaining -= 1
+            if not output.remaining
+            {
+                try HlodCook.publishBlock(diskCache, output)
+            }
+        }
     }
 }
 
@@ -235,14 +256,19 @@ impl Scene
     // borders and limits error in source mesh units to `maxError`, so it may retain
     // more triangles. A ratio of one only batches and compacts geometry.
     //
+    // Uses the mesh cache configured by [[Prism.CookOptions]] and reports this call's
+    // counters in cookStats when supplied. A cache miss with onDemand disabled builds
+    // the requested mesh without publishing it.
+    //
     // Run during asset preparation. Deferred primitives read their file ranges synchronously.
     // File and decode errors propagate. Invalid settings, empty groups, unknown meshes,
     // singular transforms, variants and animated geometry fail with `BadParameterError`.
-    mtd const buildHlod(placements: [..] const StreamCellPlacement, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max)->Mesh fail
+    mtd const buildHlod(placements: [..] const StreamCellPlacement, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max,
+                        cook: CookOptions = {}, cookStats: maybe *Cook.CacheStats = null)->Mesh fail
     {
         var build: HlodBuild
         try build.addGroup(.meshes.count, placements)
-        var generated = try build.finish(me, ratio, maxError)
+        var generated = try build.finish(me, ratio, maxError, cook, cookStats)
         return #move generated[0].mesh
     }
 }
@@ -280,7 +306,7 @@ internal impl HlodBuild
         .groups += 1
     }
 
-    mtd const finish(scene: *const Scene, ratio, maxError: f32)->Array!{HlodOutput} fail
+    mtd const finish(scene: *const Scene, ratio, maxError: f32, cook: CookOptions, cookStats: maybe *Cook.CacheStats, disk: bool = false)->Array!{HlodOutput} fail
     {
         if not (ratio > 0 and ratio <= 1) or not (maxError >= 0)
         {
@@ -289,8 +315,36 @@ internal impl HlodBuild
 
         var outputs: Array!{HlodOutput}
         outputs.resize(.groups)
+        var session: HlodCook
+        if cook.meshes
+        {
+            session.cache = Renderer.openCookCache(cook)
+        }
+
+        let cache = session.cache
+        if cache
+        {
+            try HlodCook.restore(cache, scene, .batches.toSlice(), outputs.toSlice(), ratio, maxError, disk)
+        }
+
+        let diskCache: maybe *Cook.Cache = disk and cook.onDemand ? cache : null
         for ref batch in .batches
         {
+            if cache
+            {
+                var needed = false
+                for ref instance in batch.instances where not outputs[instance.group].cached
+                {
+                    needed = true
+                    break
+                }
+
+                if not needed
+                {
+                    continue
+                }
+            }
+
             for ref primitive in scene.meshes[batch.mesh].primitives
             {
                 if primitive.variants.count
@@ -307,13 +361,26 @@ internal impl HlodBuild
                 }
 
                 let key = try hlodLayout(source, primitive.material)
-                try appendHlod(outputs.toSlice(), key, source, batch.instances.toSlice(), ratio, maxError)
+                try appendHlod(outputs.toSlice(), key, source, batch.instances.toSlice(), ratio, maxError, diskCache)
             }
         }
 
-        for ref output in outputs where output.mesh.primitives.isEmpty()
+        for ref output in outputs where not output.partCount and output.mesh.primitives.isEmpty()
         {
             fail Errors.BadParameterError{"the HLOD group has no triangles"}
+        }
+
+        if cache and cook.onDemand
+        {
+            for ref output in outputs where not output.cached
+            {
+                try HlodCook.publish(cache, output)
+            }
+        }
+
+        if cookStats
+        {
+            deref cookStats = cache ? cache.stats() : Cook.CacheStats{}
         }
 
         return outputs

@@ -56,7 +56,7 @@ impl Writer
     // unique in a pack; adding a name again replaces its resource.
     mtd add(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8 = [])
     {
-        var resource = prepare(kind, name, parts, descriptor)
+        var resource = prepare(kind, name, parts, descriptor, true)
         .storeResource(ref resource)
     }
 
@@ -71,7 +71,7 @@ impl Writer
         parallel for |inputs, output| index in inputs.count
         {
             let input = ref inputs[index]
-            output[index] = prepare(input.kind, input.name.toString(), input.parts, input.descriptor)
+            output[index] = prepare(input.kind, input.name.toString(), input.parts, input.descriptor, false)
         }
 
         for ref resource in pending
@@ -80,7 +80,7 @@ impl Writer
         }
     }
 
-    private func prepare(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8)->WriterResource
+    private func prepare(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8, split: bool)->WriterResource
     {
         var resource = WriterResource{kind: kind, name: String.from(name)}
         resource.descriptor.add(descriptor)
@@ -101,7 +101,21 @@ impl Writer
         for part in parts
         {
             resource.parts.add(part.count)
-            resource.bytes.add(part)
+            // A single mesh level or large mip can dominate the chain.
+            // Batched resources already have outer parallelism.
+            const Run = 256_u64 * 1024
+            if not split or part.count < 4 * Run or part.count > Swag.U32.Max
+            {
+                resource.bytes.add(part)
+                continue
+            }
+
+            let output = resource.bytes.emplaceAddress(cast(u32, part.count))
+            parallel for |part, output| run in (part.count + Run - 1) / Run
+            {
+                let first = run * Run
+                Memory.copy(output + first, part.buffer + first, Math.min(Run, part.count - first))
+            }
         }
 
         return resource
@@ -125,28 +139,49 @@ impl Writer
     {
         // Sections follow their kinds in increasing order, and resources the order they were
         // added within a section.
+        // A batch of mesh clusters is already in section order. Inspect
+        // the final kinds because replacing a resource can change its kind.
         var order: Array!{u32}
-        for index in .resources.count
+        var previous = 0_u32
+        var ordered = true
+        var partCount = 0_u64
+        var stringSize = 0_u64
+        for resource in .resources
         {
-            order.add(cast(u32, index))
+            ordered = ordered and previous <= resource.kind
+            previous = resource.kind
+            partCount += resource.parts.count
+            stringSize += resource.name.count + resource.descriptor.count
         }
 
-        let resources = ref .resources
-        order.sort(func|resources|(x, y: u32)->s32
+        if not ordered
         {
-            let a = (deref resources)[x].kind
-            let b = (deref resources)[y].kind
-            return a != b ? (a < b ? -1 : 1) : x <=> y
-        })
+            order.reserve(.resources.count)
+            for index in .resources.count
+            {
+                order.add(cast(u32, index))
+            }
+
+            let resources = ref .resources
+            order.sort(func|resources|(x, y: u32)->s32
+            {
+                let a = (deref resources)[x].kind
+                let b = (deref resources)[y].kind
+                return a != b ? (a < b ? -1 : 1) : x <=> y
+            })
+        }
 
         var sections: Array!{SectionEntry}
         var entries:  Array!{ResourceEntry}
         var parts:    Array!{Range}
         var inputs:   Array!{[..] const u8}
         var strings:  Array!{u8}
-        for index in order
+        entries.reserve(.resources.count)
+        parts.reserve(partCount)
+        strings.reserve(stringSize)
+        for index in .resources.count
         {
-            let resource = ref .resources[index]
+            let resource = ref .resources[ordered ? index : order[index]]
             if sections.isEmpty() or sections.backPtr().kind != resource.kind
             {
                 sections.add({kind: resource.kind, firstResource: cast(u32, entries.count)})
@@ -207,41 +242,28 @@ impl Writer
             compressChunk(ref table[i], ref encoded[i], sources[i])
         }
 
-        // The index: header, tables, strings.
-        var index: Array!{u8}
-        for section in sections
-        {
-            appendRaw(ref index, deref section)
-        }
-
-        for entry in entries
-        {
-            appendRaw(ref index, deref entry)
-        }
-
-        for part in parts
-        {
-            appendRaw(ref index, deref part)
-        }
-
-        let chunkTable = index.count
-        for chunk in chunks
-        {
-            appendRaw(ref index, deref chunk)
-        }
-
-        index.add(strings.toSlice())
-
-        // Each chunk starts on a boundary after the index.
-        let indexSize = HeaderSize + index.count
+        // Compute final offsets before copying the tables. Even a pack with
+        // thousands of small clusters needs only one copy of each table.
+        let sectionBytes  = Swag.makeSlice(cast([*] const u8, sections.storage()), sections.count * #sizeof(SectionEntry))
+        let resourceBytes = Swag.makeSlice(cast([*] const u8, entries.storage()), entries.count * #sizeof(ResourceEntry))
+        let partBytes     = Swag.makeSlice(cast([*] const u8, parts.storage()), parts.count * #sizeof(Range))
+        let chunkBytes    = Swag.makeSlice(cast([*] const u8, chunks.storage()), chunks.count * #sizeof(ChunkEntry))
+        let indexSize = HeaderSize + sectionBytes.count + resourceBytes.count + partBytes.count + chunkBytes.count + strings.count
         var position  = alignUp(indexSize)
-        for ref chunk, i in chunks
+        for ref chunk in chunks
         {
             chunk.fileOffset = position
-            Memory.copy(unwrap index.buffer + chunkTable + i * #sizeof(ChunkEntry), chunk, #sizeof(ChunkEntry))
             position = alignUp(position + chunk.storedSize)
         }
 
+        var result: #returntype
+        result.reserve(chunks.count ? chunks.backPtr().fileOffset + chunks.backPtr().storedSize : indexSize)
+        result.resize(HeaderSize)
+        result.add(sectionBytes)
+        result.add(resourceBytes)
+        result.add(partBytes)
+        result.add(chunkBytes)
+        result.add(strings.toSlice())
         let header = Header{magic: Magic,
                             version: Version,
                             indexSize: cast(u32, indexSize),
@@ -252,12 +274,9 @@ impl Writer
                             partCount: cast(u32, parts.count),
                             chunkCount: cast(u32, chunks.count),
                             stringsSize: cast(u32, strings.count),
-                            indexHash: Hash.xxHash64(index.toSlice())}
+                            indexHash: Hash.xxHash64(result.toSlice()[HeaderSize to])}
 
-        var result: #returntype
-        result.reserve(chunks.count ? chunks.backPtr().fileOffset + chunks.backPtr().storedSize : indexSize)
-        appendRaw(ref result, header)
-        result.add(index.toSlice())
+        Memory.copy(result.storage(), ref header, HeaderSize)
         if chunks.count < 32
         {
             for chunk, i in chunks

@@ -108,8 +108,8 @@ Place `proxyIndex` at the group's origin. To build the next level, supply the pr
 indices of adjacent regions with transforms relative to their common parent. Error
 limits apply per simplification in the source mesh's units. Account for scale and
 accumulated error when choosing each level. The output uses the original materials
-and textures. Generated meshes are in memory, so partition huge worlds into regional
-catalogs and budget for their resident geometry. Keep animated objects separate.
+and textures. By default generated meshes stay in memory. Use the disk option below
+to stream regional geometry on demand. Keep animated objects separate.
 
 ### Generate a sparse hierarchy
 
@@ -144,6 +144,116 @@ After upload, set the grid origin with the same base size. Use
 engine IDs even when a parent and child share their origin. Pass those IDs to
 [[Prism.WorldStreaming.advanceDetail]]. Finish a region transition before refining
 its children. Origin changes move all visible levels together.
+
+### Cook HLOD blocks incrementally
+
+[[Prism.Scene.buildHlod]] and [[Prism.Scene.buildHlodLevel]] use the Prism cook
+cache by default. The `prism-hlod` cooker stores one standard asset pack per
+distinct block. Pass the same [[Prism.CookOptions]] to the builder and renderer
+to share their local and shared cache tiers. Both use the same local budget.
+
+```swag
+let options = Prism.CookOptions{directory: "cache", shared: "team-cache"}
+var stats: Assets.Cook.CacheStats
+let blocks = try catalog.buildHlodLevel(leaves.toSlice(), 128,
+    cook: options, cookStats: ref stats)
+```
+
+The key includes the source geometry, material indices, local transforms,
+simplification ratio, error bound and build identity. File inputs use the mesh
+cook's content digests. Moving a source file or relocating a whole block without
+changing its local geometry allows reuse. The builder reconstructs the grid and
+child lists on every call, then simplifies only the sources of missing blocks.
+Changing a texture alone does not change the proxy geometry.
+
+The optional counters describe one call. Check `localHits`, `sharedHits`,
+`misses` and `published` to measure reuse. Disabling mesh cooking bypasses the
+cache. With `onDemand` disabled, a miss still builds the requested mesh but does
+not publish it. A damaged entry is discarded and rebuilt.
+
+Use `storagePath` for a standalone runtime export. It assembles the current
+regional index and geometry from both reused and newly generated blocks.
+Keep exports outside the cache directory. Cache eviction then leaves the game
+files intact. The game can stream these files without access to the build cache.
+
+### Stream generated HLOD geometry from disk
+
+Write one file per region and level during asset preparation. Use new paths in
+an existing directory. Publish a new revision under a different name so that
+older readers can finish their requests.
+
+```swag
+let blocks = try catalog.buildHlodLevel(leaves.toSlice(), 128,
+    storagePath: "north-blocks.hlod")
+let regions = try catalog.buildHlodLevel(blocks.toSlice(), 128,
+    storagePath: "north-regions.hlod")
+```
+
+The builder replaces the output geometry with file descriptors before returning.
+It can use these descriptors as input to the next level. During disk export,
+the builder reads geometry from current cache packs one block at a time.
+As soon as a new block receives its last primitive, the builder publishes it
+to the cook cache and releases its geometry if a local pack is available.
+This trades a read per new block for lower peak memory on a cold export.
+
+Allow memory for the regional index and unfinished blocks. Several blocks can
+remain open together when they share multiple sources. New geometry stays in
+memory when local publication is disabled or fails. Older packs without a
+primitive count also stay in memory for the job. If a cached
+block disappears or fails verification during export, the builder retries once
+with all meshes in memory and repairs the cache when publishing is enabled.
+
+Each distinct mesh is stored once, with one contiguous range per primitive.
+The file contains the grid nodes, child indices, bounds and static geometry.
+Preserve the material and texture catalog separately, with the original material
+indices.
+
+In a later session, open the required regional indexes on a loading thread before
+uploading the scene. [[Prism.Scene.loadHlodLevel]] assigns new mesh indices relative
+to the receiving scene. The file uses the original base cell size at every level.
+
+```swag
+let regions = try scene.loadHlodLevel("north-regions.hlod", 128)
+let blocks = try scene.loadHlodLevel("north-blocks.hlod", 128)
+var renderer = try Prism.Renderer.create(gpu, {streamOnUpload: false})
+try renderer.upload(ref scene)
+var world: Prism.RenderWorld
+world.extract(ref scene)
+var cells = try Prism.WorldStreaming.create(ref renderer, ref world)
+try cells.setGridOrigin(regions[0].origin, 128)
+try cells.prefetchHlod(100, ref regions[0])
+```
+
+Keep the scene, renderer and world alive while streaming. Render frames to advance
+requests and use [[Prism.WorldStreaming.isReady]] before showing a node. Use
+[[Prism.WorldStreaming.remove]] to release its request. The last user releases a
+shared mesh. Indexes and mesh descriptors remain in memory. Geometry uses the
+renderer's existing streaming and cache budgets. Keep the files available until
+the renderer is finished. The index checksum is checked on open and each primitive
+checksum on decode.
+
+### Add a region during play
+
+For a map whose indexes would take too long to open at startup, prepare each
+region on a loading thread with [[Prism.HlodRegion.open]]. Transfer the result
+to the renderer thread and call [[Prism.WorldStreaming.mountHlod]] between
+frames. The original scene must already contain the materials in their original
+order. Set the grid cell size before mounting.
+
+```swag
+// Loading thread
+var prepared = try Prism.HlodRegion.open("south.hlod", 128)
+
+// Renderer thread, after transferring ownership of prepared
+let south = try cells.mountHlod(ref prepared)
+try cells.prefetchHlod(200, ref south[0])
+```
+
+Mount once per regional file and keep the returned nodes for later visits.
+A successful mount consumes the prepared region. A failed mount leaves it available
+for retry. Existing mesh indices and instance handles remain valid. Mounting adds
+descriptors to the renderer catalog for its lifetime. Release requests as the
+player moves away to free geometry and textures no longer in use.
 
 ## Switch a distant proxy and its children together
 

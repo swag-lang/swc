@@ -1,0 +1,68 @@
+{
+  "sourceRevision": "1d33e51a1e4c6c75e654a6b47f105acf31d68991",
+  "swcBuildNumber": 1194,
+  "configuration": "release",
+  "architecture": "x86_64",
+  "artifacts": [
+    {
+      "path": "bin/published/windows/swc.exe",
+      "sizeBytes": 9747968,
+      "sha256": "ffc5ad3d9999f14aa9e92747e3521a4be62f9551cb13ed84358893ef213c24d1"
+    },
+    {
+      "path": "bin/published/linux/swc",
+      "sizeBytes": 80639088,
+      "sha256": "35d564399fbaafd5de6b26432e62719a50bfd8ac57995afc53eb1ffeb60d7a3a"
+    },
+    {
+      "path": "bin/published/windows/swagcapture.exe",
+      "sizeBytes": 20321792,
+      "sha256": "9afaea607cc7acbac068ee08ed0a8829390254a7696d9990ec5a17fde9c9398f"
+    },
+    {
+      "path": "bin/published/linux/swagcapture",
+      "sizeBytes": 21409400,
+      "sha256": "01ee3f513e0089abd5c8f9228cb5e66a031731fd4b1af85cef41a4af8f715cad"
+    },
+    {
+      "path": "bin/published/windows/swagscope.exe",
+      "sizeBytes": 31155200,
+      "sha256": "ec00f5e3cdcd4ddc34dbd6e5fbe9e4ffd292fe0b6bfa409e0544a1ffb6b0f75d"
+    },
+    {
+      "path": "bin/published/linux/swagscope",
+      "sizeBytes": 32972144,
+      "sha256": "fa7b33546ca6872c8f553f468b224e644f7c22e591cc327b6406316e403b9985"
+    },
+    {
+      "path": "bin/published/windows/swagvault.exe",
+      "sizeBytes": 14662144,
+      "sha256": "34f0615c0b48d6193481267d70ed48bda491b7ab3840d8d5422a3a7feb3da0bf"
+    },
+    {
+      "path": "bin/published/linux/swagvault",
+      "sizeBytes": 15619328,
+      "sha256": "f1b8899f47858a936f83408fe50aa28a199b4b1198afdf468e5a64fcf838ac7d"
+    },
+    {
+      "path": "bin/published/windows/swagvault-winfsp-x64.dll",
+      "sizeBytes": 200816,
+      "sha256": "3e2bb88e543cebf98fa579382f22032cbc1c64c8082c48eedf99f48a0448de31"
+    },
+    {
+      "path": "bin/published/windows/swagvault-winfsp-x64.sys",
+      "sizeBytes": 169672,
+      "sha256": "ff10610c75f2aa4ce8686def552dabba370eb1fe2442a654f2552e0b084e5ce6"
+    },
+    {
+      "path": "bin/published/windows/swagvault-LICENCE.md",
+      "sizeBytes": 590,
+      "sha256": "12045f51e0c5765e65ff74ddf81226813f25ee6aac84bb99e477d2458cacec57"
+    },
+    {
+      "path": "bin/published/windows/swagvault-THIRDPARTY.md",
+      "sizeBytes": 38422,
+      "sha256": "1f517b8419c9f61e461ddccaa4106b9bdb6f6ab5fe9aa54e30cd2905c34e4137"
+    }
+  ]
+}

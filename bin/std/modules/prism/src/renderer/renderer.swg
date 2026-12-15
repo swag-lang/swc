@@ -174,6 +174,46 @@ internal struct ViewPreparation
     reflects:        bool
 }
 
+// The passes of the view being drawn, and their recorders in declaration order. The renderer keeps
+// them so that the jobs that record the passes may run after the declarations return.
+internal struct ViewPasses
+{
+    recorders:            Array!{IRenderPass}
+    pickingPass:          PickingPass
+    palettePass:          JointPalettePass
+    clusterPass:          LightClusterPass
+    depthPass:            DepthPrepass
+    gbufferPass:          GBufferPass
+    forwardPass:          ForwardPass
+    overlayContext:       OverlayContext
+    copyPass:             TransmissionCopyPass
+    transparentPass:      TransparentPass
+    behindGlass:          TransparentPass
+    overlappingBack:      TransparentPass
+    overlappingFront:     TransparentPass
+    betweenPanes:         TransparentPass
+    rearPane:             TransparentPass
+    rearCopyPass:         TransmissionCopyPass
+    paneDepthPass:        TransmissionDepthPass
+    rearDepthPass:        TransmissionDepthPass
+    alphaClearPasses:     [6] AlphaClearPass
+    alphaResolvePasses:   [6] AlphaResolvePass
+    paneKeys:             Array!{u64}
+    blendKeys:            Array!{u64}
+    blendOcclusion:       TransparentVisibilityPass
+    blendOcclusionFilter: ScreenDispatch
+    glassReflections:     GlassReflectionPass
+    glassHistory:         ScreenDispatch
+    glassSpatial:         ScreenDispatch
+    glassRefraction:      GlassRefractionPass
+    outputPass:           ToneMapPass
+    depthFeedback:        StreamingDepthPass
+    depthReadback:        StreamingDepthPass
+    shadowPasses:         Array!{ShadowPass}
+    filterPasses:         Array!{ShadowFilterPass}
+    filterTargets:        Array!{GraphResource}
+}
+
 // Where the jobs of a stage of a frame go: into a graph the caller runs, or spawned by a running
 // job of the frame's graph, so that the stage needs no graph of its own.
 private struct FrameJobs
@@ -270,6 +310,7 @@ struct Renderer
     preparationJobs:     Threading.TaskGraph     // The preparation of a view drawn without the frame's graph.
     deviceThread:        maybe *Swag.Executor    // Runs the device jobs of a frame; null for the thread that renders.
     viewPreparation:     ViewPreparation         // What the preparation of the view being drawn hands to its passes.
+    viewPasses:          maybe *ViewPasses       // The passes of the view being drawn, once a view was.
     cameraFrames:        Array!{CameraFrame}
     graph:               RenderGraph     // Shared transient resources and pass recording.
     views:               Array!{RenderViewSlot}
@@ -738,6 +779,11 @@ impl Renderer
         // Resources of frames still running on the GPU are destroyed only once they complete.
         catch .frames.waitIdle(.device)
         .release()
+        if let passes = .viewPasses
+        {
+            Memory.delete(passes)
+        }
+
         .releaseViewState(ref .viewState)
         .graph.release(.device)
         .device.destroyTarget(.pickingTarget)
@@ -1742,16 +1788,16 @@ impl Renderer
             defer jobs.reset()
             discard .scheduleViewPreparation({graph: jobs}, world, request, cameraFrame, picking.isValid())
             try jobs.run()
-            try .drawView(world, request, cameraFrame, picking)
+            try .drawView({}, world, request, cameraFrame, picking)
             return
         }
 
         let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: .deviceThread}
         let prepared = .scheduleViewPreparation(jobs, world, request, cameraFrame, picking.isValid())
         let renderer = me
-        let draw     = jobs.device(func|renderer, world, request, cameraFrame, picking|(_) fail
+        let draw     = jobs.device(func|renderer, world, request, cameraFrame, picking|(drawing) fail
         {
-            try renderer.drawView(world, request, cameraFrame, picking)
+            try renderer.drawView(drawing, world, request, cameraFrame, picking)
         })
         for node in prepared
         {
@@ -1832,7 +1878,11 @@ impl Renderer
     }
 
     // Declares, records and submits the passes of a view whose preparation has completed.
-    private mtd drawView(world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, picking: TargetHandle) fail
+    //
+    // Given the running job of the frame's graph, the parts of the passes record as jobs of that
+    // graph and a device job submits them, so the device thread does not wait for them. Without
+    // one, the passes record and submit before the call returns.
+    private mtd drawView(job: Threading.TaskJob, world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, picking: TargetHandle) fail
     {
         defer #fail .shadows.retainedViews = 0
 
@@ -1969,40 +2019,55 @@ impl Renderer
 
         let declaring = profiler.beginJob("declare passes")
 
-        var pickingPass:          PickingPass
-        var palettePass      = JointPalettePass{ref .deformation}
-        var clusterPass      = LightClusterPass{grid: ref .lightGrid}
-        var depthPass        = DepthPrepass{renderer: me, world: world, frame: frame}
-        var gbufferPass      = GBufferPass{renderer: me, world: world, frame: frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
-        var forwardPass      = ForwardPass{renderer: me, world: world, frame: frame}
-        var overlayContext:       OverlayContext
-        var copyPass         = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
-        var transparentPass  = TransparentPass{renderer: me, world: world, frame: frame}
-        var behindGlass:          TransparentPass
-        var overlappingBack  = transparentPass
-        var overlappingFront = transparentPass
-        var betweenPanes     = transparentPass
-        var rearPane         = transparentPass
-        var rearCopyPass:         TransmissionCopyPass
-        var paneDepthPass    = TransmissionDepthPass{renderer: me, world, frame: frame}
-        var rearDepthPass:        TransmissionDepthPass
-        var alphaClearPasses:     [6] AlphaClearPass
-        var alphaResolvePasses:   [6] AlphaResolvePass
-        var paneKeys, blendKeys:  Array!{u64}
-        var blendOcclusion:       TransparentVisibilityPass
-        var blendOcclusionFilter: ScreenDispatch
-        var glassReflections:     GlassReflectionPass
-        var glassHistory:         ScreenDispatch
-        var glassSpatial:         ScreenDispatch
-        var glassRefraction:      GlassRefractionPass
-        var outputPass       = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
+        // The passes and their recorders live in the renderer: the jobs that record them may run
+        // after this function returns.
+        let passes = .resetViewPasses()
+        let pickingPass          = ref passes.pickingPass
+        let palettePass          = ref passes.palettePass
+        let clusterPass          = ref passes.clusterPass
+        let depthPass            = ref passes.depthPass
+        let gbufferPass          = ref passes.gbufferPass
+        let forwardPass          = ref passes.forwardPass
+        let overlayContext       = ref passes.overlayContext
+        let copyPass             = ref passes.copyPass
+        let transparentPass      = ref passes.transparentPass
+        let behindGlass          = ref passes.behindGlass
+        let overlappingBack      = ref passes.overlappingBack
+        let overlappingFront     = ref passes.overlappingFront
+        let betweenPanes         = ref passes.betweenPanes
+        let rearPane             = ref passes.rearPane
+        let rearCopyPass         = ref passes.rearCopyPass
+        let paneDepthPass        = ref passes.paneDepthPass
+        let rearDepthPass        = ref passes.rearDepthPass
+        let paneKeys             = ref passes.paneKeys
+        let blendKeys            = ref passes.blendKeys
+        let blendOcclusion       = ref passes.blendOcclusion
+        let blendOcclusionFilter = ref passes.blendOcclusionFilter
+        let glassReflections     = ref passes.glassReflections
+        let glassHistory         = ref passes.glassHistory
+        let glassSpatial         = ref passes.glassSpatial
+        let glassRefraction      = ref passes.glassRefraction
+        let outputPass           = ref passes.outputPass
+        deref palettePass      = JointPalettePass{ref .deformation}
+        deref clusterPass      = LightClusterPass{grid: ref .lightGrid}
+        deref depthPass        = DepthPrepass{renderer: me, world: world, frame: frame}
+        deref gbufferPass      = GBufferPass{renderer: me, world: world, frame: frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
+        deref forwardPass      = ForwardPass{renderer: me, world: world, frame: frame}
+        deref copyPass         = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
+        deref transparentPass  = TransparentPass{renderer: me, world: world, frame: frame}
+        deref overlappingBack = deref transparentPass
+        deref overlappingFront = deref transparentPass
+        deref betweenPanes = deref transparentPass
+        deref rearPane         = deref transparentPass
+        deref paneDepthPass    = TransmissionDepthPass{renderer: me, world, frame: frame}
+        deref outputPass       = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
         outputPass.constants.background = background
         outputPass.constants.toneMapper = cast(s32, .settings.toneMapper)
         copyPass.constants.background   = backgroundRadiance(background, .settings.background == .Environment)
         if overlays.count
         {
             let range = camera.depthRange()
-            with ref overlayContext
+            with overlayContext
             {
                 .viewProjection        = frame.viewProjection
                 .inverseViewProjection = frame.inverseViewProjection
@@ -2021,8 +2086,9 @@ impl Renderer
             }
         }
 
-        let depthSlot = try .prepareStreamingDepth(world, cameraFrame, camera)
-        var depthFeedback, depthReadback: StreamingDepthPass
+        let depthSlot     = try .prepareStreamingDepth(world, cameraFrame, camera)
+        let depthFeedback = ref passes.depthFeedback
+        let depthReadback = ref passes.depthReadback
 
         // Every reader of the scene color reads its samples resolved with tone-mapped weights,
         // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.frag).
@@ -2037,9 +2103,8 @@ impl Renderer
         overlayContext.sceneAttachments = {color: sceneColorDesc.format, samples: sceneColorDesc.samples}
 
         // One recorder per declared pass, in order: the shadow views first, as the shading passes
-        // read the atlas they draw. The passes borrow this frame's locals, so their lists live in
-        // the frame.
-        var shadowPasses: Array!{ShadowPass}
+        // read the atlas they draw.
+        let shadowPasses = ref passes.shadowPasses
         for index in shadowViews where not .shadows.views[index].retained
         {
             var shadowFrame = frame
@@ -2047,14 +2112,14 @@ impl Renderer
             shadowPasses.add(ShadowPass{renderer: me, world: world, view: ref .shadows.views[index], frame: shadowFrame})
         }
 
-        var filterPasses: Array!{ShadowFilterPass}
+        let filterPasses = ref passes.filterPasses
         if .thinShadows
         {
             filterPasses.reserve(shadowPasses.count)
         }
 
-        var filterTargets: Array!{GraphResource}
-        var recorders:     Array!{IRenderPass}
+        let filterTargets = ref passes.filterTargets
+        let recorders     = ref passes.recorders
 
         // The previous frame predicts the number of passes without keeping borrowed pointers.
         recorders.reserve(.graph.passes.count)
@@ -2091,7 +2156,7 @@ impl Renderer
             {
                 let pass = .addPass("joint palettes", .Compute)
                 .use(pass, .importBuffer("deformation", me.deformation.frame.buffer), .StorageWrite)
-                recorders.add(ref palettePass)
+                recorders.add(palettePass)
             }
 
             // The lights of each cluster, listed on the GPU before any pass reads them; the graph
@@ -2101,18 +2166,18 @@ impl Renderer
                 clusterPass.data = .importBuffer("light data", me.lightGrid.buffer)
                 let pass = .addPass("light clusters", .Compute)
                 .write(pass, clusterPass.data)
-                recorders.add(ref clusterPass)
+                recorders.add(clusterPass)
             }
 
             if picking.isValid()
             {
-                pickingPass = {renderer: me, world: world, frame: frame, target: .importTarget("picking", picking)}
+                deref pickingPass = {renderer: me, world: world, frame: frame, target: .importTarget("picking", picking)}
                 pickingPass.frame.viewProjection = outputViewProjection
                 pickingPass.frame.viewport       = {outputWidth, outputHeight, 0, 0}
                 let pass = .addPass("picking")
                 readViewTextures(graph, pass, inputs.toSlice())
                 .write(pass, pickingPass.target)
-                recorders.add(ref pickingPass)
+                recorders.add(pickingPass)
             }
 
             // Refresh the tiles that need drawing before the shading passes sample the atlas.
@@ -2156,7 +2221,7 @@ impl Renderer
             var top: GraphResource
             if emissive or reflects or traces
             {
-                top = me.rayStructures.declare(graph, ref recorders)
+                top = me.rayStructures.declare(graph, recorders)
             }
 
             if not blendVisibility.isEmpty() and top.isValid()
@@ -2175,11 +2240,11 @@ impl Renderer
                 let occlusion          = nearFieldSettings(me.settings.screenSpace, spacing).occlusion
                 let temporalVisibility = antiAliasing or temporalUpscaling
                 let sampleFrame        = temporalVisibility ? me.globalIllumination.volume.frame : 0
-                blendOcclusion = TransparentVisibilityPass{pipeline: me.transparentVisibilityPipeline,
+                deref blendOcclusion = TransparentVisibilityPass{pipeline: me.transparentVisibilityPipeline,
                                                            constants: me.rayScene.constants()}
                 blendOcclusion.declare(graph, top, width, height, blendVisibility, occlusion.resolution, occlusion.radius, sampleFrame, streamingMeshes, temporalVisibility)
                 transparentPass.frame.indirectOcclusion[2] = cast #bit (u32, occlusion.radius)
-                recorders.add(ref blendOcclusion)
+                recorders.add(blendOcclusion)
 
                 let hasPrevious = temporalVisibility and
                                   me.temporal.valid and
@@ -2203,8 +2268,8 @@ impl Renderer
                                                                    filterConstants,
                                                                    temporalVisibility,
                                                                    hasPrevious,
-                                                                   ref blendOcclusionFilter)
-                recorders.add(ref blendOcclusionFilter)
+                                                                   blendOcclusionFilter)
+                recorders.add(blendOcclusionFilter)
             }
 
             // Global illumination (std.prism.023): the probes the frame updates are traced,
@@ -2214,7 +2279,7 @@ impl Renderer
             {
                 if traces
                 {
-                    probes = me.globalIllumination.declare(graph, ref recorders, me.rayScene.constants(), top)
+                    probes = me.globalIllumination.declare(graph, recorders, me.rayScene.constants(), top)
                 }
                 else
                 {
@@ -2236,14 +2301,14 @@ impl Renderer
                                   (antiAliasing or temporalUpscaling) and
                                   me.settings.tracedReflections.maxRoughness > GlassReflectionPass.GlossyThreshold
                 let viewIndex = reuseGlossy ? me.screenSpace.viewDescriptor.index : 0
-                glassReflections = GlassReflectionPass{pipeline: me.glassReflectionPipeline,
+                deref glassReflections = GlassReflectionPass{pipeline: me.glassReflectionPipeline,
                                                        constants: {me.rayScene.constants(), localLights, sampleFrame, viewIndex}}
                 glassReflections.declare(graph, top, probes, volume, width, height, me.settings.tracedReflections, glassBounds, frame.viewProjection)
                 transparentPass.reflections = glassReflections.output
                 transparentPass.frame.glassTextures[1] = glassReflections.constants.trace.passTables[2]
                 transparentPass.frame.glassTextures[2] = glassReflections.grid[0]
                 transparentPass.frame.glassTextures[3] = glassReflections.grid[1]
-                recorders.add(ref glassReflections)
+                recorders.add(glassReflections)
             }
 
             // Emissive lighting: the light of the emissive triangles at the surface of each pixel.
@@ -2280,7 +2345,7 @@ impl Renderer
                 readViewTextures(graph, gbufferWrite, inputs.toSlice())
                 .write(gbufferWrite, gbuffer)
                 .splitPass(gbufferWrite, gbufferPass.itemCount())
-                recorders.add(ref gbufferPass)
+                recorders.add(gbufferPass)
             }
 
             // Opaque: visibility first, then shading of what stays visible. A single-sampled scene
@@ -2296,7 +2361,7 @@ impl Renderer
                 readViewTextures(graph, prepass, inputs.toSlice())
                 .write(prepass, sceneColor)
                 .splitPass(prepass, depthPass.itemCount())
-                recorders.add(ref depthPass)
+                recorders.add(depthPass)
             }
 
             if depthSlot
@@ -2307,14 +2372,14 @@ impl Renderer
                 let reduce = .addPass("streaming depth tiles", .Compute)
                 .use(reduce, depth, .DepthRead)
                 .write(reduce, output)
-                depthFeedback = {pipeline: me.streamDepth, sampler: me.defaultEntry, depth, output, slot: depthSlot}
-                recorders.add(ref depthFeedback)
+                deref depthFeedback = {pipeline: me.streamDepth, sampler: me.defaultEntry, depth, output, slot: depthSlot}
+                recorders.add(depthFeedback)
 
                 let copy = .addPass("streaming depth readback", .Copy)
                 .use(copy, output, .CopySource)
                 .use(copy, target, .CopyDest)
-                depthReadback = {output, target, slot: depthSlot, copy: true}
-                recorders.add(ref depthReadback)
+                deref depthReadback = {output, target, slot: depthSlot, copy: true}
+                recorders.add(depthReadback)
             }
 
             // Then the screen-space passes that read the G-buffer, whose results the forward pass
@@ -2356,18 +2421,18 @@ impl Renderer
                                                                   me.screenSpace.cut,
                                                                   me.glassHistoryOrigin,
                                                                   hasPrevious,
-                                                                  ref glassHistory)
+                                                                  glassHistory)
                     transparentPass.reflections   = history.radiance
                     transparentPass.filteredGlass = glassReflections.resolveSpatial(graph,
                                                                                     me.glassSpatialPipeline,
                                                                                     history.radiance,
                                                                                     history.placements,
-                                                                                    ref glassSpatial)
+                                                                                    glassSpatial)
                     transparentPass.frame.glassTextures[1] |= 0x80000000
                     me.glassHistoryFrame  = me.temporal.frameIndex
                     me.glassHistoryOrigin = glassReflections.grid[0]
-                    recorders.add(ref glassHistory)
-                    recorders.add(ref glassSpatial)
+                    recorders.add(glassHistory)
+                    recorders.add(glassSpatial)
                 }
             }
 
@@ -2456,7 +2521,7 @@ impl Renderer
 
             .write(shaded, sceneColor)
             .splitPass(shaded, forwardPass.itemCount())
-            recorders.add(ref forwardPass)
+            recorders.add(forwardPass)
 
             // The medium in front of the opaque scene, blended over it before the overlays and the
             // transparent surfaces, which apply it at their own depth.
@@ -2494,7 +2559,7 @@ impl Renderer
                                                                   lighting,
                                                                   world,
                                                                   me.temporal.valid,
-                                                                  ref recorders)
+                                                                  recorders)
                 if fog.isValid()
                 {
                     transparentPass.fog = fog.volume
@@ -2508,7 +2573,7 @@ impl Renderer
                                             recorders: ref me.overlayRecorders, output: ref me.overlayOutput, screen: ref me.overlayScreen}
             for overlay in overlays
             {
-                try overlay.declare(me.device, ref overlayContext, ref overlayGraph)
+                try overlay.declare(me.device, overlayContext, ref overlayGraph)
             }
 
             for ref recorder in me.overlayRecorders
@@ -2524,7 +2589,7 @@ impl Renderer
 
             // Draw the blends wholly behind the glass before capturing the transmission source.
             let transparent = me.transparentKeys.toSlice()
-            behindGlass               = transparentPass
+            deref behindGlass = deref transparentPass
             behindGlass.keys          = transparent[0 until transmission.backgroundDraws]
             behindGlass.reflections   = {}
             behindGlass.filteredGlass = {}
@@ -2539,7 +2604,7 @@ impl Renderer
             let partitioned = transmits and
                               me.settings.samples == 1 and
                               me.device.features().sampledDepth and
-                              me.partitionTransmission(transparentPass.keys, ref paneKeys, ref blendKeys)
+                              me.partitionTransmission(transparentPass.keys, paneKeys, blendKeys)
             let splitsAlpha = partitioned and not blendKeys.isEmpty()
             var overlap: TransmissionRegion
             if partitioned and (not splitsAlpha or orderedAlpha)
@@ -2557,14 +2622,14 @@ impl Renderer
                 let depthPass = .addPass("transmission depth")
                 readViewTextures(graph, depthPass, inputs.toSlice())
                 .use(depthPass, paneDepth, .DepthTarget)
-                recorders.add(ref paneDepthPass)
+                recorders.add(paneDepthPass)
             }
 
             // Alpha fragments shade on either side of the nearest pane. Pixels with no pane
             // keep their overlapping alpha fragments in the final pass.
             if paneDepth.isValid() and splitsAlpha
             {
-                overlappingBack = behindGlass
+                deref overlappingBack = deref behindGlass
                 if orderedAlpha
                 {
                     // Draws wholly behind the panes enter the same ordered layers as the
@@ -2582,7 +2647,7 @@ impl Renderer
                     }
                 }
 
-                overlappingFront           = behindGlass
+                deref overlappingFront = deref behindGlass
                 overlappingFront.keys      = blendKeys.toSlice()
                 overlappingFront.paneDepth = paneDepth
                 overlappingBack.keys       = overlappingFront.keys
@@ -2597,24 +2662,24 @@ impl Renderer
                 if splitsAlpha
                 {
                     rearDepth             = .createTexture("second pane depth", {width, height, format: .Depth32Float, renderable: true, mipmaps: false})
-                    rearDepthPass         = paneDepthPass
+                    deref rearDepthPass = deref paneDepthPass
                     rearDepthPass.depth   = rearDepth
                     rearDepthPass.nearest = paneDepth
                     let depthPass = .addPass("second transmission depth")
                     readViewTextures(graph, depthPass, inputs.toSlice())
                     .read(depthPass, paneDepth)
                     .use(depthPass, rearDepth, .DepthTarget)
-                    recorders.add(ref rearDepthPass)
+                    recorders.add(rearDepthPass)
 
                     overlappingBack.rearDepth = rearDepth
-                    betweenPanes              = overlappingFront
+                    deref betweenPanes = deref overlappingFront
                     betweenPanes.rearDepth    = rearDepth
                     betweenPanes.paneClip     = .AlphaBetween
                     alphaStages[3]            = true
                 }
 
                 // The second copy includes the rear refraction and any alpha in front of it.
-                rearPane = transparentPass
+                deref rearPane = deref transparentPass
 
                 // The reflection grid belongs to the nearest pane.
                 rearPane.reflections      = {}
@@ -2655,16 +2720,16 @@ impl Renderer
 
                     let strength    = Math.min(1.0, cast(f32, GlassRefractionPass.PixelBudget - GlassRefractionPass.workPixels(region)) / 8192.0)
                     let opaqueDepth = gbufferPass.itemCount() ? gbuffer : GraphResource{}
-                    glassRefraction = {pipeline: me.glassRefractionPipeline, constants: me.rayScene.constants(), region: region,
+                    deref glassRefraction = {pipeline: me.glassRefractionPipeline, constants: me.rayScene.constants(), region: region,
                                        paneDepth: paneDepth, opaqueDepth: opaqueDepth, nearest: volume.nearest, sampler: me.screenSpace.nearest}
                     glassRefraction.declare(graph, top, width, height)
                     transparentPass.frame.glassExit[2] = region.left | (region.top << 16)
                     transparentPass.frame.glassExit[3] = cast #bit (u32, strength)
-                    recorders.add(ref glassRefraction)
+                    recorders.add(glassRefraction)
                 }
             }
 
-            let stages       = [ref behindGlass, ref overlappingBack, ref rearPane, ref betweenPanes, ref transparentPass, ref overlappingFront]
+            let stages       = [behindGlass, overlappingBack, rearPane, betweenPanes, transparentPass, overlappingFront]
             let stageNames   = ["transparent behind glass", "alpha behind pane", "rear glass", "alpha between panes", "transparent", "alpha in front of pane"]
             let clearNames   = ["alpha clear behind glass", "alpha clear behind pane", "", "alpha clear between panes", "alpha clear", "alpha clear in front of pane"]
             let captureNames = ["alpha capture behind glass", "alpha capture behind pane", "", "alpha capture between panes", "alpha capture", "alpha capture in front of pane"]
@@ -2673,8 +2738,8 @@ impl Renderer
             var transmissionSource: GraphResource
             for stage, index in stages
             {
-                let drawsRearPane = stage == ref rearPane and stage.keys.count != 0
-                if drawsRearPane or (transmits and stage == ref transparentPass)
+                let drawsRearPane = stage == rearPane and stage.keys.count != 0
+                if drawsRearPane or (transmits and stage == transparentPass)
                 {
                     if not transmissionSource.isValid()
                     {
@@ -2696,8 +2761,8 @@ impl Renderer
                     .write(copied, transmissionSource)
                     if drawsRearPane
                     {
-                        rearCopyPass = copyPass
-                        recorders.add(ref rearCopyPass)
+                        deref rearCopyPass = deref copyPass
+                        recorders.add(rearCopyPass)
                     }
                     else
                     {
@@ -2708,7 +2773,7 @@ impl Renderer
                             copyPass.sampler = me.defaultEntry
                         }
 
-                        recorders.add(ref copyPass)
+                        recorders.add(copyPass)
                     }
 
                     stage.transmission = transmissionSource
@@ -2737,8 +2802,8 @@ impl Renderer
                     let clear = .addPass(clearNames[index], .Compute)
                     .write(clear, capture.layers)
                     alphaRegion = me.alphaCaptureRegion(stage, cameraFrame)
-                    alphaClearPasses[index] = {me.alphaClearPipeline, capture.layers, width, alphaRegion}
-                    recorders.add(ref alphaClearPasses[index])
+                    passes.alphaClearPasses[index] = {me.alphaClearPipeline, capture.layers, width, alphaRegion}
+                    recorders.add(ref passes.alphaClearPasses[index])
                     stage.capture = capture
                 }
 
@@ -2836,8 +2901,8 @@ impl Renderer
                     .read(resolve, capture.opticalDepth)
                     .read(resolve, sceneColor)
                     .write(resolve, sceneColor)
-                    alphaResolvePasses[index] = {me.alphaResolvePipeline, me.defaultEntry, capture, sceneColor, alphaRegion, width, height}
-                    recorders.add(ref alphaResolvePasses[index])
+                    passes.alphaResolvePasses[index] = {me.alphaResolvePipeline, me.defaultEntry, capture, sceneColor, alphaRegion, width, height}
+                    recorders.add(ref passes.alphaResolvePasses[index])
                 }
             }
 
@@ -2853,7 +2918,7 @@ impl Renderer
             // Keep the inspection geometry out of the lit history sampled by diffuse and reflection rays.
             if probeDebug != .None and probes.irradiance.isValid()
             {
-                try me.globalIllumination.debug.declare(me.device, graph, ref recorders, ref me.globalIllumination, probes, probeDebug, sceneColor, frame.viewProjection, me.settings.exposure.scale, ref me.rayScene)
+                try me.globalIllumination.debug.declare(me.device, graph, recorders, ref me.globalIllumination, probes, probeDebug, sceneColor, frame.viewProjection, me.settings.exposure.scale, ref me.rayScene)
             }
 
             // The upscale stage, from the render size to the output size (std.prism.034). The
@@ -2888,13 +2953,13 @@ impl Renderer
                 try me.upscaler.prepareSharpen(me.device, cast(string, FullScreenShader))
                 lit = me.upscaler.declareSharpen(graph, lit, outputWidth, outputHeight, sharpness, me.clampEntry.index)
                 recorders.add(ref me.upscaler.sharpen)
-                me.overlayOutput.declare(graph, lit, ref recorders)
+                me.overlayOutput.declare(graph, lit, recorders)
             }
 
             // Post-processing: bloom and metered exposure over the linear scene color.
             if me.postProcessing
             {
-                me.post.declare(graph, lit, me.settings, ref outputPass, ref recorders)
+                me.post.declare(graph, lit, me.settings, outputPass, recorders)
             }
 
             outputPass.sceneColor = lit
@@ -2917,7 +2982,7 @@ impl Renderer
             }
 
             .write(output, display)
-            recorders.add(ref outputPass)
+            recorders.add(outputPass)
 
             if screenSpace and me.settings.screenSpace.debugView != .None
             {
@@ -2928,19 +2993,69 @@ impl Renderer
                 }
             }
 
-            me.overlayScreen.declare(graph, display, ref recorders)
+            me.overlayScreen.declare(graph, display, recorders)
         }
 
         profiler.endJob(declaring)
 
-        try .executeViewGraph(recorders.toSlice(), profiler, depthSlot)
-        if emissive or reflects or traces
+        let tracing  = emissive or reflects or traces
+        let retained = retainShadows ? shadowViews : 0
+        if not job.current().isValid()
+        {
+            try .executeViewGraph(recorders.toSlice(), profiler, depthSlot)
+            .finishView(world, tracing, retained, screenSpace)
+            return
+        }
+
+        // The parts of the passes record as jobs of the frame's graph, on any worker, and a device
+        // job submits them once they are all recorded.
+        let pieces   = try .beginViewExecution(recorders.toSlice(), profiler)
+        let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: .deviceThread}
+        let renderer = me
+        let submit   = jobs.device(func|renderer, world, passes, depthSlot, tracing, retained, screenSpace|(_) fail
+        {
+            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot)
+            renderer.finishView(world, tracing, retained, screenSpace)
+        })
+        let renderGraph = ref .graph
+        for index in pieces
+        {
+            let piece = jobs.pool(func|renderGraph, passes, index|(_) { renderGraph.recordPiece(index, passes.recorders.toSlice()) })
+            jobs.precede(piece, submit)
+        }
+    }
+
+    // Returns the passes of the view about to be drawn, those of the view before forgotten.
+    //
+    // The passes name the renderer and the world, so they have no default: each view starts them
+    // from zeros, as a local of their type does.
+    private mtd resetViewPasses()->*ViewPasses
+    {
+        var result = .viewPasses
+        if result
+        {
+            Swag.drop(result)
+        }
+        else
+        {
+            result      = cast(*ViewPasses, Memory.alloc(#sizeof(ViewPasses), alignment: #alignof(ViewPasses)))
+            .viewPasses = result
+        }
+
+        Memory.clear(cast([*] void, result), #sizeof(ViewPasses))
+        return result
+    }
+
+    // Ends the frame of a view whose passes are submitted.
+    private mtd finishView(world: *const RenderWorld, tracing: bool, retainedShadows: u64, screenSpace: bool)
+    {
+        if tracing
         {
             .rayStructures.submitted()
         }
 
-        .shadows.retainedViews = retainShadows ? shadowViews : 0
-        profiler.endFrame(.device, .graph.submissions())
+        .shadows.retainedViews = retainedShadows
+        .frameProfiler.endFrame(.device, .graph.submissions())
         if screenSpace
         {
             .temporal.finish(world)
@@ -3290,7 +3405,28 @@ internal impl Renderer
 
     mtd executeViewGraph(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler, feedback: maybe *StreamingDepthSlot = null) fail
     {
+        let pieces = try .beginViewExecution(recorders, profiler)
+        .graph.recordPieces(pieces, recorders)
+        try .endViewExecution(recorders, feedback)
+    }
+
+    // Compiles the declared graph of a view and returns the pieces of its passes to record
+    // ([[RenderGraph.beginExecution]]); [[Prism.Renderer.endViewExecution]] submits them.
+    mtd beginViewExecution(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler)->u64 fail
+    {
         .graph.profiler = profiler
+        defer #fail
+        {
+            .graph.profiler = null
+            .graph.release(.device)
+        }
+
+        return try .graph.beginExecution(.device, recorders)
+    }
+
+    // Submits the recorded passes of a view, and tracks the tickets of its submissions.
+    mtd endViewExecution(recorders: [..] const IRenderPass, feedback: maybe *StreamingDepthSlot = null) fail
+    {
         var published = false
         defer
         {
@@ -3307,7 +3443,7 @@ internal impl Renderer
         }
 
         defer #fail .graph.release(.device)
-        try .graph.execute(.device, recorders)
+        try .graph.endExecution(.device, recorders)
         published = true
     }
 

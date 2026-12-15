@@ -1151,3 +1151,86 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
     let next = expect readback.finish(gpu, second)
     Swag.require(next.pixels[0] == cast(u8, copies[1].ticket.value))
 }
+
+// A renderer given a device thread records the passes of a view as jobs of the frame's graph,
+// which the workers of the pool run while the device thread is free, and submits them from the
+// device thread once they are all recorded. It draws what a renderer recording in place draws.
+#test
+{
+    let scene = shadowedScene()
+    var direct, pinned: RecordingDevice
+    var ignored:        Array!{JobThread}
+    renderFrames(ref scene, null, ref direct, ref ignored)
+
+    var deviceThread: u64
+    var probe:        Swag.Work
+    var executor:     Swag.Executor
+    executor.start()
+    defer executor.close()
+    probe.submit(func|ref deviceThread|() { deviceThread = Env.Process.currentThreadId() }, executor: ref executor)
+    probe.wait()
+
+    let gpu: IDevice = ref pinned
+    var renderer     = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.deviceThread = ref executor
+    renderer.settings.screenSpace.enabled = false
+    renderer.profiler().setEnabled(true)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    for 3
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        camera.yaw += Angle.fromDegrees(10)
+    }
+
+    // The passes recorded under the record job, each on a worker, and the submission followed
+    // them on the device thread.
+    let jobs   = renderer.frameStats().jobs
+    var record = 0_u32
+    var submit = 0_u32
+    for job, index in jobs
+    {
+        if job.name == "record" and not job.parent
+        {
+            record = cast(u32, index + 1)
+        }
+        else if job.name == "submit" and not job.parent
+        {
+            submit = cast(u32, index + 1)
+        }
+    }
+
+    Swag.require(record != 0 and submit != 0)
+    var pieces = 0_u32
+    var lastEnd: f64
+    for job in jobs where job.parent == record
+    {
+        Swag.require(job.thread != deviceThread, job.name)
+        lastEnd = Math.max(lastEnd, job.endMs)
+        pieces += 1
+    }
+
+    Swag.require(pieces > 1)
+    Swag.require(jobs[submit - 1].thread == deviceThread and jobs[submit - 1].startMs >= lastEnd)
+
+    // Both renderers submitted the same lists of the same draws.
+    Swag.require(pinned.submissions.count == direct.submissions.count)
+    for submission, index in pinned.submissions
+    {
+        let expected = ref direct.submissions[index]
+        Swag.require(submission.commands.count == expected.commands.count and submission.barriers.count == expected.barriers.count)
+    }
+
+    let draws    = drawsOf(pinned.lastPassInto(.Rgba16Float))
+    let expected = drawsOf(direct.lastPassInto(.Rgba16Float))
+    Swag.require(draws.count != 0 and draws.count == expected.count)
+    for draw, index in draws
+    {
+        Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.drawIndex == expected[index].constants.drawIndex)
+    }
+}

@@ -168,24 +168,65 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   a frame, submission from 48–57 to 0.5 ms and recording from 8–9 to 0.8 ms; images are
   bit-identical. The depth prepass, shading and shadow passes merge; transparent, picking and
   transmission-depth draws stay single.
-- Next: the G-buffer pass binds each instance's previous transform as a uniform block. Read
-  previous transforms from a table indexed like the draw table so those draws can merge.
-- Next: build parent clusters that simplify across internal region boundaries while retaining
-  the group's outer edges. Prism can already choose between whole-primitive LODs and the
-  visible pages of a dense static primitive. Its independent regional LOD chains lock shared
-  positions, which limits coarse reduction, and the camera still frustum-culls and submits
-  regions on the CPU. The checked-in Sponza has many small primitives and exercises the
-  classic path. Use the close chessboard view of Vitrine to exercise regional selection in
-  a scene with large textured primitives. Shared chunk reads reduce cache overhead, while
-  the pack still includes both classic and regional geometry. Measure ancestor error and
-  page residency under camera motion before
-  moving selection, depth-pyramid occlusion (std.prism.023), and indirect draw generation to
-  compute. Extend page selection to shadow views. Measure the visibility-buffer resolve, mesh
-  shaders where available, and compute rasterization for subpixel triangles against the
-  current forward passes (std.prism.028).
-- Next: keep a GPU-resident copy of the instance arrays of `Prism.RenderWorld`, fed from its
-  change log as the draw table already is, and cull it in a compute pass there.
-  `RayScene.preparePlacements` still walks every slot when ray tracing is on. Store normal
+- Outcome: the G-buffer pass reads each instance's previous transform from a per-view storage
+  table indexed by slot like the draw table (`PreviousTransformTable`), so its draws merge as the
+  depth prepass and shading draws do. The table rewrites only the slots the world log reports
+  changed this frame or the frame before, and every slot when the log or the temporal history
+  breaks. A functional test draws four instances of one primitive as one G-buffer draw and checks
+  the table before and after a move; the lavapipe test below covers the screen-space path. No
+  timing was taken for this change alone.
+- Outcome: a dense static primitive cooks a cluster hierarchy (`MeshPageCook`, section
+  `MeshClusters`). Level zero is runs of 192 triangles in Morton order; each pass groups up to
+  8 adjacent frontier clusters by shared edges, simplifies each group to about half with only
+  the positions other groups share locked, and cuts the result into new clusters. Group errors
+  never decrease and group spheres enclose those of the groups below. Each group's children
+  form one page, the root page first. The CPU cut refines a group when its projected error
+  exceeds the threshold, its page is resident and every group above it is refined, so a
+  missing page shows its resident ancestors. On the 144-cell waves (41,472 triangles) the
+  hierarchy has 434 clusters, 56 groups and depth 6. Its root holds 646 triangles. Locking the
+  shared positions of each of the 216 original clusters gives independent chains a floor of
+  12,710 triangles. The waves cook in 0.57 s and 320,000 triangles in 35.5 s (3,375 clusters).
+  Close views read many coarse pages because enclosing spheres grow faster than groups. A
+  camera 0.12 units from the 41,472-triangle mesh draws 1,728 triangles but reads 1.78 MB of
+  3.80 MB of pages; the classic finest level is 1.51 MB. On 320,000 triangles it reads 6.09 MB
+  of 30.1 MB. Cut tests cover watertightness, mixed levels and missing pages. A full-detail cut
+  matches the whole mesh on lavapipe.
+- Next: shrink close-view reads. Try a tighter grouping, such as a graph partition that keeps
+  the products of one group together, and smaller coarse pages. Profile the 35-second cook of
+  320,000 triangles. Share the vertices of a page between its clusters: level-zero clusters
+  take 1.84 MB against 1.51 MB for the classic finest level. The pack still holds both the classic chain and the hierarchy.
+  Measure cut error and page residency under camera motion on the close chessboard view of
+  Vitrine before moving cut selection, depth-pyramid occlusion (std.prism.023) and indirect
+  draw generation to compute. The data is ready for that: flat group and cluster tables,
+  parents as index runs, and one draw per cluster. Extend cut selection to shadow views.
+  Measure the visibility-buffer resolve, mesh shaders where available, and compute
+  rasterization for subpixel triangles against the current forward passes (std.prism.028).
+- Outcome: with `RenderSettings.gpuCulling` (off by default) the draw table keeps a GPU copy of
+  each slot's world box, mesh and mirroring, written from the world change log, with the local
+  box of each primitive. An "instance culling" compute pass tests every slot against the view
+  frustum as `RenderWorld.cull` does, box by box for a crossing instance of several primitives,
+  and appends visible slots to one list per bucket (mesh primitive, mirrored or not) with its
+  indexed indirect arguments. The depth prepass, the opaque forward pass and the G-buffer pass
+  draw each bucket with one indirect draw, so recording does not grow with the instance count. The
+  CPU culls only the slots the GPU does not draw (`CpuCullSlots`, kept from the change log):
+  deformed instances, transparent meshes, meshes with LOD levels. Shadows, picking, transparency,
+  and renderers with image or mesh streaming keep the CPU path. On lavapipe (4 cores shared with
+  other work), a 320x240 forward frame of 65,536 cubes with 7,349 visible spent 0.57–0.68 ms in
+  the cull job and 0.24–0.25 ms preparing draws on the CPU path, against 0.001 and 0.002 ms with
+  GPU culling; the frame jobs summed 1.2–1.7 ms against 0.28–0.49 ms. The compute pass took
+  0.58–0.62 ms of lavapipe time; GPU frame times (70–105 ms against 102–107 ms) were too noisy
+  under load to separate. At 4,096 cubes the jobs summed 0.27–0.40 ms against 0.22–0.38 ms.
+  On lavapipe, the forward and screen-space paths draw byte-identical images and the same
+  visible draws with and without GPU culling, before and after moves, removals and additions.
+- Next: test the depth pyramid in a second culling phase: draw the instances visible last frame,
+  build the pyramid, then cull the rest against it and draw those found visible. The compute
+  pass tests the frustum only, so hidden instances are still rasterized in the depth prepass.
+- Next: bring the remaining draws to the GPU: LOD selection and crossfades, deformed instances,
+  streamed meshes and their residency demand, shadow views, and transparent meshes, whose order
+  would need a GPU sort. Visible lists fill in atomic order, not slot order, so coplanar
+  overlapping surfaces of one bucket can resolve differently from frame to frame. Triangle counts
+  in frame statistics cover only the CPU draws when GPU culling is on.
+- Next: `RayScene.preparePlacements` still walks every slot when ray tracing is on. Store normal
   matrices as 3 by 4 and boxes in their own cache lines once the GPU copy exists; the forward
   shaders read two 4 by 4 matrices per draw record today, so changing the CPU layout alone gains
   nothing. Lights and fog volumes travel whole with each `Prism.WorldHandoff`; log them as
@@ -3535,8 +3576,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   specular anti-aliasing and the light footprint take their derivatives from the same analytic
   values, plus, under a normal map, one more lookup a pixel away in the direction the pixel
   quad would difference. Deformed (skinned or morphed) draws, mesh levels and their crossfades,
-  and transparent draws keep their forward shading, tested against the visibility depth; MSAA
-  frames keep the depth prepass. With screen-space effects on, the G-buffer still draws its own
+  cluster draws (std.prism.012) and transparent draws keep their forward shading, tested against
+  the visibility depth; MSAA frames keep the depth prepass. A visibility frame turns
+  `RenderSettings.gpuCulling` off for itself and draws every opaque surface from the CPU list;
+  a test renders the same view with GPU culling and through the buffer and finds them equal. With screen-space effects on, the G-buffer still draws its own
   geometry and the visibility pass draws it again, so the flag only pays without them. The
   baked shader set (std.prism.030) does not include the two new passes.
   `tests/cases/integration/visibilitybuffer.swg` renders forward then through the buffer at
@@ -3574,7 +3617,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   streamed mesh pages (std.prism.012) so that the forward geometry pass of opaque draws goes away.
   Support MSAA by storing per-sample identifiers or by resolving edges separately. Add the two
   passes to the baked shader set. Replace `gl_PrimitiveID` where the geometry shader feature is
-  missing (a per-triangle identifier from a mesh shader or a cluster index).
+  missing (a per-triangle identifier from a mesh shader or a cluster index). A visibility frame
+  does not cull on the GPU today (`Renderer.cullFilter`), because its texels name draws by their
+  position in the CPU draw list: draw the culled buckets into the buffer instead, naming a pixel
+  by its bucket and its index in the bucket's visible list, so that both settings combine.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Related: std.prism.020, std.prism.022
@@ -4332,9 +4378,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   occluder more irregularly), a step offset decorrelated per slice (6.6%), and a thickness
   heuristic on the falloff (no change, the occluders lie within the radius). Four slices reach
   4.7% and three 5.7%, at twice and one and a half times the cost of the search.
-- Next: what remains of the speckle is the clamp of the denoiser at rest; bound it by the
-  measured deviation of the signal over frames rather than by one frame's neighborhood, so that
-  a still occlusion keeps its history while a moving occluder still clears it; and find which
-  pass makes the objects behind the vitrine glass flicker.
+- Evidence: `temporal.comp` now clamps a still visibility history to the box of the frame only
+  when it already left the box the frame before, a state kept beside the history length of the
+  visibility signals. The debug view of the occlusion flickers on 3.2% of the pixels instead of
+  6.5%, and the sphere grid on 0.07%; a cube removed from a floor leaves its contact occlusion
+  one frame longer, then fades as before. Holding two frames reached 2.5% but delays the traced
+  shadow of a moving caster by two frames. Shortening the history instead of clamping reached
+  5.0% and left the contact line for three frames.
+- Evidence: after a removed occluder, the faint visibility left inside the box of the frame, between
+  its low bound and the mean minus the clip deviations, fades over ten frames, before and after.
+- Next: find which pass makes the objects behind the vitrine glass flicker.
 - Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
   and Sponza after convergence stays below two levels of eight bits on every pixel but edges.

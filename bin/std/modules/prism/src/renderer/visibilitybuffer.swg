@@ -116,13 +116,19 @@ func recordVisibilityResolve(renderer: *const Renderer, commands: *CommandList, 
 impl Renderer
 {
     // Reports whether the frames of the current settings may draw their opaque surfaces through
-    // the visibility buffer: a single-sampled scene color, on a device whose fragment stages read
-    // the triangle they cover and whose shaders read buffers.
-    mtd const supportsVisibilityBuffer()->bool
+    // the visibility buffer.
+    mtd const supportsVisibilityBuffer()->bool => .visibilityBufferFor(ref .settings)
+
+    // Reports whether frames of `settings` draw their opaque surfaces through the visibility
+    // buffer: a single-sampled scene color, on a device whose fragment stages read the triangle
+    // they cover and whose shaders read buffers. Such a frame draws every opaque surface from
+    // the CPU draw list, whose positions name the draws of the buffer, so it does not cull on
+    // the GPU ([[Renderer.cullFilter]]).
+    mtd const visibilityBufferFor(settings: *const RenderSettings)->bool
     {
         let features = .device.features()
-        return .settings.visibilityBuffer and
-               .settings.samples <= 1 and
+        return settings.visibilityBuffer and
+               settings.samples <= 1 and
                features.primitiveIds and
                features.storageBuffers
     }

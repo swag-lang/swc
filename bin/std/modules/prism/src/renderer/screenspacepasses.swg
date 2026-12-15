@@ -29,8 +29,8 @@ struct GBufferPass
 
 impl GBufferPass
 {
-    // Returns the items of the pass: its draws.
-    mtd const itemCount()->u32 => cast(u32, .renderer.drawKeys.count)
+    // Returns the items of the pass: its draws, then the buckets of the instances culled on the GPU.
+    mtd const itemCount()->u32 => cast(u32, .renderer.drawKeys.count + .renderer.gpuCulling.buckets.count)
 }
 
 impl IRenderPass for GBufferPass
@@ -40,10 +40,14 @@ impl IRenderPass for GBufferPass
         var frame = .frame
         frame.unjitteredViewProjection = .temporal.unjitteredViewProjection
         frame.previousViewProjection   = .temporal.previousViewProjection
-        frame.previousDraws = [.renderer.previousDraws.descriptor.index, 0, 0, 0]
+        frame.previousTransforms       = [.renderer.previousTransforms.buffer.descriptor.index, 0, 0, 0]
         commands.beginPass(graph.target(.gbuffer), {0, 0, 0, 0})
         let record = graph.writeRecord(commands, frame)
-        recordDraws(.renderer, .world, .renderer.recordedDraws.keys[items.first until items.first + items.count], .GBuffer, commands, record, items.first)
+        let draws  = ref .renderer.recordedDraws
+        let keys   = cast(u32, draws.keys.count)
+        let first  = Math.min(items.first, keys)
+        recordDraws(.renderer, .world, draws.keys[first until Math.min(items.first + items.count, keys)], .GBuffer, commands, record, first)
+        recordCulledDraws(.renderer, culledItems(draws, items), .GBuffer, commands, record)
         commands.endPass()
     }
 }

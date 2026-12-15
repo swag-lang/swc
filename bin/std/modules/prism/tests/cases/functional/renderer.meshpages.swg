@@ -6,7 +6,7 @@ func pageTestCamera()->OrbitCamera => {target: {0, 0, 0}, distance: 0.12, sceneR
 
 func cameraDrawsPage(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0
 
-// Counts edges by position so that a region boundary shared by two pages is an interior edge.
+// Counts edges by position so that a boundary shared by two clusters is an interior edge.
 func countRegionEdges(geometry: GeometryView, vertices: *HashTable!{[3] u32, u32}, edges: *HashTable!{u64, u32})
 {
     var remap: Array!{u32}
@@ -35,47 +35,252 @@ func countRegionEdges(geometry: GeometryView, vertices: *HashTable!{[3] u32, u32
     }
 }
 
-func checkRegionSeams(mesh: *StreamedMesh)
+// Cooks the cluster hierarchy of `primitive` in memory.
+func cookClusters(primitive: *const Primitive)->CookedClusterDag
 {
-    let pack     = unwrap mesh.pack
-    let index    = pack.packIndex()
-    var vertices: HashTable!{[3] u32, u32}
-    var fineEdges, coarseEdges: HashTable!{u64, u32}
-    var reduced  = false
-    var resource = Streaming.Pack.NoResource
-    var bytes:    Array!{u8}
-    for region in mesh.regions
-    {
-        if resource != region.resource
-        {
-            resource = region.resource
-            bytes    = expect pack.readResource(index.resourceName(resource))
-        }
+    let streams = GeometryStreams.build(primitive)
+    return MeshPageCook.build(primitive, geometryHead(primitive, streams), streams.view(primitive.indices.toSlice()))
+}
 
-        let fine   = region.levels.back().part
-        let coarse = region.levels[0].part
-        let a      = expect geometryOf(bytes.toSlice()[fine.offset until fine.offset + fine.size])
-        let b      = expect geometryOf(bytes.toSlice()[coarse.offset until coarse.offset + coarse.size])
-        reduced = reduced or a.view.indices.count > b.view.indices.count
-        countRegionEdges(a.view, ref vertices, ref fineEdges)
-        countRegionEdges(b.view, ref vertices, ref coarseEdges)
+// Returns the bytes of a pack holding `dag`.
+func packClusters(dag: CookedClusterDag)->Array!{u8}
+{
+    var writer = Streaming.Pack.Writer.create(MeshCook.cooker().producer(), 1)
+    MeshPageCook.writeDag(ref writer, dag)
+    return writer.finish()
+}
+
+func sameBytes(a, b: [..] const u8)->bool => a.count == b.count and (a.count == 0 or Memory.compare(a.buffer, b.buffer, a.count) == 0)
+
+// Returns the clusters a cut draws for an eye at `eye`, everything in view; with `resident`, only
+// the groups marked resident refine.
+func cutOf(dag: *const MeshClusterDag, eye: Vector3, error: f32, resident: bool = false)->Array!{u32}
+{
+    let view = MeshClusterView{frustum: Frustum3.fromMatrix(Matrix4x4.createOrthographic(-10, 10, -10, 10, -10, 10)),
+                               transform: Matrix4x4.createIdentity(),
+                               eye: eye,
+                               pixels: 1000,
+                               scale: 1,
+                               error: error,
+                               resident: resident}
+    var refine: Array!{f32}
+    dag.cut(ref refine, view)
+    var result: #returntype
+    discard dag.drawn(refine.toSlice(), view.frustum, ref result)
+    return result
+}
+
+// Returns the indices of the clusters `cut` draws.
+func indicesOf(dag: *const MeshClusterDag, cut: [..] const u32)->u64
+{
+    var result = 0_u64
+    for cluster in cut
+    {
+        result += dag.clusters[cluster].indexCount
     }
 
-    Swag.require(reduced)
-    for edge, count in fineEdges where count == 1
+    return result
+}
+
+// Requires the clusters of `cut` to form the surface the original triangles form: every edge
+// shared by at most two triangles, and the open edges exactly those of `border`.
+func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, vertices: *HashTable!{[3] u32, u32}, border: *const HashTable!{u64, u32})
+{
+    var edges: HashTable!{u64, u32}
+    for cluster in cut
     {
-        let coarse = coarseEdges.tryFind(edge)
-        Swag.require(coarse and coarse.value == 1)
+        let geometry = expect geometryOf(cooked.parts[cluster].toSlice())
+        countRegionEdges(geometry.view, vertices, ref edges)
     }
 
-    for edge, count in coarseEdges where count == 1
+    for edge, count in edges
     {
-        let fine = fineEdges.tryFind(edge)
-        Swag.require(fine and fine.value == 1, "simplifying the regions opened a new boundary")
+        Swag.require(count <= 2, "a cut draws a surface twice")
+        Swag.require(count == 2 or border.tryFind(edge) != null, "a cut opened a crack")
+    }
+
+    for edge, _ in deref border
+    {
+        let found = edges.tryFind(edge)
+        Swag.require(found and found.value == 1, "a cut moved the border of the surface")
     }
 }
 
-// A dense static primitive chooses the regional path when the camera sees only a part of it.
+// The hierarchy of a dense primitive keeps its invariants, reduces it far below what independent
+// regions allow, gives watertight cuts at every threshold and with missing pages, cooks the same
+// bytes twice, and is refused once it is inconsistent.
+#test
+{
+    var files = documentFiles()
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    let scene = expect Scene.load(path.toString())
+    let shape = ref scene.meshes[0].primitives[0]
+
+    let cooked = cookClusters(shape)
+    let again  = cookClusters(shape)
+    Swag.require(sameBytes(MeshPageCook.descriptorOf(cooked).toSlice(), MeshPageCook.descriptorOf(again).toSlice()))
+    Swag.require(cooked.parts.count == again.parts.count)
+    for part, index in cooked.parts
+    {
+        Swag.require(sameBytes(part.toSlice(), again.parts[index].toSlice()))
+    }
+
+    let bytes = packClusters(cooked)
+    let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+    let dag   = readMeshClusters(ref index, cast(u32, shape.indices.count))
+    Swag.require(dag.clusters.count == cooked.clusters.count and dag.groups.count > 2)
+    Swag.require(readMeshClusters(ref index, cast(u32, shape.indices.count) + 3).isEmpty())
+
+    // Parents are never more precise than their children and enclose them.
+    var depths: Array!{u32}
+    depths.resize(dag.groups.count)
+    for cluster in dag.clusters
+    {
+        Swag.require(cluster.indexCount <= MeshPageCook.ClusterTriangles * 3)
+        if cluster.source == MeshPageCook.NoGroup
+        {
+            continue
+        }
+
+        let parent = dag.groups[cluster.group]
+        let source = dag.groups[cluster.source]
+        Swag.require(source.error <= parent.error)
+        Swag.require((source.center - parent.center).length() + source.radius <= parent.radius)
+        depths[cluster.group] = Math.max(depths[cluster.group], depths[cluster.source] + 1)
+    }
+
+    // The root is far coarser than independent regions can get, each with its shared positions locked.
+    let root = dag.groups[dag.root()]
+    var rootTriangles = 0_u64
+    for cluster in dag.clusters.toSlice()[root.firstChild until root.firstChild + root.childCount]
+    {
+        rootTriangles += cluster.indexCount / 3
+    }
+
+    var owners: HashTable!{[3] u32, u32}
+    var level0: Array!{u32}
+    for cluster, number in dag.clusters where cluster.source == MeshPageCook.NoGroup
+    {
+        level0.add(cast(u32, number))
+        let geometry = expect geometryOf(cooked.parts[number].toSlice())
+        for vertex in geometry.view.vertices
+        {
+            let p            = vertex.position
+            let key: [3] u32 = [cast #bit (u32, p.x), cast #bit (u32, p.y), cast #bit (u32, p.z)]
+            let found        = owners.findOrAdd(key)
+            if not found.value
+            {
+                found.value = cast(u32, number + 1)
+            }
+            else if found.value != number + 1
+            {
+                found.value = Swag.U32.Max
+            }
+        }
+    }
+
+    var floor = 0_u64
+    for number in level0
+    {
+        let geometry = expect geometryOf(cooked.parts[number].toSlice())
+        var streams  = GeometryStreams{extraSets: geometry.view.extraSets, hasColors: geometry.view.hasColors, flatNormals: geometry.view.flatNormals}
+        var locked: Array!{bool}
+        streams.vertices.add(geometry.view.vertices)
+        streams.extras.add(geometry.view.extras)
+        for vertex in geometry.view.vertices
+        {
+            let p = vertex.position
+            let key: [3] u32 = [cast #bit (u32, p.x), cast #bit (u32, p.y), cast #bit (u32, p.z)]
+            locked.add(owners.find(key).value == Swag.U32.Max)
+        }
+
+        let levels = MeshCook.cookLevels(geometry.head, streams, geometry.view.indices, dag.clusters[number].bounds.radius(), locked.toSlice())
+        floor += levels.infos.back().indexCount / 3
+    }
+
+    Console.printf("cluster hierarchy: % triangles, % clusters (% original), % groups, depth %, root % triangles, independent region floor % triangles\n",
+                   shape.indices.count / 3,
+                   dag.clusters.count,
+                   level0.count,
+                   dag.groups.count,
+                   depths[dag.root()],
+                   rootTriangles,
+                   floor)
+    Swag.require(rootTriangles * 4 < floor)
+
+    // Cuts at several thresholds, near one corner and from afar, stay watertight.
+    var vertices: HashTable!{[3] u32, u32}
+    var border:   HashTable!{u64, u32}
+    let finest = cutOf(ref dag, {-1, 0.2, -1}, 0)
+    Swag.require(indicesOf(ref dag, finest.toSlice()) == shape.indices.count)
+    scope
+    {
+        var edges: HashTable!{u64, u32}
+        for cluster in finest
+        {
+            let geometry = expect geometryOf(cooked.parts[cluster].toSlice())
+            countRegionEdges(geometry.view, ref vertices, ref edges)
+        }
+
+        for edge, count in edges where count == 1
+        {
+            border.add(edge, 1)
+        }
+    }
+
+    var mixed = false
+    let near  = Vector3{-1, 0.2, -1}
+    for error in [0.25_f32, 1, 4, 16]
+    {
+        let cut = cutOf(ref dag, near, error)
+        checkWatertight(ref cooked, cut.toSlice(), ref vertices, ref border)
+        var original, simplified = false
+        for cluster in cut
+        {
+            original   = original or dag.clusters[cluster].source == MeshPageCook.NoGroup
+            simplified = simplified or dag.clusters[cluster].source != MeshPageCook.NoGroup
+        }
+
+        mixed = mixed or (original and simplified)
+    }
+
+    Swag.require(mixed, "no cut mixed levels")
+    let far = cutOf(ref dag, {0, 40, 0}, 1)
+    checkWatertight(ref cooked, far.toSlice(), ref vertices, ref border)
+    Swag.require(indicesOf(ref dag, far.toSlice()) * 8 < shape.indices.count)
+
+    // Missing pages leave their ancestors in place: the cut is coarser, and still watertight.
+    var partial = readMeshClusters(ref index, cast(u32, shape.indices.count))
+    let wanted  = cutOf(ref partial, near, 0.25)
+    Swag.require(cutOf(ref partial, near, 0.25, resident: true).isEmpty(), "a cut drew without its root page")
+    for ref group, number in partial.groups
+    {
+        group.resident = number == partial.root() or number % 3 != 1
+    }
+
+    let fallback = cutOf(ref partial, near, 0.25, resident: true)
+    checkWatertight(ref cooked, fallback.toSlice(), ref vertices, ref border)
+    Swag.require(indicesOf(ref partial, fallback.toSlice()) < indicesOf(ref partial, wanted.toSlice()))
+    for cluster in fallback
+    {
+        let group = partial.clusters[cluster].group
+        Swag.require(partial.groups[group].resident)
+    }
+
+    // A producer less precise than the group it feeds breaks the cut: the pack is refused.
+    var damaged = cookClusters(shape)
+    for cluster in damaged.clusters where cluster.source != MeshPageCook.NoGroup
+    {
+        damaged.groups[cluster.source].error = Swag.F32.Max
+        break
+    }
+
+    let damagedBytes = packClusters(damaged)
+    let damagedIndex = expect Streaming.Pack.Index.parse(damagedBytes.toSlice())
+    Swag.require(readMeshClusters(ref damagedIndex, cast(u32, shape.indices.count)).isEmpty())
+}
+
+// A dense static primitive chooses the cluster path when the camera sees only a part of it.
 // From afar, all the surface still uses the original, cheaper whole-mesh chain. Loading the
 // existing pack reproduces the same choice without decoding the source mesh again.
 #test
@@ -106,44 +311,57 @@ func checkRegionSeams(mesh: *StreamedMesh)
         renderer.setMeshLevelFade(0)
         expect renderer.upload(ref scene)
 
-        drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => (unwrap renderer.meshStreaming).hasRegions)
+        drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => (unwrap renderer.meshStreaming).hasClusters)
         let mesh   = ref (unwrap renderer.meshStreaming).meshes[0]
+        let dag    = ref mesh.clusters
         let coarse = renderer.meshStreamingStats()
         Swag.require(coarse.resident == 1 and not cameraDrawsPage(ref renderer))
-        Swag.require(mesh.regions.count > 1)
+        Swag.require(dag.groups.count > 2 and coarse.regions == dag.clusters.count)
         if run == 0
         {
             let index   = (unwrap mesh.pack).packIndex()
             var indices = 0_u64
-            for region in mesh.regions
+            for cluster in dag.clusters where cluster.source == MeshPageCook.NoGroup
             {
-                let finest = region.levels.back()
-                indices += finest.indexCount
-                Swag.require(finest.part.size <= Streaming.Pack.ChunkSize)
-                Swag.require(index.resourceKind(region.resource) == cast(u32, CookedSection.MeshRegions))
+                indices += cluster.indexCount
+            }
+
+            for group in dag.groups
+            {
+                Swag.require(index.resourceKind(group.resource) == cast(u32, CookedSection.MeshClusters))
             }
 
             Swag.require(indices == scene.meshes[0].primitives[0].deferred.indexCount)
-            Swag.require(index.resourceCount() < mesh.regions.count)
-            checkRegionSeams(mesh)
+            Swag.require(index.resourceCount() < dag.clusters.count)
         }
 
         drawMeshesUntil(ref renderer, ref world, near, target, ref cameraDrawsPage)
         let close = renderer.meshStreamingStats()
-        Swag.require(close.failed == 0 and not mesh.regionsFailed)
-        Swag.require(close.loader.coalesced > coarse.loader.coalesced)
+        Swag.require(close.failed == 0 and not mesh.clustersFailed)
         Swag.require(close.drawnTriangles > 0 and close.drawnTriangles < mesh.levels[0].indexCount / 3)
-        Swag.require(close.loader.bytesRead - coarse.loader.bytesRead < mesh.levels[0].part.size * 2 / 3, "the close view read whole-mesh detail")
 
-        let demand       = ref (unwrap renderer.meshStreaming).pageDemand[0]
-        let region       = ref mesh.regions[demand.region]
-        let damagedChunk = region.levels[region.wanted].chunk
+        // Coarse groups span the whole surface, so the close view reads them, but only the
+        // finer pages near the camera.
+        var pages = 0_u64
+        for group in dag.groups
+        {
+            pages += group.bytes
+        }
+
+        Swag.require(close.loader.bytesRead - coarse.loader.bytesRead < pages * 2 / 3, "the close view read the whole hierarchy")
+        Swag.require(close.residentRegions * 2 < dag.clusters.count)
+
+        // The root page is planned first; damaging it later makes the hierarchy fail.
+        let demand       = (unwrap renderer.meshStreaming).pageDemand[0]
+        let index        = (unwrap mesh.pack).packIndex()
+        let damagedChunk = index.resourceChunks(dag.groups[demand.group].resource).first
+        Swag.require(demand.group == dag.root())
 
         var expected: Array!{bool}
-        expected.resize(mesh.regions.count)
-        for region, index in mesh.regions
+        expected.resize(dag.groups.count)
+        for group, number in dag.groups
         {
-            expected[index] = region.resident != NoLevel
+            expected[number] = group.resident
         }
 
         let budget = close.memoryBudget
@@ -153,23 +371,27 @@ func checkRegionSeams(mesh: *StreamedMesh)
         Swag.require(constrained.residentRegions == 0 and constrained.drawnRegions == 0)
         Swag.require(constrained.drawnTriangles > 0)
         renderer.setMeshMemoryBudget(budget)
+        drawMeshesUntil(ref renderer, ref world, near, target, ref cameraDrawsPage)
 
-        // Moving the camera to another part of the mesh releases the former pages and
-        // eventually draws the new ones. While they load, a classic level still covers it.
+        // Moving the camera to another part of the mesh draws the ancestors that stay resident
+        // while the new pages load, then releases the former pages.
         var moved = near
         moved.target.x = 0.8
         expect renderer.render(ref world, moved, target, {0, 0, 0, 1})
-        Swag.require(renderer.meshStreamingStats().drawnTriangles > 0)
+        Swag.require(cameraDrawsPage(ref renderer), "resident ancestors did not stand in for missing pages")
         drawMeshesUntil(ref renderer, ref world, moved, target, ref cameraDrawsPage)
         let resident = renderer.meshStreamingStats().residentRegions
         var combined = 0_u32
-        for region, index in mesh.regions
+        for group, number in dag.groups
         {
-            expected[index] = expected[index] or region.resident != NoLevel
-            combined        += expected[index] ? 1 : 0
+            expected[number] = expected[number] or group.resident
+            if expected[number]
+            {
+                combined += group.childCount
+            }
         }
 
-        Swag.require(resident > 0 and resident * 4 < mesh.regions.count and combined > resident)
+        Swag.require(resident > 0 and resident * 2 < dag.clusters.count and combined > resident)
 
         // The shared planner keeps the union of both views until a camera leaves the batch.
         let second = expect gpu.createTarget({width: 64, height: 64})
@@ -187,7 +409,7 @@ func checkRegionSeams(mesh: *StreamedMesh)
         {
             expect renderer.renderViews(ref world, views)
             let stats = renderer.meshStreamingStats()
-            if stats.residentRegions == combined and stats.drawnRegions == resident
+            if stats.residentRegions == combined
             {
                 break
             }
@@ -196,9 +418,9 @@ func checkRegionSeams(mesh: *StreamedMesh)
         }
 
         Swag.require(renderer.meshStreamingStats().residentRegions == combined)
-        for region, index in mesh.regions
+        for group, number in dag.groups
         {
-            Swag.require((region.resident != NoLevel) == expected[index])
+            Swag.require(group.resident == expected[number])
         }
 
         drawMeshesUntil(ref renderer, ref world, moved, target, ref cameraDrawsPage)
@@ -206,15 +428,15 @@ func checkRegionSeams(mesh: *StreamedMesh)
 
         renderer.setMeshLevelError(1)
         drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => not cameraDrawsPage(renderer))
-        for region in mesh.regions
+        for group in dag.groups
         {
-            Swag.require(region.resident == NoLevel and not region.request.isValid())
+            Swag.require(not group.resident and not group.request.isValid())
         }
 
         if run == 1
         {
             damagedPath   = mesh.cookPath
-            damagedOffset = (unwrap mesh.pack).packIndex().chunk(damagedChunk).fileOffset
+            damagedOffset = index.chunk(damagedChunk).fileOffset
         }
     }
 
@@ -229,7 +451,7 @@ func checkRegionSeams(mesh: *StreamedMesh)
         renderer.settings.shadows.enabled     = false
         renderer.setMeshLevelFade(0)
         expect renderer.upload(ref scene)
-        drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => (unwrap renderer.meshStreaming).meshes[0].regionsFailed)
+        drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => (unwrap renderer.meshStreaming).meshes[0].clustersFailed)
         let fallback = renderer.meshStreamingStats()
         Swag.require(fallback.residentRegions == 0 and
                      fallback.drawnRegions == 0 and

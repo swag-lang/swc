@@ -52,6 +52,7 @@ struct CameraFrame
     screenSpace:       bool
     temporalUpscaling: bool
     antiAliasing:      bool
+    gpuCulling:        bool     // Whether the opaque passes draw the instances the GPU culls ([[GpuCulling]]).
     probeDebug:        ProbeDebugView
 }
 
@@ -163,7 +164,9 @@ impl CameraFrame
 #[Swag.NoCopy]
 struct ViewCulling
 {
-    batches: Array!{Array!{DrawItem}}
+    batches:  Array!{Array!{DrawItem}}
+    cpuSlots: CpuCullSlots     // The slots culled on the CPU in a frame that culls the others on the GPU.
+    filter:   CullFilter       // What the frame being culled leaves to the GPU.
 }
 
 impl ViewCulling
@@ -172,9 +175,24 @@ impl ViewCulling
     //
     // The jobs read the slot count of `world` when they run, so a job before them in the graph
     // may change the instances; its count at scheduling only chooses how the jobs are spread.
-    mtd schedule(graph: *TaskGraph, world: *const RenderWorld, planes: *const CullPlanes, items: *Array!{DrawItem}, profiler: *FrameProfiler, viewCount: u64)->TaskNode
+    // With an active `filter`, one job culls only the draws the GPU does not ([[CpuCullSlots]]).
+    mtd schedule(graph: *TaskGraph, world: *const RenderWorld, planes: *const CullPlanes, items: *Array!{DrawItem}, profiler: *FrameProfiler, viewCount: u64, filter: CullFilter = {})->TaskNode
     {
         let cull = me
+        .filter = filter
+        if filter.active
+        {
+            let body = func|cull, world, planes, items, profiler|(_: TaskJob) fail
+            {
+                let mark = profiler.beginJob("cull")
+                items.clear()
+                cull.cpuSlots.cull(world, cull.filter, deref planes, items)
+                profiler.endJob(mark)
+            }
+
+            return viewCount > 1 ? graph.add(body) : graph.addCaller(body)
+        }
+
         if world.slotCount() < RenderWorld.CullBatch * 2
         {
             let body = func|world, planes, items, profiler|(_: TaskJob) fail

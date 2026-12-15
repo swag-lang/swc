@@ -223,7 +223,7 @@ func giLinear(image: Pixel.Image, x, y: s32, channel: u32 = 0)->f32
 
 // Every tile has isotropic irradiance 1.5 and the supplied visibility moments. The defaults
 // describe clear visibility. For the orbit test the even columns stay dark.
-func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u32 = 2, alternateColumns = false, moments: [2] u16 = [0x5400, 0x6C00])
+func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u32 = 2, alternateColumns = false, moments: [2] u16 = [0x5400, 0x6C00], reflection: u16 = 0x3C00)
 {
     let gi     = ref renderer.globalIllumination
     let volume = ref gi.volume
@@ -246,7 +246,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     {
         let column     = (pixel % irradiance.width) / (ProbeVolume.IrradianceTexels + 2)
         let value: u16 = alternateColumns and column % 2 == 0 ? 0 : 0x3E00
-        texels.add([value, value, value, 0x3C00])
+        texels.add([value, value, value, reflection])
     }
 
     texels.resize(irradiance.width * irradiance.height * 4)
@@ -298,6 +298,12 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
 
         Swag.require(light > 0.02 and Math.abs(light - reference) < 0.006, "the orbit changed the probes lighting the same metal surface")
     }
+
+    // The alpha of the irradiance atlas excludes sky outside the reflected lobe.
+    fillProbes(gpu, ref renderer, .Active, alternateColumns: true, reflection: 0)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let blocked = giLinear(expect gpu.readTarget(target), center, center)
+    Swag.require(blocked < reference * 0.05, "a blocked reflection sees the diffuse hemisphere's sky")
 }
 
 // Active probes of uniform irradiance E light a white Lambertian floor with E over pi; inactive
@@ -346,6 +352,12 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
     let lit = giLinear(expect gpu.readTarget(target), center, center)
     Swag.require(Math.abs(lit - 1.5 / Math.ConstF32.Pi) < 0.02, "the probes do not light the floor with their irradiance")
+
+    // Blocking the sky in the reflection leaves the diffuse hemisphere intact.
+    fillProbes(gpu, ref renderer, .Active, reflection: 0)
+    expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
+    let diffuse = giLinear(expect gpu.readTarget(target), center, center)
+    Swag.require(Math.abs(diffuse - lit) < 0.025, "specular sky visibility changed the diffuse irradiance")
 
     // The receiver lies midway between probes in X and Z. A small nonzero variance keeps the
     // visibility weights positive, but the near depth blocks almost all of the irradiance.

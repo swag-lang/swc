@@ -23,6 +23,11 @@ struct Texts
     ui_SkyLoadFailed:              string = "Cannot Load HDR Sky"
     cmd_LoadSky:                   string = "Load HDR Sky..."
     cmd_ResetSky:                  string = "Restore Built-in HDR Sky"
+    cmd_ForgetSkies:               string = "Forget Recent Skies"
+    ui_Sky:                        string = "Sky"
+    ui_BuiltInSky:                 string = "Overcast (Built-in)"     // The HDR sky Scope ships, named in the light options.
+    ui_RecentSkies:                string = "Recent"        // Heading of the HDR skies chosen lately.
+    ui_SkyNotFound:                string = "Not found"     // Detail of a recent sky whose file is gone.
     ui_CameraControls:             string = "% · Left drag to orbit · Right drag to look · Middle drag to pan · Scroll to zoom at the pointer"
     ui_KeyboardNavigation:         string = "WASD or arrows to move · Shift + arrows to orbit"
     cmd_ResetCamera:               string = "Recenter Camera"

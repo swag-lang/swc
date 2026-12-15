@@ -4,11 +4,11 @@ using Core, Assets
 // everything it derives from source assets (std.prism.024).
 enum CookedSection: u32
 {
-    Texture     = 1     // Levels of one texture, smallest first, in a format the device samples.
-    MeshBuffers = 2     // Levels of detail of one primitive, coarsest first, as vertex streams and indices.
-    Environment = 3     // Cubes and harmonics of one baked environment.
-    BrdfTable   = 4     // The split-sum BRDF table of an environment baker.
-    MeshRegions = 5     // Levels of detail for the independent regions of a dense primitive.
+    Texture      = 1     // Levels of one texture, smallest first, in a format the device samples.
+    MeshBuffers  = 2     // Levels of detail of one primitive, coarsest first, as vertex streams and indices.
+    Environment  = 3     // Cubes and harmonics of one baked environment.
+    BrdfTable    = 4     // The split-sum BRDF table of an environment baker.
+    MeshClusters = 6     // Cluster hierarchy of a dense primitive and the pages of its groups.
 }
 
 // Version of the layout of the sections Prism writes in its packs; raise it whenever the content

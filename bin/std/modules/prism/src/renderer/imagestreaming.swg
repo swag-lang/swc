@@ -387,6 +387,8 @@ internal impl ImageStreaming
 
         if image.cook.enabled
         {
+            reportViewCook(.activity, .Textures, .Queued)
+
             // ImageStreaming waits for its decodes before releasing their shared encoder.
             let cook      = image.cook
             let streaming = me

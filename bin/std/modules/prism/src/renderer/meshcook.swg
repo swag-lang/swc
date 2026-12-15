@@ -17,7 +17,7 @@ using Core, Core.Math, Assets
 struct MeshCook
 {
     enabled: bool         // Whether the primitive is cooked into a pack.
-    paged:   bool         // Whether the pack also has independently streamable regions.
+    paged:   bool         // Whether the pack also has a cluster hierarchy, streamed by page.
     key:     Cook.Key     // Key of the pack, once the lookup computed it.
 }
 
@@ -79,7 +79,7 @@ impl MeshCook
 
         if paged
         {
-            result.addNumber("regions", 2)
+            result.addNumber("regions", 3)
         }
 
         result.addNumber("recipe", file.recipe.identity(0))
@@ -370,7 +370,7 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
         context.output.add(cooked.levels[cooked.levels.count - 1 - index].toSlice())
     }
 
-    // Only the in-memory delivery has this footer. A published regional pack lets the
+    // Only the in-memory delivery has this footer. A published pack with a cluster hierarchy lets the
     // renderer upload its classic fallback first and choose which detail to stream next.
     context.output.add(cast(u8, published))
 }

@@ -424,7 +424,7 @@ func darkerPixels(image, reference: Pixel.Image, size: u32, step: u8)->u32
 }
 
 // Full detail from a subset of a dense primitive's pages covers the same pixels as the whole
-// primitive at full detail, including where two independently stored regions meet.
+// primitive at full detail, including where clusters of different pages and levels meet.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {

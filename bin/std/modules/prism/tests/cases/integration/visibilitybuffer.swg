@@ -31,6 +31,7 @@ struct VisibilityComparison
     mean:        f64           // Mean of the largest channel difference over them.
     largest:     s32           // Largest channel difference.
     differences: [256] u32     // Covered pixels per largest channel difference.
+    gpuCulled:   bool          // Whether the forward frame culled its opaque instances on the GPU.
 }
 
 // Returns the largest channel difference of two colors.
@@ -66,17 +67,19 @@ func compareVisibility(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *Pr
         return result
     }
 
+    var result: #returntype
     let forward = draw(gpu, renderer, ref world, camera, target, background, false, Format.toString("prism-visibility-%-forward.png", name))
     Swag.require(livePasses(renderer, "visibility") == 0)
+    result.gpuCulled = livePasses(renderer, "instance culling") == 1
     let resolved = draw(gpu, renderer, ref world, camera, target, background, true, Format.toString("prism-visibility-%-resolved.png", name))
 
     // The visibility buffer replaces the depth prepass and feeds the forward pass.
     Swag.require(livePasses(renderer, "visibility") == 1)
     Swag.require(livePasses(renderer, "depth prepass") == 0)
+    Swag.require(livePasses(renderer, "instance culling") == 0 and renderer.gpuCulling.buckets.count == 0)
     Swag.require(livePasses(renderer, "depth copy") == 1)
     Swag.require(accessOf(renderer, "forward", "visibility buffer", .Sampled) != null)
 
-    var result: #returntype
     var total = 0_u64
     let clear = forward.pixelColor(0, 0)
     for y in Height
@@ -174,4 +177,29 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     camera.fit(scene.bounds())
     let comparison = compareVisibility(gpu, ref renderer, ref scene, camera, "rigged-figure")
     requireVisibilityMatches(comparison, 500, ExactTolerance)
+}
+
+// A frame through the visibility buffer draws its opaque surfaces from the CPU draw list, whose
+// positions name the draws of the buffer, so it does not cull on the GPU even when the settings
+// ask for it. The same renderer culls on the GPU while the buffer is off, and both frames look
+// the same.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    Swag.require(gpu.features().compute and gpu.features().indirect)
+
+    var renderer = visibilityRenderer(gpu)
+    renderer.settings.gpuCulling = true
+    var scene = expect Prism.Scene.load(testFixturePath("cube.glb"))
+    var camera: Prism.OrbitCamera
+    camera.yaw   = Angle.fromDegrees(25)
+    camera.pitch = Angle.fromDegrees(-20)
+    camera.fit(scene.bounds())
+    let comparison = compareVisibility(gpu, ref renderer, ref scene, camera, "gpu-culling")
+    Swag.require(comparison.gpuCulled)
+    Swag.require(renderer.recordedDraws.keys.count > 0)
+    requireVisibilityMatches(comparison, 2000, ExactTolerance)
 }

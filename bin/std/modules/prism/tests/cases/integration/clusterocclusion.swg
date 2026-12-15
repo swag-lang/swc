@@ -1,0 +1,173 @@
+#global private
+
+using Core, Core.Math
+
+// Returns a renderer of the uploaded `scene` that streams its meshes from the packs it cooks into
+// `directory` and cuts their clusters on the GPU, in two phases against the depth pyramid when
+// `occlusion` is set, without shadows, with a linear output, the screen-space passes when
+// `screenSpace` is set, single-sampled as their occlusion needs, and the mesh stages when
+// `meshShaders` is.
+func clusterOcclusionRenderer(gpu: IDevice, scene: *const Scene, directory: string, occlusion, screenSpace, meshShaders: bool)->Renderer
+{
+    var result = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    result.settings.toneMapper          = .Clamp
+    result.settings.screenSpace.enabled = screenSpace
+    result.settings.solarSky.enabled    = false
+    result.settings.shadows.enabled     = false
+    result.settings.gpuCulling          = true
+    result.settings.gpuOcclusion        = occlusion
+    result.settings.meshShaders         = meshShaders
+    if screenSpace
+    {
+        result.settings.samples = 1
+    }
+
+    expect result.upload(scene)
+    result.setMeshLevelError(1)
+    result.setMeshLevelFade(0)
+    return result
+}
+
+// Draws `world` through `camera` until the GPU cuts clusters and a settled run of frames loads
+// and releases no cluster, then two more frames, and returns the last frame.
+func drawSettledClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->Pixel.Image
+{
+    let cuts = func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0
+    for 100
+    {
+        drawMeshesUntil(renderer, world, camera, target, cuts)
+        let before = renderer.meshStreamingStats()
+        drawMeshesUntil(renderer, world, camera, target, cuts)
+        let after = renderer.meshStreamingStats()
+        if after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
+        {
+            break
+        }
+    }
+
+    for 2
+    {
+        expect renderer.render(world, camera, target, {0, 0, 0, 1})
+    }
+
+    return expect gpu.readTarget(target)
+}
+
+// What the last cut of a renderer drew, read back from its cut buffer: the draws of the first
+// lists, which end up holding every cluster drawn, those of the second lists, which the second
+// phase added, and the clusters the cut listed for the second phase to test.
+struct CutDraws
+{
+    drawn:  u64
+    second: u64
+    tested: u64
+}
+
+func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
+{
+    let culling  = ref renderer.viewState.gpuCulling
+    let cut      = ref culling.cut
+    let output   = cut.output()
+    let size     = cut.frames[cut.current].outputCapacity * #sizeof(u32)
+    let readback = expect gpu.createBuffer(BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(output, .AnyRead, .CopySource))
+    commands.copyBuffer(output, 0, readback, 0, size)
+    commands.barrier(Barrier.ofBuffer(output, .CopySource, .AnyRead))
+    let ticket = expect submitList(gpu, ref commands)
+    expect gpu.wait(ticket)
+    expect gpu.invalidateBuffer(readback, 0, size)
+    let bytes = expect gpu.mapBuffer(readback)
+    let words = cast([*] const u32, bytes.buffer)
+
+    var result: #returntype
+    result.tested = words[1]
+    for bucket in culling.buckets
+    {
+        result.drawn += words[bucket.count]
+        if culling.occludes
+        {
+            result.second += words[bucket.secondCount]
+        }
+    }
+
+    return result
+}
+
+// The cut of streamed clusters on the GPU tests the clusters in view against the depth pyramid of
+// the clusters visible the frame before, and draws in a second phase those it finds visible that
+// the first phase did not draw. A sheet of waves under another, which hides it from above, has
+// clusters rejected, with the same pixels as the cut without occlusion; the test is conservative,
+// so a large coarse cluster whose rectangle reaches past the other sheet's depth stays. Once the
+// sheet moves above the other, its clusters, hidden the frame before, are drawn by the second phase
+// of the frame that uncovers them, with the same pixels again. In the forward path, the
+// screen-space path and through the mesh stages.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        Console.printf("cluster occlusion: no indirect draws with a count, nothing to compare\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path   = writeWavesDocument(ref files, 288, 0.025)
+    let scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+
+    struct Variant
+    {
+        screenSpace: bool
+        meshShaders: bool
+    }
+
+    let variants: [3] Variant = [{false, false}, {true, false}, {false, true}]
+    for variant in variants
+    {
+        if variant.meshShaders and not gpu.features().meshShaders
+        {
+            continue
+        }
+
+        let label = Format.toString("screen space %, mesh shaders %", variant.screenSpace, variant.meshShaders)
+        var world: RenderWorld
+        world.extract(ref scene)
+        let under = world.add(0, Matrix4x4.createTranslation({0, -0.3, 0}))
+
+        var plain     = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), false, variant.screenSpace, variant.meshShaders)
+        var occluding = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), true, variant.screenSpace, variant.meshShaders)
+        let expected  = drawSettledClusters(gpu, ref plain, ref world, camera, target)
+        let all       = readCutDraws(gpu, ref plain)
+        let image     = drawSettledClusters(gpu, ref occluding, ref world, camera, target)
+        let kept      = readCutDraws(gpu, ref occluding)
+        Swag.require(occluding.viewState.gpuCulling.clusters and occluding.viewState.gpuCulling.occludes, label)
+        Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("%: occlusion changes the pixels of the hidden sheet's scene", label))
+        Swag.require(kept.drawn < all.drawn, Format.toString("%: occlusion rejects no cluster of the hidden sheet", label))
+        Swag.require(kept.tested >= all.drawn, Format.toString("%: the second phase tests fewer clusters than are in view", label))
+        Swag.require(kept.second == 0, Format.toString("%: a settled view draws clusters in the second phase", label))
+
+        // The hidden sheet moves above the other: its clusters, hidden the frame before, show.
+        world.setTransform(under, Matrix4x4.createTranslation({0, 0.2, 0}))
+        expect plain.render(ref world, camera, target, {0, 0, 0, 1})
+        let movedExpected = expect gpu.readTarget(target)
+        let movedAll      = readCutDraws(gpu, ref plain)
+        expect occluding.render(ref world, camera, target, {0, 0, 0, 1})
+        let moved      = expect gpu.readTarget(target)
+        let uncovered  = readCutDraws(gpu, ref occluding)
+        Swag.require(moved.pixels.toSlice() == movedExpected.pixels.toSlice(), Format.toString("%: the clusters the move uncovers are missing", label))
+        Swag.require(uncovered.second > 0, Format.toString("%: the second phase draws none of the clusters the move uncovers", label))
+
+        Console.printf("cluster occlusion: %: % of % clusters in view drawn with the sheet hidden, % tested; after the move % of %, % of them by the second phase\n",
+                       label, kept.drawn, all.drawn, kept.tested, uncovered.drawn, movedAll.drawn, uncovered.second)
+    }
+}

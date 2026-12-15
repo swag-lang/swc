@@ -64,3 +64,31 @@ using Core
     Swag.require(hash == 17614948671058219861_u64)
     Console.printf("BC7 ramp in % us, hash %\n", watch.elapsedMicroseconds(), hash)
 }
+
+// High-contrast texels force partition and separate-alpha fits. Alternate
+// opaque and translucent blocks to cover both searches in the same mip chain.
+#[Swag.TestTag("stress")]
+#test
+{
+    var image = Pixel.Image.create(512, 512, .RGBA8)
+    var state = 17_u64
+    for ref byte, index in image.pixels
+    {
+        state = (state * 1664525 + 1013904223) & 0xFFFF_FFFF
+        deref byte = index % 4 == 3 and (index / 16) % 2 == 0 ? 255 : cast(u8, state >> 24)
+    }
+
+    let cook = TextureCook.create(true, .Bc7, linearLight: false)
+    var watch: Time.Stopwatch
+    watch.start()
+    let cooked = expect cook.cook(image)
+    watch.stop()
+    var hash = 0_u64
+    for level in cooked.levels
+    {
+        hash = Hash.xxHash64(level.toSlice(), hash)
+    }
+
+    Swag.require(cooked.format == .Bc7 and cooked.levels.count == 10 and not cooked.vulkanBc7)
+    Console.printf("BC7 noise in % us, hash %\n", watch.elapsedMicroseconds(), hash)
+}

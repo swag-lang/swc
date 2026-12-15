@@ -264,3 +264,67 @@ func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
     Swag.require(codes[0] == 99 and codes[1] == 50)
     Swag.require(cast #bit (u32, error) == 1035669500)
 }
+
+// Compare four-way palette selection with scalar interpolation and a strict
+// first-minimum search, including inactive channels and equal endpoints.
+func checkShortPalette!{FIRST: s32, COUNT: s32, BITS: s32}()
+{
+    var block: TextureBlocks.Bc7Block
+    for ref channel, index in block.texels
+    {
+        deref channel = cast(s32, (index * 197 + 29) % 256)
+    }
+
+    const Mask = 0xD6B5_u16
+    let weights = TextureBlocks.bc7EncodeWeights(BITS)
+    for trial in 0_s32 until 33
+    {
+        var endpoints: TextureBlocks.Bc7Endpoints
+        endpoints.lowBit  = -1
+        endpoints.highBit = -1
+        for channel in 0_s32 until 4
+        {
+            endpoints.low[channel]  = (trial * 13 + channel * 73) % 256
+            endpoints.high[channel] = trial == 0 ? endpoints.low[channel] : 255 - endpoints.low[channel]
+        }
+
+        var indices: [16] s32
+        let actual = block.index!{FIRST, COUNT, BITS}(Mask, endpoints, 8, ref indices)
+        var total = 0
+        for texel in 0_s32 until 16 where Mask & (1_u16 << texel)
+        {
+            var best = Swag.S32.Max
+            var selected = 0
+            for index in 0_s32 until (1 << BITS)
+            {
+                var error = 0
+                for channel in FIRST until FIRST + COUNT
+                {
+                    let weight = weights[index]
+                    let value = (endpoints.low[channel] * (64 - weight) + endpoints.high[channel] * weight + 32) >> 6
+                    let delta = value - block.texels[texel * 4 + channel]
+                    error += delta * delta
+                }
+
+                if error < best
+                {
+                    best = error
+                    selected = index
+                }
+            }
+
+            Swag.require(indices[texel] == selected)
+            total += best
+        }
+
+        Swag.require(actual == total)
+    }
+}
+
+#test
+{
+    checkShortPalette!{0, 3, 2}()
+    checkShortPalette!{0, 3, 3}()
+    checkShortPalette!{0, 4, 2}()
+    checkShortPalette!{3, 1, 2}()
+}

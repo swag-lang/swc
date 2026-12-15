@@ -209,3 +209,14 @@ pack reads and graphics pipeline creation are outside the measurement.
   59.94 ms for packing. Individual stages varied between runs. The difference
   from the previous series cannot be attributed solely to preallocation.
   All nine runs retained the original three hashes, including the 15,388,692-byte pack.
+
+## Four-way BC7 palette search
+
+- For two- and three-bit indices the encoder evaluates four palette colors
+  together. Each distance carries its index in the low three bits so equal
+  distances still select the first entry. The scalar test covers RGB, RGBA
+  and alpha alone, including constant endpoints and subset masks.
+- Seven-run medians fell from 286.37 to 274.97 ms on the 24 gallery images
+  and from 35.08 to 32.58 ms on a 512 × 512 mixed-alpha noise image.
+  Hashes stayed at `17845985279778170491` and `6860012585361413954`
+  respectively. The repeated ramp hash also matched.

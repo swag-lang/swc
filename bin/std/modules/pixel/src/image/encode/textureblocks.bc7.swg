@@ -307,30 +307,68 @@ impl Bc7Block
         let direction = cast(Simd.S16x8, high) - start
         let weights   = bc7EncodeWeights(INDEXBITS)
         let steps     = (1 << INDEXBITS)
-        var palette: [16] Simd.S16x8
-        for index in steps
-        {
-            palette[index] = (start * 64 + direction * cast(s16, weights[index]) + 32) >> 6
-        }
-
         const Lanes = cast(Simd.S16x8, [0_s16, 1, 2, 3, 4, 5, 6, 7])
         let active    = (Lanes >= Simd.splat(cast(s16, FIRST))) & (Lanes < Simd.splat(cast(s16, FIRST + COUNT)))
         let channels  = cast #bit(Simd.S16x8, active)
-        let length    = Simd.sum(Simd.mulAddPairs(direction, direction))
-        var error     = 0
-        var remaining = cast(u32, mask)
-        while remaining
-        {
-            let texel = Math.trailingZeros(remaining)
-            remaining &= remaining - 1
-            let sample = Simd.packSigned(Simd.load(.texels.buffer + texel * 4), Simd.splat(0_s32)) & channels
 
-            // Sixteen steps: the projection gives the nearest index within one, and its
-            // neighbours decide. Fewer steps are all tried.
-            var lowestIndex  = 0
-            var highestIndex = steps - 1
-            #static if INDEXBITS == 4
+        #static if INDEXBITS < 4
+        {
+            // Each pair of lanes holds RG or BA for one palette entry.
+            // Pairwise products then give four exact squared distances at once.
+            const Rg = cast(Simd.U16x8, [0_u16, 1, 0, 1, 0, 1, 0, 1])
+            const Ba = cast(Simd.U16x8, [2_u16, 3, 2, 3, 2, 3, 2, 3])
+            const Repeat = cast(Simd.U16x8, [0_u16, 0, 1, 1, 2, 2, 3, 3])
+            const Offsets = cast(Simd.S32x4, [0_s32, 1, 2, 3])
+            var rg, ba: [2] Simd.S16x8
+            for group in steps / 4
             {
+                let w = Simd.load(weights + group * 4)
+                let factors = Simd.permute(Simd.packSigned(w, w), Repeat)
+                rg[group] = (Simd.permute(start, Rg) * 64 + Simd.permute(direction, Rg) * factors + 32) >> 6
+                ba[group] = (Simd.permute(start, Ba) * 64 + Simd.permute(direction, Ba) * factors + 32) >> 6
+            }
+
+            var total   = 0
+            var pending = cast(u32, mask)
+            while pending
+            {
+                let texel = Math.trailingZeros(pending)
+                pending &= pending - 1
+                let sample = Simd.packSigned(Simd.load(.texels.buffer + texel * 4), Simd.splat(0_s32)) & channels
+                var best = Swag.S32.Max
+                for group in steps / 4
+                {
+                    let x = rg[group] - Simd.permute(sample, Rg)
+                    let y = ba[group] - Simd.permute(sample, Ba)
+                    let distances = Simd.mulAddPairs(x, x) + Simd.mulAddPairs(y, y)
+                    // Pack the index below the distance to prefer the first on ties.
+                    best = Math.min(best, Simd.minimum(distances * 8 + Offsets) + cast(s32, group * 4))
+                }
+
+                (deref indices)[texel] = best & 7
+                total += best >> 3
+            }
+
+            return total
+        }
+        else
+        {
+            var palette: [16] Simd.S16x8
+            for index in steps
+            {
+                palette[index] = (start * 64 + direction * cast(s16, weights[index]) + 32) >> 6
+            }
+
+            let length    = Simd.sum(Simd.mulAddPairs(direction, direction))
+            var error     = 0
+            var remaining = cast(u32, mask)
+            while remaining
+            {
+                let texel = Math.trailingZeros(remaining)
+                remaining &= remaining - 1
+                let sample = Simd.packSigned(Simd.load(.texels.buffer + texel * 4), Simd.splat(0_s32)) & channels
+
+                // The sixteen-step projection is within one of the nearest index.
                 var guess = 0
                 if length
                 {
@@ -338,28 +376,27 @@ impl Bc7Block
                     guess = Math.clamp(cast(s32, Math.round(cast(f32, dot) * 15 / cast(f32, length))), 0, 15)
                 }
 
-                lowestIndex  = Math.max(guess - 1, 0)
-                highestIndex = Math.min(guess + 1, 15)
-            }
-
-            var bestIndex = lowestIndex
-            var bestError = Swag.S32.Max
-            for index in lowestIndex to highestIndex
-            {
-                let delta    = palette[index] - sample
-                let distance = Simd.sum(Simd.mulAddPairs(delta, delta))
-                if distance < bestError
+                let lowestIndex  = Math.max(guess - 1, 0)
+                let highestIndex = Math.min(guess + 1, 15)
+                var bestIndex = lowestIndex
+                var bestError = Swag.S32.Max
+                for index in lowestIndex to highestIndex
                 {
-                    bestError = distance
-                    bestIndex = index
+                    let delta    = palette[index] - sample
+                    let distance = Simd.sum(Simd.mulAddPairs(delta, delta))
+                    if distance < bestError
+                    {
+                        bestError = distance
+                        bestIndex = index
+                    }
                 }
+
+                (deref indices)[texel] = bestIndex
+                error += bestError
             }
 
-            (deref indices)[texel] = bestIndex
-            error += bestError
+            return error
         }
-
-        return error
     }
 
     // Fits one line of colors to the texels of `mask` over channels `FIRST` to `FIRST + COUNT`,

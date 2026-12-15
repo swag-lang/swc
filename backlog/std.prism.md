@@ -4054,6 +4054,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   structure reduced Sponza's median probe trace by 6.6–7.1% on Intel Arc across two cameras
   and two ray budgets. The renderer selects the traversal pipeline from the acceleration
   structure available to the frame.
+- Evidence: on Windows Intel Arc at `18170bd97a`, the Vulkan integration test in
+  `globalillumination.swg` reached the hardware traversal of the emissive room and failed
+  at `vkQueueSubmit2`. The same call failed with the cell-relative distance atlas.
+  Validation reported a timeline value of 18446744073709551615 before signal 44.
+  The software traversal and the synthetic visibility checks passed on both versions.
 - Next: isolate the one-triangle failure on Intel before comparing traversal cost. Measure the
   software path on a ray-query-free device. Add parallax-corrected reflection captures and
   offline-baked probes for static scenes.
@@ -4667,6 +4672,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   8.08 to 2.63 out of 255 with a solid roof. A faint band remains at the top corners.
   The opaque paper lattice control moved from 0.47 to 0.48. The two translucent controls,
   silk room, chair and leather sofa all moved closer to Cycles.
+  Limiting depth variance subsequently lowered the three room errors to 4.35, 3.85 and
+  1.72. The sealed room still has isolated bright corners. The lattice improved to 0.30,
+  while the side-lit silk control moved from 2.27 to 2.34.
 - Done when: the sealed room remains dark under the exterior HDRI at the ceiling and
   along both side walls without losing indirect lighting through the open roof.
 
@@ -4679,5 +4687,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   exterior HDRI for a uniformly scaled scene. Expanding the last cascade lowered the
   120 m view's full-frame RGB mean absolute error against Cycles from 65.88 to 3.23
   out of 255. The two smaller images stayed byte-identical at 6.42 and 5.63 respectively.
+  In `render-benchmark/reports/beam-visibility/report.html`, storing the distance moments
+  in cell units and bounding their variance reduced these to 2.49 and 3.60. The hangar
+  moved from 3.233 to 3.234. A thin blue edge remains beneath the middle beam.
 - Done when: all three views show comparable indirect light below the roof and the
   far wall remains shaded as the camera moves between near and distant surfaces.

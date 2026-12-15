@@ -838,6 +838,7 @@ internal impl VulkanDevice
             .volumeTextures                    = true
             .arrayTextures                     = true
             .sampledDepth                      = true
+            .sampledDepthSamples               = (me.sampleCounts & cast(u32, me.limits.sampledImageDepthSampleCounts)) | 1
             .maxColorImages                    = Math.min(MaxColorImages, me.limits.maxColorAttachments)
             .r16FloatBlend                     = singleChannel.optimalTilingFeatures & blendable == blendable
             .storageTextures                   = me.storageImages

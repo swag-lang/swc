@@ -829,7 +829,7 @@ impl ScreenSpaceLighting
     {
         let guide   = .guide(graph, size, dispatches)
         let history = graph.createHistory(name, {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let length  = graph.createHistory(lengthName, {width: width, height: height, format: kind == .Occlusion ? .Rg32Float : .R32Float, mipmaps: false, storage: true})
+        let length  = graph.createHistory(lengthName, {width: width, height: height, format: .Rg32Float, mipmaps: false, storage: true})
         let valid   = depthValid and
                       graph.isHistoryValid(history.previous) and
                       graph.isHistoryValid(length.previous)

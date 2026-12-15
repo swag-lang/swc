@@ -4357,7 +4357,22 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   far plane rebuilt with the inverse of the jittered transform; its rounding gave a still view a
   motion of 0.01 to 0.05 texel over most of the sky, in rings. They now reproject the direction of
   the view ray, and a still sky has no motion.
-- Next: the transmission glass of the candle holder of the vitrine, which absorbs strongly through
-  a textured thickness, still flickers in a plume beside it.
+- Evidence: the plume beside the candle holder of the vitrine came from the screen-space diffuse
+  light, not from the glass: rays from the wall that hit the holder in front of it give a coverage
+  whose rectification fired nearly every frame. The resolve reuses the rays of neighboring texels,
+  so one frame's neighborhood deviates less than the frame's noise, and each clipping cut the
+  history length. A still texel of the diffuse light now also lets its history stay within the
+  noise measured over its frames (the mean distance of the history to the frame, over about eight
+  frames, kept beside the history length). The plume flickers on 1.1% of its pixels instead of
+  6.9%, and Sponza after convergence on 0.13% instead of 0.60%, with the same converged image.
+  Measured and rejected: the same for the reflections (fireflies at the plinth of the vitrine
+  stayed in the history), a widening capped at twice the deviation of the neighborhood (2.4%), and
+  no hit-distance weight in the neighborhood (no change).
+- Evidence: cf6e63f0 applies the near visibility of the screen-space occlusion to the sky part of
+  a probe reflection. On the smooth floor of the vitrine, which reflects a bright sky, the noise of
+  the occlusion and of its bent-normal cone at the foot of the plinth now flickers in the
+  reflection: 4.8% of a band of pixels along that edge, none before it.
+- Next: settle that band, as a filtered near visibility for smooth reflections or a visibility
+  the probe reflection reads from the denoised occlusion only.
 - Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
   and Sponza after convergence stays below two levels of eight bits on every pixel but edges.

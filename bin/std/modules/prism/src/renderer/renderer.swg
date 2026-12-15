@@ -1515,13 +1515,21 @@ impl Renderer
             .addMaterial(scene, material, firstImage, firstSampler)
         }
 
+        .appendStreamedMeshes(scene, firstMaterial, scene.materials.count, source)
+    }
+
+    // Pack meshes use the new materials of the pack. HLOD regions bind to the
+    // original scene's material slots and read ordinary file ranges.
+    internal mtd appendStreamedMeshes(scene: *const Scene, firstMaterial: u32, materialCount: u64, source: maybe Streaming.ISource)
+    {
+        let firstPrimitive = cast(u32, .primitives.count)
         discard .meshFirst.popBack()
         for mesh in scene.meshes
         {
             .meshFirst.add(cast(u32, .primitives.count))
             for primitive in mesh.primitives
             {
-                let material = primitive.material < scene.materials.count ? firstMaterial + primitive.material : .defaultMaterial
+                let material = primitive.material < materialCount ? firstMaterial + primitive.material : .defaultMaterial
                 .primitives.add(GpuPrimitive{material: material, center: primitive.bounds().center()})
                 .primitives.backPtr().pipelines = Unresolved
                 .deformation.primitives.add({})

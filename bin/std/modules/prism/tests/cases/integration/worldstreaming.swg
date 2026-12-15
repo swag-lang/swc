@@ -667,7 +667,8 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     scene.materials[0].baseColor = {1, 0, 0, 1}
     var leaves: [1] HlodCell
     leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
-    let blocks = expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString())
+    var catalog = texturedSquares(1, {})
+    discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString())
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
@@ -689,6 +690,9 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let reference = expect gpu.readTarget(target)
     Swag.require(reference.pixelColor(32, 32).r > reference.pixelColor(32, 32).b)
+    var region = expect HlodRegion.open(path.toString(), 128)
+    let blocks = expect cells.mountHlod(ref region)
+    Swag.require(renderer.meshStreamingStats().active == 0 and world.instanceCount() == 1)
     for 2
     {
         expect cells.prefetchHlod(0, ref blocks[0])

@@ -189,6 +189,29 @@ renderer's existing streaming and cache budgets. Keep the files available until
 the renderer is finished. The index checksum is checked on open and each primitive
 checksum on decode.
 
+### Add a region during play
+
+For a map whose indexes would take too long to open at startup, prepare each
+region on a loading thread with [[Prism.HlodRegion.open]]. Transfer the result
+to the renderer thread and call [[Prism.WorldStreaming.mountHlod]] between
+frames. The original scene must already contain the materials in their original
+order. Set the grid cell size before mounting.
+
+```swag
+// Loading thread
+var prepared = try Prism.HlodRegion.open("south.hlod", 128)
+
+// Renderer thread, after transferring ownership of prepared
+let south = try cells.mountHlod(ref prepared)
+try cells.prefetchHlod(200, ref south[0])
+```
+
+Mount once per regional file and keep the returned nodes for later visits.
+A successful mount consumes the prepared region. A failed mount leaves it available
+for retry. Existing mesh indices and instance handles remain valid. Mounting adds
+descriptors to the renderer catalog for its lifetime. Release requests as the
+player moves away to free geometry and textures no longer in use.
+
 ## Switch a distant proxy and its children together
 
 Give a distant region one proxy cell with a simplified mesh covering the same area as

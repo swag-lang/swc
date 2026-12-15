@@ -22,11 +22,18 @@
 // drawn, so leaving it out changes no pixel. A visibility word holds the generation bits of the
 // slot's flags with the low bit set, so that an instance that reuses a slot starts hidden.
 //
+// With `phase` 3, the pass culls the casters of several shadow views at once (Prism.ShadowCulling):
+// row `y` of the dispatch tests every slot against the planes of view `y`, and appends each kept
+// primitive to the view's list of its bucket, which the view's shadow pass draws. The test is
+// that of the frustum alone, the one Prism.ShadowMaps.cull applies to the casters.
+//
 // Words of the culling input: the arguments of each bucket, five words each, then, with
-// occlusion, those of its second list; then the word of the culled buffer where each list starts,
-// in the same order; then the bucket of each primitive, unmirrored then mirrored, or none; then,
-// from word `frustum`, the six inward planes, normal then distance, and the rows of the transform
-// from world to clip. The culled buffer holds the arguments, then the lists.
+// occlusion, those of its second list, or, for the shadow views, the arguments of each bucket for
+// each view in turn; then the word of the culled buffer where each list starts, in the same
+// order; then the bucket of each primitive, unmirrored then mirrored, or none; then, from word
+// `frustum`, the six inward planes, normal then distance, and the rows of the transform from
+// world to clip, or the six planes of each shadow view in turn. The culled buffer holds the
+// arguments, then the lists.
 
 layout(local_size_x = 64) in;
 
@@ -47,7 +54,7 @@ PRISM_PUSH_CONSTANTS
     uint  pyramid;         // Texture table entry of the depth pyramid, read by the second phase.
     uint  samplerIndex;    // Sampler table entry it is read with.
     uint  levels;          // Levels of the pyramid.
-    uint  padding;
+    uint  viewCount;       // Shadow views of phase 3, one row of the dispatch each.
     uvec2 viewSize;        // Pixels of the depth the pyramid reduces.
     uvec2 pyramidSize;     // Texels of its first level.
 } push;
@@ -71,6 +78,13 @@ const uint NoBucket   = 0xFFFFFFFFu;
 const uint Mirrored   = 1u;
 const uint Deformed   = 2u;
 const uint Generation = 0xFFFFFF00u;
+
+const uint ShadowViews = 3u;
+
+// Word of the frustum where the planes of the invocation's view start, and its first block of
+// arguments: those of its shadow view, zero otherwise.
+uint planeBase = 0u;
+uint blockBase = 0u;
 
 const uint Outside = 0u;
 const uint Partial = 1u;
@@ -101,7 +115,7 @@ uint classify(vec3 center, vec3 extent)
     bool partial = false;
     for (uint i = 0u; i < 6u; ++i)
     {
-        vec4 plane = frustumVector(i * 4u);
+        vec4 plane = frustumVector(planeBase + i * 4u);
         precise float reach  = abs(plane.x) * extent.x + abs(plane.y) * extent.y + abs(plane.z) * extent.z;
         precise float offset = plane.x * center.x + plane.y * center.y + plane.z * center.z - plane.w;
         precise float nearest  = offset + reach;
@@ -175,7 +189,7 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late)
     uint end       = WORD(push.meshes, mesh + 1u);
     bool testParts = containment == Partial && end - first > 1u;
     uint mirrored  = flags & Mirrored;
-    uint blocks    = push.phase == 0u ? push.bucketCount : push.bucketCount * 2u;
+    uint blocks    = push.phase == 0u ? push.bucketCount : push.phase == ShadowViews ? push.bucketCount * push.viewCount : push.bucketCount * 2u;
     uint lists     = blocks * 5u;
     uint map       = lists + blocks;
 
@@ -193,6 +207,8 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late)
         uint bucket = WORD(push.inputs, map + primitive * 2u + mirrored);
         if (bucket == NoBucket)
             continue;
+
+        bucket += blockBase;
 
         if (testParts)
         {
@@ -230,6 +246,12 @@ void main()
     if (slot >= push.slotCount)
         return;
 
+    if (push.phase == ShadowViews)
+    {
+        planeBase = gl_GlobalInvocationID.y * 24u;
+        blockBase = gl_GlobalInvocationID.y * push.bucketCount;
+    }
+
     vec4 box         = ELEMENT(push.cullTable, slot * 2u);
     vec4 extent      = ELEMENT(push.cullTable, slot * 2u + 1u);
     uint mesh        = floatBitsToUint(box.w);
@@ -239,7 +261,7 @@ void main()
 
     // The first phase draws what was visible the frame before, every instance without a history.
     uint key        = (flags & Generation) | 1u;
-    bool drawnFirst = push.phase == 0u || push.history == 0u || WORD(push.visibility, slot) == key;
+    bool drawnFirst = push.phase == 0u || push.phase == ShadowViews || push.history == 0u || WORD(push.visibility, slot) == key;
     if (push.phase == 2u)
     {
         bool visible = containment != Outside && !occluded(box.xyz, extent.xyz);

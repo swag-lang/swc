@@ -74,6 +74,13 @@ impl CpuCullSlots
     // its slots that `planes` may see and that the GPU does not draw.
     mtd cull(world: *const RenderWorld, filter: CullFilter, planes: CullPlanes, items: *Array!{DrawItem})
     {
+        .refresh(world, filter)
+        world.cullSlots(planes, .slots.toSlice(), filter.primitives, items)
+    }
+
+    // Brings the set up to date with `world` and `filter`.
+    mtd refresh(world: *const RenderWorld, filter: CullFilter)
+    {
         let count = world.slotCount()
         .changes.clear()
         if .revision != filter.revision or not world.changedSlots(.cursor, ref .changes)
@@ -104,7 +111,6 @@ impl CpuCullSlots
 
         .revision = filter.revision
         .cursor   = world.changeCursor()
-        world.cullSlots(planes, .slots.toSlice(), filter.primitives, items)
     }
 
     // Adds slot `slot` to the set when its draws are culled on the CPU, and takes it out
@@ -184,14 +190,14 @@ struct InstanceCullConstants
     output:      u32     // and of its culled buffer.
     slotCount:   u32     // Slots the pass culls; words the reset copies.
     bucketCount: u32
-    frustum:     u32     // Word of the input where the planes and the transform from world to clip start.
-    visibility:  u32     // Buffer table entry of the visibility word of each slot, with occlusion.
-    phase:       u32     // `FrustumOnly`, `FirstPhase` or `SecondPhase`.
-    history:     u32     // One when the visibility words hold the frame before's.
-    pyramid:     u32     // Texture table entry of the depth pyramid, which the second phase reads,
-    sampler:     u32     // and sampler table entry it is read with.
-    levels:      u32     // Levels of the pyramid.
-    padding:     u32
+    frustum:     u32         // Word of the input where the planes and the transform from world to clip start.
+    visibility:  u32         // Buffer table entry of the visibility word of each slot, with occlusion.
+    phase:       u32         // `FrustumOnly`, `FirstPhase`, `SecondPhase` or `ShadowViews`.
+    history:     u32         // One when the visibility words hold the frame before's.
+    pyramid:     u32         // Texture table entry of the depth pyramid, which the second phase reads,
+    sampler:     u32         // and sampler table entry it is read with.
+    levels:      u32         // Levels of the pyramid.
+    viewCount:   u32         // Shadow views the `ShadowViews` phase culls for, one dispatch row each.
     viewSize:    [2] u32     // Pixels of the depth the pyramid reduces.
     pyramidSize: [2] u32     // Texels of the first level of the pyramid.
 }
@@ -203,6 +209,19 @@ impl InstanceCullConstants
     const FrustumOnly = 0_u32     // The frustum test alone.
     const FirstPhase  = 1_u32     // The instances visible the frame before.
     const SecondPhase = 2_u32     // Every instance, against the depth pyramid of the first.
+    const ShadowViews = 3_u32     // The frustum of each of `viewCount` shadow views ([[ShadowCulling]]).
+
+    // Returns the blocks of indirect arguments the pass fills: one per bucket, twice with
+    // occlusion, once per shadow view for the shadow views.
+    mtd const blocks()->u32
+    {
+        switch .phase
+        {
+        case FrustumOnly: return .bucketCount
+        case ShadowViews: return .bucketCount * .viewCount
+        default: return .bucketCount * 2
+        }
+    }
 }
 
 // The instances of a world culled on the GPU for the opaque passes of a view (std.prism.012).
@@ -303,34 +322,9 @@ impl GpuCulling
     // complete, and makes its culled buffer hold at least `outputWords` words.
     mtd begin(device: IDevice, slot: u32, inputWords, outputWords: u64)->[..] u32 fail
     {
-        if .buffers.count <= slot
-        {
-            .buffers.resize(slot + 1)
-        }
-
-        let buffer = ref .buffers[slot]
-        if buffer.inputCapacity < inputWords
-        {
-            buffer.releaseInput(device)
-            let capacity = Math.max(inputWords + inputWords / 2, 1024)
-            buffer.input = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage, memory: .Upload}, [])
-            buffer.inputDescriptor = try device.createBufferDescriptor(buffer.input, 0, 0)
-            var bytes = try device.mapBuffer(buffer.input)
-            buffer.data = Swag.makeSlice(cast([*] u32, bytes.buffer), capacity)
-            buffer.inputCapacity = capacity
-        }
-
-        if buffer.outputCapacity < outputWords
-        {
-            buffer.releaseOutput(device)
-            let capacity = Math.max(outputWords + outputWords / 2, 1024)
-            buffer.output           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
-            buffer.outputDescriptor = try device.createBufferDescriptor(buffer.output, 0, 0)
-            buffer.outputCapacity   = capacity
-        }
-
+        let words = try GpuCullBuffer.reserve(device, ref .buffers, slot, inputWords, outputWords)
         .current = slot
-        return buffer.data[0 until inputWords]
+        return words
     }
 
     // Makes the visibility words hold at least `slots` slots. Words created anew hold nothing the
@@ -380,6 +374,39 @@ impl GpuCulling
 
 impl GpuCullBuffer
 {
+    // Returns `inputWords` writable words of the culling input of frame slot `slot` of `buffers`,
+    // whose work is complete, and makes its culled buffer hold at least `outputWords` words.
+    func reserve(device: IDevice, buffers: *Array!{GpuCullBuffer}, slot: u32, inputWords, outputWords: u64)->[..] u32 fail
+    {
+        if buffers.count <= slot
+        {
+            buffers.resize(slot + 1)
+        }
+
+        let buffer = ref buffers[slot]
+        if buffer.inputCapacity < inputWords
+        {
+            buffer.releaseInput(device)
+            let capacity = Math.max(inputWords + inputWords / 2, 1024)
+            buffer.input = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage, memory: .Upload}, [])
+            buffer.inputDescriptor = try device.createBufferDescriptor(buffer.input, 0, 0)
+            var bytes = try device.mapBuffer(buffer.input)
+            buffer.data = Swag.makeSlice(cast([*] u32, bytes.buffer), capacity)
+            buffer.inputCapacity = capacity
+        }
+
+        if buffer.outputCapacity < outputWords
+        {
+            buffer.releaseOutput(device)
+            let capacity = Math.max(outputWords + outputWords / 2, 1024)
+            buffer.output           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
+            buffer.outputDescriptor = try device.createBufferDescriptor(buffer.output, 0, 0)
+            buffer.outputCapacity   = capacity
+        }
+
+        return buffer.data[0 until inputWords]
+    }
+
     mtd release(device: IDevice)
     {
         .releaseInput(device)
@@ -442,11 +469,7 @@ impl IRenderPass for InstanceCullPass
         else
         {
             var reset = constants
-            reset.slotCount = .constants.bucketCount * cast(u32, GpuCulling.ArgumentWords)
-            if constants.phase != InstanceCullConstants.FrustumOnly
-            {
-                reset.slotCount *= 2
-            }
+            reset.slotCount = .constants.blocks() * cast(u32, GpuCulling.ArgumentWords)
 
             commands.setPipeline(.pipelines[0])
             commands.setPushConstants(reset)
@@ -458,9 +481,10 @@ impl IRenderPass for InstanceCullPass
             commands.barrier(barrier)
         }
 
+        // The shadow views take one row of groups each.
         commands.setPipeline(.pipelines[1])
         commands.setPushConstants(constants)
-        commands.dispatch(.groups)
+        commands.dispatch(.groups, constants.phase == InstanceCullConstants.ShadowViews ? constants.viewCount : 1)
     }
 }
 

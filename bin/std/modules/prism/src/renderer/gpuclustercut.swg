@@ -16,7 +16,7 @@ struct ClusterCutView
     error:  f32
     mesh:   u32     // Entry of [[ClusterCutTables.meshes]].
     flags:  u32     // `Shadow`, `Resident` and `Draw`.
-    refine: u32     // Word of the cut buffer where the value of each group goes; set by [[GpuClusterCut.prepare]].
+    refine: u32     // Word of the cut buffer where the value of each group goes, then whether the resident cut refines it; set by [[GpuClusterCut.prepare]].
     bucket: u32     // With `Draw`, the bucket of the instance's primitive and mirroring for the first chunk of the page pool.
     slot:   u32     // With `Draw`, the instance slot the draws place.
     unused: u32
@@ -72,7 +72,7 @@ struct ClusterCutMesh
     groupCount:   u32
     clusters:     u32     // Word of its first cluster record.
     clusterCount: u32
-    residency:    u32     // Word of the residency table where its groups' bits start, then its clusters' placements.
+    residency:    u32     // Word of the residency table where its groups' bits start, then its clusters' placements, then their bits.
 }
 
 // The cluster hierarchies of a renderer as the cluster cut pass reads them (std.prism.012), and the
@@ -82,12 +82,14 @@ struct ClusterCutMesh
 // parents, level, children), the runs of parents, and its clusters (box, producing group, parent
 // group, indices). They change only when a hierarchy is read.
 //
-// The residency table holds, for each mesh, one word per group, set when the group's page and
-// those of every group above it are on the GPU in the page pool, then the placement of each
-// cluster in the pool: its first index and its chunk. With the refined groups closed toward the
-// root, a group refines in the resident cut exactly when it refines in the wanted cut and its word
-// is set, which is what the CPU decides parents first. A mesh's words are rewritten when one of
-// its pages arrives or leaves, in order with the frames submitted before.
+// The residency table holds, for each mesh, one word per group, set when every child of the group
+// and of every group above it is on the GPU, then the placement of each cluster in the page pool:
+// its first index and its chunk, then one word per cluster, set when it is on the GPU, in the pool
+// when there are placements. Clusters are resident one by one (std.prism.012): the pass keeps a
+// group of the wanted cut refined while every group its products belong to is, and each child of
+// it in view is resident or replaced by its refined producer, as [[MeshClusterDag.keepResident]]
+// does, so a group's word is enough but not needed for it to refine. A mesh's words are rewritten
+// when one of its clusters arrives or leaves, in order with the frames submitted before.
 //
 // The level of a group is one more than the largest level of the groups that produced its
 // children, so the pass raises the groups level by level, each group's value being final when
@@ -132,7 +134,7 @@ impl ClusterCutTables
             let clusters     = parents + cast(u32, dag.parents.count)
             let residency    = cast(u32, .residencyWords.count)
             .meshes.add({groups, groupCount, clusters, clusterCount, residency})
-            .residencyWords.resize(residency + groupCount + clusterCount * 2)
+            .residencyWords.resize(residency + groupCount + clusterCount * 3)
 
             // Each group is one level above the groups that produced its children; a cluster
             // comes after every cluster of the group that produced it.
@@ -182,18 +184,33 @@ impl ClusterCutTables
     }
 
     // Sets the residency of mesh `mesh`, whose hierarchy is `dag` and whose clusters lie at
-    // `placements` in the page pool, for the next upload. A group counts as resident when its page
-    // is resident and, with placements, in the pool. Returns whether a word changed.
+    // `placements` in the page pool, for the next upload. A cluster counts as resident when it is
+    // and, with placements, when it is in the pool. Returns whether a word changed.
     mtd setResidency(mesh: u32, dag: *const MeshClusterDag, placements: [..] const ClusterPlacement)->bool
     {
         let entry   = .meshes[mesh]
         let base    = entry.residency
+        let bits    = base + entry.groupCount + entry.clusterCount * 2
         var changed = false
+        for cluster, index in dag.clusters
+        {
+            let resident = cluster.resident and (not placements.count or placements[index].chunk != ClusterPagePool.NoChunk)
+            let word     = resident ? 1_u32 : 0
+            let at       = bits + cast(u32, index)
+            changed = changed or .residencyWords[at] != word
+            .residencyWords[at] = word
+        }
+
         for index in dag.groups.count
         {
             let number   = cast(u32, dag.groups.count - 1 - index)
             let group    = ref dag.groups[number]
-            var resident = group.resident and (not placements.count or placements[group.firstChild].chunk != ClusterPagePool.NoChunk)
+            var resident = true
+            for child in group.firstChild until group.firstChild + group.childCount where .residencyWords[bits + child] == 0
+            {
+                resident = false
+            }
+
             for parent in dag.parentsOf(number) where .residencyWords[base + parent] == 0
             {
                 resident = false
@@ -224,7 +241,7 @@ impl ClusterCutTables
     }
 
     // Reports whether the resident cut of mesh `mesh` refines group `group` wherever the wanted
-    // cut does: whether its page and those above it are resident.
+    // cut does: whether its children and those of the groups above it are resident.
     mtd const isResident(mesh, group: u32)->bool => .residencyWords[.meshes[mesh].residency + group] != 0
 
     // Writes the residency of the meshes that changed since the last upload.
@@ -236,7 +253,7 @@ impl ClusterCutTables
             // Whole elements of four words cover the mesh's words.
             let entry = .meshes[mesh]
             let first = entry.residency / 4
-            let end   = (entry.residency + entry.groupCount + entry.clusterCount * 2 + 3) / 4
+            let end   = (entry.residency + entry.groupCount + entry.clusterCount * 3 + 3) / 4
             try .residency.writeAt(device, first, all[first until end])
         }
 
@@ -305,7 +322,7 @@ struct ClusterCutBucket
 // Each frame slot has the views of its frame and the table of its buckets, written by the CPU in
 // upload memory, and a cut buffer in device memory: the length of the drawn list and spare words,
 // the indices of the wanted cut of each view, the count of draws of each bucket, the value of each
-// group for each view, the drawn list, a pair (view, cluster) per cluster a view without `Draw`
+// group for each view then whether its resident cut refines it, the drawn list, a pair (view, cluster) per cluster a view without `Draw`
 // draws, then the indexed indirect arguments and the instance slots of each bucket. The header and
 // the wanted indices are copied to a readback buffer of the slot, which the CPU reads once the
 // slot's work completes ([[GpuClusterCut.feedback]]).
@@ -414,7 +431,7 @@ impl GpuClusterCut
             let mesh = tables.meshes[view.mesh]
             records[index]        = view
             records[index].refine = cast(u32, refine)
-            refine                += mesh.groupCount
+            refine                += cast(u64, mesh.groupCount) * 2
             if not (view.flags & ClusterCutView.Draw)
             {
                 pairs += mesh.clusterCount
@@ -506,7 +523,7 @@ impl GpuClusterCut
     mtd const output()->BufferHandle => .frames.count ? .frames[.current].output : {}
 
     // Returns the word of the cut buffer of the current frame where the values of the groups of its
-    // view `view` start.
+    // view `view` start; whether its resident cut refines each group follows them.
     mtd const refineOf(view: u64)->u32
     {
         let views = cast([*] const ClusterCutView, .frames[.current].viewData.buffer)

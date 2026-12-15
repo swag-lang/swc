@@ -100,7 +100,7 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
 
 // The cut on the GPU equals the CPU's cut for every view: the value of every group, bit for bit
 // unless the CPU fused multiplies and adds, then within a millionth or so, the indices of the clusters of the wanted cut, and the
-// clusters drawn, wanted or with the resident pages, under several patterns of residency.
+// clusters drawn, wanted or with the resident clusters, under several patterns of residency.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -132,18 +132,22 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
     var drawnTotal = 0_u64
     var mixed      = 0_u64
     var contracted = 0_u64
-    for pattern in 5
+    var refining   = 0_u64
+    for pattern in 6
     {
-        // Every page, the root only, a random three quarters, a random half, and no root page.
-        for ref group, number in dag.groups
+        // Every cluster, the children of the root only, a random three quarters, a random half,
+        // nine in ten, and none of the children of the root.
+        for ref cluster in dag.clusters
         {
+            let root = cluster.group == dag.root()
             switch pattern
             {
-            case 0:  group.resident = true
-            case 1:  group.resident = number == dag.root()
-            case 2:  group.resident = noise.next() < 0.75
-            case 3:  group.resident = number == dag.root() or noise.next() < 0.5
-            default: group.resident = number != dag.root()
+            case 0:  cluster.resident = true
+            case 1:  cluster.resident = root
+            case 2:  cluster.resident = noise.next() < 0.75
+            case 3:  cluster.resident = root or noise.next() < 0.5
+            case 4:  cluster.resident = root or noise.next() < 0.9
+            default: cluster.resident = not root
             }
         }
 
@@ -175,12 +179,20 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
             let indices = dag.drawn(refine.toSlice(), view.frustum, ref cpuDrawn)
             Swag.require(output[GpuClusterCut.HeaderWords + index] == indices, "the wanted cut counts other indices")
 
-            // The clusters the view draws.
+            // The clusters the view draws, and the groups its resident cut refines.
             if view.resident
             {
                 dag.cut(ref refine, view)
                 cpuDrawn.clear()
                 discard dag.drawn(refine.toSlice(), view.frustum, ref cpuDrawn)
+                for value, group in refine
+                {
+                    Swag.require((output[base + refine.count + group] != 0) == (value > 0), "the resident cut refines other groups")
+                    if value > 0
+                    {
+                        refining += 1
+                    }
+                }
             }
 
             gpuDrawn.clear()
@@ -215,10 +227,11 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
     }
 
     Swag.require(mixed > 0, "no cut mixed levels")
-    Console.printf("cluster cut: % views x 5 residency patterns, % group values (% apart by the CPU's fused multiply-adds), % drawn clusters, % mixed cuts equal on the GPU\n",
+    Console.printf("cluster cut: % views x 6 residency patterns, % group values (% apart by the CPU's fused multiply-adds), % groups the resident cuts refine, % drawn clusters, % mixed cuts equal on the GPU\n",
                    views.count,
                    compared,
                    contracted,
+                   refining,
                    drawnTotal,
                    mixed)
 }

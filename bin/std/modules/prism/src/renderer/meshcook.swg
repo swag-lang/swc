@@ -79,7 +79,7 @@ impl MeshCook
 
         if paged
         {
-            result.addNumber("regions", 3)
+            result.addNumber("regions", 4)
         }
 
         result.addNumber("recipe", file.recipe.identity(0))

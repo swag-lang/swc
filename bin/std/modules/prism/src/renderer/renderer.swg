@@ -468,7 +468,11 @@ struct Renderer
     meshPageDrawLevels:                  Array!{u32}
     meshClusterRefine:                   Array!{f32}
     meshClusterDraws:                    Array!{u32}
-    meshPageKeys:                        Array!{u64}
+    meshClusterResident:                 Array!{f32}
+    meshClusterDemand:                   Array!{u32}
+    meshClusterKeys:                     Array!{u64}
+    meshClusterUploads:                  Array!{u64}                  // Clusters read and admitted by the upload budget, by mesh then number.
+    clusterPages:                        ClusterPagePool              // Geometry of the resident clusters of the cluster hierarchies (std.prism.012).
     meshLevelBytes:                      u64                          // Bytes of the buffers of `meshLevels`.
     meshLevelError:                      f32  = 1                     // Screen pixels the error of a drawn level of detail may cover.
     meshShadowError:                     f32  = 1                     // Shadow texels the error of a caster's level of detail may cover.
@@ -1136,6 +1140,7 @@ impl Renderer
 
         .meshLevels.clear()
         .meshLevelBytes = 0
+        .clusterPages.releaseAll(.device)
 
         for texture, index in .colorTextures
         {
@@ -3932,7 +3937,7 @@ internal impl Renderer
         let needsDemand = .hasStreamingDemand()
         return .addDeviceJob(graph, func|renderer, world, views, frames, profiler, needsDemand, viewDemandOnly|(_) fail
         {
-            renderer.meshStreaming?.resetPageDemand()
+            renderer.meshStreaming?.resetClusterDemand()
             if needsDemand
             {
                 let measuring = profiler.beginJob("streaming demand")

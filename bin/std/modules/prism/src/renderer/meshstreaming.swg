@@ -17,6 +17,8 @@ struct MeshStreamingStats
         residentLevels:   u32     // Of them, those on the GPU.
         regions:          u32     // Clusters of the hierarchies of dense cooked primitives, every level, resident or not.
         residentRegions:  u32     // Of them, those on the GPU.
+        loadedRegions:    u32     // Clusters written to the GPU since the upload.
+        releasedRegions:  u32     // Clusters dropped since the upload, because no view needed them or the memory budget gave their bytes to others.
         drawnRegions:     u32     // Cluster draws of the last camera, including instances.
         bytes:            u64     // Bytes of vertex streams and indices written for them since the upload.
         residentBytes:    u64     // Bytes of vertex streams and indices they hold on the GPU now.
@@ -192,7 +194,7 @@ internal struct StreamedMesh
     proxy:            u32 = NoLevel                    // Level the traced scene takes, the coarsest when nothing is traced: it and those coarser stay resident.
     clusters:         MeshClusterDag                   // Optional cluster hierarchy of a dense primitive.
     awaitingClusters: bool                             // A cold cook uploaded only its fallback before opening its cluster hierarchy.
-    clustersFailed:   bool                             // A bad cluster page falls back to the classic mesh.
+    clustersFailed:   bool                             // A bad cluster falls back to the classic mesh.
 }
 
 // One delivery waiting for a frame with room in the upload budget: a level of a primitive, or
@@ -234,11 +236,15 @@ internal struct MeshStreaming
     evicted:         u32                        // Levels dropped for the memory budget since the upload.
     released:        u32                        // Levels dropped as finer than the screen needs since the upload.
     residentRegions: u32                        // Clusters currently on the GPU.
+    loadedRegions:   u32                        // Clusters written since the upload.
+    releasedRegions: u32                        // Clusters dropped since the upload.
     hasClusters:     bool                       // At least one pack supplies a cluster hierarchy.
-    pageDemand:      Array!{MeshPageLoad}       // Group pages the views of the last batch refine.
-    shadowPages:     Array!{MeshPageDemand}     // Group pages the shadow views of the last frame refine, for the next plan.
-    previousPages:   Array!{MeshPageLoad}       // Group pages planned for the previous batch.
-    pageBudget:      u64                        // Bytes the classic level plan leaves for cluster pages.
+    clusterDemand:   Array!{MeshClusterLoad}       // Clusters the views of the last batch need.
+    shadowClusters:  Array!{MeshClusterDemand}     // Clusters the shadow views of the last frame need, for the next plan.
+    previousDemand:  Array!{MeshClusterLoad}       // Clusters planned for the previous batch.
+    clusterBudget:   u64                           // Bytes the classic level plan leaves for clusters.
+    plans:           u32                           // Plans of cluster demand since the upload.
+    retention:       u32 = RetainedPlans           // Plans a resident cluster no view needs stays resident.
 }
 
 // One level finer than the coarsest of a primitive, as the memory plan weighs it.
@@ -282,6 +288,10 @@ internal impl MeshStreaming
 
         return false
     }
+
+    // Plans a resident cluster stays resident after the last whose views needed it, unless the
+    // memory budget needs its bytes: a view moving back and forth reads it once.
+    const RetainedPlans = 120_u32
 
     // Urgency of the first data of a primitive: the index of its pack, its coarsest level, or its
     // whole geometry, above every finer level.
@@ -337,13 +347,15 @@ internal impl MeshStreaming
         .owners.clear()
         .ready.clear()
         .byPrimitive.clear()
-        .pageDemand.clear()
-        .previousPages.clear()
-        .shadowPages.clear()
+        .clusterDemand.clear()
+        .previousDemand.clear()
+        .shadowClusters.clear()
         .bytes           = 0
         .wholeBytes      = 0
         .hasClusters     = false
         .residentRegions = 0
+        .loadedRegions   = 0
+        .releasedRegions = 0
         .evicted         = 0
         .released        = 0
     }
@@ -548,10 +560,10 @@ internal impl MeshStreaming
             level.ready   = false
         }
 
-        for ref group in streamed.clusters.groups
+        for ref cluster in streamed.clusters.clusters
         {
-            .loader.release(group.request)
-            group.request = {}
+            .loader.release(cluster.request)
+            cluster.request = {}
         }
     }
 
@@ -750,34 +762,36 @@ internal impl MeshStreaming
         }
     }
 
-    mtd resetPageDemand()
+    mtd resetClusterDemand()
     {
-        for load in .pageDemand
+        for load in .clusterDemand
         {
-            let group = ref .meshes[load.mesh].clusters.groups[load.group]
-            group.wanted   = false
-            group.priority = 0
+            let cluster = ref .meshes[load.mesh].clusters.clusters[load.cluster]
+            cluster.wanted   = false
+            cluster.priority = 0
         }
 
-        var previous = #move .previousPages
-        .previousPages = #move .pageDemand
-        .pageDemand    = #move previous
-        .pageDemand.clear()
+        var previous = #move .previousDemand
+        .previousDemand = #move .clusterDemand
+        .clusterDemand  = #move previous
+        .clusterDemand.clear()
+        .plans += 1
 
-        // The pages the shadow views of the last frame refined stream beside the camera's.
-        for demand in .shadowPages
+        // The clusters the shadow views of the last frame needed stream beside the camera's.
+        for demand in .shadowClusters
         {
-            let group = ref .meshes[demand.mesh].clusters.groups[demand.group]
-            if not group.wanted
+            let cluster = ref .meshes[demand.mesh].clusters.clusters[demand.cluster]
+            if not cluster.wanted
             {
-                .pageDemand.add({demand.mesh, demand.group})
-                group.wanted = true
+                .clusterDemand.add({demand.mesh, demand.cluster})
+                cluster.wanted = true
             }
 
-            group.priority = Math.max(group.priority, demand.priority)
+            cluster.priority = Math.max(cluster.priority, demand.priority)
+            cluster.needed   = .plans
         }
 
-        .shadowPages.clear()
+        .shadowClusters.clear()
     }
 
     // Keep the last draws until after planning, so a fading level can survive a view change.
@@ -935,7 +949,7 @@ internal impl MeshStreaming
             }
         }
 
-        .pageBudget = room
+        .clusterBudget = room
     }
 
     // Requests the levels the plan gives a primitive and it does not hold, coarsest first, at the
@@ -1090,6 +1104,8 @@ internal impl MeshStreaming
         }
 
         result.residentRegions = .residentRegions
+        result.loadedRegions   = .loadedRegions
+        result.releasedRegions = .releasedRegions
         result.bytes           = .bytes
         result.evicted         = .evicted
         result.released        = .released

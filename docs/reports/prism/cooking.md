@@ -85,3 +85,8 @@ pack reads and graphics pipeline creation are outside the measurement.
   across six runs per version. The 12 levels retained the baseline hash
   `5269942665984986832`. This workload favors flat colors. Pixel also checks
   the exact endpoint and index bytes when alpha varies.
+- Checking BC1 error four pixels at a time reduced the same ramp's median
+  from 39.76 to 26.68 ms in a separate comparison (15 warm runs each).
+  The mip hash stayed identical. Both implementations passed the same
+  odd-size tests for acceptance, a large isolated error in the vector
+  or scalar tail, and excessive mean error.

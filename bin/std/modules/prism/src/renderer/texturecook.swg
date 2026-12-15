@@ -335,7 +335,26 @@ private func withinBc1Error(source: *const Pixel.Image, encoded: Pixel.Compresse
     let b       = decoded.pixels.toSlice()
     let count   = cast(u64, source.width) * cast(u64, source.height)
     var squared = 0_u64
-    for pixel in count
+    // Evaluate four RGBA texels at a time, excluding alpha from both error bounds.
+    // The sum of twelve squared differences fits in a signed 32-bit lane.
+    const Rgb = cast(Simd.U8x16, [255_u8, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0])
+    let aligned = count - count % 4
+    for group in aligned / 4
+    {
+        let x = Simd.load(a.buffer + group * 16)
+        let y = Simd.load(b.buffer + group * 16)
+        let delta = (Simd.subSaturating(x, y) | Simd.subSaturating(y, x)) & Rgb
+        if Simd.maximum(delta) > 32
+        {
+            return false
+        }
+
+        let low  = cast #bit(Simd.S16x8, Simd.widenLow(delta))
+        let high = cast #bit(Simd.S16x8, Simd.widenHigh(delta))
+        squared += cast(u64, Simd.sum(Simd.mulAddPairs(low, low) + Simd.mulAddPairs(high, high)))
+    }
+
+    for pixel in aligned until count
     {
         for channel in 3
         {

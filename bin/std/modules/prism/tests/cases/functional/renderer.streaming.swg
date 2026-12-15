@@ -153,6 +153,35 @@ const LevelBytes = 262_144_u64
     }
 }
 
+// A single large green error must reject BC1 both inside a four-pixel group and
+// at the last scalar texel. Smaller distributed errors can exceed the mean alone.
+#test
+{
+    var cook = TextureCook.create(true, .Bc7, linearLight: false)
+    cook.candidate = .Bc1
+    var image = Pixel.Image.create(35, 11, .RGBA8)
+    for variant in 4
+    {
+        for pixel in 385
+        {
+            let at = pixel * 4
+            image.pixels[at]     = (pixel % 35) % 2 == 0 ? 255 : 0
+            image.pixels[at + 1] = variant == 3 and (pixel / 35) % 2 == 0 ? 24 : 0
+            image.pixels[at + 2] = 0
+            image.pixels[at + 3] = 255
+        }
+
+        if variant == 1 or variant == 2
+        {
+            let outlier = variant == 1 ? 41 : 384
+            image.pixels[outlier * 4 + 1] = 80
+        }
+
+        let cooked = expect cook.cook(image)
+        Swag.require(cooked.format == (variant == 0 ? TextureFormat.Bc1 : TextureFormat.Bc7))
+    }
+}
+
 // Cold cooks and cached packs agree about BC1, BC5, and the BC7 fallback. A reused
 // normal map keeps its third channel when another material input also needs the image.
 #test

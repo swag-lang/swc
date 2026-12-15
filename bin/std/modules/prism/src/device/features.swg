@@ -19,6 +19,7 @@ struct DeviceFeatures
         maxStorageBufferBytes:             u64             // Largest byte range a storage buffer descriptor can name.
         storageBuffers:                    bool            // Buffers that shaders read and write, and their descriptors.
         indirect:                          bool            // Indirect draws and dispatches.
+        indirectCount:                     bool            // Indirect draws of several records whose count a buffer holds, from any first instance.
         timestamps:                        bool            // Timestamp queries.
         calibratedTimestamps:              bool            // GPU timestamps convertible to the CPU's monotonic clock.
         pipelineStatistics:                bool            // Graphics and compute pipeline statistics queries.

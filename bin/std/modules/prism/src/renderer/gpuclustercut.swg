@@ -15,7 +15,7 @@ struct ClusterCutView
     scale:  f32
     error:  f32
     mesh:   u32     // Entry of [[ClusterCutTables.meshes]].
-    flags:  u32     // `Shadow`, `Resident` and `Draw`.
+    flags:  u32     // `Shadow`, `Resident`, `Draw` and `Measure`.
     refine: u32     // Word of the cut buffer where the value of each group goes; set by [[GpuClusterCut.prepare]].
     bucket: u32     // With `Draw`, the bucket of the instance's primitive and mirroring for the first chunk of the page pool.
     slot:   u32     // With `Draw`, the instance slot the draws place.
@@ -29,6 +29,7 @@ impl ClusterCutView
     const Shadow   = 1_u32     // Distances are measured along `depth` rather than from `eye`.
     const Resident = 2_u32     // The view draws the cut of the resident pages.
     const Draw     = 4_u32     // The clusters drawn go to the indirect draws of the buckets, not to the drawn list.
+    const Measure  = 8_u32     // The view only counts its wanted indices: it lists no cluster.
 
     // Returns the record of `view` for the hierarchy of mesh `mesh`.
     func of(view: MeshClusterView, mesh: u32)->ClusterCutView
@@ -415,7 +416,7 @@ impl GpuClusterCut
             records[index]        = view
             records[index].refine = cast(u32, refine)
             refine                += mesh.groupCount
-            if not (view.flags & ClusterCutView.Draw)
+            if not (view.flags & (ClusterCutView.Draw | ClusterCutView.Measure))
             {
                 pairs += mesh.clusterCount
             }
@@ -564,6 +565,313 @@ impl ClusterCutFrame
         .readbackData     = []
         .readbackCapacity = 0
         .feedbackViews    = 0
+    }
+}
+
+// A camera draw of a dense primitive whose cut the GPU makes this frame.
+struct ClusterCutItem
+{
+    item:     DrawItem
+    mirrored: bool
+    limit:    u64     // Indices of the classic level within the same error, two thirds of them.
+}
+
+// The pass that cuts the hierarchies of the frame on the GPU ([[GpuClusterCut]]), before the
+// passes that draw the clusters it selects.
+struct ClusterCutPass
+{
+    cut:    maybe *const GpuClusterCut
+    output: GraphResource     // The cut buffer, imported.
+}
+
+impl IRenderPass for ClusterCutPass
+{
+    mtd impl record(_: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        if let cut = .cut
+        {
+            cut.record(commands)
+        }
+    }
+}
+
+// The camera's cluster draws cut and drawn on the GPU (std.prism.012).
+//
+// With [[Prism.RenderSettings.gpuCulling]] while meshes stream, the pages of the cluster
+// hierarchies go to a page pool ([[ClusterPagePool]]) and the renderer keeps the tables of every
+// hierarchy and the residency of its pages on the GPU ([[ClusterCutTables]]). Each frame, the camera
+// draws of dense primitives that are not deformed queue a view of their instance instead of
+// cutting on the CPU; a compute pass cuts every view as [[MeshClusterDag.cut]] does with the
+// resident pages, and appends the clusters each draws to the indirect draws of the bucket of its
+// primitive, mirroring and pool chunk. The opaque passes draw each bucket with one indexed
+// indirect draw with a count.
+//
+// The CPU keeps the classic level of an instance whose wanted cut draws more than two thirds of
+// the indices of the classic level within the same error. The GPU counts those indices, and the
+// CPU reads them back once the frame slot completes: the decision of a frame comes from an earlier
+// frame of the same view, and an instance not yet measured draws clusters. An instance that keeps
+// its classic level is still measured each frame. The pages the camera asks for are still
+// measured on the CPU, and shadow casters still cut on the CPU.
+impl Renderer
+{
+    // Reports whether the pages of cluster hierarchies go to the page pool, which the GPU's cut
+    // draws from: once a frame has cut on the GPU, until the scene changes.
+    mtd const poolsClusterPages()->bool => .poolClusterPages and .clusterCutFeatures()
+
+    // Reports whether the device can cut cluster hierarchies and draw their clusters.
+    mtd const clusterCutFeatures()->bool
+    {
+        let features = .device.features()
+        return features.compute and
+               features.indirect and
+               features.indirectCount and
+               features.storageBuffers and
+               features.maxPushConstantBytes >= #sizeof(ClusterCutConstants)
+    }
+
+    // Brings the tables of the hierarchies and the residency of their pages up to date on the GPU,
+    // and reports whether the GPU can cut them this frame.
+    mtd refreshClusterResidency()->bool fail
+    {
+        let streaming = .meshStreaming
+        if not streaming or not .poolsClusterPages()
+        {
+            return false
+        }
+
+        let tables = ref .clusterTables
+        if tables.revision != streaming.clusterRevision or tables.meshes.count != streaming.meshes.count
+        {
+            var dags: Array!{*const MeshClusterDag}
+            for ref mesh in streaming.meshes
+            {
+                dags.add(ref mesh.clusters)
+            }
+
+            try tables.build(.device, dags.toSlice())
+            tables.revision        = streaming.clusterRevision
+            .clusterResidencyDirty = true
+        }
+
+        // A cluster draws from the chunk of its page, at its first index there.
+        if .clusterResidencyDirty
+        {
+            var placements: Array!{ClusterPlacement}
+            for ref mesh, number in streaming.meshes where not mesh.clusters.isEmpty()
+            {
+                let dag = ref mesh.clusters
+                placements.clear()
+                placements.resize(dag.clusters.count)
+                for cluster, index in dag.clusters
+                {
+                    let group = ref dag.groups[cluster.group]
+                    if group.resident and group.place.chunk != ClusterPagePool.NoChunk
+                    {
+                        placements[index] = {.meshLevels[cluster.slot].firstIndex, group.place.chunk}
+                    }
+                }
+
+                discard tables.setResidency(cast(u32, number), dag, placements.toSlice())
+            }
+
+            .clusterResidencyDirty = false
+        }
+
+        try tables.upload(.device)
+        return true
+    }
+
+    // Queues the cut of streamed primitive `meshIndex`, drawn by `item`, for the GPU, as
+    // [[measureMeshClusters]] draws it, and reports whether the instance draws clusters; false
+    // draws its classic level.
+    mtd queueClusterCut(world: *const RenderWorld, item: DrawItem, viewProjection: Matrix4x4, meshIndex: u32, scale: f32)->bool
+    {
+        let streaming = unwrap .meshStreaming
+        let streamed  = ref streaming.meshes[meshIndex]
+        if streamed.clusters.isEmpty() or
+           not streamed.pack or
+           streamed.clustersFailed or
+           streamed.priority <= 0 or
+           .materials[.primitives[item.primitive].material].transparent
+        {
+            return false
+        }
+
+        let transform = world.transforms[item.instance]
+        let view      = MeshClusterView{frustum: Frustum3.fromMatrix(transform.multiplied(viewProjection)),
+                                        transform: transform,
+                                        eye: .lodEye,
+                                        pixels: .lodPixels,
+                                        scale: largestScale(transform),
+                                        error: streaming.levelError,
+                                        resident: true}
+
+        var classic = streamed.levels.count - 1
+        while classic and (view.error == 0 or streamed.levels[classic].error * scale > view.error)
+        {
+            classic -= 1
+        }
+
+        let dag = ref streamed.clusters
+        if dag.groups[dag.root()].bytes + streamed.levels.back().bytes > .meshMemoryBudget or
+           not .clusterTables.isResident(meshIndex, dag.root())
+        {
+            return false
+        }
+
+        let culling = ref .gpuCulling
+        var draws   = true
+        if let found = culling.gate.tryFind(item.id())
+        {
+            draws = found.value
+        }
+
+        var cut = ClusterCutView.of(view, meshIndex)
+        cut.flags |= draws ? ClusterCutView.Draw : ClusterCutView.Measure
+        cut.slot  = item.instance
+        culling.clusterViews.add(cut)
+        culling.clusterItems.add({item, world.mirrored[item.instance], cast(u64, streamed.levels[classic].indexCount) * 2 / 3})
+        return draws
+    }
+
+    // Decides from the wanted indices the frame slot `slot` read back which instances keep their
+    // classic level, sorts the queued views into the buckets of their primitive, mirroring and
+    // pool chunk, and prepares the cut of the frame of the slot. Leaves no bucket without a view.
+    mtd prepareClusterDraws(slot: u32, screenSpace: bool) fail
+    {
+        let culling = ref .gpuCulling
+        let cut     = ref culling.cut
+        let words   = try cut.feedback(.device, slot)
+        if slot < cut.frames.count
+        {
+            let pending = ref cut.frames[slot].pending
+            if words.count == GpuClusterCut.HeaderWords + pending.count
+            {
+                for entry, index in pending
+                {
+                    culling.gate.add(entry.draw, words[GpuClusterCut.HeaderWords + index] <= entry.limit)
+                }
+            }
+
+            pending.clear()
+        }
+
+        culling.clusters = false
+        defer
+        {
+            culling.clusterViews.clear()
+            culling.clusterItems.clear()
+        }
+
+        if culling.clusterViews.isEmpty()
+        {
+            return
+        }
+
+        // One run of buckets for each primitive and mirroring, a bucket for each chunk of the
+        // pool, each with room for every cluster of the views of the run.
+        let chunks = cast(u32, .clusterPages.chunks.count)
+        var runs:       HashTable!{u64, u32}
+        var firsts:     Array!{u32}
+        var capacities: Array!{u32}
+        var heads:      Array!{ClusterCutItem}
+        for entry, index in culling.clusterItems
+        {
+            let key   = cast(u64, entry.item.primitive) * 2 + (entry.mirrored ? 1 : 0)
+            let found = runs.tryFind(key)
+            var run   = cast(u32, firsts.count)
+            if found
+            {
+                run = found.value
+            }
+            else
+            {
+                runs.add(key, run)
+                firsts.add(ClusterPagePool.NoChunk)
+                capacities.add(0)
+                heads.add(entry)
+            }
+
+            capacities[run] += .clusterTables.meshes[culling.clusterViews[index].mesh].clusterCount
+            culling.clusterViews[index].bucket = run
+        }
+
+        var buckets: Array!{ClusterCutBucket}
+        for head, run in heads
+        {
+            let gpu     = ref .primitives[head.item.primitive]
+            let shading = try .pipelineFor(gpu, .Opaque, head.mirrored, false)
+            let depth   = try .pipelineFor(gpu, .Depth, head.mirrored, false)
+            let gbuffer = screenSpace ? try .pipelineFor(gpu, .GBuffer, head.mirrored, false) : PipelineCache.Missing
+            if not try .materialPipelineReady(shading, ref .pipelines) or
+               not try .materialPipelineReady(depth, ref .pipelines) or
+               not try .materialPipelineReady(gbuffer, ref .pipelines)
+            {
+                continue
+            }
+
+            firsts[run] = cast(u32, buckets.count)
+            for chunk in chunks
+            {
+                let valid = .clusterPages.chunks[chunk].vertices.isValid()
+                buckets.add({capacity: valid ? capacities[run] : 0})
+                if valid
+                {
+                    culling.buckets.add(CullBucket{primitive: head.item.primitive, depth: depth, shading: shading, gbuffer: gbuffer, chunk: chunk})
+                }
+            }
+        }
+
+        // The views of a primitive whose pipelines are not ready only measure, as the CPU skips
+        // its draws.
+        for ref view in culling.clusterViews
+        {
+            let first = firsts[view.bucket]
+            if first == ClusterPagePool.NoChunk
+            {
+                view.flags  = (view.flags & ~ClusterCutView.Draw) | ClusterCutView.Measure
+                view.bucket = 0
+            }
+            else
+            {
+                view.bucket = first
+            }
+        }
+
+        try cut.prepare(.device, ref .clusterTables, slot, culling.clusterViews.toSlice(), buckets.toSlice())
+
+        // The buckets of valid chunks, in order, take the words the preparation gave them.
+        var next = 0_u64
+        for bucket in buckets where bucket.capacity
+        {
+            let drawn = ref culling.buckets[next]
+            drawn.position  = bucket.slots
+            drawn.arguments = bucket.commands
+            drawn.count     = bucket.count
+            drawn.capacity  = bucket.capacity
+            next            += 1
+        }
+
+        let pending = ref cut.frames[slot].pending
+        for entry in culling.clusterItems
+        {
+            pending.add({entry.item.id(), entry.limit})
+        }
+
+        culling.clusters = true
+    }
+
+    // Declares the cut of the frame in `graph` before the passes that draw its buckets, and returns
+    // its cut buffer, which those passes read.
+    mtd declareClusterCut(graph: *RenderGraph, recorders: *Array!{IRenderPass})->GraphResource
+    {
+        let culling = ref .gpuCulling
+        culling.cutPass.cut    = ref culling.cut
+        culling.cutPass.output = graph.importBuffer("cluster cut", culling.cut.output())
+        let pass = graph.addPass("cluster cut", .Compute)
+        graph.write(pass, culling.cutPass.output)
+        recorders.add(ref culling.cutPass)
+        return culling.cutPass.output
     }
 }
 

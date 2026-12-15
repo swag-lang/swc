@@ -122,6 +122,7 @@ struct VulkanDevice
     device:               VkDevice
     vkd:                  DeviceTable
     fragmentInt64Atomics: bool
+    indirectCount:        bool     // Indirect draws with a count, of several records, from any first instance.
     primitiveIds:         bool     // The geometry shader feature, which lets fragment shaders read `gl_PrimitiveID`.
     limits:               VkPhysicalDeviceLimits
     memory:               VulkanMemory
@@ -515,6 +516,7 @@ internal impl VulkanDevice
         var probe = VkPhysicalDeviceFeatures2{pNext: ref probe12}
         .vki.vkGetPhysicalDeviceFeatures2(.physical, ref probe)
         .deviceAddress        = probe12.bufferDeviceAddress != 0
+        .indirectCount        = probe12.drawIndirectCount != 0 and supported.multiDrawIndirect != 0 and supported.drawIndirectFirstInstance != 0
         .fragmentInt64Atomics = probe.features.shaderInt64 != 0 and
                                 probe.features.fragmentStoresAndAtomics != 0 and
                                 probe12.shaderBufferInt64Atomics != 0
@@ -558,6 +560,7 @@ internal impl VulkanDevice
             .shaderSampledImageArrayNonUniformIndexing     = VK_TRUE
             .shaderStorageBufferArrayNonUniformIndexing    = probe12.shaderStorageBufferArrayNonUniformIndexing
             .bufferDeviceAddress                           = probe12.bufferDeviceAddress
+            .drawIndirectCount                             = me.indirectCount ? VK_TRUE : VK_FALSE
             .shaderBufferInt64Atomics                      = me.fragmentInt64Atomics ? VK_TRUE : VK_FALSE
         }
 
@@ -583,6 +586,7 @@ internal impl VulkanDevice
         var features = VkPhysicalDeviceFeatures2{pNext: ref features12}
         features.features.samplerAnisotropy                 = supported.samplerAnisotropy
         features.features.multiDrawIndirect                 = supported.multiDrawIndirect
+        features.features.drawIndirectFirstInstance         = supported.drawIndirectFirstInstance
         features.features.pipelineStatisticsQuery           = supported.pipelineStatisticsQuery
         .caps.pipelineStatistics                            = supported.pipelineStatisticsQuery != 0
         features.features.fragmentStoresAndAtomics          = supported.fragmentStoresAndAtomics
@@ -823,6 +827,7 @@ internal impl VulkanDevice
             .primitiveIds          = me.primitiveIds
             .maxStorageBufferBytes = me.limits.maxStorageBufferRange
             .indirect              = true
+            .indirectCount         = me.indirectCount
             .timestamps            = me.queues[0].timestampMask != 0
             .calibratedTimestamps  = .timestamps and
                                      me.timestampDomain != .VK_TIME_DOMAIN_DEVICE_KHR and

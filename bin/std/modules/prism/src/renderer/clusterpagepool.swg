@@ -97,6 +97,7 @@ struct ClusterPagePlace
     chunk:    u32 = ClusterPagePool.NoChunk
     vertices: PoolRun
     indices:  PoolRun
+    bytes:    u64     // Bytes of its vertices, second stream and indices.
 }
 
 // The pages of the cluster hierarchies of a renderer drawn from the GPU's cut (std.prism.012),
@@ -180,7 +181,8 @@ impl ClusterPagePool
             try device.writeBuffer(chunk.extras, cast(u64, result.vertices.first) * extraStride, extraBytes)
         }
 
-        chunk.pages += 1
+        chunk.pages  += 1
+        result.bytes = vertexBytes.count + cast(u64, indexCount) * #sizeof(u32) + geometry.extras.count * #sizeof(f32)
         return result
     }
 

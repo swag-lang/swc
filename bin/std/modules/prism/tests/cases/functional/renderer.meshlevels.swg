@@ -298,3 +298,27 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
         Swag.require(page.triangles()[3] == (variant ? 3 : 0))
     }
 }
+
+// A third copy can match the second and differ from the first. Entering
+// the general path must also preserve a weld found earlier at vertex zero.
+#test
+{
+    let shape = spherePrimitive(0)
+    var streams = GeometryStreams.build(ref shape)
+    streams.vertices[2] = streams.vertices[0]
+    streams.vertices[8] = streams.vertices[4]
+    streams.vertices[9] = streams.vertices[4]
+    streams.extraSets = 1
+    streams.extras.resize(streams.vertices.count * 2)
+    streams.extras[4 * 2] = 1
+    var positions: Array!{Vector3}
+    for vertex in streams.vertices
+    {
+        positions.add(vertex.position)
+    }
+
+    const Input: [6] u32 = [2, 4, 1, 9, 1, 3]
+    const Expected: [6] u32 = [0, 4, 1, 8, 1, 3]
+    let mesh = weldedSimplifier(positions.toSlice(), streams.view(Input), [])
+    Swag.require(mesh.triangles() == Expected[0 to])
+}

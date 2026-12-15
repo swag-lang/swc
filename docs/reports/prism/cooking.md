@@ -263,3 +263,14 @@ pack reads and graphics pipeline creation are outside the measurement.
 - The regression case checks matching and differing UVs on duplicate
   positions, with local and global vertex orders reversed. All three mesh
   fingerprints remained unchanged.
+
+## Paired UV seams
+
+- For a position held by two vertices, compare their attribute bytes
+  directly. Allocate a remap only on a match and use the general hash
+  path for larger groups. The regression test covers a third vertex
+  matching the second, following a weld onto index zero.
+- In `renderer.seamcook.swg` a 401-vertex UV split on the 320,000-triangle
+  waves took 44.97 versus 56.56 ms to prepare through initial quadrics
+  (15-run medians, excluding simplification). The index hash stayed
+  `13856913390891824304`. Individual runs were noisy.

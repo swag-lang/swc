@@ -243,22 +243,55 @@ func geometryHead(primitive: *const Primitive, streams: GeometryStreams)->Stream
 func weldedSimplifier(positions: [..] const Vector3, streams: GeometryView, locked: [..] const bool, vertexOf: [..] const u32 = [])->MeshSimplifier
 {
     var mesh = MeshSimplifier.withPositions(positions)
+    let stride = streams.vertices.count ? streams.extras.count / streams.vertices.count : 0
+    var remap: Array!{u32}
     for first, vertex in mesh.canonical where first != vertex
     {
-        let welded = weldedIndices(streams, vertexOf)
-        mesh.initTriangles(welded.toSlice(), locked)
-        return mesh
+        // A two-vertex seam needs only one exact comparison. For larger
+        // groups the matching attributes may belong to any earlier vertex.
+        if mesh.wedges[first] != vertex
+        {
+            remap = attributeRemap(streams, vertexOf, stride)
+            break
+        }
+
+        let a = vertexOf.count ? vertexOf[first] : first
+        let b = vertexOf.count ? vertexOf[vertex] : cast(u32, vertex)
+        if sameVertex(streams, a, b, stride)
+        {
+            if remap.isEmpty()
+            {
+                remap.resize(positions.count)
+            }
+
+            remap[vertex] = first + 1
+        }
     }
 
-    mesh.initTriangles(streams.indices, locked)
+    if remap.isEmpty()
+    {
+        mesh.initTriangles(streams.indices, locked)
+    }
+    else
+    {
+        var welded: Array!{u32}
+        welded.resize(streams.indices.count)
+        for index, at in streams.indices
+        {
+            welded[at] = remap[index] ? remap[index] - 1 : index
+        }
+
+        mesh.initTriangles(welded.toSlice(), locked)
+    }
+
     return mesh
 }
 
-func weldedIndices(streams: GeometryView, vertexOf: [..] const u32)->Array!{u32}
+// A zero entry keeps the source vertex. Other entries point at the first
+// byte-identical local vertex, plus one so that vertex zero is representable.
+func attributeRemap(streams: GeometryView, vertexOf: [..] const u32, extraStride: u64)->Array!{u32}
 {
     let count = vertexOf.count ? vertexOf.count : streams.vertices.count
-    let extraStride = streams.extras.count / streams.vertices.count
-    let indices = streams.indices
     var first: HashTable!{u64, u32}
     var remap: Array!{u32}
     first.reserve(count * 2)
@@ -274,7 +307,6 @@ func weldedIndices(streams: GeometryView, vertexOf: [..] const u32)->Array!{u32}
             hash = Hash.xxHash64(extras, hash)
         }
 
-        remap[vertex] = cast(u32, vertex)
         let found = first.findOrAdd(hash)
         if not found.value
         {
@@ -286,19 +318,12 @@ func weldedIndices(streams: GeometryView, vertexOf: [..] const u32)->Array!{u32}
             let previous = vertexOf.count ? vertexOf[firstIndex] : firstIndex
             if sameVertex(streams, previous, source, extraStride)
             {
-                remap[vertex] = firstIndex
+                remap[vertex] = found.value
             }
         }
     }
 
-    var result: #returntype
-    result.resize(indices.count)
-    for index, position in indices
-    {
-        result[position] = remap[index]
-    }
-
-    return result
+    return remap
 }
 
 // Reports whether vertices `a` and `b` of `streams` hold the same bytes in both streams.

@@ -178,6 +178,7 @@ impl ZipEntryExtract
 // Shows the entries of a ZIP archive, then the opened entry in the same content area.
 //
 // The preview opens the extracted entry through the ordinary viewer registry.
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

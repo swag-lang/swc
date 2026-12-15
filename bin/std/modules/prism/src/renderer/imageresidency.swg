@@ -303,6 +303,11 @@ internal impl ImageStreaming
 
             fixed        += .rangeBytes(image, .expectedFormat(image), image.tailFirst, image.levels.levelCount)
             image.target = image.tailFirst
+            if fixed >= budget
+            {
+                continue
+            }
+
             for step in image.tailFirst
             {
                 let level    = image.tailFirst - 1 - step
@@ -324,6 +329,12 @@ internal impl ImageStreaming
                 let ranked = priority + (resident ? ResidentBonus : 0)
                 .steps.add(PlanStep{ranked, cast(u32, index), level})
             }
+        }
+
+        // The last tails can consume the space earlier images counted on for detail.
+        if fixed >= budget
+        {
+            .steps.clear()
         }
 
         // Most needed first; among equals, in the order they were listed.
@@ -401,6 +412,18 @@ internal impl ImageStreaming
         }
     }
 
+    // Apply the shared scheduler's screen coverage ranking before the upload budget can
+    // filter out visible base data. Keep the read order for background prefetches.
+    mtd const baseUploadPriority(image: *const StreamedImage)->f32
+    {
+        if image.demand == UnseenDemand
+        {
+            return .headPriority(image)
+        }
+
+        return TailPriority + StreamingUpload.rank(true, true, image.coverage, image.priority, 0)
+    }
+
     // Selects ready image uploads by priority and groups the selected levels of each image
     // into one texture replacement. Returns the bytes to free before writing the uploads.
     mtd planRaises(uploadBudget, memoryBudget: u64)->u64
@@ -424,7 +447,7 @@ internal impl ImageStreaming
             let image = ref .images[index]
             if image.stage == .Whole and .loader.state(image.whole) == .Ready
             {
-                .ready.push(ImageDelivery{priority: .headPriority(image), image: index})
+                .ready.push(ImageDelivery{priority: .baseUploadPriority(image), image: index})
             }
             else if image.stage == .Levels
             {
@@ -467,6 +490,13 @@ internal impl ImageStreaming
             else
             {
                 .raises[raise].first = delivery.first
+            }
+
+            // The first transfer may exceed the cap. Rebuild the remaining priorities
+            // from the next camera sample instead of draining the heap this frame.
+            if upload >= uploadBudget
+            {
+                break
             }
 
             if not whole
@@ -513,7 +543,9 @@ internal impl ImageStreaming
         switch .loader.state(image.requests[first])
         {
         case .Ready:
-            .ready.push(ImageDelivery{.levelPriority(image, first, end - first), index, first, end, raise})
+            let visibleTail = end == image.levels.levelCount and image.demand != UnseenDemand
+            let priority    = visibleTail ? .baseUploadPriority(image) : .levelPriority(image, first, end - first)
+            .ready.push(ImageDelivery{priority, index, first, end, raise})
 
         case .Failed, .Released:
 

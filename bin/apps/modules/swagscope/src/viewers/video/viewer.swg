@@ -142,7 +142,7 @@ struct Slot
 }
 
 // Plays a movie with its sound and subtitle tracks, decoding pictures ahead of the clock on a worker thread.
-#[Swag.NoCopy]
+#[Swag.NoCopy, Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

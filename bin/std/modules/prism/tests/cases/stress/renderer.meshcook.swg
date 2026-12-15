@@ -49,6 +49,7 @@ using Core, Assets
     // reference geometry, every page must match the pre-optimization cook as well.
     if levelsHash == 11569696828371942464_u64
     {
+        Swag.require(dag.groups.count == 420)
         Swag.require(dag.clusters.count == 3375)
         Swag.require(pagesHash == 4591214228383587171_u64)
     }

@@ -1250,7 +1250,7 @@ impl Prism.IDevice for RecordingDevice
             fail Swag.SystemError{"the recording device lacks a feature of the target"}
         }
 
-        Swag.require(not desc.sampledDepth or desc.samples <= 1, "a target with several samples has a sampled depth image")
+        Swag.require(not desc.sampledDepth or desc.samples <= 1 or (.featureSet.sampledDepthSamples & desc.samples) != 0, "a target has a sampled depth image of a sample count the device does not read")
         Swag.require(not desc.resolve.isValid() or (.owns(desc.resolve.id, .Pipeline) and not .pipelineCompute(desc.resolve)),
                      "a target resolves its samples with no graphics pipeline")
         let id = .add(.Target)

@@ -535,6 +535,7 @@ The window shows each completed image at the density of the display and asks for
 one, keeping animations and the frame rate display current. Dragging turns the camera around
 the scene and the wheel brings it closer.
 */
+#[Swag.ReflectPublic]
 struct ModelView
 {
     using wnd: Wnd

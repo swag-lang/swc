@@ -281,3 +281,87 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     let culled = gbufferDraws(ref device)
     Swag.require(culled.direct == 0 and culled.indirect == 1)
 }
+
+// With occlusion, a frame culls in two phases: the culling pass, the depth prepass, the passes
+// that build the depth pyramid, the second culling pass and a second prepass. Each bucket has a
+// second list after the first ones. The first frame, a frame after a cut, after the visibility
+// words grew, or after a frame that did not occlude, has no history; the others read the words
+// the frame before wrote. A multisampled scene occludes only on a device that reads its depth.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.settings.neutralLighting = true
+    renderer.settings.gpuCulling      = true
+    renderer.settings.samples         = 1
+    let target = expect gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
+
+    var scene = screenCube()
+    scene.nodes.clear()
+    scene.roots.clear()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    discard addGrid(ref world, 0, 0, 32)
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.occludes and renderer.gpuCulling.buckets.count == 1)
+    Swag.require(livePasses(ref renderer, "instance culling") == 1 and livePasses(ref renderer, "instance occlusion") == 1)
+    Swag.require(livePasses(ref renderer, "occlusion depth pyramid") == 2 and livePasses(ref renderer, "depth prepass, second phase") == 1)
+    Swag.require(renderer.gpuCulling.pass.constants.phase == InstanceCullConstants.FirstPhase and renderer.gpuCulling.pass.constants.history == 0)
+    Swag.require(renderer.gpuCulling.secondPass.constants.phase == InstanceCullConstants.SecondPhase)
+    Swag.require(renderer.gpuCulling.secondPass.constants.viewSize[0] == 64 and renderer.gpuCulling.secondPass.constants.pyramidSize[0] == 32)
+    Swag.require(renderer.gpuCulling.visibilityCapacity >= 32)
+
+    // The arguments of the two lists, then where each starts: the second after every first one.
+    let bucket = renderer.gpuCulling.buckets[0]
+    let input  = renderer.gpuCulling.buffers[renderer.gpuCulling.current].data
+    Swag.require(bucket.arguments == 0 and bucket.secondArguments == 5)
+    Swag.require(bucket.position == 10 and bucket.secondPosition == 10 + 32)
+    Swag.require(input[0] == 36 and input[5] == 36 and input[10] == 10 and input[11] == 42)
+    Swag.require(renderer.gpuCulling.buffers[renderer.gpuCulling.current].outputCapacity >= 10 + 64)
+
+    // The pyramid of six levels takes two dispatches. The second prepass draws one indirect draw
+    // a bucket.
+    var indirect: u32
+    for pass in device.framePasses()
+    {
+        indirect += countDraws(pass).indirect
+    }
+
+    Swag.require(indirect == 3)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.pass.constants.history == 1)
+
+    // A cut forgets the visibility, so does a frame culled against the frustum alone.
+    renderer.viewState.restart()
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.pass.constants.history == 0)
+    renderer.settings.gpuOcclusion = false
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not renderer.gpuCulling.occludes and renderer.gpuCulling.pass.constants.phase == InstanceCullConstants.FrustumOnly)
+    Swag.require(livePasses(ref renderer, "instance occlusion") == 0 and livePasses(ref renderer, "depth prepass, second phase") == 0)
+    renderer.settings.gpuOcclusion = true
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.occludes and renderer.gpuCulling.pass.constants.history == 0)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.pass.constants.history == 1)
+
+    // Words grown for more slots hold no visibility.
+    discard addGrid(ref world, 0, 32, cast(u32, renderer.gpuCulling.visibilityCapacity))
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.pass.constants.history == 0 and renderer.gpuCulling.visibilityCapacity >= world.slotCount())
+
+    // A multisampled scene: only where the device reads the depth of its sample count.
+    renderer.settings.samples = 4
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not renderer.gpuCulling.occludes)
+    device.featureSet.sampledDepthSamples = 1 | 4
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.occludes)
+    Swag.require(livePasses(ref renderer, "depth prepass, second phase") == 1)
+}

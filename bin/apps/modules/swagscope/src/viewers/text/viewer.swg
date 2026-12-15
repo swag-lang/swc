@@ -128,6 +128,7 @@ private struct TextPosition
     offset, byteOffset, caretColumn, line, column: u64
 }
 
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

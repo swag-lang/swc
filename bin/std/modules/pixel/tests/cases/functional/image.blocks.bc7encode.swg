@@ -109,21 +109,34 @@ func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
         }
     }
 
-    let image   = makeImage(16, 8, ref twoGradients)
+    let image   = makeImage(260, 8, ref twoGradients)
     let encoded = expect CompressedTextureSource.encode(image, .BC7)
-    Swag.require(Hash.xxHash64(encoded.data()[0 until 16]) == 15579781326189887197_u64)
-    for block in 8
+    Swag.require(encoded.data().count == 130 * 16)
+    for block in 130
     {
+        let start = block * 16
+        Swag.require(Hash.xxHash64(encoded.data()[start until start + 16]) == 15579781326189887197_u64)
         let mode = blockMode(encoded.data(), block)
         Swag.require(mode == 1 or mode == 3, "a two-subset opaque mode")
     }
 
     let decoded = expect encoded.decode()
     Swag.require(psnr(image, decoded) > 40)
-    for index in 16 * 8
+    for index in 260 * 8
     {
         Swag.require(decoded.pixels[index * 4 + 3] == 255)
     }
+}
+
+// A difference in the last byte alone must invalidate the preceding block.
+#test
+{
+    var image = Image.create(8, 4, .RGBA8)
+    Memory.set(image.pixels.storage(), 255, image.pixels.count)
+    image.pixels[7 * 4 + 3] = 0
+    let encoded = expect CompressedTextureSource.encode(image, .BC7)
+    let decoded = expect encoded.decode()
+    Swag.require(decoded.pixels[3 * 4 + 3] == 255 and decoded.pixels[7 * 4 + 3] <= 1)
 }
 
 // Blocks whose alpha varies apart from their colors encode with a separate line of alpha or two
@@ -250,4 +263,95 @@ func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
     let error = TextureBlocks.quantizeBc7Channels!{0, 2}(values, 7, 1, ref codes)
     Swag.require(codes[0] == 99 and codes[1] == 50)
     Swag.require(cast #bit (u32, error) == 1035669500)
+}
+
+// Compare four-way palette selection with scalar interpolation and a strict
+// first-minimum search, including inactive channels and equal endpoints.
+func checkShortPalette!{FIRST: s32, COUNT: s32, BITS: s32}()
+{
+    var block: TextureBlocks.Bc7Block
+    for ref channel, index in block.texels
+    {
+        deref channel = cast(s32, (index * 197 + 29) % 256)
+    }
+
+    const Mask = 0xD6B5_u16
+    let weights = TextureBlocks.bc7EncodeWeights(BITS)
+    for trial in 0_s32 until 33
+    {
+        var endpoints: TextureBlocks.Bc7Endpoints
+        endpoints.lowBit  = -1
+        endpoints.highBit = -1
+        for channel in 0_s32 until 4
+        {
+            endpoints.low[channel]  = (trial * 13 + channel * 73) % 256
+            endpoints.high[channel] = trial == 0 ? endpoints.low[channel] : 255 - endpoints.low[channel]
+        }
+
+        var indices: [16] s32
+        let actual = block.index!{FIRST, COUNT, BITS}(Mask, endpoints, 8, ref indices)
+        var total = 0
+        for texel in 0_s32 until 16 where Mask & (1_u16 << texel)
+        {
+            var best = Swag.S32.Max
+            var selected = 0
+            for index in 0_s32 until (1 << BITS)
+            {
+                var error = 0
+                for channel in FIRST until FIRST + COUNT
+                {
+                    let weight = weights[index]
+                    let value = (endpoints.low[channel] * (64 - weight) + endpoints.high[channel] * weight + 32) >> 6
+                    let delta = value - block.texels[texel * 4 + channel]
+                    error += delta * delta
+                }
+
+                if error < best
+                {
+                    best = error
+                    selected = index
+                }
+            }
+
+            Swag.require(indices[texel] == selected)
+            total += best
+        }
+
+        Swag.require(actual == total)
+    }
+}
+
+#test
+{
+    checkShortPalette!{0, 3, 2}()
+    checkShortPalette!{0, 3, 3}()
+    checkShortPalette!{0, 4, 2}()
+    checkShortPalette!{3, 1, 2}()
+}
+
+// The parity bits lie on opposite sides of the 64-bit boundary. The first
+// index has only three bits, then each index occupies one complete nibble.
+#test
+{
+    var block: TextureBlocks.Bc7Candidate
+    block.mode = 6
+    block.subsets[0].low  = [127, 1, 69, 85]
+    block.subsets[0].high = [4, 64, 16, 115]
+    block.indices = [7, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    for parity in 0_s32 until 2
+    {
+        block.subsets[0].lowBit  = parity
+        block.subsets[0].highBit = 1 - parity
+        var actual: [16] u8
+        TextureBlocks.writeBc7Block(block, actual.buffer)
+        var expected: [16] u8 = [0xC0, 0x3F, 0x21, 0, 0x2C, 0x42, 0xAA, 0x73,
+                                 0x1F, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE]
+        if parity
+        {
+            expected[7] = 0xF3
+            expected[8] = 0x1E
+        }
+
+        Swag.require(actual == expected)
+    }
 }

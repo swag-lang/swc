@@ -38,6 +38,20 @@ using Core, Core.Math
     }
 }
 
+// The same arcades stay visible at all three stops between the vestibule and the court.
+#test
+{
+    let depths = [13.7_f32, 8.5_f32, 2.4_f32]
+    for name, index in ["courtyard-atrium.glb", "courtyard-porch.glb", "courtyard-patio.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 126, 6, 6, 0, 1500)
+        var camera: OrbitCamera
+        Swag.require(camera.fitScene(ref scene, 0))
+        requireVector(camera.position(), {0, 1.45, depths[index]})
+    }
+}
+
 // The skylight and camera stay fixed while the two finishes change together.
 #test
 {

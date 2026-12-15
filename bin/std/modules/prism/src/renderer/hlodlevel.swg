@@ -148,13 +148,20 @@ impl Scene
         var generated = try build.finish(me, ratio, maxError, cook, cookStats, storagePath.count != 0, stagingBytes)
         if storagePath.count
         {
-            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+            var repair: Array!{bool}
+            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes, ref repair)
             {
-                // Retry once with owned geometry. The normal cache reader
-                // repairs corrupt entries and rebuilds those evicted meanwhile.
+                // Recheck failed blocks through the normal cooker. Keep healthy
+                // blocks deferred and use the same staging budget for rebuilds.
                 generated.clear()
-                generated = try build.finish(me, ratio, maxError, cook, cookStats)
-                discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+                generated = try build.finish(me, ratio, maxError, cook, cookStats, true, stagingBytes, repair.toSlice())
+                if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+                {
+                    // Continued eviction must not prevent a standalone export.
+                    generated.clear()
+                    generated = try build.finish(me, ratio, maxError, cook, cookStats)
+                    discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+                }
             }
 
             generated.clear()

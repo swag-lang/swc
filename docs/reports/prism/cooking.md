@@ -232,3 +232,12 @@ pack reads and graphics pipeline creation are outside the measurement.
   variation. Separate trials of forced parity lookup, deferred projection
   division and deriving subset means by subtraction did not improve the
   15-run medians and were discarded.
+
+## Cluster publication buffers
+
+- Reserve capacity for the local vertex map and streams before visiting
+  indices. The remapped indices fit in a fixed array of 576 entries.
+  Publishing the 3,375 wave clusters took 10.18 ms versus 16.00 ms
+  (eight-run medians, including bounds and encoding). All mesh hashes matched.
+  A full cluster of disjoint triangles checks all 576 local indices, positions
+  and colors after reversing the input order through spatial sorting.

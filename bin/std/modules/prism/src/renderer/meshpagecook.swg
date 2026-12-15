@@ -769,19 +769,30 @@ namespace MeshPageCook
         var local:    HashTable!{u32, u32}
         var vertices: Array!{Vertex}
         var extras:   Array!{f32}
-        var remapped: Array!{u32}
-        for vertex in indices
+        var remapped: [ClusterTriangles * 3] u32
+        local.reserve(indices.count)
+        vertices.reserve(indices.count)
+        if stride
+        {
+            extras.reserve(indices.count * stride)
+        }
+
+        for vertex, index in indices
         {
             let found = local.findOrAdd(vertex)
             if not found.value
             {
                 vertices.add(source.vertices[vertex])
-                extras.add(source.extras[vertex * stride until (vertex + 1) * stride])
+                if stride
+                {
+                    extras.add(source.extras[vertex * stride until (vertex + 1) * stride])
+                }
+
                 result.add(source.vertices[vertex].position)
                 found.value = cast(u32, vertices.count)
             }
 
-            remapped.add(found.value - 1)
+            remapped[index] = found.value - 1
         }
 
         var header = head
@@ -789,7 +800,7 @@ namespace MeshPageCook
         var view: GeometryView
         view.vertices    = vertices.toSlice()
         view.extras      = extras.toSlice()
-        view.indices     = remapped.toSlice()
+        view.indices     = remapped[0 until indices.count]
         view.extraSets   = source.extraSets
         view.hasColors   = source.hasColors
         view.flatNormals = source.flatNormals

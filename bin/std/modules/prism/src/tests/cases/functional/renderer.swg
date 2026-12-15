@@ -935,3 +935,169 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     Swag.require(Renderer.cookDirectory({directory: "cooked", enabled: false}).isEmpty())
     Swag.require(Renderer.openCookCache({}) == null)
 }
+
+// Returns a cube standing on a floor, which the default settings light with the sun of the solar
+// sky and its shadows, so that a frame runs every job of its preparation.
+func shadowedScene()->Scene
+{
+    var result = screenCube()
+    var floor: Primitive
+    addQuad(ref floor, {-4, -0.5, 4}, {8, 0, 0}, {0, 0, -8})
+    var mesh: Mesh
+    mesh.primitives.add(#move floor)
+    result.meshes.add(#move mesh)
+    result.nodes.add(Node{mesh: 1})
+    result.roots.add(1)
+    return result
+}
+
+// The thread that ran a job of a frame.
+struct JobThread
+{
+    name:   String
+    thread: u64
+}
+
+// Renders three frames of `scene` from an orbiting camera on a new recording device, with the
+// device jobs on `deviceThread` when one is given, and returns what the device recorded with the
+// thread of each job of the last frame measured.
+func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, device: *RecordingDevice, jobs: *Array!{JobThread})
+{
+    let gpu: IDevice = device
+    var renderer     = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.deviceThread = deviceThread
+    renderer.settings.screenSpace.enabled = false
+    renderer.profiler().setEnabled(true)
+    expect renderer.upload(scene)
+    var world: RenderWorld
+    world.extract(scene)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    for 3
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        camera.yaw += Angle.fromDegrees(10)
+    }
+
+    // The names of the jobs live as long as the renderer.
+    for job in renderer.frameStats().jobs
+    {
+        jobs.add(JobThread{job.name, job.thread})
+    }
+}
+
+// A renderer given a device thread draws the same frames as one that draws on the thread that
+// renders. Its device jobs, the preparation of the view and its passes included, run on the
+// device thread as jobs of the frame's graph, and its jobs that do not use the device stay on the
+// thread that renders.
+#test
+{
+    let scene = shadowedScene()
+    var direct, pinned:           RecordingDevice
+    var directJobs, pinnedJobs:   Array!{JobThread}
+    renderFrames(ref scene, null, ref direct, ref directJobs)
+
+    var device:   u64
+    var probe:    Swag.Work
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    probe.submit(func|ref device|() { device = Env.Process.currentThreadId() }, executor: ref executor)
+    probe.wait()
+    renderFrames(ref scene, ref executor, ref pinned, ref pinnedJobs)
+
+    // Resources the device jobs create first may take their handles in another order, as they
+    // may from one run to the next: compare what the frames record, not the handles.
+    Swag.require(pinned.submissions.count == direct.submissions.count)
+    Swag.require(pinned.bufferWrites.count == direct.bufferWrites.count)
+    for submission, index in pinned.submissions
+    {
+        let expected = ref direct.submissions[index]
+        Swag.require(submission.commands.count == expected.commands.count and submission.barriers.count == expected.barriers.count)
+        Swag.require(submission.uniforms.count == expected.uniforms.count and submission.queue == expected.queue)
+    }
+
+    let draws    = drawsOf(pinned.lastPassInto(.Rgba16Float))
+    let expected = drawsOf(direct.lastPassInto(.Rgba16Float))
+    Swag.require(draws.count != 0 and draws.count == expected.count)
+    for draw, index in draws
+    {
+        Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.drawIndex == expected[index].constants.drawIndex)
+    }
+
+    // The device jobs, those the draw spawned included, ran on the device thread, and the
+    // culling of the camera on the thread that renders.
+    func threadOf(jobs: Array!{JobThread}, name: string)->u64
+    {
+        for job in jobs where job.name == name
+        {
+            return job.thread
+        }
+
+        Swag.require(false, name)
+        return 0
+    }
+
+    const DeviceJobs: [7] string = ["draw table upload", "prepare draws", "plan shadows", "light upload", "traced scene", "declare passes", "submit"]
+    let caller = Env.Process.currentThreadId()
+    for name in DeviceJobs
+    {
+        Swag.require(threadOf(pinnedJobs, name) == device, name)
+    }
+
+    Swag.require(threadOf(pinnedJobs, "cull") == caller)
+    for job in directJobs where job.name == "prepare draws" or job.name == "declare passes"
+    {
+        Swag.require(job.thread == caller)
+    }
+}
+
+// While the device thread still finishes the work of a previous frame, the thread that renders
+// already runs the jobs of the next frame that do not use the device: here the job that brings
+// the world up to date, which the device thread waits for before it moves on.
+#test
+{
+    let scene = shadowedScene()
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+
+    var prepared: Swag.AtomicFlag
+    var overlapped = false
+    var previous:  Swag.Work
+    var executor:  Swag.Executor
+    executor.start()
+    defer executor.close()
+
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.deviceThread = ref executor
+    renderer.settings.screenSpace.enabled = false
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    // The device thread is busy with the previous frame until the next one has begun.
+    previous.submit(func|ref prepared, ref overlapped|()
+    {
+        var waiting: Time.Stopwatch
+        waiting.restart()
+        while not prepared.isRaised() and waiting.elapsedMilliseconds() < 10000
+        {
+            Threading.Thread.yield()
+        }
+
+        overlapped = prepared.isRaised()
+    }, executor: ref executor)
+
+    let prepare = func|ref prepared|(_: Threading.TaskJob) fail { discard prepared.raise() }
+    expect renderer.renderPrepared(ref world, prepare, camera, target, {0, 0, 0, 1}, [])
+    previous.wait()
+    Swag.require(overlapped)
+    Swag.require(drawsOf(device.lastPassInto(.Rgba16Float)).count != 0)
+}

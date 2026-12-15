@@ -244,7 +244,6 @@ internal struct MeshStreaming
 // One level finer than the coarsest of a primitive, as the memory plan weighs it.
 internal struct MeshPlanStep
 {
-    need:  f32
     mesh:  u32     // Index in `MeshStreaming.meshes`.
     level: u32
 }
@@ -870,8 +869,10 @@ internal impl MeshStreaming
     // levels as candidates, least needed of all, until their memory goes to others.
     mtd plan(budget: u64)
     {
-        var fixed = .wholeBytes
+        var fixed  = .wholeBytes
+        var detail = 0_u64
         .steps.clear()
+        .keys.clear()
         for index in .active.items where .meshes[index].levels.count
         {
             let streamed = ref .meshes[index]
@@ -895,29 +896,47 @@ internal impl MeshStreaming
                 streamed.needed = Math.max(streamed.needed, Math.min(streamed.resident, coarsest))
             }
 
-            for step in proxy
+            // Most frames can keep every requested level without ranking primitives.
+            if fixed < budget and detail <= budget - fixed
             {
-                let level = proxy - 1 - step
-                if level < streamed.needed
+                streamed.target = Math.min(proxy, streamed.needed)
+                for level in streamed.target until proxy
                 {
-                    break
+                    detail += streamed.levels[level].bytes
                 }
-
-                let resident = level >= streamed.resident
-                let need     = .levelPriority(streamed, level) + (resident ? ResidentBonus : 0)
-                .steps.add(MeshPlanStep{need, cast(u32, index), level})
             }
         }
 
-        // Most needed first; among equals, in the order they were listed.
-        .keys.clear()
-        for step, index in .steps
+        var room = budget > fixed ? budget - fixed : 0
+        if detail <= room
         {
-            .keys.add((cast(u64, ~orderedBits(step.need)) << 32) | index)
+            .pageBudget = room - detail
+            return
+        }
+
+        // Restore the mandatory levels before competing for the remaining space.
+        // Equal priorities keep the original coarse-to-fine order.
+        for index in .active.items where .meshes[index].levels.count
+        {
+            let streamed = ref .meshes[index]
+            let proxy    = Math.min(streamed.proxy, cast(u32, streamed.levels.count - 1))
+            streamed.target = proxy
+            if not room or streamed.needed >= proxy
+            {
+                continue
+            }
+
+            for offset in reversed(proxy - streamed.needed)
+            {
+                let level    = streamed.needed + cast(u32, offset)
+                let resident = level >= streamed.resident
+                let need     = .levelPriority(streamed, level) + (resident ? ResidentBonus : 0)
+                .keys.add((cast(u64, ~orderedBits(need)) << 32) | .steps.count)
+                .steps.add(MeshPlanStep{index, level})
+            }
         }
 
         Slice.sort(.keys.toSlice())
-        var room = budget > fixed ? budget - fixed : 0
         for key in .keys
         {
             let step     = .steps[key & 0xFFFF_FFFF]

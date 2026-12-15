@@ -674,6 +674,21 @@ const LevelBytes = 262_144_u64
     discard streaming.planRaises(4, 8)
     Swag.require(streaming.raises.count == 1 and streaming.raises[0].image == 1)
 
+    // After a turn, a broad visible tail beats a tiny, highly magnified whole image.
+    streaming.images[0].demand   = MaxDemand
+    streaming.images[0].coverage = 0.01
+    streaming.images[1].coverage = 0.75
+    discard streaming.planRaises(1, 8)
+    Swag.require(streaming.raises.count == 1 and streaming.raises[0].image == 1)
+
+    // Reconsider deferred uploads with the next frame's coverage and caller weights.
+    streaming.images[0].priority = 100
+    discard streaming.planRaises(4, 8)
+    Swag.require(streaming.raises.count == 1 and streaming.raises[0].image == 0)
+    streaming.images[0].priority = 1
+    streaming.images[0].demand   = UnseenDemand
+    streaming.images[0].coverage = 0
+
     // The finer level of this same image still competes on its own priority.
     let image = ref streaming.images[1]
     image.levels    = {width: 2, height: 2, levelCount: 2}

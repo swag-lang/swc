@@ -199,7 +199,11 @@ impl TextureCook
                 result.vulkanBc7 = not bytes.isEmpty()
             }
 
-            if bytes.isEmpty()
+            if format == .Bc5
+            {
+                bytes = try Pixel.CompressedTextureSource.encodeNormalPlanes(deref level)
+            }
+            else if bytes.isEmpty()
             {
                 let blocks = try encodeCookedBlocks(level, format)
                 if format == .Bc1 and not (try withinBc1Error(level, blocks))
@@ -208,11 +212,6 @@ impl TextureCook
                 }
 
                 bytes.add(blocks.data())
-                if format == .Bc5
-                {
-                    let blue = try encodeNormalZ(level)
-                    bytes.add(blue.data())
-                }
             }
 
             result.levels.add(#move bytes)
@@ -279,29 +278,8 @@ private func encodeCookedBlocks(level: *const Pixel.Image, format: TextureFormat
     {
     case .Bc1: return try Pixel.CompressedTextureSource.encode(deref level, .BC1)
     case .Bc4: return try Pixel.CompressedTextureSource.encode(deref level, .BC4)
-    case .Bc5: return try Pixel.CompressedTextureSource.encode(deref level, .BC5)
     default:   return try Pixel.CompressedTextureSource.encode(deref level, .BC7)
     }
-}
-
-// BC5 carries the filtered X and Y. BC4 carries the filtered Z at the same resolution so
-// bilinear and mip filtering preserve the mean direction and its length across both planes.
-private func encodeNormalZ(level: *const Pixel.Image)->Pixel.CompressedTextureSource fail
-{
-    var blue   = Pixel.Image.create(level.width, level.height, .RGBA8)
-    let target = blue.pixels.storage()
-    let source = level.pixels.toSlice()
-    for y in cast(u64, level.height)
-    {
-        let row = y * cast(u64, level.rowStride)
-        let out = target + y * cast(u64, blue.rowStride)
-        for x in cast(u64, level.width)
-        {
-            out[x * 4] = source[row + x * 4 + 2]
-        }
-    }
-
-    return try Pixel.CompressedTextureSource.encode(blue, .BC4)
 }
 
 // Samples complete, aligned blocks across a large image. A sample that violates the

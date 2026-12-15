@@ -1,0 +1,494 @@
+#global private
+
+using Core, Core.Math
+
+// Reads the same vertex table while growing it across two descriptor boundaries.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().storageTextures or not RayScene.isSupported(gpu)
+    {
+        return
+    }
+
+    var code = String.from("#version 450\n")
+    code += cast(string, RayScene.ShaderSource)
+    code += """
+        layout(local_size_x = 4) in;
+        PRISM_IMAGE(rgba32f, image2D, outputImage);
+        void main()
+        {
+            uint item = gl_LocalInvocationID.x;
+            uvec4 indices = lightTables.w == 0u ? uvec4(0, 3, 7, 14) : uvec4(15, 16, 31, 34);
+            imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), traceVertex(indices[item]));
+        }
+        """
+    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code},
+                                                     pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, storage: true}, [])
+    defer gpu.destroyTexture(output)
+    let destination = expect gpu.createStorageTextureDescriptor(output, 0)
+    defer gpu.destroyDescriptor(destination)
+
+    func checkReads(gpu: Prism.IDevice, pipeline: PipelineHandle, output: TextureHandle, destination: Descriptor, vertices: *const RayVertexStorage, indices: [4] u32, values: [..] const Vector4)
+    {
+        var constants: TraceConstants
+        constants.sceneTables[1] = vertices.binding()
+        constants.lightTables[3] = vertices.pageShift
+        constants.passTables[0]  = destination.index
+
+        var commands: CommandList
+        commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ShaderWrite))
+        commands.setPipeline(pipeline)
+        commands.setPushConstants(constants)
+        commands.dispatch(1)
+        commands.barrier(Barrier.ofTexture(output, .ShaderWrite, .ShaderRead))
+        discard expect submitList(gpu, ref commands)
+
+        let result = expect gpu.readTexture({output})
+        for index, pixel in indices
+        {
+            requireTexel(result, cast(s32, pixel), 0, values[index])
+        }
+    }
+
+    var values: [35] Vector4
+    for ref value, index in values
+    {
+        let number = cast(f32, index)
+        deref value = {number, -number, 0.25, 1}
+    }
+
+    const RangeBytes = 256_u64
+    var vertices: RayVertexStorage
+    defer vertices.release(gpu)
+    expect vertices.write(gpu, values[0 until 15], RangeBytes)
+    Swag.require(vertices.pageShift == 0)
+    checkReads(gpu, pipeline, output, destination, ref vertices, [0, 3, 7, 14], values)
+
+    expect vertices.write(gpu, values, RangeBytes, kept: 15, growing: true)
+    Swag.require(vertices.pageShift == 4 and vertices.descriptors.count == 3)
+    checkReads(gpu, pipeline, output, destination, ref vertices, [15, 16, 31, 34], values)
+
+    values[34] = {23, 24, 25, 1}
+    expect vertices.write(gpu, values, RangeBytes, kept: 32, growing: true)
+    checkReads(gpu, pipeline, output, destination, ref vertices, [15, 16, 31, 34], values)
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
+// Adds a mesh of one axis-aligned box from `low` to `high`, with flat normals, with material
+// `material`, and a node placing it.
+func addTracedBox(scene: *Prism.Scene, low, high: Vector3, material: u32)
+{
+    var primitive: Prism.Primitive
+    let normals:   [6] Vector3 = [{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}]
+    for normal in normals
+    {
+        // Two axes across the face, ordered so that their cross product is the normal.
+        var u = Vector3{normal.y + normal.z, 0, normal.x}
+        if normal.y != 0
+        {
+            u = {0, 0, normal.y}
+        }
+
+        let v      = normal.cross(u)
+        let center = (low + high) * 0.5
+        let half   = (high - low) * 0.5
+        let first  = cast(u32, primitive.positions.count)
+        for corner in 4
+        {
+            let su: f32 = (corner == 1 or corner == 2) ? 1 : -1
+            let sv: f32 = corner >= 2 ? 1 : -1
+            let p       = normal + u * su + v * sv
+            primitive.positions.add(center + Vector3{p.x * half.x, p.y * half.y, p.z * half.z})
+            primitive.normals.add(normal)
+        }
+
+        let indices: [6] u32 = [first, first + 1, first + 2, first, first + 2, first + 3]
+        primitive.indices.add(indices)
+    }
+
+    primitive.material = material
+    var mesh: Prism.Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Prism.Node{mesh: cast(u32, scene.meshes.count - 1)})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+}
+
+// Returns the pixel of a `width` by `height` image where `camera` sees `point`, from its top left.
+func tracedPixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->{x: s32, y: s32}
+{
+    let m = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, width) / height))
+    let p = [point.x, point.y, point.z, 1_f32]
+    var clip: [4] f32
+    for j in 4
+    {
+        for i in 4
+        {
+            clip[j] += p[i] * m.m[i, j]
+        }
+    }
+
+    return {cast(s32, (clip[0] / clip[3] * 0.5 + 0.5) * width), cast(s32, (0.5 - clip[1] / clip[3] * 0.5) * height)}
+}
+
+// Returns the mean color of the five by five pixels around `at`, from 0 to 255.
+func tracedMeanColor(image: Pixel.Image, at: {x: s32, y: s32})->Vector3
+{
+    var total: Vector3
+    for dy in 5
+    {
+        for dx in 5
+        {
+            let color = image.pixelColor(at.x + cast(s32, dx) - 2, at.y + cast(s32, dy) - 2)
+            total += Vector3{cast(f32, color.r), cast(f32, color.g), cast(f32, color.b)}
+        }
+    }
+
+    return total / 25
+}
+
+// A glossy floor and, above the top of the image, a red emissive slab that only its reflection
+// shows; the camera looks down at the floor.
+func glossyFloorScene()->Prism.Scene
+{
+    var result: #returntype
+    result.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0.2})
+    result.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, emissive: {1, 0, 0}, emissiveStrength: 1.5})
+    addTracedBox(ref result, {-6, -0.2, -6}, {6, 0, 6}, 0)
+    addTracedBox(ref result, {-1, 2.4, -4}, {1, 3.6, -2.5}, 1)
+    return result
+}
+
+func glossyFloorCamera()->Prism.OrbitCamera
+{
+    var result: #returntype
+    result.target      = {0, 0, 0.5}
+    result.distance    = 4
+    result.pitch       = Angle.fromDegrees(45)
+    result.sceneRadius = 8
+    return result
+}
+
+// Renders `frames` frames of `scene` with the screen-space lighting, and the traced reflections
+// when `traced`, and returns the image of the last.
+func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, frames: u32)->Pixel.Image
+{
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled       = true
+    renderer.settings.tracedReflections.enabled = traced
+    renderer.settings.environmentIntensity      = 0.1
+    expect renderer.upload(scene)
+    var world: Prism.RenderWorld
+    world.extract(scene)
+
+    let target = expect gpu.createTarget({width: 96, height: 64})
+    defer gpu.destroyTarget(target)
+    for frames
+    {
+        expect renderer.render(ref world, glossyFloorCamera(), target, {0, 0, 0, 1})
+    }
+
+    return expect gpu.readTarget(target)
+}
+
+// A glossy floor reflects a red emissive slab that the screen does not show: the screen-space
+// reflections cannot find it and the environment lights the floor, while the traced reflections
+// bring its red light where its reflection is seen, and little of it on the floor away from it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene  = glossyFloorScene()
+    let camera = glossyFloorCamera()
+
+    // The slab is above the image; its mirror image, below the floor, is seen near the far edge.
+    let top = tracedPixelOf(camera, {0, 2.4, -2.5}, 96, 64)
+    Swag.require(top.y < 0, "the slab is not on screen")
+    let eye     = camera.position()
+    let mirror  = Vector3{0, -3, -3.25}
+    let crossed = eye + (mirror - eye) * (eye.y / (eye.y - mirror.y))
+    let seen    = tracedPixelOf(camera, crossed, 96, 64)
+    let beside  = tracedPixelOf(camera, {2.5, 0, crossed.z}, 96, 64)
+    Swag.require(seen.y >= 2 and seen.y < 62, "the mirror image is on screen")
+
+    var reflected, near: [2] Vector3
+    for traced in 2
+    {
+        let image = renderGlossyFloor(gpu, ref scene, traced == 1, 8)
+        reflected[traced] = tracedMeanColor(image, seen)
+        near[traced]      = tracedMeanColor(image, beside)
+    }
+
+    Console.printf("traced reflections: mirror image % % % then % % %, near floor % % % then % % %\n",
+                   reflected[0].x,
+                   reflected[0].y,
+                   reflected[0].z,
+                   reflected[1].x,
+                   reflected[1].y,
+                   reflected[1].z,
+                   near[0].x,
+                   near[0].y,
+                   near[0].z,
+                   near[1].x,
+                   near[1].y,
+                   near[1].z)
+    Swag.require(reflected[1].x > reflected[0].x + 40, "the traced reflection brings the slab's light")
+    Swag.require(reflected[1].x > reflected[1].y * 2, "the traced reflection is red")
+    Swag.require(reflected[0].x < reflected[0].y * 1.5, "the screen-space reflection does not see the slab")
+    Swag.require(near[1].x - near[0].x < (reflected[1].x - reflected[0].x) * 0.2, "the floor away from the slab's reflection gets little of its light")
+
+    scene.materials[1].alphaMode = .Blend
+    let texel: [4] u8 = [255, 255, 255, 0]
+    scene.images.add(Pixel.Image.create(1, 1, .RGBA8, texel))
+    scene.textures.add(Texture{image: 0})
+    scene.materials[1].setTexture(.BaseColor, {texture: 0})
+    var uv: Array!{Vector2}
+    uv.resize(scene.meshes[1].primitives[0].positions.count)
+    scene.meshes[1].primitives[0].texCoordSets.add(#move uv)
+    let clear = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
+    Swag.require(clear.x + 40 < reflected[1].x and clear.x < clear.y * 1.5,
+                 "traced reflections pass through a blended surface with zero texture alpha")
+
+    let textureAlpha: [8] u8 = [255, 255, 255, 255, 255, 255, 255, 0]
+    scene.images[0] = Pixel.Image.create(2, 1, .RGBA8, textureAlpha)
+    scene.samplers.add(Sampler{magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
+    scene.textures[0].sampler = 0
+    scene.materials[1].setTexture(.BaseColor, {texture: 0, transform: {offset: {0.75, 0}}})
+    let transformed = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
+    Console.printf("reflected red through transformed alpha: %, clear %, opaque %\n", transformed.x, clear.x, reflected[1].x)
+    Swag.require(Math.abs(transformed.x - clear.x) <= 5, "world rays sample alpha at the transformed texture coordinates")
+
+    let emissionMap: [8] u8 = [255, 255, 255, 255, 0, 0, 0, 255]
+    scene.images[0] = Pixel.Image.create(2, 1, .RGBA8, emissionMap)
+    scene.materials[1].alphaMode = .Opaque
+    scene.materials[1].setTexture(.BaseColor, {})
+    scene.materials[1].setTexture(.Emissive, {texture: 0, transform: {offset: {0.75, 0}}})
+    let dark = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
+    Swag.require(dark.x <= clear.x + 5, "the reflected emitter samples its transformed emissive map")
+}
+
+// A mirror sees a white emitter through the back of a thin green pane. The pane should filter
+// its light, while an opaque pane in the same position should block it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene = glossyFloorScene()
+    scene.materials[1].emissive = {1, 1, 1}
+    scene.materials.add(Material{baseColor: {0.1, 0.9, 0.1, 1}, metallic: 0, roughness: 0, transmission: 1})
+    var pane:    Primitive
+    let corners: [4] Vector3 = [{-2, 1.2, -0.5}, {2, 1.2, -0.5}, {2, 1.2, -2.2}, {-2, 1.2, -2.2}]
+    let indices: [6] u32     = [0, 1, 2, 0, 2, 3]
+    pane.positions.add(corners)
+    pane.indices.add(indices)
+    for 4
+    {
+        pane.normals.add({0, 1, 0})
+    }
+
+    pane.material = 2
+    var mesh: Mesh
+    mesh.primitives.add(#move pane)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 2})
+    scene.roots.add(2)
+
+    let camera  = glossyFloorCamera()
+    let eye     = camera.position()
+    let mirror  = Vector3{0, -3, -3.25}
+    let crossed = eye + (mirror - eye) * (eye.y / (eye.y - mirror.y))
+    let seen    = tracedPixelOf(camera, crossed, 96, 64)
+    let through = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
+    scene.materials[2].transmission = 0
+    let blocked = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
+    Console.printf("reflection through a thin pane: RGB % % %, opaque green %\n", through.x, through.y, through.z, blocked.y)
+    Swag.require(through.y > through.x + 35 and through.y > blocked.y + 60,
+                 "the pane should tint the reflection without blocking the emitter")
+}
+
+// A sheet above a mirror is outside the camera ray but inside its reflection. The ray's
+// origin must stay below the sheet as the camera moves farther from the same surface.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0.03})
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, emissive: {1, 0, 0}, emissiveStrength: 1})
+    addTracedBox(ref scene, {-6, -0.2, -6}, {6, 0, 6}, 0)
+    addTracedBox(ref scene, {-0.3, 0.018, -0.09}, {0.3, 0.022, -0.012}, 1)
+
+    let target = expect gpu.createTarget({width: 97, height: 65})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var radiance: [2] f32
+    for distance, index in [3_f32, 24_f32]
+    {
+        var renderer = expect Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled             = true
+        renderer.settings.screenSpace.reflections.enabled = false
+        renderer.settings.tracedReflections.enabled       = true
+        renderer.settings.tracedReflections.resolution    = .Full
+        renderer.settings.tracedReflections.samples       = 1
+        renderer.settings.environmentIntensity            = 0.1
+        expect renderer.upload(ref scene)
+
+        var camera: OrbitCamera
+        camera.distance    = distance
+        camera.pitch       = Angle.fromDegrees(30)
+        camera.sceneRadius = 16
+        for 8
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        let color = (expect gpu.readTarget(target)).pixelColor(48, 32)
+        Console.printf("reflection from near sheet at camera distance %: % % %\n", distance, color.r, color.g, color.b)
+        Swag.require(cast(s32, color.r) > cast(s32, color.g) + 40, "the reflection ray reaches the red sheet")
+        radiance[index] = color.toLinear().x
+    }
+
+    Swag.require(radiance[1] > radiance[0] * 0.75, "the reflected sheet keeps its radiance as the camera moves away")
+}
+
+// A rough black surface seen directly and in a white mirror under uniform light. The two
+// views reach it at the same grazing angle, so both should integrate the same GGX lobe.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 97, height: 65})
+    defer gpu.destroyTarget(target)
+    var radiance: [2] f32
+    for version in 2
+    {
+        let mirror = version == 1
+        var scene: Scene
+        scene.materials.add(Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 0.85})
+        addTracedBox(ref scene, {-1, 0.2, -3.2}, {1, 0.23, -0.8}, 0)
+        if mirror
+        {
+            scene.materials.add(Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0.03})
+            addTracedBox(ref scene, {-6, -0.2, -6}, {6, 0, 6}, 1)
+        }
+
+        var sky    = Pixel.Image.create(16, 8, .RGBF32)
+        let texels = Swag.makeSlice(cast([*] Vector3, sky.pixels.storage()), 16 * 8)
+        for ref texel in texels
+        {
+            deref texel = {1, 1, 1}
+        }
+
+        var renderer = expect Renderer.create(gpu)
+        renderer.settings.toneMapper = .Clamp
+        renderer.settings.screenSpace.enabled             = mirror
+        renderer.settings.screenSpace.reflections.enabled = false
+        renderer.settings.tracedReflections.enabled       = mirror
+        renderer.settings.tracedReflections.resolution    = .Full
+        renderer.settings.tracedReflections.samples       = 1
+        expect renderer.setEnvironment(sky)
+        expect renderer.upload(ref scene)
+        var world: RenderWorld
+        world.extract(ref scene)
+
+        var camera: OrbitCamera
+        camera.target      = mirror ? {} : {0, 0.2, -1.6}
+        camera.distance    = mirror ? 4 : 5.612
+        camera.pitch       = Angle.fromDegrees(mirror ? 7.125 : -7.125)
+        camera.sceneRadius = 8
+        for 12
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        radiance[version] = (expect gpu.readTarget(target)).pixelColor(48, 32).toLinear().x
+    }
+
+    Console.printf("grazing reflectance of a rough sheet, direct % through mirror %\n", radiance[0], radiance[1])
+    Swag.require(radiance[0] > 0.02 and Math.abs(radiance[0] - radiance[1]) < 0.08,
+                 "traced reflections integrate the rough surface's specular lobe")
+}
+
+// The traced reflection passes are timed on the GPU, and the frame prints what each costs, at
+// half resolution, against the same frame with the screen-space lighting alone.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene = glossyFloorScene()
+    const Names: [4] string = ["traced reflection trace", "traced reflection resolve", "traced reflections", "traced reflection composition"]
+    var gpuMs: [2] f64
+    for traced in 2
+    {
+        var renderer = expect Prism.Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled       = true
+        renderer.settings.tracedReflections.enabled = traced == 1
+        expect renderer.upload(ref scene)
+        var world: Prism.RenderWorld
+        world.extract(ref scene)
+        let target = expect gpu.createTarget({width: 320, height: 180})
+        defer gpu.destroyTarget(target)
+        for 12
+        {
+            expect renderer.render(ref world, glossyFloorCamera(), target, {0, 0, 0, 1})
+        }
+
+        let stats = renderer.frameStats()
+        Swag.require(stats.gpuTimed and stats.passesMs <= stats.gpuMs)
+        gpuMs[traced] = stats.recentGpu.median
+        if traced
+        {
+            Swag.require(stats.passMs("ray scene top") == 0, "a static floor reuses its top level")
+            for name in Names
+            {
+                let ms = stats.passMs(name)
+                Swag.require(ms > 0, "a traced reflection pass is timed")
+                Console.printf("traced reflection cost at 320x180: % % ms\n", name, ms)
+            }
+        }
+    }
+
+    Console.printf("traced reflection cost at 320x180: frame GPU median % ms without, % ms with\n", gpuMs[0], gpuMs[1])
+}

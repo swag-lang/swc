@@ -1,0 +1,433 @@
+#global private
+
+using Core, Core.Math
+
+// Builds a scene of one square facing +Z, two units wide, drawn with `material`. The first
+// texture coordinate set maps the image upright; the second mirrors it left to right.
+func square(material: Prism.Material)->Prism.Scene
+{
+    var result:    #returntype
+    var primitive: Prism.Primitive
+    let corners:   [4] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}]
+    primitive.positions.add(corners)
+    for 4
+    {
+        primitive.normals.add({0, 0, 1})
+    }
+
+    let upright:  [4] Vector2 = [{0, 1}, {1, 1}, {1, 0}, {0, 0}]
+    let mirrored: [4] Vector2 = [{1, 1}, {0, 1}, {0, 0}, {1, 0}]
+    var first:    Array!{Vector2}
+    var second:   Array!{Vector2}
+    first.add(upright)
+    second.add(mirrored)
+    primitive.texCoordSets.add(#move first)
+    primitive.texCoordSets.add(#move second)
+
+    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
+    primitive.indices.add(indices)
+    primitive.material = 0
+
+    var mesh: Prism.Mesh
+    mesh.primitives.add(#move primitive)
+    result.meshes.add(#move mesh)
+    result.materials.add(material)
+    result.nodes.add(Prism.Node{mesh: 0})
+    result.roots.add(0)
+    return result
+}
+
+// Adds a two-texel image, red on the left and green on the right, read without filtering.
+func addRedGreenTexture(scene: *Prism.Scene)
+{
+    let texels: [8] u8 = [255, 0, 0, 255, 0, 255, 0, 255]
+    scene.images.add(Pixel.Image.create(2, 1, .RGBA8, texels))
+    scene.samplers.add(Prism.Sampler{magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
+    scene.textures.add(Prism.Texture{image: 0, sampler: 0})
+}
+
+// Uploads `scene` into `renderer`, draws it from the front on black, and reads the result.
+func drawn(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Prism.Scene)->Pixel.Image fail
+{
+    try renderer.upload(scene)
+    var world: Prism.RenderWorld
+    world.extract(scene)
+
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+
+    let target = try gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    try renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    return try gpu.readTarget(target)
+}
+
+// Returns the largest channel distance between two colors.
+func channelDistance(a, b: Pixel.Color)->s32
+{
+    let red   = Math.abs(cast(s32, a.r) - b.r)
+    let green = Math.abs(cast(s32, a.g) - b.g)
+    let blue  = Math.abs(cast(s32, a.b) - b.b)
+    return Math.max(red, Math.max(green, blue))
+}
+
+// Returns an equirectangular image of uniform unit radiance.
+func whiteFurnace()->Pixel.Image
+{
+    const Width  = 64
+    const Height = 32
+    var result = Pixel.Image.create(Width, Height, .RGBF32)
+    let texels = cast([*] f32, result.pixels.storage())
+    for index in Width * Height * 3
+    {
+        texels[index] = 1
+    }
+
+    return result
+}
+
+// Under a uniform white environment, a white surface reflects as much light as it receives:
+// a dielectric exactly, since its diffuse and specular lobes split the same radiance, and a
+// smooth metal up to the energy single scattering loses. Both match an unlit white surface,
+// which shows the environment's radiance unchanged.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
+    renderer.settings.toneMapper          = .Clamp
+    renderer.settings.exposure            = {0.5}
+    expect renderer.setEnvironment(whiteFurnace(), {cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 256,
+                                                    irradianceSize: 16, sheenSize: 16, sheenSamples: 16})
+
+    var unlit     = square(Prism.Material{unlit: true})
+    let white     = expect drawn(gpu, ref renderer, ref unlit)
+    let reference = white.pixelColor(32, 32)
+    Swag.require(reference.r > 150 and
+                 reference.r < 230 and
+                 reference.r == reference.g and
+                 reference.g == reference.b)
+
+    var dielectric = square(Prism.Material{metallic: 0, roughness: 0.5})
+    let diffuse    = expect drawn(gpu, ref renderer, ref dielectric)
+    Swag.require(channelDistance(diffuse.pixelColor(32, 32), reference) <= 3)
+
+    var metal    = square(Prism.Material{metallic: 1, roughness: 0.2})
+    let specular = expect drawn(gpu, ref renderer, ref metal)
+    let shiny    = specular.pixelColor(32, 32)
+    Swag.require(channelDistance(shiny, reference) <= 10 and shiny.r <= reference.r + 2)
+
+    // Multiple scattering must return the lost energy even for a rough metal.
+    metal.materials[0].roughness = 1
+    let rough = expect drawn(gpu, ref renderer, ref metal)
+    Swag.require(channelDistance(rough.pixelColor(32, 32), reference) <= 3)
+
+    if ScreenSpaceLighting.supports(gpu.features())
+    {
+        renderer.settings.screenSpace.reflections.enabled = false
+        let smooth: [2] f32 = [0, 0.05]
+        for roughness in smooth
+        {
+            metal.materials[0].roughness = roughness
+            renderer.settings.screenSpace.enabled = false
+            let mirror = (expect drawn(gpu, ref renderer, ref metal)).pixelColor(32, 32)
+            renderer.settings.screenSpace.enabled = true
+            let occlusion = (expect drawn(gpu, ref renderer, ref metal)).pixelColor(32, 32)
+            Console.printf("open mirror at roughness %: % before GTAO, % with GTAO\n", roughness, mirror.r, occlusion.r)
+            Swag.require(channelDistance(mirror, reference) <= 3)
+            Swag.require(channelDistance(occlusion, mirror) <= 3, "an unoccluded mirror keeps its reflection")
+        }
+    }
+}
+
+// A masked surface is cut out where its alpha is below the cutoff and fully opaque elsewhere,
+// with alpha to coverage under multisampling as with the cutoff test without it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.toneMapper = .Clamp
+    var opaque    = square(Prism.Material{unlit: true})
+    let reference = (expect drawn(gpu, ref renderer, ref opaque)).pixelColor(32, 32)
+
+    let samples: [2] u32 = [1, 4]
+    for count in samples
+    {
+        renderer.settings.samples = count
+
+        var hidden = square(Prism.Material{baseColor: {1, 1, 1, 0.4}, unlit: true, alphaMode: .Mask, alphaCutoff: 0.5})
+        let cut    = (expect drawn(gpu, ref renderer, ref hidden)).pixelColor(32, 32)
+        Swag.require(cut.argb == Pixel.Argb.Black)
+
+        var shown = square(Prism.Material{baseColor: {1, 1, 1, 0.4}, unlit: true, alphaMode: .Mask, alphaCutoff: 0.3})
+        let kept  = (expect drawn(gpu, ref renderer, ref shown)).pixelColor(32, 32)
+        Swag.require(channelDistance(kept, reference) <= 1)
+
+        // A separate linear map contributes to the same coverage test in shading and depth.
+        var mapped = square(Prism.Material{unlit: true, alphaMode: .Mask, alphaCutoff: 0.5})
+        addRedGreenTexture(ref mapped)
+        mapped.materials[0].setTexture(.Opacity, {texture: 0})
+        let coverage = expect drawn(gpu, ref renderer, ref mapped)
+        Swag.require(channelDistance(coverage.pixelColor(22, 32), reference) <= 1)
+        Swag.require(coverage.pixelColor(42, 32).argb == Pixel.Argb.Black)
+    }
+}
+
+// A blended surface covers the background in proportion to its alpha. The output pass mixes
+// the scene's coverage over the background color after tone mapping, so half a white surface
+// over black shows at half the display value of a whole one.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.toneMapper = .Clamp
+
+    var blended = square(Prism.Material{baseColor: {1, 1, 1, 0.5}, unlit: true, alphaMode: .Blend})
+    let half    = (expect drawn(gpu, ref renderer, ref blended)).pixelColor(32, 32)
+
+    var opaque = square(Prism.Material{unlit: true})
+    let whole  = (expect drawn(gpu, ref renderer, ref opaque)).pixelColor(32, 32)
+    Swag.require(whole.r == 255 and channelDistance(half, {r: 128, g: 128, b: 128, a: 255}) <= 2)
+}
+
+// A texture transform and a second coordinate set both move where texels land: an offset of
+// half the image swaps the two texels, and so does reading the mirrored set.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.toneMapper = .Clamp
+
+    var scene = square(Prism.Material{unlit: true})
+    addRedGreenTexture(ref scene)
+    scene.materials[0].setTexture(.BaseColor, {texture: 0})
+    let plain = expect drawn(gpu, ref renderer, ref scene)
+    let left  = plain.pixelColor(22, 32)
+    let right = plain.pixelColor(42, 32)
+    Swag.require(left.r > 200 and left.g < 40 and right.g > 200 and right.r < 40 or left.g > 200 and left.r < 40 and right.r > 200 and right.g < 40)
+
+    scene.materials[0].setTexture(.BaseColor, {texture: 0, transform: {offset: {0.5, 0}}})
+    let shifted = expect drawn(gpu, ref renderer, ref scene)
+    Swag.require(channelDistance(shifted.pixelColor(22, 32), right) <= 1)
+    Swag.require(channelDistance(shifted.pixelColor(42, 32), left) <= 1)
+
+    scene.materials[0].setTexture(.BaseColor, {texture: 0, texCoord: 1})
+    let mirrored = expect drawn(gpu, ref renderer, ref scene)
+    Swag.require(channelDistance(mirrored.pixelColor(22, 32), right) <= 1)
+    Swag.require(channelDistance(mirrored.pixelColor(42, 32), left) <= 1)
+}
+
+// Vertex colors multiply the base color.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.toneMapper = .Clamp
+
+    var scene = square(Prism.Material{baseColor: {1, 1, 0, 1}, unlit: true})
+    for 4
+    {
+        scene.meshes[0].primitives[0].colors.add({0, 1, 1, 1})
+    }
+
+    let color = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
+    Swag.require(color.r < 8 and color.g > 240 and color.b < 8)
+}
+
+// Builds a square folded along its vertical middle, the left half facing up and to the left and
+// the right half up and to the right. `flat` gives each half its own vertices and the normal of
+// its face; otherwise the halves share the fold and have no normals.
+func fold(flat: bool)->Prism.Scene
+{
+    var result:    #returntype
+    var primitive: Prism.Primitive
+    let left:      [4] Vector3 = [{-1, -1, -0.5}, {0, -1, 0.5}, {0, 1, 0.5}, {-1, 1, -0.5}]
+    let right:     [4] Vector3 = [{0, -1, 0.5}, {1, -1, -0.5}, {1, 1, -0.5}, {0, 1, 0.5}]
+    if flat
+    {
+        primitive.positions.add(left)
+        primitive.positions.add(right)
+        for 4
+        {
+            primitive.normals.add(Vector3{-1, 0, 1}.normalized())
+        }
+
+        for 4
+        {
+            primitive.normals.add(Vector3{1, 0, 1}.normalized())
+        }
+
+        let indices: [12] u32 = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]
+        primitive.indices.add(indices)
+    }
+    else
+    {
+        let shared: [6] Vector3 = [{-1, -1, -0.5}, {0, -1, 0.5}, {0, 1, 0.5}, {-1, 1, -0.5}, {1, -1, -0.5}, {1, 1, -0.5}]
+        primitive.positions.add(shared)
+        let indices: [12] u32 = [0, 1, 2, 0, 2, 3, 1, 4, 5, 1, 5, 2]
+        primitive.indices.add(indices)
+    }
+
+    primitive.material = 0
+    var mesh: Prism.Mesh
+    mesh.primitives.add(#move primitive)
+    result.meshes.add(#move mesh)
+    result.materials.add(Prism.Material{metallic: 0, roughness: 0.6})
+    result.nodes.add(Prism.Node{mesh: 0})
+    result.roots.add(0)
+    return result
+}
+
+// A primitive without normals is shaded flat, as glTF requires: the folded square without
+// normals shows what its two halves show with the normal of each face, and not the normal that
+// shared vertices would blend across the fold. The headlight, from above and to the left, lights
+// the halves differently; the solar sky is off, since its noon sun would light them alike.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
+    renderer.settings.headlight           = 0.5
+
+    var faces            = fold(true)
+    var computed         = fold(false)
+    let expected         = expect drawn(gpu, ref renderer, ref faces)
+    let shaded           = expect drawn(gpu, ref renderer, ref computed)
+    let samples: [4] s32 = [20, 26, 38, 44]
+    for x in samples
+    {
+        Swag.require(channelDistance(shaded.pixelColor(x, 32), expected.pixelColor(x, 32)) <= 2)
+    }
+
+    Swag.require(channelDistance(expected.pixelColor(20, 32), expected.pixelColor(44, 32)) > 8)
+}
+
+// A tangent-space normal leaning along the bitangent must keep its lighting
+// when the instance is mirrored along the tangent, for either UV orientation.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled  = false
+    renderer.settings.headlight            = 2
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.solarSky.enabled     = false
+    renderer.settings.toneMapper           = .Clamp
+
+    var colors: [2] Pixel.Color
+    for i in 2
+    {
+        var scene = square(Prism.Material{metallic: 0, roughness: 0.7})
+        let sign  = i == 0 ? 1.0_f32 : -1.0_f32
+        for 4
+        {
+            scene.meshes[0].primitives[0].tangents.add({1, 0, 0, sign})
+        }
+
+        let texel: [4] u8 = [128, 218, 218, 255]
+        scene.images.add(Pixel.Image.create(1, 1, .RGBA8, texel))
+        scene.textures.add(Prism.Texture{image: 0})
+        scene.materials[0].setTexture(.Normal, {texture: 0})
+        colors[i] = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
+        scene.nodes[0].scale = {-1, 1, 1}
+        let mirrored = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(31, 32)
+        Swag.require(channelDistance(colors[i], mirrored) <= 3)
+    }
+
+    Swag.require(colors[0].r > colors[1].r + 50)
+}
+
+// A brushed metal lit along its specular lobe must look the same with a
+// constant normal map as with the equivalent tilted vertex frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled  = false
+    renderer.settings.headlight            = 0.2
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.solarSky.enabled     = false
+    renderer.settings.toneMapper           = .Clamp
+
+    let material      = Prism.Material{metallic: 1, roughness: 0.35, anisotropy: {strength: 0.7}}
+    let texel: [4] u8 = [99, 177, 242, 255]
+    var mapped        = square(material)
+    mapped.images.add(Pixel.Image.create(1, 1, .RGBA8, texel))
+    mapped.textures.add(Prism.Texture{image: 0})
+    mapped.materials[0].setTexture(.Normal, {texture: 0})
+
+    var tilted = square(material)
+    let n      = Vector3{-57, 99, 229}.normalized()
+    let t      = Vector3{1, 0, 0} - Vector3{n.x, n.y, 1 + n.z} * (n.x / (1 + n.z))
+    for i in 4
+    {
+        mapped.meshes[0].primitives[0].tangents.add({1, 0, 0, 1})
+        tilted.meshes[0].primitives[0].normals[i] = n
+        tilted.meshes[0].primitives[0].tangents.add({t.x, t.y, t.z, 1})
+    }
+
+    let reference = expect drawn(gpu, ref renderer, ref tilted)
+    let image     = expect drawn(gpu, ref renderer, ref mapped)
+    Swag.require(reference.pixelColor(32, 32).r > 60)
+    for x in 16 until 48
+    {
+        Swag.require(channelDistance(image.pixelColor(x, 32), reference.pixelColor(x, 32)) <= 3)
+    }
+}
+
+// With no incident light the coat reflects nothing and transmits 96% of the
+// emission at normal incidence. The iridescent base cannot create extra light.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled  = false
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.solarSky.enabled     = false
+    renderer.settings.toneMapper           = .Clamp
+    var plain     = square(Prism.Material{unlit: true, baseColor: {0.48, 0.24, 0.12, 1}})
+    let reference = (expect drawn(gpu, ref renderer, ref plain)).pixelColor(32, 32)
+    var coated    = square(Prism.Material{metallic: 0.5, roughness: 0.4, emissive: {0.5, 0.25, 0.125},
+                                          clearcoat: {factor: 1}, iridescence: {factor: 1}})
+    let actual = (expect drawn(gpu, ref renderer, ref coated)).pixelColor(32, 32)
+    Swag.require(reference.r > 100 and channelDistance(actual, reference) <= 1)
+}

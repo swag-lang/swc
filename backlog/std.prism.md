@@ -152,25 +152,46 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   thread the small jobs that do not use the device (world update, camera, culling, lighting
   bounds). The draw job spawns the preparation of the view (draw preparation, light grid, shadow
   planning and culling, sort, traced scene) as jobs of the frame's graph, then a job that waits
-  for them declares, records and submits the passes (`TaskJob.spawnCaller` without an executor).
-  Once frame N is submitted, the device thread reads it back and publishes it while the view's
-  thread takes the next request and runs the jobs of frame N + 1 that do not use the device.
-  `cases/functional/renderer.swg` checks the thread of each job and that this overlap happens.
-  On lavapipe (4 cores shared with two other loaded agents, load 6 to 9, one request always
-  pending, fox posed every request, three runs each), 64x64 went from 75 to 85 frames per
-  second (median frame 11.0 to 13.2 ms) to 84 to 88 (9.7 to 12.3 ms), and 640x360 from 27.0 to
-  27.5 to 27.3 to 28.2 (34 to 37 ms both): within the noise at 640x360.
-- Next: the readback still blocks the device thread until the GPU finishes frame N, so frame
-  N + 1 records only after it. Read the frame back through a copy into a buffer of its frame
-  slot, read once its ticket completes, so N + 1 records while N runs on the GPU. Then overlap
-  the preparation of N + 1 with the recording of N: the passes read the render world, the draw
-  lists, the light grid and the shadow views the preparation writes, and the pass recorders are
-  locals of `Renderer.drawView`; give each frame slot its own copy of that state and of the
-  world, fed from the change log of a `WorldHandoff`, and spawn the recording parts of
-  `RenderGraph.execute` as jobs instead of its `parallel for`. Several views drawn in turn
-  (`renderViews`) still run their preparation as a graph of their own, inside the swaps of
-  `renderViewRequest`. Scene extraction and upload and the environment bake still run on the
-  view's thread, after the device thread has published, outside the frame's graph.
+  for them (`TaskJob.spawnCaller` without an executor) declares the passes and spawns one
+  pool job per piece of them (`RenderGraph.beginExecution`, `recordPiece`) and a device job that
+  submits them once they are recorded (`endExecution`), so the device thread never joins a
+  `parallel for`; the passes and their recorders live in `Renderer.viewPasses`, not in locals of
+  `Renderer.drawView`. Once frame N is submitted, the device thread copies it into a readback
+  buffer of its frame slot (`IDevice.copyTargetToBuffer`, `TargetReadback`) without waiting.
+  When another request waits, frame N is read and published once N + 1 is submitted, so N + 1
+  records while the GPU runs N; otherwise as soon as the GPU completes it.
+  `cases/functional/renderer.swg` checks the thread of each job, that the next frame's
+  non-device jobs overlap the device thread's work, that the pieces record on workers and the
+  submission follows them on the device thread, and that a frame records and submits while the
+  copy of the one before is incomplete, each drawing what the in-place renderer draws.
+- Evidence: on lavapipe these overlaps do not show in the frame rate, because the frames are
+  GPU-bound there. With profiling on, the CPU jobs of a frame of the animated fox take under
+  0.5 ms in all and those of a 16 384-cube grid about 7 ms (submit 4.8, record 0.7, draw
+  preparation 0.7), while lavapipe runs the passes of the fox in 17 ms at 64x64 and 73 ms at
+  640x360, and those of the grid in 177 to 200 ms. Fox posed every request, one request always
+  pending, default settings, 4 cores shared with other agents (load 2 to 3), three alternating
+  runs: 64x64 at 67, 78, 68 frames per second (median frame 13.6, 11.8, 13.0 ms) before the
+  readback copy, 69, 81, 81 (13.7, 12.1, 12.0) with it, and 77, 78, 83 (12.7, 12.5, 11.8) with
+  the recording jobs; 640x360 at 22.2 to 22.7 throughout; the grid, profiled, at 5.3 frames
+  per second before the recording jobs and 5.4 after. The gain needs a GPU that runs beside the
+  CPU, or frames whose CPU work exceeds their GPU time.
+- Decision: a frame takes its world at one hand-off: the first job of its graph receives a
+  `WorldHandoff` into the world it draws. Every producer publishes into such a hand-off from its
+  own thread, a game simulating the next frame as the view's own posing, so the renderer never
+  locks the producer's world and each frame applies only the slots the producer's change log
+  names.
+- Next: overlap the preparation of N + 1 with the recording of N. The passes read the render
+  world, the draw lists, the light grid, the shadow views and the pass recorders the preparation
+  writes. Give each frame slot its own copy of that state: a render world per slot, fed by its own
+  `WorldHandoff` relaying the producer's world, so that each applies the changes since its slot's
+  last frame; the view's posing then becomes a producer like a game. The renderer's change
+  cursors (`drawCursor`, `TemporalState.previousCursor`) follow one world's log, so they, the
+  draw tables they keep and `viewPasses` become per slot as well, or alternating worlds would
+  refresh every slot each frame. Measure on a device whose GPU runs beside the CPU, or on a
+  CPU-bound frame. Then several views drawn in turn (`renderViews`), which still prepare as a
+  graph of their own inside the swaps of `renderViewRequest` and record and submit in place, and
+  scene extraction, upload and the environment bake, which still run on the view's thread
+  outside the frame's graph, become jobs of the frame's graph.
 - The built-in passes use the graphics queue. The pool reuses lifetimes in declaration order,
   and the first use of a resource assumes the queue of that pass. Moving compute to a separate
   queue requires dependencies for pool reuse, histories across frames and graphics uploads.
@@ -1635,7 +1656,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the compute traversal passed the test with the same cameras and lights. A masked candidate
   uses the same alpha test in both traversals.
 - Open: hardware ray queries on Windows, Intel Arc Graphics driver 32.0.101.8860, Release
-  (2026-12-12). The one-triangle ray query in `src/tests/cases/integration/lighting.swg` read back
+  (2026-12-12). The one-triangle ray query in `tests/cases/integration/lighting.swg` read back
   zeros for both the known hit and the known miss. The control shader that wrote a constant to the
   same output returned that constant. The failure reproduced with validation disabled and with the
   builds submitted and completed before dispatch. In `tracedreflections.swg`, a metal floor showed
@@ -3268,7 +3289,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   deferred destruction, and batches drawn with no frame. A stress test fills a batch of 4
   million lines with 8 writers: the frame that uploads it takes 81 ms on the recording device,
   the next ones 0.4 ms and 250 KB of indirect arguments.
-- Evidence: the retained batch integration in `src/tests/cases/integration/debug.swg` can exhaust
+- Evidence: the retained batch integration in `tests/cases/integration/debug.swg` can exhaust
   a 16-entry Vulkan buffer table with one visible batch. Compare the descriptor lifetimes of the
   batch's persistent storage with the allocations made for its frame slots.
 - Decision: blocks are culled on the GPU. Each block keeps, as it is written, the box around the

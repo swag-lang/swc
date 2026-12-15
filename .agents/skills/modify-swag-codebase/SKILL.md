@@ -210,10 +210,10 @@ Three test surfaces exist, and they are not interchangeable:
 | --- | --- | --- |
 | Language suites | `bin/unittests/<suite>/` | The language and the compiler, reduced to a standalone source |
 | C++ unit tests | `src/Unittest/` | Compiler internals reachable from C++ alone |
-| Module tests | `<module>/src/tests/` | The behavior a `bin/` module or application publishes |
+| Module tests | `<module>/tests/` | The behavior a `bin/` module or application publishes |
 
 `unittests` names the language suites and nothing else. A module never has one: its tests live in
-`src/tests`, whether the module sits under `bin/std/modules` or under `bin/apps`.
+`tests/`, beside `src/`, whether the module sits under `bin/std/modules` or under `bin/apps`.
 
 - Add relevant tests for every new Swag language feature under the appropriate `bin/unittests` folder.
 - Put C++ unit tests in `src/Unittest`.
@@ -232,32 +232,37 @@ layout. A new module copies it without deciding anything:
 <module>/
     module.swg
     datas/                     Resources the built program loads at run time (icons, lang, ...)
-    src/                       The implementation
+    src/                       The implementation, and nothing else
         <area>/...
         testing/               PUBLIC test-support API, shipped and documented like the rest
-        tests/                 Test-only sources; never shipped
-            fixtures/          Immutable inputs grouped by file extension
-            goldens/           Recorded expectations, '.txt' and '.png'
-            cases/             Categorized test sources
-                functional/    Ordinary behavior tests
-                golden/        Maintained text and image comparisons
-                integration/   Native-host, driver, hardware and external contracts
-                stress/        Large-volume, scale and lifecycle checks
-                journeys/      Native application plans driven through in-process actions
-                desktop/       Native application plans driven by OS pointer and keyboard input
-            helpers/           Shared test-only source helpers
+    tests/                     Test-only sources and data; never shipped
+        cases/                 Categorized test sources
+            functional/        Ordinary behavior tests
+            golden/            Maintained text and image comparisons
+            integration/       Native-host, driver, hardware and external contracts
+            stress/            Large-volume, scale and lifecycle checks
+            journeys/          Native application plans driven through in-process actions
+            desktop/           Native application plans driven by OS pointer and keyboard input
+        helpers/               Shared test-only source helpers
+        fixtures/              Immutable inputs grouped by file extension; never compiled
+        goldens/               Recorded expectations, '.txt' and '.png'; never compiled
 ```
 
-- **`src/tests/` is the only test root.** Do not nest a `unittests/` folder inside it, and do not
-  put tests directly under `src/`. Put ordinary, golden, external integration and stress tests under
-  `src/tests/cases/<type>/`, including application journeys in `cases/journeys/` and OS input
-  journeys in `cases/desktop/`. Preserve an area folder below a category when
-  that helps organize a large module. A smoke test is a bounded startup check run by the workspace
-  smoke command, not a directory for user journeys.
-- **Every source under `src/tests/cases/` is a test case source**, and begins with
-  `#global if #command == Swag.CompilerCommand.Test`. Its category directory identifies the test
-  type; its filename names the subject and ends in `.swg`. Shared helpers live in `src/tests/helpers/`.
-  Every source below `src/` is compiled, so a case without that guard is built into the shipped module.
+- **`src/` holds only what the module ships.** Every source below it is compiled by every command.
+  Never put a test, a test helper or a test input there. A module that exists only to be tested,
+  such as a fixture module of the `workspace` suite, has `tests/` and no `src/`.
+- **`tests/` is the only test root.** The compiler adds it to the module's own sources for `test`,
+  `format` and `syntax`, and leaves it out of `build`, `run`, `sema`, `doc` and `smoke`. Test
+  sources therefore see the module's private declarations, need no `#command` guard, and never reach
+  a shipped artifact. Do not nest a `unittests/` folder inside it. Put ordinary, golden, external
+  integration and stress tests under `tests/cases/<type>/`, including application journeys in
+  `cases/journeys/` and OS input journeys in `cases/desktop/`. Preserve an area folder below a
+  category when that helps organize a large module. A smoke test is a bounded startup check run by
+  the workspace smoke command, not a directory for user journeys.
+- **Every source under `tests/cases/` is a test case source.** Its category directory identifies the
+  test type; its filename names the subject and ends in `.swg`. Shared helpers live in
+  `tests/helpers/`. A file-wide `#global if` states only a real host or tag requirement, such as
+  `#global if #os == Swag.TargetOs.Linux`.
 - **Separate test natures into dedicated files.** The directory carries the test type, so the
   filename describes only the subject and optional platform qualifiers, ending in `.swg`:
 
@@ -281,21 +286,21 @@ layout. A new module copies it without deciding anything:
   `golden` on golden tests and an explicit `integration.*` tag on integration tests. A rename alone does not
   make a native test safe for the default campaign.
   Apply this layout to new files and split an existing mixed file when changing its test
-  organization. Move shared setup to the guarded `helpers.swg` at the relevant test root rather
+  organization. Move shared setup to the `helpers.swg` at the relevant test root rather
   than duplicating setup or widening production APIs only to support the split. Update source
   filters and documented commands with every rename.
 - **`helpers.swg` is the only name for shared test setup**. Keep shared helpers under
-  `src/tests/helpers/`. Use fixture directories for input files and test peers.
+  `tests/helpers/`. Use fixture directories for input files and test peers.
 - **`src/testing/` holds test support that is part of the module's public API** — the `Testing`
-  namespace consumers import, such as `Gui.Testing` and `Pixel.Testing`. It carries no `#command`
-  guard, ships in every configuration, and is documented like any other family. Keeping it out of
-  `src/tests/` is what makes `src/tests/` mean exactly "not shipped".
+  namespace consumers import, such as `Gui.Testing` and `Pixel.Testing`. It ships in every
+  configuration and is documented like any other family. Keeping it out of `tests/` is what makes
+  `tests/` mean exactly "not shipped".
 - **`datas/` beside a module's `module.swg` is the program's own resources, never test data.**
-  Tests get their inputs from `src/tests/fixtures/`.
+  Tests get their inputs from `tests/fixtures/`.
 
 ### Keep Module Test Fixtures Self-Contained
 
-- Put immutable test inputs under `src/tests/fixtures/<extension>/`. Use lowercase, descriptive
+- Put immutable test inputs under `tests/fixtures/<extension>/`. Use lowercase, descriptive
   names and retain the real extension. Keep scripts that tests launch as peers under the same
   fixture root, and put developer entry points under `tools/`.
 - Keep generated expectations in `goldens/`. A source document, image, font, archive, or other
@@ -314,10 +319,8 @@ layout. A new module copies it without deciding anything:
   `FontCache.setFallbackTypeFaces`. Only a case about the system font boundary itself calls
   `Pixel.FontFamily.setSystemFontAccess(true)`; it carries the `integration.fonts` tag and turns
   the access off again with a `defer`. Never record a golden with the access on.
-- **Test fixtures contain no `.swg` or `.swgs` files.** The compiler collects every Swag source below `src/`
-  recursively, with no exception for a test folder, so such a fixture is compiled into the module
-  and its public declarations join the module's API. When a test needs a Swag source as *input*,
-  write it to a temporary file at run time.
+- **A Swag source can be a fixture.** The compiler never collects sources below `tests/fixtures/`
+  or `tests/goldens/`, so a `.swg` input placed there is read as data, like any other file.
 
 ## Close Every Downstream Regression With A Suite Test
 

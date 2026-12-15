@@ -1,0 +1,64 @@
+#global private
+
+using Swag
+
+func assertFastNoise(value, expected: f32)
+{
+    Swag.require(Math.isEqualEpsilon(value, expected, 0.00001_f32))
+    Swag.require(value >= -1_f32 and value <= 1_f32)
+}
+
+func initFastNoise()->Noise.FastNoise => {seed: 42, frequency: 0.125, octaves: 3, lacunarity: 2.25, gain: 0.4}
+
+#test
+{
+    Swag.require(Noise.FastNoiseKind.count == 8)
+
+    var noise: Noise.FastNoise
+    Swag.require(noise.kind == .Perlin)
+    Swag.require(noise.seed == 1337)
+    Swag.require(noise.octaves == 3)
+    Swag.require(Math.isEqualEpsilon(noise.frequency, 0.01_f32, 0.00001_f32))
+    Swag.require(Math.isEqualEpsilon(noise.lacunarity, 2_f32, 0.00001_f32))
+    Swag.require(Math.isEqualEpsilon(noise.gain, 0.5_f32, 0.00001_f32))
+    noise = initFastNoise()
+
+    noise.kind = .Perlin
+    assertFastNoise(noise.sample(3.5, -2.25), -0.55220836_f32)
+
+    noise.kind = .PerlinFractalFbm
+    let perlinFbm = noise.sample(3.5, -2.25)
+    Swag.require(perlinFbm >= -1 and perlinFbm <= 1)
+
+    noise.kind = .PerlinFractalBillow
+    let perlinBillow = noise.sample(3.5, -2.25)
+    Swag.require(perlinBillow >= -1 and perlinBillow <= 1)
+
+    noise.kind = .PerlinFractalRigidMulti
+    let perlinRigid = noise.sample(3.5, -2.25)
+    Swag.require(perlinRigid >= -1 and perlinRigid <= 1)
+
+    noise.kind = .Value
+    assertFastNoise(noise.sample(3.5, -2.25), 0.10376967_f32)
+
+    noise.kind = .ValueFractalFbm
+    let valueFbm = noise.sample(3.5, -2.25)
+    Swag.require(valueFbm >= -1 and valueFbm <= 1)
+
+    noise.kind = .ValueFractalBillow
+    let valueBillow = noise.sample(3.5, -2.25)
+    Swag.require(valueBillow >= -1 and valueBillow <= 1)
+
+    noise.kind = .ValueFractalRigidMulti
+    let valueRigid = noise.sample(3.5, -2.25)
+    Swag.require(valueRigid >= -1 and valueRigid <= 1)
+
+    noise.kind = .PerlinFractalFbm
+    let withGain = noise.sample(3.5, -2.25)
+    noise.gain = 0
+    let noGain = noise.sample(3.5, -2.25)
+    Swag.require(not Math.isEqualEpsilon(withGain, noGain, 0.00001_f32))
+
+    noise.octaves = 1
+    Swag.require(noise.sample(3.5, -2.25) >= -1)
+}

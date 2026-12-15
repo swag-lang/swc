@@ -219,7 +219,7 @@ def tagged_modules(bin_root, *, windows, files=()):
     foreign_os = ('#os == Swag.TargetOs.Linux', 'LINUX') if windows else ('#os == Swag.TargetOs.Windows', 'WINDOWS')
     files = tuple(part.replace('\\', '/').lower() if windows else part for part in files)
     for workspace in WORKSPACES:
-        for cases in sorted((bin_root / workspace / 'modules').glob('*/src/tests/cases')):
+        for cases in sorted((bin_root / workspace / 'modules').glob('*/tests/cases')):
             tags = set()
             for case in cases.rglob('*.swg'):
                 path = case.as_posix().lower() if windows else case.as_posix()
@@ -232,7 +232,7 @@ def tagged_modules(bin_root, *, windows, files=()):
                     continue
                 tags.update(TEST_TAG.findall(source))
             if tags:
-                yield workspace, cases.parents[2].name, tags
+                yield workspace, cases.parents[1].name, tags
 
 
 def default_integration_tags(windows):

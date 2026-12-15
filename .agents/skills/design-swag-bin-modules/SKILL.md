@@ -186,7 +186,7 @@ For every reviewed family:
    units, nullability, ownership, failure, mutation, and visibility.
 3. Add or update tests at the public behavioral boundary, including failure and
    lifecycle cases. Prefer table-driven coverage for operation matrices. They go
-   in `<module>/src/tests`, laid out as *Lay Out A Module's Tests The Same Way
+   in `<module>/tests`, laid out as *Lay Out A Module's Tests The Same Way
    Every Time* in [modify-swag-codebase](../modify-swag-codebase/SKILL.md)
    describes. Test support the module *publishes* — a `Testing` namespace a
    consumer imports — is public API: it lives in `<module>/src/testing`, and it

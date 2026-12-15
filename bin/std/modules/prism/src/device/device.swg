@@ -893,6 +893,16 @@ interface IDevice
     // Waits for the GPU. The image rows follow the [[Pixel.Image]] convention. Floating-point
     // colors are clamped to the range from 0 to 1.
     mtd readTarget(target: TargetHandle)->Pixel.Image fail
+
+    // Copies the color image of `target`, resolved to one sample, into a buffer of readback memory
+    // from byte `offset`, after the work submitted before the call and before the work submitted
+    // after it, and returns the ticket of the copy without waiting for it.
+    //
+    // The copy holds tightly packed rows of texels in the format of the target, the bottom row of
+    // clip space first, as [[Prism.IDevice.readTarget]] orders them. Read it once the ticket is
+    // complete, after [[Prism.IDevice.invalidateBuffer]]. Fails when the buffer is not of readback
+    // memory or the copy does not fit in it from `offset`.
+    mtd copyTargetToBuffer(target: TargetHandle, buffer: BufferHandle, offset: u64)->SubmitTicket fail
 }
 
 // Optional device capability used by [[Prism.Renderer.renderPicking]] to preserve raw texels.

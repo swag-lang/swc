@@ -566,16 +566,16 @@ rows to its own options through `PlaybackApi.addOptionRows`, beside its speed, s
 subtitles. The host stores the shared policy and handles file continuation; it creates no
 playback button or options.
 
-The fixture lives in `src/tests/fixtures/<extension>`, is unique to that descriptor, and is a valid file the
+The fixture lives in `tests/fixtures/<extension>`, is unique to that descriptor, and is a valid file the
 plugin can open. The key is never translated or reused because reading-state records refer to it.
 A built-in glyph remains a 24-unit cell in `datas/icons.svg` with a matching `ViewerIcons`
 case in grid order; a separately built plugin would name a cell of the document it embeds itself.
 
-Keep every viewer's tests under `src/tests/cases/`, separated by type; preserve viewer-specific
+Keep every viewer's tests under `tests/cases/`, separated by type; preserve viewer-specific
 grouping in an area folder such as `functional/viewers/<viewer>`. Keep its checked-in fixtures in
-`src/tests/fixtures/<extension>`, and image goldens in `src/tests/goldens`. Viewer plans use
+`tests/fixtures/<extension>`, and image goldens in `tests/goldens`. Viewer plans use
 `assertScopeImageGolden` to compare the application goldens. External fixtures record their source URLs, license, and hashes in
-[`src/tests/README.md`](src/tests/README.md).
+[`tests/README.md`](tests/README.md).
 The [feature audit](FEATURE_AUDIT.md) maps every registered viewer to its category references and
 remaining backlog work.
 Run a focused test with:
@@ -596,10 +596,10 @@ a nonzero exit code when a fixture is missing or a plugin cannot open it.
 Realistic user journeys follow the shared plan in
 [`tools/application-scenarios.md`](../../../../tools/application-scenarios.md): one named plan and
 one `#test` per `journeys/` file, tagged `integration.application.journey`. Scope keeps its
-fixture and readiness diagnostics in `src/tests/helpers/`.
-`src/tests/cases/journeys/browsemedialibrary.swg` exercises a temporary mixed-format media library,
+fixture and readiness diagnostics in `tests/helpers/`.
+`tests/cases/journeys/browsemedialibrary.swg` exercises a temporary mixed-format media library,
 through the native window, workers and presentation path. Large preview-cache eviction coverage lives in
-`src/tests/cases/stress/previewcache.swg`. Both are excluded from default headless tests. Run the
+`tests/cases/stress/previewcache.swg`. Both are excluded from default headless tests. Run the
 journeys on the normal Windows desktop with
 `python tools/tool.py apps test swagscope -bc release --test-tag integration.application.journey`.
 For a mounted Vault video comparison, build with `--tag vault.preview.integration`.
@@ -608,8 +608,8 @@ the directory named by `SWAG_VAULT_PREVIEW_ROOT`. Select `integration.vault.prev
 decoded key pictures and thumbnails. Select `integration.vault.explorer` to check that Explorer
 presents previews from the mounted directory. `SWAG_VAULT_PREVIEW_ONLINE=1` enables poster lookup
 in the Explorer case.
-`src/tests/cases/journeys/viewers/video/playrecentvideo.swg` opens a recent film, checks sustained playback,
-and returns to history twice. `src/tests/cases/journeys/choosefolderhistory.swg` opens the Explore
+`tests/cases/journeys/viewers/video/playrecentvideo.swg` opens a recent film, checks sustained playback,
+and returns to history twice. `tests/cases/journeys/choosefolderhistory.swg` opens the Explore
 folder dialog, checks its history popup twice with an unavailable saved location, and browses the
 selected folder. See the
 [shared scenario contract](../../../../tools/application-scenarios.md) for its checks and limits.

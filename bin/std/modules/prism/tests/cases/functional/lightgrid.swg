@@ -1,0 +1,385 @@
+#global private
+
+using Core, Core.Math
+
+// A world of `count` point and spot lights scattered in front of the camera, with ranges.
+func scatteredLights(count: u32)->RenderWorld
+{
+    var result: #returntype
+    var noise:  TestNoise
+    for index in count
+    {
+        var light = Light{kind: index % 3 == 0 ? .Spot : .Point,
+                          intensity: noise.range(0.5, 50),
+                          range: index % 2 == 0 ? noise.range(0.5, 6) : 0,
+                          outerConeAngle: Angle.fromDegrees(noise.range(10, 80))}
+        light.innerConeAngle = light.outerConeAngle * 0.5
+        let rotation = Quaternion.fromAxisAngle(Vector3{noise.range(-1, 1), noise.range(-1, 1), 0.3}.normalized(), noise.range(0, 6))
+        let place    = Matrix4x4.createTRS({noise.range(-20, 20), noise.range(-5, 8), noise.range(-40, 9)}, rotation, {1, 1, 1})
+        discard result.addLight(light, place)
+    }
+
+    return result
+}
+
+// The serial build lists in each cluster only lights whose bounds touch its box, and the
+// parallel build gives the same lists.
+#test
+{
+    var world = scatteredLights(300)
+    let view  = gridView()
+
+    var serial: LightGrid
+    serial.parallelAt = Swag.U64.Max
+    serial.build(ref world, view)
+    Swag.require(serial.lightCount() == 300)
+    requireClustersWithin(ref serial)
+
+    var jobs: LightGrid
+    jobs.parallelAt = 1
+    jobs.build(ref world, view)
+    Swag.require(jobs.indices.count == serial.indices.count)
+    for index in serial.indices.count
+    {
+        Swag.require(jobs.indices[index] == serial.indices[index])
+    }
+
+    for index in serial.clusters.count
+    {
+        Swag.require(jobs.clusters[index] == serial.clusters[index])
+    }
+}
+
+// Rebuilding a view can refine dense, compact lights and return to the coarse grid.
+#test
+{
+    var world: RenderWorld
+    let point = Light{kind: .Point, intensity: 10, range: 0.125}
+    for 300
+    {
+        discard world.addLight(point, Matrix4x4.createIdentity())
+        discard world.addLight(point, Matrix4x4.createTranslation({2, 0, 0}))
+    }
+
+    var view = gridView()
+    var grid: LightGrid
+    grid.parallelAt = 1
+    grid.buildWithSun(ref world, view, {}, refineTiles: true)
+    Swag.require(grid.tilesX == 64 and grid.tilesY == 36)
+    Swag.require(grid.header.clusterCounts[0] == 64 and grid.header.clusterCounts[1] == 36)
+    let depth  = -view.view.transformPoint(Vector3{}).z
+    let middle = grid.clusterLights(32, 18, grid.sliceOf(depth))
+    Swag.require(middle.count == 300)
+    for index in middle.count
+    {
+        Swag.require(middle[index] == index * 2)
+    }
+
+    let broad = world.addLight({kind: .Point, intensity: 10, range: 2}, Matrix4x4.createIdentity())
+    grid.buildWithSun(ref world, view, {}, refineTiles: true)
+    Swag.require(grid.tilesX == LightGrid.TilesX and grid.tilesY == LightGrid.TilesY)
+    world.removeLight(broad)
+
+    view.width  = 640
+    view.height = 360
+    grid.buildWithSun(ref world, view, {}, refineTiles: true)
+    Swag.require(grid.tilesX == 32 and grid.tilesY == 18)
+    Swag.require(grid.clusterLights(16, 9, grid.sliceOf(depth)).count == 300)
+
+    var empty: RenderWorld
+    grid.buildWithSun(ref empty, view, {}, refineTiles: true)
+    Swag.require(grid.tilesX == LightGrid.TilesX and grid.tilesY == LightGrid.TilesY and grid.indices.isEmpty())
+    for word in grid.clusters
+    {
+        Swag.require(word == 0)
+    }
+}
+
+// Changing the last local light to a directional light clears the previous cluster lists.
+#test
+{
+    var world: RenderWorld
+    let point = Light{kind: .Point, intensity: 30, range: 7}
+    let light = world.addLight(point, Matrix4x4.createIdentity())
+    let view  = gridView()
+    var grid:  LightGrid
+    grid.build(ref world, view)
+    let listed = grid.indices.count
+    Swag.require(listed > 0)
+
+    world.setLight(light, Light{kind: .Directional, intensity: 30})
+    grid.build(ref world, view)
+    Swag.require(grid.indices.isEmpty() and grid.lightCount() == 1 and grid.directional.count == 1)
+    for word in grid.clusters
+    {
+        Swag.require(word == 0)
+    }
+
+    world.setLight(light, point)
+    grid.build(ref world, view)
+    Swag.require(grid.indices.count == listed)
+    requireClustersWithin(ref grid)
+}
+
+// Each frame slot has its own buffers of light data, in upload memory: the next frame of a slot
+// rewrites its first buffer, and a second upload of one frame takes another buffer of the slot,
+// so that the GPU never reads what a later upload writes. The mapped words hold the header, the
+// lights, the cluster table and the index list of the build.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var world = scatteredLights(50)
+    var grid:   LightGrid
+    defer grid.release(gpu)
+    grid.build(ref world, gridView())
+
+    expect grid.upload(gpu, 0, 1)
+    let first = grid.buffer.id
+    expect grid.upload(gpu, 1, 2)
+    let second = grid.buffer.id
+    expect grid.upload(gpu, 0, 3)
+    Swag.require(grid.buffer.id == first and second != first)
+    expect grid.upload(gpu, 0, 3)
+    let third = grid.buffer.id
+    Swag.require(third != first and third != second)
+    expect grid.upload(gpu, 0, 5)
+    Swag.require(grid.buffer.id == first and device.flushes == 5)
+
+    let bytes  = expect gpu.mapBuffer(grid.buffer)
+    let words  = cast([*] const u32, bytes.buffer)
+    let header = Swag.makeSlice(cast([*] const u32, ref grid.header), cast(u64, LightGrid.HeaderTexels) * 4)
+    for word, index in header
+    {
+        Swag.require(words[index] == word)
+    }
+
+    let clusterWord = cast(u64, grid.header.sections[2]) * 4
+    let indexWord   = cast(u64, grid.header.sections[3]) * 4
+    Swag.require(grid.indices.count > 0)
+    for word, index in grid.clusters
+    {
+        Swag.require(words[clusterWord + index] == word)
+    }
+
+    for word, index in grid.indices
+    {
+        Swag.require(words[indexWord + index] == word)
+    }
+}
+
+// A point a light reaches finds that light in the cluster the shaders compute for it.
+#test
+{
+    var world = scatteredLights(200)
+    let view  = gridView()
+    var grid: LightGrid
+    grid.build(ref world, view)
+
+    let viewProjection = view.view.multiplied(view.projection)
+    var noise          = TestNoise{777}
+    var checked        = 0
+    for 4000
+    {
+        let point = Vector3{noise.range(-20, 20), noise.range(-5, 8), noise.range(-40, 9)}
+        let clip  = viewProjection.transformVector({point.x, point.y, point.z, 1})
+        if clip.w <= view.nearPlane or
+           Math.abs(clip.x) >= clip.w or
+           Math.abs(clip.y) >= clip.w or
+           clip.z >= clip.w
+        {
+            continue
+        }
+
+        // Pixel and depth as the shader sees them, then its cluster.
+        let pixelX = (clip.x / clip.w + 1) * 0.5 * view.width
+        let pixelY = (clip.y / clip.w + 1) * 0.5 * view.height
+        let depth  = grid.header.viewDepth.x * point.x + grid.header.viewDepth.y * point.y + grid.header.viewDepth.z * point.z + grid.header.viewDepth.w
+        Swag.require(Math.abs(depth - clip.w) < 1e-3)
+        let x      = cast(u32, Math.min(Math.floor(pixelX * grid.header.clusterScale.x), cast(f32, LightGrid.TilesX - 1)))
+        let y      = cast(u32, Math.min(Math.floor(pixelY * grid.header.clusterScale.y), cast(f32, LightGrid.TilesY - 1)))
+        let listed = grid.clusterLights(x, y, grid.sliceOf(depth))
+
+        for light, slot in world.lights.records
+        {
+            let toPoint = point - light.position
+            let reached = toPoint.length() < light.reach(grid.cutoff) and (light.kind != .Spot or light.spotFalloff(toPoint.normalized()) > 0)
+            if not reached
+            {
+                continue
+            }
+
+            var found = false
+            for index in listed where index == grid.lightIndex(cast(u32, slot))
+            {
+                found = true
+            }
+
+            Swag.require(found, "a light reaching a point is missing from its cluster")
+            checked += 1
+        }
+    }
+
+    Swag.require(checked > 100)
+}
+
+// Directional lights reach every cluster and are listed apart, the brightest four kept.
+#test
+{
+    var world: RenderWorld
+    for index in 6
+    {
+        discard world.addLight(Light{kind: .Directional, intensity: cast(f32, index + 1)}, Matrix4x4.createIdentity())
+    }
+
+    discard world.addLight(Light{kind: .Point, intensity: 1}, Matrix4x4.createTranslation({0, 0, -5}))
+
+    var grid: LightGrid
+    grid.build(ref world, gridView())
+    Swag.require(grid.lightCount() == 7)
+    Swag.require(grid.directional.count == 4 and grid.header.clusterCounts[3] == 4)
+    Swag.require(grid.header.directional[0] == 5 and grid.header.directional[4] == 4)
+    Swag.require(grid.gpuLights[5].words[15] == 0 and grid.gpuLights[4].words[15] == 1)
+    Swag.require(grid.header.sections[0] == LightGrid.HeaderTexels and grid.header.sections[1] == LightGrid.HeaderTexels + 7 * LightGrid.LightTexels)
+}
+
+// An exposure that brightens the frame lets a light without range reach farther.
+#test
+{
+    var world: RenderWorld
+    let light = world.addLight(Light{kind: .Point, intensity: 1}, Matrix4x4.createTranslation({0, 0, -5}))
+    var view  = gridView()
+    var grid:  LightGrid
+    grid.build(ref world, view)
+    let dim = grid.bounds[0].radius
+    Swag.require(Math.abs(dim - 64) < 1e-3)
+
+    view.exposure = 4
+    grid.build(ref world, view)
+    Swag.require(Math.abs(grid.bounds[0].radius - dim * 2) < 1e-3)
+    Swag.require(grid.lightIndex(light.slot) == 0)
+}
+
+// A world of `count` sized lights of every local kind scattered in front of the camera.
+func scatteredAreaLights(count: u32)->RenderWorld
+{
+    var result: #returntype
+    var noise = TestNoise{4242}
+    let kinds:  [5] LightKind = [.Point, .Spot, .Tube, .Rect, .Disk]
+    for index in count
+    {
+        var light = Light{kind: kinds[index % 5],
+                          intensity: noise.range(0.5, 50),
+                          range: index % 4 == 0 ? noise.range(1, 8) : 0,
+                          radius: noise.range(0.05, 1),
+                          length: noise.range(0.5, 4),
+                          width: noise.range(0.2, 3),
+                          height: noise.range(0.2, 3),
+                          twoSided: index % 3 == 0,
+                          outerConeAngle: Angle.fromDegrees(noise.range(10, 80))}
+        light.innerConeAngle = light.outerConeAngle * 0.5
+        let rotation = Quaternion.fromAxisAngle(Vector3{noise.range(-1, 1), noise.range(-1, 1), 0.3}.normalized(), noise.range(0, 6))
+        let place    = Matrix4x4.createTRS({noise.range(-20, 20), noise.range(-5, 8), noise.range(-40, 9)}, rotation, {1, 1, 1})
+        discard result.addLight(light, place)
+    }
+
+    return result
+}
+
+// A point a sized light reaches, from its shape and the cutoff, finds that light in the cluster
+// the shaders compute for it, on the lit side of a one-sided light.
+#test
+{
+    var world = scatteredAreaLights(250)
+    let view  = gridView()
+    var grid: LightGrid
+    grid.build(ref world, view)
+
+    let viewProjection = view.view.multiplied(view.projection)
+    var noise          = TestNoise{99}
+    var checked        = 0
+    for 4000
+    {
+        let point = Vector3{noise.range(-20, 20), noise.range(-5, 8), noise.range(-40, 9)}
+        let clip  = viewProjection.transformVector({point.x, point.y, point.z, 1})
+        if clip.w <= view.nearPlane or
+           Math.abs(clip.x) >= clip.w or
+           Math.abs(clip.y) >= clip.w or
+           clip.z >= clip.w
+        {
+            continue
+        }
+
+        let x      = cast(u32, Math.min(Math.floor((clip.x / clip.w + 1) * 0.5 * view.width * grid.header.clusterScale.x), cast(f32, LightGrid.TilesX - 1)))
+        let y      = cast(u32, Math.min(Math.floor((clip.y / clip.w + 1) * 0.5 * view.height * grid.header.clusterScale.y), cast(f32, LightGrid.TilesY - 1)))
+        let listed = grid.clusterLights(x, y, grid.sliceOf(clip.w))
+        for light, slot in world.lights.records
+        {
+            let toPoint = point - light.position
+            if toPoint.length() >= light.reach(grid.cutoff) or (light.isOneSided() and toPoint.dot(light.direction) < 0)
+            {
+                continue
+            }
+
+            if light.kind == .Spot and
+               light.extentX == 0 and
+               light.spotFalloff(toPoint.normalized()) == 0
+            {
+                continue
+            }
+
+            var found = false
+            for index in listed where index == grid.lightIndex(cast(u32, slot))
+            {
+                found = true
+            }
+
+            Swag.require(found, "a sized light reaching a point is missing from its cluster")
+            checked += 1
+        }
+    }
+
+    Swag.require(checked > 100)
+}
+
+// A one-sided rectangle is listed only in clusters in front of its plane: facing the camera, it
+// is missing from every slice beyond the plane, where the same rectangle lighting both ways is
+// still listed.
+#test
+{
+    var world: RenderWorld
+    let facing = Matrix4x4.createTRS({0, 0, 0}, Quaternion.fromAxisAngle({0, 1, 0}, Math.ConstF32.Pi), {1, 1, 1})
+    let one    = world.addLight(Light{kind: .Rect, width: 1, height: 1, intensity: 20, range: 5}, facing)
+    let two    = world.addLight(Light{kind: .Rect, width: 1, height: 1, intensity: 20, range: 5, twoSided: true}, facing)
+    requireVector(world.lightDirection(one), {0, 0, 1})
+
+    var grid: LightGrid
+    grid.build(ref world, gridView())
+
+    // Seen from (0, 2, 10), the plane Z = 0 within the reach of the light lies at view depths
+    // below 11.2.
+    var oneSided, twoSided, oneBeyond, twoBeyond = 0
+    for slice in LightGrid.Slices
+    {
+        let beyond = grid.sliceDepth(slice) > 11.5
+        for y in LightGrid.TilesY
+        {
+            for x in LightGrid.TilesX
+            {
+                for index in grid.clusterLights(x, y, slice)
+                {
+                    let isOne = index == grid.lightIndex(one.slot)
+                    let isTwo = index == grid.lightIndex(two.slot)
+                    oneSided  += isOne ? 1 : 0
+                    twoSided  += isTwo ? 1 : 0
+                    oneBeyond += isOne and beyond ? 1 : 0
+                    twoBeyond += isTwo and beyond ? 1 : 0
+                }
+            }
+        }
+    }
+
+    Swag.require(oneSided > 0 and oneSided < twoSided)
+    Swag.require(oneBeyond == 0 and twoBeyond > 0)
+    Swag.require(grid.bounds[0].plane.z != 0 and grid.bounds[1].plane.isZero())
+}

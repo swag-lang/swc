@@ -2,20 +2,20 @@
 
 Use complementary test families. A passing startup smoke is not a completed user journey.
 
-Every `.swg` file that defines a test case belongs under `src/tests/cases/`. The first directory
-below `cases/` names the test family. `src/tests/helpers/` contains shared setup and assertions,
-`src/tests/fixtures/` contains fixture inputs, and `src/tests/goldens/` contains reference outputs;
+Every `.swg` file that defines a test case belongs under `tests/cases/`. The first directory
+below `cases/` names the test family. `tests/helpers/` contains shared setup and assertions,
+`tests/fixtures/` contains fixture inputs, and `tests/goldens/` contains reference outputs;
 none of these three directories defines a test case. A viewer folder, when useful, goes below the
 family: `cases/<family>/viewers/<viewer>/`. A plan spanning several viewers stays at the family root.
 
 | Boundary | What it establishes | Where it lives |
 | --- | --- | --- |
-| Ordinary tests | Model, decoder, command and layout behavior | `src/tests/cases/functional/`, with an optional area folder |
-| Golden tests | Maintained text/image references | `src/tests/cases/golden/`, with snapshots in `src/tests/goldens/`, tag `golden` |
-| Application journeys | Native window, real files and workers, event loop, user actions and completed presentation | `src/tests/cases/journeys/<plan>.swg`, tag `integration.application.journey` |
-| Desktop input journeys | Native window driven by simulated OS pointer and keyboard input, including hit testing, focus and shortcuts | `src/tests/cases/desktop/<plan>.swg`, tag `integration.desktop.input` |
-| External integration tests | Native-host, driver, hardware or external-service contracts | `src/tests/cases/integration/<contract>.swg`, explicit `integration.*` tag |
-| Stress tests | Large-volume, scale, concurrency and lifecycle limits | `src/tests/cases/stress/<subject>.swg`, `stress` or a scoped `*.stress` tag |
+| Ordinary tests | Model, decoder, command and layout behavior | `tests/cases/functional/`, with an optional area folder |
+| Golden tests | Maintained text/image references | `tests/cases/golden/`, with snapshots in `tests/goldens/`, tag `golden` |
+| Application journeys | Native window, real files and workers, event loop, user actions and completed presentation | `tests/cases/journeys/<plan>.swg`, tag `integration.application.journey` |
+| Desktop input journeys | Native window driven by simulated OS pointer and keyboard input, including hit testing, focus and shortcuts | `tests/cases/desktop/<plan>.swg`, tag `integration.desktop.input` |
+| External integration tests | Native-host, driver, hardware or external-service contracts | `tests/cases/integration/<contract>.swg`, explicit `integration.*` tag |
+| Stress tests | Large-volume, scale, concurrency and lifecycle limits | `tests/cases/stress/<subject>.swg`, `stress` or a scoped `*.stress` tag |
 | Startup smoke | The shipped executable and published resources start and stop within a budget | `python tools/tool.py apps [dm] smoke <application>` |
 
 Integration tags opt in ordinary `#test` functions; they are not another test language or assertion
@@ -26,11 +26,11 @@ exactly one `#test` and is named for the complete user plan, such as
 the folders name the two ways a user plan is driven. Reserve `end-to-end` for a separate process
 that launches and controls the shipped application executable.
 The journey concept and plan format are shared across applications; setup, waiting, and cleanup
-helpers stay in the owning application's `src/tests/helpers/` when their code depends on that app.
+helpers stay in the owning application's `tests/helpers/` when their code depends on that app.
 Do not mix test types in one file. Keep ordinary, golden, external integration and stress tests
-under `src/tests/cases/` in their dedicated folders. Preserve viewer-specific grouping with an area folder such as
-`src/tests/cases/functional/viewers/<viewer>/` or `src/tests/cases/journeys/viewers/<viewer>/`.
-Keep cross-viewer plans at the family root. Put shared test helpers under `src/tests/helpers/`,
+under `tests/cases/` in their dedicated folders. Preserve viewer-specific grouping with an area folder such as
+`tests/cases/functional/viewers/<viewer>/` or `tests/cases/journeys/viewers/<viewer>/`.
+Keep cross-viewer plans at the family root. Put shared test helpers under `tests/helpers/`,
 not in production APIs. A smoke test is the bounded application startup check, not a user journey.
 Run the real application window and its normal event loop; do not replace filesystem enumeration,
 background workers, decoders or the renderer with fakes in a test intended to cover that path.
@@ -58,7 +58,7 @@ Give each independently finishable journey its own file and its own `#test`, wit
 in this order:
 
 1. A short comment naming the user's task and the regression it protects.
-2. Owned temporary data, seeded from the application's immutable `src/tests/fixtures` fixtures or
+2. Owned temporary data, seeded from the application's immutable `tests/fixtures` fixtures or
    generated as a small deterministic image when its pixels are the entire input contract.
    Large libraries may repeat small real files; state that this stresses volume and lifecycle,
    not format diversity. Never depend on a personal drive, live service, or private document.

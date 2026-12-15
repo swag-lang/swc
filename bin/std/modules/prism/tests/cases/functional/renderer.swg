@@ -1,0 +1,936 @@
+#global private
+
+using Core, Core.Math
+
+// What one recorded draw binds and pushes.
+struct RecordedDraw
+{
+    pipeline:   u32                        // Pipeline id.
+    vertices:   u32                        // Vertex buffer id.
+    stride:     u32                        // Bytes between two vertices.
+    constants:  ForwardConstants           // Push constants of the draw.
+    textures:   [TextureSlotCount] u32     // Texture id of each map of its material, zero for none; filled by `recordedDraws`.
+    samplers:   [TextureSlotCount] u32     // Sampler id read with each texture.
+    indexCount: u32                        // Indices drawn.
+}
+
+// Byte offsets of the normal and the tangent in one vertex of the forward pipeline.
+const NormalOffset  = 12_u64
+const TangentOffset = 32_u64
+
+// Returns the draws of the last pass of `device` into the scene color, with what each one binds
+// and the maps of its material.
+func recordedDraws(device: RecordingDevice)->Array!{RecordedDraw}
+{
+    var result = drawsOf(device.lastPassInto(.Rgba16Float))
+    for ref draw in result
+    {
+        let record = materialRecord(device, draw)
+        for slot in TextureSlotCount
+        {
+            draw.textures[slot] = entryId(device, .Texture, record.maps[slot].texture)
+            draw.samplers[slot] = entryId(device, .Sampler, record.maps[slot].sampler)
+        }
+    }
+
+    return result
+}
+
+// Returns the draws of `pass`, with what each one binds and pushes.
+func drawsOf(pass: RecordedSubmission)->Array!{RecordedDraw}
+{
+    var result: #returntype
+    var draw:   RecordedDraw
+    for command in pass.commands
+    {
+        switch command.kind
+        {
+        case .SetPipeline:
+            draw.pipeline = command.pipeline.id
+
+        case .SetVertexBuffer:
+            draw.vertices = command.buffer.id
+            draw.stride   = command.stride
+
+        case .SetPushConstants where command.dataSize == #sizeof(ForwardConstants):
+
+            // The light grid pushes its own, shorter constants once per pass.
+            Memory.copy(ref draw.constants, (unwrap pass.uniforms.buffer) + command.dataOffset, #sizeof(ForwardConstants))
+
+        case .DrawIndexed:
+            draw.indexCount = command.count
+            result.add(draw)
+
+        default:
+            break
+        }
+    }
+
+    return result
+}
+
+// Returns the id of the resource of entry `index` of the table of `kind`, zero for the null entry.
+func entryId(device: RecordingDevice, kind: DescriptorKind, index: u32)->u32
+{
+    return index ? device.tables[cast(u32, kind)][index].id : 0
+}
+
+// Returns the material record `draw` reads from the material table.
+func materialRecord(device: RecordingDevice, draw: RecordedDraw)->MaterialRecord
+{
+    let buffer = entryId(device, .Buffer, draw.constants.materialTable)
+    Swag.require(buffer != 0)
+    let bytes  = device.contents[buffer - 1]
+    let offset = cast(u64, draw.constants.materialIndex) * #sizeof(MaterialRecord)
+    Swag.require(offset + #sizeof(MaterialRecord) <= bytes.count)
+    var result: MaterialRecord
+    Memory.copy(ref result, (unwrap bytes.buffer) + offset, #sizeof(MaterialRecord))
+    return result
+}
+
+// Returns the texture unit of `slot`.
+func unit(slot: TextureSlot)->u32 => cast(u32, slot)
+
+// Returns the frame record of the last forward pass of `device`.
+func forwardUniforms(device: RecordingDevice)->Array!{u8} => device.frameRecordOf(device.lastPassInto(.Rgba16Float))
+
+// Reads a float at `offset` in `bytes`.
+func readF32(bytes: [..] const u8, offset: u64)->f32
+{
+    let word = Math.make32(bytes[offset + 3], bytes[offset + 2], bytes[offset + 1], bytes[offset])
+    return cast #bit(f32, word)
+}
+
+// Reads three floats at `offset` in `bytes`.
+func readVector3(bytes: [..] const u8, offset: u64)->Vector3
+{
+    return {readF32(bytes, offset), readF32(bytes, offset + 4), readF32(bytes, offset + 8)}
+}
+
+// Reads four floats at `offset` in `bytes`.
+func readVector4(bytes: [..] const u8, offset: u64)->Vector4
+{
+    return {readF32(bytes, offset), readF32(bytes, offset + 4), readF32(bytes, offset + 8), readF32(bytes, offset + 12)}
+}
+
+// Returns a triangle in the XY plane facing +Z, with `material`.
+func triangle(material: u32)->Primitive
+{
+    var result:  #returntype
+    let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    let indices: [3] u32     = [0, 1, 2]
+    result.positions.add(corners)
+    result.indices.add(indices)
+    result.material = material
+    return result
+}
+
+// Adds a root node that places a new mesh made of `primitive`.
+func place(scene: *Scene, primitive: #move Primitive)
+{
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    scene.nodes.add(Node{mesh: cast(u32, scene.meshes.count)})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+    scene.meshes.add(#move mesh)
+}
+
+// Uploads `scene` on `device`, extracts its render world, and renders it once into a new target.
+func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
+{
+    let gpu: IDevice = device
+    expect renderer.upload(scene)
+    var world: RenderWorld
+    world.extract(scene)
+    let target = expect gpu.createTarget({width: 8, height: 8})
+    defer gpu.destroyTarget(target)
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+}
+
+// Returning to a copied world restores its model transforms in the shared draw table.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.settings.neutralLighting = true
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var scene = screenCube()
+    expect renderer.upload(ref scene)
+    var first: RenderWorld
+    first.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    let instance = first.instanceOf(0)
+    let initial  = first.transforms[instance.slot]
+    expect renderer.render(ref first, camera, target, {})
+    requireMatrix(renderer.drawRecords[instance.slot].model, initial, 0)
+
+    var second = first
+    let moved  = Matrix4x4.createTranslation({1, 2, 3})
+    second.setTransform(instance, moved)
+    expect renderer.render(ref second, camera, target, {})
+    requireMatrix(renderer.drawRecords[instance.slot].model, moved, 0)
+    expect renderer.render(ref first, camera, target, {})
+    requireMatrix(renderer.drawRecords[instance.slot].model, initial, 0)
+
+    scene.nodes[0].translation = {4, 5, 6}
+    discard first.refresh(ref scene, [0])
+    expect renderer.render(ref first, camera, target, {})
+    requireMatrix(renderer.drawRecords[instance.slot].model, Matrix4x4.createTranslation({4, 5, 6}), 0)
+}
+
+// Each image gets one texture per role materials read it in, sRGB for colors and linear for
+// data; a material binds only the textures it has, each with the device sampler of its glTF
+// sampler, and its shader is compiled for exactly those textures.
+#test
+{
+    var scene: Scene
+    for 3
+    {
+        let white: [4] u8 = [255, 255, 255, 255]
+        scene.images.add(Pixel.Image.create(1, 1, .RGBA8, white))
+    }
+
+    // Texture `n` reads image `n`; texture 9 does not exist. Texture 1 clamps.
+    scene.samplers.add(Sampler{wrapS: .ClampToEdge, wrapT: .MirroredRepeat, minFilter: .Nearest, mipmapFilter: .None})
+    for image in 3
+    {
+        scene.textures.add(Texture{image: cast(u32, image), sampler: image == 1 ? 0 : NoSampler})
+    }
+
+    with var mapped = Material{normalScale: 0.5}
+    {
+        .setTexture(.BaseColor, {texture: 0})
+        .setTexture(.Normal, {texture: 0})
+        .setTexture(.Emissive, {texture: 1})
+    }
+
+    with var partial = Material{normalScale: 0.7}
+    {
+        .setTexture(.BaseColor, {texture: 1})
+        .setTexture(.Occlusion, {texture: 1})
+        .setTexture(.MetallicRoughness, {texture: 9})
+    }
+
+    scene.materials.add(mapped)
+    scene.materials.add(partial)
+    place(ref scene, triangle(0))
+    place(ref scene, triangle(1))
+
+    var device: RecordingDevice
+    var renderer = studioRenderer(ref device)
+    renderer.settings.screenSpace.enabled = false
+    render(ref device, ref renderer, ref scene)
+
+    let draws = recordedDraws(device)
+    Swag.require(draws.count == 2)
+    let firstColor  = draws[0].textures[unit(.BaseColor)]
+    let firstData   = draws[0].textures[unit(.Normal)]
+    let secondColor = draws[0].textures[unit(.Emissive)]
+    let secondData  = draws[1].textures[unit(.Occlusion)]
+    Swag.require(device.texture(firstColor).format == .Rgba8Srgb and device.texture(firstData).format == .Rgba8)
+    Swag.require(device.texture(secondColor).format == .Rgba8Srgb and device.texture(secondData).format == .Rgba8)
+    Swag.require(device.texture(firstColor).levels == 1 and device.texture(firstColor).mipmaps)
+
+    var first, second: [TextureSlotCount] u32
+    first[unit(.BaseColor)]  = firstColor
+    first[unit(.Normal)]     = firstData
+    first[unit(.Emissive)]   = secondColor
+    second[unit(.BaseColor)] = secondColor
+    second[unit(.Occlusion)] = secondData
+    for unit in TextureSlotCount
+    {
+        Swag.require(draws[0].textures[unit] == first[unit])
+        Swag.require(draws[1].textures[unit] == second[unit])
+    }
+
+    // A texture without a sampler reads trilinearly and anisotropically, repeating; the glTF
+    // sampler of texture 1 becomes a device sampler.
+    let plain = device.sampler(draws[0].samplers[unit(.BaseColor)])
+    Swag.require(plain.addressU == .Repeat and plain.mipFilter == .Linear and plain.maxAnisotropy == 16)
+    let clamped = device.sampler(draws[1].samplers[unit(.BaseColor)])
+    Swag.require(clamped.addressU == .ClampToEdge and clamped.addressV == .MirroredRepeat)
+    Swag.require(clamped.minFilter == .Nearest and clamped.mipFilter == .None and clamped.maxAnisotropy == 1)
+    Swag.require(draws[0].samplers[unit(.Emissive)] == draws[1].samplers[unit(.BaseColor)])
+
+    // Each shader reads only the maps of its material.
+    let mappedShader  = device.pipeline(draws[0].pipeline).fragment
+    let partialShader = device.pipeline(draws[1].pipeline).fragment
+    Swag.require(mappedShader.contains("#define HAS_BASE_COLOR_MAP\n") and mappedShader.contains("#define HAS_NORMAL_MAP\n"))
+    Swag.require(mappedShader.contains("#define HAS_EMISSIVE_MAP\n") and not mappedShader.contains("#define HAS_OCCLUSION_MAP\n"))
+    Swag.require(partialShader.contains("#define HAS_OCCLUSION_MAP\n") and not partialShader.contains("#define HAS_METALLIC_ROUGHNESS_MAP\n"))
+
+    Swag.require(materialRecord(device, draws[0]).surface.z == 0.5)
+    Swag.require(materialRecord(device, draws[1]).surface.z == 0.7)
+}
+
+// Packed ORM channels share a lookup only when both maps are resident and address the
+// same texel. The same image may also be used with an independent UV set or transform.
+#test
+{
+    var material  = Material{metallic: 0}
+    let roughness = TextureRef{texture: 1}
+    material.setTexture(.MetallicRoughness, roughness)
+    material.setTexture(.Occlusion, roughness)
+    let roughnessMask = 1_u32 << cast(u32, TextureSlot.MetallicRoughness)
+    let both          = roughnessMask | (1_u32 << cast(u32, TextureSlot.Occlusion))
+    let shared        = ShaderKey{ShaderKey.ofMaterial(material, both)}
+    Swag.require(shared.has(ShaderKey.SharedOcclusionRoughnessBit) and shared.has(ShaderKey.DielectricBit))
+    Swag.require((ShaderKey.ofMaterial(material, roughnessMask) & ShaderKey.SharedOcclusionRoughnessBit) == 0)
+
+    var ao = roughness
+    ao.texCoord = 1
+    material.setTexture(.Occlusion, ao)
+    Swag.require((ShaderKey.ofMaterial(material, both) & ShaderKey.SharedOcclusionRoughnessBit) == 0)
+    ao.texCoord = 0
+    ao.transform.offset.x = 0.25
+    material.setTexture(.Occlusion, ao)
+    material.metallic = 0.25
+    let separate = ShaderKey{ShaderKey.ofMaterial(material, both)}
+    Swag.require(not separate.has(ShaderKey.SharedOcclusionRoughnessBit) and not separate.has(ShaderKey.DielectricBit))
+}
+
+// A primitive without a material draws single-sided with the default white surface.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+    scene.materials.add(Material{baseColor: {0, 1, 0, 1}, doubleSided: true})
+    place(ref scene, triangle(0))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    render(ref device, ref renderer, ref scene)
+
+    let draws = recordedDraws(device)
+    Swag.require(draws.count == 2 and draws[0].pipeline != draws[1].pipeline)
+    Swag.require(materialRecord(device, draws[0]).baseColor.isEqualEpsilon({1, 1, 1, 1}))
+    Swag.require(materialRecord(device, draws[1]).baseColor.isEqualEpsilon({0, 1, 0, 1}))
+    Swag.require(device.pipeline(draws[0].pipeline).cullMode == .Back)
+    Swag.require(device.pipeline(draws[1].pipeline).cullMode == .None)
+    Swag.require(device.pipeline(draws[0].pipeline).frontFace == .CounterClockwise)
+}
+
+// A node mirrored by a negative scale draws with clockwise front faces, in its own culling mode,
+// and a node mirrored twice, through its parent too, draws like an unmirrored one. Draws are
+// grouped by pipeline, so the unmirrored ones come first.
+#test
+{
+    var scene: Scene
+    scene.materials.add(Material{doubleSided: true})
+    place(ref scene, triangle(NoMaterial))
+    place(ref scene, triangle(NoMaterial))
+    place(ref scene, triangle(0))
+    place(ref scene, triangle(NoMaterial))
+    scene.nodes[1].scale = {-1, 1, 1}
+    scene.nodes[2].scale = {1, 1, -1}
+    scene.nodes[3].scale = {-1, -1, 1}
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    render(ref device, ref renderer, ref scene)
+
+    let draws = recordedDraws(device)
+    Swag.require(draws.count == 4)
+    let plain    = device.pipeline(draws[0].pipeline)
+    let twice    = device.pipeline(draws[1].pipeline)
+    let mirrored = device.pipeline(draws[2].pipeline)
+    let twoSided = device.pipeline(draws[3].pipeline)
+    Swag.require(plain.cullMode == .Back and plain.frontFace == .CounterClockwise)
+    Swag.require(mirrored.cullMode == .Back and mirrored.frontFace == .Clockwise)
+    Swag.require(twoSided.cullMode == .None and twoSided.frontFace == .Clockwise)
+    Swag.require(twice.id == plain.id)
+}
+
+// Missing normals come from the faces, given normals are kept, and tangents are uploaded as the
+// scene holds them: generated ones where asked, none otherwise.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+
+    var given = triangle(NoMaterial)
+    for 3
+    {
+        given.normals.add(Vector3{0, 1, 0})
+    }
+
+    place(ref scene, #move given)
+
+    // Image rows run down, so the first vertex sits at the bottom of the texture.
+    var mapped = triangle(NoMaterial)
+    let texCoords: [3] Vector2 = [{0, 1}, {1, 1}, {0, 0}]
+    mapped.texCoordSets.resize(1)
+    mapped.texCoordSets[0].add(texCoords)
+    Swag.require(mapped.generateTangents())
+    place(ref scene, #move mapped)
+
+    // A face without area leaves an arbitrary up normal.
+    var degenerate = triangle(NoMaterial)
+    for ref position in degenerate.positions
+    {
+        deref position = {2, 2, 2}
+    }
+
+    place(ref scene, #move degenerate)
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    render(ref device, ref renderer, ref scene)
+
+    // Draws are sorted by pipeline, and a primitive without normals has its own: take them back
+    // in the order of their vertex buffers, which the upload created primitive by primitive.
+    var draws = recordedDraws(device)
+    Swag.require(draws.count == 4)
+    draws.sort(func(x, y: RecordedDraw)->s32 => x.vertices < y.vertices ? -1 : x.vertices > y.vertices ? 1 : 0)
+
+    // Read the attributes of vertex `index` of `draw` in its vertex buffer.
+    func normal(device: RecordingDevice, draw: RecordedDraw, index: u64)->Vector3
+    {
+        return readVector3(device.contents[draw.vertices - 1].toSlice(), index * draw.stride + NormalOffset)
+    }
+
+    func tangent(device: RecordingDevice, draw: RecordedDraw, index: u64)->Vector4
+    {
+        return readVector4(device.contents[draw.vertices - 1].toSlice(), index * draw.stride + TangentOffset)
+    }
+
+    Swag.require(draws[0].stride == 48)
+    for index in 3
+    {
+        requireVector(normal(device, draws[0], index), {0, 0, 1})
+        Swag.require(tangent(device, draws[0], index).isEqualEpsilon({0, 0, 0, 0}))
+        requireVector(normal(device, draws[1], index), {0, 1, 0})
+        Swag.require(tangent(device, draws[2], index).isEqualEpsilon({1, 0, 0, 1}, Tolerance))
+        requireVector(normal(device, draws[3], index), {0, 1, 0})
+    }
+}
+
+// Uploading replaces the previous scene, releasing exactly what it created, and only the nodes
+// the roots reach are drawn. The scene color target stays pooled between frames, and compiled
+// pipelines stay cached.
+#test
+{
+    var device: RecordingDevice
+    var renderer = studioRenderer(ref device)
+    renderer.settings.screenSpace.enabled = false
+
+    // Measured frames would add a query pool per frame in flight.
+    renderer.profiler().setEnabled(false)
+
+    // The baker's four passes, three samplers and BRDF table; the output, resolve, background,
+    // copy, downsampling and transmission refresh pipelines; two samplers; four studio environment
+    // textures; an empty shadow atlas with its comparison and plain samplers; an LTC table and
+    // sampler.
+    Swag.require(device.liveCount() == 8 + 6 + 2 + 4 + 5)
+
+    // The first frame bakes the studio environment; the following scene warms the renderer's
+    // persistent pipelines and render targets before the resource lifecycle is measured.
+    var empty: Scene
+    render(ref device, ref renderer, ref empty)
+    var warmup: Scene
+    place(ref warmup, triangle(NoMaterial))
+    render(ref device, ref renderer, ref warmup)
+    renderer.release()
+    let fixed = device.liveCount()
+
+    var three: Scene
+    for 3
+    {
+        place(ref three, triangle(NoMaterial))
+    }
+
+    render(ref device, ref renderer, ref three)
+    let threeResources = device.liveCount()
+    Swag.require(threeResources > fixed)
+    Swag.require(recordedDraws(device).count == 3)
+
+    // A node that is no longer listed as a root is not drawn.
+    three.roots.removeBack()
+    render(ref device, ref renderer, ref three)
+    Swag.require(device.liveCount() == threeResources)
+    Swag.require(recordedDraws(device).count == 2)
+
+    var one: Scene
+    place(ref one, triangle(NoMaterial))
+    render(ref device, ref renderer, ref one)
+    Swag.require(device.liveCount() == threeResources - 4)
+
+    renderer.release()
+    Swag.require(device.liveCount() == fixed)
+}
+
+// A failed upload releases what it created and leaves nothing to draw.
+#test
+{
+    var device: RecordingDevice
+    var renderer = studioRenderer(ref device)
+    renderer.settings.screenSpace.enabled = false
+
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+    place(ref scene, triangle(NoMaterial))
+    expect renderer.upload(ref scene)
+    let created = device.liveCount()
+    Swag.require(created == 25 + 2 + 4)
+
+    device.bufferQuota = 3
+    var error: Swag.Error
+    discard catch renderer.upload(ref scene) into error
+    Swag.require(Errors.message(error.value()) == "the recording device is out of buffers")
+    Swag.require(device.liveCount() == created - 4)
+
+    // The scene the renderer no longer holds is not drawn, even though its world places meshes.
+    // The frame still uploads its light data, its material table, its draw table and the records
+    // its passes write.
+    device.bufferQuota = 4
+    let gpu: IDevice = ref device
+    let target       = expect gpu.createTarget({width: 8, height: 8})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(recordedDraws(device).isEmpty())
+}
+
+// A failed draw table growth preserves the live storage and retries the upload.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = studioRenderer(gpu)
+    renderer.settings.screenSpace.enabled = false
+    let target = expect gpu.createTarget({width: 8, height: 8})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let previous      = renderer.drawTable.buffer
+    let previousCount = renderer.drawTable.count
+    Swag.require(previous.isValid())
+
+    discard world.add(0, Matrix4x4.createTranslation({0.125, 0, 0}))
+    device.bufferQuota = 0
+    var error: Swag.Error
+    discard catch renderer.render(ref world, camera, target, {0, 0, 0, 1}) into error
+    Swag.require(Errors.message(error.value()) == "the recording device is out of buffers")
+    Swag.require(renderer.drawTable.buffer == previous and renderer.drawTable.count == previousCount)
+
+    device.bufferQuota = Swag.U32.Max
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.drawTable.buffer.isValid() and renderer.drawTable.count == 2 * #sizeof(DrawRecord) / #sizeof(Vector4))
+}
+
+// The exposure reaches the forward pass, which stores pre-exposed radiance, and the tone mapper
+// and background reach the output pass.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.exposure   = Exposure.fromEv100(2)
+    renderer.settings.toneMapper = .Aces
+    render(ref device, ref renderer, ref scene)
+
+    let exposure = readF32(forwardUniforms(device).toSlice(), #offsetof(FrameRecord.exposure))
+    Swag.require(Math.abs(exposure - 1 / (1.2 * 4)) < Tolerance)
+    Swag.require(Math.abs(Exposure.fromCamera(16, 1 / 100.0, 100).ev100() - Math.log2(cast(f32, 25600))) < 0.001)
+
+    let output = device.submissions.back()
+    let mapper = Math.make32(output.uniforms[19], output.uniforms[18], output.uniforms[17], output.uniforms[16])
+    Swag.require(mapper == cast(u32, ToneMapper.Aces))
+    Swag.require(device.targetDescs[output.commands[0].target.id - 1].format == .Rgba8)
+}
+
+// Opaque and masked surfaces lay depth in the prepass and shade at equal depth without writing
+// it; masked ones resolve coverage from alpha in the prepass, with alpha to coverage when the
+// scene color is multisampled. Blended surfaces shade after them in a pass of their own.
+#test
+{
+    var scene: Scene
+    scene.materials.add(Material{})
+    scene.materials.add(Material{alphaMode: .Mask})
+    scene.materials.add(Material{alphaMode: .Blend})
+    place(ref scene, triangle(0))
+    place(ref scene, triangle(1))
+    place(ref scene, triangle(2))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    render(ref device, ref renderer, ref scene)
+
+    // Prepass, forward, transparent, and output.
+    let passes = device.framePasses()
+    Swag.require(passes.count == 4)
+
+    let depth = drawsOf(passes[0])
+    Swag.require(depth.count == 2)
+    let laid   = device.pipeline(depth[0].pipeline)
+    let masked = device.pipeline(depth[1].pipeline)
+    Swag.require(laid.depthCompare == .Less and
+                 laid.depthWrite and
+                 not laid.colorWrite and
+                 not laid.alphaToCoverage)
+    Swag.require(masked.depthCompare == .Less and
+                 masked.depthWrite and
+                 not masked.colorWrite and
+                 masked.alphaToCoverage)
+    Swag.require(masked.fragment.contains("#define ALPHA_MASK\n"))
+
+    let shaded = drawsOf(passes[1])
+    Swag.require(shaded.count == 2)
+    for draw in shaded
+    {
+        let pipeline = device.pipeline(draw.pipeline)
+        Swag.require(pipeline.depthCompare == .Equal and
+                     not pipeline.depthWrite and
+                     pipeline.colorWrite and
+                     pipeline.blend == .Opaque)
+    }
+
+    let blended = drawsOf(passes[2])
+    Swag.require(blended.count == 1)
+    let over = device.pipeline(blended[0].pipeline)
+    Swag.require(over.blend == .Alpha and over.depthTest and not over.depthWrite)
+    Swag.require(over.fragment.contains("#define ALPHA_BLEND\n"))
+
+    // Without multisampling, a mask discards below the cutoff instead.
+    renderer.settings.samples = 1
+    render(ref device, ref renderer, ref scene)
+    let single = drawsOf(device.framePasses()[0])
+    Swag.require(single.count == 2 and not device.pipeline(single[1].pipeline).alphaToCoverage)
+}
+
+// Returns the target `pass` draws into.
+func passTarget(pass: RecordedSubmission)->TargetHandle
+{
+    for command in pass.commands where command.kind == .BeginPass
+    {
+        return command.target
+    }
+
+    Swag.require(false, "the pass draws into no target")
+    return {}
+}
+
+// A multisampled scene color resolves with the renderer's tone-mapped resolve: the target the
+// forward pass draws into names it, it reads the samples of unit zero and writes one sample, and
+// the output pass reads that target through the texture table. A single-sampled scene color
+// names no resolve.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    render(ref device, ref renderer, ref scene)
+
+    let passes  = device.framePasses()
+    let forward = passTarget(passes[1])
+    let desc    = device.targetDescs[forward.id - 1]
+    Swag.require(desc.samples == 4 and desc.format == .Rgba16Float and desc.sampled)
+    Swag.require(desc.resolve.id == renderer.resolvePipeline.id)
+
+    let resolve = device.pipeline(renderer.resolvePipeline.id)
+    Swag.require(not resolve.compute and not resolve.depthTest and resolve.blend == .Opaque)
+    Swag.require(resolve.attachments.color == .Rgba16Float and
+                 resolve.attachments.samples == 1 and
+                 not resolve.attachments.depth)
+    Swag.require(resolve.fragment.contains("uniform sampler2DMS samples;"))
+    Swag.require(resolve.fragment.contains("1.0 / (alpha + luma)"))
+
+    var read   = false
+    let output = passes.back()
+    for command in output.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(OutputConstants)
+    {
+        var constants: OutputConstants
+        Memory.copy(ref constants, (unwrap output.uniforms.buffer) + command.dataOffset, #sizeof(OutputConstants))
+        let entry = device.tables[cast(u32, DescriptorKind.Texture)][constants.sceneColor.texture]
+        read = entry.target and entry.id == forward.id
+    }
+
+    Swag.require(read)
+
+    renderer.settings.samples = 1
+    render(ref device, ref renderer, ref scene)
+    let single = device.targetDescs[passTarget(device.framePasses()[1]).id - 1]
+    Swag.require(single.samples == 1 and not single.resolve.isValid())
+}
+
+// Blended surfaces draw from the farthest to the nearest.
+#test
+{
+    var scene: Scene
+    scene.materials.add(Material{alphaMode: .Blend})
+    place(ref scene, triangle(0))
+    place(ref scene, triangle(0))
+    scene.nodes[0].translation = {0, 0, 1}
+    scene.nodes[1].translation = {0, 0, -1}
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    render(ref device, ref renderer, ref scene)
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let eye = camera.position()
+    let firstFarther = (eye - Vector3{0, 0, 1}).length() > (eye - Vector3{0, 0, -1}).length()
+
+    let draws = drawsOf(device.framePasses()[2])
+    Swag.require(draws.count == 2)
+    Swag.require((draws[0].vertices < draws[1].vertices) == firstFarther)
+}
+
+// Sorting opaque, blended and shadow draws as separate jobs keeps the order of every list.
+#[Swag.TestTag("stress")]
+#test
+{
+    var scene: Scene
+    scene.materials.add(Material{})
+    scene.materials.add(Material{alphaMode: .Blend})
+    place(ref scene, triangle(0))
+    place(ref scene, triangle(1))
+    for index in 8192
+    {
+        let depth = cast(f32, 8192 - index) / 8192
+        scene.nodes.add(Node{mesh: cast(u32, index & 1), translation: {0, 0, depth}})
+        scene.roots.add(cast(u32, scene.nodes.count - 1))
+    }
+
+    scene.lights.add(Light{kind: .Directional, intensity: 3})
+    scene.nodes.add(Node{light: 0, rotation: Quaternion.fromAxisAngle({1, 0, 0}, -Math.ConstF32.Pi / 4)})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+
+    var device: RecordingDevice
+    var renderer = studioRenderer(ref device)
+    renderer.settings.screenSpace.enabled = false
+    render(ref device, ref renderer, ref scene)
+
+    func requireSorted(keys: [..] const u64)
+    {
+        for i in 1 until keys.count
+        {
+            Swag.require(keys[i - 1] <= keys[i])
+        }
+    }
+
+    Swag.require(renderer.drawKeys.count == 4097 and renderer.transparentKeys.count == 4097)
+    requireSorted(renderer.drawKeys.toSlice())
+    requireSorted(renderer.transparentKeys.toSlice())
+
+    var casters = 0_u64
+    for index in renderer.shadows.viewCount
+    {
+        let keys = renderer.shadows.views[index].keys.toSlice()
+        requireSorted(keys)
+        casters += keys.count
+    }
+
+    Swag.require(casters > 0)
+}
+
+// Counts the commands of `kind` in `commands`.
+func countOf(commands: Array!{Command}, kind: CommandKind)->u32
+{
+    var result = 0_u32
+    for command in commands where command.kind == kind
+    {
+        result += 1
+    }
+
+    return result
+}
+
+// A transmissive surface reads the opaque scene behind it: a copy pass fills a mip-chained
+// texture from the scene color after the opaque passes, and the transparent pass reads it. Each
+// level below the first is averaged from the one above by a dispatch, or by the device's blits on
+// a device without storage textures.
+#test
+{
+    var scene: Scene
+    scene.materials.add(Material{})
+    scene.materials.add(Material{metallic: 0, transmission: 1})
+    place(ref scene, triangle(0))
+    place(ref scene, triangle(1))
+    scene.nodes[0].translation = {0, 0, -1}
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    render(ref device, ref renderer, ref scene)
+
+    // Prepass, forward, copy, transparent, and output.
+    let passes = device.framePasses()
+    Swag.require(passes.count == 5)
+    Swag.require(drawsOf(passes[0]).count == 1 and drawsOf(passes[1]).count == 1)
+
+    // The 8 by 8 copy has three levels below the first.
+    let copy = passes[2].commands
+    Swag.require(copy[0].kind == .BeginTexturePass and device.texture(copy[0].texture.id).mipmaps)
+    Swag.require(countOf(copy, .Dispatch) == 3 and countOf(copy, .GenerateMipmaps) == 0)
+
+    // The frame record of the transparent pass names the copy and a sampler in the tables.
+    var record: FrameRecord
+    let recordBytes = device.frameRecordOf(passes[3])
+    Memory.copy(ref record, unwrap recordBytes.buffer, #sizeof(FrameRecord))
+    let source = device.tables[cast(u32, DescriptorKind.Texture)][record.transmissionSource[0]]
+    let bound  = source.id == copy[0].texture.id and record.transmissionSource[1] != 0
+
+    let refracted = drawsOf(passes[3])
+    Swag.require(bound and refracted.count == 1)
+    Swag.require(device.pipeline(refracted[0].pipeline).fragment.contains("#define MATERIAL_TRANSMISSION\n"))
+
+    // Without a transmissive surface, no copy is made.
+    scene.materials[1].transmission = 0
+    render(ref device, ref renderer, ref scene)
+    Swag.require(device.framePasses().count == 3)
+
+    scene.materials[1].transmission = 1
+    var blitting: RecordingDevice
+    blitting.featureSet.storageTextures = false
+    var blitted = expect Renderer.create(ref blitting)
+    blitted.settings.screenSpace.enabled = false
+    render(ref blitting, ref blitted, ref scene)
+    let blits = blitting.framePasses()[2].commands
+    Swag.require(countOf(blits, .Dispatch) == 0 and countOf(blits, .GenerateMipmaps) == 1)
+}
+
+// Pipelines compile once per shader key: materials that differ only in their factors share one,
+// a layer the shader evaluates gets its own, and later frames compile nothing.
+#test
+{
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {1, 0, 0, 1}, roughness: 0.2})
+    scene.materials.add(Material{baseColor: {0, 1, 0, 1}, roughness: 0.8})
+    scene.materials.add(Material{clearcoat: {factor: 1}})
+    place(ref scene, triangle(0))
+    place(ref scene, triangle(1))
+    place(ref scene, triangle(2))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    render(ref device, ref renderer, ref scene)
+
+    // The second frame takes the second frame slot, with its own timestamp queries.
+    render(ref device, ref renderer, ref scene)
+    let created = device.liveCount()
+
+    let draws = recordedDraws(device)
+    Swag.require(draws.count == 3)
+    let plain  = device.pipeline(draws[0].pipeline)
+    let coated = device.pipeline(draws[2].pipeline)
+    Swag.require(draws[1].pipeline == plain.id and coated.id != plain.id)
+    Swag.require(coated.fragment.contains("#define MATERIAL_CLEARCOAT\n"))
+    Swag.require(not plain.fragment.contains("#define MATERIAL_CLEARCOAT\n"))
+
+    render(ref device, ref renderer, ref scene)
+    Swag.require(device.liveCount() == created)
+
+    // Toggling shadow maps selects a shader per view, even after the pipelines are cached.
+    const NoShadowMaps = "#define PRISM_NO_SHADOW_MAPS\n"
+    Swag.require(not plain.fragment.contains(NoShadowMaps))
+    renderer.settings.shadows.enabled = false
+    render(ref device, ref renderer, ref scene)
+    let unshadowed = device.pipeline(recordedDraws(device)[0].pipeline)
+    Swag.require(unshadowed.fragment.contains(NoShadowMaps))
+
+    renderer.settings.shadows.enabled = true
+    render(ref device, ref renderer, ref scene)
+    Swag.require(recordedDraws(device)[0].pipeline == plain.id)
+}
+
+// A change of light shape or shadow setting selects the matching forward pipeline for the view.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+    scene.lights.add(Light{kind: .Point})
+    scene.nodes.add(Node{light: 0})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
+    renderer.settings.shadows.enabled     = false
+
+    const PointLightsOnly = "#define PRISM_POINT_LIGHTS_ONLY\n"
+    render(ref device, ref renderer, ref scene)
+    let pointPipeline = recordedDraws(device)[0].pipeline
+    Swag.require(device.pipeline(pointPipeline).fragment.contains(PointLightsOnly))
+
+    scene.lights[0].kind = .Spot
+    render(ref device, ref renderer, ref scene)
+    Swag.require(not device.pipeline(recordedDraws(device)[0].pipeline).fragment.contains(PointLightsOnly))
+
+    scene.lights[0] = Light{kind: .Point, radius: 0.1}
+    render(ref device, ref renderer, ref scene)
+    Swag.require(not device.pipeline(recordedDraws(device)[0].pipeline).fragment.contains(PointLightsOnly))
+
+    scene.lights[0].radius = 0
+    renderer.settings.shadows.enabled = true
+    render(ref device, ref renderer, ref scene)
+    Swag.require(not device.pipeline(recordedDraws(device)[0].pipeline).fragment.contains(PointLightsOnly))
+
+    renderer.settings.shadows.enabled = false
+    render(ref device, ref renderer, ref scene)
+    Swag.require(recordedDraws(device)[0].pipeline == pointPipeline)
+}
+
+// With the solar sky disabled, the first frame without an environment bakes the studio once;
+// a renderer whose caller set an environment before its first frame never bakes the studio.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+
+    var device: RecordingDevice
+    var studio = expect Renderer.create(ref device)
+    studio.settings.solarSky.enabled = false
+    Swag.require(studio.environment == null and studio.environments.count == 0)
+    render(ref device, ref studio, ref scene)
+    Swag.require(studio.environments.count == 1 and studio.environment == studio.environments[0].environment)
+    render(ref device, ref studio, ref scene)
+    Swag.require(studio.environments.count == 1)
+
+    var lit = expect Renderer.create(ref device)
+    lit.settings.solarSky.enabled = false
+    expect lit.setEnvironment(Pixel.Image.create(8, 4, .RGBF32), {cubeSize: 16, specularSize: 16, sheenSize: 16})
+    let set = lit.environment
+    render(ref device, ref lit, ref scene)
+    Swag.require(lit.environments.count == 1 and lit.environment == set)
+}
+
+// Cooked results are kept under the directory the options name, under the temporary directory
+// by default, and nowhere when cooking is off; a test run keeps none by default.
+#test
+{
+    Swag.require(Renderer.cookDirectory({}).isEmpty())
+    Swag.require(Renderer.cookDirectory({directory: "cooked"}) == "cooked")
+    Swag.require(Renderer.cookDirectory({directory: "cooked", enabled: false}).isEmpty())
+    Swag.require(Renderer.openCookCache({}) == null)
+}

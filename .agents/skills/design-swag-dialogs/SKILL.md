@@ -29,9 +29,9 @@ Other skills govern the parts around the box:
   ([Make Space Describe Relationships](../build-swag-standard-apps/SKILL.md#make-space-describe-relationships)).
 
 This skill governs the box itself. The measurable half is enforced by
-[`dialogs.charter.swg`](../../../bin/std/modules/gui/src/tests/cases/functional/dialogs.charter.swg),
+[`dialogs.charter.swg`](../../../bin/std/modules/gui/tests/cases/functional/dialogs.charter.swg),
 which builds and measures every predefined box, and by
-[`dialogs.layout.swg`](../../../bin/std/modules/gui/src/tests/cases/golden/dialogs.layout.swg),
+[`dialogs.layout.swg`](../../../bin/std/modules/gui/tests/cases/golden/dialogs.layout.swg),
 which pins what each box fits itself to. A number argued here with no line in those tests will
 drift back within a release.
 
@@ -191,7 +191,7 @@ stacked with `VerticalCenter` are centred as a group and both start on the left 
 
 1. `python tools/tool.py std dm test gui --test-file dialogs.charter.swg --test-file dialogs.layout.swg`,
    plus the test file of the dialog whose behaviour changed.
-2. Review the `dialogs.*` goldens in `bin/std/modules/gui/src/tests/goldens/`, **in Encre and in
+2. Review the `dialogs.*` goldens in `bin/std/modules/gui/tests/goldens/`, **in Encre and in
    Papier, each as a whole screen against its charter picture**, not only the diff. Check: no
    band, no cross, the title on the first line, the primary rightmost, the bottom-left slot empty
    or holding its one quiet control, and one left edge. A golden that changed in a part you did

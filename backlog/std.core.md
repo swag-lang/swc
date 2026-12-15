@@ -373,8 +373,8 @@ acting on an entry that proposes a boundary change.
   jobs according to its load (they complete before its successors start), pins a job to a
   `Swag.Executor`, sets its priority, reports the first failure, rejects cycles when jobs are
   released, and keeps its storage across `reset` so a rebuilt frame graph does not allocate nodes.
-  `src/tests/cases/functional/thread/taskgraph.swg` and the stress case
-  `src/tests/cases/stress/thread/taskgraph.swg` (20 frames of 2 000 random jobs) cover it. Jobs
+  `tests/cases/functional/thread/taskgraph.swg` and the stress case
+  `tests/cases/stress/thread/taskgraph.swg` (20 frames of 2 000 random jobs) cover it. Jobs
   run as `Swag.Work` and a waiting thread helps through `Swag.helpUntil`. A job cannot wait for the
   completion of work outside the graph (a resource load running as another graph), nothing reports
   where the time of a frame went, and the spawn of a job takes the graph mutex.

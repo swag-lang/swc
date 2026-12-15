@@ -5,6 +5,7 @@
 #include "Main/CompilerTagRegistry.h"
 #include "Main/FileSystem.h"
 #include "Main/TaskContext.h"
+#include "Main/WorkspaceLayout.h"
 #include "Support/Core/Utf8Helper.h"
 #include "Support/Os/Os.h"
 #include "Support/Report/Assert.h"
@@ -1246,10 +1247,14 @@ Result CommandLineParser::checkCommandLine(TaskContext& ctx) const
         SWC_RESULT(FileSystem::resolveFile(ctx, moduleFile));
         cmdLine_->moduleFilePath = std::move(moduleFile);
 
-        fs::path sourceDir = cmdLine_->modulePath / "src";
+        fs::path sourceDir = WorkspaceLayout::moduleSourceDirectory(cmdLine_->modulePath);
         Utf8     because;
         if (FileSystem::resolveExistingFolder(sourceDir, because) == Result::Continue)
             cmdLine_->directories.insert(std::move(sourceDir));
+
+        fs::path testDir = WorkspaceLayout::moduleTestDirectory(cmdLine_->modulePath);
+        if (commandReadsModuleTests(cmdLine_->command) && FileSystem::resolveExistingFolder(testDir, because) == Result::Continue)
+            cmdLine_->directories.insert(std::move(testDir));
     }
 
     const fs::path inputBaseDir = commandInputBaseDir(*cmdLine_);

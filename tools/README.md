@@ -293,7 +293,7 @@ python3 tools/tool.py linux-tests std --compiler /absolute/build/devmode/swc.dm 
 The native-only `integration.desktop.chooser` family requires a private session bus, `gdbus`,
 libsystemd and the Python GIO bindings. Start a test-owned bus with
 `dbus-daemon --session --fork --print-address=1 --print-pid=1`, retain its address and PID, and run
-`/usr/bin/python3 bin/std/modules/core/src/tests/fixtures/py/desktop.chooser.peer.py ADDRESS`.
+`/usr/bin/python3 bin/std/modules/core/tests/fixtures/py/desktop.chooser.peer.py ADDRESS`.
 Wait for `READY`, set both `DBUS_SESSION_BUS_ADDRESS` and `SWAG_CHOOSER_PRIVATE_BUS` to that
 address, then run:
 
@@ -617,11 +617,10 @@ if later commands depend on its result. This also applies to the WSLg phases run
 ```
 
 `python tools/tool.py apps smoke` is the bounded startup check of the shipped executable. User journeys belong
-in `<application>/src/tests/cases/journeys/<plan>.swg`, guarded by `#command ==
-Swag.CompilerCommand.Test` and tagged `integration.application.journey`. They use the ordinary
+in `<application>/tests/cases/journeys/<plan>.swg`, tagged `integration.application.journey`. They use the ordinary
 test runner; integration tags keep them out of default headless tests. See
 [the scenario contract](application-scenarios.md) for fixtures, checkpoints, and coverage limits.
-Simulated native pointer and keyboard plans live in `src/tests/cases/desktop/<plan>.swg` and use
+Simulated native pointer and keyboard plans live in `tests/cases/desktop/<plan>.swg` and use
 the `integration.desktop.input` tag.
 
 On Windows, run native scenarios on the normal interactive desktop:
@@ -692,9 +691,9 @@ consumer. Runner option routing, failure propagation, and fixture ordering are c
 | `python3 tools/tool.py package-linux` | Stage built Capture or Scope ELF, sibling libraries, desktop entry and icon in a tar archive |
 | `benchmarks/edit-build-benchmark/run.py` | Compare compilers on clean, unchanged and one-edit `core` builds: wall time, peak memory, identity and an unchanged-compiler noise floor |
 | `std/prism/fit-ltc.py fit` / `std/prism/fit-ltc.py check` | Fit Prism's GGX table of linearly transformed cosines, or check one against brute-force integration (needs numpy and scipy); provenance in `bin/std/modules/prism/src/lighting/tables/README.md` |
-| `std/prism/convert-sponza.py` | Convert McGuire's Crytek Sponza OBJ to Prism's GLB load fixture (needs numpy and Pillow); provenance in `bin/std/modules/prism/src/tests/README.md` |
+| `std/prism/convert-sponza.py` | Convert McGuire's Crytek Sponza OBJ to Prism's GLB load fixture (needs numpy and Pillow); provenance in `bin/std/modules/prism/tests/README.md` |
 
-The golden campaign discovers `golden` tags in module case sources under `src/tests/cases/` and skips workspaces
+The golden campaign discovers `golden` tags in module case sources under `tests/cases/` and skips workspaces
 that declare no golden tests; quoted tags in reference prose do not select a workspace. Its argument forwarding and failure propagation are checked by the Python runner tests.
 
 On Windows, `setup` adds the checkout's `bin/` and `bin/published/windows/` to the user `PATH` and

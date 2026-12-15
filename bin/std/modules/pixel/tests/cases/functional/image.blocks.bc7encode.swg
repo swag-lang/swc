@@ -1,0 +1,180 @@
+#global private
+
+using Swag, Core
+
+// Returns an RGBA8 image of smooth color and alpha gradients with a few hard edges, `width` by
+// `height`, whose texel at row `y` of the buffer (bottom first) depends on its position.
+func gradientImage(width, height: s32)->Image
+{
+    var result = Image.create(width, height, .RGBA8)
+    let texels = result.pixels.storage()
+    for y in height
+    {
+        for x in width
+        {
+            let index = cast(u64, y * width + x) * 4
+            texels[index]     = cast(u8, (x * 255) / Math.max(width - 1, 1))
+            texels[index + 1] = cast(u8, (y * 255) / Math.max(height - 1, 1))
+            texels[index + 2] = (x / 9 + y / 7) % 2 ? 200 : 40
+            texels[index + 3] = cast(u8, 255 - (x + y) * 2 % 256)
+        }
+    }
+
+    return result
+}
+
+// Returns the peak signal-to-noise ratio of `decoded` against `source`, over every channel.
+func psnr(source, decoded: Image)->f64
+{
+    Swag.require(source.width == decoded.width and source.height == decoded.height)
+    var squared = 0_f64
+    let count   = source.pixels.count
+    for index in count
+    {
+        let delta = cast(f64, source.pixels[index]) - cast(f64, decoded.pixels[index])
+        squared += delta * delta
+    }
+
+    if squared == 0
+    {
+        return 99
+    }
+
+    return 10 * Math.log10(255 * 255 / (squared / cast(f64, count)))
+}
+
+// Returns the BC7 mode of the block at `block` of `blocks`: the number of zero bits before the
+// first set one.
+func blockMode(blocks: [..] const u8, block: u64)->u32
+{
+    let first = blocks[block * 16]
+    Swag.require(first != 0, "no block uses the reserved mode")
+    return Math.trailingZeros(cast(u32, first))
+}
+
+// Returns an RGBA8 image of `width` by `height` filled by `texel(x, y, rgba)`, with `y` counted
+// from the top.
+func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
+{
+    var result = Image.create(width, height, .RGBA8)
+    let texels = result.pixels.storage()
+    for y in height
+    {
+        for x in width
+        {
+            var rgba: [4] u8
+            texel(x, y, ref rgba)
+            Memory.copy(texels + cast(u64, (height - 1 - y) * width + x) * 4, rgba.buffer, 4)
+        }
+    }
+
+    return result
+}
+
+// An RGBA image whose sides are not multiples of four encodes to BC7 blocks, top row of blocks
+// first, in the modes the encoder writes, that decode back close to the source in the same
+// orientation.
+#test
+{
+    let image   = gradientImage(67, 33)
+    let encoded = expect CompressedTextureSource.encode(image, .BC7)
+    Swag.require(encoded.format == .BC7 and encoded.width == 67 and encoded.height == 33 and encoded.hasAlpha)
+    Swag.require(encoded.isTopDown() and encoded.data().count == 17 * 9 * 16)
+    for block in 17 * 9
+    {
+        let mode = blockMode(encoded.data(), block)
+        Swag.require(mode == 1 or mode == 3 or mode == 5 or mode == 6 or mode == 7)
+    }
+
+    let decoded = expect encoded.decode()
+    Swag.require(decoded.pixelFormat == .RGBA8)
+    Swag.require(psnr(image, decoded) > 40)
+}
+
+// Opaque blocks made of two gradients that no single line of colors holds, one in each subset of
+// a partition, encode in a two-subset mode close to the source, and stay opaque.
+#test
+{
+    func twoGradients(x, y: s32, rgba: *[4] u8)
+    {
+        // The left half of each block runs red to green, the right half blue to white.
+        let step = cast(u8, (y % 4) * 60 + 10)
+        if x % 4 < 2
+        {
+            deref rgba = [step, 250 - step, 30, 255]
+        }
+        else
+        {
+            deref rgba = [step / 2, step / 2, 240, 255]
+        }
+    }
+
+    let image   = makeImage(16, 8, ref twoGradients)
+    let encoded = expect CompressedTextureSource.encode(image, .BC7)
+    for block in 8
+    {
+        let mode = blockMode(encoded.data(), block)
+        Swag.require(mode == 1 or mode == 3, "a two-subset opaque mode")
+    }
+
+    let decoded = expect encoded.decode()
+    Swag.require(psnr(image, decoded) > 40)
+    for index in 16 * 8
+    {
+        Swag.require(decoded.pixels[index * 4 + 3] == 255)
+    }
+}
+
+// Blocks whose alpha varies apart from their colors encode with a separate line of alpha or two
+// lines of RGBA colors, close to the source.
+#test
+{
+    func crossedRamps(x, y: s32, rgba: *[4] u8)
+    {
+        // Color runs along the rows of a block, alpha down its columns.
+        let across = cast(u8, (x % 4) * 70 + 20)
+        let down   = cast(u8, (y % 4) * 80 + 10)
+        deref rgba = [across, 255 - across, across / 2, down]
+    }
+
+    let image   = makeImage(8, 8, ref crossedRamps)
+    let encoded = expect CompressedTextureSource.encode(image, .BC7)
+    for block in 4
+    {
+        let mode = blockMode(encoded.data(), block)
+        Swag.require(mode == 5 or mode == 7, "a mode for alpha apart from color")
+    }
+
+    let decoded = expect encoded.decode()
+    Swag.require(psnr(image, decoded) > 40)
+}
+
+// A block of one color decodes within one code of it, and RGB images encode as opaque blocks.
+#test
+{
+    var image  = Image.create(8, 4, .RGB8)
+    let texels = image.pixels.storage()
+    for index in 32
+    {
+        texels[index * 3]     = 13
+        texels[index * 3 + 1] = 128
+        texels[index * 3 + 2] = 250
+    }
+
+    let encoded = expect CompressedTextureSource.encode(image, .BC7)
+    let decoded = expect encoded.decode()
+    for index in 32
+    {
+        let pixel = decoded.pixels.toSlice()[index * 4 until index * 4 + 4]
+        Swag.require(Math.abs(cast(s32, pixel[0]) - 13) <= 1 and Math.abs(cast(s32, pixel[1]) - 128) <= 1)
+        Swag.require(Math.abs(cast(s32, pixel[2]) - 250) <= 1 and pixel[3] == 255)
+    }
+}
+
+// An unsupported output format fails before encoding.
+#test
+{
+    var error: Swag.Error
+    discard catch CompressedTextureSource.encode(gradientImage(4, 4), .BC3) into error
+    Swag.require(error.value() is Errors.UnsupportedFormatError)
+}

@@ -1476,11 +1476,11 @@ func printLabel()
 }
 SWC_TEST_END()
 
-SWC_FILESYSTEM_TEST_BEGIN(Workspace_GuardedTestEditReusesProductionDependencies)
+SWC_FILESYSTEM_TEST_BEGIN(Workspace_TestEditReusesProductionDependencies)
 {
-    ApiPublicationTestDirectory directory("GuardedTestCache");
+    ApiPublicationTestDirectory directory("TestFolderCache");
     const fs::path              modules  = directory.path() / "modules";
-    const fs::path              testFile = modules / "consumer" / "src" / "tests" / "test_only.swg";
+    const fs::path              testFile = modules / "consumer" / "tests" / "test_only.swg";
 
     SWC_RESULT(CompilerTestFile::writeText(modules / "provider" / "module.swg", R"(#import("core", location: "swag@std")
 #run
@@ -1510,12 +1510,12 @@ SWC_FILESYSTEM_TEST_BEGIN(Workspace_GuardedTestEditReusesProductionDependencies)
         uint32_t exitCode      = UINT32_MAX;
         if (Os::runProcess(exitCode, Os::getExeFullName(), arguments, directory.path(), &options) == Os::ProcessRunResult::Ok && exitCode == 0)
             return Result::Continue;
-        std::println(stderr, "guarded workspace test failed:\n{}", output);
+        std::println(stderr, "workspace test failed:\n{}", output);
         return Result::Error;
     };
 
     std::string output;
-    SWC_RESULT(CompilerTestFile::writeText(testFile, "#global if #command == Swag.CompilerCommand.Test\n#test { Swag.print(\"CACHE_TEST_ONE\\n\") }\n"));
+    SWC_RESULT(CompilerTestFile::writeText(testFile, "#test { Swag.print(\"CACHE_TEST_ONE\\n\") }\n"));
     SWC_RESULT(test(output));
     if (fs::exists(directory.path() / ".dep"))
     {
@@ -1523,7 +1523,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Workspace_GuardedTestEditReusesProductionDependencies)
         return Result::Error;
     }
 
-    SWC_RESULT(CompilerTestFile::writeText(testFile, "#global if #command == Swag.CompilerCommand.Test\n#test { Swag.print(\"CACHE_TEST_TWO\\n\") }\n"));
+    SWC_RESULT(CompilerTestFile::writeText(testFile, "#test { Swag.print(\"CACHE_TEST_TWO\\n\") }\n"));
     output.clear();
     SWC_RESULT(test(output));
     if (fs::exists(directory.path() / ".dep"))
@@ -1533,16 +1533,17 @@ SWC_FILESYSTEM_TEST_BEGIN(Workspace_GuardedTestEditReusesProductionDependencies)
     }
     if (output.find("module up-to-date: provider") == std::string::npos || output.find("module up-to-date: consumer") == std::string::npos || output.find("CACHE_TEST_TWO") == std::string::npos || output.find("CACHE_TEST_ONE") != std::string::npos || output.find("build ok:") == std::string::npos)
     {
-        std::println(stderr, "guarded test edit rebuilt production or missed the edited native test:\n{}", output);
+        std::println(stderr, "test edit rebuilt production or missed the edited native test:\n{}", output);
         return Result::Error;
     }
 
-    SWC_RESULT(CompilerTestFile::writeText(testFile, "#global if true\n#test { Swag.print(\"CACHE_TEST_TWO\\n\") }\n"));
+    // A Swag source among the test fixtures is data: it is neither compiled nor an input.
+    SWC_RESULT(CompilerTestFile::writeText(modules / "consumer" / "tests" / "fixtures" / "swg" / "broken.swg", "#assert(false)\n"));
     output.clear();
     SWC_RESULT(test(output));
-    if (output.find("module up-to-date: consumer") != std::string::npos)
+    if (output.find("module up-to-date: provider") == std::string::npos || output.find("module up-to-date: consumer") == std::string::npos || output.find("CACHE_TEST_TWO") == std::string::npos)
     {
-        std::println(stderr, "changing the file guard failed to invalidate the production module:\n{}", output);
+        std::println(stderr, "a test fixture was compiled or invalidated the module:\n{}", output);
         return Result::Error;
     }
 

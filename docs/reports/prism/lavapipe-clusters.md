@@ -1,0 +1,286 @@
+# Prism cluster, GPU culling and visibility buffer measurements on Vitrine (lavapipe)
+
+These measurements answer the request in backlog std.prism.012: cut error and page residency
+under camera motion on the close chessboard view of Vitrine, and GPU culling and the visibility
+buffer on the same scene. Every number below comes from lavapipe (Mesa llvmpipe, LLVM 20.1.2,
+256-bit) on a Linux cloud host with 4 cores shared with other work. The load average was 9.6 to
+14.0 during the runs. Prefer the counts (triangles, draws, pages, bytes, frames, pixels). The
+times only compare modes measured in the same run, and even then they are noisy.
+
+## Method
+
+The tagged test
+[vitrinemeasure.swg](../../../bin/std/modules/prism/tests/cases/integration/vitrinemeasure.swg)
+(tag `integration.renderer.vulkan.vitrine`, not in the functional suite) loads
+[transparency-vitrine.glb](../../../bin/std/modules/prism/tests/fixtures/glb/transparency-vitrine.glb).
+It renders 640x360 frames with one sample, shadows on (one directional sun, four cascades),
+screen-space effects and the solar sky off, and validation off. To fit the host memory, every
+image is reduced to at most 512 pixels on a side before upload. The full set decodes to about
+950 MB and the test process was killed without the reduction. This changes shading cost, not
+geometry.
+
+The camera path has 48 frames:
+
+- Frames 0 to 11 approach from the far view (distance 3.8) to the close chessboard view
+  (distance 0.35, pitch 35°), with smoothstep easing.
+- Frames 12 to 35 orbit 90° at the close distance.
+- Frames 36 to 47 pull back to the far view at yaw 28°.
+
+The test compares three cluster states:
+
+- **classic**: the same streamed renderer with `clustersFailed` set on every paged primitive.
+  This selects the classic level chain.
+- **clusters**: the default cluster path.
+- **clusters-cold**: the cluster path with an empty cook directory, timed only from upload to
+  the first settled far view.
+
+For each frame the test reads the current frame slot's draw lists:
+
+- It counts camera triangles, cluster draws, instances and shadow triangles.
+- It counts resident pages, bytes, pages loaded and evicted, and bytes read from the cook files.
+- It measures the worst projected error of what was drawn. For a cluster draw this is
+  `MeshClusterDag.projectedError` of its group in the camera view. For a classic draw it is the
+  level error times the screen measure of its instance.
+
+The threshold is 1 pixel. Settled views (frames 5, 11, 24 and 35, each pumped until the loader
+is idle) must have a cluster error of at most the level error. The jump test renders the far
+view, settles it, then cuts directly to the close view and counts frames until the loader is
+idle.
+
+The culling part renders the same path on a non-streamed upload (86 instances) four ways:
+
+- `cpu`: GPU culling off.
+- `gpu`: `gpuCulling` with `gpuOcclusion` and `gpuShadowCulling`.
+- `gpu-frustum`: `gpuCulling` without occlusion.
+- `visibility`: `visibilityBuffer` on.
+
+Each run has 3 warm-up frames, then the view state is restarted. The test requires the `gpu` and
+`gpu-frustum` images to equal the `cpu` images exactly on every frame. It reports pixel
+differences for the visibility buffer. Job times are CPU medians over 48 frames. Pass times are
+GPU timestamp medians, which on lavapipe are CPU time too.
+
+## Commands
+
+From the repository root, with a Linux Release compiler built from the measured revision:
+
+```
+SWAG_PRISM_VALIDATION=0 python3 tools/tool.py linux-tests std --compiler <release swc> \
+    --build-cfg release --module prism --execution native \
+    --test-file vitrinemeasure.swg --test-tag integration.renderer.vulkan.vitrine \
+    --output-dir <new directory>
+```
+
+The linux-tests command selects lavapipe for tags starting with `integration.renderer.vulkan`.
+One run takes about 9.5 minutes on this host. The test writes every value as a `measure ...`
+line to the test log. The tables below come from two complete runs at commit bd8a177b. Where
+the runs differ, the table gives both values or a range.
+
+## Which primitives use clusters
+
+`MeshPageCook` builds a hierarchy for a static primitive of at least 32,768 triangles. Of the 53
+streamed primitives in Vitrine, 11 qualify: two champagne bottles and the chess king, queen,
+board, pawn bodies and bishops. The castles have 30,528 triangles and stay below the threshold.
+The cook directory holds 44 files, 85,226,038 bytes in all. With deferred images, loading took
+82 ms.
+
+## Cook time and size
+
+Cook times come from a single thread inside the test. They vary by 10 to 20% between runs and
+between identical meshes. The sizes are exact. "L0 ratio" is the level-0 bytes of the hierarchy
+over the classic finest level. "Root" is the page that always stays resident.
+
+| Primitive | Triangles | Classic levels | Classic ms | Hierarchy ms | Groups | Clusters | Classic MB | Hierarchy MB | L0 ratio | Root MB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ChampagneBottles 0 | 107,616 | 7 | 256 | 268 | 147 | 1,165 | 8.53 | 12.19 | 1.34 | 0.15 |
+| ChampagneBottles 1 | 93,024 | 7 | 199 | 174 | 132 | 991 | 7.43 | 9.37 | 1.25 | 0.13 |
+| King (x2) | 40,480 | 5 | 60–73 | 99–114 | 53 | 440 | 4.76 | 6.11 | 1.28 | 0.54 |
+| Queen (x2) | 34,368 | 6 | 52–57 | 74–87 | 48 | 381 | 3.41 | 4.66 | 1.36 | 0.20 |
+| Chessboard | 92,416 | 3 | 178 | 272 | 91 | 936 | 15.64 | 17.96 | 1.24 | 5.00 |
+| Pawn body (x2) | 47,232 | 7 | 86–102 | 87–94 | 64 | 504 | 3.90 | 5.48 | 1.34 | 0.08 |
+| Bishop (x2) | 74,768 | 7 | 138 | 115–130 | 100 | 802 | 6.43 | 8.95 | 1.34 | 0.19 |
+
+Over the 11 primitives, the classic chains total 68.6 MB and the hierarchies 89.9 MB.
+The cluster hierarchies are 31% larger, and the pack stores both. The hierarchy's level 0 is
+24 to 36% larger than the classic finest level, because of per-cluster bounds, cones and
+page-local vertex copies. The chessboard is unusual in two ways. Its classic chain stops at 3
+levels, and its root page is 5.0 MB. That page stays resident whenever the board is visible.
+
+## Upload and settle
+
+| Run | Upload to settled far view | Frames | Bytes read |
+| --- | ---: | ---: | ---: |
+| clusters-cold (cook included) | 19.8–21.0 s | 185–196 | 79.7 MB |
+| classic, warm cook | 9.5–10.4 s | 7–9 | 25.0 MB |
+| clusters, warm cook | 9.5–10.4 s | 7–9 | 25.0 MB |
+
+The renderer holds 900 groups and 7,346 clusters for the 11 hierarchies. The far view draws no
+cluster: at that distance every paged primitive takes its classic coarse level.
+
+## Camera path
+
+Selected frames of run 1, classic against clusters. The triangle counts cover camera draws only.
+"Read" is bytes read from cook files during that frame. "Pages" is resident groups, and
+"Loads/evictions" are group pages in that frame.
+
+| Frame | Distance | Yaw | Classic tris | Cluster tris | Cluster draws | Instances | Classic error px | Cluster error px | Classic read MB | Cluster read MB | Classic resident MB | Cluster resident MB | Pages | Loads/evictions |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 0 | 3.63 | 0 | 193,881 | 193,881 | 0 | 0 | 0.69 | — | 0.00 | 0.00 | 19.2 | 24.2 | 1 | 0/0 |
+| 6 | 0.86 | 0 | 237,227 | 237,227 | 0 | 0 | 2.13 | — | 12.85 | 19.71 | 23.1 | 23.1 | 0 | 0/0 |
+| 7 | 0.65 | 0 | 358,763 | 330,655 | 171 | 1 | 1.30 | 1.32 | 14.25 | 11.54 | 36.0 | 40.3 | 3 | 3/0 |
+| 8 | 0.51 | 0 | 373,563 | 340,662 | 290 | 4 | 504.4 | 81.5 | 6.32 | 19.36 | 38.0 | 47.9 | 44 | 41/0 |
+| 9 | 0.42 | 0 | 478,005 | 293,826 | 528 | 5 | 0.95 | 1.25 | 1.89 | 9.31 | 56.5 | 61.5 | 162 | 118/0 |
+| 11 | 0.35 | 0 | 532,097 | 291,989 | 582 | 7 | 0.99 | 1.01 | 0.00 | 0.08 | 58.4 | 70.1 | 210 | 15/7 |
+| 14 | 0.35 | 3.9 | 538,001 | 292,713 | 618 | 9 | 0.99 | 11.5 | 0.00 | 1.16 | 58.4 | 71.1 | 220 | 2/1 |
+| 24 | 0.35 | 50.6 | 528,199 | 274,921 | 454 | 7 | 0.89 | 77.3 | 0.78 | 2.19 | 58.4 | 58.4 | 177 | 2/11 |
+| 31 | 0.35 | 83.3 | 499,581 | 287,736 | 607 | 8 | 1.01 | 61.9 | 1.42 | 2.18 | 58.2 | 61.2 | 199 | 28/1 |
+| 35 | 0.35 | 90.0 | 517,243 | 264,485 | 451 | 7 | 0.96 | 1.00 | 0.00 | 0.10 | 59.9 | 59.5 | 179 | 0/0 |
+| 39 | 0.65 | 73.9 | 389,223 | 340,529 | 76 | 1 | 0.75 | 0.99 | 0.00 | 0.00 | 54.6 | 43.9 | 30 | 1/114 |
+| 40 | 0.86 | 66.7 | 356,447 | 305,221 | 0 | 0 | 0.71 | — | 0.00 | 8.21 | 41.6 | 38.8 | 1 | 0/29 |
+| 47 | 3.80 | 28.0 | 203,369 | 203,369 | 0 | 0 | 0.62 | — | 0.00 | 0.00 | 19.6 | 19.6 | 0 | 0/0 |
+
+The clusters engage between distances 0.86 and 0.65, on 1 to 9 instances. Path totals over 48 frames, for both runs:
+
+| Path total | Classic | Clusters |
+| --- | ---: | ---: |
+| Bytes read | 42.8 MB | 121.8–123.9 MB |
+| Group pages loaded / evicted | — | 444 / 445 |
+| Frames with drawn error above 1.05 px | 4 | 25 |
+| Worst drawn error | 504 px (frame 8) | 81.5–103 px |
+| Bytes read in the orbit (frames 12–35) | 3.5 MB | 28.9 MB |
+| Group loads / evictions in the orbit | — | 191 / 222 |
+| Median camera triangles in the orbit | 526,333 | 277,578 |
+| Median shadow triangles in the orbit | 943,904 | 770,101 |
+| Median recorded draws in the orbit | 265 | about 656 |
+
+## Settled views
+
+Each view is pumped until the loader is idle.
+
+| Frame | Classic tris | Cluster tris | Cluster draws | Pages | Classic shadow tris | Cluster shadow tris | Classic resident MB | Cluster resident MB |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 248,483 | 248,483 | 0 | 16 | 525,679 | 431,499 | 31.8 | 32.4 |
+| 11 (close) | 532,097 | 292,949 | 587 (7 instances) | 212 (27.6 MB) | 1,134,076 | 949,699 | 58.4 | 73.2 |
+| 24 | 520,291 | 266,841 | 453 | 178 | — | — | — | — |
+| 35 | 509,335 | 254,037 | 453 | 184 | — | — | — | — |
+
+Once settled, the cut is within threshold: the worst cluster error is 0.988 to 0.998 px. At the
+close view the cut draws 45% fewer camera triangles than the classic chain at the same error
+bound (292,949 against 532,097) and 16% fewer shadow triangles. Even at frame 5, where no
+cluster is drawn for the camera, shadow cascades already use clusters (431,499 against 525,679
+shadow triangles). Resident memory is 25% higher at the close view, because the root pages and
+the refined groups add to the classic coarse levels kept for the shadow and far views.
+
+## Jump from the far view to the close view
+
+| Mode | Frames to idle loader | First-frame drawn error | Bytes read (frame 0 + rest) |
+| --- | ---: | --- | ---: |
+| Classic | 3 | 4,656 px (coarse board) | 31.3 + 7.3 MB |
+| Clusters | 4 | 2.26 px on 147 cluster draws, 23 px on classic draws not yet refined; within 1 px from frame 1 | 23.7 + 28.7 MB |
+
+The cluster path recovers the error much faster, because the root and coarse groups are
+already resident and the coarsest cut is already close. It still reads more in total.
+
+## GPU culling (86 instances, not streamed)
+
+The `gpu` and `gpu-frustum` images were identical to `cpu` on all 48 frames, in both runs.
+
+| Mode | Median draws recorded (range) |
+| --- | --- |
+| cpu | 260 (240–284) |
+| gpu-frustum | 335.5 |
+| gpu (with occlusion) | 375.5 |
+| visibility | 243 |
+
+On 86 instances, GPU culling records more draw commands. Each bucket gets one indirect draw per
+pass, and occlusion adds a second phase, whereas CPU culling only records visible draws.
+Occlusion drew 42 to 61 instances in the first phase. The second phase added 28 instances over
+all 48 frames, at most 4 in one frame, and only during the orbit and pull-back. Vitrine has
+little opaque occlusion from these views.
+
+CPU job medians in ms (two runs):
+
+| Job | cpu | gpu |
+| --- | --- | --- |
+| prepare draws | 0.0131 / 0.0135 | 0.0083 / 0.0087 |
+| lights/shadow culling | 0.0040 / 0.0048 | 0.0025 / 0.0026 |
+| lights/light upload | 0.0118 / 0.0136 | 0.0029 / 0.0031 |
+| draw slots | 0.0031 / 0.0033 | 0.0164 / 0.0164 |
+| cull | 0.003 | 0.003 |
+| record | 0.22 | 0.24–0.25 |
+
+The CPU side saves only microseconds at this instance count. The "draw slots" job pays for
+writing the GPU cull input.
+
+GPU pass medians in ms (lavapipe):
+
+| Pass | Time |
+| --- | --- |
+| instance culling | 0.19–1.1 (gpu-frustum 0.23–3.3) |
+| shadow culling | 0.13–0.20 |
+| occlusion depth pyramid (3 a frame) | 0.14–0.83 |
+| instance occlusion | 0.08 |
+| depth prepass, second phase | 0.22 |
+| depth prepass | about 180–190 in all modes |
+| forward | 363–385 |
+| shadow (per cascade) | 284–316 |
+
+The culling passes are below 1% of a lavapipe frame. Shading dominates.
+
+GPU culling cannot run on the cluster path today. `Renderer.cullFilter` disables it whenever
+images or meshes stream, so this part had to use a plain upload. With GPU culling on, the frame
+triangle statistics count only CPU draws.
+
+## Visibility buffer
+
+Run on the same plain upload and path, against the `cpu` forward run:
+
+| Pass | Forward | Visibility buffer |
+| --- | ---: | ---: |
+| depth prepass / visibility pass | 180–189 ms | 237–340 ms |
+| depth copy | — | 3.0–3.3 ms |
+| forward (opaque) | 363–365 ms | 75–108 ms |
+| shadow (per cascade) | 284–316 ms | 183–248 ms |
+
+The visibility pass costs more than the depth prepass on lavapipe. The opaque forward pass then
+falls by a factor of 3.4 to 4.8, so the opaque total drops from about 545 ms to about 320 to
+450 ms. The shadow passes record the same work in both modes, so their difference is load noise.
+
+Image difference against forward per frame, 230,400 pixels:
+
+| Statistic | Median frame | Worst frame |
+| --- | ---: | ---: |
+| Differing pixels | 87,804 | 107,428 |
+| Pixels beyond 8 codes | — | 994 |
+| Largest channel difference | — | 197 codes |
+| Mean absolute difference per channel | 0.36 codes | 0.48 codes |
+
+Most differing pixels are off by a code or two. This is consistent with the gradient
+difference (analytic against quad derivatives) found on the smaller fixtures in std.prism.028.
+The test does not locate the large differences in the image.
+
+## Findings
+
+- The cut does what it is meant to do once settled. At the close chessboard view it draws 45%
+  fewer camera triangles than the classic chain at a 1 px bound, and the worst settled cluster
+  error is below 1 px.
+- Under motion, page churn without memory pressure dominates. `pumpMeshPages` drops a group as
+  soon as no view wants it, with no recency. With 60 to 73 MB resident against a 512 MB budget,
+  the orbit evicts 222 groups and reloads 191, and reads 8 times what the classic chain reads.
+  Keeping unwanted groups until the budget needs the space (LRU) should remove most of these
+  reads.
+- During motion the drawn error spikes to 11 to 103 px for 25 of 48 frames. The frame draws the
+  resident parents while the children load. The classic path is within 1 px in all but 4 frames,
+  but its worst frame (504 px) is worse.
+- Clusters raise recorded draws about 2.5 times (about 656 against 265 in the orbit), one draw
+  per cluster run. This is the case for the multi-draw and GPU cut work in std.prism.012.
+- The chessboard's root page is 5.0 MB, and its classic chain has only 3 levels. A large flat
+  mesh simplifies poorly under the current error bound.
+- GPU culling and occlusion are exact but do not pay off at 86 instances. Occlusion culls almost
+  nothing on Vitrine. They cannot combine with mesh streaming or clusters yet.
+- No renderer defect was found. The renderer source is unchanged.
+
+## Not done
+
+- Sponza was not measured.
+- No GPU other than lavapipe was available, so every time above is a CPU rasterizer time
+  under load.

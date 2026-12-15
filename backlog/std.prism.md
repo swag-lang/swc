@@ -314,6 +314,23 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   measured scene keeps many holes.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
+- Evidence (lavapipe, 4 shared cores, load 10 to 14, 640x360, [report](../docs/reports/prism/lavapipe-clusters.md),
+  test `vitrinemeasure.swg`, tag `integration.renderer.vulkan.vitrine`): 11 of the 53 streamed
+  primitives of Vitrine cook a hierarchy (the castles, 30,528 triangles, miss the threshold);
+  the hierarchies take 89.9 MB against 68.6 MB for the classic chains, and the chessboard's root
+  page alone is 5.0 MB. Settled at the close chessboard view the cut draws 292,949 camera
+  triangles against 532,097 classic, with the worst cluster error at 0.99 px. Over a 48-frame
+  approach, orbit and pull-back it reads 122 to 124 MB against 42.8 MB classic: groups are
+  dropped as soon as no view wants them, so the orbit loads 191 and evicts 222 groups with
+  60 to 73 MB resident against a 512 MB budget. The drawn error exceeds 1.05 px in 25 frames
+  (worst 82 to 103 px while children load) against 4 classic frames (worst 504 px). Recorded
+  draws rise from 265 to about 656. A far-to-close jump settles in 4 frames against 3, within
+  1 px from the second frame.
+- Evidence (same report, 86 instances, plain upload): `gpuCulling` with and without
+  `gpuOcclusion` draws images identical to the CPU path on all 48 frames, but records more draws
+  (375.5 and 335.5 against 260 at the median). The second occlusion phase adds 28 instances over
+  48 frames, and CPU jobs change by microseconds. GPU culling does not run with streamed meshes,
+  so it was measured apart from the cluster path.
 - Related: std.prism.010
 
 ### std.prism.013 — Draw alpha modes and vertex colors (done)
@@ -3702,6 +3719,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   by its bucket and its index in the bucket's visible list, so that both settings combine.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
+- Evidence (visibility buffer on Vitrine, lavapipe, 4 shared cores, load 10 to 14, 640x360,
+  48 frames, [report](../docs/reports/prism/lavapipe-clusters.md)): the visibility pass took
+  237 to 340 ms plus 3 ms of depth copy against 180 to 189 ms for the depth prepass, and the
+  forward pass fell from 363 to 365 ms to 75 to 108 ms. Against forward, a median frame differs
+  in 87,804 of 230,400 pixels (mean 0.36 codes per channel), and the worst in 107,428 pixels,
+  994 beyond 8 codes, at most 197 codes.
 - Related: std.prism.020, std.prism.022
 
 ### std.prism.030 — Ground the Vulkan backend on generated bindings and a shader toolchain

@@ -3,9 +3,10 @@
 using Core, Core.Math
 
 // Returns a renderer of the uploaded `scene` that streams its meshes from the packs it cooks into
-// `directory`, culls on the GPU when `gpuCulling` is set, and draws without the screen-space
-// passes or shadows, with a linear output.
-func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCulling: bool, levelError: f32)->Renderer
+// `directory`, culls on the GPU when `gpuCulling` is set, draws its opaque surfaces through the
+// visibility buffer when `visibility` is set, and draws without the screen-space passes or
+// shadows, with a linear output.
+func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCulling: bool, levelError: f32, visibility = false)->Renderer
 {
     var result = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
     result.settings.toneMapper          = .Clamp
@@ -13,6 +14,8 @@ func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCu
     result.settings.solarSky.enabled    = false
     result.settings.shadows.enabled     = false
     result.settings.gpuCulling          = gpuCulling
+    result.settings.visibilityBuffer    = visibility
+    result.settings.samples             = visibility ? 1 : result.settings.samples
     expect result.upload(scene)
     result.setMeshLevelError(levelError)
     result.setMeshLevelFade(0)
@@ -97,4 +100,87 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
     }
 
     Console.printf("cluster draws: % clusters drawn by the CPU, the same pixels from the GPU's cut; % clusters resident from the GPU's demand, % from the CPU's\n", drawn, resident, measured)
+}
+
+// Returns how many pixels of `a` and `b` differ, and the largest difference of one channel.
+func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
+{
+    var result: #returntype
+    for y in a.height
+    {
+        for x in a.width
+        {
+            let left  = a.pixelColor(x, y)
+            let right = b.pixelColor(x, y)
+            let red   = Math.abs(cast(s32, left.r) - right.r)
+            let green = Math.abs(cast(s32, left.g) - right.g)
+            let blue  = Math.abs(cast(s32, left.b) - right.b)
+            let most  = Math.max(red, Math.max(green, blue))
+            if most
+            {
+                result.pixels += 1
+                result.largest = Math.max(result.largest, most)
+            }
+        }
+    }
+
+    return result
+}
+
+// Through the visibility buffer, the clusters the GPU cuts are drawn into the buffer and resolved
+// there, from up close and from afar: the frame matches the one whose clusters the CPU cuts and
+// draws one by one through the same buffer, and the forward frame of the GPU's cut.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount or not gpu.features().primitiveIds
+    {
+        Console.printf("cluster draws through the visibility buffer: no indirect draws with a count or primitive identifiers\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let cameras: [2] OrbitCamera = [{target: {0, 0, 0}, distance: 0.12, sceneRadius: 2, pitch: Angle.fromDegrees(75)},
+                                    {target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(40)}]
+    let errors: [2] f32 = [0, 1]
+    let gpuCut = func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0
+    for camera, index in cameras
+    {
+        var cpu      = clusterRenderer(gpu, ref scene, directory.toString(), false, errors[index], true)
+        let expected = drawClusters(gpu, ref cpu, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+        Swag.require(cpu.meshStreamingStats().drawnRegions > 0, "the CPU draws no cluster: the test shows nothing")
+
+        var forward = clusterRenderer(gpu, ref scene, directory.toString(), true, errors[index])
+        forward.settings.samples = 1
+        let shaded  = drawClusters(gpu, ref forward, ref world, camera, target, 4, gpuCut)
+
+        var onGpu   = clusterRenderer(gpu, ref scene, directory.toString(), true, errors[index], true)
+        let image   = drawClusters(gpu, ref onGpu, ref world, camera, target, 4, gpuCut)
+        let culling = ref onGpu.viewState.gpuCulling
+        Swag.require(culling.clusters and culling.buckets.count > 0, "the GPU cuts no cluster through the visibility buffer")
+        Swag.require(livePasses(ref onGpu, "visibility") == 1 and livePasses(ref onGpu, "depth prepass") == 0)
+        for bucket in culling.buckets
+        {
+            Swag.require(bucket.resolve != PipelineCache.Missing, "a bucket of clusters is not resolved")
+        }
+
+        let againstCpu     = pixelDifference(expected, image)
+        let againstForward = pixelDifference(shaded, image)
+        Console.printf("cluster draws through the visibility buffer, camera %: % pixels differ from the CPU's cut by at most % codes, % from the forward frame by at most %\n",
+                       index, againstCpu.pixels, againstCpu.largest, againstForward.pixels, againstForward.largest)
+        Swag.require(againstCpu.largest <= 4 and againstCpu.pixels * 200 <= 96 * 96)
+        Swag.require(againstForward.largest <= 4 and againstForward.pixels * 200 <= 96 * 96)
+    }
 }

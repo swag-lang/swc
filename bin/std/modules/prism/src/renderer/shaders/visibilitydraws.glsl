@@ -6,7 +6,7 @@
 // culled on the GPU, as Prism.VisibilityDraw packs it.
 struct VisibilityDraw
 {
-    uint instance;      // Draw record of its instance; unused for a bucket.
+    uint instance;      // Draw record of its instance; for a bucket, the word of the culled buffer where its slots start.
     uint material;      // Material record.
     uint vertices;      // Buffer table entries of the first vertex stream, of the indices and of the second stream.
     uint indices;
@@ -16,9 +16,12 @@ struct VisibilityDraw
     uint firstChunk;    // First chunk of its triangles in a software-rasterized frame.
     uint triangles;     // Triangles of its primitive.
     uint flags;         // VisibilityMirrored, VisibilityDoubleSided.
-    uint firstEntry;    // Of a bucket, its first entry in the lists of the culled buffer.
-    uint unused;
+    uint firstEntry;    // Of a bucket, the first identifier of its instances or clusters past the CPU draws.
+    uint commands;      // Of a bucket of clusters, the word of the culled buffer where the arguments of its draws start; zero otherwise.
 };
+
+// Identifiers past the CPU draws of one block of the lookup of their bucket (Prism.VisibilityPass.LookupBlock).
+const uint VisibilityLookupBlock = 64u;
 
 const uint VisibilityMirrored    = 1u;     // Front faces wind clockwise on screen.
 const uint VisibilityDoubleSided = 2u;     // Back faces are drawn.

@@ -220,6 +220,7 @@ internal struct FrameDraws
     deformation:     DeformationFrame             // The joint matrices and morph weights the deformed draws read.
     culled:          CulledDraws                  // The opaque draws culled on the GPU, drawn after `keys` ([[GpuCulling]]).
     visibilityDraws: u32 = 0                     // Entry of what the visibility-buffer resolve reads of each draw, zero for none.
+    visibilityBlocks: u32 = 0                    // Entry of the bucket of each block of the identifiers past the CPU draws ([[VisibilityPass]]).
     visibilityGroups: [..] const u32 = []        // Pipelines of the resolve permutations of the visibility buffer.
     visibilityChunks: u32 = 0                    // Entry of the draw position of each chunk of a software-rasterized visibility buffer.
     softwareRaster:   bool                       // Whether the visibility buffer rasterizes its small triangles in software ([[VisibilityRaster]]).

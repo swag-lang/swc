@@ -506,3 +506,16 @@ focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.
   versus 5.90 ms (12-run medians in ABBA order). The triangle, lock and
   quadric fingerprints matched at all three sizes. The standard wave
   test kept its classic, hierarchy and page pack fingerprints.
+
+## Repeated attributes on split vertices
+
+- Compare attributes to the first vertex at a position and walk a bounded
+  list of distinct alternatives before using the full hash table. Vertices
+  with matching attributes still select the first local index. A regression
+  test covers four and ten different UVs at one position, including repeats
+  after falling back to the hash table.
+- On the two primitives of `rendering/teacup.gltf` (49,944 and 34,608
+  vertices), preparation from welding through initial quadrics took 3.31
+  versus 4.29 ms and 2.16 versus 2.84 ms. Each comparison used 20 runs
+  per version in ABBA order. All four-run groups improved. The triangle
+  hashes stayed `15650924357255588425` and `17018155918736357170`.

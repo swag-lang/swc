@@ -3715,6 +3715,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the staged copy of each list's data are gone, and a pipeline whose stages declare any other
   resource fails to create. Tracked lists now move only the resources their commands name: they
   cannot see what shaders read through the tables.
+- Evidence: on Intel Arc, a 320-pixel Swag Scope preview of an opaque quad lost 288 interior
+  pixels of coverage with four samples and none with one. Both fresh and reused renderers showed
+  horizontal holes in the Khronos gallery with multisampling. Scope previews use one sample.
+  The existing `integration/sceneresolve.swg` test read the background red value at a fully covered
+  pixel when two passes with a custom resolve shared one submission.
+- Outcome (custom resolve): use `VK_ACCESS_2_SHADER_READ_BIT` for the fragment shader's read of
+  the multisampled attachment on Vulkan. Intel Arc now reads the latest pass's samples, with the
+  original pipeline stages and image layouts. The edge tests pass and a new 320-pixel Prism
+  regression checks every interior pixel of an opaque quad across two frames. Before the fix,
+  this test lost coverage at 416 interior pixels.
 - Next: write the lighting passes against this contract (std.prism.023). Make the tracked
   submissions outside the render graph explicit (the environment baker, the picking frame of
   `Renderer`, and the device tests that rely on tracking), then remove the tracked-list path. Stream textures and meshes through `UploadRing`

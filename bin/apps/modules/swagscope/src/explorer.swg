@@ -579,9 +579,9 @@ impl Explorer
                 explorer.fillBreadcrumbMenu(index, menu)
             }
 
-            .breadcrumb.sigFillOverflowMenu += func|explorer = me|(_, menu)
+            .breadcrumb.sigFillOverflowMenu += func(_, menu)
             {
-                explorer.fillPlacesOverflowMenu(menu)
+                menu.addItem(ViewerCommands.Places)
             }
 
             .breadcrumb.hookOnEvent = func|explorer = me|(_, evt)
@@ -2132,14 +2132,6 @@ impl Explorer
         }
     }
 
-    // Ends the overflow menu of the address with the page of the places: the home, which lists
-    // the pinned and known folders, the drives and the folders explored lately.
-    private mtd fillPlacesOverflowMenu(menu: *MenuCtrl)
-    {
-        menu.addSeparator()
-        menu.addItem(ViewerCommands.Places)
-    }
-
     mtd goBack()
     {
         if .history.canGoBack()
@@ -2322,16 +2314,17 @@ impl Explorer
                 continue
             }
 
-            entry.texture       = #move old.texture
-            old.texture         = {}
-            entry.framing       = #move old.framing
-            entry.mosaic        = #move old.mosaic
-            entry.duration      = old.duration
-            entry.movie         = #move old.movie
-            entry.music         = #move old.music
-            entry.technical     = #move old.technical
-            entry.attempted     = old.attempted
-            entry.onlinePending = old.onlinePending
+            entry.texture        = #move old.texture
+            old.texture          = {}
+            entry.framing        = #move old.framing
+            entry.previewFailure = old.previewFailure
+            entry.mosaic         = #move old.mosaic
+            entry.duration       = old.duration
+            entry.movie          = #move old.movie
+            entry.music          = #move old.music
+            entry.technical      = #move old.technical
+            entry.attempted      = old.attempted
+            entry.onlinePending  = old.onlinePending
         }
 
         .clearTextures()
@@ -3437,10 +3430,11 @@ impl Explorer
         .clearTextures()
         for ref entry in .entries
         {
-            entry.attempted     = false
-            entry.onlinePending = false
-            entry.movie         = {}
-            entry.music         = {}
+            entry.attempted      = false
+            entry.onlinePending  = false
+            entry.previewFailure = .None
+            entry.movie          = {}
+            entry.music          = {}
         }
 
         .showMediaInfo()
@@ -3618,6 +3612,11 @@ impl Explorer
         preview.online       = online
         preview.folderMosaic = .showsFolderMosaic(entry)
         entry.attempted      = true
+        if not opening
+        {
+            entry.previewFailure = .None
+        }
+
         if online
         {
             entry.onlinePending = false
@@ -3802,6 +3801,11 @@ impl IWnd for Explorer
 
                 if current
                 {
+                    if not preview.opening
+                    {
+                        .entries[preview.index].previewFailure = preview.failure
+                    }
+
                     if not preview.opening and preview.durationHint
                     {
                         .entries[preview.index].duration = preview.durationHint
@@ -3833,6 +3837,7 @@ impl IWnd for Explorer
                         let uploaded = .app().renderer.addImage(preview.image)
                         if not uploaded.isValid()
                         {
+                            .entries[preview.index].previewFailure = .Error
                             .requestPreview()
                             return
                         }
@@ -4381,7 +4386,7 @@ impl ExplorerGrid
         }
 
         content.badge       = badge
-        content.placeholder = ext
+        content.placeholder = entry.previewFailure == .None ? ext : thumbnailFailureLabel(entry.previewFailure)
 
         // A file without a picture draws the shape of its kind, filled with what was read of it.
         // An album cover keeps its blank sleeve.
@@ -4504,6 +4509,8 @@ impl ExplorerGrid
         result.text   = entry.excerpt
         result.title  = entry.title
         result.byline = entry.byline
+        result.remark = thumbnailFailureLabel(entry.previewFailure)
+        result.faded  = result.remark.count != 0
         switch key
         {
         case "image":

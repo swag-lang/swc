@@ -196,7 +196,8 @@ using Core, Pixel, Gui
     let source = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-broken-%.glb", Guid64.random()))
     discard expect File.writeAllText(source, "not a scene")
     defer catch File.delete(source)
-    let key = expect ThumbnailCache.key(source)
+    let settings = ThumbnailSettings.cacheIdentity("", source)
+    let key      = expect ThumbnailCache.key(source, settings: settings)
     defer catch File.delete(key)
 
     var first: ExplorerPreview
@@ -206,14 +207,14 @@ using Core, Pixel, Gui
     host.pump()
     Swag.require(not first.image.isValid() and first.service.ready)
     let remembered = ThumbnailCache.read(key)
-    Swag.require(previewFailed(ref remembered))
+    Swag.require(first.failure == .Error and cachedThumbnailFailure(ref remembered) == .Error)
 
     var second: ExplorerPreview
     second.path = source
     second.start(ref host.surfaceWnd)
     second.wait()
     host.pump()
-    Swag.require(not second.image.isValid() and not second.service.ready)
+    Swag.require(not second.image.isValid() and not second.service.ready and second.failure == .Error)
 
     // Once the file changes, it is tried again.
     discard expect File.writeAllText(source, "still not a scene, but another one")
@@ -223,7 +224,7 @@ using Core, Pixel, Gui
     third.wait()
     host.pump()
     Swag.require(third.service.ready)
-    catch File.delete(expect ThumbnailCache.key(source))
+    catch File.delete(expect ThumbnailCache.key(source, settings: settings))
 }
 
 // A cached frame stays a worker fallback while final artwork is due. Once a provider result

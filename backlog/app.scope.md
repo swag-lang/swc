@@ -177,15 +177,12 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 ### app.scope.029 — Fill the remaining Explorer specimens from cheap reads
 
 - Evidence: a tile without a picture now draws `FileTile.Specimen`, filled by `probeEntry` in
-  `explorerlisting.swg`. Five parts of the agreed design still have nothing to read: a film's
+  `explorerlisting.swg`. Four parts of the agreed design still have nothing to read: a film's
   length and proportions before its thumbnail (MP4 `mvhd`/`tkhd`, Matroska `Info`), a glTF
-  model's triangle count from its accessors, a typeface drawn in its own face, the name of a
-  binary signature (`Viewers.Binary.signatureName` needs a whole `BinaryImage`), and the reason a
-  thumbnail was refused (too large or unreadable), which `Specimen.remark` and `faded` can show
-  once the thumbnail service reports it.
-- Next: read the film header and the glTF accessor counts in bounded head reads, and carry the
-  failure reason from `ThumbnailService` to the entry.
-- Done when: each of those specimens shows its measure or reason, and a listing of a large
+  model's triangle count from its accessors, a typeface drawn in its own face, and the name of a
+  binary signature (`Viewers.Binary.signatureName` needs a whole `BinaryImage`).
+- Next: read the film header and the glTF accessor counts in bounded head reads.
+- Done when: each of those specimens shows its measure, and a listing of a large
   folder reads no more than a few kilobytes per probed file.
 
 ### app.scope.030 — Group Explorer tiles under sticky headers

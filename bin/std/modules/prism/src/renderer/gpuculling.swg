@@ -174,7 +174,11 @@ struct CullBucket
     secondArguments: u32     // Word where the arguments of its second list start, with occlusion.
     chunk:           u32 = ClusterPagePool.NoChunk     // For clusters the GPU cut, the chunk of the page pool they draw from.
     count:           u32     // For clusters, the word holding the count of its draws,
-    capacity:        u32     // and the most draws it holds.
+    capacity:        u32     // and the most draws it holds,
+    meshRecord:      u32     // and the word of the arguments of its mesh task draw.
+    meshDepth:       u32 = PipelineCache.Missing     // For clusters drawn through the mesh stages, in `Renderer.meshPipelines`, in the depth prepass,
+    meshShading:     u32 = PipelineCache.Missing     // and in the opaque forward pass,
+    meshBuffers:     [3] u32                         // with the storage entries of the chunk's vertices, indices and extras for the frame.
 }
 
 // The draws a frame culls on the GPU, as its passes record them ([[FrameDraws]]).
@@ -554,6 +558,16 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
         case .GBuffer:    drawn = bucket.gbuffer
         case .Visibility: drawn = bucket.visibility
         default:          break
+        }
+
+        // Clusters the mesh stages draw read the cut's draws themselves.
+        let meshed = pass == .Depth ? bucket.meshDepth : (pass == .Opaque ? bucket.meshShading : PipelineCache.Missing)
+        if bucket.chunk != ClusterPagePool.NoChunk and meshed != PipelineCache.Missing
+        {
+            commands.setPipeline(renderer.meshPipelines.handle(meshed))
+            pipeline = Swag.U32.Max
+            recordCutClusters(renderer, bucket, constants, commands)
+            continue
         }
 
         if drawn != pipeline

@@ -277,3 +277,117 @@ func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const Rend
     Swag.require(drawn.draws < expected.draws, "the mesh stages do not merge the cluster draws")
     Swag.require(device.stats().validationMessages == 0)
 }
+
+// Returns a renderer of the deferred waves of `scene` whose camera clusters the GPU cuts, at
+// `levelError`, drawn through the mesh stages when `meshShaders` is set.
+func cutRenderer(gpu: IDevice, scene: *const Scene, directory: string, meshShaders: bool, levelError: f32)->Renderer
+{
+    var result = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    result.settings.toneMapper          = .Clamp
+    result.settings.screenSpace.enabled = false
+    result.settings.solarSky.enabled    = false
+    result.settings.shadows.enabled     = false
+    result.settings.gpuCulling          = true
+    result.settings.meshShaders         = meshShaders
+    expect result.upload(scene)
+    result.setMeshLevelError(levelError)
+    result.setMeshLevelFade(0)
+    return result
+}
+
+// Draws frames until the GPU cuts clusters and a settled run of frames loads and releases none,
+// then four more.
+func settleCut(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)
+{
+    for 100
+    {
+        drawMeshesUntil(renderer, world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
+        let before = renderer.meshStreamingStats()
+        drawMeshesUntil(renderer, world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
+        let after = renderer.meshStreamingStats()
+        if after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
+        {
+            break
+        }
+    }
+
+    for 4
+    {
+        expect renderer.render(world, camera, target, {0, 0, 0, 1})
+    }
+}
+
+// Returns how many buckets of the GPU cut of the last frame of `renderer` draw through the mesh
+// stages.
+func meshBuckets(renderer: *const Renderer)->u64
+{
+    var result = 0_u64
+    for bucket in renderer.viewState.gpuCulling.buckets where bucket.meshDepth != PipelineCache.Missing and bucket.meshShading != PipelineCache.Missing
+    {
+        result += 1
+    }
+
+    return result
+}
+
+// The clusters the GPU cuts, drawn by the task and mesh stages from the cut's own draws, cover
+// the pixels of the cut's indexed indirect draws with the same colors, from up close at full
+// detail and from afar, where the cut mixes levels.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().meshShaders or not gpu.features().indirectCount
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let cameras: [2] OrbitCamera = [{target: {0, 0, 0}, distance: 0.12, sceneRadius: 2, pitch: Angle.fromDegrees(75)},
+                                    {target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(40)}]
+    let errors: [2] f32 = [0, 1]
+    for camera, index in cameras
+    {
+        var indexed = cutRenderer(gpu, ref scene, directory.toString(), false, errors[index])
+        settleCut(ref indexed, ref world, camera, target)
+        let expected = clusterFrame(device, ref indexed, ref world, camera, target)
+        Swag.require(indexed.viewState.gpuCulling.clusters and meshBuckets(ref indexed) == 0)
+
+        var meshed = cutRenderer(gpu, ref scene, directory.toString(), true, errors[index])
+        settleCut(ref meshed, ref world, camera, target)
+        let drawn = clusterFrame(device, ref meshed, ref world, camera, target)
+        Swag.require(meshed.viewState.gpuCulling.clusters, "the GPU cuts no cluster")
+        let buckets = meshBuckets(ref meshed)
+        Swag.require(buckets > 0 and buckets == meshed.viewState.gpuCulling.buckets.count, "a bucket of the cut does not take the mesh stages")
+
+        var covered = 0_u32
+        for y in 96
+        {
+            for x in 96
+            {
+                let p = expected.image.pixelColor(x, y)
+                if p.r or p.g or p.b
+                {
+                    covered += 1
+                }
+            }
+        }
+
+        Console.printf("mesh cut: camera %, % buckets, % pixels covered, % draws indexed, % through the mesh stages\n", index, buckets, covered, expected.draws, drawn.draws)
+        Swag.require(covered > 0, "the waves are not in view: the test shows nothing")
+        Swag.require(drawn.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the mesh stages draw other pixels than the cut's indexed draws")
+    }
+
+    Swag.require(device.stats().validationMessages == 0)
+}

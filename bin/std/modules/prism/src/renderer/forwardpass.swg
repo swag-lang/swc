@@ -31,7 +31,7 @@ struct FrameRecord
     environment:              EnvironmentRecord     // The environment the shading passes read.
     sun:                      Vector4               // Direction toward the sun and its disk, for the background.
     sunDisk:                  Vector4
-    transmissionSource:       [4] u32     // Opaque scene color that transmission refracts, and its sampler; zero for none.
+    transmissionSource:       [4] u32     // Transmission texture and sampler, then the linear backdrop RGB in UNORM16.
     previousTransforms:       [4] u32     // Buffer table entry of the previous model transform of each instance slot ([[PreviousTransformTable]]).
 }
 

@@ -764,3 +764,40 @@ and do not predict the elapsed gain for parallel simplification.
 The remap hashes matched. All 103 focused tests passed, including a
 sphere with scattered source IDs compared byte for byte against its
 compact version. The layout 2 wave hierarchy and pack hashes matched.
+
+## Bounded cluster publication
+
+Combine a fixed 1,024-slot local table with a bounded list of source IDs
+and gather each vertex and its extras directly into the final record.
+Unlike gathering alone, this removes the dynamic map as well as both
+temporary streams. Publishing all 3,375 wave clusters fell from 11.564
+to 8.758 ms (24 native Release samples per version, 12 of 12 ABBA
+blocks faster). All 48 hierarchies hashed to 9027648965532861998.
+The 105 focused tests passed, including three colliding IDs probing
+across the end of the table and then reusing their earlier color slots.
+The test uses exact triangle centers so both rotations sort together.
+
+## Combined wave check through a956a6c6ba
+
+Alternated the reduction pass, group remapping and cluster encoder from
+3b09d45429 with the updated versions in a single native Release process,
+24 runs per version. Median wave cooking time including packing fell
+from 478.253 to 474.167 ms (0.9%, nine of twelve ABBA blocks faster).
+The hierarchy fell from 192.468 to 187.631 ms. Classic levels measured
+246.278 vs 247.451 ms, so the isolated classic improvement did not
+repeat in this comparison. Packing took 33.108 vs 33.032 ms. All
+48 runs matched on levels, hierarchy and the entire layout 2 pack.
+
+## Large geometry record initialization
+
+For records from 64 KiB through the u32 allocation limit, initialize
+only alignment gaps before writing the header and streams. Smaller
+records keep the original resize path. Using a reusable output buffer
+for the wave mesh, median encoding fell from 802.5 to 373.5 us with
+contiguous vertices and from 857.5 to 475.5 us with a reverse map
+(32 samples per version, all 32 ABBA blocks faster). Full record hashes
+were 143640635113174720 and 6175179644527304781 respectively. This
+measures encoding alone, excluding allocation on a cold buffer.
+All 106 focused Prism and 56 Assets tests passed. A regression test
+checks alignment bytes after reusing nonzero storage, including a
+16-byte prefix and an odd vertex count. All cooked hashes matched.

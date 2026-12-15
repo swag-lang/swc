@@ -353,3 +353,32 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
         Swag.require(mesh.triangles() == expected.toSlice())
     }
 }
+
+// Reused storage can contain arbitrary bytes. Every alignment gap must
+// be deterministic and the prefix preceding a record must be preserved.
+#test
+{
+    let shape = spherePrimitive(4)
+    var streams = GeometryStreams.build(ref shape)
+    let extra = streams.vertices[0]
+    streams.vertices.add(extra)
+    streams.extraSets = 1
+    streams.extras.resize(streams.vertices.count * 2)
+    let head = geometryHead(ref shape, streams)
+    let view = streams.view(shape.indices.toSlice())
+    var reference, reused: Array!{u8}
+    reference.resize(1024 * 1024)
+    reference.resize(16)
+    encodeGeometry(ref reference, head, view)
+    reused.resize(reference.count)
+    Memory.set(reused.storage(), 255, reused.count)
+    reused.resize(16)
+    encodeGeometry(ref reused, head, view)
+    Swag.require(reused.count == reference.count and reused.count > 65536)
+    for index in 16
+    {
+        Swag.require(reused[index] == 255)
+    }
+
+    Swag.require(reused.toSlice()[16 to] == reference.toSlice()[16 to])
+}

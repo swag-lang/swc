@@ -1178,7 +1178,20 @@ internal func encodeGeometry(output: *Array!{u8}, head: StreamedGeometry, view: 
     let vertexStart = aligned(#sizeof(StreamedGeometry))
     let extraStart  = aligned(vertexStart + vertexBytes)
     let indexStart  = aligned(extraStart + extraBytes)
-    output.resize(base + indexStart + indexBytes)
+    let size = indexStart + indexBytes
+    if size >= 65536 and size <= Swag.U32.Max
+    {
+        // The streams overwrite the entire record except its alignment gaps.
+        let start = output.emplaceAddress(cast(u32, size))
+        Memory.set(start + #sizeof(StreamedGeometry), 0, vertexStart - #sizeof(StreamedGeometry))
+        Memory.set(start + vertexStart + vertexBytes, 0, extraStart - vertexStart - vertexBytes)
+        Memory.set(start + extraStart + extraBytes, 0, indexStart - extraStart - extraBytes)
+    }
+    else
+    {
+        output.resize(base + size)
+    }
+
     let bytes = output.storage() + base
     Memory.copy(bytes, ref counted, #sizeof(StreamedGeometry))
     if vertexOf.count

@@ -362,6 +362,29 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   instances are logged when their counts grow. Freed slots in the middle of the arrays stay
   until reused: moving instances would need a handle-to-slot indirection, worth it only if a
   measured scene keeps many holes.
+- Outcome: with `RenderSettings.meshShaders` (off by default) on a device with
+  `VK_EXT_mesh_shader` (`DeviceFeatures.meshShaders`; Mesa 25.2 lavapipe has it), the depth
+  prepass and the opaque forward pass draw the opaque clusters of streamed meshes through task and
+  mesh stages: a run of consecutive cluster draws with one pipeline and material is one
+  `drawMeshTasks`. A task invocation tests a cluster's box against the frustum and launches one
+  mesh workgroup per meshlet of at most 64 triangles; the mesh stage reads vertices and indices
+  from storage entries of the page buffers and writes the outputs of `forward.vert`, so the
+  fragment stage is unchanged. The records come from the CPU cut. The device gained mesh pipelines
+  (`ShaderSources.glslTask`, `glslMesh`) and `drawMeshTasks`, `drawMeshTasksIndirect`,
+  `drawMeshTasksIndirectCount`. On lavapipe the 41,472-triangle waves drawn through the mesh
+  stages equal the indexed frame pixel for pixel (`meshshaders.swg`). Measured on lavapipe (a CPU
+  implementation; 4 cores shared with other test runs, load about 15, so the times are noisy),
+  640x480, mean of 40 frames: 9 clusters (1,728 triangles) took 9 draws indexed against 5,
+  GPU 124 ms against 138 ms (prepass 37.5 against 41.4 ms), profiled CPU jobs 0.71 against
+  0.95 ms; 41 clusters (7,872 triangles) took 23 draws against 5, GPU 210 against 211 ms
+  (prepass 56.7 against 65.3 ms), CPU jobs 2.37 against 2.26 ms. Lavapipe runs the task and mesh
+  stages on the CPU, so these say nothing about GPU hardware.
+- Next: mesh shaders. The task stage tests the frustum only: the cooked clusters carry no normal
+  cone, and the depth pyramid is not read. Frames with screen-space lighting or a visibility
+  buffer, deformed and crossfading draws, shadow views and the G-buffer pass keep indexed draws.
+  Feed the task stage from the GPU cut (`drawMeshTasksIndirectCount`) instead of CPU records,
+  and measure on hardware with more clusters in view; the larger-view run on lavapipe did not
+  settle within the test's time and was stopped.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
 - Related: std.prism.010
@@ -4054,6 +4077,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   structure reduced Sponza's median probe trace by 6.6–7.1% on Intel Arc across two cameras
   and two ray budgets. The renderer selects the traversal pipeline from the acceleration
   structure available to the frame.
+- Evidence: on Windows Intel Arc at `18170bd97a`, the Vulkan integration test in
+  `globalillumination.swg` reached the hardware traversal of the emissive room and failed
+  at `vkQueueSubmit2`. The same call failed with the cell-relative distance atlas.
+  Validation reported a timeline value of 18446744073709551615 before signal 44.
+  The software traversal and the synthetic visibility checks passed on both versions.
 - Next: isolate the one-triangle failure on Intel before comparing traversal cost. Measure the
   software path on a ray-query-free device. Add parallax-corrected reflection captures and
   offline-baked probes for static scenes.
@@ -4667,6 +4695,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   8.08 to 2.63 out of 255 with a solid roof. A faint band remains at the top corners.
   The opaque paper lattice control moved from 0.47 to 0.48. The two translucent controls,
   silk room, chair and leather sofa all moved closer to Cycles.
+  Limiting depth variance subsequently lowered the three room errors to 4.35, 3.85 and
+  1.72. The sealed room still has isolated bright corners. The lattice improved to 0.30,
+  while the side-lit silk control moved from 2.27 to 2.34.
 - Done when: the sealed room remains dark under the exterior HDRI at the ceiling and
   along both side walls without losing indirect lighting through the open roof.
 
@@ -4679,5 +4710,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   exterior HDRI for a uniformly scaled scene. Expanding the last cascade lowered the
   120 m view's full-frame RGB mean absolute error against Cycles from 65.88 to 3.23
   out of 255. The two smaller images stayed byte-identical at 6.42 and 5.63 respectively.
+  In `render-benchmark/reports/beam-visibility/report.html`, storing the distance moments
+  in cell units and bounding their variance reduced these to 2.49 and 3.60. The hangar
+  moved from 3.233 to 3.234. A thin blue edge remains beneath the middle beam.
 - Done when: all three views show comparable indirect light below the roof and the
   far wall remains shaded as the camera moves between near and distant surfaces.

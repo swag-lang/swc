@@ -930,7 +930,8 @@ private impl Renderer
         let chunk = ref .clusterPages.chunks[cluster.place.chunk]
         let error = cluster.source == MeshPageCook.NoGroup ? 0 : dag.groups[cluster.source].error
         .meshLevels[cluster.slot] = {vertices: chunk.vertices, extras: chunk.extras, indices: chunk.indices,
-                                     indexCount: cluster.indexCount, firstIndex: cluster.place.indices.first, error: error}
+                                     indexCount: cluster.indexCount, firstIndex: cluster.place.indices.first, error: error,
+                                     drawBounds: WorldBox.from(cluster.bounds)}
 
         .meshLevelBytes           += cluster.place.bytes
         streaming.bytes           += cluster.bytes

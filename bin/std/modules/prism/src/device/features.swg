@@ -43,6 +43,13 @@ struct DeviceFeatures
         bcTextures:                        bool            // Sampled textures of BC1 to BC7 blocks.
         astcTextures:                      bool            // Sampled textures of ASTC 4x4 LDR blocks.
         etc2Textures:                      bool            // Sampled textures of ETC2 RGB and RGBA blocks.
+        meshShaders:                       bool            // Graphics pipelines of task and mesh stages, and their draws ([[Prism.CommandList.drawMeshTasks]]).
+        maxMeshOutputVertices:             u32             // Vertices one mesh workgroup emits at most, with `meshShaders`.
+        maxMeshOutputPrimitives:           u32             // Primitives one mesh workgroup emits at most, with `meshShaders`.
+        maxMeshWorkGroupInvocations:       u32             // Invocations of one mesh workgroup at most, with `meshShaders`.
+        maxTaskWorkGroupInvocations:       u32             // Invocations of one task workgroup at most, with `meshShaders`.
+        maxTaskPayloadBytes:               u32             // Bytes of the payload a task workgroup hands to its mesh workgroups, with `meshShaders`.
+        maxMeshTaskGroups:                 u32             // Workgroups one task draw, or one task workgroup, launches along X at most, with `meshShaders`.
     }
 }
 

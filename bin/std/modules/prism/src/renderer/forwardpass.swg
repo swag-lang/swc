@@ -223,6 +223,7 @@ internal struct FrameDraws
     visibilityGroups: [..] const u32 = []        // Pipelines of the resolve permutations of the visibility buffer.
     visibilityChunks: u32 = 0                    // Entry of the draw position of each chunk of a software-rasterized visibility buffer.
     softwareRaster:   bool                       // Whether the visibility buffer rasterizes its small triangles in software ([[VisibilityRaster]]).
+    meshClusters:    u32 = 0                     // Entry of the frame's clusters drawn through the mesh stages ([[MeshClusterTable]]), zero for none.
 }
 
 // Records the draws listed in `keys` with the pipeline each draw has for one pass.
@@ -266,6 +267,16 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         if (pass == .Opaque and state.resolve != PipelineCache.Missing) or
            (pass == .Visibility and state.software and draws.softwareRaster)
         {
+            continue
+        }
+
+        // A cluster that takes the mesh stages draws with the clusters that follow it.
+        let meshed = meshPipelineOf(state, pass)
+        if meshed != PipelineCache.Missing and slots != DrawSlotTable.None
+        {
+            commands.setPipeline(renderer.meshPipelines.handle(meshed))
+            pipeline = Swag.U32.Max
+            skipped  = recordMeshClusters(renderer, keys, position, pass, constants, slots + cast(u32, position), commands) - 1
             continue
         }
 

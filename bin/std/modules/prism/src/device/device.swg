@@ -499,6 +499,12 @@ struct VertexAttribute
 // `PRISM_RAY_QUERY` when the device has those features, with the macros that reach their tables.
 // The entry point is `main`. A stage whose SPIR-V a cook tier holds, such as the baked set a
 // program ships, loads without the compiler.
+//
+// A graphics pipeline draws either from a vertex stage or, on a device with
+// [[Prism.DeviceFeatures.meshShaders]], from a mesh stage and an optional task stage before it;
+// the device adds `#extension GL_EXT_mesh_shader : require` to those two stages. A mesh pipeline
+// reads no vertex attribute and draws with [[Prism.CommandList.drawMeshTasks]] and its indirect
+// forms.
 struct ShaderSources
 {
     public
@@ -506,6 +512,8 @@ struct ShaderSources
         glslVertex:   string = ""     // Vertex stage.
         glslFragment: string = ""     // Fragment stage.
         glslCompute:  string = ""     // Compute stage of a compute pipeline.
+        glslTask:     string = ""     // Task stage of a mesh pipeline, empty for none.
+        glslMesh:     string = ""     // Mesh stage of a mesh pipeline, which then has no vertex stage.
     }
 }
 

@@ -3872,15 +3872,25 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   tracks per-pixel history length and adapts its blend to the depth/normal support of the current
   neighborhood, while keeping reflection coverage in its own alpha channel. Diffuse now uses the
   same edge-aware upsample filter. The shared spatial filter receives R32F hit-distance sidecars
-  from screen and traced resolves and rejects neighbors with different hit distances.
-  On lavapipe Sponza noon arcade at 640x360, 32 spp and 120 steady frames with traced reflections,
-  FLIP changes from 0.17794 to 0.17786, indirect relative error from 0.799 to 0.802, and frame
-  median from 712 ms to 685 ms; the offline reference noise is 0.225. The comparison reports
-  no regressions under its configured thresholds. This is one CPU Vulkan view, not a mid-range GPU
-  measurement. The shared denoiser still lacks persistent confidence, mean-preserving anti-firefly
-  handling and a variance-guided spatial pass. An experiment that weighted the temporal clipping
-  moments by the spatial, depth, normal and hit-distance supports raised indirect relative error
-  from 0.802 to 0.890 on the same view, so it was reverted.
+  from screen and traced resolves and rejects neighbors with different hit distances. A clipped
+  color history keeps only the share of its samples the clipping left (persistent confidence).
+  The optional traced ambient occlusion (`AmbientOcclusionSettings.traced`) feeds the same
+  denoiser in frames that trace the scene.
+- Evidence: on lavapipe, against 256 spp references at 640x360, noon rig, 120 steady frames with
+  probes, screen-space lighting and traced reflections, the shared denoiser scores indirect
+  relative error 0.332 in the arcade (reference noise 0.084) and 0.296 in the gallery (0.108).
+  Persistent confidence moved the arcade from 0.334 to 0.332 and left the gallery unchanged; 16
+  frames after moving the sun from the afternoon position, the arcade went from 0.383 to 0.381.
+  Traced occlusion with 2 rays lowers indirect error to 0.331 and 0.293 and FLIP in the gallery
+  from 0.0709 to 0.0705, but costs about 100 ms per frame on lavapipe against 10-18 ms for the
+  horizon search, so it stays off by default. These are CPU Vulkan timings on a shared machine.
+- Rejected: a variance-guided a-trous pass (one 5x5 iteration, luminance sigma 4, variance from
+  the temporal neighborhood scaled by the blend) after the temporal pass left indirect error at
+  0.334 and 0.296 after 120 frames, and 0.787 and 0.725 instead of 0.786 and 0.724 after 8, while
+  adding about 140 ms of the 163-199 ms denoiser time per frame. Replacing the Karis weights of the
+  screen resolve with the traced resolve's mean-preserving bound on the brightest hit changed no
+  Sponza score by more than 0.0001. Weighting the temporal clipping moments by spatial, depth,
+  normal and hit-distance supports raised the arcade's indirect error at 32 spp from 0.802 to 0.890.
 - Sponza's shaded floor at grazing incidence exposed a separate source of flicker. A few new
   reflection rays could clip the accumulated radiance to a bright arcade or a dark wall on
   successive frames. The reflection history now uses the projected GGX lobe width to weight
@@ -3897,10 +3907,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   supplies that fallback. After a translation and turn at 960x540 High, smooth pixels
   changing by over 10% between the moving frame and the settled view fell from 1.24% to
   0.019%. The same regression after a slow orbit measured 0.078%.
-- Next: investigate a variance-guided spatial pass against the shared denoiser's baseline on both
-  arcade and gallery views before adding persistent confidence and mean-preserving anti-firefly
-  handling. Add traced shadows and traced ambient occlusion after validating Sponza scores and total
-  pass cost across views.
+- Next: add traced shadows for the directional light through the shared denoiser, in place of the
+  shadow map for the light the contact shadows select, and score direct and full error on Sponza's
+  arcade and gallery. Measure traced occlusion and the shared passes on a GPU with hardware ray
+  queries before deciding its default; a spatial pass should be retried only against a metric
+  that sees the residual noise, such as frame-to-frame flicker after a camera cut.
 - Done when: the screen and traced signals share one denoiser, Sponza's scores are no worse than
   with the separate filters, and the passes cost less in total.
 - Related: std.prism.023, std.prism.031

@@ -160,6 +160,94 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, explorer: *Explorer
     Swag.require(Path.equals(explorer.listing.path, parent))
 }
 
+// Cancelling the folder picker leaves the filtered listing and its history in place.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window   = openMenuExplorer(ref host)
+    defer host.shutdown()
+    let explorer = unwrap window.explorer
+    window.showSearch()
+    window.searchBox.setText("txt")
+    let location = explorer.locationText()
+    let revision = explorer.listingRevision
+    let history  = explorer.history.entries.count
+    let shown    = explorer.shown.count
+    var cancelled: bool
+
+    host.clickPopupMenuItemWhenShown(ViewerCommands.ChooseFolder)
+    host.app.sigFrame += func|host = ref host, ref cancelled|(_)
+    {
+        if cancelled
+        {
+            return
+        }
+
+        for surface in host.app.surfaces
+        {
+            if surface.view() is FileDlg as picker
+            {
+                cancelled = true
+                Swag.require(picker.closeWithResult(Dialog.BtnCancel))
+                return
+            }
+        }
+    }
+
+    clickAddressOverflow(ref host, explorer)
+    host.app.sigFrame.clear()
+    Swag.require(host.autoHandled and cancelled)
+    Swag.require(window.isExploring() and window.explorer == explorer and not explorer.load.started)
+    Swag.require(explorer.locationText() == location and explorer.listingRevision == revision)
+    Swag.require(explorer.history.entries.count == history and explorer.shown.count == shown)
+    Swag.require(explorer.filter.text() == "txt" and window.searchBox.text() == "txt")
+}
+
+// The overflow's hidden parent uses the same navigation history as a visible breadcrumb.
+#test
+{
+    let root   = Testing.tempFilePath("scope-crumb-parent-", "")
+    let parent = Path.combine(root, "Parent folder")
+    let child  = Path.combine(parent, "Child folder")
+    expect Directory.create(child, recurse: true)
+    defer discard catch Directory.delete(root, recurse: true)
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(child)
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Names)
+    waitMenuExplorer(ref host, window)
+    let breadcrumb = explorer.address.breadcrumb
+    breadcrumb.maxVisibleItems = 1
+    explorer.address.refreshPath()
+    window.applyLayout()
+
+    Swag.require(breadcrumb.items.count > 1)
+    var chosen: bool
+    host.app.sigFrame += func|host = ref host, ref chosen|(_)
+    {
+        if let menu = host.capturedPopupMenu() where not chosen
+        {
+            Swag.require(menu.items.count >= 4)
+            let item = unwrap menu.items[menu.items.count - 4]
+            Swag.require(item.name.text == "Parent folder")
+            chosen = true
+            Swag.require(host.clickPopupMenuItem(unwrap item.id))
+        }
+    }
+
+    clickAddressOverflow(ref host, explorer)
+    host.app.sigFrame.clear()
+    Swag.require(chosen)
+    waitMenuExplorer(ref host, window)
+    Swag.require(Path.equals(explorer.listing.path, parent) and explorer.history.canGoBack())
+    explorer.goBack()
+    waitMenuExplorer(ref host, window)
+    Swag.require(Path.equals(explorer.listing.path, child) and explorer.history.canGoForward())
+}
+
 // Context actions follow the clicked breadcrumb or entry in both listing presentations.
 #test
 {

@@ -184,34 +184,72 @@ private func remapHlod(item: *HlodPrepared, count: u64, indices: [..] const u32)
     }
 }
 
-// Merge the sorted instance lists by block, visiting sources in cook-key
-// order within each block. Skip gaps without scanning the whole grid.
+// One cursor per prepared primitive, independent of the number of placements.
+private struct HlodCursor
+{
+    group:  u64
+    source: u64
+}
+
+// Merge sparse instance lists without scanning every source for every block.
+// Source order breaks ties so the geometry still follows the cook key.
 private func flushHlod(items: *Array!{HlodPrepared}, outputs: [..] HlodOutput, diskCache: maybe *Cook.Cache) fail
 {
-    while true
+    func compare(left, right: *const HlodCursor)->s32
     {
-        var group = Swag.U64.Max
-        for ref item in items where item.instances.count
+        if left.group != right.group
         {
-            group = Math.min(group, item.instances[0].group)
+            return left.group <=> right.group
         }
 
-        if group == Swag.U64.Max
+        return left.source <=> right.source
+    }
+
+    // A single edited block can need every source. Skip unchanged blocks
+    // before queuing, so they never pay for a heap insertion or removal.
+    func queueNext(cursors: *PriorityQueue!{HlodCursor}, item: *HlodPrepared, index: u64, outputs: [..] const HlodOutput)
+    {
+        var skip: u64
+        while skip < item.instances.count and outputs[item.instances[skip].group].cached
         {
-            break
+            skip += 1
         }
 
-        for ref item in items where item.instances.count and item.instances[0].group == group
+        if skip < item.instances.count
         {
-            var count = 1_u64
-            while count < item.instances.count and item.instances[count].group == group
-            {
-                count += 1
-            }
-
-            try emitHlod(outputs, item, item.instances[0 until count], diskCache)
-            item.instances = item.instances[count until item.instances.count]
+            item.instances = item.instances[skip until item.instances.count]
+            cursors.push(HlodCursor{item.instances[0].group, index})
         }
+    }
+
+    if items.count == 1
+    {
+        try emitHlod(outputs, ref items[0], items[0].instances, diskCache)
+        items.clear()
+        return
+    }
+
+    var cursors: PriorityQueue!{HlodCursor}
+    cursors.initialize(ref compare)
+    cursors.reserve(items.count)
+    for ref item, index in items
+    {
+        queueNext(ref cursors, item, index, outputs)
+    }
+
+    while not cursors.isEmpty()
+    {
+        let cursor = cursors.pop()
+        let item = ref items[cursor.source]
+        var count = 1_u64
+        while count < item.instances.count and item.instances[count].group == cursor.group
+        {
+            count += 1
+        }
+
+        try emitHlod(outputs, item, item.instances[0 until count], diskCache)
+        item.instances = item.instances[count until item.instances.count]
+        queueNext(ref cursors, item, cursor.source, outputs)
     }
 
     items.clear()
@@ -354,7 +392,8 @@ internal impl HlodBuild
         .groups += 1
     }
 
-    mtd const finish(scene: *const Scene, ratio, maxError: f32, cook: CookOptions, cookStats: maybe *Cook.CacheStats, disk: bool = false)->Array!{HlodOutput} fail
+    mtd const finish(scene: *const Scene, ratio, maxError: f32, cook: CookOptions, cookStats: maybe *Cook.CacheStats,
+                     disk: bool = false, stagingBytes: u64 = 0)->Array!{HlodOutput} fail
     {
         if not (ratio > 0 and ratio <= 1) or not (maxError >= 0)
         {
@@ -376,10 +415,8 @@ internal impl HlodBuild
         }
 
         let diskCache: maybe *Cook.Cache = disk and cook.onDemand ? cache : null
-        const MaxStagedBytes = 8 * 1024 * 1024
-        const MaxSources = 16
         var pending: Array!{HlodPrepared}
-        var stagedBytes: u64
+        var pendingBytes: u64
         for ref batch in .batches
         {
             if cache
@@ -415,29 +452,30 @@ internal impl HlodBuild
 
                 item.key = try hlodLayout(source, primitive.material)
                 prepareHlod(ref item, source, ratio, maxError)
-                if not diskCache or .groups == 1
+                if not diskCache or .groups == 1 or not stagingBytes
                 {
                     try emitHlod(outputs.toSlice(), ref item, item.instances, diskCache)
                     continue
                 }
 
-                // Limit the decoded geometry and remap data retained across
-                // sources. The source count also bounds each merge scan.
+                // Charge metadata too so even very small resident primitives
+                // have a bounded staging cost.
                 let flags = cast(u32, item.key & 0xFFFF_FFFF)
-                let size = hlodSize(flags, item.decoded.positions.count, item.decoded.indices.count) +
-                           (item.vertices.count + item.local.count) * #sizeof(u32)
-                if pending.count and stagedBytes + size > MaxStagedBytes
+                let size = #sizeof(HlodPrepared) + #sizeof(HlodCursor) +
+                           hlodSize(flags, item.decoded.positions.count, item.decoded.indices.count) +
+                           (item.vertices.capacity + item.local.capacity) * #sizeof(u32)
+                if pending.count and pendingBytes + size > stagingBytes
                 {
                     try flushHlod(ref pending, outputs.toSlice(), diskCache)
-                    stagedBytes = 0
+                    pendingBytes = 0
                 }
 
                 pending.add(#move item)
-                stagedBytes += size
-                if stagedBytes >= MaxStagedBytes or pending.count == MaxSources
+                pendingBytes += size
+                if pendingBytes >= stagingBytes
                 {
                     try flushHlod(ref pending, outputs.toSlice(), diskCache)
-                    stagedBytes = 0
+                    pendingBytes = 0
                 }
             }
         }

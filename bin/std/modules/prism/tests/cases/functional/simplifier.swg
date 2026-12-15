@@ -256,6 +256,15 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     }
 
     Swag.require(ties > 0)
+
+    // A second pass must rebuild the byte counts for a shorter candidate list.
+    let remaining = mesh.triangles().count
+    Swag.require(mesh.reduce(remaining - 6, 1))
+    Swag.require(mesh.keys.count == remaining)
+    for index in 1 until mesh.keys.count
+    {
+        Swag.require(mesh.keys[index - 1] < mesh.keys[index])
+    }
 }
 
 // Two closed tetrahedra meet along edge 0-1. Only that edge belongs to four

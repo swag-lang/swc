@@ -633,15 +633,21 @@ private impl MeshSimplifier
         .edges.resize(.keys.count)
         var source = .keys.toSlice()
         var output = .edges.toSlice()
+
+        // A scatter only permutes keys, so one scan can count all four bytes.
+        var counts: [4, 256] u64
+        for key in source
+        {
+            counts[0, (key >> 32) & 255] += 1
+            counts[1, (key >> 40) & 255] += 1
+            counts[2, (key >> 48) & 255] += 1
+            counts[3, key >> 56] += 1
+        }
+
         for digit in 4
         {
             let shift = 32 + digit * 8
-            var offsets: [256] u64
-            for key in source
-            {
-                offsets[(key >> shift) & 255] += 1
-            }
-
+            var offsets = counts[digit]
             var start = 0_u64
             for ref offset in offsets
             {

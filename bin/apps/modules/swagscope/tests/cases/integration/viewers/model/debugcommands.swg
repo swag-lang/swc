@@ -19,20 +19,6 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     return false
 }
 
-// Picks the lighting `label` among the segments of the Light page.
-func chooseModelLighting(sheet: *OptionSheet.View, label: string)
-{
-    let row = ref sheet.page.rows[0]
-    Swag.require(row.kind == .Segments)
-    for segment, index in row.segments where deref segment == label
-    {
-        discard sheet.activateRow(Viewers.Model.texts().ui_LightingMode, cast(s32, index) + 1)
-        return
-    }
-
-    Swag.require(false, label)
-}
-
 // The options keep to what a reader changes, and every drawing has its own switch.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -74,6 +60,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     Swag.require(not runModelLensRow(ref host, view, strings.cmd_ShowGrid))
     Swag.require(view.gridSettings().visible and view.settings.gridVisible)
 
+    discard runModelLensRow(ref host, view, strings.cmd_EnableSolarSky)
     discard runModelLensRow(ref host, view, strings.cmd_RestoreSceneLighting)
     discard runModelLensRow(ref host, view, strings.cmd_ShowEnvironmentBackground)
     Swag.require(view.settings.environmentBackground)
@@ -120,14 +107,18 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
     var light: OptionSheet.Page
     rows[0].buildLink(ref light)
     let lightRows = light.rows.toSlice()
-    Swag.require(lightRows.count == 4 and
-                 lightRows[0].kind == .Segments and
-                 lightRows[0].label.text == strings.ui_LightingMode and
-                 lightRows[0].selected == 1 and
-                 lightRows[1].kind == .Stepper and
-                 lightRows[2].kind == .Toggle and
-                 lightRows[2].checked and
-                 lightRows[3].kind == .Stepper)
+    Swag.require(lightRows.count == 7 and
+                 lightRows[0].kind == .Choice and lightRows[0].checked and
+                 lightRows[0].label.text == strings.ui_SceneLighting and
+                 lightRows[1].kind == .Choice and not lightRows[1].checked and
+                 lightRows[1].label.text == strings.ui_Daylight and
+                 lightRows[2].kind == .Choice and not lightRows[2].checked and
+                 lightRows[2].label.text == strings.ui_NeutralLighting and
+                 lightRows[3].kind == .Stepper and
+                 lightRows[4].kind == .Action and lightRows[4].closesSheet and
+                 lightRows[4].label.text == strings.cmd_LoadSky and
+                 lightRows[5].kind == .Toggle and lightRows[5].checked and
+                 lightRows[6].kind == .Stepper)
 
     var quality: OptionSheet.Page
     rows[4].buildLink(ref quality)
@@ -156,10 +147,9 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
         let labels = Viewers.Model.texts()
         sheet.afterChoice = .Stay
         Swag.require(sheet.activateRow(labels.ui_Light))
-        chooseModelLighting(sheet, labels.ui_Daylight)
-        Swag.require(sheet.page.rows[0].selected == 0)
-        Swag.require(sheet.page.rows[1].value.text == "12:00")
-        Swag.require(sheet.activateRow(labels.ui_SolarTime, 1) and sheet.page.rows[1].value.text == "12:30")
+        Swag.require(sheet.activateRow(labels.ui_Daylight) and sheet.page.rows[1].checked)
+        Swag.require(sheet.page.rows[3].value.text == "12:00")
+        Swag.require(sheet.activateRow(labels.ui_SolarTime, 1) and sheet.page.rows[3].value.text == "12:30")
         let daylight = Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, .None)
         Swag.require(daylight.solarSky.enabled and
                      daylight.solarSky.hour == 12.5 and
@@ -169,24 +159,22 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
             Swag.require(sheet.activateRow(labels.ui_SolarTime, -1))
         }
 
-        Swag.require(sheet.page.rows[1].value.text == "7:30")
+        Swag.require(sheet.page.rows[3].value.text == "7:30")
         for 3
         {
             Swag.require(sheet.activateRow(labels.ui_SolarTime, -1))
         }
 
-        Swag.require(sheet.page.rows[1].value.text == "6:00")
-        Swag.require(not sheet.page.rows[1].canDecrease)
-        chooseModelLighting(sheet, labels.ui_SceneLighting)
-        Swag.require(sheet.page.rows[0].selected == 1)
+        Swag.require(sheet.page.rows[3].value.text == "6:00")
+        Swag.require(not sheet.page.rows[3].canDecrease)
+        Swag.require(sheet.activateRow(labels.ui_SceneLighting) and sheet.page.rows[0].checked)
         host.keyPress(.D0, .Shift)
         Swag.require(view.showsNeutralLighting() and
-                     sheet.page.rows[0].selected == 2 and
-                     sheet.page.rows.count == 1)
+                     sheet.page.rows[2].checked and
+                     sheet.page.rows.count == 3)
         host.keyPress(.NumPad1)
-        Swag.require(not view.showsNeutralLighting() and sheet.page.rows[0].selected == 1)
-        chooseModelLighting(sheet, labels.ui_NeutralLighting)
-        Swag.require(view.showsNeutralLighting())
+        Swag.require(not view.showsNeutralLighting() and sheet.page.rows[0].checked)
+        Swag.require(sheet.activateRow(labels.ui_NeutralLighting) and view.showsNeutralLighting())
         sheet.back()
         Swag.require(sheet.activateRow(labels.ui_Inspect))
         Swag.require(sheet.page.rows[0].checked)
@@ -198,7 +186,7 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
 
         sheet.back()
         Swag.require(sheet.activateRow(labels.ui_Light))
-        chooseModelLighting(sheet, labels.ui_SceneLighting)
+        Swag.require(sheet.activateRow(labels.ui_SceneLighting))
         sheet.back()
         Swag.require(sheet.activateRow(labels.ui_RenderQuality))
         Swag.require(sheet.activateRow(labels.ui_QualityMedium) and view.prism.quality == .Medium)
@@ -219,12 +207,50 @@ func chooseModelLighting(sheet: *OptionSheet.View, label: string)
 
     view.rotateAroundPivot(Math.Angle.fromDegrees(25), Math.Angle.fromDegrees(8))
     discard runModelLensRow(ref host, view, strings.cmd_ResetModelOptions)
-    Swag.require(view.settings.solarSky and view.settings.solarMinute == 720)
+    Swag.require(not view.settings.solarSky and view.settings.solarMinute == 720)
     Swag.require(view.settings.exposureStops == 0 and
                  not view.settings.environmentBackground and
                  view.prism.quality == .High)
     Swag.require(not view.settings.gridVisible and not view.settings.normalsVisible)
     Swag.require((view.camera.position() - view.initialCamera.position()).length() < 1e-5)
+}
+
+// Loading a sky through the model's command replaces the background. A failed replacement
+// keeps the current panorama, and the same command target can restore the built-in sky.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    using Viewers.Model
+
+    var host: Testing.HeadlessHost
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), false)
+    defer host.shutdown()
+    let view = assume cast(*ModelView, window.currentView)
+    let sky  = expect Path.absolute(Path.combine(testSourceRoot(), "..", "datas", "overcast-sky.hdr"))
+    let bad  = Testing.tempFilePath("scope-bad-sky-", ".hdr")
+    defer discard catch File.delete(bad)
+    expect File.writeAllBytes(bad, [0x00_u8])
+
+    expect view.runViewCommand(ModelCommands.LoadSky, ["--file", sky])
+    let deadline = Time.monotonicMilliseconds() + 10_000
+    while view.skyLoad.started and Time.monotonicMilliseconds() < deadline
+    {
+        host.runFrames(1)
+        Threading.Thread.sleep(10_ms)
+    }
+
+    Swag.require(view.skyPath == sky and view.settings.environmentBackground and not view.settings.solarSky)
+    expect view.runViewCommand(ModelCommands.LoadSky, ["--file", bad])
+    let failureDeadline = Time.monotonicMilliseconds() + 10_000
+    while view.skyLoad.started and Time.monotonicMilliseconds() < failureDeadline
+    {
+        host.runFrames(1)
+        Threading.Thread.sleep(10_ms)
+    }
+
+    Swag.require(view.skyNotice and view.skyPath == sky)
+    expect view.runViewCommand(ModelCommands.ResetSky)
+    Swag.require(view.skyPath.isEmpty())
 }
 
 // The two lighting shortcuts work from the viewport or its chrome, with either set of digits.

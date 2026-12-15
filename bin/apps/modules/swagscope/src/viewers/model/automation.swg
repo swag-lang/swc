@@ -28,6 +28,7 @@ impl ModelView
         let strings = texts()
         try Commands.addSettings(catalog, .commandTarget, label, "scope.model.settings", ref .settings, me, strings.cmd_ShowSettings, strings.cmd_ChangeSettings)
         try Commands.addSettings(catalog, .commandTarget, label, "scope.model.renderer", ref .prism.options, me, strings.cmd_ShowRendererOptions, strings.cmd_ChangeRendererOptions)
+        try catalog.join(.commandTarget, label, [skyCommand(me, ModelCommands.LoadSky), skyCommand(me, ModelCommands.ResetSky)])
     }
 
     mtd submitCommandCamera()->Prism.CameraChange

@@ -45,11 +45,11 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
     if eye
     {
         Swag.check((view.camera.position() - deref eye).length() < 0.01, Format.toString("%: the authored camera was not used", name))
-        let lighting = Viewers.Model.renderSettings(view.prism.render, ref view.settings, view.hasSceneLights, .None)
+        let lighting = Viewers.Model.renderSettings(view.prism.render, ref view.settings, view.hasSceneLights, .None, sunlight: view.sunlight)
         Swag.check(view.hasSceneLights and lighting.autoExposure.enabled,
                    Format.toString("%: the authored light rig lost its automatic exposure", name))
-        Swag.check(lighting.toneMapper == .AgxPunchy and lighting.environmentIntensity == 0,
-                   Format.toString("%: the natural view lost its authored lighting or filmic highlights", name))
+        Swag.check(lighting.toneMapper == .Aces and not lighting.solarSky.enabled and lighting.environmentIntensity >= 0.35,
+                   Format.toString("%: the opening view needs filmic tone mapping and HDR fill over the authored lights", name))
     }
 
     discard host.render(window)
@@ -74,9 +74,24 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
         return
     }
 
-    let image   = host.render(window)
-    let rect    = view.surfaceRect()
-    let ground  = view.themeColors().view_Bk
+    // Interactive frames can omit meshes while their shaders compile. Sample the model after
+    // the real material has produced coverage, with the background left at the theme color.
+    let rect   = view.surfaceRect()
+    let ground = view.themeColors().view_Bk
+    var covered = modelCoverage(host.renderSettled(window), rect, ground)
+    while covered < 8 and window.currentView == cast(*Wnd, view) and
+          Time.monotonicMilliseconds() < deadline
+    {
+        Threading.Thread.sleep(10_ms)
+        host.runFrames(1)
+        covered = modelCoverage(host.render(window), rect, ground)
+    }
+
+    Swag.check(covered >= 8, Format.toString("%: only % sampled pixels differed from the background", name, covered))
+}
+
+func modelCoverage(image: Image, rect: Math.Rectangle, ground: Color)->u32
+{
     var covered = 0_u32
     for y in 48
     {
@@ -94,7 +109,7 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
         }
     }
 
-    Swag.check(covered >= 8, Format.toString("%: only % sampled pixels differed from the background", name, covered))
+    return covered
 }
 
 // Standalone binaries, embedded data URIs and an external buffer.

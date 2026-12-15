@@ -382,3 +382,41 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
 
     Swag.require(reused.toSlice()[16 to] == reference.toSlice()[16 to])
 }
+
+// The decoder delivers levels in reverse order. Check odd lengths, zero
+// alignment gaps, the final flag and reuse of an existing allocation.
+#test
+{
+    var mesh: CookedMesh
+    for level in 5
+    {
+        var bytes: Array!{u8}
+        bytes.resize(257 - level * 53)
+        Memory.set(bytes.storage(), cast(u8, 31 + level), bytes.count)
+        mesh.infos.add(CookedMeshLevel{bytes.count, cast(u32, (5 - level) * 3), 0})
+        mesh.levels.add(#move bytes)
+    }
+
+    var output: Array!{u8}
+    for published in [false, true]
+    {
+        output.clear()
+        appendCookedMesh(ref output, mesh, published)
+        let decoded = expect cookedLevelsOf(output.toSlice())
+        Swag.require(decoded.published == published and decoded.parts.count == 5)
+        var offset = MeshCook.descriptorOf(mesh).count
+        for part, index in decoded.parts
+        {
+            for byte in offset until aligned(offset)
+            {
+                Swag.require(output[byte] == 0)
+            }
+
+            Swag.require(part == mesh.levels[4 - index].toSlice())
+            offset = aligned(offset) + part.count
+        }
+
+        Swag.require(output.count == offset + 1 and output[offset] == cast(u8, published))
+        Memory.set(output.storage(), 255, output.count)
+    }
+}

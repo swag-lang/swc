@@ -801,3 +801,21 @@ measures encoding alone, excluding allocation on a cold buffer.
 All 106 focused Prism and 56 Assets tests passed. A regression test
 checks alignment bytes after reusing nonzero storage, including a
 16-byte prefix and an odd vertex count. All cooked hashes matched.
+
+## Reserve complete streaming deliveries
+
+Reserve once for the mesh descriptor, aligned levels and publication
+flag. For fresh textures sum the encoded level sizes, and for a valid
+cached range use its byte length. Timings cover assembly into an empty
+decoder output after cooking or reading, excluding hashing and I/O.
+
+| Native Release median | Before | After | Faster ABBA blocks |
+| --- | ---: | ---: | ---: |
+| Eight wave levels | 2.260 ms | 1.294 ms | 16/16 |
+| Fresh 2,048-square RGBA8 chain | 2.465 ms | 1.247 ms | 10/10 |
+| Cached range of the same chain | 2.239 ms | 1.172 ms | 10/10 |
+
+All 64 mesh deliveries hashed to 14198615431058608394 and all 80
+texture deliveries to 5296840032528719937. The 108 focused Prism
+tests passed, including odd mesh level lengths, reused storage, both
+publication flags and complete RGBA8 and BC5 chains from both paths.

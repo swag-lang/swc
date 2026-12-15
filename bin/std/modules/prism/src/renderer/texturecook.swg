@@ -512,15 +512,28 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
         cook.write(cooked, cache)
     }
 
-    let head = StreamedLevels{cooked.format, cooked.width, cooked.height, cast(u32, cooked.levels.count), cooked.format == .Bc5}
-    context.output.resize(#sizeof(StreamedLevels))
-    Memory.copy(unwrap context.output.buffer, ref head, #sizeof(StreamedLevels))
+    deliverCookedTexture(ref context.output, cooked)
+    return cooked.format
+}
+
+// Reserve the entire chain before adding level zero. Even a tiny second
+// level can otherwise force the largest one to be copied again.
+func deliverCookedTexture(output: *Array!{u8}, cooked: CookedLevels)
+{
+    var size = cast(u64, #sizeof(StreamedLevels))
     for level in cooked.levels
     {
-        context.output.add(level.toSlice())
+        size += level.count
     }
 
-    return cooked.format
+    output.reserve(size)
+    let head = StreamedLevels{cooked.format, cooked.width, cooked.height, cast(u32, cooked.levels.count), cooked.format == .Bc5}
+    output.resize(#sizeof(StreamedLevels))
+    Memory.copy(unwrap output.buffer, ref head, #sizeof(StreamedLevels))
+    for level in cooked.levels
+    {
+        output.add(level.toSlice())
+    }
 }
 
 // What the decode of a range of cooked levels needs, captured by value by its closure.
@@ -537,6 +550,8 @@ struct CookedLevelDecode
 func decodeCookedLevels(context: *Streaming.DecodeContext, job: CookedLevelDecode) fail
 {
     let head = StreamedLevels{job.format, Math.max(job.width >> job.first, 1), Math.max(job.height >> job.first, 1), job.count, job.format == .Bc5}
+    // The packed range changes level order but keeps every byte.
+    context.output.reserve(#sizeof(StreamedLevels) + context.input.count)
     context.output.resize(#sizeof(StreamedLevels))
     Memory.copy(unwrap context.output.buffer, ref head, #sizeof(StreamedLevels))
 

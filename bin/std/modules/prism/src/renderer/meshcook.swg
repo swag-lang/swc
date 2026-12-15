@@ -418,17 +418,31 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
         published = try cook.write(cooked, ref primitive, cache)
     }
 
+    appendCookedMesh(ref context.output, cooked, published)
+}
+
+// Reserve the complete in-memory delivery before copying the coarsest level.
+// Otherwise the largest levels can each force a copy of all previous ones.
+func appendCookedMesh(output: *Array!{u8}, cooked: CookedMesh, published: bool)
+{
     let descriptor = MeshCook.descriptorOf(cooked)
-    context.output.add(descriptor.toSlice())
+    var end = output.count + descriptor.count
     for index in cooked.levels.count
     {
-        context.output.resize(aligned(context.output.count))
-        context.output.add(cooked.levels[cooked.levels.count - 1 - index].toSlice())
+        end = aligned(end) + cooked.levels[cooked.levels.count - 1 - index].count
+    }
+
+    output.reserve(end + 1)
+    output.add(descriptor.toSlice())
+    for index in cooked.levels.count
+    {
+        output.resize(aligned(output.count))
+        output.add(cooked.levels[cooked.levels.count - 1 - index].toSlice())
     }
 
     // Only the in-memory delivery has this footer. A published pack with a cluster hierarchy lets the
     // renderer upload its classic fallback first and choose which detail to stream next.
-    context.output.add(cast(u8, published))
+    output.add(cast(u8, published))
 }
 
 // Returns the levels a cooking decode delivered in `data`, coarsest first, and their parts.

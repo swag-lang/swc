@@ -86,18 +86,25 @@ void main()
     vec3 v      = normalize(-origin);
     vec3 n      = normalize(mat3(view.view) * readGBuffer(pc.normals, p).normal);
 
-    // Radius in texels at this depth; nothing to integrate below a texel.
+    // A close-up can project the world radius many screens away. Limit the
+    // search to a third of the frame height so the quadratic steps still
+    // resolve nearby contacts. Use the same world distance for the falloff.
     float pixelsPerUnit = 0.5 * size.y * view.projection.y / -origin.z;
-    float screenRadius  = pc.radius * pixelsPerUnit;
+    float radius        = min(pc.radius, size.y / (3.0 * pixelsPerUnit));
+    float screenRadius  = radius * pixelsPerUnit;
     if (screenRadius < 1.0)
     {
         imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(mat3(view.inverseView) * n, 1.0));
         return;
     }
 
-    float falloffRange = max(pc.falloff * pc.radius, 1e-4);
+    // With compressed steps, a distant silhouette across a gap can otherwise
+    // fill the entire horizon. Each empty sample halves the remaining weight
+    // in the extreme close-up limit. Unclipped searches retain full weight.
+    float gapWeight    = mix(0.5, 1.0, radius / pc.radius);
+    float falloffRange = max(pc.falloff * radius, 1e-4);
     float falloffMul   = -1.0 / falloffRange;
-    float falloffAdd   = (pc.radius - falloffRange) / falloffRange + 1.0;
+    float falloffAdd   = (radius - falloffRange) / falloffRange + 1.0;
 
     // Every slice turns the same view-facing frame into its screen direction.
     vec3 from = vec3(0.0, 0.0, 1.0);
@@ -131,6 +138,7 @@ void main()
         float horizon0          = lowHorizon0;
         float horizon1          = lowHorizon1;
 
+        vec2 continuity = vec2(1.0);
         for (uint s = 0u; s < pc.steps; ++s)
         {
             // Steps crowd near the center, where occlusion matters most.
@@ -145,12 +153,15 @@ void main()
 
                 float sampleDepth = fetchTexel(pc.depth, q, 0).x;
                 if (sampleDepth >= 1.0)
+                {
+                    continuity[side] *= gapWeight;
                     continue;
+                }
 
                 vec3  sampleDelta = viewPosition(view, texelCenter(q, size), sampleDepth) - origin;
                 float distance    = length(sampleDelta);
                 float cosHorizon  = dot(sampleDelta, v) / max(distance, 1e-6);
-                float weight      = clamp(distance * falloffMul + falloffAdd, 0.0, 1.0);
+                float weight      = continuity[side] * clamp(distance * falloffMul + falloffAdd, 0.0, 1.0);
                 if (side == 0)
                     horizon0 = max(horizon0, mix(lowHorizon0, cosHorizon, weight));
                 else

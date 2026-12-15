@@ -9,6 +9,7 @@ PRISM_PUSH_CONSTANTS
     vec4  post;           // Bloom intensity, then the width and height of bloom level zero.
     vec4  local;          // Local strength, source width and height, then local map spacing.
     uvec2 sceneColorEntries;     // Texture and sampler table entries of the scene color.
+    float dither;                // Quantization step of the display the dither spans, zero for none.
 };
 
 PRISM_BUFFER(BloomChain) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(bloomChains);
@@ -169,7 +170,7 @@ vec3 toneMap(vec3 color)
     return toneMapPbrNeutral(color);
 }
 
-// A triangular noise from -1 to 1, fixed on the screen. An 8-bit display rounds a smooth gradient,
+// A triangular noise from -1 to 1, fixed on the screen. A display of 8 or 10 bits rounds a smooth gradient,
 // a sky or a wall in soft light, into bands of one step, and the edge of a band crawls as its
 // value drifts by a fraction of a step from frame to frame. Adding a step of this noise before
 // the rounding spreads it into a fine grain the eye averages; a pattern fixed on the screen does
@@ -225,6 +226,6 @@ void main()
 
     // Edges blend with the background in display space, as the background is a display color.
     vec3 display = encodeSrgb(clamp(toneMap(color * scale * localScale), 0.0, 1.0));
-    vec3 shown = mix(behind, display, covered) + displayDither(uvec2(gl_FragCoord.xy)) / 255.0;
+    vec3 shown = mix(behind, display, covered) + displayDither(uvec2(gl_FragCoord.xy)) * dither;
     fragment = vec4(clamp(shown, 0.0, 1.0), mix(background.a, 1.0, covered));
 }

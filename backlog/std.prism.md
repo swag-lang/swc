@@ -2276,6 +2276,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   campaign. Run the existing probe-lit recipe at all three angles and check the same patches
   with probes disabled and after a camera cut. Compare the occluded floor and exposed floor
   under the same sky when adjusting probe visibility or screen-space contact shading.
+- The repaired 986 MB FBX2glTF exterior on the workstation is a separate Bistro control.
+  Its almost grey materials reproduced on Intel Arc and on lavapipe with the same camera,
+  lights and exposure. All 274 textures arrived, including 132 BC5 normals. Decoding the
+  missing blue channel as a negative Z turned the normals inward, including in cached
+  texture packs. Reconstructing Z from XY in the material shader restores the painted
+  scooter, red awnings, foliage and paving on the Intel Arc with the same packs and on
+  lavapipe with freshly cooked textures.
+  Compare the remaining differences with Cycles using the corrected normals before tuning
+  probe visibility and bounced irradiance on this scene.
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
   traced reference.

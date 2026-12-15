@@ -406,12 +406,14 @@ impl Renderer
 
     // Returns what the camera culling of a frame with `settings` leaves to the GPU: nothing when
     // the settings or the device do not cull on the GPU, when the frame picks, or while images or
-    // meshes stream, whose streaming reads the camera's draws.
+    // meshes stream, whose streaming reads the camera's draws, and when the frame draws through
+    // the visibility buffer (std.prism.028), which names its draws by their CPU position.
     mtd const cullFilter(settings: *const RenderSettings, picking: bool)->CullFilter
     {
         let features = .device.features()
         let active   = settings.gpuCulling and
                        not picking and
+                       not .visibilityBufferFor(settings) and
                        features.compute and
                        features.indirect and
                        features.storageBuffers and

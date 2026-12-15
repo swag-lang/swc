@@ -14,6 +14,8 @@ enum ShadingPass: u64
     Picking               // Depth and instance of the nearest visible surface.
     TransmissionDepth     // Depth of the nearest pane that participates in the transmission copy.
     AlphaCapture          // Exact nearest alpha layers and weighted color behind them.
+    Visibility            // Depth, draw and triangle of opaque and masked draws, for the visibility buffer.
+    VisibilityResolve     // Shading of the visibility buffer's pixels whose draw has this permutation, full screen.
 }
 
 // Selects one permutation of the forward shaders and the pipeline state it is drawn with.
@@ -58,6 +60,7 @@ impl ShaderKey
     const AlphaCaptureBit    = 1_u64 << 60     // Extends the pass field for the alpha capture.
     const NoShadowMapsBit    = 1_u64 << 61     // Shading with shadow maps disabled for the view.
     const PointLightsOnlyBit = 1_u64 << 62     // Every light in the unshadowed view is a punctual point light.
+    const VisibilityBit      = 1_u64 << 63     // Extends the pass field for the visibility buffer: `Depth` there for its pass, `Opaque` for its resolve.
 
     // Bits that come from the primitive's vertex streams.
     const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)
@@ -118,7 +121,7 @@ impl ShaderKey
     func forPass(materialAndPrimitive: u64, pass: ShadingPass, mirrored, multisample: bool)->ShaderKey
     {
         var bits = materialAndPrimitive
-        if pass == .Depth or pass == .Shadow or pass == .Picking or pass == .TransmissionDepth
+        if pass == .Depth or pass == .Shadow or pass == .Picking or pass == .TransmissionDepth or pass == .Visibility
         {
             let alpha = (bits >> AlphaShift) & 3
             if alpha == cast(u64, AlphaMode.Mask) or (pass == .Picking and alpha == cast(u64, AlphaMode.Blend))
@@ -150,7 +153,13 @@ impl ShaderKey
             bits &= (3_u64 << AlphaShift) | PrimitiveMask | transmission
         }
 
-        bits |= pass == .AlphaCapture ? AlphaCaptureBit : cast(u64, pass) << PassShift
+        switch pass
+        {
+        case .AlphaCapture:      bits |= AlphaCaptureBit
+        case .Visibility:        bits |= VisibilityBit | (cast(u64, ShadingPass.Depth) << PassShift)
+        case .VisibilityResolve: bits |= VisibilityBit | (cast(u64, ShadingPass.Opaque) << PassShift)
+        default:                 bits |= cast(u64, pass) << PassShift
+        }
         if mirrored
         {
             bits |= MirroredBit
@@ -164,6 +173,11 @@ impl ShaderKey
         if .has(AlphaCaptureBit)
         {
             return .AlphaCapture
+        }
+
+        if .has(VisibilityBit)
+        {
+            return ((.bits >> PassShift) & 7) == cast(u64, ShadingPass.Opaque) ? .VisibilityResolve : .Visibility
         }
 
         switch (.bits >> PassShift) & 7
@@ -204,6 +218,7 @@ impl ShaderKey
         let kept = (3_u64 << AlphaShift) |
                    (7_u64 << PassShift) |
                    AlphaCaptureBit |
+                   VisibilityBit |
                    DeformedBit |
                    FlatNormalBit |
                    MultisampleBit |

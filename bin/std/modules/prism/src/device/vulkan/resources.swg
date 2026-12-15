@@ -285,6 +285,7 @@ func vulkanFormat(format: TextureFormat)->VkFormat
     case .R32Float:     return .VK_FORMAT_R32_SFLOAT
     case .Rg32Float:    return .VK_FORMAT_R32G32_SFLOAT
     case .R32Uint:      return .VK_FORMAT_R32_UINT
+    case .Rg32Uint:     return .VK_FORMAT_R32G32_UINT
     case .Rg11B10Float: return .VK_FORMAT_B10G11R11_UFLOAT_PACK32
     case .Rgb10A2:      return .VK_FORMAT_A2B10G10R10_UNORM_PACK32
     case .Bc1:          return .VK_FORMAT_BC1_RGBA_UNORM_BLOCK
@@ -418,6 +419,11 @@ func readTexel(format: TextureFormat, bytes: [*] const u8, texel: u64)->[4] f32
 
         // Integers read as their value, not normalized.
         result[0] = cast(f32, cast([*] const u32, bytes)[texel])
+
+    case .Rg32Uint:
+        let words = cast([*] const u32, bytes)
+        result[0] = cast(f32, words[texel * 2])
+        result[1] = cast(f32, words[texel * 2 + 1])
 
     case .Rg11B10Float:
         let packed = cast([*] const u32, bytes)[texel]

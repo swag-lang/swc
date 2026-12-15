@@ -171,18 +171,18 @@ impl DrawRecord
 // material or instance change costs one push and no descriptor set.
 struct ForwardConstants
 {
-    lightData:     u32     // Buffer table entry of the light data, first as the light functions read it.
-    drawTable:     u32     // Buffer table entry of the frame's draw records.
-    materialTable: u32     // Buffer table entry of the material records.
-    drawIndex:     u32     // Instance whose record the draw reads; with `drawSlots`, position of the draw's first instance in that table.
-    materialIndex: u32     // Material whose record the draw reads.
-    probeVolume:   u32     // Buffer table entry of the constants of the probe volume, zero when shading does not read it.
-    probeData:     u32     // Buffer table entry of the data of its probes.
-    levelFade:     f32     // Crossfade of a level of detail: positive, the share of pixels the incoming level draws; negative, that the outgoing one leaves; zero, every pixel.
-    casterOffset:  f32     // World distance a shadow caster moves away from the light: the error of the level it draws.
-    drawSlots:     u32     // Buffer table entry of the instances of an instanced draw ([[DrawSlotTable]]), zero for one instance.
-    frameRecord:   u32     // Buffer table entry of the pass's [[FrameRecord]].
-    reserved:      u32     // Unused: the constants of a deformation start on 16 bytes, as the shaders place them.
+    lightData:      u32     // Buffer table entry of the light data, first as the light functions read it.
+    drawTable:      u32     // Buffer table entry of the frame's draw records.
+    materialTable:  u32     // Buffer table entry of the material records.
+    drawIndex:      u32     // Instance whose record the draw reads; with `drawSlots`, position of the draw's first instance in that table.
+    materialIndex:  u32     // Material whose record the draw reads.
+    probeVolume:    u32     // Buffer table entry of the constants of the probe volume, zero when shading does not read it.
+    probeData:      u32     // Buffer table entry of the data of its probes.
+    levelFade:      f32     // Crossfade of a level of detail: positive, the share of pixels the incoming level draws; negative, that the outgoing one leaves; zero, every pixel.
+    casterOffset:   f32     // World distance a shadow caster moves away from the light: the error of the level it draws.
+    drawSlots:      u32     // Buffer table entry of the instances of an instanced draw ([[DrawSlotTable]]), zero for one instance.
+    frameRecord:    u32     // Buffer table entry of the pass's [[FrameRecord]].
+    visibilityDraw: u32     // Position of the draw in the frame's opaque draws, which the visibility pass stores; unused elsewhere. The constants of a deformation start on 16 bytes after it, as the shaders place them.
 }
 
 #assert(#sizeof(ForwardConstants) % 16 == 0)
@@ -219,6 +219,8 @@ internal struct FrameDraws
     drawSlots:       u32                          // Entry of the frame's draw slot table, or zero.
     deformation:     DeformationFrame             // The joint matrices and morph weights the deformed draws read.
     culled:          CulledDraws                  // The opaque draws culled on the GPU, drawn after `keys` ([[GpuCulling]]).
+    visibilityDraws: u32 = 0                     // Entry of what the visibility-buffer resolve reads of each draw, zero for none.
+    visibilityGroups: [..] const u32 = []        // Pipelines of the resolve permutations of the visibility buffer.
 }
 
 // Records the draws listed in `keys` with the pipeline each draw has for one pass.
@@ -256,12 +258,20 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         let item      = draws.items[index]
         let gpu       = ref renderer.primitives[item.primitive]
         let state     = draws.pipelines[index]
+
+        // A draw the visibility buffer resolves is not shaded again.
+        if pass == .Opaque and state.resolve != PipelineCache.Missing
+        {
+            continue
+        }
+
         let depthOnly = pass == .Depth or pass == .Shadow or pass == .ShadowFilter or pass == .TransmissionDepth
         var drawn     = depthOnly ? state.depth : state.shading
         switch pass
         {
         case .GBuffer: drawn = state.gbuffer
         case .Picking: drawn = state.picking
+        case .Visibility: drawn = state.visibility
         default:       break
         }
 
@@ -305,6 +315,11 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         constants.materialIndex = gpu.material
         constants.levelFade     = state.fade
         constants.casterOffset  = state.casterOffset
+        if pass == .Visibility
+        {
+            constants.visibilityDraw = slots + cast(u32, position)
+        }
+
         if deformed
         {
             let deform = renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices, run > 1, draws.deformation)
@@ -336,7 +351,9 @@ func sameDraws(draws: *const FrameDraws, keys: [..] const u64, first: u64, primi
            other.casterOffset != state.casterOffset or
            other.depth != state.depth or
            other.shading != state.shading or
-           other.picking != state.picking
+           other.picking != state.picking or
+           other.visibility != state.visibility or
+           other.resolve != state.resolve
         {
             break
         }
@@ -408,6 +425,7 @@ struct ForwardPass
     frame:          FrameRecord
     color:          GraphResource            // Scene color it draws into.
     screenLighting: ScreenLightingInputs     // What the screen-space passes computed, when the frame has them.
+    visibility:     GraphResource            // Visibility buffer whose resolved draws it shades last, when the frame has one.
 }
 
 impl ForwardPass
@@ -428,11 +446,13 @@ impl ForwardPass
 impl ForwardPass
 {
     // Returns the items of the pass: its draws, the buckets of the instances culled on the GPU,
-    // then the environment when it is drawn.
+    // then the environment when it is drawn, then the resolve of the visibility buffer when the
+    // frame has one.
     mtd const itemCount()->u32
     {
         let background = .renderer.settings.background == .Environment ? 1_u32 : 0_u32
-        return cast(u32, .renderer.drawKeys.count + .renderer.gpuCulling.buckets.count) + background
+        let resolve    = .visibility.isValid() ? 1_u32 : 0_u32
+        return cast(u32, .renderer.drawKeys.count + .renderer.gpuCulling.buckets.count) + background + resolve
     }
 }
 
@@ -455,13 +475,21 @@ impl IRenderPass for ForwardPass
 
         // The environment fills the samples no surface covers, at the far plane: the item after
         // the draws and the buckets.
-        if end > draws + cast(u32, renderer.recordedDraws.culled.buckets.count)
+        let drawn      = draws + cast(u32, renderer.recordedDraws.culled.buckets.count)
+        let background = renderer.settings.background == .Environment ? 1_u32 : 0_u32
+        if background and items.first <= drawn and end > drawn
         {
             var constants = renderer.recordedDraws.constants
             constants.frameRecord = record
             commands.setPipeline(renderer.backgroundPipeline)
             commands.setPushConstants(constants)
             commands.draw(3)
+        }
+
+        // The pixels of the visibility buffer that no draw above shaded: the last item.
+        if .visibility.isValid() and end > drawn + background
+        {
+            recordVisibilityResolve(renderer, commands, record, graph.textureDescriptor(.visibility).index)
         }
 
         commands.endPass()

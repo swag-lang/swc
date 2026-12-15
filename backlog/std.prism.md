@@ -3567,6 +3567,41 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   1080p on Intel Arc, the AlphaBlendModeTest GPU median fell from 1.32 to 0.58 ms. The two-pane
   mixed control fell from 1.90 to 0.97 ms and the full-view control kept its timing. Every
   before/after pair produced identical pixels.
+- Outcome (visibility buffer prototype): `RenderSettings.visibilityBuffer` (off by default,
+  Vulkan, needs the new `DeviceFeatures.primitiveIds`, which is the `geometryShader` feature)
+  replaces the depth prepass of a single-sampled scene with a `visibility` pass
+  (`src/renderer/visibilitybuffer.swg`). Every opaque and masked draw writes its depth and an
+  `Rg32Uint` texel: its position among the frame's opaque draws plus one over the bit of the
+  face seen, then `gl_PrimitiveID`; masked draws test their alpha there as in the prepass. A
+  depth copy hands the depth to the scene color. Inside the forward pass, one full-screen
+  triangle per resolve permutation (an uber resolve per permutation, not per-material binning)
+  fetches the indices and vertices of its pixel's triangle from storage views of the existing
+  vertex buffers, rebuilds the barycentrics and their screen derivatives analytically, and
+  shades through the same `evaluateMaterial`, cluster lights, probes and environment as forward,
+  writing HDR color. Texture lookups use `textureGrad` with the interpolated gradients; the
+  specular anti-aliasing and the light footprint take their derivatives from the same analytic
+  values, plus, under a normal map, one more lookup a pixel away in the direction the pixel
+  quad would difference. Deformed (skinned or morphed) draws, mesh levels and their crossfades,
+  cluster draws (std.prism.012) and transparent draws keep their forward shading, tested against
+  the visibility depth; MSAA frames keep the depth prepass. A visibility frame turns
+  `RenderSettings.gpuCulling` off for itself and draws every opaque surface from the CPU list;
+  a test renders the same view with GPU culling and through the buffer and finds them equal. With screen-space effects on, the G-buffer still draws its own
+  geometry and the visibility pass draws it again, so the flag only pays without them. The
+  baked shader set (std.prism.030) does not include the two new passes.
+  `tests/cases/integration/visibilitybuffer.swg` renders forward then through the buffer at
+  160x120 on lavapipe under the validation layer (zero messages) and checks the graph (no
+  prepass, one depth copy, the forward pass samples the buffer): the textured cube, the masked
+  fixture and the skinned rigged figure match bit for bit; NormalTangentMirrorTest differs by a
+  mean of 1.30 codes, at most 31, 34 of 2,547 pixels beyond 8 codes, on the rims of its bumps,
+  from the level of detail of quad versus analytic gradients.
+- Evidence (visibility buffer, lavapipe, 640x480, one sample, screen space off, two
+  alternating 20-frame runs per mode on 4 shared cores, GPU timestamps, forward then
+  visibility): cube 17.8 to 30.4 ms against 24.3 to 42.8 ms (the pass and the depth copy add
+  about 3 to 6 ms to a scene of 12 triangles); NormalTangentMirrorTest 18.0 to 22.3 ms against
+  18.0 to 21.1 ms; MetalRoughSpheresNoTextures 548 to 680 ms against 402 to 577 ms, where the
+  forward pass falls from 219 to 274 ms to 16 to 28 ms but the visibility pass takes 246 to
+  347 ms against 162 to 199 ms for the depth prepass; ClearCoatCarPaint 39.0 to 40.9 ms against
+  42.2 to 44.8 ms. Lavapipe numbers only, noisy under load; no GPU measurement yet.
 - Next: use the Vitrine overlap and dense Bistro views to limit depth, shading and storage
   to occupied tiles where useful. Exercise near-coplanar layers, opaque blockers and occlusion
   at the glass silhouette. Check what happens when
@@ -3580,6 +3615,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   temporal stability of contact shading on blended surfaces and of small reflected highlights,
   including layers with different motion. Coordinate motion and history changes with
   std.prism.034 and reserve a bounded path for the effects in std.prism.047.
+- Next (visibility buffer): measure the prototype on a GPU, where the extra fixed cost of the
+  `Rg32Uint` pass and depth copy should be small. Classify pixels into tiles per resolve
+  permutation in compute so each pixel is read once, then resolve in compute. Let the G-buffer
+  take its geometry from the visibility buffer instead of drawing it again, write motion
+  vectors from it, and resolve deformed draws (from the deformed vertex buffers), mesh levels and
+  streamed mesh pages (std.prism.012) so that the forward geometry pass of opaque draws goes away.
+  Support MSAA by storing per-sample identifiers or by resolving edges separately. Add the two
+  passes to the baked shader set. Replace `gl_PrimitiveID` where the geometry shader feature is
+  missing (a per-triangle identifier from a mesh shader or a cluster index). A visibility frame
+  does not cull on the GPU today (`Renderer.cullFilter`), because its texels name draws by their
+  position in the CPU draw list: draw the culled buckets into the buffer instead, naming a pixel
+  by its bucket and its index in the bucket's visible list, so that both settings combine.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Related: std.prism.020, std.prism.022

@@ -166,3 +166,13 @@ pack reads and graphics pipeline creation are outside the measurement.
   generation). The sort needs one extra u64 per item for large unsorted
   inputs. A functional test compares repeated codes against a full sort
   across the 1,024-item threshold. The cluster and page pack hashes matched.
+
+## Cluster edge ownership
+
+- Dense levels keep the first four higher-index neighbours per vertex in
+  direct storage. Extra edges and sparse levels use the hash table. On the
+  waves, counting shared edges across levels fell from 58.16 to 24.68 ms,
+  with the full hierarchy build going from 307.54 to 265.05 ms (six-run
+  medians). A sphere with five neighbours at its original vertices exercises
+  overflow. Adding unused vertices forces the sparse path and the test checks
+  the descriptor and every page byte against the dense path.

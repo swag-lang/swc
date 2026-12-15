@@ -400,6 +400,46 @@ namespace MeshPageCook
         high: u32
     }
 
+    // Most vertices have only a few neighbours with a larger index. Keep
+    // their first owners together and use the table for wider fans.
+    private struct EdgeOwners
+    {
+        high:   [4] u32
+        owners: [4] u32
+    }
+
+    #[Swag.Inline]
+    private func firstOwner(rows: [..] EdgeOwners, overflow: *HashTable!{Edge, u32}, low, high, slot: u32)->u32
+    {
+        if rows.count
+        {
+            let row = ref rows[low]
+            for i in 4
+            {
+                if row.high[i] == high
+                {
+                    return row.owners[i]
+                }
+
+                // Distinct ordered endpoints imply high is never zero.
+                if not row.high[i]
+                {
+                    row.high[i] = high
+                    row.owners[i] = slot
+                    return slot
+                }
+            }
+        }
+
+        let found = overflow.findOrAdd({low, high})
+        if not found.value
+        {
+            found.value = slot + 1
+        }
+
+        return found.value - 1
+    }
+
     // Splits the frontier into groups of adjacent clusters, in the Morton order of their centers:
     // each group grows from its first free cluster by the free neighbour sharing the most edges
     // with it, the nearest one on a tie. A group left too small joins its best neighbour group.
@@ -408,8 +448,18 @@ namespace MeshPageCook
         // Count the edges each pair of frontier clusters shares, by position.
         var edges: HashTable!{Edge, u32}
         var pairs: HashTable!{Edge, u32}
-        // Most edges belong to two triangles. Allow two slots per shared edge.
-        edges.reserve(frontier.count * ClusterTriangles * 3)
+        // Coarse levels touch few vertices in the original position array.
+        var rows: Array!{EdgeOwners}
+        if canonical.count <= frontier.count * ClusterTriangles
+        {
+            rows.resize(canonical.count)
+        }
+        else
+        {
+            edges.reserve(frontier.count * ClusterTriangles * 3)
+        }
+
+        let owners = rows.toSlice()
         for cluster, slot in frontier
         {
             let indices = clusters[cluster].indices.toSlice()
@@ -425,15 +475,10 @@ namespace MeshPageCook
                         continue
                     }
 
-                    let found = edges.findOrAdd({Math.min(a, b), Math.max(a, b)})
-                    if not found.value
+                    let first = firstOwner(owners, ref edges, Math.min(a, b), Math.max(a, b), own)
+                    if first != own
                     {
-                        found.value = own + 1
-                    }
-                    else if found.value - 1 != own
-                    {
-                        // The first owner is always the lower slot.
-                        pairs.findOrAdd({found.value - 1, own}).value += 1
+                        pairs.findOrAdd({first, own}).value += 1
                     }
                 }
             }

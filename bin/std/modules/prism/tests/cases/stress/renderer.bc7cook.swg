@@ -31,3 +31,36 @@ using Core
 
     Console.printf("% BC7 textures in % us, hash %\n", scene.images.count, watch.elapsedMicroseconds(), hash)
 }
+
+// A horizontal band repeats across worker boundaries. Each block contains
+// four different rows, and its alpha changes independently of its color.
+#[Swag.TestTag("stress")]
+#test
+{
+    var image = Pixel.Image.create(1024, 1024, .RGBA8)
+    for y in 1024
+    {
+        for x in 1024
+        {
+            let at = (y * 1024 + x) * 4
+            image.pixels[at]     = cast(u8, y / 4)
+            image.pixels[at + 1] = cast(u8, 255 - y / 4)
+            image.pixels[at + 2] = cast(u8, y % 256)
+            image.pixels[at + 3] = cast(u8, (y * 3) % 256)
+        }
+    }
+
+    let cook = TextureCook.create(true, .Bc7, linearLight: false)
+    var watch: Time.Stopwatch
+    watch.start()
+    let cooked = expect cook.cook(image)
+    watch.stop()
+    var hash = 0_u64
+    for level in cooked.levels
+    {
+        hash = Hash.xxHash64(level.toSlice(), hash)
+    }
+
+    Swag.require(hash == 17614948671058219861_u64)
+    Console.printf("BC7 ramp in % us, hash %\n", watch.elapsedMicroseconds(), hash)
+}

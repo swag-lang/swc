@@ -115,3 +115,13 @@ pack reads and graphics pipeline creation are outside the measurement.
   over 11 warm runs per version. The 12-level hash stayed unchanged.
   A 17-pixel test moves a single alpha of 254 across every vector lane
   and the tail to check the BC7 fallback.
+
+## Repeated BC7 blocks
+
+- Within a worker's run, identical consecutive RGBA blocks reuse the previous
+  16 encoded bytes. The 1024 × 1024 horizontal bands in `renderer.bc7cook.swg`
+  fell from 21.568 to 1.715 ms (seven-run medians), retaining mip hash
+  `17614948671058219861`. Repetition is high in this synthetic case.
+  The 24 gallery images measured 271.14 and 270.05 ms, effectively unchanged,
+  with hash `17845985279778170491` in both runs. Pixel checks 130 repeated
+  blocks across worker boundaries and an isolated last-byte difference.

@@ -19,6 +19,26 @@ func clusterDemandMet(renderer: *Renderer)->bool
     return cameraDrawsPage(renderer)
 }
 
+// Draws `camera` until the clusters settle: the demand is met and a further settled run of
+// frames loads and releases none. A progressive refinement can open a frontier one frame after
+// the demand of the previous frame is met.
+func settleClusters(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)
+{
+    for 100
+    {
+        drawMeshesUntil(renderer, world, camera, target, ref clusterDemandMet)
+        let before = renderer.meshStreamingStats()
+        drawMeshesUntil(renderer, world, camera, target, ref clusterDemandMet)
+        let after = renderer.meshStreamingStats()
+        if after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
+        {
+            return
+        }
+    }
+
+    Swag.require(false, "the clusters did not settle")
+}
+
 // Bytes of clusters the close view of the waves reads at most, cold: a quarter of the 829,304
 // bytes of whole group pages it read before clusters streamed alone. It reads 104,408 bytes when
 // the clusters it draws arrive in the plan after the children of the root.
@@ -611,7 +631,7 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
             Swag.require(indices == scene.meshes[0].primitives[0].deferred.indexCount)
         }
 
-        drawMeshesUntil(ref renderer, ref world, near, target, ref cameraDrawsPage)
+        settleClusters(ref renderer, ref world, near, target)
         let close = renderer.meshStreamingStats()
         Swag.require(close.failed == 0 and not mesh.clustersFailed)
         Swag.require(close.drawnTriangles > 0 and close.drawnTriangles < mesh.levels[0].indexCount / 3)
@@ -714,7 +734,7 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
         Swag.require(constrained.residentRegions == 0 and constrained.drawnRegions == 0)
         Swag.require(constrained.drawnTriangles > 0)
         renderer.setMeshMemoryBudget(budget)
-        drawMeshesUntil(ref renderer, ref world, near, target, ref cameraDrawsPage)
+        settleClusters(ref renderer, ref world, near, target)
 
         // Moving the camera to another part of the mesh draws the ancestors that stay resident
         // while the new clusters load, then releases the former clusters.
@@ -722,7 +742,7 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
         moved.target.x = 0.8
         expect renderer.render(ref world, moved, target, {0, 0, 0, 1})
         Swag.require(cameraDrawsPage(ref renderer), "resident ancestors did not stand in for missing pages")
-        drawMeshesUntil(ref renderer, ref world, moved, target, ref cameraDrawsPage)
+        settleClusters(ref renderer, ref world, moved, target)
         let resident = renderer.meshStreamingStats().residentRegions
         var combined = 0_u32
         for cluster, number in dag.clusters
@@ -766,16 +786,16 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
             Swag.require(cluster.resident == expected[number])
         }
 
-        drawMeshesUntil(ref renderer, ref world, moved, target, ref cameraDrawsPage)
+        settleClusters(ref renderer, ref world, moved, target)
         Swag.require(renderer.meshStreamingStats().residentRegions == resident)
 
         // Retained, the clusters a view no longer needs stay resident a while: coming back reads
         // nothing.
         (unwrap renderer.meshStreaming).retention = MeshStreaming.RetainedPlans
-        drawMeshesUntil(ref renderer, ref world, near, target, ref cameraDrawsPage)
-        drawMeshesUntil(ref renderer, ref world, moved, target, ref cameraDrawsPage)
+        settleClusters(ref renderer, ref world, near, target)
+        settleClusters(ref renderer, ref world, moved, target)
         let away = renderer.meshStreamingStats()
-        drawMeshesUntil(ref renderer, ref world, near, target, ref cameraDrawsPage)
+        settleClusters(ref renderer, ref world, near, target)
         let back = renderer.meshStreamingStats()
         Swag.require(back.loader.bytesRead == away.loader.bytesRead and back.loadedRegions == away.loadedRegions, "a view coming back read its clusters again")
         (unwrap renderer.meshStreaming).retention = 0
@@ -878,7 +898,7 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     Swag.require(shadowClusterTriangles(ref renderer, dag, ref classic) == 0 and classic > 0, "a far caster cut its hierarchy")
 
     // Close to the surface, the cascades cut the hierarchy, and their clusters stay resident.
-    drawMeshesUntil(ref renderer, ref world, near, target, ref clusterDemandMet)
+    settleClusters(ref renderer, ref world, near, target)
     expect renderer.render(ref world, near, target, {0, 0, 0, 1})
     classic = 0
     let clustered = shadowClusterTriangles(ref renderer, dag, ref classic)
@@ -895,7 +915,7 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     }
 
     renderer.setMeshShadowLevelError(1e6)
-    drawMeshesUntil(ref renderer, ref world, near, target, ref clusterDemandMet)
+    settleClusters(ref renderer, ref world, near, target)
     var released = false
     for cluster, number in dag.clusters
     {

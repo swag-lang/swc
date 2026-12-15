@@ -18,7 +18,7 @@ struct MeshCluster
     wanted:     bool     // Whether a view of the current batch asks for it, or the plan retains it.
     planned:    bool     // Whether the memory plan of the last batch kept it.
     priority:   f32
-    needed:     u32      // Plan of the last batch whose views needed it ([[MeshStreaming.plans]]).
+    needed:     u32     // Plan of the last batch whose views needed it ([[MeshStreaming.plans]]).
     request:    Streaming.Request
     place:      ClusterPagePlace     // Where its geometry lies in the page pool, while resident.
 }
@@ -659,13 +659,20 @@ private impl Renderer
         return true
     }
 
-    mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4)
+    // Replaces the camera's draws of dense primitives by the clusters of a cut of their hierarchy.
+    // With `gpuClusters`, the draws whose cut the GPU can draw go to the GPU's cut
+    // ([[GpuClusterCut]]) instead.
+    mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4, gpuClusters: bool = false)
     {
         .meshPageDrawLevels.clear()
+        .gpuCulling.clusterViews.clear()
+        .gpuCulling.clusterItems.clear()
         if not .meshStreaming or not .meshStreaming.hasClusters
         {
             return
         }
+
+        let onGpu = gpuClusters and (catch .refreshClusterResidency() orelse false)
 
         let streaming = .meshStreaming
         .meshPageDraws.clear()
@@ -677,6 +684,18 @@ private impl Renderer
                 if index != MeshStreaming.NotStreamed
                 {
                     let view = .screenMeasure(world, item.instance, item.primitive, .lodEye, .lodPixels, 1)
+
+                    // The GPU cuts for the undeformed instances; the others draw their cut here.
+                    if view.seen and onGpu and not world.isDeformed(item.instance)
+                    {
+                        if not .queueClusterCut(world, deref item, viewProjection, index, view.scale)
+                        {
+                            .addMeshPageDraw(deref item)
+                        }
+
+                        continue
+                    }
+
                     if view.seen and .measureMeshClusters(world, deref item, viewProjection, index, view.scale, .lodEye, .lodPixels, draw: true)
                     {
                         continue
@@ -814,6 +833,7 @@ private impl Renderer
         cluster.resident          = false
         streaming.residentRegions -= 1
         streaming.releasedRegions += 1
+        .clusterResidencyDirty    = true
     }
 
     // Requests the resource of a cluster the plan keeps, or, once it is read, lists it in
@@ -917,6 +937,7 @@ private impl Renderer
         cluster.resident          = true
         streaming.residentRegions += 1
         streaming.loadedRegions   += 1
+        .clusterResidencyDirty    = true
         streaming.loader.release(cluster.request)
         cluster.request = {}
     }

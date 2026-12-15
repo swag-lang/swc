@@ -239,6 +239,7 @@ internal struct MeshStreaming
     loadedRegions:   u32                        // Clusters written since the upload.
     releasedRegions: u32                        // Clusters dropped since the upload.
     hasClusters:     bool                       // At least one pack supplies a cluster hierarchy.
+    clusterRevision: u64                           // Changes when a primitive's cluster hierarchy is read or the streaming is cleared.
     clusterDemand:   Array!{MeshClusterLoad}       // Clusters the views of the last batch need.
     shadowClusters:  Array!{MeshClusterDemand}     // Clusters the shadow views of the last frame need, for the next plan.
     previousDemand:  Array!{MeshClusterLoad}       // Clusters planned for the previous batch.
@@ -353,6 +354,7 @@ internal impl MeshStreaming
         .bytes           = 0
         .wholeBytes      = 0
         .hasClusters     = false
+        .clusterRevision += 1
         .residentRegions = 0
         .loadedRegions   = 0
         .releasedRegions = 0
@@ -649,7 +651,8 @@ internal impl MeshStreaming
             streamed.clusters = readMeshClusters(streamed.pack.packIndex(), streamed.levels[0].indexCount)
             if not streamed.clusters.isEmpty()
             {
-                .hasClusters = true
+                .hasClusters     = true
+                .clusterRevision += 1
 
                 // Demand measured before the index arrived named the whole mesh. Wait
                 // for this frame's view before requesting any classic detail.

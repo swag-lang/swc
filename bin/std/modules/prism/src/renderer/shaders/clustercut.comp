@@ -75,6 +75,7 @@ const uint ViewWords    = 56u;
 const uint ShadowFlag   = 1u;
 const uint ResidentFlag = 2u;
 const uint DrawFlag     = 4u;
+const uint MeasureFlag  = 8u;
 const uint NoChunk      = 0xFFFFFFFFu;
 
 const float RootPriority = 1e30;
@@ -406,7 +407,7 @@ void main()
                 WORD(push.outputs, WORD(push.views, bucket + 2u) + draw) = viewSlot;
             }
         }
-        else if (drawn)
+        else if (drawn && (viewFlags & MeasureFlag) == 0u)
         {
             uint slot = atomicAdd(WORD(push.outputs, 0u), 1u);
             if (slot < push.listCapacity)

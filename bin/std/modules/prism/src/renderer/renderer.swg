@@ -252,6 +252,22 @@ private impl FrameJobs
     mtd const precede(before, after: Threading.TaskNode) => .graph.precede(before, after)
 }
 
+// One frame of the renderer's own view: the graph of its jobs and what they share, kept until
+// the frame is submitted, so that the next frame may prepare in the other slot meanwhile.
+#[Swag.NoCopy]
+internal struct FrameSlot
+{
+    jobs:      Threading.TaskGraph
+    request:   RenderView
+    overlays:  Array!{IRenderOverlay}     // The overlays of `request`, held by the slot.
+    camera:    CameraFrame
+    features:  DeviceFeatures
+    bounds:    Bounds
+    culled:    Array!{DrawItem}         // The camera draws culling keeps, until the frame's device jobs take them.
+    completed: maybe func||(string)     // Told once the frame is submitted, with why it failed.
+    pending:   bool                     // Whether the graph started and was not joined since.
+}
+
 // Draws a [[Prism.RenderWorld]] through an [[Prism.IDevice]], with physically based shading.
 //
 // The renderer borrows the device, which must outlive it. [[Prism.Renderer.upload]] copies the
@@ -306,7 +322,11 @@ struct Renderer
     public settings: RenderSettings     // Lighting, exposure, tone mapping and anti-aliasing of following frames.
 
     using viewState:     RenderViewState
-    frameJobs:           Threading.TaskGraph
+    frameJobs:           Threading.TaskGraph     // The frame of several views drawn in turn.
+    frameSlots:          [2] FrameSlot           // The frames of the renderer's own view: the last one and the one before.
+    frameSlot:           u32                     // Slot of the last frame.
+    lastMeasure:         FrameMeasure            // The frame the profiler published last, once the last frame joined.
+    dropRetainedShadows: bool                    // Whether the next frame draws the shadows it would retain again.
     preparationJobs:     Threading.TaskGraph     // The preparation of a view drawn without the frame's graph.
     deviceThread:        maybe *Swag.Executor    // Runs the device jobs of a frame; null for the thread that renders.
     viewPreparation:     ViewPreparation         // What the preparation of the view being drawn hands to its passes.
@@ -776,6 +796,8 @@ impl Renderer
 
     mtd opDrop()
     {
+        .finishFrames()
+
         // Resources of frames still running on the GPU are destroyed only once they complete.
         catch .frames.waitIdle(.device)
         .release()
@@ -870,6 +892,8 @@ impl Renderer
     // one bakes nothing. Fails, keeping the current environment, when the image cannot be baked.
     mtd setEnvironment(image: Pixel.Image, options: EnvironmentOptions = {}) fail
     {
+        .finishFrames()
+
         // Environments kept besides the one in use; each holds a few megabytes of cubes.
         const Kept = 4_u64
 
@@ -987,6 +1011,8 @@ impl Renderer
     // Releases the GPU copy of the uploaded scene.
     mtd release()
     {
+        .finishFrames()
+
         .streamTrim  = false
         .thinShadows = false
         .viewState.resetGeometry(.device)
@@ -1500,7 +1526,7 @@ impl Renderer
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
         let desc = try .device.targetDesc(target)
-        try .renderFrame(world, camera, target, desc, background, overlays)
+        try .renderFrame(world, {camera: camera, target: target, settings: .settings, background: background, overlays: overlays}, desc)
     }
 
     // Renders the display and returns the depth and instance snapshot of the same view.
@@ -1511,29 +1537,40 @@ impl Renderer
     // when the picking attachment or its readback fails. The device must implement
     // [[Prism.ITargetTexelReadback]].
     mtd renderPicking(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = [])->PickingBuffer fail
-        => try .renderPickingPrepared(world, null, camera, target, background, overlays)
+        => try .renderPickingPrepared(world, null, {camera: camera, target: target, settings: .settings, background: background, overlays: overlays})
 
-    // Renders as [[Prism.Renderer.render]] does, after `prepareWorld` brought `world` up to date
-    // as the first job of the frame's graph.
+    // Renders `request` as [[Prism.Renderer.render]] does, after `prepareWorld` brought `world` up
+    // to date as the first job of the frame's graph. The frame takes the settings of `request`.
     //
     // `prepareWorld` runs before every job that reads `world`, while the jobs that do not, such as
     // the camera's, run beside it: on a worker of the pool for a large world, on the calling
     // thread otherwise. It may change the instances, the lights and their counts, but not the
     // meshes the world places.
-    internal mtd renderPrepared(world: *const RenderWorld, prepareWorld: func||(Threading.TaskJob) fail, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay) fail
+    //
+    // With `completed` and a [[Prism.Renderer.deviceThread]], the call returns once the jobs that
+    // run on the calling thread have run: world update, camera and culling of a small world, then
+    // the completion of the frame before. The device jobs, the recording and the submission of the
+    // frame go on, on the device thread and the pool, while the caller prepares the next frame,
+    // whose device jobs start once this frame is submitted. `completed` is then called on the
+    // calling thread, with why the frame failed or an empty string, within the next call that
+    // renders or [[Prism.Renderer.finishFrames]], before the device jobs of the next frame start.
+    // Without `completed`, the frame is drawn and submitted before the call returns. `world` and
+    // the target of `request` must stay until `completed` is called.
+    internal mtd renderPrepared(world: *const RenderWorld, prepareWorld: func||(Threading.TaskJob) fail, request: RenderView, completed: maybe func||(string) = null) fail
     {
-        let desc = try .device.targetDesc(target)
-        try .renderFrame(world, camera, target, desc, background, overlays, prepareWorld: prepareWorld)
+        let desc = try .device.targetDesc(request.target)
+        try .renderFrame(world, request, desc, prepareWorld: prepareWorld, completed: completed)
     }
 
-    // Renders as [[Prism.Renderer.renderPicking]] does, after `prepareWorld`, when given, brought
-    // `world` up to date as the first job of the frame's graph.
-    internal mtd renderPickingPrepared(world: *const RenderWorld, prepareWorld: maybe func||(Threading.TaskJob) fail, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay)->PickingBuffer fail
+    // Renders `request` as [[Prism.Renderer.renderPicking]] does, after `prepareWorld`, when given,
+    // brought `world` up to date as the first job of the frame's graph.
+    internal mtd renderPickingPrepared(world: *const RenderWorld, prepareWorld: maybe func||(Threading.TaskJob) fail, request: RenderView)->PickingBuffer fail
     {
         if .device is ITargetTexelReadback as readback
         {
-            let desc = try .device.targetDesc(target)
-            try .renderFrame(world, camera, target, desc, background, overlays, true, prepareWorld)
+            let camera = request.camera
+            let desc   = try .device.targetDesc(request.target)
+            try .renderFrame(world, request, desc, true, prepareWorld)
             let reading = .frameProfiler.beginWait("picking readback")
             defer .frameProfiler.endJob(reading)
             let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, desc.width) / desc.height))
@@ -1548,6 +1585,8 @@ impl Renderer
     // the level-of-detail dither, and the crop preserves the full-size projection's depth.
     internal mtd pickPixel(world: *const RenderWorld, camera: OrbitCamera, width, height, x, y: u32)->PickingHit fail
     {
+        .finishFrames()
+
         let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, width) / height))
         const TileSize = 8_u32
         let row    = height - y - 1
@@ -1613,74 +1652,147 @@ impl Renderer
         fail Errors.BadParameterError{"picking needs a device with target texel readback"}
     }
 
-    // Builds and runs the frame's graph. With `prepareWorld`, the graph opens with it, and every job
-    // that reads `world` waits for it: those jobs read the counts of the world when they run,
-    // not when the graph is built.
-    private mtd renderFrame(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, desc: TargetDesc, background: Vector4, overlays: [..] const IRenderOverlay, picking = false, prepareWorld: maybe func||(Threading.TaskJob) fail = null) fail
+    // Builds and runs the graph of a frame in the next frame slot. With `prepareWorld`, the graph
+    // opens with it, and every job that reads `world` waits for it: those jobs read the counts of
+    // the world when they run, not when the graph is built.
+    //
+    // The jobs that do not use the device (world update, camera, culling, lighting bounds) read
+    // and write only the frame's slot, so they run while the frame before is still drawn. A job
+    // on the calling thread then completes that frame, and hands this frame its culled draws and
+    // its settings; the device jobs start after it. See [[Prism.Renderer.renderPrepared]] for
+    // `completed`.
+    private mtd renderFrame(world: *const RenderWorld, request: RenderView, desc: TargetDesc, picking = false, prepareWorld: maybe func||(Threading.TaskJob) fail = null, completed: maybe func||(string) = null) fail
     {
-        var frame    = CameraFrame{outputWidth: desc.width, outputHeight: desc.height}
-        let request  = RenderView{camera: camera, target: target, settings: .settings, background: background, overlays: overlays}
+        let overlapped = completed != null and .deviceThread != null and not picking
+        if not overlapped
+        {
+            .finishFrames()
+        }
+
+        let previous = ref .frameSlots[.frameSlot]
+        .frameSlot = (.frameSlot + 1) % cast(u32, .frameSlots.count)
+        let slot = ref .frameSlots[.frameSlot]
+        .finishFrame(slot)
+
+        slot.overlays.clear()
+        slot.overlays.add(request.overlays)
+        slot.request          = request
+        slot.request.overlays = slot.overlays.toSlice()
+        slot.camera           = {outputWidth: desc.width, outputHeight: desc.height}
+        slot.features         = .device.features()
+        slot.bounds           = {}
+        slot.completed        = completed
+        if previous.pending
+        {
+            slot.camera.followFrame(ref previous.camera, .requestedScale, .lastMeasure)
+        }
+        else
+        {
+            slot.camera.follow(ref .viewState)
+        }
+
+        let jobs     = ref slot.jobs
         let renderer = me
-        let input    = ref request
-        let features = .device.features()
+        let input    = ref slot.request
+        let frame    = ref slot.camera
+        let profiler = ref .frameProfiler
 
         // A small world is prepared on the calling thread, which would wait for a worker anyway.
         var worldReady: Threading.TaskNode
         if prepareWorld
         {
-            worldReady = world.slotCount() >= RenderWorld.CullBatch ? .frameJobs.add(prepareWorld) : .frameJobs.addCaller(prepareWorld)
+            worldReady = world.slotCount() >= RenderWorld.CullBatch ? jobs.add(prepareWorld) : jobs.addCaller(prepareWorld)
         }
 
-        let prepare = .addDeviceJob(func|renderer, ref frame, picking|(_) fail
+        let cull = scheduleCamera(jobs, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1)
+        var lightingBounds: Threading.TaskNode
+        if .needsLightingBounds(ref input.settings, true)
+        {
+            lightingBounds = .scheduleLightingBounds(jobs, world, ref input.settings, ref slot.bounds, profiler)
+        }
+
+        // The frame before is complete once this job ends, and every device job of this frame
+        // starts after it.
+        let handover = jobs.addCaller(func|renderer, previous, slot|(_)
+        {
+            renderer.finishFrame(previous)
+            renderer.takeFrameSlot(slot)
+        })
+
+        let streaming = .scheduleStreaming(jobs, world, Swag.makeSlice(input, 1), Swag.makeSlice(frame, 1), profiler, false)
+        let prepare   = .addDeviceJob(jobs, func|renderer, frame, picking|(_) fail
         {
             if picking
             {
                 try renderer.preparePickingTarget(frame.outputWidth, frame.outputHeight)
             }
         })
-        let profiler  = ref .frameProfiler
-        let upload    = .scheduleDrawTable(world, profiler)
-        let cull      = scheduleCamera(ref .frameJobs, world, input, ref .viewState, ref frame, ref features, .lighting, 1)
-        let streaming = .scheduleStreaming(world, Swag.makeSlice(input, 1), Swag.makeSlice(ref frame, 1), profiler, false)
-        if .hasStreamingDemand()
-        {
-            .frameJobs.precede(cull, streaming)
-        }
-
-        var bounds:         Bounds
-        var lightingBounds: Threading.TaskNode
-        if .needsLightingBounds(ref request.settings, true)
-        {
-            lightingBounds = .scheduleLightingBounds(world, ref request.settings, ref bounds, ref .frameProfiler)
-        }
-
-        let draw = .addDeviceJob(func|renderer, world, input, ref frame, ref bounds, picking|(job) fail
+        let upload = .scheduleDrawTable(jobs, world, profiler)
+        let draw   = .addDeviceJob(jobs, func|renderer, world, input, frame, slot, picking|(job) fail
         {
             let pickingTarget = picking ? renderer.pickingTarget : TargetHandle{}
-            try renderer.renderView(job, world, input, ref frame, ref bounds, pickingTarget)
+            try renderer.renderView(job, world, input, frame, ref slot.bounds, pickingTarget)
         })
-        .frameJobs.precede(streaming, prepare)
-        .frameJobs.precede(prepare, upload)
-        .frameJobs.precede(cull, draw)
-        .frameJobs.precede(upload, draw)
+        jobs.precede(cull, handover)
+        jobs.precede(handover, streaming)
+        jobs.precede(streaming, prepare)
+        jobs.precede(prepare, upload)
+        jobs.precede(upload, draw)
         if lightingBounds.isValid()
         {
-            .frameJobs.precede(lightingBounds, draw)
+            jobs.precede(lightingBounds, draw)
         }
 
         if worldReady.isValid()
         {
-            .frameJobs.precede(worldReady, upload)
-            .frameJobs.precede(worldReady, cull)
-            .frameJobs.precede(worldReady, streaming)
-            .frameJobs.precede(worldReady, draw)
+            jobs.precede(worldReady, cull)
+            jobs.precede(worldReady, handover)
             if lightingBounds.isValid()
             {
-                .frameJobs.precede(worldReady, lightingBounds)
+                jobs.precede(worldReady, lightingBounds)
             }
         }
 
-        defer .frameJobs.reset()
+        slot.pending = true
+        jobs.start()
+        if overlapped
+        {
+            jobs.waitFor(handover)
+            return
+        }
+
+        if completed
+        {
+            .finishFrame(slot)
+            return
+        }
+
+        try .joinFrame(slot)
+    }
+
+    // Hands the device jobs of the frame of `slot` its culled draws, its settings and the
+    // invalidation of the retained shadows, once the frame before has completed.
+    private mtd takeFrameSlot(slot: *FrameSlot)
+    {
+        swap(ref .drawItems, ref slot.culled)
+        .settings = slot.request.settings
+        if .dropRetainedShadows
+        {
+            .shadows.retainedViews = 0
+            .dropRetainedShadows   = false
+        }
+    }
+
+    // Waits for the frame of `slot`, raises the first error of its jobs, and makes the slot free.
+    private mtd joinFrame(slot: *FrameSlot) fail
+    {
+        slot.pending = false
+        defer
+        {
+            slot.jobs.reset()
+            .lastMeasure = FrameMeasure.of(ref .frameProfiler)
+        }
+
         defer #fail
         {
             // A job the draw spawned may have failed after the draw itself returned.
@@ -1688,7 +1800,50 @@ impl Renderer
             .shadows.retainedViews = 0
         }
 
-        try .frameJobs.run()
+        try slot.jobs.join()
+    }
+
+    // Waits for the frame of `slot` when it is in flight, then tells its owner how it ended.
+    private mtd finishFrame(slot: *FrameSlot)
+    {
+        if not slot.pending
+        {
+            return
+        }
+
+        var failure: String
+        catch .joinFrame(slot) as error
+        {
+            failure = Errors.message(error)
+        }
+
+        if let completed = slot.completed
+        {
+            slot.completed = null
+            completed(failure)
+        }
+    }
+
+    // Waits for the frames of the renderer's own view still in flight, oldest first, and tells
+    // their owners how they ended. Call it on the thread that renders before it uses the device
+    // itself, or releases what such a frame borrows.
+    internal mtd finishFrames()
+    {
+        for index in .frameSlots.count
+        {
+            .finishFrame(ref .frameSlots[(.frameSlot + 1 + index) % .frameSlots.count])
+        }
+    }
+
+    // Reports whether a frame of the renderer's own view is still in flight.
+    internal mtd const hasFrameInFlight()->bool
+    {
+        for slot in .frameSlots where slot.pending
+        {
+            return true
+        }
+
+        return false
     }
 
     private mtd preparePickingTarget(width, height: u32) fail
@@ -1704,39 +1859,39 @@ impl Renderer
         .pickingSize   = {width, height}
     }
 
-    private func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, features: *const DeviceFeatures, lighting: bool, viewCount: u64)->Threading.TaskNode
+    private func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, items: *Array!{DrawItem}, features: *const DeviceFeatures, lighting: bool, viewCount: u64)->Threading.TaskNode
     {
-        let body = func|request, state, frame, features, lighting|(_: Threading.TaskJob) fail
+        let body = func|request, frame, features, lighting|(_: Threading.TaskJob) fail
         {
-            frame.prepare(request.camera, ref request.settings, state, deref features, lighting)
+            frame.prepare(request.camera, ref request.settings, deref features, lighting)
         }
 
         let useWorkers = viewCount > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
         let prepare    = useWorkers ? graph.add(body) : graph.addCaller(body)
-        let cull       = state.culling.schedule(graph, world, ref frame.planes, ref state.drawItems, ref state.frameProfiler, viewCount)
+        let cull       = state.culling.schedule(graph, world, ref frame.planes, items, ref state.frameProfiler, viewCount)
         graph.precede(prepare, cull)
         return cull
     }
 
-    // Adds a job that uses the device to the frame's graph: pinned to the device thread when the
-    // renderer has one, run by the thread that runs the graph otherwise.
-    private mtd addDeviceJob(body: func||(Threading.TaskJob) fail)->Threading.TaskNode
+    // Adds a job that uses the device to `graph`: pinned to the device thread when the renderer
+    // has one, run by the thread that runs the graph otherwise.
+    private mtd addDeviceJob(graph: *Threading.TaskGraph, body: func||(Threading.TaskJob) fail)->Threading.TaskNode
     {
         if let executor = .deviceThread
         {
-            let node = .frameJobs.add(body)
-            .frameJobs.pin(node, executor)
+            let node = graph.add(body)
+            graph.pin(node, executor)
             return node
         }
 
-        return .frameJobs.addCaller(body)
+        return graph.addCaller(body)
     }
 
     // The draw table contains world transforms, so one upload serves every view of the frame.
-    private mtd scheduleDrawTable(world: *const RenderWorld, profiler: *FrameProfiler)->Threading.TaskNode
+    private mtd scheduleDrawTable(graph: *Threading.TaskGraph, world: *const RenderWorld, profiler: *FrameProfiler)->Threading.TaskNode
     {
         let renderer = me
-        return .addDeviceJob(func|renderer, world, profiler|(_) fail
+        return .addDeviceJob(graph, func|renderer, world, profiler|(_) fail
         {
             let mark = profiler.beginJob("draw table upload")
             defer profiler.endJob(mark)
@@ -1753,7 +1908,7 @@ impl Renderer
 
     // Probes and shadows enclose the live instances, including moved and deformed meshes. An
     // empty world, or one whose lights the settings do not shadow, leaves `bounds` empty.
-    private mtd scheduleLightingBounds(world: *const RenderWorld, settings: *const RenderSettings, bounds: *Bounds, profiler: *FrameProfiler)->Threading.TaskNode
+    private mtd scheduleLightingBounds(graph: *Threading.TaskGraph, world: *const RenderWorld, settings: *const RenderSettings, bounds: *Bounds, profiler: *FrameProfiler)->Threading.TaskNode
     {
         let renderer = me
         let work     = func|renderer, world, settings, bounds, profiler|(_: Threading.TaskJob) fail
@@ -1768,7 +1923,7 @@ impl Renderer
             profiler.endJob(mark)
         }
 
-        return world.slotCount() >= RenderWorld.CullBatch ? .frameJobs.add(work) : .frameJobs.addCaller(work)
+        return world.slotCount() >= RenderWorld.CullBatch ? graph.add(work) : graph.addCaller(work)
     }
 
     // Draws one view from its culled draws: prepares the frame, then its draws, lights, shadows
@@ -3110,6 +3265,8 @@ impl Renderer
     // Repeated destruction of the same handle has no effect.
     mtd destroyView(view: RenderViewHandle)
     {
+        .finishFrames()
+
         if let state = .stateOf(view)
         {
             .releaseViewState(state)
@@ -3124,6 +3281,8 @@ impl Renderer
     // Fails when the handle is invalid or no longer live.
     mtd resetView(view: RenderViewHandle) fail
     {
+        .finishFrames()
+
         let state = .stateOf(view)
         if not state
         {
@@ -3143,6 +3302,8 @@ impl Renderer
     // already have been submitted.
     mtd renderViews(world: *const RenderWorld, views: [..] const RenderView) fail
     {
+        .finishFrames()
+
         if not views.count
         {
             return
@@ -3163,7 +3324,8 @@ impl Renderer
         }
 
         let renderer = me
-        let prepare  = .addDeviceJob(func|renderer, views|(_) fail
+        let jobs     = ref .frameJobs
+        let prepare  = .addDeviceJob(jobs, func|renderer, views|(_) fail
         {
             renderer.graph.advancePool()
             try renderer.beginViewBatch(views)
@@ -3171,8 +3333,8 @@ impl Renderer
         let features    = .device.features()
         let profiler    = ref (unwrap .stateOf(views[0].view)).frameProfiler
         let needsDemand = .hasStreamingDemand()
-        let streaming   = .scheduleStreaming(world, views, .cameraFrames.toSlice(), profiler, true)
-        var previous    = .scheduleDrawTable(world, profiler)
+        let streaming   = .scheduleStreaming(jobs, world, views, .cameraFrames.toSlice(), profiler, true)
+        var previous    = .scheduleDrawTable(jobs, world, profiler)
         .frameJobs.precede(streaming, prepare)
         .frameJobs.precede(prepare, previous)
 
@@ -3190,20 +3352,21 @@ impl Renderer
             {
                 if not lightingBounds.isValid()
                 {
-                    lightingBounds = .scheduleLightingBounds(world, ref input.settings, ref bounds, ref state.frameProfiler)
+                    lightingBounds = .scheduleLightingBounds(jobs, world, ref input.settings, ref bounds, ref state.frameProfiler)
                 }
 
                 region = ref bounds
             }
 
             let frame = ref .cameraFrames[index]
-            let cull  = scheduleCamera(ref .frameJobs, world, input, state, frame, ref features, .lighting, views.count)
+            frame.follow(state)
+            let cull = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count)
             if needsDemand
             {
                 .frameJobs.precede(cull, streaming)
             }
 
-            let draw = .addDeviceJob(func|renderer, world, input, state, frame, region, ref submitted|(_) fail
+            let draw = .addDeviceJob(jobs, func|renderer, world, input, state, frame, region, ref submitted|(_) fail
             {
                 try renderer.renderViewRequest(world, input, state, frame, region)
                 submitted += 1
@@ -3240,6 +3403,8 @@ impl Renderer
     // The targets are borrowed for submission and can subsequently be used by the same device.
     mtd composeViews(target: TargetHandle, views: [..] const ViewComposition, background: Vector4 = {}) fail
     {
+        .finishFrames()
+
         let desc = try .device.targetDesc(target)
         for view in views
         {
@@ -3328,6 +3493,8 @@ impl Renderer
     // material.
     mtd bakeFallbacks() fail
     {
+        .finishFrames()
+
         var passes: Array!{ShadingPass}
         passes.add([ShadingPass.Depth, ShadingPass.Opaque, ShadingPass.Transparent, ShadingPass.Shadow, ShadingPass.ShadowFilter, ShadingPass.Picking, ShadingPass.TransmissionDepth])
         if ScreenSpaceLighting.supports(.device.features())
@@ -3476,11 +3643,11 @@ internal impl Renderer
 
     // The same cull lists serve both streaming and drawing. The upload plan can see every
     // camera in the batch even when draws must run in a particular order.
-    private mtd scheduleStreaming(world: *const RenderWorld, views: [..] const RenderView, frames: [..] const CameraFrame, profiler: *FrameProfiler, viewDemandOnly: bool)->Threading.TaskNode
+    private mtd scheduleStreaming(graph: *Threading.TaskGraph, world: *const RenderWorld, views: [..] const RenderView, frames: [..] const CameraFrame, profiler: *FrameProfiler, viewDemandOnly: bool)->Threading.TaskNode
     {
         let renderer    = me
         let needsDemand = .hasStreamingDemand()
-        return .addDeviceJob(func|renderer, world, views, frames, profiler, needsDemand, viewDemandOnly|(_) fail
+        return .addDeviceJob(graph, func|renderer, world, views, frames, profiler, needsDemand, viewDemandOnly|(_) fail
         {
             renderer.meshStreaming?.resetRegionDemand()
             if needsDemand

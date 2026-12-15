@@ -780,13 +780,10 @@ private impl View
         view.hudOverlay.addEmitter(ref view.hud)
         view.hudOverlay.clear()
         let hudOverlay: IRenderOverlay = ref view.hudOverlay
-        var hudState:   ViewHudState
-        var shaderBase = 0_u64     // Shader compilations before the scene was set.
 
         renderer.retainShadowAtlas = true
         renderer.activity          = activity
         renderer.baker.activity    = activity
-        var swappedPipelines = 0_u32
         if ScreenSpaceLighting.supports(device.features())
         {
             view.screenSpaceLightingSupported.raise()
@@ -807,7 +804,7 @@ private impl View
         // from the one an attached hand-off carries.
         var scene:         Scene
         var worlds:        ViewWorlds
-        var published:     ViewPublisher
+        var output:        ViewOutput
         var pickRequests:  Array!{PickRequest}
         var target:        TargetHandle
         var width, height: u32
@@ -836,26 +833,39 @@ private impl View
         }
 
         // The device thread runs the device jobs of every frame, then copies the frame into a
-        // readback buffer and publishes it once the GPU completes it, while this thread takes the
-        // next request and starts the jobs of the next frame that do not use the device. This
-        // thread uses the device itself only once the device thread is done (`presenting`), so the
-        // device is used by one thread at a time.
-        var presenting: Swag.Work
+        // readback buffer and publishes it once the GPU completes it. A frame drawn into the
+        // view's own target returns from the renderer once this thread has run its jobs: while the
+        // device thread and the pool record and submit its passes, this thread takes the next
+        // request and prepares the next frame, which completes this one before its own device jobs
+        // start. This thread uses the device itself only once the frames are complete and the
+        // device thread is done (`presenting`), so the device is used by one thread at a time.
         view.deviceThread.start()
         defer view.deviceThread.close()
         renderer.deviceThread = ref view.deviceThread
         defer
         {
-            presenting.wait()
-            published.readback.release(device)
+            // A frame still drawn borrows the target, the overlays and `output`.
+            renderer.finishFrames()
+            output.presenting.wait()
+            output.published.readback.release(device)
         }
 
         // A completed shader cook can replace a mask fallback between submissions. Redraw its depth
         // before trusting tiles produced by the previous pipeline.
-        var staleShadows = view.fallbacks and fallbacksChanged(vulkan, ref swappedPipelines)
+        if view.fallbacks and fallbacksChanged(vulkan, ref output.swappedPipelines)
+        {
+            renderer.dropRetainedShadows = true
+        }
 
         while true
         {
+            // A frame still drawn completes before the thread sleeps, unless a request waits: the
+            // next frame then completes it before its own passes are drawn.
+            if renderer.hasFrameInFlight() and not view.hasRequest()
+            {
+                renderer.finishFrames()
+            }
+
             view.wake.wait()
             if thread.requestEnd.isRaised()
             {
@@ -887,8 +897,8 @@ private impl View
                     pickRequests.add(pending.request)
                 }
 
-                requested         = view.requested
-                hudState.settings = view.hudSettings
+                requested                = view.requested
+                output.hudState.settings = view.hudSettings
 
                 pipelineStatistics = view.pipelineStatistics
                 profiling = view.profiling or
@@ -896,9 +906,9 @@ private impl View
                             (view.hudSettings.visible and view.hudSettings.frameRate)
                 if newScene
                 {
-                    view.uploaded      = view.settings
-                    view.sceneUploaded = true
-                    hudState.sceneAt   = view.sceneAt
+                    view.uploaded           = view.settings
+                    view.sceneUploaded      = true
+                    output.hudState.sceneAt = view.sceneAt
                 }
 
                 if requested and view.sharedFrames
@@ -952,16 +962,21 @@ private impl View
                 mirrored = view.handoff != null
             }
 
-            // Picks read the published frames, and the other work below uses the device: wait for
-            // the device thread to publish the previous frame first.
-            if pickRequests.count or newScene or relight or newOverlays or sharedSlot
+            // Picks read the published frames, and the other work below uses the device or what
+            // the frames read: complete the frame still drawn, and let the device thread publish
+            // it, first.
+            let profiler = renderer.profiler()
+            let measuring = profiler.isEnabled() != profiling or profiler.isPipelineStatisticsEnabled() != pipelineStatistics
+            if pickRequests.count or newScene or relight or newOverlays or sharedSlot or measuring
             {
-                presenting.wait()
+                renderer.finishFrames()
+                output.presenting.wait()
             }
 
             for pick in pickRequests
             {
-                var result = ViewPick{frameRequest: published.recent[published.latest].request.serial}
+                let published = ref output.published
+                var result    = ViewPick{frameRequest: published.recent[published.latest].request.serial}
                 if not newScene
                 {
                     for ref rendered in published.recent where rendered.request.serial == pick.frame
@@ -998,27 +1013,29 @@ private impl View
 
             drawn.clear()
             drawn.add(overlays.toSlice())
-            if hudState.settings.visible
+            if output.hudState.settings.visible
             {
                 drawn.add(hudOverlay)
             }
 
-            let profiler = renderer.profiler()
-            profiler.setEnabled(profiling)
-            profiler.setPipelineStatistics(pipelineStatistics)
+            if measuring
+            {
+                profiler.setEnabled(profiling)
+                profiler.setPipelineStatistics(pipelineStatistics)
+            }
 
             var failure: String
             if newScene
             {
-                for ref rendered in published.recent
+                for ref rendered in output.published.recent
                 {
                     rendered.request.serial = 0
                 }
 
                 reportViewActivity(activity, .Upload)
                 resetViewCooks(activity)
-                shaderBase = shaderCompileCount(device)
-                scene      = #move deref newScene
+                output.shaderBase = shaderCompileCount(device)
+                scene             = #move deref newScene
                 Memory.delete(newScene)
                 let extracting = profiler.beginJob("extract")
                 worlds.extracted.extract(ref scene)
@@ -1055,18 +1072,20 @@ private impl View
                 }
             }
 
-            if newScene or relight
+            if (newScene or relight) and view.fallbacks and fallbacksChanged(vulkan, ref output.swappedPipelines)
             {
-                staleShadows = staleShadows or (view.fallbacks and fallbacksChanged(vulkan, ref swappedPipelines))
+                renderer.dropRetainedShadows = true
             }
 
             if not requested
             {
                 // No next frame comes to publish the frame whose copy waits: publish it now.
-                if published.waiting
+                renderer.finishFrames()
+                if output.published.waiting
                 {
-                    presenting.wait()
-                    presenting.submit(func|view, profiler, device, ref published|()
+                    output.presenting.wait()
+                    let published = ref output.published
+                    output.presenting.submit(func|view, profiler, device, published|()
                     {
                         published.publishWaiting(view, device, profiler)
                     }, executor: ref view.deviceThread)
@@ -1075,15 +1094,13 @@ private impl View
                 continue
             }
 
-            hudState.updateModes(ref view.hud, request.settings, worlds.players.toSlice())
-            if staleShadows
-            {
-                renderer.shadows.retainedViews = 0
-            }
+            output.hudState.updateModes(ref view.hud, request.settings, worlds.players.toSlice())
 
-            var picking:     PickingBuffer
+            // The frame is held before it is rendered: rendering it may complete the frame before,
+            // and it completes after that one.
+            let frame = output.hold(request, worlds.players.toSlice(), target)
             var sharedFrame: SharedViewFrame
-            var readback = false
+            var overlapped = false
             if failure.isEmpty() and sharedSlot
             {
                 let slot = ref shared[sharedSlot - 1]
@@ -1115,7 +1132,7 @@ private impl View
                 {
                     catch
                     {
-                        try renderViewRequest(ref renderer, ref worlds, mirrored, view, slot.target, request, drawn.toSlice(), ref picking)
+                        try renderViewRequest(ref renderer, ref worlds, mirrored, view, slot.target, request, drawn.toSlice(), ref frame.picking, null)
                         try vulkan.transferSharedTarget(slot, true)
                         sharedFrame = {sharedSlot, export}
                     } as error
@@ -1132,9 +1149,10 @@ private impl View
                 {
                     if request.width != width or request.height != height
                     {
-                        // The device thread may still read the previous frame from the old target.
+                        // The frame still drawn and the device thread may read the old target.
                         // Forget it first: a failed creation must not leave it named.
-                        presenting.wait()
+                        renderer.finishFrames()
+                        output.presenting.wait()
                         device.destroyTarget(target)
                         target = {}
                         width  = 0
@@ -1144,62 +1162,31 @@ private impl View
                         height = request.height
                     }
 
-                    try renderViewRequest(ref renderer, ref worlds, mirrored, view, target, request, drawn.toSlice(), ref picking)
-                    readback = true
+                    frame.target   = target
+                    frame.readback = true
+
+                    // A picking frame reads its picking target back at once; another frame goes on
+                    // while the next one prepares.
+                    overlapped = not request.picking
+                    let completed: func||(string) = func|view, vulkan, ref renderer, ref output|(failure: string) { output.complete(view, ref renderer, vulkan, failure) }
+                    try renderViewRequest(ref renderer, ref worlds, mirrored, view, target, request, drawn.toSlice(), ref frame.picking, overlapped ? completed : null)
                 } as error
                 {
-                    failure = Format.toString("cannot render the scene: %", Errors.message(error))
+                    overlapped     = false
+                    frame.readback = false
+                    failure        = Format.toString("cannot render the scene: %", Errors.message(error))
                 }
             }
 
-            // The frame's graph has completed. Capture what the frame publishes before the jobs of
-            // the next frame change it, once the device thread is done with the frame before.
-            staleShadows = view.fallbacks and fallbacksChanged(vulkan, ref swappedPipelines)
-            presenting.wait()
-            let record = published.capture()
-            with record
+            // The world job of the frame has run: it applied what the hand-off carried.
+            frame.worldHandoffs = worlds.received
+            frame.sharedFrame   = sharedFrame
+            if not overlapped
             {
-                .request = request
-                .players.clear()
-                .players.add(worlds.players.toSlice())
-                .picking          = #move picking
-                .sharedFrame      = sharedFrame
-                .failure          = #move failure
-                .drawnMeshRegions = .failure.isEmpty() ? renderer.drawnRegions : 0
-                .worldHandoffs    = worlds.received
-                .hasStats         = profiler.hasFrameStats()
-                if .hasStats
-                {
-                    .stats.copyFrom(renderer.frameStats())
-                }
+                // The frames before complete first, in order.
+                renderer.finishFrames()
+                output.complete(view, ref renderer, vulkan, failure)
             }
-
-            hudState.updateReadings(ref view.hud, ref record.stats, record.failure.isEmpty())
-            reportViewShaders(activity, shaderCompileCount(device), shaderBase)
-
-            // The device thread publishes the frame before, whose copy the GPU has had the time of
-            // this frame to complete, then copies this frame into a readback buffer. With another
-            // request waiting, this frame is published at the end of the next one, which records
-            // while the GPU still runs this one; otherwise as soon as the GPU completes it.
-            let waitForNext = readback and view.hasRequest()
-            let source      = target
-            presenting.submit(func|view, profiler, device, source, readback, waitForNext, ref published|()
-            {
-                published.publishWaiting(view, device, profiler)
-                if readback
-                {
-                    published.startReadback(view, device, source)
-                }
-                else
-                {
-                    published.publishCurrent(view)
-                }
-
-                if not waitForNext
-                {
-                    published.publishWaiting(view, device, profiler)
-                }
-            }, executor: ref view.deviceThread)
         }
     }
 }
@@ -1356,6 +1343,125 @@ private impl ViewPublisher
     }
 }
 
+// A frame of a [[Prism.View]] rendered and not yet completed: what it publishes once complete.
+private struct ViewPendingFrame
+{
+    request:       FrameRequest
+    players:       Array!{AnimationPlayer}
+    picking:       PickingBuffer
+    sharedFrame:   SharedViewFrame
+    worldHandoffs: u64
+    target:        TargetHandle     // Target read back once complete.
+    readback:      bool             // Whether the frame is read back from `target`.
+}
+
+// What the thread of a [[Prism.View]] keeps from frame to frame to complete them and hand them to
+// the device thread, which publishes them.
+//
+// The view's thread holds each frame before it renders it. A frame drawn into the view's own
+// target completes while the next frame prepares, and the frames complete in the order they were
+// held.
+#[Swag.NoCopy]
+private struct ViewOutput
+{
+    published:        ViewPublisher
+    presenting:       Swag.Work               // The device thread's work of the frame completed last.
+    hudState:         ViewHudState
+    shaderBase:       u64                     // Shader compilations before the scene was set.
+    swappedPipelines: u32
+    frames:           [2] ViewPendingFrame
+    held:             u64                     // Frames held since the view opened.
+    completed:        u64                     // Frames completed since the view opened.
+}
+
+private impl ViewOutput
+{
+    // Holds the next frame, which draws `request` posed by `players` into `target`.
+    mtd hold(request: FrameRequest, players: [..] const AnimationPlayer, target: TargetHandle)->*ViewPendingFrame
+    {
+        Swag.assert(.held - .completed < cast(u64, .frames.count), "a view holds more frames than it can complete")
+        let frame = ref .frames[.held % cast(u64, .frames.count)]
+        .held += 1
+        frame.request = request
+        frame.players.clear()
+        frame.players.add(players)
+        frame.picking       = {}
+        frame.sharedFrame   = {}
+        frame.worldHandoffs = 0
+        frame.target        = target
+        frame.readback      = false
+        return frame
+    }
+
+    // Completes the oldest frame held, which rendered with `failure`, or with an empty string.
+    // The renderer is done with that frame: capture what it publishes before the jobs of a later
+    // frame change it, and hand it to the device thread.
+    mtd complete(view: *View, renderer: *Renderer, vulkan: *VulkanDevice, failure: string)
+    {
+        Swag.assert(.completed < .held, "a view completes a frame it did not hold")
+        let frame = ref .frames[.completed % cast(u64, .frames.count)]
+        .completed += 1
+
+        // A completed shader cook can replace a mask fallback between submissions. Redraw its
+        // depth before trusting tiles produced by the previous pipeline.
+        if view.fallbacks and fallbacksChanged(vulkan, ref .swappedPipelines)
+        {
+            renderer.dropRetainedShadows = true
+        }
+
+        // The device thread is done with the frame before once its work returns.
+        .presenting.wait()
+        let profiler = renderer.profiler()
+        let record   = .published.capture()
+        with record
+        {
+            .request = frame.request
+            .players.clear()
+            .players.add(frame.players.toSlice())
+            .picking          = #move frame.picking
+            .sharedFrame      = frame.sharedFrame
+            .failure          = failure
+            .drawnMeshRegions = .failure.isEmpty() ? renderer.drawnRegions : 0
+            .worldHandoffs    = frame.worldHandoffs
+            .hasStats         = profiler.hasFrameStats()
+            if .hasStats
+            {
+                .stats.copyFrom(renderer.frameStats())
+            }
+        }
+
+        .hudState.updateReadings(ref view.hud, ref record.stats, record.failure.isEmpty())
+        reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
+
+        // The device thread publishes the frame before, whose copy the GPU has had the time of
+        // this frame to complete, then copies this frame into a readback buffer. With a later
+        // frame held or requested, this frame is published once that frame completes, while the
+        // GPU still runs this one; otherwise as soon as the GPU completes it.
+        let readback    = frame.readback and record.failure.isEmpty()
+        let waitForNext = readback and (.held > .completed or view.hasRequest())
+        let source      = frame.target
+        let device      = renderer.device
+        let published   = ref .published
+        .presenting.submit(func|view, profiler, device, source, readback, waitForNext, published|()
+        {
+            published.publishWaiting(view, device, profiler)
+            if readback
+            {
+                published.startReadback(view, device, source)
+            }
+            else
+            {
+                published.publishCurrent(view)
+            }
+
+            if not waitForNext
+            {
+                published.publishWaiting(view, device, profiler)
+            }
+        }, executor: ref view.deviceThread)
+    }
+}
+
 private func pickRenderedFrame(renderer: *Renderer, worlds: *ViewWorlds, mirrored: bool, animated: bool, rendered: *const RenderedViewFrame, pick: PickRequest)->ViewPick
 {
     let request = ref rendered.request
@@ -1388,20 +1494,21 @@ private func pickRenderedFrame(renderer: *Renderer, worlds: *ViewWorlds, mirrore
 }
 
 // Renders the same view to a shared or local target, publishing its optional editor snapshot.
-// The frame's graph first brings the world of its slot up to date.
-private func renderViewRequest(renderer: *Renderer, worlds: *ViewWorlds, mirrored: bool, view: *View, target: TargetHandle, request: FrameRequest, overlays: [..] const IRenderOverlay, picking: *PickingBuffer) fail
+// The frame's graph first brings the world of its slot up to date. With `completed`, the frame
+// goes on once this returns, and completes with `completed` while the next frame prepares.
+private func renderViewRequest(renderer: *Renderer, worlds: *ViewWorlds, mirrored: bool, view: *View, target: TargetHandle, request: FrameRequest, overlays: [..] const IRenderOverlay, picking: *PickingBuffer, completed: maybe func||(string)) fail
 {
-    renderer.settings = request.settings
     let slot    = worlds.nextSlot()
     let world   = ref worlds.slots[slot].world
     let prepare = func|worlds, view, renderer, mirrored, slot|(_: Threading.TaskJob) fail { worlds.prepare(view, renderer, mirrored, slot) }
+    let frame   = RenderView{camera: request.camera, target: target, settings: request.settings, background: request.background, overlays: overlays}
     if request.picking
     {
-        deref picking = try renderer.renderPickingPrepared(world, prepare, request.camera, target, request.background, overlays)
+        deref picking = try renderer.renderPickingPrepared(world, prepare, frame)
     }
     else
     {
-        try renderer.renderPrepared(world, prepare, request.camera, target, request.background, overlays)
+        try renderer.renderPrepared(world, prepare, frame, completed)
     }
 }
 
@@ -1502,7 +1609,7 @@ private impl ViewWorlds
 
         if changed
         {
-            renderer.shadows.retainedViews = 0
+            renderer.dropRetainedShadows = true
         }
     }
 }

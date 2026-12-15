@@ -1096,10 +1096,109 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
     }, executor: ref executor)
 
     let prepare = func|ref prepared|(_: Threading.TaskJob) fail { discard prepared.raise() }
-    expect renderer.renderPrepared(ref world, prepare, camera, target, {0, 0, 0, 1}, [])
+    expect renderer.renderPrepared(ref world, prepare, {camera: camera, target: target, settings: renderer.settings, background: {0, 0, 0, 1}})
     previous.wait()
     Swag.require(overlapped)
     Swag.require(drawsOf(device.lastPassInto(.Rgba16Float)).count != 0)
+}
+
+// A frame given a completion goes on once the jobs of the thread that renders have run: the next
+// frame brings its world up to date while the device thread has not yet recorded the frame before,
+// then completes that frame before its own device jobs start. Each frame draws the world of its
+// slot, relayed from the same world, and the frames draw what frames drawn one after the other do.
+#test
+{
+    let scene = shadowedScene()
+    var direct, device: RecordingDevice
+    var directJobs:     Array!{JobThread}
+    renderFrames(ref scene, null, ref direct, ref directJobs)
+
+    var prepared: Swag.AtomicFlag
+    var held     = false
+    var blocking: Swag.Work
+    var unsubmitted = false
+    var completions:  Array!{u32}
+    var failures    = 0
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.deviceThread = ref executor
+    renderer.settings.screenSpace.enabled = false
+    renderer.profiler().setEnabled(true)
+    expect renderer.upload(ref scene)
+    var source: RenderWorld
+    source.extract(ref scene)
+    var relays: [2] WorldHandoff
+    var worlds: [2] RenderWorld
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    // The device thread starts the device jobs of the first frame once the second frame has
+    // brought its world up to date.
+    blocking.submit(func|ref prepared, ref held|()
+    {
+        var waiting: Time.Stopwatch
+        waiting.restart()
+        while not prepared.isRaised() and waiting.elapsedMilliseconds() < 10000
+        {
+            Threading.Thread.yield()
+        }
+
+        held = prepared.isRaised()
+    }, executor: ref executor)
+
+    let submitted = device.submissions.count
+    for frame in 3
+    {
+        let index   = cast(u32, frame)
+        let slot    = index % 2
+        let prepare = func|ref relays, ref worlds, ref source, ref prepared, ref device, ref unsubmitted, index, slot, submitted|(_: Threading.TaskJob) fail
+        {
+            Swag.require(relays[slot].publish(ref source))
+            discard relays[slot].receive(ref worlds[slot])
+            if index == 1
+            {
+                unsubmitted = device.submissions.count == submitted
+                discard prepared.raise()
+            }
+        }
+
+        let completed: func||(string) = func|ref completions, ref failures, index|(failure: string)
+        {
+            completions.add(index)
+            if failure != ""
+            {
+                failures += 1
+            }
+        }
+
+        expect renderer.renderPrepared(ref worlds[slot], prepare, {camera: camera, target: target, settings: renderer.settings, background: {0, 0, 0, 1}}, completed)
+
+        // A frame completes the frame before, and goes on.
+        Swag.require(completions.count == frame and renderer.hasFrameInFlight())
+        camera.yaw += Angle.fromDegrees(10)
+    }
+
+    renderer.finishFrames()
+    blocking.wait()
+    Swag.require(held and unsubmitted)
+    Swag.require(completions.count == 3 and completions[0] == 0 and completions[1] == 1 and completions[2] == 2)
+    Swag.require(failures == 0 and not renderer.hasFrameInFlight())
+    Swag.require(worlds[0].changeOrigin == source.changeOrigin and worlds[1].changeOrigin == source.changeOrigin)
+
+    Swag.require(device.submissions.count == direct.submissions.count)
+    let draws    = drawsOf(device.lastPassInto(.Rgba16Float))
+    let expected = drawsOf(direct.lastPassInto(.Rgba16Float))
+    Swag.require(draws.count != 0 and draws.count == expected.count)
+    for draw, index in draws
+    {
+        Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.drawIndex == expected[index].constants.drawIndex)
+    }
 }
 
 // A frame read back without waiting leaves the GPU running it while the next frame records: the

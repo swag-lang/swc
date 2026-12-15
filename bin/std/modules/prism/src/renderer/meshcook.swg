@@ -245,27 +245,62 @@ func weldedSimplifier(positions: [..] const Vector3, streams: GeometryView, lock
     var mesh = MeshSimplifier.withPositions(positions)
     let stride = streams.vertices.count ? streams.extras.count / streams.vertices.count : 0
     var remap: Array!{u32}
+    var alternate: Array!{u32}
+    const MaxAlternates = 7_u32
     for first, vertex in mesh.canonical where first != vertex
     {
-        // A two-vertex seam needs only one exact comparison. For larger
-        // groups the matching attributes may belong to any earlier vertex.
-        if mesh.wedges[first] != vertex
-        {
-            remap = attributeRemap(streams, vertexOf, stride)
-            break
-        }
-
         let a = vertexOf.count ? vertexOf[first] : first
         let b = vertexOf.count ? vertexOf[vertex] : cast(u32, vertex)
-        if sameVertex(streams, a, b, stride)
+        var match = first
+        if not sameVertex(streams, a, b, stride)
         {
-            if remap.isEmpty()
+            if mesh.wedges[first] == vertex
             {
-                remap.resize(positions.count)
+                continue
             }
 
-            remap[vertex] = first + 1
+            // Link distinct attribute sets through their local vertex IDs.
+            // Only noncanonical vertices enter the list, so zero is its end.
+            if alternate.isEmpty()
+            {
+                alternate.resize(positions.count)
+            }
+
+            match = alternate[first]
+            var checked = 0_u32
+            while match and checked < MaxAlternates
+            {
+                let other = vertexOf.count ? vertexOf[match] : match
+                if sameVertex(streams, other, b, stride)
+                {
+                    break
+                }
+
+                match = alternate[match]
+                checked += 1
+            }
+
+            if not match
+            {
+                alternate[vertex] = alternate[first]
+                alternate[first] = cast(u32, vertex)
+                continue
+            }
+
+            // Bound comparisons on vertices with many distinct attributes.
+            if checked == MaxAlternates
+            {
+                remap = attributeRemap(streams, vertexOf, stride)
+                break
+            }
         }
+
+        if remap.isEmpty()
+        {
+            remap.resize(positions.count)
+        }
+
+        remap[vertex] = match + 1
     }
 
     if remap.isEmpty()

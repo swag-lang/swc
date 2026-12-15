@@ -299,8 +299,8 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     }
 }
 
-// A third copy can match the second and differ from the first. Entering
-// the general path must also preserve a weld found earlier at vertex zero.
+// A third copy can match the second and differ from the first. The remap
+// must also preserve a weld found earlier at vertex zero.
 #test
 {
     let shape = spherePrimitive(0)
@@ -321,4 +321,35 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     const Expected: [6] u32 = [0, 4, 1, 8, 1, 3]
     let mesh = weldedSimplifier(positions.toSlice(), streams.view(Input), [])
     Swag.require(mesh.triangles() == Expected[0 to])
+}
+
+// Repeated attributes must choose their first local vertex both within
+// the short list and after a high-valence position needs the full table.
+#test
+{
+    let shape = spherePrimitive(1)
+    for distinct in [4_u32, 10]
+    {
+        var streams = GeometryStreams.build(ref shape)
+        streams.extraSets = 1
+        streams.extras.resize(streams.vertices.count * 2)
+        var indices, expected: Array!{u32}
+        for vertex in distinct * 2
+        {
+            streams.vertices[vertex] = streams.vertices[0]
+            let code = vertex % distinct
+            streams.extras[vertex * 2] = cast(f32, code)
+            indices.add([vertex, 20_u32, 21_u32])
+            expected.add([code, 20_u32, 21_u32])
+        }
+
+        var positions: Array!{Vector3}
+        for vertex in streams.vertices
+        {
+            positions.add(vertex.position)
+        }
+
+        let mesh = weldedSimplifier(positions.toSlice(), streams.view(indices.toSlice()), [])
+        Swag.require(mesh.triangles() == expected.toSlice())
+    }
 }

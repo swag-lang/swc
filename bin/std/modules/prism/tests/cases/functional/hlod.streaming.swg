@@ -347,3 +347,49 @@ using Core, Core.Math
     Swag.require(part.texCoordSets[2][1].x == 0.75 and part.colors[0].y == 0.5)
     Swag.require(part.tangents[3].w == -1 and part.normals[2].z == 1)
 }
+
+// A region can join an active catalog without disturbing an existing placement.
+// It uses the original material bindings and holds its image only while requested.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "mount.hlod")
+    files.names.add("mount.hlod")
+    var catalog = texturedSquares(1, {})
+    var leaves: [1] HlodCell
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString())
+    var region = expect HlodRegion.open(path.toString(), 128)
+    let image = writeLevelsFile()
+    defer catch File.delete(image.toString())
+    var scene = texturedSquares(1, {})
+    addImageFile(ref scene, image)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let original = world.instanceOf(0)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    var wrongGrid: Swag.Error
+    discard catch cells.mountHlod(ref region) into wrongGrid
+    Swag.require(not wrongGrid.isEmpty() and world.meshBoxes.count == 1)
+    expect cells.setGridOrigin({}, 128)
+    let blocks = expect cells.mountHlod(ref region)
+    Swag.require(blocks[0].placements[0].mesh == 1 and world.contains(original))
+    Swag.require(renderer.meshStreamingStats().active == 0 and renderer.imageStreamingStats().active == 0)
+    var consumed: Swag.Error
+    discard catch cells.mountHlod(ref region) into consumed
+    Swag.require(not consumed.isEmpty() and world.meshBoxes.count == 2)
+    expect cells.prefetchHlod(5, ref blocks[0])
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1 and renderer.imageStreamingStats().drawable == 1)
+    Swag.require(cells.isReady(5) and world.contains(original))
+    cells.remove(5)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.meshStreamingStats().residentBytes == 0 and renderer.imageStreamingStats().resident == 0)
+}

@@ -666,12 +666,15 @@ private impl MeshSimplifier
 
                 let row = targets + cast(u64, mesh.firsts[from]) * 2
                 var end = 0_u64
+                // Locked rows were skipped. An unlocked position without a
+                // wedge has only one vertex, so every other corner is eligible.
+                let single = mesh.wedges[from] == NoWedge
                 for triangle in mesh.around(cast(u32, from))
                 {
                     for corner in 3
                     {
                         let onto = mesh.indices[cast(u64, triangle) * 3 + corner]
-                        if mesh.canonical[onto] != from and mesh.canMove(cast(u32, from), onto)
+                        if single ? onto != from : (mesh.canonical[onto] != from and mesh.canMove(cast(u32, from), onto))
                         {
                             row[end] = onto
                             end += 1

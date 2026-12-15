@@ -326,3 +326,14 @@ pack reads and graphics pipeline creation are outside the measurement.
   The new version won 27 of 30 four-run groups. Offsets and triangles
   had identical hashes at every level. Using shifted offsets as cursors
   instead slowed the initial build and was discarded.
+
+## Parallel candidates away from seams
+
+- Once locked vertices are excluded, a position without a wedge only
+  needs a comparison against the source vertex. Keep both seam checks
+  for paired vertices. The seam stress test now checks exact targets at
+  the split and the use of the correct copy by a neighbouring vertex.
+- Parallel candidate construction on the waves took 2.19 versus 2.82 ms,
+  1.99 versus 2.52 ms and 1.71 versus 1.97 ms on the first three levels
+  (20-run medians per version, ABBA order). All 30 four-run comparisons
+  favoured the shortcut. Candidate and mesh fingerprints matched.

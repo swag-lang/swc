@@ -35,9 +35,34 @@ using Core, Core.Math
 
     var watch: Time.Stopwatch
     watch.start()
-    let mesh = weldedSimplifier(positions.toSlice(), streams.view(indices.toSlice()), [])
+    var mesh = weldedSimplifier(positions.toSlice(), streams.view(indices.toSlice()), [])
     watch.stop()
     Swag.require(mesh.triangles() == indices.toSlice())
     let hash = Hash.xxHash64(cast([..] const u8, mesh.triangles()))
     Console.printf("seam in % us, hash %\n", watch.elapsedMicroseconds(), hash)
+
+    // Stop after one collapse to inspect the original parallel candidates.
+    // At the seam only the two neighbours on each side are eligible.
+    // A regular vertex to the right must retain the local seam copy.
+    Swag.require(mesh.reduce(indices.count - 6, 1))
+    const Center = 200_u32 * 401 + 200
+    let expected: [4] u32 = [Center - 401, Center + 401, first + 199, first + 201]
+    var seen = 0_u64
+    var right = false
+    for candidate in mesh.candidates
+    {
+        let from = candidate >> 32
+        let onto = candidate & 0xFFFF_FFFF
+        if from == Center
+        {
+            Swag.require(seen < expected.count and onto == expected[seen])
+            seen += 1
+        }
+        else if from == Center + 1 and onto == first + 200
+        {
+            right = true
+        }
+    }
+
+    Swag.require(seen == expected.count and right)
 }

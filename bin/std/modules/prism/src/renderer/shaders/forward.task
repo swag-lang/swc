@@ -3,7 +3,8 @@
 // A cluster whose box lies outside one plane of the view frustum launches nothing; the others
 // launch one mesh workgroup per meshlet. The meshlets are listed in the order of their clusters,
 // so a frame draws its triangles in the same order every time. There is no backface cone test:
-// the cooked clusters carry no normal cone.
+// the cooked clusters carry no normal cone. A bucket of the GPU cut lists its clusters in the
+// order of the cut's atomics.
 
 layout(local_size_x = 32) in;
 
@@ -40,9 +41,9 @@ void main()
 {
     uint lane     = gl_LocalInvocationIndex;
     uint position = gl_WorkGroupID.x * MESH_CLUSTER_TASK + lane;
-    uint record   = prismPush.meshClusters.y + position;
+    uint record   = meshCutRun() ? position : prismPush.meshClusters.y + position;
     uint meshlets = 0u;
-    if (position < prismPush.meshClusters.z)
+    if (position < meshRunLength())
     {
         MeshClusterRecord cluster = meshCluster(record);
         if (clusterVisible(cluster))

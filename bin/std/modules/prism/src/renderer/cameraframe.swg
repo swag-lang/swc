@@ -53,6 +53,7 @@ struct CameraFrame
     temporalUpscaling: bool
     antiAliasing:      bool
     gpuCulling:        bool     // Whether the opaque passes draw the instances the GPU culls ([[GpuCulling]]).
+    gpuClusters:       bool     // Whether they draw the clusters of the camera's cuts the GPU makes ([[GpuClusterCut]]).
     probeDebug:        ProbeDebugView
 }
 

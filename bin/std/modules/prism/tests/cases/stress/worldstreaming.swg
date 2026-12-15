@@ -105,21 +105,21 @@ using Core, Core.Math
     last.seen  = true
     last.scale = 100
     streaming.plan(Base * 7 + 64)
-    Swag.require(streaming.keys.isEmpty() and streaming.pageBudget == 64)
+    Swag.require(streaming.keys.isEmpty() and streaming.clusterBudget == 64)
     for ref mesh in streaming.meshes
     {
         Swag.require(mesh.target == 0)
     }
 
     streaming.plan(Base + 256)
-    Swag.require(last.target == 1 and not streaming.pageBudget)
+    Swag.require(last.target == 1 and not streaming.clusterBudget)
     for index in Count - 1
     {
         Swag.require(streaming.meshes[index].target == 2)
     }
 
     streaming.plan(Base)
-    Swag.require(streaming.keys.isEmpty() and not streaming.pageBudget)
+    Swag.require(streaming.keys.isEmpty() and not streaming.clusterBudget)
     for ref mesh in streaming.meshes
     {
         Swag.require(mesh.target == 2)

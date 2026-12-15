@@ -560,3 +560,26 @@ All 12 paired blocks improved at each size. These timings cover ordering
 alone. The focused suite passed 80 tests including a new check of all
 65,537 keys across tied centers and a partial run. Wave levels, hierarchy,
 page pack and teacup hashes matched the preceding table's reference runs.
+
+## Level-zero clusters
+
+Preallocate the leaves and frontier and fill each Morton run independently.
+Reserve the exact number of indices in each leaf. In the native Release
+wave benchmark, median leaf construction fell from 4.861 to 1.171 ms
+(24 samples per version, all 12 ABBA blocks faster). The hash of frontier
+IDs and ordered leaf indices was 18432582225994768007 in all 48 samples.
+The focused suite passed 84 tests including HLOD cooking. The wave test
+checks 1,666 full leaves and one 128-triangle tail after publication.
+The levels, hierarchy, pack and teacup hashes stayed unchanged.
+
+## Cluster adjacency by triangle
+
+Resolve the three canonical endpoints once per triangle and count the
+three edges in their original order. On the 320,000-triangle wave,
+median partition time fell from 7.092 to 5.598 ms at 1,667 clusters,
+6.739 to 5.102 ms at 839 and 5.440 to 4.529 ms at 426. All eight ABBA
+blocks improved at each of these sizes (16 samples per version, Linux
+native Release). The ordered member hashes matched on all nine frontiers.
+The focused suite passed 85 tests with unchanged cooked hashes, including
+a dense versus sparse byte comparison with one collapsed edge in each
+of the three corner slots.

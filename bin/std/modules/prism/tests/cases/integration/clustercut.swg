@@ -1,0 +1,237 @@
+#global private
+
+using Core, Core.Math, Assets
+
+// Returns the cluster hierarchy of the 41,472-triangle waves, read from a pack cooked in memory.
+func wavesClusters()->MeshClusterDag
+{
+    var files   = documentFiles()
+    let path    = writeWavesDocument(ref files, 144, 0.025)
+    let scene   = expect Scene.load(path.toString())
+    let shape   = ref scene.meshes[0].primitives[0]
+    let streams = GeometryStreams.build(shape)
+    let cooked  = MeshPageCook.build(shape, geometryHead(shape, streams), streams.view(shape.indices.toSlice()))
+    var writer  = Streaming.Pack.Writer.create(MeshCook.cooker().producer(), 1)
+    MeshPageCook.writeDag(ref writer, cooked)
+    let bytes = writer.finish()
+    let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+    return readMeshClusters(ref index, cast(u32, shape.indices.count))
+}
+
+// Returns the views the test cuts: cameras near and far, inside and around the waves, through a
+// transform that moves, turns and scales them or not, at several thresholds, and shadow views.
+func cutViews()->Array!{MeshClusterView}
+{
+    var result: #returntype
+    let placements = [Matrix4x4.createIdentity(),
+                      Matrix4x4.createTRS({2, -1, 5}, Quaternion.fromAxisAngle({0, 1, 0}, 0.7), {3, 3, 3})]
+    let eyes = [Vector3{-1, 0.2, -1}, Vector3{0, 0.12, 0}, Vector3{0.5, 0.05, -0.3}, Vector3{0, 40, 0}, Vector3{3, 1.5, 2}]
+    for transform in placements
+    {
+        for eye in eyes
+        {
+            // The camera looks at the center of the placed waves, a wide and a narrow lens.
+            let placedEye = transform.transformPoint(eye)
+            let target    = transform.transformPoint({0.1, 0, 0.2})
+            let lookAt    = Matrix4x4.createLookAt(placedEye, target, {0, 1, 0})
+            for fov in [1.2_f32, 0.35]
+            {
+                let projection = Matrix4x4.createPerspective(fov, 1.5, 0.01, 200)
+                let frustum    = Frustum3.fromMatrix(transform.multiplied(lookAt.multiplied(projection)))
+                for error in [0_f32, 0.25, 1, 4]
+                {
+                    for resident in [false, true]
+                    {
+                        result.add({frustum: frustum, transform: transform, eye: placedEye, pixels: 360, scale: largestScale(transform), error: error, resident: resident})
+                    }
+                }
+            }
+        }
+
+        // A cascade of a sun at 60 degrees: distances are the clip w of an orthographic view.
+        let light = Matrix4x4.createLookAt({1.5, 2.6, 0.4}, {0, 0, 0}, {0, 1, 0}).multiplied(Matrix4x4.createOrthographic(-0.8, 0.8, -0.8, 0.8, 0.1, 8))
+        for error in [0.5_f32, 2]
+        {
+            for resident in [false, true]
+            {
+                result.add({frustum: Frustum3.fromMatrix(transform.multiplied(light)),
+                            transform: transform,
+                            depth: {0.1, -0.9, 0.3, 2},
+                            shadow: true,
+                            pixels: 512,
+                            scale: largestScale(transform),
+                            error: error,
+                            resident: resident})
+            }
+        }
+    }
+
+    return result
+}
+
+// Reads `words` words of the cut buffer of the current frame of `cut`.
+func readCut(gpu: IDevice, cut: *const GpuClusterCut, words: u64)->Array!{u32}
+{
+    let size     = words * #sizeof(u32)
+    let output   = cut.output()
+    let readback = expect gpu.createBuffer(BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(output, .AnyRead, .ShaderWrite))
+    cut.record(ref commands)
+    commands.barrier(Barrier.ofBuffer(output, .ShaderWrite, .CopySource))
+    commands.copyBuffer(output, 0, readback, 0, size)
+    commands.barrier(Barrier.ofBuffer(output, .CopySource, .AnyRead))
+    let ticket = expect submitList(gpu, ref commands)
+    expect gpu.wait(ticket)
+    expect gpu.invalidateBuffer(readback, 0, size)
+    let bytes = expect gpu.mapBuffer(readback)
+
+    var result: #returntype
+    result.add(Swag.makeSlice(cast([*] const u32, bytes.buffer), words))
+    return result
+}
+
+// Whether this build rounds every multiply and add once each, as the cut shader does: the release
+// preset lets the CPU fuse some of them, which moves a group's value by a few units in the last
+// place.
+const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
+
+// The cut on the GPU equals the CPU's cut for every view: the value of every group, bit for bit
+// unless the CPU fused multiplies and adds, then within a millionth or so, the indices of the clusters of the wanted cut, and the
+// clusters drawn, wanted or with the resident clusters, under several patterns of residency.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var dag   = wavesClusters()
+    let views = cutViews()
+    Swag.require(not dag.isEmpty())
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu:    IDevice = device
+    var tables: ClusterCutTables
+    defer tables.release(gpu)
+    var cut: GpuClusterCut
+    defer cut.release(gpu)
+    let dags: [1] *const MeshClusterDag = [ref dag]
+    expect tables.build(gpu, dags)
+
+    var records: Array!{ClusterCutView}
+    for view in views
+    {
+        records.add(ClusterCutView.of(view, 0))
+    }
+
+    var noise:    TestNoise
+    var refine:   Array!{f32}
+    var cpuDrawn: Array!{u32}
+    var gpuDrawn: Array!{u32}
+    var compared   = 0_u64
+    var drawnTotal = 0_u64
+    var mixed      = 0_u64
+    var contracted = 0_u64
+    var refining   = 0_u64
+    for pattern in 6
+    {
+        // Every cluster, the children of the root only, a random three quarters, a random half,
+        // nine in ten, and none of the children of the root.
+        for ref cluster in dag.clusters
+        {
+            let root = cluster.group == dag.root()
+            switch pattern
+            {
+            case 0:  cluster.resident = true
+            case 1:  cluster.resident = root
+            case 2:  cluster.resident = noise.next() < 0.75
+            case 3:  cluster.resident = root or noise.next() < 0.5
+            case 4:  cluster.resident = root or noise.next() < 0.9
+            default: cluster.resident = not root
+            }
+        }
+
+        discard tables.setResidency(0, ref dag, [])
+        expect tables.upload(gpu)
+        expect cut.prepare(gpu, ref tables, 0, records.toSlice(), [])
+        let words  = cut.constants.listBase + cut.constants.listCapacity * 2
+        let output = readCut(gpu, ref cut, words)
+        let count  = output[0]
+        Swag.require(count <= cut.constants.listCapacity)
+
+        for view, index in views
+        {
+            // The values and the indices of the wanted cut.
+            var wanted = deref view
+            wanted.resident = false
+            dag.cut(ref refine, wanted)
+            let base = cut.refineOf(index)
+            for value, group in refine where output[base + group] != cast #bit (u32, value)
+            {
+                // A fused multiply-add of the CPU rounds once where the shader rounds twice; a
+                // difference of nearby terms can carry that unit to the sixth decimal.
+                let gpuValue = cast #bit (f32, output[base + group])
+                Swag.require(not ExactMath and Math.abs(gpuValue - value) <= value * 1e-5, "a group's value differs from the CPU cut")
+                contracted += 1
+            }
+
+            cpuDrawn.clear()
+            let indices = dag.drawn(refine.toSlice(), view.frustum, ref cpuDrawn)
+            Swag.require(output[GpuClusterCut.HeaderWords + index] == indices, "the wanted cut counts other indices")
+
+            // The clusters the view draws, and the groups its resident cut refines.
+            if view.resident
+            {
+                dag.cut(ref refine, view)
+                cpuDrawn.clear()
+                discard dag.drawn(refine.toSlice(), view.frustum, ref cpuDrawn)
+                for value, group in refine
+                {
+                    Swag.require((output[base + refine.count + group] != 0) == (value > 0), "the resident cut refines other groups")
+                    if value > 0
+                    {
+                        refining += 1
+                    }
+                }
+            }
+
+            gpuDrawn.clear()
+            for pair in count where output[cut.constants.listBase + pair * 2] == index
+            {
+                gpuDrawn.add(output[cut.constants.listBase + pair * 2 + 1])
+            }
+
+            cpuDrawn.sort()
+            gpuDrawn.sort()
+            Swag.require(cpuDrawn.count == gpuDrawn.count, "the GPU cut draws another number of clusters")
+            for cluster, position in cpuDrawn
+            {
+                Swag.require(gpuDrawn[position] == cluster, "the GPU cut draws other clusters")
+            }
+
+            var original, simplified = false
+            for cluster in cpuDrawn
+            {
+                original   = original or dag.clusters[cluster].source == MeshPageCook.NoGroup
+                simplified = simplified or dag.clusters[cluster].source != MeshPageCook.NoGroup
+            }
+
+            if original and simplified
+            {
+                mixed += 1
+            }
+
+            compared   += refine.count
+            drawnTotal += cpuDrawn.count
+        }
+    }
+
+    Swag.require(mixed > 0, "no cut mixed levels")
+    Console.printf("cluster cut: % views x 6 residency patterns, % group values (% apart by the CPU's fused multiply-adds), % groups the resident cuts refine, % drawn clusters, % mixed cuts equal on the GPU\n",
+                   views.count,
+                   compared,
+                   contracted,
+                   refining,
+                   drawnTotal,
+                   mixed)
+}

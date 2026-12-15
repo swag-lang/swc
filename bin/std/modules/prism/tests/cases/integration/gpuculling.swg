@@ -124,8 +124,9 @@ func cpuCulled(renderer: *const Prism.Renderer)->Array!{u64}
 }
 
 // Returns a renderer of `scene` without shadows, with the screen-space passes when `screenSpace`
-// is set, culling its instances on the GPU against the frustum alone when `gpuCulling` is set.
-func cullingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, screenSpace, gpuCulling: bool)->Prism.Renderer
+// is set, culling its instances on the GPU against the frustum alone when `gpuCulling` is set,
+// and drawing its opaque surfaces through the visibility buffer when `visibility` is set.
+func cullingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, screenSpace, gpuCulling: bool, visibility = false)->Prism.Renderer
 {
     var result = expect Prism.Renderer.create(gpu)
     result.settings.screenSpace.enabled  = screenSpace
@@ -134,6 +135,8 @@ func cullingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, screenSpace, gpuCu
     result.settings.environmentIntensity = 0
     result.settings.gpuCulling           = gpuCulling
     result.settings.gpuOcclusion         = false
+    result.settings.samples              = visibility ? 1 : result.settings.samples
+    result.settings.visibilityBuffer     = visibility
     expect result.upload(scene)
     return result
 }
@@ -158,12 +161,13 @@ func differingPixels(a, b: Pixel.Image)->u32
 }
 
 // Renders the crowd with and without GPU culling, the screen-space passes on when `screenSpace` is
-// set, before and after the world changes, and requires the same draws and the same image.
-func compareCulling(gpu: Prism.IDevice, screenSpace: bool)
+// set, through the visibility buffer when `visibility` is set, before and after the world changes,
+// and requires the same draws and the same image.
+func compareCulling(gpu: Prism.IDevice, screenSpace: bool, visibility = false)
 {
     var scene       = cullingScene()
-    var cpuRenderer = cullingRenderer(gpu, ref scene, screenSpace, false)
-    var gpuRenderer = cullingRenderer(gpu, ref scene, screenSpace, true)
+    var cpuRenderer = cullingRenderer(gpu, ref scene, screenSpace, false, visibility)
+    var gpuRenderer = cullingRenderer(gpu, ref scene, screenSpace, true, visibility)
     let renderers: [2] *Prism.Renderer = [ref cpuRenderer, ref gpuRenderer]
     let target      = expect gpu.createTarget({width: 256, height: 192})
     defer gpu.destroyTarget(target)
@@ -221,8 +225,19 @@ func compareCulling(gpu: Prism.IDevice, screenSpace: bool)
             Swag.require(item == cpuItems[index], Format.toString("screen space %, step %: draw % of instance % differs", screenSpace, step, index, cpuItems[index] >> 32))
         }
 
+        // Through the visibility buffer, the buckets are drawn into it and resolved there.
+        if visibility
+        {
+            Swag.require(livePasses(ref gpuRenderer, "visibility") == 1)
+            Swag.require(livePasses(ref gpuRenderer, "depth prepass") == 0)
+            for bucket in gpuRenderer.gpuCulling.buckets
+            {
+                Swag.require(bucket.resolve != Prism.PipelineCache.Missing)
+            }
+        }
+
         let differing = differingPixels(images[0], images[1])
-        Swag.require(differing == 0, Format.toString("screen space %, step %: % pixels differ", screenSpace, step, differing))
+        Swag.require(differing == 0, Format.toString("screen space %, visibility %, step %: % pixels differ", screenSpace, visibility, step, differing))
     }
 }
 
@@ -400,4 +415,18 @@ func compareShadowCulling(gpu: Prism.IDevice, screenSpace: bool)
     defer closeTestDevice(device)
     compareShadowCulling(device, false)
     compareShadowCulling(device, true)
+}
+
+// Through the visibility buffer, in the forward and screen-space paths, the instances culled on
+// the GPU are drawn into the buffer and resolved there, and the image is the one of the CPU
+// culling through the same buffer.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    Swag.require(gpu.features().primitiveIds)
+    compareCulling(device, false, true)
+    compareCulling(device, true, true)
 }

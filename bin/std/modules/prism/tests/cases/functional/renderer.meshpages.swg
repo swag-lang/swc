@@ -1020,3 +1020,80 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
 
     Swag.require(released, "the shadow views did not hold clusters of their own")
 }
+
+// Changing source IDs must not change local vertex order, even when
+// neighbouring indices become far apart and the local lookup collides.
+#test
+{
+    let sphere = icosphere(4)
+    var compact, scattered: Primitive
+    compact.positions.add(sphere.positions.toSlice())
+    compact.normals.add(sphere.positions.toSlice())
+    compact.indices.add(sphere.indices.toSlice())
+
+    const Slots = 8192_u32
+    Swag.require(sphere.positions.count < Slots)
+    scattered.positions.resize(Slots)
+    scattered.normals.resize(Slots)
+    for point, index in sphere.positions
+    {
+        let slot = (index * 251 + 137) % Slots
+        scattered.positions[slot] = point
+        scattered.normals[slot] = point
+    }
+
+    for index in sphere.indices
+    {
+        scattered.indices.add((index * 251 + 137) % Slots)
+    }
+
+    let expected = cookClusters(ref compact)
+    let actual = cookClusters(ref scattered)
+    Swag.require(expected.groups.count > 1 and expected.parts.count == actual.parts.count)
+    Swag.require(sameBytes(MeshPageCook.descriptorOf(expected).toSlice(), MeshPageCook.descriptorOf(actual).toSlice()))
+    for part, index in expected.parts
+    {
+        Swag.require(sameBytes(part.toSlice(), actual.parts[index].toSlice()))
+    }
+}
+
+// Three source IDs start in the final slot. Linear probing must wrap
+// around, and subsequent hits must reuse the original colors and IDs.
+#test
+{
+    var shape: Primitive
+    for index in 65536_u32 where (Hash.hash32(index) & 1023) == 1023
+    {
+        shape.indices.add(index)
+        if shape.indices.count == 3
+        {
+            break
+        }
+    }
+
+    Swag.require(shape.indices.count == 3)
+    shape.positions.resize(shape.indices[2] + 1)
+    shape.colors.resize(shape.positions.count)
+    // Exact centers keep both rotations in the same Morton cell.
+    const Points: [3] Vector3 = [{0, 0, 0}, {3, 0, 0}, {0, 3, 0}]
+    for index, corner in shape.indices
+    {
+        shape.positions[index] = Points[corner]
+        shape.colors[index] = Vector4{cast(f32, corner) * 0.25, 0, 0, 1}
+    }
+
+    let repeat: [3] u32 = [shape.indices[2], shape.indices[0], shape.indices[1]]
+    shape.indices.add(repeat)
+    let cooked = cookClusters(ref shape)
+    Swag.require(cooked.parts.count == 1)
+    let geometry = expect geometryOf(cooked.parts[0].toSlice())
+    let view = geometry.view
+    const Expected: [6] u32 = [0, 1, 2, 2, 0, 1]
+    Swag.require(view.vertices.count == 3 and view.indices == Expected[0 to])
+    Swag.require(view.hasColors and view.extras.count == 12)
+    for vertex, index in view.vertices
+    {
+        Swag.require(vertex.position == Points[index])
+        Swag.require(view.extras[index * 4] == cast(f32, index) * 0.25)
+    }
+}

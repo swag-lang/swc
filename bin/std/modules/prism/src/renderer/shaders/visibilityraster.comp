@@ -11,7 +11,8 @@
 //   which the visibility pass draws. The others are rasterized here, each covered pixel taking
 //   the minimum of its texel and the triangle's depth over its payload by a 64-bit atomic.
 // - VISIBILITY_RASTER_MERGE: one invocation per pixel brings the surface the visibility pass drew
-//   into the 64-bit buffer when it lies nearer than the rasterized one.
+//   into the 64-bit buffer when it lies nearer than the rasterized one; an instance culled on the
+//   GPU as the payload VisibilityCulled, which sends the resolve to the visibility texture.
 //
 // The rasterization follows the rules of a Vulkan rasterizer: positions transformed as the
 // vertex stage transforms them, without fused multiplies, then mapped to the viewport, snapped to
@@ -37,8 +38,8 @@ PRISM_PUSH_CONSTANTS
     uint workCount;     // Chunks in `work`.
     uint rowGroups;     // Groups of one row of the dispatch.
     uint smallPixels;   // Pixel centers a rasterized triangle's box may hold; larger triangles go to the hardware.
-    uint unused0;
-    uint unused1;
+    uint culledIds;     // First identifier of the instances culled on the GPU, the CPU draws, for the merge.
+    uint unused;
 } push;
 
 #define TEXELS prismBuffer(prismVisibilityTexels, push.texels).texels
@@ -72,19 +73,26 @@ void main()
 
     // The visibility pass names the draw position plus one, above the face bit, then the
     // triangle. A draw the resolve does not shade takes its first chunk whatever its triangle:
-    // a run of clusters drawn as one range counts its triangles past those of the draw.
-    uint           position = (drawn.x >> 1) - 1u;
-    VisibilityDraw draw     = prismBuffer(prismVisibilityDraws, push.draws).draws[position];
-    uint           chunk    = draw.firstChunk;
-    uint           triangle = 0u;
-    if (draw.group != 0u)
+    // a run of clusters drawn as one range counts its triangles past those of the draw. An
+    // instance culled on the GPU has no chunk: the resolve reads it from the visibility texture.
+    uint position = (drawn.x >> 1) - 1u;
+    uint payload  = VisibilityCulled;
+    if (position < push.culledIds)
     {
-        chunk += drawn.y / VisibilityChunkTriangles;
-        triangle = drawn.y % VisibilityChunkTriangles;
+        VisibilityDraw draw     = prismBuffer(prismVisibilityDraws, push.draws).draws[position];
+        uint           chunk    = draw.firstChunk;
+        uint           triangle = 0u;
+        if (draw.group != 0u)
+        {
+            chunk += drawn.y / VisibilityChunkTriangles;
+            triangle = drawn.y % VisibilityChunkTriangles;
+        }
+
+        payload = visibilityPayload(chunk, triangle, (drawn.x & 1u) != 0u);
     }
 
     float depth   = texelFetch(prismTextures2D[nonuniformEXT(push.depth)], ivec2(pixel), 0).x;
-    uvec2 surface = uvec2(visibilityPayload(chunk, triangle, (drawn.x & 1u) != 0u), floatBitsToUint(depth));
+    uvec2 surface = uvec2(payload, floatBitsToUint(depth));
     uint  index   = pixel.y * push.width + pixel.x;
     uvec2 stored  = TEXELS[index];
     if (surface.y < stored.y || (surface.y == stored.y && surface.x < stored.x))

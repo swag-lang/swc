@@ -3745,9 +3745,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   values, plus, under a normal map, one more lookup a pixel away in the direction the pixel
   quad would difference. Deformed (skinned or morphed) draws, mesh levels and their crossfades,
   cluster draws (std.prism.012) and transparent draws keep their forward shading, tested against
-  the visibility depth; MSAA frames keep the depth prepass. A visibility frame turns
-  `RenderSettings.gpuCulling` off for itself and draws every opaque surface from the CPU list;
-  a test renders the same view with GPU culling and through the buffer and finds them equal. With screen-space effects on, the G-buffer still draws its own
+  the visibility depth; MSAA frames keep the depth prepass (GPU culling: see the outcome
+  below). With screen-space effects on, the G-buffer still draws its own
   geometry and the visibility pass draws it again, so the flag only pays without them. The
   baked shader set (std.prism.030) does not include the two new passes.
   `tests/cases/integration/visibilitybuffer.swg` renders forward then through the buffer at
@@ -3818,10 +3817,36 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   streamed mesh pages (std.prism.012) so that the forward geometry pass of opaque draws goes away.
   Support MSAA by storing per-sample identifiers or by resolving edges separately. Add the two
   passes to the baked shader set. Replace `gl_PrimitiveID` where the geometry shader feature is
-  missing (a per-triangle identifier from a mesh shader or a cluster index). A visibility frame
-  does not cull on the GPU today (`Renderer.cullFilter`), because its texels name draws by their
-  position in the CPU draw list: draw the culled buckets into the buffer instead, naming a pixel
-  by its bucket and its index in the bucket's visible list, so that both settings combine.
+  missing (a per-triangle identifier from a mesh shader or a cluster index).
+- Outcome (visibility buffer with GPU culling): `visibilityBuffer` and `gpuCulling` combine.
+  The visibility pass draws the GPU-culled buckets after the CPU draws and the software tail;
+  with `gpuOcclusion` in the forward path it takes the role of the depth prepass (first lists,
+  pyramid from its depth, "visibility, second phase" drawing the second lists, then the merge
+  and depth copy); in the screen-space path the G-buffer runs both phases and the visibility pass
+  draws the full first lists. The `Rg32Uint` texel keeps its format: identifiers below the CPU
+  draw count name CPU draws, the next ones name entries of the culled lists (first lists, then
+  second lists in the same layout), so the vertex stage is unchanged. Bucket records follow the
+  CPU records in `VisibilityDraw` with their first entry; the resolve binary-searches the bucket
+  and reads the slot from the culled buffer. Budget (`VisibilityPass.MaxIds`): 2^31 - 1
+  identifiers, triangles in their own 32-bit word; `cullFilter` keeps GPU culling off for a
+  frame whose lists could exceed 2^30 entries (slots times the most eligible primitives per mesh,
+  times two), and a frame whose CPU draws overflow the rest leaves the visibility buffer for the
+  forward path (`leaveVisibilityBuffer`). With `softwareRaster`, buckets keep the hardware: the
+  merge stores the reserved payload `VisibilityCulled` (the last chunk, so `MaxChunks` is now
+  2^25 - 1) and the resolve reads the texture there; the pyramid reduces hardware depth only,
+  which is conservative. On lavapipe under validation: the cube through the buffer with GPU
+  culling matches forward GPU culling bit for bit (5,572 pixels); `gpuculling.swg` renders the
+  crowd through the buffer with GPU and CPU culling, forward and screen-space paths, before and
+  after moves, removals and additions, byte-identical with every bucket resolved;
+  `gpuocclusion.swg` renders the wall camera path (12 steps, adds, removes, restart) through the
+  buffer with CPU, GPU frustum and GPU two-phase culling, forward, screen-space and software
+  raster with CPU-drawn cubes among the buckets: byte-identical among the three, and 6 to 26 of
+  24,576 pixels off the forward frame by 1 code, as the buffer was before; with history the
+  first phase drew 13 of 173 instances and the second phase 3 to 54.
+- Next (visibility buffer with GPU culling): the GPU cluster cut still turns off for visibility
+  frames (`CullFilter.clusters`); name cluster draws in the buffer too. Replace the per-pixel
+  binary search over buckets with a tile classification. Rasterize the small triangles of the
+  buckets in compute and build the occlusion pyramid from the merged 64-bit depth.
 - Next (software rasterization): measure it on a GPU and pick `smallPixels` there. The exact
   match rests on lavapipe's 8 subpixel bits and depth interpolation; check other drivers,
   whose subpixel precision and depth plane evaluation may differ by one bit, and read the
@@ -4731,3 +4756,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   moved from 3.233 to 3.234. A thin blue edge remains beneath the middle beam.
 - Done when: all three views show comparable indirect light below the roof and the
   far wall remains shaded as the camera moves between near and distant surfaces.
+
+### std.prism.073 — Spread light from concealed strips across the room
+
+- Next: compare energy on the center table and back wall under the salon cove lights.
+  Separate probe relocation beside the narrow recess from subsequent diffuse bounces.
+- Evidence: `render-benchmark/reports/salon/report.html` compares the same room and camera
+  under three pairs of emissive materials without an environment. Retaining a scene-scale
+  camera grid for emitters restored the missing ceiling light. Against Cycles, full-image
+  RGB mean absolute error dropped from 32.19 to 18.08 for the cove, 23.76 to 15.07 for
+  vertical strips and 6.01 to 5.60 for panels. The middle of the room remains too dark.
+  Applying the same spacing to scenes without emitters raised the paper screen error
+  from 5.15 to 6.83, so these scenes keep their previous spacing.
+- Done when: both colors reach the table without brightening the ceiling panels or
+  changing the lighting of the three paper controls.

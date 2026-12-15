@@ -65,8 +65,9 @@ PRISM_PUSH_CONSTANTS
     ivec4 skinLayout;        // Influence sets past the first.
 #endif
 #ifdef PRISM_VISIBILITY_PUSH
-    uvec4 visibility;        // Visibility buffer texture, buffer table entry of its draws, permutation resolved, then an unused word (Prism.VisibilityResolveConstants).
+    uvec4 visibility;        // Visibility buffer texture, buffer table entry of its draws, permutation resolved, then the CPU draws (Prism.VisibilityResolveConstants).
     uvec4 visibilityRaster;  // Buffer table entries of the 64-bit visibility buffer, zero without software rasterization, and of its chunks, then its width and an unused word.
+    uvec4 visibilityCulled;  // Buffer table entry of the culled buffer, word of its first list, entries of the first lists, then the buckets.
 #endif
 #ifdef PRISM_MESH_PUSH
     uvec4 meshClusters;      // Buffer table entry of the frame's clusters, first record of the run, its length, then an unused word (Prism.MeshForwardConstants); for a bucket of the GPU cut, the entry of the cut buffer, the word of its indexed arguments, its capacity and the word of its count.

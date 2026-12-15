@@ -106,6 +106,26 @@ using Core, Core.Math
     Swag.require(volume.origins[0][2] < origin[2])
 }
 
+// In a small room, adding an emitter changes the camera grid even at a fixed view.
+// The old irradiance must not be reused at the new spacing.
+#test
+{
+    var volume: ProbeVolume
+    volume.setLayout({probeSpacing: 0.75})
+    let room = ProbeFocus{{0, 0, -3}, 4, 2, 3}
+    var before, lit, after: GpuProbeVolume
+    volume.adapt(room)
+    volume.fillConstants(ref before, {}, 1)
+    Swag.require(volume.spacing[1] == 1.5)
+    volume.adapt(room, true)
+    volume.fillConstants(ref lit, {}, 2)
+    Swag.require(volume.spacing[1] == 0.75 and volume.spacing[2] == 3)
+    Swag.require(before.cascades[14] != lit.cascades[14] and before.cascades[6] == lit.cascades[6])
+    volume.adapt(room)
+    volume.fillConstants(ref after, {}, 3)
+    Swag.require(volume.spacing[1] == 1.5 and before.cascades[14] == after.cascades[14])
+}
+
 // A narrow view down a deep hall must cover the far wall even with a small field of view.
 // The outer grid changes scale after a sustained move and invalidates only its own tiles.
 #test

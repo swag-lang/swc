@@ -121,6 +121,12 @@ size constant. Repeated blocks can share a proxy mesh within one call. Use a sta
 order for children and placements so identical local transforms and mesh indices
 match. Keep separate streaming IDs for the instances of a shared mesh.
 
+Even with different layouts, one call reads and simplifies each source primitive
+at most once. The builder groups transforms by source mesh and holds the decoded
+geometry of one primitive at a time. Budget for the queued transforms and the
+generated meshes of the entire input region. Use smaller aligned regions to limit
+peak memory during generation.
+
 ```swag
 // leaves is an Array!{Prism.HlodCell} from a regional spatial index.
 let blocks = try catalog.buildHlodLevel(leaves.toSlice(), 128, ratio: 0.5)

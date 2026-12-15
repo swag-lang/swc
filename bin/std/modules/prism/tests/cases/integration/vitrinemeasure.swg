@@ -406,7 +406,7 @@ func cutError(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamer
     return result
 }
 
-// Cluster pages on the GPU, and those that arrived or left since `previous` was taken.
+// Clusters on the GPU, and those that arrived or left since `previous` was taken.
 struct PageCounts
 {
     resident: u32
@@ -421,31 +421,31 @@ func pageCounts(streaming: *const MeshStreaming, previous: *Array!{bool})->PageC
     var index = 0_u64
     for streamed in streaming.meshes
     {
-        for group in streamed.clusters.groups
+        for cluster in streamed.clusters.clusters
         {
             if index == previous.count
             {
                 previous.add(false)
             }
 
-            if group.resident
+            if cluster.resident
             {
                 result.resident += 1
-                result.bytes    += group.bytes
+                result.bytes    += cluster.bytes
             }
 
-            if group.resident and not previous[index]
+            if cluster.resident and not previous[index]
 
             {
                 result.loaded += 1
             }
 
-            if not group.resident and previous[index]
+            if not cluster.resident and previous[index]
             {
                 result.evicted += 1
             }
 
-            previous[index] = group.resident
+            previous[index] = cluster.resident
             index += 1
         }
     }

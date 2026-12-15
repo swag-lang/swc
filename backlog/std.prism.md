@@ -398,7 +398,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   60 to 73 MB resident against a 512 MB budget. The drawn error exceeds 1.05 px in 25 frames
   (worst 82 to 103 px while children load) against 4 classic frames (worst 504 px). Recorded
   draws rise from 265 to about 656. A far-to-close jump settles in 4 frames against 3, within
-  1 px from the second frame.
+  1 px from the second frame. After per-cluster residency with retention (8ea6f5cc) the same
+  path reads 74.3 MB with no eviction, settled views are unchanged, but the drawn error exceeds
+  1.05 px in 32 frames (worst 197 px) while clusters arrive at fewer than 90 a frame.
 - Evidence (same report, 86 instances, plain upload): `gpuCulling` with and without
   `gpuOcclusion` draws images identical to the CPU path on all 48 frames, but records more draws
   (375.5 and 335.5 against 260 at the median). The second occlusion phase adds 28 instances over

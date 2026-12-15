@@ -258,19 +258,56 @@ Most differing pixels are off by a code or two. This is consistent with the grad
 difference (analytic against quad derivatives) found on the smaller fixtures in std.prism.028.
 The test does not locate the large differences in the image.
 
+## After per-cluster residency (8ea6f5cc)
+
+While this report was written, origin/master moved to 8ea6f5cc. Residency there is per cluster
+rather than per group: a resident cluster that no view needs stays resident for 120 plans
+(`MeshStreaming.RetainedPlans`) unless the memory budget needs its bytes. The test was adapted
+(its residency counts now count clusters, not group pages) and run once more on the merged tree
+(load average 8.0 to 12.3, same compiler binary as above). The classic, culling and visibility
+buffer results did not change: identical counts, and the visibility buffer still differs in a
+median of 87,819 pixels per frame. The cluster path changed:
+
+| Path total | Classic | Clusters at bd8a177b | Clusters at 8ea6f5cc |
+| --- | ---: | ---: | ---: |
+| Bytes read over 48 frames | 42.8 MB | 121.8–123.9 MB | 74.3 MB |
+| Bytes read in the orbit (frames 12–35) | 3.5 MB | 28.9 MB | 13.4 MB |
+| Loads / evictions | — | 444 / 445 groups | 1,561 / 0 clusters |
+| Frames with drawn error above 1.05 px | 4 | 25 | 32 |
+| Worst drawn error | 504 px | 81.5–103 px | 197 px |
+| Median camera triangles in the orbit | 526,333 | 277,578 | 262,671 |
+| Median recorded draws in the orbit | 265 | about 656 | 627.5 |
+| Most resident geometry | 59.9 MB | 71.7 MB | 61.6 MB |
+
+Retention removes the evictions and cuts reads by 40% (by 54% in the orbit). The settled views
+are unchanged: 292,949 triangles and 0.998 px at the close view, 254,037 to 266,841 triangles
+in the orbit. The motion error got worse. From frame 9 to frame 32 the cut draws coarse
+clusters with 11 to 197 px of projected error in all but 1 frame. This includes frames
+where little arrives: frame 19 reads nothing and loads 6 clusters, yet draws a 106 px error.
+Clusters arrive at 0 to 86 a frame during the orbit, 1,682 resident at its end. At group
+granularity, 118 groups (about 950 clusters) arrived in one frame. The test does not show
+whether the limit is the loader's request count, the cluster budget of the plan, or the order
+of the requests. A jump after the path starts with most clusters retained: it reads
+5.2 + 20.7 MB and the cluster draws are within 1 px from the first frame (classic draws not
+yet refined still show 4.4 px). Because of retention, this jump is not comparable with the one
+measured at bd8a177b.
+
 ## Findings
 
 - The cut does what it is meant to do once settled. At the close chessboard view it draws 45%
   fewer camera triangles than the classic chain at a 1 px bound, and the worst settled cluster
   error is below 1 px.
-- Under motion, page churn without memory pressure dominates. `pumpMeshPages` drops a group as
-  soon as no view wants it, with no recency. With 60 to 73 MB resident against a 512 MB budget,
-  the orbit evicts 222 groups and reloads 191, and reads 8 times what the classic chain reads.
-  Keeping unwanted groups until the budget needs the space (LRU) should remove most of these
-  reads.
-- During motion the drawn error spikes to 11 to 103 px for 25 of 48 frames. The frame draws the
-  resident parents while the children load. The classic path is within 1 px in all but 4 frames,
-  but its worst frame (504 px) is worse.
+- At bd8a177b, page churn without memory pressure dominated under motion. `pumpMeshPages`
+  dropped a group as soon as no view wanted it, with no recency. With 60 to 73 MB resident
+  against a 512 MB budget, the orbit evicted 222 groups, reloaded 191, and read 8 times what
+  the classic chain read. Per-cluster residency with retention (8ea6f5cc) removes the
+  evictions and cuts the path's reads from 124 to 74 MB.
+- At bd8a177b, the drawn error during motion rose to 11 to 103 px in 25 of 48 frames: the
+  frame draws the resident parents while the children load. The classic path is within 1 px in
+  all but 4 frames, but its worst frame (504 px) is worse.
+- With per-cluster residency the motion error is worse: 32 of 48 frames above 1.05 px, up to
+  197 px, while clusters arrive at fewer than 90 a frame. Explain the arrival rate before the
+  GPU cut work relies on it.
 - Clusters raise recorded draws about 2.5 times (about 656 against 265 in the orbit), one draw
   per cluster run. This is the case for the multi-draw and GPU cut work in std.prism.012.
 - The chessboard's root page is 5.0 MB, and its classic chain has only 3 levels. A large flat

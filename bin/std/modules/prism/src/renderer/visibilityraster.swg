@@ -19,7 +19,8 @@ struct VisibilityRasterConstants
     workCount:   u32     // Chunks in `work`.
     rowGroups:   u32     // Groups of one row of the dispatch.
     smallPixels: u32     // Pixel centers a rasterized triangle's box may hold.
-    unused:      [2] u32
+    culledIds:   u32     // First identifier of the instances culled on the GPU, for the merge ([[VisibilityPass]]).
+    unused:      u32
 }
 
 #assert(#sizeof(VisibilityRasterConstants) == 64)
@@ -64,8 +65,9 @@ impl VisibilityRasterFrame
 // surface and a 64-bit atomic minimum keeps it. Depth ties keep the smaller payload, which orders
 // the draws and their triangles as a hardware depth test keeps the first drawn. The payload names
 // a chunk of 64 triangles of one draw in 25 bits, the triangle in the chunk in 6 bits, and the
-// face seen in one: a frame holds up to 2^25 chunks, 2^31 triangles. A table gives the draw of
-// each chunk; a draw the resolve shades has a chunk per 64 triangles, any other draw one chunk.
+// face seen in one: a frame holds up to 2^25 - 1 chunks, almost 2^31 triangles. A table gives the
+// draw of each chunk; a draw the resolve shades has a chunk per 64 triangles, any other draw one
+// chunk. The last payload names the surface of the visibility texture instead.
 //
 // The draws the resolve shades that are opaque, neither masked nor deformed nor drawn at a level
 // of detail, leave the visibility pass. A compute pass empties the buffer, then classifies their
@@ -77,6 +79,13 @@ impl VisibilityRasterFrame
 // coverage needs their material's alpha. A compute pass then merges what the visibility pass drew
 // into the buffer ([[VisibilityMergePass]]), whose depth goes to the scene color
 // ([[VisibilityDepthPass]]) and which the resolve reads instead of the visibility texture.
+//
+// The instances culled on the GPU ([[GpuCulling]]) keep the hardware: the visibility pass draws
+// their buckets, in both phases of occlusion, and the merge marks the pixels where they are
+// nearest with the last payload, for which the resolve reads the visibility texture. Their small
+// triangles are not rasterized in software, and the depth pyramid of occlusion reduces the depth
+// of the hardware alone, which leaves out the software triangles: farther, it hides less, never
+// more.
 //
 // The rasterization matches a Vulkan rasterizer: the same transform without fused multiplies,
 // positions snapped to 8 bits of subpixel precision, pixel centers, the top-left rule. Depth
@@ -112,8 +121,9 @@ impl VisibilityRaster
     // Pixel centers the box of a triangle rasterized in software holds at most by default.
     const SmallPixels = 32_u32
 
-    // Chunks the payload of a texel can name.
-    const MaxChunks = 1_u64 << 25
+    // Chunks the payload of a texel can name: the last names the surfaces the visibility texture
+    // holds, those of the instances culled on the GPU.
+    const MaxChunks = (1_u64 << 25) - 1
 
     // Invocations of a group of the compute passes.
     const GroupSize = 64_u32
@@ -180,7 +190,7 @@ impl VisibilityRaster
             return
         }
 
-        if .chunkWords.count >= MaxChunks or .workWords.isEmpty()
+        if .chunkWords.count > MaxChunks or .workWords.isEmpty()
         {
             .active = false
             return
@@ -459,7 +469,8 @@ impl Renderer
             .texels    = raster.texels
             .constants = {draws: me.visibilityDraws.descriptor.index,
                           width: raster.width,
-                          height: passes.raster.constants.height}
+                          height: passes.raster.constants.height,
+                          culledIds: cast(u32, me.drawKeys.count)}
         }
 
         let pass = graph.addPass("visibility merge", .Compute)

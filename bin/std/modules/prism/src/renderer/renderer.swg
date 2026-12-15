@@ -191,6 +191,7 @@ internal struct ViewPasses
     secondGBufferPass:    GBufferPass      // or with `gbufferPass` ([[GpuCulling]]).
     forwardPass:          ForwardPass
     visibilityPass:       VisibilityPass
+    secondVisibilityPass: VisibilityPass     // The second phase of occlusion culling, with `visibilityPass`.
     visibilityRaster:     VisibilityRasterPasses
     overlayContext:       OverlayContext
     copyPass:             TransmissionCopyPass
@@ -434,6 +435,7 @@ struct Renderer
     cullPrimitives:                      Array!{bool}                // Whether the instance culling pass draws each primitive ([[CullFilter]]).
     cullMeshes:                          Array!{bool}                // Whether it draws every primitive of each mesh.
     cullRevision:                        u64                         // Changes with the two lists above.
+    cullInstancePrimitives:              u64                         // Most primitives the culling pass draws for one instance.
     instanceCullPipelines:               [2] PipelineHandle          // `shaders/instancecull.comp`: reset and culling, created by the first frame that culls on the GPU.
     occlusionPyramidPipeline:            PipelineHandle              // `shaders/hzb.comp` for the occlusion culling of instances, created by the first frame that occludes.
     visibilityFrame:                     bool                        // Whether the frame draws its opaque surfaces into the visibility buffer.
@@ -1854,7 +1856,7 @@ impl Renderer
             sceneReady = jobs.device(prepareScene)
         }
 
-        let cull = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, .cullFilter(ref input.settings, picking))
+        let cull = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, .cullFilter(ref input.settings, picking, world.slotCount()))
         var lightingBounds: Threading.TaskNode
         if .needsLightingBounds(ref input.settings, true)
         {
@@ -1899,7 +1901,7 @@ impl Renderer
                 try renderer.preparePickingTarget(frame.outputWidth, frame.outputHeight)
             }
         })
-        let table    = .scheduleDrawTable(graph, world, profiler, slot.table, .cullFilter(ref input.settings, picking).active)
+        let table    = .scheduleDrawTable(graph, world, profiler, slot.table, .cullFilter(ref input.settings, picking, world.slotCount()).active)
         let prepared = .scheduleViewPreparation(jobs, world, input, frame, picking)
         let view     = jobs.device(func|renderer, world, frame|(_) fail { try renderer.beginView(world, frame) })
         let uploads  = .scheduleViewUploads(jobs, world, frame, prepared, slot.early)
@@ -2440,6 +2442,7 @@ impl Renderer
         let secondGBufferPass    = ref passes.secondGBufferPass
         let forwardPass          = ref passes.forwardPass
         let visibilityPass       = ref passes.visibilityPass
+        let secondVisibilityPass = ref passes.secondVisibilityPass
         let overlayContext       = ref passes.overlayContext
         let copyPass             = ref passes.copyPass
         let transparentPass      = ref passes.transparentPass
@@ -2795,10 +2798,27 @@ impl Renderer
                 visibilityPass.tail   = raster.tail
                 let drawn = .addPass("visibility")
                 readViewTextures(graph, drawn, inputs.toSlice())
+                readCulledDraws(graph, drawn, culled)
                 .write(drawn, visibility)
                 readVisibilityTail(graph, drawn, raster)
                 .splitPass(drawn, visibilityPass.itemCount())
                 recorders.add(visibilityPass)
+
+                // In place of the depth prepass, it draws the instances the second phase of
+                // occlusion culling finds visible; the G-buffer drew them in the screen-space path.
+                if not gbuffer.isValid() and me.declareInstanceOcclusion(graph, recorders, visibility, width, height, 1)
+                {
+                    deref secondVisibilityPass = deref visibilityPass
+                    secondVisibilityPass.second = true
+                    let second = .addPass("visibility, second phase")
+                    readViewTextures(graph, second, inputs.toSlice())
+                    readCulledDraws(graph, second, culled)
+                    .read(second, visibility)
+                    .write(second, visibility)
+                    .splitPass(second, secondVisibilityPass.itemCount())
+                    recorders.add(secondVisibilityPass)
+                }
+
                 if raster.isValid()
                 {
                     me.declareVisibilityMerge(graph, recorders, ref passes.visibilityRaster, visibility, raster)
@@ -3668,7 +3688,7 @@ impl Renderer
         var culling     = false
         for view in views
         {
-            culling = culling or .cullFilter(ref view.settings, false).active
+            culling = culling or .cullFilter(ref view.settings, false, world.slotCount()).active
         }
 
         var previous = .scheduleDrawTable(jobs, world, profiler, .drawTableSlot, culling)
@@ -3697,7 +3717,7 @@ impl Renderer
 
             let frame = ref .cameraFrames[index]
             frame.follow(state)
-            let cull = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, .cullFilter(ref input.settings, false))
+            let cull = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, .cullFilter(ref input.settings, false, world.slotCount()))
             if needsDemand
             {
                 .frameJobs.precede(cull, streaming)
@@ -4861,7 +4881,7 @@ private impl Renderer
                     }
                 })
                 // The GPU culls the casters of the primitives it culls for the camera.
-                let onGpu = .cullFilter(ref request.settings, picking).active and request.settings.gpuShadowCulling
+                let onGpu = .cullFilter(ref request.settings, picking, world.slotCount()).active and request.settings.gpuShadowCulling
                 let cull  = jobs.pool(func|renderer, profiler, world, prepared, onGpu|(job)
                 {
                     let casters = renderer.viewState.shadowCulling.select(renderer, world, onGpu)

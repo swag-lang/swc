@@ -209,3 +209,126 @@ func compareOcclusion(gpu: Prism.IDevice, screenSpace: bool, samples: u32)
     compareOcclusion(device, false, 1)
     compareOcclusion(device, true, 1)
 }
+
+// Renders the wall scene along the camera path of [[compareOcclusion]] through the visibility
+// buffer, with the screen-space passes when `screenSpace` is set and the small triangles
+// rasterized in compute when `software` is set: with the instances culled on the CPU, on the GPU
+// against the frustum, and on the GPU in two phases, whose buckets the visibility passes draw. A
+// few cubes that the CPU draws stand among them, rasterized in compute with `software`. Requires
+// the image of the forward frame with two-phase culling from all three at every frame.
+func compareVisibilityOcclusion(gpu: Prism.IDevice, screenSpace, software: bool)
+{
+    var scene     = screenCube()
+    var forward   = occlusionRenderer(gpu, ref scene, true, true, screenSpace, 1)
+    var cpu       = occlusionRenderer(gpu, ref scene, false, false, screenSpace, 1)
+    var frustum   = occlusionRenderer(gpu, ref scene, true, false, screenSpace, 1)
+    var occluding = occlusionRenderer(gpu, ref scene, true, true, screenSpace, 1)
+    let renderers: [4] *Prism.Renderer = [ref forward, ref cpu, ref frustum, ref occluding]
+    for index in 1 until 4
+    {
+        renderers[index].settings.visibilityBuffer = true
+        renderers[index].settings.softwareRaster   = software
+    }
+
+    let target = expect gpu.createTarget({width: 192, height: 128})
+    defer gpu.destroyTarget(target)
+
+    // The cubes the CPU draws: their instances have joints, which their mesh does not use.
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var hidden = addWallScene(ref world)
+    for index in 4
+    {
+        discard world.addDeformed(0, Matrix4x4.createTranslation({cast(f32, index) * 4 - 6, 2.5, 5}), 1, 0)
+    }
+
+    var camera = Prism.OrbitCamera{target: {0, 0, 0}, distance: 22, pitch: Angle.fromDegrees(8), sceneRadius: 80}
+
+    let yaws: [12] f32 = [0, 0, 0, 10, 20, 35, 50, 50, 50, 50, 5, 5]
+    var fewer          = false
+    var uncovered      = false
+    for yaw, step in yaws
+    {
+        let label = Format.toString("visibility, screen space %, software %, step %", screenSpace, software, step)
+        camera.yaw = Angle.fromDegrees(yaw)
+        switch step
+        {
+        case 7:
+            world.setTransform(hidden[0], Matrix4x4.createTranslation({-3, 3, 6}))
+            world.setTransform(hidden[1], Matrix4x4.createTranslation({0, 0, -12}))
+            for index in 20 until 40
+            {
+                world.remove(hidden[index])
+            }
+
+            for index in 10
+            {
+                discard world.add(0, Matrix4x4.createTranslation({cast(f32, index) * 2 - 9, 4.5, cast(f32, index) * -1.5}))
+            }
+
+        case 10:
+            occluding.viewState.restart()
+
+        default:
+            break
+        }
+
+        var images: [4] Pixel.Image
+        for index in 4
+        {
+            expect renderers[index].render(ref world, camera, target, {0.02, 0.02, 0.03, 1})
+            images[index] = expect gpu.readTarget(target)
+        }
+
+        // The visibility passes take the place of the depth prepass in both phases.
+        Swag.require(occluding.gpuCulling.occludes, label)
+        Swag.require(occluding.recordedDraws.keys.count > 0, label)
+        Swag.require(livePasses(ref occluding, "depth prepass") == 0, label)
+        Swag.require(livePasses(ref occluding, "visibility") == 1, label)
+        Swag.require(livePasses(ref occluding, "visibility, second phase") == (screenSpace ? 0 : 1), label)
+        Swag.require(livePasses(ref occluding, "visibility merge") == (software ? 1 : 0), label)
+        Swag.require(livePasses(ref frustum, "instance culling") == 1, label)
+
+        let all   = readCulled(gpu, ref frustum)
+        let drawn = readCulled(gpu, ref occluding)
+        for item in drawn.drawn
+        {
+            Swag.require(all.drawn.contains(item), Format.toString("%: instance % is drawn outside the frustum", label, item >> 32))
+        }
+
+        if step != 0 and step != 10
+        {
+            fewer = fewer or drawn.drawn.count < all.drawn.count
+        }
+
+        uncovered = uncovered or drawn.second > 0
+        Console.printf("%: % instances in the frustum, % drawn, % by the second phase\n", label, all.drawn.count, drawn.drawn.count, drawn.second)
+
+        for index in 1 until 4
+        {
+            let differing = differentPixels(images[0], images[index])
+            Swag.require(differing == 0, Format.toString("%: % pixels differ from the forward frame with renderer %", label, differing, index))
+        }
+    }
+
+    Swag.require(fewer, "the wall hides no instance")
+    Swag.require(uncovered, "the second phase draws no uncovered instance")
+}
+
+// Through the visibility buffer, two-phase occlusion culling on the GPU draws its buckets into
+// the buffer, in the forward path, where the visibility passes take the role of the depth
+// prepass, and in the screen-space path, and with the small triangles rasterized in compute, and
+// the image is the forward one.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    Swag.require(device.features().primitiveIds)
+    compareVisibilityOcclusion(device, false, false)
+    compareVisibilityOcclusion(device, true, false)
+    if device.features().fragmentInt64Atomics
+    {
+        compareVisibilityOcclusion(device, false, true)
+    }
+}

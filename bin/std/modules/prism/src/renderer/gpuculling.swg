@@ -165,6 +165,8 @@ struct CullBucket
     depth:           u32     // Pipeline cache index in the depth prepass.
     shading:         u32     // In the opaque forward pass.
     gbuffer:         u32     // In the G-buffer pass, `PipelineCache.Missing` without one.
+    visibility:      u32     // In the visibility pass, `PipelineCache.Missing` without a visibility buffer.
+    resolve:         u32     // In the resolve of the visibility buffer that shades it instead of the forward pass, or `PipelineCache.Missing`.
     position:        u32     // Word of the frame's culled buffer where its instances start.
     arguments:       u32     // Word where its indirect arguments start.
     secondPosition:  u32     // Word where the instances of its second list start, with occlusion.
@@ -177,6 +179,8 @@ struct CulledDraws
     buckets: [..] const CullBucket = []
     buffer:  BufferHandle     // The frame's culled buffer: arguments, then the instance lists.
     entry:   u32     // Its buffer table entry.
+    lists:   u32     // Word of the culled buffer where the first list starts.
+    entries: u32     // Entries of the first lists of every bucket, which the second lists repeat.
 }
 
 // The push constants of `shaders/instancecull.comp`.
@@ -258,10 +262,17 @@ impl InstanceCullConstants
 // depth the shading is drawn against: the single-sampled G-buffer in the screen-space path, the
 // scene's depth, of every sample, in the forward path. A multisampled scene in the screen-space
 // path, which draws its depth again after the G-buffer, culls against the frustum alone.
+//
+// A frame through the visibility buffer (std.prism.028) draws the buckets into it in place of the
+// depth prepass: the visibility pass draws the first lists, the pyramid reduces its depth, and a
+// second visibility pass draws the second lists. Its texels name an instance of a bucket by the
+// position of its entry in the lists ([[VisibilityPass]]).
 struct GpuCulling
 {
     buffers:    Array!{GpuCullBuffer}      // One per frame slot.
     buckets:    Array!{CullBucket}         // The buckets of the current frame.
+    lists:      u32                        // Word of the culled buffer where the first lists start.
+    entries:    u32                        // Entries of the first lists, which the second lists repeat.
     current:    u32                        // Frame slot of the current frame.
     pass:       InstanceCullPass           // What the current frame dispatches.
     occludes:   bool                       // Whether the current frame culls in two phases.
@@ -315,7 +326,7 @@ impl GpuCulling
         }
 
         let buffer = ref .buffers[.current]
-        return {.buckets.toSlice(), buffer.output, buffer.outputDescriptor.index}
+        return {.buckets.toSlice(), buffer.output, buffer.outputDescriptor.index, .lists, .entries}
     }
 
     // Returns `inputWords` writable words of the culling input of frame slot `slot`, whose work is
@@ -489,8 +500,12 @@ impl IRenderPass for InstanceCullPass
 }
 
 // Records the indirect draws of the buckets `buckets` of `draws` with the pipeline each bucket has
-// for `pass`: the depth prepass, the G-buffer pass or the opaque forward pass. With `second`, the
-// draws read the second list of each bucket, which the second phase of occlusion fills.
+// for `pass`: the depth prepass, the G-buffer pass, the visibility pass or the opaque forward
+// pass, which leaves the buckets the visibility buffer resolves. With `second`, the draws read the
+// second list of each bucket, which the second phase of occlusion fills.
+//
+// The visibility pass names each instance by the position of its entry in the lists, after the
+// frame's CPU draws ([[VisibilityPass]]).
 func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket, pass: ShadingPass, commands: *CommandList, frameRecord: u32, second = false)
 {
     let draws     = ref renderer.recordedDraws
@@ -502,12 +517,18 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
     constants.casterOffset = 0
     for bucket in buckets
     {
+        if pass == .Opaque and bucket.resolve != PipelineCache.Missing
+        {
+            continue
+        }
+
         var drawn = bucket.shading
         switch pass
         {
-        case .Depth:   drawn = bucket.depth
-        case .GBuffer: drawn = bucket.gbuffer
-        default:       break
+        case .Depth:      drawn = bucket.depth
+        case .GBuffer:    drawn = bucket.gbuffer
+        case .Visibility: drawn = bucket.visibility
+        default:          break
         }
 
         if drawn != pipeline
@@ -524,8 +545,9 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
         }
 
         commands.setIndexBuffer(gpu.indices, .U32)
-        constants.drawIndex     = second ? bucket.secondPosition : bucket.position
-        constants.materialIndex = gpu.material
+        constants.drawIndex      = second ? bucket.secondPosition : bucket.position
+        constants.materialIndex  = gpu.material
+        constants.visibilityDraw = cast(u32, draws.keys.count) + constants.drawIndex - draws.culled.lists
         commands.setPushConstants(constants)
         commands.drawIndexedIndirect(draws.culled.buffer, cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32), 1)
     }
@@ -537,16 +559,18 @@ impl Renderer
     private const InstanceCullSource     = #include("shaders/instancecull.comp")
     private const OcclusionPyramidSource = #include("shaders/hzb.comp")
 
-    // Returns what the camera culling of a frame with `settings` leaves to the GPU: nothing when
-    // the settings or the device do not cull on the GPU, when the frame picks, or while images or
-    // meshes stream, whose streaming reads the camera's draws, and when the frame draws through
-    // the visibility buffer (std.prism.028), which names its draws by their CPU position.
-    mtd const cullFilter(settings: *const RenderSettings, picking: bool)->CullFilter
+    // Returns what the camera culling of a frame with `settings` of a world of `slots` instance
+    // slots leaves to the GPU: nothing when the settings or the device do not cull on the GPU,
+    // when the frame picks, or while images or meshes stream, whose streaming reads the camera's
+    // draws, and when the frame draws through the visibility buffer (std.prism.028) and the lists
+    // of the world could hold more entries than its texels name ([[VisibilityPass.MaxCulledIds]]).
+    mtd const cullFilter(settings: *const RenderSettings, picking: bool, slots: u64)->CullFilter
     {
         let features = .device.features()
+        let named    = not .visibilityBufferFor(settings) or slots * .cullInstancePrimitives * 2 <= VisibilityPass.MaxCulledIds
         let active   = settings.gpuCulling and
                        not picking and
-                       not .visibilityBufferFor(settings) and
+                       named and
                        features.compute and
                        features.indirect and
                        features.storageBuffers and
@@ -564,6 +588,7 @@ impl Renderer
         .cullPrimitives.clear()
         .cullMeshes.clear()
         .cullRevision += 1
+        .cullInstancePrimitives = 0
         for gpu in .primitives
         {
             .cullPrimitives.add(gpu.indexCount != 0 and not gpu.levelCount and not .materials[gpu.material].transparent)
@@ -572,13 +597,21 @@ impl Renderer
         for mesh in .meshFirst.count - 1
         {
             var every = true
-            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where not .cullPrimitives[primitive]
+            var drawn = 0_u64
+            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1]
             {
-                every = false
-                break
+                if .cullPrimitives[primitive]
+                {
+                    drawn += 1
+                }
+                else
+                {
+                    every = false
+                }
             }
 
             .cullMeshes.add(every)
+            .cullInstancePrimitives = Math.max(.cullInstancePrimitives, drawn)
         }
     }
 
@@ -640,18 +673,37 @@ impl Renderer
 
                 for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where .cullPrimitives[primitive]
                 {
-                    let gpu     = ref .primitives[primitive]
-                    let shading = try .pipelineFor(gpu, .Opaque, mirrored == 1, false)
-                    let depth   = try .pipelineFor(gpu, .Depth, mirrored == 1, false)
-                    let gbuffer = screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored == 1, false) : PipelineCache.Missing
+                    let gpu        = ref .primitives[primitive]
+                    let shading    = try .pipelineFor(gpu, .Opaque, mirrored == 1, false)
+                    let depth      = try .pipelineFor(gpu, .Depth, mirrored == 1, false)
+                    let gbuffer    = screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored == 1, false) : PipelineCache.Missing
+                    let visibility = .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored == 1, false) : PipelineCache.Missing
                     if not try .materialPipelineReady(shading, ref .pipelines) or
                        not try .materialPipelineReady(depth, ref .pipelines) or
-                       not try .materialPipelineReady(gbuffer, ref .pipelines)
+                       not try .materialPipelineReady(gbuffer, ref .pipelines) or
+                       not try .materialPipelineReady(visibility, ref .pipelines)
                     {
                         continue
                     }
 
-                    culling.buckets.add(CullBucket{primitive, depth, shading, gbuffer, cast(u32, entries), 0, 0, 0})
+                    // The resolve shades the bucket as it shades a CPU draw of the primitive.
+                    var resolve = PipelineCache.Missing
+                    if visibility != PipelineCache.Missing and .visibilityStorage(gpu)
+                    {
+                        let candidate = try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false)
+                        if try .materialPipelineReady(candidate, ref .pipelines)
+                        {
+                            resolve = candidate
+                        }
+                    }
+
+                    culling.buckets.add(CullBucket{primitive: primitive,
+                                                   depth: depth,
+                                                   shading: shading,
+                                                   gbuffer: gbuffer,
+                                                   visibility: visibility,
+                                                   resolve: resolve,
+                                                   position: cast(u32, entries)})
                     mirrors.add(mirrored == 1)
                     entries += capacity
                 }
@@ -661,6 +713,19 @@ impl Renderer
         if culling.buckets.isEmpty()
         {
             return
+        }
+
+        // The texels of the visibility buffer name the CPU draws, then the entries of both lists.
+        // The culling filter bounds the entries before the camera culls; a frame of more draws
+        // than the rest of the names leaves the visibility buffer, the GPU having its instances.
+        if .visibilityFrame and .drawKeys.count + entries * 2 > VisibilityPass.MaxIds
+        {
+            .leaveVisibilityBuffer()
+            for ref bucket in culling.buckets
+            {
+                bucket.visibility = PipelineCache.Missing
+                bucket.resolve    = PipelineCache.Missing
+            }
         }
 
         // The input holds the arguments of each bucket with no instance, the first entry of each,
@@ -675,6 +740,8 @@ impl Renderer
         let frustum  = map + .primitives.count * 2
         let inputs   = frustum + GpuCulling.FrustumWords
         let words    = try culling.begin(.device, slot, inputs, lists + (occludes ? entries * 2 : entries))
+        culling.lists   = cast(u32, lists)
+        culling.entries = cast(u32, entries)
         for index in map until frustum
         {
             words[index] = GpuCulling.NoBucket

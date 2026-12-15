@@ -238,7 +238,7 @@ void main()
         // The lock moves with the surface, and its luminance, linear, with the exposure. A frame
         // whose neighborhood does not hold that luminance shortens it twice as fast, so that a
         // feature that moved away or whose light changed releases its texel within half a jitter
-        // sequence. In motion, a lock keeps only a history as bright or as dark as its feature and
+        // sequence. A lock keeps only a history as bright or as dark as its feature and
         // the neighborhood, not one that shows what the feature passed by.
         vec4  previousLock = fetchTexel(pc.samples, clamp(ivec2(previous * size), ivec2(0), last), 0);
         float lockedLuma   = previousLock.z * view.exposure.z;
@@ -256,8 +256,12 @@ void main()
         lifetime *= (1.0 - shown) * (1.0 - smoothstep(0.0, 0.05, max(reactive, wasShown)));
         float lock = reprojected && !holds ? 0.0 : clamp(lifetime * 4.0, 0.0, 1.0);
         float historyLuma = compressLuma(dot(history.rgb, vec3(0.2126, 0.7152, 0.0722)));
-        if (reprojected && (historyLuma > max(compressLuma(lumaHigh), compressed) * SimilarRatio + 1e-3 ||
-                            historyLuma * SimilarRatio + 1e-3 < min(compressLuma(lumaLow), compressed)))
+        // A newly detected ridge must not lock stale lighting into a stationary pixel.
+        // Only a live lock from the previous frame can vouch for a feature the current
+        // jitter phase missed. An expired lock still has a stored luminance.
+        float support = previousLock.y > 0.0 ? compressed : nucleus;
+        if (historyLuma > max(compressLuma(lumaHigh), support) * SimilarRatio + 1e-3 ||
+            historyLuma * SimilarRatio + 1e-3 < min(compressLuma(lumaLow), support))
             lock = 0.0;
 
         // Clip toward the mean, within the deviations and the bounds of the neighborhood.

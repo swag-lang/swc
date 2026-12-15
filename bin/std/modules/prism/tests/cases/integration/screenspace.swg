@@ -623,6 +623,62 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     return result
 }
 
+// A bright panel uncovers a stationary dim grille. The newly visible bars can lock
+// their subpixel coverage, but must not keep the panel's light from earlier frames.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, unlit: true})
+    scene.materials.add(Prism.Material{baseColor: {0.1, 0.1, 0.1, 1}, unlit: true})
+    scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, unlit: true})
+    let wall:  [1] ScreenTestBox = [{{-8, -8, -0.2}, {8, 8, -0.1}}]
+    let panel: [1] ScreenTestBox = [{{-0.8, -0.8, 0.2}, {0.8, 0.8, 0.3}}]
+    var bars: Array!{ScreenTestBox}
+    for i in 9
+    {
+        let x = cast(f32, i) * 0.16 - 0.64
+        bars.add({{x - 0.018, -1, 0}, {x + 0.018, 1, 0.01}})
+    }
+
+    addBoxes(ref scene, wall, 0)
+    addBoxes(ref scene, bars.toSlice(), 1)
+    addBoxes(ref scene, panel, 2)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var camera: Prism.OrbitCamera
+    camera.distance    = 4
+    camera.sceneRadius = 8
+    var renderer = antiAliasingRenderer(gpu, ref scene, true)
+    renderer.settings.toneMapper     = .Clamp
+    renderer.settings.exposure.scale = 1
+    let target = expect gpu.createTarget({width: 97, height: 65})
+    defer gpu.destroyTarget(target)
+    for 12
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    world.setTransform(world.instanceOf(2), Matrix4x4.createTranslation({4, 0, 0}))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let image = expect gpu.readTarget(target)
+    var peak = 0_f32
+    for x in 40 until 57
+    {
+        peak = Math.max(peak, image.pixelColor(x, 32).toLinear().x)
+    }
+
+    Swag.require(peak > 0.02 and peak < 0.13, "the uncovered grille should retain its bars without the bright panel's history")
+}
+
 // Temporal anti-aliasing resolves the jitter: a glowing box seen against a black background has
 // only covered and empty pixels in a single-sampled frame, and partly covered pixels along its
 // edges once the jittered frames accumulate, close to those of four samples per pixel.

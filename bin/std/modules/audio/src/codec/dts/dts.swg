@@ -471,6 +471,7 @@ internal func frameInfo(packet: [..] const u8)->FrameInfo fail
 
 internal func packetFrameCount(packet: [..] const u8)->u32 fail => (try frameInfo(packet)).frames
 
+#[Swag.ReflectPublic]
 private struct Codec
 {
     using base: Audio.Codec

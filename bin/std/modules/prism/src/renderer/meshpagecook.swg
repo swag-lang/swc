@@ -328,8 +328,6 @@ namespace MeshPageCook
     private func simplifyGroup(source: GeometryView, clusters: [..] const ClusterBuild, set: [..] const u32, owners: [..] const u32, canonical: [..] const u32, maxError: f32)->GroupBuild
     {
         var result:    #returntype
-        var streams = GeometryStreams{extraSets: source.extraSets, hasColors: source.hasColors, flatNormals: source.flatNormals}
-        let stride  = source.extras.count / source.vertices.count
         var local:     HashTable!{u32, u32}
         var vertexOf:  Array!{u32}
         var indices:   Array!{u32}
@@ -342,8 +340,6 @@ namespace MeshPageCook
                 let found = local.findOrAdd(vertex)
                 if not found.value
                 {
-                    streams.vertices.add(source.vertices[vertex])
-                    streams.extras.add(source.extras[vertex * stride until (vertex + 1) * stride])
                     positions.add(source.vertices[vertex].position)
                     locked.add(owners[canonical[vertex]] == SharedPosition)
                     vertexOf.add(vertex)
@@ -354,8 +350,9 @@ namespace MeshPageCook
             }
         }
 
-        let welded     = weldedIndices(streams, indices.toSlice(), stride)
-        var simplifier = MeshSimplifier.createLocked(positions.toSlice(), welded.toSlice(), locked.toSlice())
+        var view = source
+        view.indices = indices.toSlice()
+        var simplifier = weldedSimplifier(positions.toSlice(), view, locked.toSlice(), vertexOf.toSlice())
         discard simplifier.reduce(indices.count / 6 * 3, maxError)
         let reduced = simplifier.triangles()
         if not reduced.count or cast(f32, reduced.count) > cast(f32, indices.count) * MeshCook.LevelShare
@@ -400,6 +397,46 @@ namespace MeshPageCook
         high: u32
     }
 
+    // Most vertices have only a few neighbours with a larger index. Keep
+    // their first owners together and use the table for wider fans.
+    private struct EdgeOwners
+    {
+        high:   [4] u32
+        owners: [4] u32
+    }
+
+    #[Swag.Inline]
+    private func firstOwner(rows: [..] EdgeOwners, overflow: *HashTable!{Edge, u32}, low, high, slot: u32)->u32
+    {
+        if rows.count
+        {
+            let row = ref rows[low]
+            for i in 4
+            {
+                if row.high[i] == high
+                {
+                    return row.owners[i]
+                }
+
+                // Distinct ordered endpoints imply high is never zero.
+                if not row.high[i]
+                {
+                    row.high[i] = high
+                    row.owners[i] = slot
+                    return slot
+                }
+            }
+        }
+
+        let found = overflow.findOrAdd({low, high})
+        if not found.value
+        {
+            found.value = slot + 1
+        }
+
+        return found.value - 1
+    }
+
     // Splits the frontier into groups of adjacent clusters, in the Morton order of their centers:
     // each group grows from its first free cluster by the free neighbour sharing the most edges
     // with it, the nearest one on a tie. A group left too small joins its best neighbour group.
@@ -408,8 +445,18 @@ namespace MeshPageCook
         // Count the edges each pair of frontier clusters shares, by position.
         var edges: HashTable!{Edge, u32}
         var pairs: HashTable!{Edge, u32}
-        // Most edges belong to two triangles. Allow two slots per shared edge.
-        edges.reserve(frontier.count * ClusterTriangles * 3)
+        // Coarse levels touch few vertices in the original position array.
+        var rows: Array!{EdgeOwners}
+        if canonical.count <= frontier.count * ClusterTriangles
+        {
+            rows.resize(canonical.count)
+        }
+        else
+        {
+            edges.reserve(frontier.count * ClusterTriangles * 3)
+        }
+
+        let owners = rows.toSlice()
         for cluster, slot in frontier
         {
             let indices = clusters[cluster].indices.toSlice()
@@ -425,15 +472,10 @@ namespace MeshPageCook
                         continue
                     }
 
-                    let found = edges.findOrAdd({Math.min(a, b), Math.max(a, b)})
-                    if not found.value
+                    let first = firstOwner(owners, ref edges, Math.min(a, b), Math.max(a, b), own)
+                    if first != own
                     {
-                        found.value = own + 1
-                    }
-                    else if found.value - 1 != own
-                    {
-                        // The first owner is always the lower slot.
-                        pairs.findOrAdd({found.value - 1, own}).value += 1
+                        pairs.findOrAdd({first, own}).value += 1
                     }
                 }
             }
@@ -499,6 +541,9 @@ namespace MeshPageCook
 
         var sets:       Array!{Array!{u32}}
         var candidates: Array!{u64}
+        var scores:     Array!{u32}
+        var nearby:     Array!{u32}
+        scores.resize(frontier.count)
         for key in seeds
         {
             let seed = cast(u32, key & 0xFFFF_FFFF)
@@ -514,32 +559,38 @@ namespace MeshPageCook
             groupOf[seed] = number
             while set.count < GroupClusters
             {
+                // Only the newest member contributes new edges. Visit each
+                // free neighbour once, in order of its first appearance.
+                let member = set.back()
+                for entry in firsts[member] until firsts[member + 1]
+                {
+                    let candidate = neighbours[entry]
+                    if groupOf[candidate] != NoGroup
+                    {
+                        continue
+                    }
+
+                    if not scores[candidate]
+                    {
+                        nearby.add(candidate)
+                    }
+
+                    scores[candidate] += weights[entry]
+                }
+
                 let middle   = sum / cast(f32, set.count)
                 var best     = NoGroup
                 var weight   = 0_u32
                 var distance = Swag.F32.Max
-                for member in set
+                for candidate in nearby where groupOf[candidate] == NoGroup
                 {
-                    for entry in firsts[member] until firsts[member + 1] where groupOf[neighbours[entry]] == NoGroup
+                    let away = (centers[candidate] - middle).lengthSquared()
+                    if scores[candidate] > weight or
+                       (scores[candidate] == weight and (away < distance or (away == distance and candidate < best)))
                     {
-                        let candidate = neighbours[entry]
-                        var shared    = 0_u32
-                        for other in set
-                        {
-                            for next in firsts[other] until firsts[other + 1] where neighbours[next] == candidate
-                            {
-                                shared += weights[next]
-                            }
-                        }
-
-                        let away = (centers[candidate] - middle).lengthSquared()
-                        if shared > weight or
-                           (shared == weight and (away < distance or (away == distance and candidate < best)))
-                        {
-                            best     = candidate
-                            weight   = shared
-                            distance = away
-                        }
+                        best     = candidate
+                        weight   = scores[candidate]
+                        distance = away
                     }
                 }
 
@@ -553,6 +604,12 @@ namespace MeshPageCook
                 groupOf[best] = number
             }
 
+            for candidate in nearby
+            {
+                scores[candidate] = 0
+            }
+
+            nearby.clear()
             sets.add(#move set)
         }
 
@@ -629,14 +686,8 @@ namespace MeshPageCook
         return (bits | (bits << 2)) & 0x0924_9249
     }
 
-    // Returns the Morton code of `point` within `bounds`. Every axis has the scale of the longest
-    // one, so that runs of codes stay compact on a thin surface.
-    private func mortonCode(point: Vector3, bounds: Bounds)->u32
+    private func mortonCode(offset: Vector3, scale: f64)->u32
     {
-        let box    = bounds.size()
-        let side   = Math.max(box.x, Math.max(box.y, box.z))
-        let scale  = side > 0 ? 1023 / cast(f64, side) : 0
-        let offset = point - bounds.min
         let x      = cast(u32, Math.clamp(cast(f64, offset.x) * scale, 0, 1023))
         let y      = cast(u32, Math.clamp(cast(f64, offset.y) * scale, 0, 1023))
         let z      = cast(u32, Math.clamp(cast(f64, offset.z) * scale, 0, 1023))
@@ -650,6 +701,10 @@ namespace MeshPageCook
     {
         var result: #returntype
         let count = indices.count ? indices.count / 3 : points.count
+        // Use the longest axis for all points to keep thin surfaces compact.
+        let box   = bounds.size()
+        let side  = Math.max(box.x, Math.max(box.y, box.z))
+        let scale = side > 0 ? 1023 / cast(f64, side) : 0
         result.resize(count)
         for item in count
         {
@@ -666,10 +721,11 @@ namespace MeshPageCook
                 center = points[item]
             }
 
-            result[item] = (cast(u64, mortonCode(center, bounds)) << 32) | item
+            result[item] = (cast(u64, mortonCode(center - bounds.min, scale)) << 32) | item
         }
 
-        result.sort()
+        var scratch: Array!{u64}
+        sortMeshKeys(result.toSlice(), ref scratch)
         return result
     }
 
@@ -710,19 +766,30 @@ namespace MeshPageCook
         var local:    HashTable!{u32, u32}
         var vertices: Array!{Vertex}
         var extras:   Array!{f32}
-        var remapped: Array!{u32}
-        for vertex in indices
+        var remapped: [ClusterTriangles * 3] u32
+        local.reserve(indices.count)
+        vertices.reserve(indices.count)
+        if stride
+        {
+            extras.reserve(indices.count * stride)
+        }
+
+        for vertex, index in indices
         {
             let found = local.findOrAdd(vertex)
             if not found.value
             {
                 vertices.add(source.vertices[vertex])
-                extras.add(source.extras[vertex * stride until (vertex + 1) * stride])
+                if stride
+                {
+                    extras.add(source.extras[vertex * stride until (vertex + 1) * stride])
+                }
+
                 result.add(source.vertices[vertex].position)
                 found.value = cast(u32, vertices.count)
             }
 
-            remapped.add(found.value - 1)
+            remapped[index] = found.value - 1
         }
 
         var header = head
@@ -730,7 +797,7 @@ namespace MeshPageCook
         var view: GeometryView
         view.vertices    = vertices.toSlice()
         view.extras      = extras.toSlice()
-        view.indices     = remapped.toSlice()
+        view.indices     = remapped[0 until indices.count]
         view.extraSets   = source.extraSets
         view.hasColors   = source.hasColors
         view.flatNormals = source.flatNormals

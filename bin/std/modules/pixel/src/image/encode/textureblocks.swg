@@ -20,7 +20,7 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat}(image: *const Image, output:
     var blocks  = output
     parallel for |pixels, ref blocks, width, height, columns, stride, count| run in (count + RunBlocks - 1) / RunBlocks
     {
-        var texels: [16] u32
+        var texels, previous: [16] u32
         for block in run * RunBlocks until Math.min(run * RunBlocks + RunBlocks, count)
         {
             let row    = block / columns
@@ -29,6 +29,12 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat}(image: *const Image, output:
             {
                 let top    = Math.min(row * 4 + y, height - 1)
                 let source = cast([*] const u32, pixels.buffer + (height - 1 - top) * stride)
+                if column * 4 + 4 <= width
+                {
+                    Simd.store(texels.buffer + y * 4, Simd.load(source + column * 4))
+                    continue
+                }
+
                 for x in 4
                 {
                     texels[y * 4 + x] = source[Math.min(column * 4 + x, width - 1)]
@@ -51,6 +57,16 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat}(image: *const Image, output:
             }
             else
             {
+                // Repeated rows and tiles can share the previous BC7 fit. Never
+                // read across runs, since another worker owns the preceding block.
+                if block > run * RunBlocks and texels[0] == previous[0] and
+                   Memory.compare(ref texels, ref previous, #sizeof(texels)) == 0
+                {
+                    Memory.copy(target, target - BlockBytes, BlockBytes)
+                    continue
+                }
+
+                previous = texels
                 encodeBc7Block(texels, target)
             }
         }

@@ -810,6 +810,7 @@ struct SoundOpenResult
     landmarkWarning: bool
 }
 
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

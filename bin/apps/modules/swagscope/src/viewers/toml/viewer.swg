@@ -7,6 +7,7 @@ private const StructureCommand = "scope.toml.goToEntry"
 
 private struct StructureOptions { index: u64 }
 
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

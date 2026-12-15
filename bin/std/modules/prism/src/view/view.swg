@@ -220,7 +220,7 @@ internal func resetViewCooks(log: *ViewActivityLog)
 // the scene every frame keeps the world itself and hands its changes over through a
 // [[Prism.WorldHandoff]] attached with [[Prism.View.attachWorld]]. Either way, bringing the world
 // up to date is the first job of the frame's task graph, before culling, sorting and recording.
-#[Swag.Opaque, Swag.NoCopy]
+#[Swag.Opaque, Swag.NoCopy, Swag.ReflectPublic]
 struct View
 {
     thread:       Threading.Thread

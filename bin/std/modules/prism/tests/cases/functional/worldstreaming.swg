@@ -102,7 +102,9 @@ using Core, Core.Math
     let origin                          = Matrix4x4.createIdentity()
     let first:  [2] StreamCellPlacement = [{0, origin}, {1, origin}]
     let second: [2] StreamCellPlacement = [{0, origin}, {0, origin}]
+    Swag.require(not cells.contains(10))
     expect cells.prefetch(10, first)
+    Swag.require(cells.contains(10))
     expect cells.prefetch(20, second)
     var duplicate: Swag.Error
     catch cells.prefetch(10, []) into duplicate
@@ -132,6 +134,7 @@ using Core, Core.Math
     Swag.require(cells.setVisible(20, true) and world.instanceCount() == 4)
 
     Swag.require(cells.remove(10))
+    Swag.require(not cells.contains(10) and cells.contains(20))
     Swag.require(world.instanceCount() == 2 and cells.isReady(20))
     Swag.require(renderer.meshStreamingStats().active == 1 and renderer.meshStreamingStats().resident == 1)
     Swag.require(renderer.imageStreamingStats().active == 1)
@@ -140,6 +143,14 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.meshStreamingStats().residentBytes == 0 and renderer.meshStreamingStats().proxies == 0)
     Swag.require(renderer.imageStreamingStats().resident == 0)
+
+    // Count each shared resource once even when both the first and later meshes recur.
+    let repeated: [5] StreamCellPlacement = [{1, origin}, {0, origin}, {0, origin}, {1, origin}, {0, origin}]
+    expect cells.prefetch(30, repeated)
+    Swag.require(cells.meshRefs[0] == 1 and cells.meshRefs[1] == 1 and cells.imageRefs[0] == 1)
+    Swag.require(cells.setVisible(30, true) and world.instanceCount() == repeated.count)
+    Swag.require(cells.remove(30) and not world.instanceCount())
+    Swag.require(not cells.meshRefs[0] and not cells.meshRefs[1] and not cells.imageRefs[0])
 
     expect cells.prefetch(10, second)
     Swag.require(cells.setVisible(10, true))
@@ -189,4 +200,149 @@ using Core, Core.Math
     let neutral = renderer.rayScene.materials[0].textures
     Swag.require(neutral[0] == placeholder and neutral[3] == placeholder)
     Swag.require(renderer.imageStreamingStats().resident == 0)
+}
+
+// A prediction spanning the origin visits each cell once, with the current square first.
+#test
+{
+    var cells: Array!{WorldCell}
+    let start = WorldCell{-2, 1}
+    let nearby = start.plan({8, -9}, ref cells, radius: 1, ahead: 3)
+    Swag.require(nearby == 9 and cells.count == 24 and cells[0].id() == start.id())
+    var ids: HashSet!{u64}
+    for cell, index in cells
+    {
+        Swag.require(not ids.contains(cell.id()))
+        discard ids.add(cell.id())
+        let close = Math.abs(cell.x + 2) <= 1 and Math.abs(cell.z - 1) <= 1
+        Swag.require(close == (index < nearby))
+    }
+
+    Swag.require(ids.contains(WorldCell{2, -3}.id()))
+    Swag.require(not ids.contains(WorldCell{3, -4}.id()))
+    Swag.require(WorldCell{-1, -1}.id() == Swag.U64.Max)
+    Swag.require(WorldCell{-1, 0}.id() != WorldCell{0, -1}.id())
+
+    // Reset the prediction after a teleport. Stale candidates must leave the output.
+    let destination = WorldCell{Swag.S32.Max, Swag.S32.Min}
+    Swag.require(destination.plan(destination, ref cells) == 4 and cells.count == 4)
+    Swag.require(cells[0].id() == destination.id())
+    Swag.require(destination.plan({Swag.S32.Min, Swag.S32.Max}, ref cells, radius: 0, ahead: 2) == 1)
+    Swag.require(cells.count == 3 and cells[2].x == Swag.S32.Max - 2 and cells[2].z == Swag.S32.Min + 2)
+}
+
+// A shallow turn must keep the corridor connected in both directions.
+#test
+{
+    var cells: Array!{WorldCell}
+    let start = WorldCell{0, 0}
+    Swag.require(start.plan({-4, 2}, ref cells, radius: 0) == 1)
+    Swag.require(cells.count == 5 and cells[1].x == -1 and cells[1].z == 1)
+    Swag.require(cells[3].x == -3 and cells[3].z == 2 and cells[4].x == -4)
+    Swag.require(start.plan({0, 8}, ref cells, ahead: 0) == 9 and cells.count == 9)
+    Swag.require(start.plan({0, 2}, ref cells) == 9 and cells.count == 15)
+}
+
+// Beyond float precision the same local transform survives repeated origin changes,
+// hiding and showing a cell, and a slot reused by a non-streamed object.
+#test
+{
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    let home = WorldCell{2_000_000_000, -2_000_000_000}
+    let next = WorldCell{home.x + 1, home.z - 1}
+    let local = Matrix4x4.createTranslation({0.125, 3, 0.25})
+    let placements: [1] StreamCellPlacement = [{0, local}]
+    expect cells.setGridOrigin(home, 128)
+    expect cells.prefetchCell(next, placements)
+    expect cells.prefetch(42, placements)
+    Swag.require(cells.setVisible(next.id(), true) and cells.setVisible(42, true))
+    let grid = InstanceHandle{0, world.generations[0]}
+    let fixed = InstanceHandle{1, world.generations[1]}
+    let shifted = Matrix4x4.createTranslation({128.125, 3, -127.75})
+    requireMatrix(world.transform(grid), shifted, 0)
+
+    var invalid: Swag.Error
+    catch cells.setGridOrigin(next, 0) into invalid
+    Swag.require(not invalid.isEmpty())
+    requireMatrix(world.transform(grid), shifted, 0)
+    expect cells.setGridOrigin(next, 128)
+    requireMatrix(world.transform(grid), local, 0)
+    requireMatrix(world.transform(fixed), local, 0)
+    let revision = world.depthRevision
+    expect cells.setGridOrigin(next, 128)
+    Swag.require(world.depthRevision == revision)
+
+    // Reconstruct from the original placement after a distant excursion.
+    expect cells.setGridOrigin({}, 128)
+    expect cells.setGridOrigin(home, 128)
+    requireMatrix(world.transform(grid), shifted, 0)
+    requireMatrix(world.transform(fixed), local, 0)
+    cells.setVisible(next.id(), false)
+    expect cells.setGridOrigin(next, 128)
+    cells.setVisible(next.id(), true)
+    let shown = InstanceHandle{0, world.generations[0]}
+    requireMatrix(world.transform(shown), local, 0)
+    world.remove(shown)
+    let replacement = world.add(0, local)
+    expect cells.setGridOrigin(home, 128)
+    cells.clear()
+    Swag.require(world.instanceCount() == 1)
+    requireMatrix(world.transform(replacement), local, 0)
+}
+
+// A resident sibling cannot replace half a proxy while the other sibling loads.
+// Verify the reverse transition too, including a missing and then reloaded proxy.
+#test
+{
+    let path = writeLevelsFile()
+    defer catch File.delete(path.toString())
+    var scene = texturedSquares(2, {})
+    scene.roots.clear()
+    addImageFile(ref scene, path)
+    scene.materials[1].setTexture(.BaseColor, {})
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    let plain: [1] StreamCellPlacement = [{1, Matrix4x4.createIdentity()}]
+    let mapped: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
+    let children: [2] u64 = [11, 12]
+    expect cells.prefetch(10, plain)
+    expect cells.prefetch(11, plain)
+    Swag.require(cells.trySetDetail(10, children, false))
+    let proxy = InstanceHandle{0, world.generations[0]}
+    Swag.require(not cells.trySetDetail(10, children, true))
+    Swag.require(not cells.trySetDetail(10, [], true))
+    Swag.require(not cells.trySetDetail(10, [11, 10], false))
+    expect cells.prefetch(12, mapped)
+    Swag.require(cells.isReady(11) and not cells.isReady(12))
+    Swag.require(not cells.trySetDetail(10, children, true))
+    Swag.require(world.contains(proxy) and world.instanceCount() == 1)
+
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 1)
+    Swag.require(cells.trySetDetail(10, children, true))
+    Swag.require(not world.contains(proxy) and world.instanceCount() == 2 and world.slotCount() == 2)
+    let revision = world.depthRevision
+    Swag.require(cells.trySetDetail(10, children, true) and world.depthRevision == revision)
+    Swag.require(cells.remove(10))
+    Swag.require(not cells.trySetDetail(10, children, false) and world.depthRevision == revision)
+    expect cells.prefetch(10, plain)
+    Swag.require(cells.trySetDetail(10, children, false))
+    Swag.require(world.instanceCount() == 1 and cells.isReady(12))
+    Swag.require(cells.trySetDetail(10, children, true) and world.instanceCount() == 2)
 }

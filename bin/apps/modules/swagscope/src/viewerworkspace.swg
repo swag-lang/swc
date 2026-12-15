@@ -259,6 +259,7 @@ private func remapClosedView(index, removed: u64)->u64
     return index > removed ? index - 1 : index
 }
 
+#[Swag.ReflectPublic]
 struct ViewerWorkspace
 {
     using wnd: Wnd

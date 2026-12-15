@@ -420,6 +420,7 @@ private struct FrameHeader
 // Size of the stream information block, clause 8.2.
 internal const StreamInfoSize = 34_u64
 
+#[Swag.ReflectPublic]
 internal struct Codec
 {
     // Every registered codec starts with the registry's own header: a voice destroys one through

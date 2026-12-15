@@ -34,6 +34,33 @@ private struct StreamCell
     meshes:     Array!{u32}
     images:     Array!{u32}
     visible:    bool
+    onGrid:     bool
+    coordinate: WorldCell
+}
+
+private impl StreamCell
+{
+    mtd const offset(origin: WorldCell, size: u32)->Vector3
+    {
+        if not .onGrid
+        {
+            return {}
+        }
+
+        // Subtract before converting to the renderer's precision. Adjacent columns can
+        // otherwise become indistinguishable long before reaching the edge of the grid.
+        let dx = cast(s64, .coordinate.x) - cast(s64, origin.x)
+        let dz = cast(s64, .coordinate.z) - cast(s64, origin.z)
+        return {cast(f32, dx) * cast(f32, size), 0, cast(f32, dz) * cast(f32, size)}
+    }
+
+    func translated(transform: Matrix4x4, offset: Vector3)->Matrix4x4
+    {
+        var result = transform
+        result.m[3, 0] += offset.x
+        result.m[3, 2] += offset.z
+        return result
+    }
 }
 
 // Prefetches, places and unloads cells of a world using a single renderer resource catalog.
@@ -55,6 +82,8 @@ struct WorldStreaming
     cells:     HashTable!{u64, StreamCell}
     meshRefs:  Array!{u64}
     imageRefs: Array!{u64}
+    origin:    WorldCell
+    cellSize:  u32 = 1
 }
 
 impl WorldStreaming
@@ -165,6 +194,62 @@ impl WorldStreaming
         return {first, cast(u32, pack.scene.meshes.count)}
     }
 
+    // Sets the grid cell at the local origin and the cell width in meters.
+    //
+    // The default is cell (0, 0) with one-meter cells. Zero width fails with
+    // `BadParameterError`. A change waits for submitted frames and resets view histories.
+    // Visible grid instances keep their handles and resources. Hidden ones use the new
+    // origin when shown. Placements registered with [[Prism.WorldStreaming.prefetch]]
+    // stay in render space. Move cameras, lights and other objects separately.
+    mtd setGridOrigin(origin: WorldCell, cellSize: u32) fail
+    {
+        if not cellSize
+        {
+            fail Errors.BadParameterError{"the grid cell width must be positive"}
+        }
+
+        if .origin.id() == origin.id() and .cellSize == cellSize
+        {
+            return
+        }
+
+        let renderer = unwrap .renderer
+        renderer.finishFrames()
+        renderer.viewState.restart()
+        for slot in renderer.views where slot.state
+        {
+            slot.state.restart()
+        }
+
+        .origin   = origin
+        .cellSize = cellSize
+        let world = unwrap .world
+        for ref id, cell in .cells
+        {
+            discard deref id
+            if not cell.onGrid or not cell.visible
+            {
+                continue
+            }
+
+            let offset = cell.offset(origin, cellSize)
+            for instance, index in cell.instances where world.contains(instance)
+            {
+                world.setTransform(instance, StreamCell.translated(cell.placements[index].transform, offset))
+            }
+        }
+    }
+
+    // Prefetches placements relative to the lower X and Z boundaries of a grid cell.
+    //
+    // Uses [[Prism.WorldCell.id]] as the key for all subsequent operations. The copied
+    // transforms stay cell-local across [[Prism.WorldStreaming.setGridOrigin]] calls.
+    // Registration and errors follow [[Prism.WorldStreaming.prefetch]].
+    mtd prefetchCell(coordinate: WorldCell, placements: [..] const StreamCellPlacement) fail
+    {
+        try .registerCell(coordinate.id(), placements, true, coordinate)
+    }
+
     // Registers `id`, copies its placements and requests their file-backed resources.
     //
     // Fails with `BadParameterError` when `id` is registered or a placement names an unknown
@@ -172,13 +257,41 @@ impl WorldStreaming
     // to place the instances and [[Prism.WorldStreaming.remove]] to release the cell.
     mtd prefetch(id: u64, placements: [..] const StreamCellPlacement) fail
     {
+        try .registerCell(id, placements, false, {})
+    }
+
+    private mtd registerCell(id: u64, placements: [..] const StreamCellPlacement, onGrid: bool, coordinate: WorldCell) fail
+    {
+        // The first distinct resource already has a slot in the cell. Keep just the
+        // others in the set so single-asset cells need no temporary hash allocation.
+        func addUnique(items: *Array!{u32}, others: *HashSet!{u32}, index: u32)->bool
+        {
+            if items.count
+            {
+                if items[0] == index
+                {
+                    return false
+                }
+
+                let count = others.count
+                discard others.add(index)
+                if others.count == count
+                {
+                    return false
+                }
+            }
+
+            items.add(index)
+            return true
+        }
+
         if .cells.contains(id)
         {
             fail Errors.BadParameterError{"the streaming cell is already registered"}
         }
 
         let renderer = unwrap .renderer
-        var cell:   StreamCell
+        var cell = StreamCell{onGrid: onGrid, coordinate: coordinate}
         var meshes: HashSet!{u32}
         var images: HashSet!{u32}
         for placement in placements
@@ -189,13 +302,11 @@ impl WorldStreaming
                 fail Errors.BadParameterError{"a streaming cell places an unknown mesh"}
             }
 
-            if meshes.contains(mesh)
+            if not addUnique(ref cell.meshes, ref meshes, mesh)
             {
                 continue
             }
 
-            discard meshes.add(mesh)
-            cell.meshes.add(mesh)
             if let streaming = renderer.imageStreaming
             {
                 for primitive in renderer.meshFirst[mesh] until renderer.meshFirst[mesh + 1]
@@ -208,12 +319,7 @@ impl WorldStreaming
 
                     for index in streaming.useFirst[material] until streaming.useFirst[material + 1]
                     {
-                        let image = streaming.uses[index].image
-                        if not images.contains(image)
-                        {
-                            discard images.add(image)
-                            cell.images.add(image)
-                        }
+                        discard addUnique(ref cell.images, ref images, streaming.uses[index].image)
                     }
                 }
             }
@@ -241,6 +347,9 @@ impl WorldStreaming
         discard .cells.add(id, #move cell)
     }
 
+    // Reports whether `id` is registered, including hidden cells and pending loads.
+    mtd const contains(id: u64)->bool => .cells.contains(id)
+
     // Reports whether `id` has drawable geometry and at least the first data of every image.
     //
     // Unknown cells, pending reads and failed resources return false. Visibility is independent
@@ -248,15 +357,15 @@ impl WorldStreaming
     mtd const isReady(id: u64)->bool
     {
         let found = .cells.tryFind(id)
-        if not found
-        {
-            return false
-        }
+        return found and .cellReady(ref found.value)
+    }
 
+    private mtd const cellReady(cell: *const StreamCell)->bool
+    {
         let renderer = unwrap .renderer
         if let streaming = renderer.meshStreaming
         {
-            for mesh in found.value.meshes
+            for mesh in cell.meshes
             {
                 for index in renderer.streamedPrimitivesOf(mesh) where index != MeshStreaming.NotStreamed
                 {
@@ -271,7 +380,7 @@ impl WorldStreaming
 
         if let streaming = renderer.imageStreaming
         {
-            for image in found.value.images where not streaming.images[image].residentBytes
+            for image in cell.images where not streaming.images[image].residentBytes
             {
                 return false
             }
@@ -295,10 +404,11 @@ impl WorldStreaming
         let cell = ref found.value
         if visible and not cell.visible
         {
-            let world = unwrap .world
+            let world  = unwrap .world
+            let offset = cell.offset(.origin, .cellSize)
             for placement in cell.placements
             {
-                cell.instances.add(world.add(placement.mesh, placement.transform))
+                cell.instances.add(world.add(placement.mesh, StreamCell.translated(placement.transform, offset)))
             }
 
             cell.visible = true
@@ -306,6 +416,73 @@ impl WorldStreaming
         else if not visible and cell.visible
         {
             .hide(cell)
+        }
+
+        return true
+    }
+
+    // Switches between one proxy cell and its detailed cells when the replacement is ready.
+    //
+    // With `detailed` set, every child must pass [[Prism.WorldStreaming.isReady]]. Otherwise
+    // only the proxy must be ready. Returns false without changing visibility if any required
+    // cell is missing or still loading, if `children` is empty or if it includes `proxy`.
+    //
+    // Call between frames with the complete group. A successful switch hides the outgoing
+    // cells and shows the replacement, keeping both sets requested. Repeating the selection
+    // preserves instance handles. Use [[Prism.WorldStreaming.remove]] to retire hidden cells.
+    mtd trySetDetail(proxy: u64, children: [..] const u64, detailed: bool)->bool
+    {
+        if not children.count
+        {
+            return false
+        }
+
+        if not detailed
+        {
+            if not .isReady(proxy)
+            {
+                return false
+            }
+
+            for child in children where child == proxy
+            {
+                return false
+            }
+
+            for child in children
+            {
+                let found = .cells.tryFind(child)
+                if found and found.value.visible
+                {
+                    .hide(ref found.value)
+                }
+            }
+
+            return .setVisible(proxy, true)
+        }
+
+        // Check the whole replacement before touching the current representation.
+        // Repeated selections need only the readiness lookup for each child.
+        var showChildren = false
+        for child in children
+        {
+            let found = .cells.tryFind(child)
+            if child == proxy or not found or not .cellReady(ref found.value)
+            {
+                return false
+            }
+
+            showChildren = showChildren or not found.value.visible
+        }
+
+        // Vacate the proxy slots first so the render world can reuse them immediately.
+        .setVisible(proxy, false)
+        if showChildren
+        {
+            for child in children
+            {
+                .setVisible(child, true)
+            }
         }
 
         return true

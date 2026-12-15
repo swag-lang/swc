@@ -24,6 +24,7 @@ func viewerPlugin()->Viewer.Plugin
 }
 
 // Fits one authored slide to the reading surface; a text mode retains the accessible reading order.
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

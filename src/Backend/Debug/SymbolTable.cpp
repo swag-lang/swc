@@ -67,18 +67,27 @@ namespace
         return length;
     }
 
-    void appendLz4Block(ByteArray& packed, const std::span<const std::byte> bytes)
+    size_t appendLz4Block(ByteArray& packed, const std::span<const std::byte> bytes, const bool thorough)
     {
         if (bytes.size() < 12)
         {
             appendLz4Sequence(packed, bytes, 0, 0);
-            return;
+            return 0;
         }
-        constexpr size_t hashBits = 16;
-        using MatchPositions      = std::array<uint32_t, 2>;
-        std::vector<MatchPositions> recent(1 << hashBits, {UINT32_MAX, UINT32_MAX});
-        size_t                      literalStart = 0;
-        size_t                      cursor       = 0;
+
+        // The fast pass compares two recent prefixes. Only the winning layout gets
+        // a deeper search, bounded even for long runs of similar symbol names.
+        constexpr size_t hashBits       = 16;
+        constexpr size_t window         = UINT16_MAX + 1u;
+        constexpr size_t lookaheadLimit = 32;
+        const size_t     probes         = thorough ? 32 : 2;
+
+        std::vector<uint32_t> recent(1 << hashBits, UINT32_MAX);
+        std::vector<uint32_t> previous(window);
+        size_t                literalStart = 0;
+        size_t                cursor       = 0;
+        size_t                matches      = 0;
+
         // LZ4 leaves at least five trailing literals, and the last match starts
         // at least twelve bytes before the end of the block.
         const size_t matchLimit = bytes.size() - 5;
@@ -89,43 +98,79 @@ namespace
                 word = std::byteswap(word);
             return word;
         };
-        while (cursor + 12 <= bytes.size())
-        {
-            const uint32_t       word       = readWord(cursor);
-            const uint32_t       hash       = (word * 2654435761u) >> (32 - hashBits);
-            const MatchPositions candidates = std::exchange(recent[hash], {static_cast<uint32_t>(cursor), recent[hash][0]});
-            const size_t         maxLength  = matchLimit - cursor;
-            const auto*          match      = bytes.data() + cursor;
-            size_t               length     = 0;
-            uint16_t             distance   = 0;
+        const auto remember = [&](const size_t offset) {
+            const uint32_t hash       = (readWord(offset) * 2654435761u) >> (32 - hashBits);
+            previous[offset % window] = std::exchange(recent[hash], static_cast<uint32_t>(offset));
+        };
 
-            // A newer name can share only the prefix with an older, longer match.
-            for (const uint32_t position : candidates)
+        struct Match
+        {
+            size_t   length   = 0;
+            uint16_t distance = 0;
+        };
+
+        const auto findMatch = [&](const size_t offset) {
+            const uint32_t word      = readWord(offset);
+            const size_t   maxLength = matchLimit - offset;
+            const auto*    match     = bytes.data() + offset;
+            size_t         position  = offset;
+            Match          best;
+            for (size_t probe = 0; probe < probes; ++probe)
             {
-                if (position == UINT32_MAX || cursor - position > UINT16_MAX || readWord(position) != word)
-                    continue;
+                position = previous[position % window];
+                if (position == UINT32_MAX || offset - position >= window)
+                    break;
                 const auto* candidate = bytes.data() + position;
-                if (length && match[length] != candidate[length])
+                if (match[best.length] != candidate[best.length] || readWord(position) != word)
                     continue;
-                const size_t candidateLength = lz4MatchLength(match, candidate, maxLength);
-                if (candidateLength <= length)
+                const size_t length = lz4MatchLength(match, candidate, maxLength);
+                if (length <= best.length)
                     continue;
-                length   = candidateLength;
-                distance = static_cast<uint16_t>(cursor - position);
+                best = {length, static_cast<uint16_t>(offset - position)};
                 if (length == maxLength)
                     break;
             }
+            return best;
+        };
 
-            if (!distance)
+        while (cursor + 12 <= bytes.size())
+        {
+            remember(cursor);
+            Match best = findMatch(cursor);
+            if (!best.distance)
             {
                 ++cursor;
                 continue;
             }
-            appendLz4Sequence(packed, bytes.subspan(literalStart, cursor - literalStart), distance, length);
-            cursor += length;
+
+            // One extra literal can expose a longer name after a short shared prefix.
+            size_t next = cursor + 1;
+            if (thorough && best.length < lookaheadLimit && next + 12 <= bytes.size())
+            {
+                remember(next);
+                const Match alternative = findMatch(next);
+                ++next;
+                if (alternative.length > best.length + 1)
+                {
+                    ++cursor;
+                    best = alternative;
+                }
+            }
+
+            appendLz4Sequence(packed, bytes.subspan(literalStart, cursor - literalStart), best.distance, best.length);
+            cursor += best.length;
+            ++matches;
+
+            // A later symbol can reuse a suffix inside this match.
+            if (thorough)
+            {
+                for (; next < cursor; ++next)
+                    remember(next);
+            }
             literalStart = cursor;
         }
         appendLz4Sequence(packed, bytes.subspan(literalStart), 0, 0);
+        return matches;
     }
 
     void appendVarUInt(ByteArray& bytes, uint32_t value)
@@ -214,7 +259,7 @@ ByteArray SymbolTable::packRuntimeSymbols(const ByteArray& table)
     packed.appendLe32(VERSION_LZ4);
     packed.appendLe32(static_cast<uint32_t>(table.size()));
     packed.appendLe32(0);
-    appendLz4Block(packed, table.span());
+    size_t matches = appendLz4Block(packed, table.span(), false);
 
     uint32_t        count   = 0;
     const ByteArray compact = compactStackEntries(count, table);
@@ -227,17 +272,30 @@ ByteArray SymbolTable::packRuntimeSymbols(const ByteArray& table)
         candidate.appendLe32(0);
         candidate.appendLe32(static_cast<uint32_t>(compact.size()));
         candidate.appendLe32(count);
-        appendLz4Block(candidate, compact.span());
-        if (candidate.size() < table.size() && candidate.size() < packed.size())
+        const size_t compactMatches = appendLz4Block(candidate, compact.span(), false);
+        if (candidate.size() < packed.size())
         {
-            candidate.writeLe32(12, static_cast<uint32_t>(candidate.size() - COMPACT_HEADER_SIZE));
-            return candidate;
+            packed  = std::move(candidate);
+            matches = compactMatches;
         }
     }
 
     if (packed.size() >= table.size())
         return {};
-    packed.writeLe32(12, static_cast<uint32_t>(packed.size() - HEADER_SIZE));
+
+    // Keep the original encoding if searching further would grow the block
+    // or give the runtime decoder more sequences to process.
+    const bool   useCompact = packed.readLe32(4) == VERSION_COMPACT_LZ4;
+    const size_t headerSize = useCompact ? COMPACT_HEADER_SIZE : HEADER_SIZE;
+    if (matches)
+    {
+        ByteArray    candidate(packed.begin(), packed.begin() + headerSize);
+        const size_t candidateMatches = appendLz4Block(candidate, useCompact ? compact.span() : table.span(), true);
+        if (candidateMatches <= matches && candidate.size() < packed.size())
+            packed = std::move(candidate);
+    }
+
+    packed.writeLe32(12, static_cast<uint32_t>(packed.size() - headerSize));
     return packed;
 }
 

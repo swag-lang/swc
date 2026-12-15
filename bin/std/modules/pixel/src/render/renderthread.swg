@@ -35,7 +35,7 @@ struct RenderThreadError
 // renderer.end()
 // worker.wait()
 // ```
-#[Swag.Opaque, Swag.NoCopy]
+#[Swag.Opaque, Swag.NoCopy, Swag.ReflectPublic]
 struct RenderThread
 {
     private

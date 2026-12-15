@@ -807,10 +807,10 @@ vec3 probeDiffuseLight(vec3 n, vec4 probes, float environmentVisibility)
     return probes.a >= 1.0 ? radiance : mix(iblDiffuseLight(n) * environmentVisibility, radiance, probes.a);
 }
 
-vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradiance, float coverage,
+vec3 probeSpecularLight(vec3 direction, float roughness, vec3 reflectedIrradiance, float coverage,
                         float environmentVisibility, float nearVisibility, float nearEmissiveCoverage)
 {
-    vec3 environment = iblSpecularLight(n, v, roughness);
+    vec3 environment = iblSpecularDirection(direction, roughness);
     vec3 fallback = environment * environmentVisibility;
     if (coverage == 0.0)
         return fallback;
@@ -818,7 +818,7 @@ vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradianc
     vec3 radiance = reflectedIrradiance / Pi;
     if (iblIntensity == 0.0)
         return radiance * (coverage * (1.0 - nearEmissiveCoverage));
-    vec3 skyRadiance = iblDiffuseLight(reflect(-v, n));
+    vec3 skyRadiance = iblDiffuseLight(direction);
     float sky = dot(skyRadiance, vec3(0.2126, 0.7152, 0.0722));
     float visible = sky > 0.0 ? clamp(dot(radiance, vec3(0.2126, 0.7152, 0.0722)) / sky, 0.0, 1.0) : 1.0;
     // Keep the environment's directional detail and replace its low-frequency
@@ -1084,12 +1084,13 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #ifdef MATERIAL_ANISOTROPY
     specularNormal = iblAnisotropicNormal(n, v, m.perceptualRoughness, m.anisotropyStrength, m.anisotropicB);
 #endif
+    vec3 reflection = iblReflectionDirection(specularNormal, v, m.perceptualRoughness, m.metallic);
     vec4 probes = vec4(0.0);
     vec3 reflected = vec3(0.0);
     bool needsSpecular = screen.reflection.a < 1.0;
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
-        probes = sampleProbeLobes(position, m.ng, diffuseNormal, reflect(-v, specularNormal), needsSpecular, true, reflected);
+        probes = sampleProbeLobes(position, m.ng, diffuseNormal, reflection, needsSpecular, true, reflected);
 #endif
     vec3 diffuse = probeDiffuseLight(diffuseNormal, probes, m.occlusion) * baseColor;
 #ifdef PRISM_TRANSPARENT_OCCLUSION
@@ -1118,7 +1119,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     diffuse = mix(diffuse, iblVolumeRefraction(m, position, v), m.transmissionFactor);
 #endif
 
-    vec3 specular = needsSpecular ? probeSpecularLight(specularNormal, v, m.perceptualRoughness, reflected,
+    vec3 specular = needsSpecular ? probeSpecularLight(reflection, m.perceptualRoughness, reflected,
                                                       probes.a, m.specularOcclusion * nearSpecular,
                                                       min(nearSpecular, m.nearSpecularVisibility), nearEmissiveCoverage) : vec3(0.0);
     specular = screen.reflection.rgb + (specular + nearEmission) * (1.0 - screen.reflection.a);
@@ -1150,7 +1151,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
         coatProbes.rgb = coatReflection;
     }
 #endif
-    vec3 coat = probeSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness, coatProbes.rgb, coatProbes.a,
+    vec3 coat = probeSpecularLight(reflect(-v, m.clearcoatNormal), m.clearcoatRoughness, coatProbes.rgb, coatProbes.a,
                                    m.specularOcclusion, m.nearSpecularVisibility, 0.0);
     color = mix(color, coat, m.clearcoatFactor);
 #endif

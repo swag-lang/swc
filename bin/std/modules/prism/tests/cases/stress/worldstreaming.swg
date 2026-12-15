@@ -81,3 +81,171 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.meshStreamingStats().residentBytes == 0 and renderer.imageStreamingStats().resident == 0)
 }
+
+// A large retained set can go from full detail to coarse geometry in a single frame.
+// A newly visible primitive at the end of the catalog wins the last available level.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Count = 4096_u32
+    const Base  = Count * 128_u64
+    let streaming = MeshStreaming.create(null, false)
+    defer Memory.delete(streaming)
+    for index in Count
+    {
+        var mesh = StreamedMesh{stage: .Levels, resident: 0, drawn: 0}
+        mesh.levels.add(StreamedMeshLevel{bytes: 512, indexCount: 3})
+        mesh.levels.add(StreamedMeshLevel{bytes: 256, indexCount: 3, error: 1})
+        mesh.levels.add(StreamedMeshLevel{bytes: 128, indexCount: 3, error: 2})
+        streaming.meshes.add(#move mesh)
+        streaming.active.add(cast(u32, index))
+    }
+
+    let last = ref streaming.meshes[Count - 1]
+    last.seen  = true
+    last.scale = 100
+    streaming.plan(Base * 7 + 64)
+    Swag.require(streaming.keys.isEmpty() and streaming.pageBudget == 64)
+    for ref mesh in streaming.meshes
+    {
+        Swag.require(mesh.target == 0)
+    }
+
+    streaming.plan(Base + 256)
+    Swag.require(last.target == 1 and not streaming.pageBudget)
+    for index in Count - 1
+    {
+        Swag.require(streaming.meshes[index].target == 2)
+    }
+
+    streaming.plan(Base)
+    Swag.require(streaming.keys.isEmpty() and not streaming.pageBudget)
+    for ref mesh in streaming.meshes
+    {
+        Swag.require(mesh.target == 2)
+    }
+}
+
+// Traverse two distant regions of the same sparse grid. Reuse shared geometry across
+// crossings, change origin every 32 cells and discard the old corridor on a teleport.
+#[Swag.TestTag("stress")]
+#test
+{
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    scene.materials[0].setTexture(.BaseColor, {})
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    let placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
+    var previous: Array!{WorldCell}
+    var wanted:   Array!{WorldCell}
+    var ids:      HashSet!{u64}
+    for step in 1024
+    {
+        let base = step < 512 ? -2_000_000_000_s32 : 2_000_000_000_s32
+        let x = cast(s32, step % 512)
+        let current = WorldCell{base + x, base - x}
+        if step % 32 == 0
+        {
+            expect cells.setGridOrigin(current, 128)
+        }
+
+        let nearby = current.plan({current.x + 100, current.z - 100}, ref wanted)
+        Swag.require(nearby == 9 and wanted.count == 29)
+        ids.clear()
+        for cell in wanted
+        {
+            discard ids.add(cell.id())
+        }
+
+        Swag.require(ids.count == wanted.count)
+        for cell in previous where not ids.contains(cell.id())
+        {
+            Swag.require(cells.remove(cell.id()))
+        }
+
+        var added = 0
+        for cell, index in wanted
+        {
+            if not cells.contains(cell.id())
+            {
+                expect cells.prefetchCell(cell, placements)
+                added += 1
+            }
+
+            Swag.require(cells.setVisible(cell.id(), index < nearby))
+        }
+
+        Swag.require(added == (step % 512 == 0 ? 29 : 5))
+        Swag.require(world.instanceCount() == nearby and world.slotCount() == nearby)
+        previous.clear()
+        previous.add(wanted.toSlice())
+    }
+
+    cells.clear()
+    Swag.require(not world.instanceCount() and not world.slotCount())
+}
+
+// Repeated handoffs must reuse the same slots. A late missing child cannot disturb
+// the proxy, and selecting the same group twice must not invalidate depth feedback.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Count = 256_u64
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    scene.materials[0].setTexture(.BaseColor, {})
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    let proxy: [1] StreamCellPlacement = [{0, Matrix4x4.createScale({16, 16, 1})}]
+    expect cells.prefetch(0, proxy)
+    cells.setVisible(0, true)
+    var children: [Count] u64
+    for index in Count
+    {
+        children[index] = index + 1
+    }
+
+    let initial = world.depthRevision
+    for id, index in children
+    {
+        let x = cast(f32, index % 16) * 2 - 15
+        let y = cast(f32, index / 16) * 2 - 15
+        let placement: [1] StreamCellPlacement = [{0, Matrix4x4.createTranslation({x, y, 0})}]
+        Swag.require(not cells.trySetDetail(0, children, true))
+        Swag.require(world.depthRevision == initial and world.instanceCount() == 1)
+        expect cells.prefetch(id, placement)
+    }
+
+    for 64
+    {
+        Swag.require(cells.trySetDetail(0, children, true))
+        Swag.require(world.instanceCount() == Count and world.slotCount() == Count)
+        let revision = world.depthRevision
+        Swag.require(cells.trySetDetail(0, children, true) and world.depthRevision == revision)
+        Swag.require(cells.trySetDetail(0, children, false))
+        Swag.require(world.instanceCount() == 1 and world.slotCount() == 1)
+    }
+
+    // The engine can also change a single cell outside the group selection.
+    Swag.require(cells.trySetDetail(0, children, true))
+    cells.setVisible(children[Count - 1], false)
+    Swag.require(world.instanceCount() == Count - 1)
+    Swag.require(cells.trySetDetail(0, children, true) and world.instanceCount() == Count)
+    cells.setVisible(0, true)
+    Swag.require(world.instanceCount() == Count + 1)
+    Swag.require(cells.trySetDetail(0, children, true) and world.instanceCount() == Count)
+
+    cells.clear()
+    Swag.require(not world.instanceCount() and not cells.meshRefs[0])
+}

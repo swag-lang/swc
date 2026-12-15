@@ -1414,9 +1414,9 @@ internal impl VulkanDevice
             fail Errors.BadParameterError{"a target has one color image, or several up to the most the device draws into at once"}
         }
 
-        if desc.sampledDepth and samples > 1
+        if desc.sampledDepth and samples > 1 and not (cast(u32, .limits.sampledImageDepthSampleCounts) & samples)
         {
-            fail Errors.BadParameterError{"only a single-sample target has a sampled depth image"}
+            fail Errors.BadParameterError{"the device does not let shaders read a depth image of this sample count"}
         }
 
         var result: #returntype

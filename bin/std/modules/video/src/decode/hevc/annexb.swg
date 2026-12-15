@@ -638,7 +638,7 @@ private func nominalFrameRate(sps: *const Sps)->FrameRate fail
     return try FrameRate.create(cast(u32, (scale / divisor)), cast(u32, (ticks / divisor)))
 }
 
-#[Swag.NoCopy]
+#[Swag.NoCopy, Swag.ReflectPublic]
 struct AnnexBReader
 {
     stream: HevcStream

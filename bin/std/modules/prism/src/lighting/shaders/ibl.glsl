@@ -89,6 +89,24 @@ vec3 iblSpecularLight(vec3 n, vec3 v, float perceptualRoughness)
     return iblSpecularDirection(reflect(-v, n), perceptualRoughness);
 }
 
+// The prefiltered cube assumes a view along the normal. On rough metals the
+// dominant GGX direction moves from the mirror ray towards the normal as the
+// lobe widens (Frostbite). Blend by metalness to keep the dielectric Fresnel
+// reflection, including clear coat, on its original ray.
+vec3 iblReflectionDirection(vec3 n, vec3 v, float perceptualRoughness, float metallic)
+{
+    vec3 mirror = reflect(-v, n);
+    // A mapped normal can face away from the view. Opposite directions
+    // would cancel halfway through the blend.
+    if (metallic == 0.0 || dot(n, v) < 0.0)
+        return mirror;
+
+    float alpha      = perceptualRoughness * perceptualRoughness;
+    float smoothness = max(1.0 - alpha, 0.0);
+    float weight     = smoothness * (sqrt(smoothness) + alpha);
+    return normalize(mix(mirror, n, metallic * (1.0 - weight)));
+}
+
 // Returns the directional albedo of a white sheen lobe seen at cosine `nv`: the share of light
 // the lobe reflects, and the share the layers under it lose (the glTF Sample Viewer's
 // `albedoSheenScalingLUT`).
@@ -140,7 +158,8 @@ vec3 iblMetallicRoughness(vec3 n, vec3 v, vec3 baseColor, float metallic, float 
     float nv = clamp(dot(n, v), 0.0, 1.0);
     vec2 fab = iblGgxAlbedo(nv, perceptualRoughness);
     vec3 diffuse    = iblDiffuseLight(n) * baseColor;
-    vec3 specular   = iblSpecularLight(n, v, perceptualRoughness);
+    vec3 direction  = iblReflectionDirection(n, v, perceptualRoughness, metallic);
+    vec3 specular   = iblSpecularDirection(direction, perceptualRoughness);
     vec3 metal      = iblGgxReflectance(nv, perceptualRoughness, fab, baseColor, 1.0) * specular;
     vec3 dielectric = mix(diffuse, specular, iblGgxReflectance(nv, perceptualRoughness, fab, f0Dielectric, specularWeight));
     return mix(dielectric, metal, metallic);

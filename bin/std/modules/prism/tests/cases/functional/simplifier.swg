@@ -378,3 +378,35 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
         }
     }
 }
+
+// Two different positions share the first slot of a 16-slot table.
+// Each must find its own first vertex across collisions and repeats.
+#test
+{
+    let zero: [3] u32 = [0, 0, 0]
+    let slot = Hash.hash32(zero) & 15
+    var other = 0_f32
+    for number in 1 until 1024
+    {
+        let value = cast(f32, number)
+        let bits: [3] u32 = [0, cast #bit (u32, value), 0]
+        if (Hash.hash32(bits) & 15) == slot
+        {
+            other = value
+            break
+        }
+    }
+
+    Swag.require(other > 0)
+    let negative = cast #bit (f32, 0x8000_0000_u32)
+    let points: [6] Vector3 = [{}, {0, other, 0}, {negative, 0, 0},
+                               {0, other, 0}, {}, {0, other, 0}]
+    const Exact: [6] u32 = [0, 1, 2, 1, 0, 1]
+    const Merged: [6] u32 = [0, 1, 0, 1, 0, 1]
+    let mesh = MeshSimplifier.withPositions(points)
+    Swag.require(mesh.canonical.toSlice() == Exact[0 to])
+    Swag.require(mesh.wedges[0] == 4 and mesh.wedges[4] == 0)
+    Swag.require(mesh.locked[1] and not mesh.locked[0])
+    let pages = canonicalMeshPositions!{true}(points)
+    Swag.require(pages.toSlice() == Merged[0 to])
+}

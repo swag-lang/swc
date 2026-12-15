@@ -256,6 +256,55 @@ internal impl MeshSimplifier
     }
 }
 
+// Page ownership merges signed zeros. The simplifier compares the exact
+// coordinate bits, including the sign of zero.
+private func positionBits!{MERGE_ZERO: bool}(point: Vector3)->[3] u32
+{
+    return [MERGE_ZERO and point.x == 0 ? 0 : cast #bit (u32, point.x),
+            MERGE_ZERO and point.y == 0 ? 0 : cast #bit (u32, point.y),
+            MERGE_ZERO and point.z == 0 ? 0 : cast #bit (u32, point.z)]
+}
+
+// Store only the first vertex plus one. Its original coordinates supply
+// the full key on collisions. Keep at least half the slots free.
+internal func canonicalMeshPositions!{MERGE_ZERO: bool}(positions: [..] const Vector3)->Array!{u32}
+{
+    var capacity = 1_u64
+    while capacity < positions.count * 2
+    {
+        capacity *= 2
+    }
+
+    var groups: Array!{u32}
+    groups.resize(capacity)
+    var result: #returntype
+    result.resize(positions.count)
+    for point, vertex in positions
+    {
+        let bits = positionBits!{MERGE_ZERO}(point)
+        var slot = cast(u64, Hash.hash32(bits)) & (capacity - 1)
+        while groups[slot]
+        {
+            let previous = positions[groups[slot] - 1]
+            if bits == positionBits!{MERGE_ZERO}(previous)
+            {
+                break
+            }
+
+            slot = (slot + 1) & (capacity - 1)
+        }
+
+        if not groups[slot]
+        {
+            groups[slot] = cast(u32, vertex + 1)
+        }
+
+        result[vertex] = groups[slot] - 1
+    }
+
+    return result
+}
+
 private impl MeshSimplifier
 {
     // Marks a vertex whose position no other vertex holds.
@@ -266,25 +315,17 @@ private impl MeshSimplifier
     mtd groupPositions()
     {
         let count = .positions.count
-        .canonical.resize(count)
+        .canonical = canonicalMeshPositions!{false}(.positions)
         .wedges.resize(count)
         .locked.resize(count)
-        var groups: HashTable!{[3] u32, u64}
-        groups.reserve(count * 2)
-        for position, vertex in .positions
+        for first, vertex in .canonical
         {
-            let bits: [3] u32 = [cast #bit (u32, position.x), cast #bit (u32, position.y), cast #bit (u32, position.z)]
-            let group         = groups.findOrAdd(bits)
             .wedges[vertex] = NoWedge
-            if not group.value
+            if first == vertex
             {
-                group.value        = vertex + 1
-                .canonical[vertex] = cast(u32, vertex)
                 continue
             }
 
-            let first = cast(u32, group.value - 1)
-            .canonical[vertex] = first
             if .locked[first]
             {
                 continue

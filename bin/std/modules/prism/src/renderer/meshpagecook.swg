@@ -757,27 +757,7 @@ namespace MeshPageCook
     // Returns, for each vertex, the first vertex at the same position, so that a position split by
     // a UV or normal seam is one position for grouping and locking.
     private func canonicalPositions(primitive: *const Primitive)->Array!{u32}
-    {
-        var positions: HashTable!{[3] u32, u32}
-        positions.reserve(primitive.positions.count)
-        var result: #returntype
-        result.resize(primitive.positions.count)
-        for point, vertex in primitive.positions
-        {
-            let key: [3] u32 = [point.x == 0 ? 0 : cast #bit (u32, point.x),
-                                point.y == 0 ? 0 : cast #bit (u32, point.y),
-                                point.z == 0 ? 0 : cast #bit (u32, point.z)]
-            let found = positions.findOrAdd(key)
-            if not found.value
-            {
-                found.value = cast(u32, vertex + 1)
-            }
-
-            result[vertex] = found.value - 1
-        }
-
-        return result
-    }
+        => canonicalMeshPositions!{true}(primitive.positions.toSlice())
 
     // Encodes the cluster drawn by `indices` over `source`, with only the vertices it uses, and
     // returns its box.

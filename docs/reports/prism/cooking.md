@@ -372,3 +372,15 @@ pack reads and graphics pipeline creation are outside the measurement.
   and 1.13 ms versus 6.95, 3.22 and 1.67 ms (12-run medians in ABBA
   order). All 18 four-run comparisons improved. The three sorted-key
   hashes and all three wave cook hashes matched.
+
+## Compact first-position lookup
+
+- Use a half-full or sparser table of one-based vertex IDs. Check the
+  original coordinates on collisions. A regression test forces a collision
+  with vertex zero and checks two- and three-vertex groups. Signed zeros
+  remain distinct for simplification and merge for page ownership.
+- On 160,801 wave vertices, grouping for simplification took 5.97 versus
+  7.77 ms. The first half and quarter of the vertices took 2.69 versus
+  3.14 ms and 1.13 versus 1.47 ms (12-run medians per version). Page
+  ownership took 6.25 versus 10.92 ms (20-run medians). All comparisons
+  used ABBA order and retained the same representative and mesh hashes.

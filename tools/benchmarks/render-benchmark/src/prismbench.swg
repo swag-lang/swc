@@ -50,6 +50,7 @@ struct Options
     screenDiffuse:        bool = true                        // Whether screen-space diffuse rays run when screen-space lighting is on.
     screenReflections:    bool = true                        // Whether screen-space reflection rays run when screen-space lighting is on.
     tracedReflections:    bool                               // Whether reflections are traced through the scene too, with `-screen-space`, where the device traces rays.
+    tracedOcclusion:      bool                               // Whether the ambient occlusion traces the scene instead of searching the depth, with `-screen-space`, in frames that trace it.
     emissiveLights:       bool                               // Whether emissive triangles light opaque surfaces through ReSTIR.
     samples:              u32 = 4                            // Samples per pixel of the scene color.
     antiAliasing:         bool                               // Whether temporal anti-aliasing resolves a jittered frame, with `-screen-space`.
@@ -185,6 +186,7 @@ func renderSettings(options: Options)->Prism.RenderSettings
     applyQuality(ref result, options.quality)
     result.screenSpace.diffuse.enabled     = result.screenSpace.diffuse.enabled and options.screenDiffuse
     result.screenSpace.reflections.enabled = result.screenSpace.reflections.enabled and options.screenReflections
+    result.screenSpace.occlusion.traced    = options.tracedOcclusion
     result.volumetricFog.enabled           = options.fog
 
     if options.localStrength >= 0
@@ -987,6 +989,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     applyQuality(ref settings, options.quality)
     settings.screenSpace.diffuse.enabled     = settings.screenSpace.diffuse.enabled and options.screenDiffuse
     settings.screenSpace.reflections.enabled = settings.screenSpace.reflections.enabled and options.screenReflections
+    settings.screenSpace.occlusion.traced    = options.tracedOcclusion
     if options.screenRoughness >= 0
     {
         settings.tracedReflections.screenRoughness = options.screenRoughness

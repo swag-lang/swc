@@ -2162,6 +2162,10 @@ impl Renderer
             {
                 let screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.settings.globalIllumination.probeSpacing) : me.settings.screenSpace
                 me.screenSpace.probes      = probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), probes} : ScreenProbes{}
+
+                // The occlusion traces the scene only in frames that prepared it for another pass.
+                let tracesOcclusion = screenSettings.occlusion.traced and (emissive or reflects or traces)
+                me.screenSpace.occlusionTracing = tracesOcclusion ? ScreenOcclusionTracing{true, me.rayScene.constants(), top} : ScreenOcclusionTracing{}
                 forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, screenSettings, gbuffer, width, height, me.temporal.valid)
                 if contactDirectionalSlot != Swag.U32.Max
                 {

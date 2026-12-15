@@ -281,6 +281,16 @@ impl ScreenLightingInputs
     }
 }
 
+// The traced scene of a frame as the ambient occlusion traces it, when it replaces the horizon
+// search ([[Prism.AmbientOcclusionSettings.traced]]): the constants of its tables and its top
+// level, invalid without ray queries.
+struct ScreenOcclusionTracing
+{
+    active:    bool
+    constants: TraceConstants
+    top:       GraphResource
+}
+
 // The screen-space half of the renderer's indirect lighting (std.prism.023): ambient occlusion
 // with bent normals, stochastic reflections and diffuse light traced through a hierarchical
 // depth, each denoised over space and time.
@@ -362,6 +372,8 @@ struct ScreenSpaceLighting
     history:              {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
     guides:               [2] GraphResource     // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
     probes:               ScreenProbes          // Probe volume that lights diffuse ray hits, set each frame; none by default.
+    occlusionTracing:     ScreenOcclusionTracing     // The traced scene the ambient occlusion traces, set each frame; none by default.
+    tracedOcclusionPipeline: PipelineHandle
 }
 
 impl ScreenSpaceLighting
@@ -376,6 +388,7 @@ impl ScreenSpaceLighting
     private const HzbSource       = #include("shaders/hzb.comp")
     private const GtaoSource      = #include("shaders/gtao.comp")
     private const TemporalSource  = #include("shaders/temporal.comp")
+    private const OcclusionTraceSource = #include("shaders/tracedocclusion.comp")
     private const CutSource       = #include("shaders/cut.comp")
     private const OpaqueSource    = #include("shaders/opaquecopy.comp")
     private const GuideSource     = #include("shaders/guide.comp")
@@ -436,6 +449,17 @@ impl ScreenSpaceLighting
         }
 
         result += cast(string, VolumetricFogSource)
+        return result
+    }
+
+    // Returns the compute stage of the traced occlusion: the traced scene, whose push constants it
+    // shares, then the shared declarations and its body.
+    private func tracedOcclusionSource()->String
+    {
+        var result = String.from("#version 450\n")
+        result += cast(string, RayScene.ShaderSource)
+        result += cast(string, CommonSource)
+        result += cast(string, OcclusionTraceSource)
         return result
     }
 
@@ -589,6 +613,12 @@ impl ScreenSpaceLighting
             try ensure(device, ref .opaqueCopyPipeline, cast(string, OpaqueSource))
         }
 
+        if settings.occlusion.enabled and settings.occlusion.traced and not .tracedOcclusionPipeline.id
+        {
+            let text = tracedOcclusionSource()
+            .tracedOcclusionPipeline = try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        }
+
         if settings.occlusion.enabled
         {
             try ensure(device, ref .gtaoPipeline, cast(string, GtaoSource))
@@ -644,6 +674,7 @@ impl ScreenSpaceLighting
         releaseOptional(device, ref .fogComposePipeline)
         releaseOptional(device, ref .guidePipeline)
         releaseOptional(device, ref .gtaoPipeline)
+        releaseOptional(device, ref .tracedOcclusionPipeline)
         releaseOptional(device, ref .opaqueCopyPipeline)
         releaseOptional(device, ref .antiAliasingPipeline)
         for ref pipeline in .temporalPipelines
@@ -1125,13 +1156,31 @@ private impl ScreenSpaceLighting
         .dispatches.add(dispatch)
     }
 
-    // Declares the ambient occlusion: horizon search, then the accumulation, whose upsample
+    // Declares the ambient occlusion: horizon search or traced rays, then the accumulation, whose upsample
     // blurs it.
     mtd declareOcclusion(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32, previousDepth: GraphResource, depthValid: bool)->GraphResource
     {
         let size      = signalSize(settings.occlusion.resolution, width, height)
         let raw       = graph.createTexture("ambient occlusion", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
         let occlusion = settings.occlusion
+        let dispatch  = .occlusionTracing.active ? .tracedOcclusion(occlusion, raw, size) : .horizonOcclusion(occlusion, raw, size)
+        let pass = graph.addPass(.occlusionTracing.active ? "traced occlusion" : "ambient occlusion", .Compute)
+        .readGBuffer(graph, pass)
+        if .occlusionTracing.top.isValid()
+        {
+            graph.read(pass, .occlusionTracing.top)
+        }
+
+        graph.write(pass, raw)
+        .dispatches.add(dispatch)
+
+        return .declareTemporal(graph, settings, "ambient occlusion history", "ambient occlusion history length", raw, {}, size, width, height, .Occlusion, previousDepth, depthValid, ref .dispatches)
+    }
+
+    // Returns the dispatch that searches the horizons of the ambient occlusion `raw`, of `size`, in
+    // the depth of the G-buffer.
+    mtd horizonOcclusion(occlusion: AmbientOcclusionSettings, raw: GraphResource, size: {width: u32, height: u32, scale: u32})->ScreenDispatch
+    {
         let constants = GtaoConstants{view: .viewDescriptor.index,
                                       size: [size.width, size.height],
                                       scale: size.scale,
@@ -1140,16 +1189,25 @@ private impl ScreenSpaceLighting
                                       radius: occlusion.radius,
                                       falloff: Math.clamp(occlusion.falloff, 0.01, 1),
                                       power: occlusion.power}
-        var dispatch = ScreenDispatch.of(.gtaoPipeline, constants, size.width, size.height)
-        dispatch.bind(#offsetof(GtaoConstants.depth), .gbuffer, .Depth)
-        dispatch.bind(#offsetof(GtaoConstants.normals), .gbuffer, .Color, 0)
-        dispatch.bind(#offsetof(GtaoConstants.destination), raw, .Storage)
-        let pass = graph.addPass("ambient occlusion", .Compute)
-        .readGBuffer(graph, pass)
-        graph.write(pass, raw)
-        .dispatches.add(dispatch)
+        var result = ScreenDispatch.of(.gtaoPipeline, constants, size.width, size.height)
+        result.bind(#offsetof(GtaoConstants.depth), .gbuffer, .Depth)
+        result.bind(#offsetof(GtaoConstants.normals), .gbuffer, .Color, 0)
+        result.bind(#offsetof(GtaoConstants.destination), raw, .Storage)
+        return result
+    }
 
-        return .declareTemporal(graph, settings, "ambient occlusion history", "ambient occlusion history length", raw, {}, size, width, height, .Occlusion, previousDepth, depthValid, ref .dispatches)
+    // Returns the dispatch that traces the ambient occlusion `raw`, of `size`, through the traced
+    // scene, in the layout of `shaders/tracedocclusion.comp`.
+    mtd tracedOcclusion(occlusion: AmbientOcclusionSettings, raw: GraphResource, size: {width: u32, height: u32, scale: u32})->ScreenDispatch
+    {
+        var constants = .occlusionTracing.constants
+        constants.passTables = [.viewDescriptor.index, 0, 0, cast #bit (u32, occlusion.radius)]
+        constants.passParams = [0, size.width | (size.height << 16), cast #bit (u32, Math.clamp(occlusion.falloff, 0.01, 1)), Math.clamp(occlusion.rays, 1, 255) | (size.scale << 8)]
+        var result = ScreenDispatch.of(.tracedOcclusionPipeline, constants, size.width, size.height)
+        result.bind(#offsetof(TraceConstants.passTables) + 4, .gbuffer, .Depth)
+        result.bind(#offsetof(TraceConstants.passTables) + 8, .gbuffer, .Color, 0)
+        result.bind(#offsetof(TraceConstants.passParams), raw, .Storage)
+        return result
     }
 
     // Declares a traced signal: the rays, their resolve at the same resolution, then the accumulation,

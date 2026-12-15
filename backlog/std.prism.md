@@ -180,17 +180,31 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   8 adjacent frontier clusters by shared edges, simplifies each group to about half with only
   the positions other groups share locked, and cuts the result into new clusters. Group errors
   never decrease and group spheres enclose those of the groups below. Each group's children
-  form one page, the root page first. The CPU cut refines a group when its projected error
-  exceeds the threshold, its page is resident and every group above it is refined, so a
-  missing page shows its resident ancestors. On the 144-cell waves (41,472 triangles) the
+  form one page, the root page first. The CPU cut measures each group at the point of the box
+  of its own children nearest the view, refines every group a finer refined group belongs to,
+  and keeps only groups whose page is resident and whose parents are refined, so a missing
+  page shows its resident ancestors. On the 144-cell waves (41,472 triangles) the
   hierarchy has 434 clusters, 56 groups and depth 6. Its root holds 646 triangles. Locking the
   shared positions of each of the 216 original clusters gives independent chains a floor of
   12,710 triangles. The waves cook in 0.57 s and 320,000 triangles in 35.5 s (3,375 clusters).
-  Close views read many coarse pages because enclosing spheres grow faster than groups. A
-  camera 0.12 units from the 41,472-triangle mesh draws 1,728 triangles but reads 1.78 MB of
-  3.80 MB of pages; the classic finest level is 1.51 MB. On 320,000 triangles it reads 6.09 MB
-  of 30.1 MB. Cut tests cover watertightness, mixed levels and missing pages. A full-detail cut
+  Measured on the enclosing spheres, a camera 0.12 units from the 41,472-triangle mesh (64x64,
+  1 pixel) drew 1,728 triangles but read 1.78 MB of 3.80 MB of pages; measured on the children's
+  boxes it draws 1,344 triangles in 7 clusters and reads 0.83 MB, against 1.51 MB for the classic
+  finest level. Eleven pages of about 72 KB are read for 7 drawn clusters: every refined
+  ancestor's page is read whole although most of its children are refined further or out of
+  view. Cut tests cover watertightness, mixed levels and missing pages. A full-detail cut
   matches the whole mesh on lavapipe.
+- Outcome: shadow views cut the hierarchy in their own texels (clip w as distance) with
+  `setMeshShadowLevelError`, falling back to the classic level when the cut holds more than two
+  thirds of its triangles or the root page is missing; the pages they refine join the camera's
+  demand on the next plan. Under a sun at 60 degrees, the four cascades of the close view cast
+  15,840 to 17,184 triangles over four runs (3,636 to 7,477 of them from clusters, depending on
+  which pages streaming had made resident) against 49,248 with classic levels only.
+- Outcome: the children of a page share one vertex, extra and index buffer, each a range of
+  indices, and `recordDraws` draws the clusters of one instance that follow each other in a page
+  as one range. A grazing 256x256 view of the waves (37 cluster draws, 7,018 triangles) records
+  16 draw calls and 9 index binds instead of 37 and 37; on lavapipe the median CPU time of the
+  frame jobs went from 0.62-0.64 ms to 0.37-0.39 ms (two runs each).
 - Cooking time: the integer hash folded packed endpoints with XOR, so consecutive vertex
   pairs starting at even indices all collided. Hashing the endpoints as a struct and reserving
   the edge table reduced the 320,000-triangle hierarchy build from 29.03 s to 1.77 s
@@ -201,15 +215,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `renderer.meshcook.swg` times the hierarchy and the classic levels separately. Stable
   byte passes and reuse of triangle adjacency reduced them further to 308 ms and 387 ms
   respectively. See [CPU cooking measurements](../docs/reports/prism/cooking.md).
-- Next: shrink close-view reads. Try a tighter grouping, such as a graph partition that keeps
-  the products of one group together, and smaller coarse pages. Share the vertices of a page
-  between its clusters: level-zero clusters take 1.84 MB against 1.51 MB for the classic finest
-  level. The pack still holds both the classic chain and the hierarchy.
+- Next: shrink close-view reads further. Read only the children of a refined group that lie in
+  view (each page part its own chunk, residency per cluster, a group refined when its children
+  in view are resident), or try a tighter grouping, such as a graph partition that keeps the
+  products of one group together. Groups of 4 clusters were tried: the 41,472-triangle waves
+  then gave a cut with an edge shared by three triangles, with the old cut as with the new one,
+  before the edge-hash fix of the cook; retest, and find the group that produces it if it stays. Share the vertices of
+  a page between its clusters in the pack too: level-zero clusters take 1.84 MB against 1.51 MB
+  for the classic finest level. The pack still holds both the classic chain and the hierarchy.
+  Merge cluster draws of a page across instances and pages (one arena per primitive and
+  multi-draw indirect) once the forward cluster path meets the GPU-culled draw list.
   Measure cut error and page residency under camera motion on the close chessboard view of
   Vitrine before moving cut selection, depth-pyramid occlusion (std.prism.023) and indirect
   draw generation to compute. The data is ready for that: flat group and cluster tables,
-  parents as index runs, and one draw per cluster. Extend cut selection to shadow views.
-  Measure the visibility-buffer resolve, mesh shaders where available, and compute
+  parents as index runs, and one range per page. Measure the visibility-buffer resolve, mesh shaders where available, and compute
   rasterization for subpixel triangles against the current forward passes (std.prism.028).
 - Outcome: with `RenderSettings.gpuCulling` (off by default) the draw table keeps a GPU copy of
   each slot's world box, mesh and mirroring, written from the world change log, with the local

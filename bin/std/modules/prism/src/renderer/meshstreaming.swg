@@ -242,6 +242,7 @@ internal struct MeshStreaming
     clusterRevision: u64                           // Changes when a primitive's cluster hierarchy is read or the streaming is cleared.
     clusterDemand:   Array!{MeshClusterLoad}       // Clusters the views of the last batch need.
     shadowClusters:  Array!{MeshClusterDemand}     // Clusters the shadow views of the last frame need, for the next plan.
+    cutClusters:     Array!{MeshClusterDemand}     // Clusters the cuts of the GPU read back since the last plan need ([[GpuClusterCut]]).
     previousDemand:  Array!{MeshClusterLoad}       // Clusters planned for the previous batch.
     clusterBudget:   u64                           // Bytes the classic level plan leaves for clusters.
     plans:           u32                           // Plans of cluster demand since the upload.
@@ -350,6 +351,7 @@ internal impl MeshStreaming
         .clusterDemand.clear()
         .previousDemand.clear()
         .shadowClusters.clear()
+        .cutClusters.clear()
         .bytes           = 0
         .wholeBytes      = 0
         .hasClusters     = false
@@ -779,8 +781,18 @@ internal impl MeshStreaming
         .clusterDemand.clear()
         .plans += 1
 
-        // The clusters the shadow views of the last frame needed stream beside the camera's.
-        for demand in .shadowClusters
+        // The clusters the shadow views of the last frame and the GPU's cuts needed stream beside
+        // those the camera measures.
+        .addClusterDemand(.shadowClusters.toSlice())
+        .addClusterDemand(.cutClusters.toSlice())
+        .shadowClusters.clear()
+        .cutClusters.clear()
+    }
+
+    // Adds `demands` to the clusters the plan to come needs.
+    mtd addClusterDemand(demands: [..] const MeshClusterDemand)
+    {
+        for demand in demands
         {
             let cluster = ref .meshes[demand.mesh].clusters.clusters[demand.cluster]
             if not cluster.wanted
@@ -792,8 +804,6 @@ internal impl MeshStreaming
             cluster.priority = Math.max(cluster.priority, demand.priority)
             cluster.needed   = .plans
         }
-
-        .shadowClusters.clear()
     }
 
     // Keep the last draws until after planning, so a fading level can survive a view change.
@@ -1559,7 +1569,10 @@ internal impl Renderer
     // Measures, for each streamed primitive a draw of the frame shows, the screen pixels one of
     // its local units covers at the nearest point of its box, and the share of the screen its
     // boxes cover across the outputs in the view batch.
-    mtd measureMeshDemand(world: *const RenderWorld, items: [..] const DrawItem, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea, weight: f32)
+    //
+    // The draws whose clusters the GPU's cut of `cut` asks for are measured there instead
+    // ([[GpuClusterCut]]).
+    mtd measureMeshDemand(world: *const RenderWorld, items: [..] const DrawItem, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea, weight: f32, cut: maybe *const GpuCulling = null)
     {
         let streaming = .meshStreaming
         if not streaming
@@ -1584,6 +1597,11 @@ internal impl Renderer
             let streamed = ref streaming.meshes[index]
             streamed.coverage = Math.min(streamed.coverage + view.coverage * weight, 1)
             streamed.seen     = true
+            if cut and cut.demanding.contains(item.id())
+            {
+                continue
+            }
+
             if not streaming.hasClusters or not .measureMeshClusters(world, deref item, viewProjection, index, view.scale, eye, pixels)
             {
                 streamed.scale = Math.max(streamed.scale, view.scale)

@@ -299,6 +299,7 @@ struct GpuCulling
     clusterViews: Array!{ClusterCutView}     // The views the current frame cuts,
     clusterItems: Array!{ClusterCutItem}     // and the draw of each.
     gate:         HashTable!{u64, bool}      // Whether each draw cut before draws clusters rather than its classic level.
+    demanding:    HashTable!{u64, bool}      // The draws whose clusters the last cut asks for, which the CPU does not measure.
 }
 
 // The buffers of one frame slot: the culling input, in upload memory, which the CPU writes, and
@@ -403,6 +404,7 @@ impl GpuCulling
         .clusterViews.clear()
         .clusterItems.clear()
         .gate.clear()
+        .demanding.clear()
     }
 }
 

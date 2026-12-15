@@ -47,7 +47,8 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
 // The camera's clusters cut on the GPU and drawn by indirect draws from the page pool cover the
 // same pixels as those the CPU cuts and draws one by one, from up close at full detail and from
 // afar, where the cut mixes levels and the GPU decides against the classic level from the
-// indices it counted in earlier frames.
+// indices it counted in earlier frames. The clusters stream from the demand the GPU's cut reads
+// back, which the CPU no longer measures.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -73,7 +74,9 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
     let cameras: [2] OrbitCamera = [{target: {0, 0, 0}, distance: 0.12, sceneRadius: 2, pitch: Angle.fromDegrees(75)},
                                     {target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(40)}]
     let errors: [2] f32 = [0, 1]
-    var drawn = 0_u64
+    var drawn           = 0_u64
+    var resident        = 0_u64
+    var measured        = 0_u64
     for camera, index in cameras
     {
         var cpu      = clusterRenderer(gpu, ref scene, directory.toString(), false, errors[index])
@@ -86,9 +89,12 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         let culling = ref onGpu.viewState.gpuCulling
         Swag.require(culling.clusters and culling.buckets.count > 0, "the GPU cuts no cluster")
         Swag.require(onGpu.meshStreamingStats().drawnRegions == 0, "the CPU still draws clusters")
+        Swag.require(culling.demanding.count > 0, "the CPU still measures the clusters the GPU cuts")
         Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the clusters the GPU draws differ from those the CPU draws")
-        drawn += regions
+        drawn    += regions
+        resident += onGpu.meshStreamingStats().residentRegions
+        measured += cpu.meshStreamingStats().residentRegions
     }
 
-    Console.printf("cluster draws: % clusters drawn by the CPU, the same pixels from the GPU's cut\n", drawn)
+    Console.printf("cluster draws: % clusters drawn by the CPU, the same pixels from the GPU's cut; % clusters resident from the GPU's demand, % from the CPU's\n", drawn, resident, measured)
 }

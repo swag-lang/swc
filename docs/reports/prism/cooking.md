@@ -465,3 +465,16 @@ focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.
 - All 96 runs retained level hash `11569696828371942464`, hierarchy hash
   `4591214228383587171` and pack hash `7563025500078820168`. The final
   focused run passed 54 Assets and 53 Prism tests.
+
+## Seam edges from incident triangles
+
+- Build adjacency before finding seams. Count neighbours per actual
+  attribute vertex using the existing ring buffers, then sort only the
+  edges held by one triangle. A grid test splits every interior row and
+  checks the ordered endpoints on both sides before reducing again.
+- On the waves with a 401-vertex split, seam detection took 0.24, 0.24
+  and 0.23 ms versus 1.50, 0.81 and 0.45 ms across three levels (20-run
+  medians each, ABBA order). With alternating copies on every strip, the
+  same stages took 11.85, 7.51 and 5.27 ms versus 27.19, 14.41 and 7.35
+  ms (six-run medians). All seam offset and endpoint hashes matched.
+  The ordinary wave mesh, hierarchy and page pack hashes also matched.

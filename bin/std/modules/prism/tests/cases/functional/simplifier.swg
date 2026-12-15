@@ -410,3 +410,54 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     let pages = canonicalMeshPositions!{true}(points)
     Swag.require(pages.toSlice() == Merged[0 to])
 }
+
+// Alternate the attribute copy used by each strip. Every interior row is
+// a seam, and each side must keep exactly its two horizontal neighbours.
+#test
+{
+    const Side = 12_u32
+    const Stride = Side + 1
+    const Plane = Stride * Stride
+    var points: Array!{Vector3}
+    for 2
+    {
+        for y in Stride
+        {
+            for x in Stride
+            {
+                points.add(Vector3{cast(f32, x), cast(f32, y), 0})
+            }
+        }
+    }
+
+    var indices: Array!{u32}
+    for y in Side
+    {
+        for x in Side
+        {
+            let a = (y % 2) * Plane + y * Stride + x
+            let b = a + Stride
+            indices.add([a, a + 1, b + 1, a, b + 1, b])
+        }
+    }
+
+    var mesh = MeshSimplifier.create(points.toSlice(), indices.toSlice())
+    Swag.require(mesh.reduce(indices.count - 6, 0))
+    for copy in 2
+    {
+        for y in 1_u32 until Side
+        {
+            for x in 1_u32 until Side
+            {
+                let vertex = copy * Plane + y * Stride + x
+                let start = mesh.seamFirsts[vertex]
+                Swag.require(mesh.seamFirsts[vertex + 1] == start + 2)
+                Swag.require(mesh.seamEnds[start] == vertex - 1)
+                Swag.require(mesh.seamEnds[start + 1] == vertex + 1)
+            }
+        }
+    }
+
+    Swag.require(mesh.reduce(indices.count / 2, 0))
+    Swag.require(mesh.error() == 0)
+}

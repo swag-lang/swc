@@ -370,7 +370,8 @@ acting on an entry that proposes a boundary change.
 ### std.core.064 — Complete the task graph for frame and streaming work
 
 - Evidence: `Core.Threading.TaskGraph` builds a graph of jobs with edges, lets a running job spawn
-  jobs according to its load (they complete before its successors start), pins a job to a
+  jobs according to its load (they complete before its successors start), for the pool or for
+  the thread that started the graph (`spawnCaller`), pins a job to a
   `Swag.Executor`, sets its priority, reports the first failure, rejects cycles when jobs are
   released, and keeps its storage across `reset` so a rebuilt frame graph does not allocate nodes.
   `src/tests/cases/functional/thread/taskgraph.swg` and the stress case

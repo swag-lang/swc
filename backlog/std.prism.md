@@ -146,16 +146,31 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   frame CPU time of 4.8 ms before, 8.3 ms with the job always on the pool, where waking a worker
   costs more than the 0.01 ms of posing, and 5.7 ms on the view's thread. A 16 384-instance grid
   with 64 instances moved per frame by another thread publishes and receives in 0.005 ms each,
-  where extracting it takes 6 to 9 ms. Recording and submission are caller jobs on the view's
-  thread.
-- Next: the draw job of that graph still starts and waits for graphs of its own on the view's
-  thread: `prepareViewJobs` (draw preparation, light grid, shadow planning and culling, sort,
-  traced scene) and the `parallel for` that records the passes of `RenderGraph.execute`. The
-  scene's extraction and upload and the environment bake run on the view's thread before the
-  graph, and the view's loop waits for each frame, so the preparation of frame N + 1 cannot
-  overlap the recording of frame N. Make the view's device thread a `Swag.Executor`, pin the
-  device jobs to it with `TaskGraph.pin`, spawn those stages as jobs of the frame's graph instead
-  of nested runs, then let the next frame's preparation start while the current one records.
+  where extracting it takes 6 to 9 ms.
+- Evidence: the view's device thread is a `Swag.Executor`; the renderer pins the device jobs of
+  the frame's graph to it (`Renderer.deviceThread`, `TaskGraph.pin`) and keeps on the view's
+  thread the small jobs that do not use the device (world update, camera, culling, lighting
+  bounds). The draw job spawns the preparation of the view (draw preparation, light grid, shadow
+  planning and culling, sort, traced scene) as jobs of the frame's graph, then a job that waits
+  for them declares, records and submits the passes (`TaskJob.spawnCaller` without an executor).
+  Once frame N is submitted, the device thread reads it back and publishes it while the view's
+  thread takes the next request and runs the jobs of frame N + 1 that do not use the device.
+  `cases/functional/renderer.swg` checks the thread of each job and that this overlap happens.
+  On lavapipe (4 cores shared with two other loaded agents, load 6 to 9, one request always
+  pending, fox posed every request, three runs each), 64x64 went from 75 to 85 frames per
+  second (median frame 11.0 to 13.2 ms) to 84 to 88 (9.7 to 12.3 ms), and 640x360 from 27.0 to
+  27.5 to 27.3 to 28.2 (34 to 37 ms both): within the noise at 640x360.
+- Next: the readback still blocks the device thread until the GPU finishes frame N, so frame
+  N + 1 records only after it. Read the frame back through a copy into a buffer of its frame
+  slot, read once its ticket completes, so N + 1 records while N runs on the GPU. Then overlap
+  the preparation of N + 1 with the recording of N: the passes read the render world, the draw
+  lists, the light grid and the shadow views the preparation writes, and the pass recorders are
+  locals of `Renderer.drawView`; give each frame slot its own copy of that state and of the
+  world, fed from the change log of a `WorldHandoff`, and spawn the recording parts of
+  `RenderGraph.execute` as jobs instead of its `parallel for`. Several views drawn in turn
+  (`renderViews`) still run their preparation as a graph of their own, inside the swaps of
+  `renderViewRequest`. Scene extraction and upload and the environment bake still run on the
+  view's thread, after the device thread has published, outside the frame's graph.
 - The built-in passes use the graphics queue. The pool reuses lifetimes in declaration order,
   and the first use of a resource assumes the queue of that pass. Moving compute to a separate
   queue requires dependencies for pool reuse, histories across frames and graphics uploads.

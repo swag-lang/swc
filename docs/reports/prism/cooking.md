@@ -241,3 +241,13 @@ pack reads and graphics pipeline creation are outside the measurement.
   (eight-run medians, including bounds and encoding). All mesh hashes matched.
   A full cluster of disjoint triangles checks all 576 local indices, positions
   and colors after reversing the input order through spatial sorting.
+
+## Gathering classic levels
+
+- Keep only source vertex IDs and local indices while remapping coarse
+  levels, then copy vertices and extra attributes directly to their final
+  aligned ranges. The median sum of the seven coarse-level encodes on the
+  waves fell from 15.16 to 8.31 ms (11 runs each, excluding simplification).
+  The same approach did not improve cluster publication, which retains its
+  existing buffers. A functional test compares the full record against
+  manually gathered streams with UVs and colors. All mesh hashes matched.

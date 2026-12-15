@@ -182,6 +182,24 @@ const LevelBytes = 262_144_u64
     }
 }
 
+// A single nonopaque byte in any SIMD lane or the final scalar pixel rules out BC1.
+#test
+{
+    var cook = TextureCook.create(true, .Bc7, linearLight: false)
+    cook.candidate = .Bc1
+    var image = Pixel.Image.create(17, 1, .RGBA8)
+    Memory.set(image.pixels.storage(), 255, image.pixels.count)
+    let opaque = expect cook.cook(image)
+    Swag.require(opaque.format == .Bc1)
+    for pixel in 17
+    {
+        image.pixels[pixel * 4 + 3] = 254
+        let cooked = expect cook.cook(image)
+        Swag.require(cooked.format == .Bc7)
+        image.pixels[pixel * 4 + 3] = 255
+    }
+}
+
 // Cold cooks and cached packs agree about BC1, BC5, and the BC7 fallback. A reused
 // normal map keeps its third channel when another material input also needs the image.
 #test

@@ -107,3 +107,11 @@ pack reads and graphics pipeline creation are outside the measurement.
   positions). This measures the sort alone. The topology and pack hashes
   stayed unchanged. The sphere test verifies strict key ordering again
   after the first collapse shortens the candidate list.
+
+## BC1 validation batches
+
+- Scanning 16 alpha bytes per iteration and reducing RGB errors once per
+  4,096 pixels lowered the 2048 × 2048 ramp median from 27.77 to 22.58 ms
+  over 11 warm runs per version. The 12-level hash stayed unchanged.
+  A 17-pixel test moves a single alpha of 254 across every vector lane
+  and the tail to check the BC7 fallback.

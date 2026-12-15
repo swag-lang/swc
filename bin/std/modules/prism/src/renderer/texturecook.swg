@@ -246,11 +246,26 @@ impl TextureCook
     }
 }
 
+private const CookRgbMask = cast(Simd.U8x16, [255_u8, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0])
+
 // BC1 is only tried on images with fully opaque source pixels.
 private func opaqueRgba(image: *const Pixel.Image)->bool
 {
     let bytes = image.pixels.toSlice()
-    for pixel in cast(u64, image.width) * cast(u64, image.height) where bytes[pixel * 4 + 3] != 255
+    let count = cast(u64, image.width) * cast(u64, image.height)
+    let aligned = count - count % 16
+    for group in aligned / 16
+    {
+        let start = bytes.buffer + group * 64
+        let first = Simd.load(start) & Simd.load(start + 16)
+        let last  = Simd.load(start + 32) & Simd.load(start + 48)
+        if Simd.bitwiseAnd((first & last) | CookRgbMask) != 255
+        {
+            return false
+        }
+    }
+
+    for pixel in aligned until count where bytes[pixel * 4 + 3] != 255
     {
         return false
     }
@@ -336,22 +351,31 @@ private func withinBc1Error(source: *const Pixel.Image, encoded: Pixel.Compresse
     let count   = cast(u64, source.width) * cast(u64, source.height)
     var squared = 0_u64
     // Evaluate four RGBA texels at a time, excluding alpha from both error bounds.
-    // The sum of twelve squared differences fits in a signed 32-bit lane.
-    const Rgb = cast(Simd.U8x16, [255_u8, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0])
+    // Reduce once per batch. Even 1024 * 12 * 255 squared fits in s32.
+    const Groups = 1024_u64
     let aligned = count - count % 4
-    for group in aligned / 4
+    for batch in (aligned / 4 + Groups - 1) / Groups
     {
-        let x = Simd.load(a.buffer + group * 16)
-        let y = Simd.load(b.buffer + group * 16)
-        let delta = (Simd.subSaturating(x, y) | Simd.subSaturating(y, x)) & Rgb
-        if Simd.maximum(delta) > 32
+        var excess: Simd.U8x16
+        var sums:   Simd.S32x4
+        let first = batch * Groups
+        for group in first until Math.min(first + Groups, aligned / 4)
+        {
+            let x = Simd.load(a.buffer + group * 16)
+            let y = Simd.load(b.buffer + group * 16)
+            let delta = (Simd.subSaturating(x, y) | Simd.subSaturating(y, x)) & CookRgbMask
+            excess |= Simd.subSaturating(delta, Simd.splat(32_u8))
+            let low  = cast #bit(Simd.S16x8, Simd.widenLow(delta))
+            let high = cast #bit(Simd.S16x8, Simd.widenHigh(delta))
+            sums += Simd.mulAddPairs(low, low) + Simd.mulAddPairs(high, high)
+        }
+
+        if Simd.bitwiseOr(excess)
         {
             return false
         }
 
-        let low  = cast #bit(Simd.S16x8, Simd.widenLow(delta))
-        let high = cast #bit(Simd.S16x8, Simd.widenHigh(delta))
-        squared += cast(u64, Simd.sum(Simd.mulAddPairs(low, low) + Simd.mulAddPairs(high, high)))
+        squared += cast(u64, Simd.sum(sums))
     }
 
     for pixel in aligned until count

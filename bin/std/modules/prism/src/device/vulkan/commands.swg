@@ -1122,7 +1122,8 @@ impl VulkanEncoder
             .srcStageMask        = .VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT
             .srcAccessMask       = .VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT
             .dstStageMask        = .VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
-            .dstAccessMask       = .VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
+            // Use the shader-read mask so Intel Arc sees color writes from the latest pass.
+            .dstAccessMask       = .VK_ACCESS_2_SHADER_READ_BIT
             .oldLayout           = .VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
             .newLayout           = .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
             .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED

@@ -3703,13 +3703,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on Intel Arc, a 320-pixel Swag Scope preview of an opaque quad lost 288 interior
   pixels of coverage with four samples and none with one. Both fresh and reused renderers showed
   horizontal holes in the Khronos gallery with multisampling. Scope previews use one sample.
-  The existing `integration/sceneresolve.swg` test also reads the background red value (about
-  0.05) at a fully covered pixel where it expects 16, both before and after the texture-table
-  resolve migration.
+  The existing `integration/sceneresolve.swg` test read the background red value at a fully covered
+  pixel when two passes with a custom resolve shared one submission.
+- Outcome (custom resolve): use `VK_ACCESS_2_SHADER_READ_BIT` for the fragment shader's read of
+  the multisampled attachment on Vulkan. Intel Arc now reads the latest pass's samples, with the
+  original pipeline stages and image layouts. The edge tests pass and a new 320-pixel Prism
+  regression checks every interior pixel of an opaque quad across two frames. Before the fix,
+  this test lost coverage at 416 interior pixels.
 - Next: write the lighting passes against this contract (std.prism.023). Make the tracked
   submissions outside the render graph explicit (the environment baker, the picking frame of
   `Renderer`, and the device tests that rely on tracking), then remove the tracked-list path. Stream textures and meshes through `UploadRing`
-  on the transfer queue (std.prism.024). Isolate the coverage loss in `integration/sceneresolve.swg`.
+  on the transfer queue (std.prism.024).
 - Done when: the renderer runs through this contract with push constants and the tables only,
   and the tracked-list path is gone.
 - Related: std.prism.009, std.prism.010, std.prism.012, std.prism.014, std.prism.021,

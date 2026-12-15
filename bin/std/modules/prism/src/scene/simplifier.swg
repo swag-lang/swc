@@ -236,7 +236,10 @@ private impl MeshSimplifier
     mtd prepareTriangles!{Shared: bool}(indices: [..] const u32, locked: [..] const bool)
     {
         let positions = .positions
-        .indices.reserve(indices.count)
+        // Count each accepted corner while its canonical ID is available.
+        .firsts.resize(positions.count + 1)
+        .indices.resize(indices.count)
+        var kept = 0_u64
         for triangle in indices.count / 3
         {
             let a = indices[triangle * 3]
@@ -252,12 +255,17 @@ private impl MeshSimplifier
             let cc = .representative!{Shared}(c)
             if ca != cb and cb != cc and ca != cc
             {
-                .indices.add(a)
-                .indices.add(b)
-                .indices.add(c)
+                .indices[kept]     = a
+                .indices[kept + 1] = b
+                .indices[kept + 2] = c
+                kept += 3
+                .firsts[ca + 1] += 1
+                .firsts[cb + 1] += 1
+                .firsts[cc + 1] += 1
             }
         }
 
+        .indices.resize(kept)
         .lockBorders!{Shared}()
         for fixed, vertex in locked where fixed
         {
@@ -375,7 +383,7 @@ private impl MeshSimplifier
     // uses this same adjacency. Borders and non-manifold edges lock both ends.
     mtd lockBorders!{Shared: bool}()
     {
-        .buildAdjacency!{Shared}()
+        .fillAdjacency!{Shared}()
         for vertex in .positions.count
         {
             .ringA.clear()
@@ -415,7 +423,6 @@ private impl MeshSimplifier
     mtd buildAdjacency!{Shared: bool}()
     {
         let count = .positions.count
-        .ringB.resize(count)
         .firsts.clear()
         .firsts.resize(count + 1)
         for index in .indices
@@ -424,6 +431,14 @@ private impl MeshSimplifier
             .firsts[vertex + 1] += 1
         }
 
+        .fillAdjacency!{Shared}()
+    }
+
+    // Convert the per-vertex counts in firsts[1..] to runs in triangle order.
+    mtd fillAdjacency!{Shared: bool}()
+    {
+        let count = .positions.count
+        .ringB.resize(count)
         .cursors.resize(count)
         var start = 0_u32
         for vertex in count

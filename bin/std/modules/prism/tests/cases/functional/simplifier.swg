@@ -480,3 +480,26 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
         Swag.require(mesh.quadrics[0].w > 0)
     }
 }
+
+// Count only retained faces, using canonical IDs for split positions and
+// face numbers in the compacted index buffer. Vertex 3 is never referenced.
+#test
+{
+    const Points: [6] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0},
+                                 {5, 5, 5}, {0, 0, 1}, {0, 0, 0}]
+    const Input: [17] u32 = [0, 1, 5, 5, 1, 2, 4, 7, 2, 0, 2, 4, 1, 4, 5, 2, 0]
+    const Offsets: [7] u32 = [0, 3, 5, 7, 7, 9, 9]
+    const Adjacent: [9] u32 = [0, 1, 2, 0, 2, 0, 1, 1, 2]
+    let rejected = MeshSimplifier.create(Points, Input[0 until 5])
+    Swag.require(rejected.triangles().count == 0 and rejected.adjacency.isEmpty())
+    Swag.require(rejected.firsts.count == Points.count + 1)
+    for offset in rejected.firsts
+    {
+        Swag.require(offset == 0)
+    }
+
+    let mesh = MeshSimplifier.create(Points, Input)
+    Swag.require(mesh.triangles().count == 9)
+    Swag.require(mesh.firsts.toSlice() == Offsets[0 to])
+    Swag.require(mesh.adjacency.toSlice() == Adjacent[0 to])
+}

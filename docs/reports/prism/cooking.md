@@ -655,3 +655,28 @@ ABBA blocks faster). Full candidate hashes matched at each level
 All 96 focused Prism tests passed, including reversed faces interleaved
 with repeated corners. Wave, seam, flat grid and teacup hashes matched.
 Two changes to topology marking showed no consistent gain and were discarded.
+
+## First adjacency during face filtering
+
+Count accepted canonical corners while compacting the index buffer and
+reuse those counts when filling the first adjacency. The initial wave
+preparation after position grouping fell from 20.888 to 19.793 ms.
+Using half and a quarter of the triangles with all positions retained
+took 8.558 vs 9.259 ms and 4.819 vs 5.271 ms (12 samples per version,
+16 of 18 ABBA blocks faster). Complete triangle, lock and quadric hashes
+matched. The 97 focused tests passed with unchanged cooked hashes,
+including all-rejected input and incident face IDs after compaction.
+Direct pair emission on the serial candidate path had inconsistent
+timings and was dropped.
+
+## sRGB filter channels
+
+Evaluate the three fixed channel shifts directly. For the nonnegative
+transfer table index, add half and truncate to u32. On native Release,
+1,000 32-square chains took 3.369 vs 3.808 ms, ten 511-square chains
+4.363 vs 5.149 ms and one 4,096-square chain 20.647 vs 22.395 ms
+(20 samples each, 29 of 30 ABBA blocks faster). Complete chain hashes
+were 5356450669469175072, 14554143054930614241 and 15543533818190774529
+on both paths. Unrolling alone had mixed timings. All 98 focused Prism
+tests passed, including a scalar rounding comparison for all three
+channels across 65,536 input pairs.

@@ -51,7 +51,7 @@ struct Options
     screenReflections:    bool = true                        // Whether screen-space reflection rays run when screen-space lighting is on.
     tracedReflections:    bool                               // Whether reflections are traced through the scene too, with `-screen-space`, where the device traces rays.
     tracedOcclusion:      bool                               // Whether the ambient occlusion traces the scene instead of searching the depth, with `-screen-space`, in frames that trace it.
-    tracedShadows:        bool = true                        // Whether the brightest directional light's shadow is traced in place of its shadow map, with `-screen-space`, in frames that trace the scene.
+    tracedShadows:        bool                               // Whether the brightest directional light's shadow is traced in place of its shadow map, with `-screen-space`, in frames that trace the scene.
     tracedShadowRays:     u32 = 1                            // Rays per texel and frame of a traced shadow.
     tracedShadowHalf:     bool                               // Whether a traced shadow casts its rays at half resolution.
     directScreenShadows:  bool                               // Whether a rig's direct frames keep the screen's shadows, contact or traced, with `-screen-space`: its light passes are off and the probe volume traces the scene without lighting it.

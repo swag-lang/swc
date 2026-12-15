@@ -106,9 +106,8 @@ For a panorama, pass `-environment /absolute/path/to/sky.hdr` in place of `-sky`
 With `-screen-space true`, use `-screen-diffuse false` or `-screen-reflections false` to
 remove one contribution at a time while keeping temporal anti-aliasing and the probe setup.
 `-traced-reflections` independently selects the reflections traced through scene geometry.
-The brightest sun's shadow is traced in frames that trace the scene, as Prism does by default,
-with `-traced-shadow-rays` rays per pixel and `-traced-shadow-half true` for half resolution;
-`-traced-shadows false` keeps its shadow map. The
+`-traced-shadows true` traces the brightest sun's shadow in frames that trace the scene, with
+`-traced-shadow-rays` rays per pixel and `-traced-shadow-half true` for half resolution. The
 direct frames of `gi-run` turn screen-space lighting off; `-direct-screen-shadows true` keeps
 its shadow passes there so traced or contact shadows reach the direct score. `-fog true` adds
 the volumetric fog to a rig's full frames, which brings back the cascades of a traced sun.

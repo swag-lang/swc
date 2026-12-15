@@ -62,7 +62,7 @@ struct TracedShadowSettings
 {
     public
     {
-        enabled:    bool = true   // Whether frames trace the shadow, where the device can.
+        enabled:    bool          // Whether frames trace the shadow, where the device can; off by default.
         resolution: ScreenSpaceResolution = .Full     // Resolution of the rays; the denoiser upsamples them.
         rays:       u32 = 1       // Rays per texel and frame, from 1 to 16.
         distance:   f32 = 100     // Longest ray, in meters: casters beyond it cast no shadow.

@@ -519,3 +519,55 @@ focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.
   versus 4.29 ms and 2.16 versus 2.84 ms. Each comparison used 20 runs
   per version in ABBA order. All four-run groups improved. The triangle
   hashes stayed `15650924357255588425` and `17018155918736357170`.
+
+## Combined mesh check through 4b347a30ed
+
+Compared the four preceding changes against the mesh algorithms at
+`16bf3c4c39`, retaining the current file recipe and other sources.
+Each Linux Release native process ran one wave cook and one two-primitive
+teacup cook. Order was 12 baseline, 24 updated, 12 baseline. The stress
+test now compares the teacup's welded indices to the full attribute table
+and reports the hash of its encoded classic levels.
+
+| Median across 24 processes per version | Baseline | Updated |
+| --- | ---: | ---: |
+| Wave classic levels | 299.35 ms | 264.06 ms |
+| Wave hierarchy | 237.10 ms | 211.14 ms |
+| Wave page packing | 33.72 ms | 33.49 ms |
+| Wave total | 572.36 ms | 522.14 ms |
+| Teacup classic levels | 10.81 ms | 8.06 ms |
+
+The total is the median of per-run sums, excluding loading and hashing.
+All runs retained hashes `11569696828371942464` (levels),
+`4591214228383587171` (hierarchy), `7563025500078820168` (pack) and
+`6499695460919615240` (teacup levels). The final focused suites passed
+72 Prism and 54 Assets tests.
+
+## Parallel Morton code generation
+
+For at least 65,536 items, generate keys in independent runs of 4,096
+before the stable sort. On Linux native Release, alternating the old and
+new order functions in the same process (24 samples each, ABBA) gave
+these medians for the wave mesh and prefixes of its triangle list.
+
+| Triangles | Serial generation and sort | Parallel generation and sort | Key hash (both) |
+| ---: | ---: | ---: | ---: |
+| 320,000 | 5.988 ms | 2.741 ms | 4758787944687276183 |
+| 160,000 | 3.100 ms | 1.621 ms | 3307537022662141030 |
+| 80,000 | 1.637 ms | 0.999 ms | 7295787396522175752 |
+
+All 12 paired blocks improved at each size. These timings cover ordering
+alone. The focused suite passed 80 tests including a new check of all
+65,537 keys across tied centers and a partial run. Wave levels, hierarchy,
+page pack and teacup hashes matched the preceding table's reference runs.
+
+## Level-zero clusters
+
+Preallocate the leaves and frontier and fill each Morton run independently.
+Reserve the exact number of indices in each leaf. In the native Release
+wave benchmark, median leaf construction fell from 4.861 to 1.171 ms
+(24 samples per version, all 12 ABBA blocks faster). The hash of frontier
+IDs and ordered leaf indices was 18432582225994768007 in all 48 samples.
+The focused suite passed 84 tests including HLOD cooking. The wave test
+checks 1,666 full leaves and one 128-triangle tail after publication.
+The levels, hierarchy, pack and teacup hashes stayed unchanged.

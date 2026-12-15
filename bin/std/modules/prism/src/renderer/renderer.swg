@@ -2477,7 +2477,8 @@ impl Renderer
         deref forwardPass      = ForwardPass{renderer: me, world: world, frame: frame}
         deref visibilityPass   = VisibilityPass{renderer: me, world: world, frame: frame}
         deref copyPass         = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
-        deref transparentPass  = TransparentPass{renderer: me, world: world, frame: frame}
+        copyPass.constants.background = backgroundRadiance(background, .settings.background == .Environment)
+        deref transparentPass  = TransparentPass{renderer: me, world: world, frame: frame, background: copyPass.constants.background}
         deref overlappingBack  = deref transparentPass
         deref overlappingFront = deref transparentPass
         deref betweenPanes     = deref transparentPass
@@ -2487,7 +2488,6 @@ impl Renderer
         outputPass.constants.background = background
         outputPass.constants.toneMapper = cast(s32, .settings.toneMapper)
         outputPass.constants.dither     = displayStep(try .device.targetDesc(target).format)
-        copyPass.constants.background   = backgroundRadiance(background, .settings.background == .Environment)
         if overlays.count
         {
             let range = camera.depthRange()

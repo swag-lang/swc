@@ -4589,3 +4589,27 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   translucent nodes. Unreal 5.9 reports that its importer ignores the extension.
 - Done when: both renderers use the same transmission maps and the remaining difference in
   contrast is explained or corrected without darkening backlit paper beside a front occluder.
+
+### std.prism.069 — Recover the exit direction of curved glass
+
+- Next: compare the second interface of the USD shader ball with the direction inside
+  the volume. Check thickness-map attenuation separately from the lighting at the exit.
+- Evidence: in `render-benchmark/reports/glass-exits/report.html`, lighting bent rays over
+  a solid background reduces foreground RGB mean absolute error against Cycles from 15.76
+  to 9.75 on amber and 36.00 to 30.87 on the candle holder. The shader ball edges brighten
+  too much (40.84 to 42.56 out of 255). Sunglasses change from 36.12 to 36.20 and retain a
+  separate iridescence hue discrepancy. Their coated lenses have no volume thickness.
+- Done when: both the base and silhouette of the ball approach Cycles without losing the
+  amber improvement or showing sky through a wall.
+
+### std.prism.070 — Make the rear glass refresh match a complete copy on Intel Arc
+
+- Next: capture each mip before the foreground pane draws. Compare the first modified
+  level and its synchronization against a complete copy on the same frame.
+- Evidence: `integration/transmission.swg` compares a 131 × 127 view of an offset rear
+  pane behind rough glass. The equality check failed before the backdrop change and
+  again after it. Two instrumented runs differed at 332 and 556 pixels, with green errors
+  up to 108 out of 255. A full compute dispatch passed once. Expanding just the base level
+  or just the mip chain did not fix the comparison. Keep the existing equality assertion.
+- Done when: repeated runs on Intel Arc match the full copy byte for byte with the
+  regional dispatch enabled on odd-sized targets.

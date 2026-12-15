@@ -83,6 +83,20 @@ adapt Khronos samples. Each adds a camera. The upstream licenses apply to the so
   remove the factor map (`-constant`) or use a black transmission tint (`-black`). All use
   `teacup.bin`. Poly Haven tea_set_01, edited by Eric Chadwick, [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 
+The following four [glass scenes](fixtures/glb/rendering) add only a camera. They are licensed
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), excluding logos and associated
+[Khronos trademarks](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/LICENSES/LicenseRef-LegalMark-Khronos.txt).
+
+- `glass-candle` uses [Glass Hurricane Candle Holder](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/GlassHurricaneCandleHolder)
+  by Eric Chadwick, © 2021 and 2023 Wayfair LLC.
+- `sunglasses` uses [Sunglasses Khronos](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SunglassesKhronos)
+  by Eric Chadwick, Darmstadt Graphics Group GmbH, 2024. The logos on these two models belong
+  to the Khronos Group.
+- `mosquito-amber` uses [Mosquito in Amber](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MosquitoInAmber)
+  by Loic Norgeot, refraction by Sketchfab, © 2018 and 2019 Sketchfab.
+- `usd-shader-ball` uses [USD Shader Ball for glTF](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/USDShaderBallForGltf)
+  by Chris Rydalch, André Mazzone and Thomas Anagnostou, converted by Eric Chadwick.
+
 ## Repository-generated fixtures
 
 `cube.gltf`, `cube.glb`, `nodes.gltf` with `nodes.bin`, `badaccessor.gltf`, `shortbuffer.gltf`

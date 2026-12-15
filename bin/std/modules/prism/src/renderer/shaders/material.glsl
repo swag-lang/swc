@@ -89,7 +89,7 @@ PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANC
 #define opacityMap                  materialMap(SlotOpacity)
 
 #ifdef MATERIAL_TRANSMISSION
-#define transmissionSource prismTexture2D(none, prismFrame.transmissionSource.x, prismFrame.transmissionSource.y)     // Opaque scene color, mip-chained.
+#define transmissionImage prismTexture2D(none, prismFrame.transmissionSource.x, prismFrame.transmissionSource.y)
 #endif
 
 // Texture slots, as Prism.TextureSlot numbers them.
@@ -723,17 +723,33 @@ vec3 transmissionSample(vec3 position, vec3 ray, vec3 v, float roughness, float 
             }
         }
 
-        if (coverage >= 1.0)
-            return textureLod(transmissionSource, uv, lod).rgb * exposure.z;
+        if (coverage > 0.0)
+        {
+            vec4 source = textureLod(transmissionImage, uv, lod);
+            vec3 scene = source.rgb * exposure.z;
+            // A bent ray through a volume can leave the scene even inside the viewport.
+            // Keep the display backdrop for straight views and the scene for covered exits.
+            if (source.a < 1.0 && iblIntensity > 0.0 && dot(ray, ray) > 0.0)
+            {
+                float bend = length(normalize(ray) + v);
+                float uncovered = (1.0 - source.a) * smoothstep(0.02, 0.15, bend);
+                // Replace just the backdrop, preserving premultiplied layers and mip edges.
+                vec3 backdrop = vec3(unpackUnorm2x16(prismFrame.transmissionSource.z),
+                                     unpackUnorm2x16(prismFrame.transmissionSource.w).x) * exposure.z;
+                vec3 sky = iblSpecularDirection(ray, refractedRoughness);
+                scene = max(scene - uncovered * backdrop, vec3(0.0)) + uncovered * sky;
+                return mix(sky, scene, coverage);
+            }
+            if (coverage >= 1.0)
+                return scene;
+
+            vec3 direction = dot(ray, ray) > 0.0 ? ray : -v;
+            return mix(iblSpecularDirection(direction, refractedRoughness), scene, coverage);
+        }
     }
 
     vec3 direction = dot(ray, ray) > 0.0 ? ray : -v;
-    vec3 sky = iblSpecularDirection(direction, refractedRoughness);
-    if (coverage <= 0.0)
-        return sky;
-
-    vec3 scene = textureLod(transmissionSource, uv, lod).rgb * exposure.z;
-    return mix(sky, scene, coverage);
+    return iblSpecularDirection(direction, refractedRoughness);
 }
 
 #if defined(ALPHA_OPAQUE) && !defined(MATERIAL_DISPERSION)

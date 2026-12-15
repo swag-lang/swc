@@ -423,6 +423,7 @@ struct Renderer
     defaultMaterial:                     u32
     streamingProxyBound:                 f32  = -1
     probeSceneBounds:                    Bounds
+    probeRayQueries:                     bool
     defaultEntry:                        Descriptor                  // Sampler table entry of `defaultSampler`.
     materialBuffers:                     [2] ElementArray            // `materialTable` on the GPU, read by the forward shaders, by table slot.
     materialsDirty:                      [2] DirtyRecords            // Records of `materialTable` that each of `materialBuffers` does not hold yet.
@@ -1348,9 +1349,9 @@ impl Renderer
         .meshFirst.add(cast(u32, .primitives.count))
         try .deformation.addSkins(.device, scene)
 
-        // Build hardware structures for emissive lighting, traced reflections or local visibility
-        // on alpha-blended surfaces. Their probe rays use the same structure.
-        // Probe tracing can use the scene's GPU BVH when those structures are absent.
+        // Only explicit traced lighting selects ray queries for the probes. A blended
+        // material can still request hardware visibility without changing diffuse GI
+        // throughout the scene, even for an off-camera or fully transparent surface.
         let probesSupported      = GlobalIllumination.isSupported(.device)
         let reflectionsSupported = TracedReflections.supports(features)
         var blended              = false
@@ -1366,6 +1367,7 @@ impl Renderer
         var hardware   = false
         var proxyBound = -1_f32
         .probeSceneBounds = {}
+        .probeRayQueries  = false
         if RayScene.isSupported(.device)
         {
             for index in viewSettings.count + 1
@@ -1377,11 +1379,10 @@ impl Renderer
                                    settings.screenSpace.enabled and
                                    settings.screenSpace.occlusion.enabled and
                                    settings.screenSpace.occlusion.radius > 0
-                let usesHardware = settings.emissiveLights or
-                                   (settings.tracedReflections.enabled and reflectionsSupported) or
-                                   blendShadows
-                hardware = hardware or usesHardware
-                if usesHardware or usesProbes
+                let tracedLighting = settings.emissiveLights or (settings.tracedReflections.enabled and reflectionsSupported)
+                .probeRayQueries = .probeRayQueries or tracedLighting
+                hardware = hardware or tracedLighting or blendShadows
+                if tracedLighting or usesProbes
                 {
                     let probes = settings.globalIllumination
                     if usesProbes and probes.probeSpacing <= 0 and .probeSceneBounds.isEmpty()
@@ -5245,7 +5246,7 @@ private impl Renderer
             try .prepareTracedFrame(world, traced, toLight)
         }
 
-        try .globalIllumination.prepareTrace(.device, ref .rayScene)
+        try .globalIllumination.prepareTrace(.device, ref .rayScene, .probeRayQueries)
         try .globalIllumination.writeConstants(.device)
         return true
     }

@@ -57,6 +57,7 @@ internal struct DrawPipelines
     picking:      u32 = PipelineCache.Missing     // In the optional editor pass.
     visibility:   u32 = PipelineCache.Missing     // In the visibility buffer, for opaque and masked draws, when the frame has one.
     resolve:      u32 = PipelineCache.Missing     // In the resolve of the visibility buffer that shades it, instead of the forward pass.
+    software:     bool                            // Rasterized in software with the small triangles of the visibility buffer, out of the visibility pass ([[VisibilityRaster]]).
 }
 
 // The second draw of a draw in a crossfade, added once the camera's draws are compacted.
@@ -188,6 +189,7 @@ internal struct ViewPasses
     gbufferPass:          GBufferPass
     forwardPass:          ForwardPass
     visibilityPass:       VisibilityPass
+    visibilityRaster:     VisibilityRasterPasses
     overlayContext:       OverlayContext
     copyPass:             TransmissionCopyPass
     transparentPass:      TransparentPass
@@ -433,6 +435,7 @@ struct Renderer
     visibilityDraws:                     ElementArray                // What the resolve reads of each draw of the frame, by position.
     visibilityRecords:                   Array!{VisibilityDraw}      // Staging of `visibilityDraws`.
     visibilityGroups:                    Array!{u32}                 // Pipelines of the resolve permutations of the frame.
+    visibilityRaster:                    VisibilityRaster            // Software rasterization of the small triangles of the visibility buffer.
     multisample:                         bool                        // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:                         DeformationResources        // Skinning and morphing data of the primitives and of the frame.
     frames:                              FrameRing                   // Frames the GPU may still run, whose slot the overlays index.
@@ -895,6 +898,7 @@ impl Renderer
         }
 
         .visibilityDraws.release(.device)
+        .visibilityRaster.release(.device)
         .device.destroyDescriptor(.clampEntry)
         .device.destroySampler(.clampSampler)
         .deformation.destroy(.device)
@@ -2732,15 +2736,23 @@ impl Renderer
             // The visibility buffer, when the frame has one, holds the draw and triangle of each
             // opaque pixel (std.prism.028).
             var visibility: GraphResource
+            var raster:     VisibilityRasterFrame
             if me.visibilityFrame and sceneColorDesc.samples == 1
             {
-                visibility = .createTarget("visibility buffer", VisibilityPass.targetDesc(width, height), descriptors: true)
+                visibility            = .createTarget("visibility buffer", VisibilityPass.targetDesc(width, height), descriptors: true)
+                raster                = try me.declareVisibilityRaster(graph, recorders, ref passes.visibilityRaster, frame, width, height)
                 visibilityPass.target = visibility
+                visibilityPass.tail   = raster.tail
                 let drawn = .addPass("visibility")
                 readViewTextures(graph, drawn, inputs.toSlice())
                 .write(drawn, visibility)
+                readVisibilityTail(graph, drawn, raster)
                 .splitPass(drawn, visibilityPass.itemCount())
                 recorders.add(visibilityPass)
+                if raster.isValid()
+                {
+                    me.declareVisibilityMerge(graph, recorders, ref passes.visibilityRaster, visibility, raster)
+                }
             }
 
             // Opaque: visibility first, then shading of what stays visible. A single-sampled scene
@@ -2749,6 +2761,10 @@ impl Renderer
             if gbuffer.isValid() and sceneColorDesc.samples == 1
             {
                 recorders.add(me.screenSpace.declareDepthCopy(graph, gbuffer, sceneColor))
+            }
+            else if raster.isValid()
+            {
+                recorders.add(me.declareVisibilityDepth(graph, ref passes.visibilityRaster, raster, sceneColor))
             }
             else if visibility.isValid()
             {
@@ -2883,8 +2899,9 @@ impl Renderer
                 }
             }
 
-            forwardPass.color      = sceneColor
-            forwardPass.visibility = visibility
+            forwardPass.color            = sceneColor
+            forwardPass.visibility       = visibility
+            forwardPass.visibilityRaster = raster
             let shaded = .addPass("forward")
             readViewTextures(graph, shaded, inputs.toSlice())
             readCulledDraws(graph, shaded, culled)
@@ -2892,6 +2909,10 @@ impl Renderer
             if visibility.isValid()
             {
                 .read(shaded, visibility)
+            }
+            if raster.isValid()
+            {
+                .read(shaded, raster.texels)
             }
             if atlas.isValid()
             {
@@ -4035,7 +4056,8 @@ internal impl Renderer
         return {items: .drawItems.toSlice(), pipelines: .drawPipelines.toSlice(), keys: .drawKeys.toSlice(),
                 transparentKeys: .transparentKeys.toSlice(), constants: .forwardConstants(), drawSlots: .drawSlots.entry,
                 deformation: .deformation.captured(), culled: .gpuCulling.captured(),
-                visibilityDraws: .visibilityFrame ? .visibilityDraws.descriptor.index : 0, visibilityGroups: .visibilityGroups.toSlice()}
+                visibilityDraws: .visibilityFrame ? .visibilityDraws.descriptor.index : 0, visibilityGroups: .visibilityGroups.toSlice(),
+                visibilityChunks: .visibilityRaster.chunks.descriptor.index, softwareRaster: .visibilityFrame and .visibilityRaster.active}
     }
 
     mtd const forwardConstants()->ForwardConstants
@@ -4485,6 +4507,7 @@ private impl Renderer
                 result.fragment += "#define MIRRORED_INSTANCE\n"
             }
 
+            result.fragment += cast(string, VisibilityRaster.DrawsSource)
             result.fragment += cast(string, VisibilitySource)
         }
         else
@@ -5600,6 +5623,7 @@ private impl Renderer
         .punctualOnly    = punctualOnly
         .pointLightsOnly = pointLightsOnly
         .visibilityFrame = .supportsVisibilityBuffer()
+        let softwareRaster = .visibilityFrame and .softwareRasterFor(ref .settings)
 
         .drawKeys.clear()
         .transparentKeys.clear()
@@ -5672,7 +5696,10 @@ private impl Renderer
                 let resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored, false)
                 if try .materialPipelineReady(resolve, ref .pipelines)
                 {
-                    .drawPipelines.backPtr().resolve = resolve
+                    // Masked coverage needs the material's alpha: it stays on the hardware.
+                    let state = .drawPipelines.backPtr()
+                    state.resolve  = resolve
+                    state.software = softwareRaster and ShaderKey{.materials[material].key}.alphaMode() != .Mask
                 }
             }
 

@@ -2,8 +2,8 @@
 
 using Core, Core.Math
 
-// What the resolve of the visibility buffer reads of one draw of the visibility pass, by its
-// position in the frame's opaque draws, as `shaders/visibility.glsl` declares it.
+// What the passes of the visibility buffer read of one draw of the visibility pass, by its
+// position in the frame's opaque draws, as `shaders/visibilitydraws.glsl` declares it.
 struct VisibilityDraw
 {
     instance:    u32     // Draw record of its instance.
@@ -13,10 +13,19 @@ struct VisibilityDraw
     extras:      u32     // Buffer table entry of the second vertex stream, zero for none.
     extraStride: u32     // Floats per vertex of the second stream.
     group:       u32     // Resolve permutation that shades it, from one; zero when the forward pass does.
-    unused:      u32
+    firstChunk:  u32     // First chunk of its triangles in a software-rasterized frame ([[VisibilityRaster]]).
+    triangles:   u32     // Triangles of its primitive, for a draw the resolve shades.
+    flags:       u32     // `Mirrored` and `DoubleSided`.
+    unused:      [2] u32
 }
 
-#assert(#sizeof(VisibilityDraw) == 2 * #sizeof(Vector4))
+#assert(#sizeof(VisibilityDraw) == 3 * #sizeof(Vector4))
+
+impl VisibilityDraw
+{
+    const Mirrored    = 1_u32     // Front faces wind clockwise on screen.
+    const DoubleSided = 2_u32     // Back faces are drawn.
+}
 
 // The push constants of one resolve of the visibility buffer: the forward constants, then where
 // the visibility buffer and its draws are, and the permutation the resolve shades.
@@ -24,6 +33,7 @@ struct VisibilityResolveConstants
 {
     forward:    ForwardConstants
     visibility: [4] u32     // Texture of the visibility buffer, buffer table entry of its draws, permutation, unused.
+    raster:     [4] u32     // 64-bit buffer (zero without software rasterization), chunks, width, unused.
 }
 
 #assert(#sizeof(VisibilityResolveConstants) <= 128)
@@ -66,6 +76,7 @@ struct VisibilityPass
     world:    *const RenderWorld
     frame:    FrameRecord
     target:   GraphResource     // The visibility buffer and its depth.
+    tail:     GraphResource     // The hardware tail of a software-rasterized frame, drawn last ([[VisibilityRaster]]).
 }
 
 impl VisibilityPass
@@ -76,8 +87,8 @@ impl VisibilityPass
     // Returns the description of the visibility buffer of a view of `width` by `height` pixels.
     func targetDesc(width, height: u32)->TargetDesc => {width: width, height: height, format: Format, sampled: true, sampledDepth: true}
 
-    // Returns the items of the pass: its draws.
-    mtd const itemCount()->u32 => cast(u32, .renderer.drawKeys.count)
+    // Returns the items of the pass: its draws, then the hardware tail of a software-rasterized frame.
+    mtd const itemCount()->u32 => cast(u32, .renderer.drawKeys.count) + (.tail.isValid() ? 1 : 0)
 }
 
 impl IRenderPass for VisibilityPass
@@ -86,7 +97,16 @@ impl IRenderPass for VisibilityPass
     {
         commands.beginPass(graph.target(.target), {0, 0, 0, 0})
         let record = graph.writeRecord(commands, .frame)
-        recordDraws(.renderer, .world, .renderer.recordedDraws.keys[items.first until items.first + items.count], .Visibility, commands, record, items.first)
+        let keys   = .renderer.recordedDraws.keys
+        let draws  = cast(u32, keys.count)
+        let end    = items.first + items.count
+        let first  = Math.min(items.first, draws)
+        recordDraws(.renderer, .world, keys[first until Math.min(end, draws)], .Visibility, commands, record, first)
+        if .tail.isValid() and end > draws
+        {
+            recordVisibilityTail(.renderer, graph, commands, record, .tail)
+        }
+
         commands.endPass()
     }
 }
@@ -98,12 +118,23 @@ impl IRenderPass for VisibilityPass
 // keeps the pixels of its permutation's draws and rejects the others in its fragment stage, so
 // a frame of many permutations reads the whole buffer once per permutation. Binning the pixels
 // by permutation first, as Nanite classifies tiles by material, would read each pixel once.
-func recordVisibilityResolve(renderer: *const Renderer, commands: *CommandList, frameRecord: u32, visibility: u32)
+//
+// A software-rasterized frame names the surfaces in `texels`, its 64-bit buffer of `width` texels
+// a row ([[VisibilityRaster]]); `texels` is zero otherwise.
+func recordVisibilityResolve(renderer: *const Renderer,
+                             commands: *CommandList,
+                             frameRecord: u32,
+                             visibility: u32,
+                             texels: u32,
+                             width: u32)
 {
     var constants = VisibilityResolveConstants{forward: renderer.recordedDraws.constants}
     constants.forward.frameRecord = frameRecord
     constants.visibility[0]       = visibility
     constants.visibility[1]       = renderer.recordedDraws.visibilityDraws
+    constants.raster[0]           = texels
+    constants.raster[1]           = renderer.recordedDraws.visibilityChunks
+    constants.raster[2]           = width
     for pipeline, group in renderer.recordedDraws.visibilityGroups
     {
         constants.visibility[2] = cast(u32, group + 1)
@@ -164,17 +195,21 @@ impl Renderer
     }
 
     // Writes what the resolve reads of each opaque draw of the frame, by position in `drawKeys`,
-    // and lists the resolve permutations the frame draws.
+    // and lists the resolve permutations the frame draws. A software-rasterized frame also lays
+    // out the chunks of the draws ([[VisibilityRaster]]): one per 64 triangles of a draw the
+    // resolve shades, one for any other draw.
     mtd writeVisibilityDraws() fail
     {
         .visibilityRecords.clear()
         .visibilityGroups.clear()
-        for key in .drawKeys
+        .visibilityRaster.beginFrame(.softwareRasterFor(ref .settings))
+        for key, position in .drawKeys
         {
-            let index = key & DrawIndexMask
-            let item  = .drawItems[index]
-            let state = .drawPipelines[index]
+            let index  = key & DrawIndexMask
+            let item   = .drawItems[index]
+            let state  = .drawPipelines[index]
             var draw: VisibilityDraw
+            var chunks = 1_u32
             if state.resolve != PipelineCache.Missing
             {
                 let gpu     = ref .primitives[item.primitive]
@@ -192,13 +227,33 @@ impl Renderer
                         indices: storage.indices.index,
                         extras: storage.extras.index,
                         extraStride: gpu.extraStride / cast(u32, #sizeof(f32)),
-                        group: cast(u32, group + 1)}
+                        group: cast(u32, group + 1),
+                        triangles: gpu.indexCount / 3}
+
+                let shader = .pipelines.key(state.resolve)
+                if shader.has(ShaderKey.MirroredBit)
+                {
+                    draw.flags |= VisibilityDraw.Mirrored
+                }
+
+                if shader.has(ShaderKey.DoubleSidedBit)
+                {
+                    draw.flags |= VisibilityDraw.DoubleSided
+                }
+
+                chunks = (draw.triangles + VisibilityRaster.ChunkTriangles - 1) / VisibilityRaster.ChunkTriangles
+            }
+
+            if .visibilityRaster.active
+            {
+                draw.firstChunk = .visibilityRaster.addChunks(cast(u32, position), chunks, draw.triangles, state.software)
             }
 
             .visibilityRecords.add(draw)
         }
 
-        let elements = Swag.makeSlice(cast([*] const Vector4, cast(*void, .visibilityRecords.toSlice().buffer)), .visibilityRecords.count * 2)
+        let elements = Swag.makeSlice(cast([*] const Vector4, cast(*void, .visibilityRecords.toSlice().buffer)), .visibilityRecords.count * 3)
         try .visibilityDraws.write(.device, elements)
+        try .visibilityRaster.write(.device)
     }
 }

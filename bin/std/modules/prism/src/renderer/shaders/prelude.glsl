@@ -66,6 +66,7 @@ PRISM_PUSH_CONSTANTS
 #endif
 #ifdef PRISM_VISIBILITY_PUSH
     uvec4 visibility;        // Visibility buffer texture, buffer table entry of its draws, permutation resolved, then an unused word (Prism.VisibilityResolveConstants).
+    uvec4 visibilityRaster;  // Buffer table entries of the 64-bit visibility buffer, zero without software rasterization, and of its chunks, then its width and an unused word.
 #endif
 } prismPush;
 #define PRISM_PUSH_DECLARED 1

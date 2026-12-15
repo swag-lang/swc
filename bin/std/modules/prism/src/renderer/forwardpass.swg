@@ -221,6 +221,8 @@ internal struct FrameDraws
     culled:          CulledDraws                  // The opaque draws culled on the GPU, drawn after `keys` ([[GpuCulling]]).
     visibilityDraws: u32 = 0                     // Entry of what the visibility-buffer resolve reads of each draw, zero for none.
     visibilityGroups: [..] const u32 = []        // Pipelines of the resolve permutations of the visibility buffer.
+    visibilityChunks: u32 = 0                    // Entry of the draw position of each chunk of a software-rasterized visibility buffer.
+    softwareRaster:   bool                       // Whether the visibility buffer rasterizes its small triangles in software ([[VisibilityRaster]]).
 }
 
 // Records the draws listed in `keys` with the pipeline each draw has for one pass.
@@ -259,8 +261,10 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         let gpu       = ref renderer.primitives[item.primitive]
         let state     = draws.pipelines[index]
 
-        // A draw the visibility buffer resolves is not shaded again.
-        if pass == .Opaque and state.resolve != PipelineCache.Missing
+        // A draw the visibility buffer resolves is not shaded again, and one it rasterizes in
+        // software is not drawn into it.
+        if (pass == .Opaque and state.resolve != PipelineCache.Missing) or
+           (pass == .Visibility and state.software and draws.softwareRaster)
         {
             continue
         }
@@ -468,12 +472,13 @@ impl IRenderPass for DepthPrepass
 // of [[Prism.LightGrid]], with their shadows (std.prism.022).
 struct ForwardPass
 {
-    renderer:       *const Renderer
-    world:          *const RenderWorld
-    frame:          FrameRecord
-    color:          GraphResource            // Scene color it draws into.
-    screenLighting: ScreenLightingInputs     // What the screen-space passes computed, when the frame has them.
-    visibility:     GraphResource            // Visibility buffer whose resolved draws it shades last, when the frame has one.
+    renderer:         *const Renderer
+    world:            *const RenderWorld
+    frame:            FrameRecord
+    color:            GraphResource             // Scene color it draws into.
+    screenLighting:   ScreenLightingInputs      // What the screen-space passes computed, when the frame has them.
+    visibility:       GraphResource             // Visibility buffer whose resolved draws it shades last, when the frame has one.
+    visibilityRaster: VisibilityRasterFrame     // Its 64-bit buffer, when the frame rasterizes in software.
 }
 
 impl ForwardPass
@@ -537,7 +542,10 @@ impl IRenderPass for ForwardPass
         // The pixels of the visibility buffer that no draw above shaded: the last item.
         if .visibility.isValid() and end > drawn + background
         {
-            recordVisibilityResolve(renderer, commands, record, graph.textureDescriptor(.visibility).index)
+            let raster = .visibilityRaster
+            let texels = raster.isValid() ? graph.bufferDescriptor(raster.texels).index : 0
+            let target = graph.textureDescriptor(.visibility).index
+            recordVisibilityResolve(renderer, commands, record, target, texels, raster.width)
         }
 
         commands.endPass()
